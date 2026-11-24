@@ -756,15 +756,15 @@ export function TerminalDrawer({
         <TerminalKeyBar {...focusTextSize.keyBar} />
       )}
       {focusMode && !searchBar && focusTextSize && !focusTextSize.keyboardVisible && (
-        // Phone focus-mode text-size and Copy/Paste controls (HS2-ZSFAHF, HS2-FRB545) float over the
-        // terminal in Kerf's forced-dark toolbar; with the keyboard up the key bar's Fn row carries them.
+        // Glass gives the forced-dark toolbar controls a readable backing over either terminal theme
+        // (HS2-TDWK2Q). The key bar's Fn row carries text size and clipboard when the keyboard is up.
         <FloatingToolbar
           label="Terminal Focus Controls"
           position="top-start"
           safeAreaInsets
           className="terminal-drawer__focus-controls"
         >
-          <ToolbarControlGroup single content="icon" shape="pill">
+          <ToolbarControlGroup single content="icon" shape="pill" material="glass">
             <button
               type="button"
               {...TERMINALS_ACTIONS.cycleMobileTerminalColumns.attrs}
@@ -777,7 +777,7 @@ export function TerminalDrawer({
           </ToolbarControlGroup>
           {search && selectedSession && (
             // The tap-to-focus full screen gets Search too (HS2-7HPXCY, answer 4).
-            <ToolbarControlGroup single content="icon" shape="pill">
+            <ToolbarControlGroup single content="icon" shape="pill" material="glass">
               <button
                 type="button"
                 {...TERMINALS_ACTIONS.openTerminalFocusSearch.attrs}
@@ -788,7 +788,7 @@ export function TerminalDrawer({
               </button>
             </ToolbarControlGroup>
           )}
-          <ToolbarControlGroup content="icon" shape="pill" label="Clipboard">
+          <ToolbarControlGroup content="icon" shape="pill" material="glass" label="Clipboard">
             <button
               type="button"
               {...TERMINALS_ACTIONS.copyTerminalText.attrs}
@@ -805,7 +805,7 @@ export function TerminalDrawer({
       )}
       {focusMode && !searchBar && (
         <FloatingToolbar label="Terminal Focus Exit" position="top-end" safeAreaInsets>
-          <ToolbarControlGroup single content="mixed" shape="pill">
+          <ToolbarControlGroup single content="mixed" shape="pill" material="glass">
             <button
               type="button"
               {...TERMINALS_ACTIONS.exitTerminalFocusMode.attrs}

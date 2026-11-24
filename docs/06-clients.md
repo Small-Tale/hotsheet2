@@ -5312,6 +5312,8 @@ viewports never render this chrome. The phone **dedicated drawer** terminal's fo
 the same text-size control (`a-large-small`) at the top-left, mirroring the top-right Exit pill and
 hidden while the keyboard is presented; that drawer control cycles its saved column choice
 without changing the magnified grid (HS2-ZSFAHF).
+The floating text size, Search, Copy, Paste, and Exit controls use Kerf glass backing for legible
+idle icons and text over both light and dark terminal output (HS2-TDWK2Q).
 
 **Tap-only focus in the mobile layout (HS2-YD7RZ7).** Below the desktop breakpoint, focusing a
 terminal raises the on-screen keyboard and enters focus mode, so only the user's own tap on a

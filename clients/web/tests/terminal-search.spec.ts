@@ -416,6 +416,84 @@ test('HS2-SWY5DQ the active terminal search match survives wide-narrow-wide resi
   await active(2);
 });
 
+test('HS2-TDWK2Q phone terminal focus controls keep contrast on light and dark output', async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  const { drawer, viewport } = await openDrawerTerminal(page);
+  const focus = drawer.getByRole('toolbar', { name: 'Terminal Focus Controls', exact: true }),
+    exit = drawer.getByRole('toolbar', { name: 'Terminal Focus Exit', exact: true }),
+    rail = drawer.getByRole('button', { name: 'Search Terminal' }),
+    controls = focus.getByRole('button').or(exit.getByRole('button'));
+
+  await expect(focus.or(exit)).toHaveCount(0);
+  await expect(rail).toBeInViewport({ ratio: 0.9 });
+  await page.screenshot({ path: testInfo.outputPath('hs2-tdwk2q-1280-before-phone.png') });
+
+  await page.getByRole('button', { name: 'Hide Project Sidebar' }).click();
+  await page.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(focus.or(exit)).toHaveCount(0);
+  await expect(rail).toBeInViewport({ ratio: 0.9 });
+  await page.screenshot({ path: testInfo.outputPath('hs2-tdwk2q-768-rail.png') });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(drawer.locator('.kui-toolbar-control-group[data-content="search"]')).toHaveCount(0);
+  await rail.focus();
+  await viewport.locator('.xterm-screen').click();
+  await expect(drawer).toHaveAttribute('data-focus-mode', 'true');
+  await expect(controls).toHaveCount(5);
+  await page.mouse.move(195, 400);
+
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const terminalBackground = scheme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)';
+    await expect(drawer).toHaveCSS('background-color', terminalBackground);
+    await expect(viewport.locator('.xterm-viewport')).toHaveCSS('background-color', terminalBackground);
+    const measured = await controls.evaluateAll((buttons) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new Error('2d context unavailable');
+      const luminance = (...colors: string[]) => {
+        context.clearRect(0, 0, 1, 1);
+        for (const color of colors) {
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+        }
+        const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+        const [r, g, b] = [red, green, blue].map((value) => {
+          const srgb = value / 255;
+          return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      return buttons.map((button) => {
+        const group = button.closest('[data-component="toolbar-control-group"]'),
+          terminal = button.closest('[data-component="terminal-drawer"]');
+        if (!group || !terminal) throw new Error('Focus control lost its toolbar or terminal surface');
+        const style = getComputedStyle(button);
+        const background = luminance(
+          getComputedStyle(terminal).backgroundColor,
+          getComputedStyle(group).backgroundColor,
+          style.backgroundColor,
+        );
+        const foreground = luminance(style.color);
+        return {
+          name: button.getAttribute('aria-label'),
+          ratio: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
+        };
+      });
+    });
+    for (const { name, ratio } of measured) expect(ratio, `${scheme} ${name}`).toBeGreaterThanOrEqual(4.5);
+    await page.screenshot({ path: testInfo.outputPath(`hs2-tdwk2q-390-${scheme}.png`) });
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(drawer).toHaveAttribute('data-focus-mode', 'false');
+  await expect(focus.or(exit)).toHaveCount(0);
+  await expect(rail).toBeInViewport({ ratio: 0.9 });
+  await page.screenshot({ path: testInfo.outputPath('hs2-tdwk2q-1280-dark-return.png') });
+});
+
 test('HS2-7HPXCY phone Search opens the full-screen search bar, steps through matches, and Exit keeps the search', async ({
   page,
 }) => {
