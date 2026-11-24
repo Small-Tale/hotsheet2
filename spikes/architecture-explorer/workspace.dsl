@@ -20,9 +20,7 @@ workspace "Hot Sheet 2: ticket search and creation" "A focused, source-linked ar
         cli -> index "Queries local rows" "Rust API"
         cli -> store "Creates tickets directly" "Rust API"
 
-        webSearch = element "Web ticket search" "TypeScript feature" "Loads checkout ticket pages" {
-            url https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/clients/web/src/features/workspace-search.ts
-        }
+        webSearch = element "Web ticket search" "TypeScript feature" "Loads checkout ticket pages"
         webCreate = element "Web ticket workflow" "TypeScript feature" "Submits new tickets" {
             url https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/clients/web/src/features/ticket-workflows.ts
         }
@@ -61,6 +59,19 @@ workspace "Hot Sheet 2: ticket search and creation" "A focused, source-linked ar
         cliTickets -> ticketOps "Creates ticket" "Rust"
         cliTickets -> sqliteIndex "Lists rows" "Rust"
         ticketOps -> fsStore "Writes file" "Rust"
+
+        searchControl = element "Search tickets control" "UI action" "Opens and focuses the workspace search editor"
+        searchFieldModel = element "SearchFieldModel" "Kerf state" "Owns typed text, filter chips, and suggestions"
+        searchProjection = element "Search projection" "Client state" "Coalesces typing; publishes structural edits immediately"
+        searchScheduler = element "Search scheduler" "Client effect" "Debounces the request and invalidates older generations"
+        searchPage = element "Paged search request" "HTTP contract" "GET /checkouts/{checkout}/tickets with page_size and filters"
+        searchResults = element "Result projection" "Client state" "Accepts the current page, match keys, cursor, warnings, and sidebar counts"
+
+        searchControl -> searchFieldModel "Opens editor" "UI event"
+        searchFieldModel -> searchProjection "Publishes edit" "Kerf signal"
+        searchProjection -> searchScheduler "Schedules search" "Client state"
+        searchScheduler -> searchPage "Fetches first page" "HTTP"
+        searchPage -> searchResults "Returns rows and cursor" "JSON"
     }
 
     views {
@@ -78,7 +89,14 @@ workspace "Hot Sheet 2: ticket search and creation" "A focused, source-linked ar
             developer -> web "Enters a search"
             web -> server "Requests a checkout page"
             server -> index "Queries local ticket rows"
+            server -> web "Returns rows, cursor, counts, and source errors"
+            web -> developer "Displays current matching rows"
             autoLayout lr
+        }
+
+        custom "SearchConcepts" "Client search state and request concepts" {
+            include searchControl searchFieldModel searchProjection searchScheduler searchPage searchResults
+            autoLayout lr 300 200
         }
 
         dynamic hs2 "CliCreate" "Create a ticket without the server" {

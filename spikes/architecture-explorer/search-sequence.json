@@ -1,0 +1,15 @@
+{
+  "width": 1440,
+  "height": 900,
+  "output": "search-sequence.svg",
+  "optimize": true,
+  "cursor": "auto",
+  "frames": [
+    { "input": "search-walkthrough.html", "duration": 1700, "transition": { "type": "crossfade", "duration": 240 } },
+    { "continue": true, "duration": 1900, "actions": [{ "type": "click", "selector": "[data-step='1']" }], "transition": { "type": "crossfade", "duration": 240 } },
+    { "continue": true, "duration": 1900, "actions": [{ "type": "click", "selector": "[data-step='2']" }], "transition": { "type": "crossfade", "duration": 240 } },
+    { "continue": true, "duration": 1900, "actions": [{ "type": "click", "selector": "[data-step='3']" }], "transition": { "type": "crossfade", "duration": 240 } },
+    { "continue": true, "duration": 1900, "actions": [{ "type": "click", "selector": "[data-step='4']" }], "transition": { "type": "crossfade", "duration": 240 } },
+    { "continue": true, "duration": 2500, "actions": [{ "type": "click", "selector": "[data-step='5']" }] }
+  ]
+}

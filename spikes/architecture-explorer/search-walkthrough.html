@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hot Sheet 2 · Search interaction</title>
+  <style>
+    :root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #17243b; background: #e9eef5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    .frame { width: 1440px; min-height: 900px; margin: 0 auto; padding: 38px 46px; background: #f7f9fc; }
+    h1 { margin: 0; font-size: 32px; letter-spacing: -.04em; }
+    .lead { margin: 8px 0 25px; color: #53647c; font-size: 16px; }
+    .eyebrow { color: #2264a4; font-size: 12px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    .steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin: 0 0 20px; }
+    .step { min-height: 111px; text-align: left; border: 1px solid #cbd7e5; border-radius: 13px; padding: 13px; background: white; color: #23334b; cursor: pointer; font: inherit; }
+    .step[aria-current="step"] { border-color: #2471bd; background: #e9f3ff; box-shadow: 0 0 0 2px #9ac6f0 inset; }
+    .step b { display: block; color: #2264a4; font-size: 12px; margin-bottom: 8px; }
+    .step span { display: block; font-weight: 700; line-height: 1.3; }
+    .columns { display: grid; grid-template-columns: 1.05fr .95fr; gap: 20px; }
+    .panel { background: white; border: 1px solid #d2dce8; border-radius: 16px; padding: 21px; min-height: 475px; }
+    .panel h2 { font-size: 19px; margin: 0 0 17px; }
+    .mock { border: 1px solid #bfccdc; border-radius: 13px; overflow: hidden; background: #f9fbfe; }
+    .mock-top { display: flex; align-items: center; gap: 12px; padding: 12px 15px; border-bottom: 1px solid #dce5ee; background: #f0f4f8; font-size: 13px; font-weight: 700; }
+    .mock-top .grow { flex: 1; }
+    .search-button { border: 1px solid #96acc5; border-radius: 7px; background: white; padding: 7px 10px; font-size: 12px; font-weight: 700; }
+    .search-button.hot { outline: 3px solid #e9ad4b; }
+    .field { margin: 14px; padding: 9px 12px; border: 1px solid #91a7c2; border-radius: 8px; background: white; font-size: 14px; }
+    .field.hot { outline: 3px solid #e9ad4b; }
+    .muted { color: #7b8ba0; }
+    .rows { margin: 0 14px 15px; }
+    .row { display: flex; gap: 10px; align-items: center; padding: 11px 9px; border-bottom: 1px solid #e2e8ef; font-size: 13px; }
+    .row:last-child { border-bottom: 0; }
+    .row .id { font-weight: 800; color: #53739b; width: 85px; }
+    .row.match { background: #e9f5ee; border-radius: 6px; }
+    .tag { margin-left: auto; border-radius: 999px; padding: 3px 8px; background: #e8eef9; font-size: 11px; }
+    .note { margin: 14px 0 0; color: #56677d; font-size: 12px; line-height: 1.45; }
+    .detail { font-size: 15px; line-height: 1.5; margin: 0 0 15px; }
+    .wire { margin: 0 0 15px; padding: 14px; background: #17243b; color: #d8efff; border-radius: 9px; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; min-height: 93px; }
+    .lane { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 17px; }
+    .lane span { background: #ebf0f7; border-radius: 6px; padding: 6px 8px; font-size: 11px; font-weight: 700; }
+    .lane span + span::before { content: '→'; margin-right: 8px; color: #4b6f9c; }
+    .sources { margin-top: 22px; border-top: 1px solid #d9e1eb; padding-top: 18px; display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; }
+    a { color: #195f9e; text-decoration: underline; text-underline-offset: 2px; }
+    .footer { color: #627289; margin-top: 15px; font-size: 12px; }
+    .navlinks { margin: -12px 0 19px; display: flex; gap: 19px; font-size: 13px; font-weight: 700; }
+    @media (max-width: 900px) { .frame { width: 100%; padding: 20px; } .steps { grid-template-columns: repeat(3, 1fr); } .columns { grid-template-columns: 1fr; } }
+    @media (max-width: 560px) { .steps { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <main class="frame">
+    <div class="eyebrow">HS2-MW7T1C / interaction to architecture</div>
+    <h1>What happens when someone searches tickets?</h1>
+    <p class="lead">A source-grounded walkthrough of one web flow. The UI and ticket data below are schematic and synthetic.</p>
+    <div class="navlinks"><a href="generated/baseline/site/index.html">Architecture views</a><a href="search-sequence.svg">Animated sequence</a><a href="README.md">Scope and diff</a></div>
+    <nav class="steps" aria-label="Search sequence">
+      <button class="step" data-step="0" aria-current="step"><b>01 · USER</b><span>Click Search tickets</span></button>
+      <button class="step" data-step="1"><b>02 · CLIENT</b><span>Type a query</span></button>
+      <button class="step" data-step="2"><b>03 · WIRE</b><span>Request one page</span></button>
+      <button class="step" data-step="3"><b>04 · SERVER</b><span>Merge matching rows</span></button>
+      <button class="step" data-step="4"><b>05 · WIRE</b><span>Return page envelope</span></button>
+      <button class="step" data-step="5"><b>06 · CLIENT</b><span>Render current results</span></button>
+    </nav>
+    <div class="columns">
+      <section class="panel" aria-label="Schematic user interface">
+        <h2>What the user sees</h2>
+        <div class="mock">
+          <div class="mock-top"><span>Tickets</span><span class="grow"></span><span>List</span><span>Sort</span><button class="search-button hot" type="button">Search tickets</button></div>
+          <div id="field" class="field"><span class="muted">Search tickets</span></div>
+          <div class="rows" id="rows">
+            <div class="row"><span class="id">DEMO-101</span><span>Parser cleanup</span><span class="tag">Backlog</span></div>
+            <div class="row"><span class="id">DEMO-102</span><span>Review index queries</span><span class="tag">Up Next</span></div>
+            <div class="row"><span class="id">DEMO-103</span><span>Polish search layout</span><span class="tag">Started</span></div>
+          </div>
+        </div>
+        <p class="note" id="visual-note">The workspace header's Search tickets control opens the collapsible search field and focuses its editor.</p>
+      </section>
+      <section class="panel" aria-label="Architecture explanation">
+        <h2 id="detail-title">Opening the search field</h2>
+        <p class="detail" id="detail-text"></p>
+        <div class="eyebrow">Across the layers</div>
+        <div class="lane" id="lane"></div>
+        <div class="eyebrow">Wire or state example</div>
+        <pre class="wire" id="wire"></pre>
+        <div class="eyebrow">Relevant evidence</div>
+        <div class="sources" id="sources"></div>
+      </section>
+    </div>
+    <p class="footer">Select a numbered step to follow the sequence. The request example omits other optional filters, sort values, and summary-day parameters.</p>
+  </main>
+  <script>
+    const base = 'https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/';
+    const docs = {
+      ui: 'docs/ux-components.md', architecture: 'docs/01-architecture.md',
+      web: 'clients/web/src/components/workspace-header.tsx',
+      field: 'clients/web/src/components/ticket-search-field.tsx',
+      interactions: 'clients/web/src/interactions/search-and-composer.ts',
+      search: 'clients/web/src/features/workspace-search.ts',
+      projection: 'clients/web/src/search-projection-coalescing.ts',
+      api: 'clients/web/src/api.ts',
+      route: 'crates/hotsheet-server/src/routes/checkouts/listing.rs',
+      merge: 'crates/hotsheet-ticketing/src/checkout_page.rs',
+      index: 'crates/hotsheet-index/src/lib.rs'
+    };
+    const steps = [
+      { title: 'Opening the search field', text: 'The workspace header exposes Search tickets. Its delegated action asks Kerf to open the workspace search field; Kerf owns the reveal and focus behavior.', lane: ['User', 'Workspace controls', 'Kerf SearchField'], wire: 'searchOpen = true\nfocused editor: workspace-search', sources: ['web', 'interactions', 'field', 'ui'], note: 'The Search tickets control opens the collapsible field and focuses its editor.' },
+      { title: 'Typing and projecting a query', text: 'The SearchFieldModel owns text and filter chips. Plain typing is coalesced before it updates workspace signals; a structural change such as adding a chip publishes immediately. A later 150 ms search timer starts the request.', lane: ['SearchFieldModel', 'Search projection', 'searchQuery signal'], wire: 'editor text: parser\nprojected query: parser\nscheduleTicketSearch(150 ms)', sources: ['field', 'projection', 'search'], note: 'The search editor now contains “parser”; results are still from the previous query.' },
+      { title: 'Sending a bounded page request', text: 'The workspace search controller builds filters for the selected view and calls Api.checkoutTicketPage with a 200-row first page. The API client encodes the query as URL parameters.', lane: ['Workspace search', 'Api.checkoutTicketPage', 'HTTP'], wire: 'GET /checkouts/{checkout}/tickets\n    ?page_size=200&text=parser&…', sources: ['search', 'api'], note: 'The query is pending. The URL shown is illustrative; the client also sends selected scope, sort, and count parameters.' },
+      { title: 'Resolving and merging sources', text: 'The server validates the paged request, resolves the checkout, and merges matching rows across linked sources. The local source reads through the ticket index; the shared checkout-page logic defines cursor and order behavior.', lane: ['Axum route', 'Checkout page merge', 'Ticket index'], wire: 'page_size: 200\nquery.text: "parser"\nresult: bounded ordered rows', sources: ['route', 'merge', 'index', 'architecture'], note: 'The user remains on the same screen while the server resolves the ticket page.' },
+      { title: 'Returning a page envelope', text: 'The paged route returns items, an optional next_cursor, counts, and source_errors. A cursor allows more matching rows to be fetched later; source errors can produce a partial-result warning.', lane: ['Server', 'JSON response', 'API parser'], wire: '{ "items": [{ "slug": "DEMO-101", "title": "Parser cleanup", "…": "…" }],\n  "next_cursor": null, "counts": { "…": "…" },\n  "source_errors": [] }', sources: ['route', 'api'], note: 'A matching page has arrived; the example row and fields are synthetic.' },
+      { title: 'Showing only current results', text: 'Before publishing, the controller checks its search generation, project, view, scope, and query signature. It drops a stale response. For the current query it updates ticket rows, match keys, cursor, warning state, and asynchronously refreshes sidebar counts.', lane: ['Generation check', 'Workspace signals', 'Ticket list + counts'], wire: 'if (!active()) return\ntickets ← returned rows\nsearchMatchKeys ← matching identities', sources: ['search', 'ui'], note: 'The matching row is highlighted. A stale response for an older query would not replace these results.' }
+    ];
+    const $ = (id) => document.getElementById(id);
+    function show(index) {
+      const step = steps[index];
+      document.querySelectorAll('.step').forEach((button, i) => button.setAttribute('aria-current', i === index ? 'step' : 'false'));
+      $('detail-title').textContent = step.title;
+      $('detail-text').textContent = step.text;
+      $('lane').replaceChildren(...step.lane.map((name) => { const span = document.createElement('span'); span.textContent = name; return span; }));
+      $('wire').textContent = step.wire;
+      $('sources').replaceChildren(...step.sources.map((key) => { const link = document.createElement('a'); link.href = base + docs[key]; link.textContent = docs[key]; link.target = '_blank'; link.rel = 'noopener'; return link; }));
+      $('visual-note').textContent = step.note;
+      $('field').innerHTML = index === 0 ? '<span class="muted">Search tickets</span>' : 'parser';
+      $('field').classList.toggle('hot', index === 1);
+      document.querySelector('.search-button').classList.toggle('hot', index === 0);
+      document.querySelectorAll('.row').forEach((row, i) => { row.classList.toggle('match', index === 5 && i === 0); row.style.opacity = index === 5 && i !== 0 ? '.35' : '1'; });
+    }
+    document.querySelectorAll('.step').forEach((button) => button.addEventListener('click', () => show(Number(button.dataset.step))));
+    show(0);
+  </script>
+</body>
+</html>

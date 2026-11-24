@@ -3,6 +3,9 @@
 This model follows only two paths: listing or searching tickets from the web
 client, and creating a local Git-backed ticket from either the web client or CLI.
 The source-module views are deliberately more detailed than the C4 runtime view.
+The search concepts view and companion interaction walkthrough connect the user
+control, Kerf state, request, response, and rendered results. Their UI and data
+examples are synthetic rather than a captured production session.
 External providers, auth, WebSocket updates, terminal sessions, and the rest of
 Hot Sheet 2 are outside this sample.
 

@@ -17,10 +17,19 @@ to cover external providers, auth, watcher events, or the whole application.
 
 The branch includes [runtime](generated/baseline/images/Runtime.png),
 [search path](generated/baseline/images/SearchCode.png), and
-[creation path](generated/baseline/images/CreateCode.png) previews.
+[creation path](generated/baseline/images/CreateCode.png) previews. The
+**SearchConcepts** view in Structurizr goes further into the client's state and
+request pipeline.
+For a deeper view, open the [interactive web search walkthrough](search-walkthrough.html)
+or its [Domotion animated SVG](search-sequence.svg). The walkthrough shows the
+Search tickets control, typed query, client state, example HTTP request and
+response, server work, and result rendering. Its UI and ticket rows are
+schematic synthetic examples, not a capture of the running application.
+The walkthrough links relevant source and documentation at each step. Structurizr
+accepts absolute URLs for element links, so the local walkthrough is opened
+separately instead of attached to a model element.
 Generate the interactive viewer from the DSL with the commands below. Press
-**Space** to switch views; use the mouse wheel to zoom, and click a source
-module for its linked code. The static viewer does not include the DSL's
+**Space** to switch views; use the mouse wheel to zoom. The static viewer does not include the DSL's
 documentation and decision pages.
 
 Use Structurizr local with Java 21 or later. Download the official WAR from
@@ -31,7 +40,7 @@ java -jar /path/to/structurizr.war local .
 ```
 
 Open <http://localhost:8080>. Switch among **Context**, **Runtime**,
-**WebSearch**, **CliCreate**, **SearchCode**, and **CreateCode**. The local viewer provides zoom,
+**WebSearch**, **CliCreate**, **SearchConcepts**, **SearchCode**, and **CreateCode**. The local viewer provides zoom,
 element details, source links, and navigation among views. To explore the
 current and hypothetical models as separate interactive static sites, run:
 
@@ -43,6 +52,13 @@ java -jar /path/to/structurizr.war export -workspace proposal.dsl -format static
 Open `generated/baseline/site/index.html` and
 `/tmp/hs2-architecture-proposal/index.html`. Static exports are generated
 locally rather than committed with Structurizr's bundled JavaScript assets.
+
+To regenerate the animated SVG with the project's Domotion dependency, run
+this from `clients/web` using the configured login shell:
+
+```sh
+zsh -ic 'npx --no-install domotion animate ../../spikes/architecture-explorer/search-sequence.json -o ../../spikes/architecture-explorer/search-sequence.svg'
+```
 
 The checked-in DSL can be validated without the viewer:
 

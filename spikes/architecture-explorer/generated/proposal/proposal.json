@@ -8,7 +8,7 @@
   "model" : {
     "customElements" : [ {
       "description" : "Hypothetical cache in the web search path",
-      "id" : "36",
+      "id" : "47",
       "metadata" : "Proposed Rust module",
       "name" : "Search result cache",
       "properties" : {
@@ -17,10 +17,104 @@
       "relationships" : [ {
         "description" : "Misses query index",
         "destinationId" : "24",
-        "id" : "38",
-        "sourceId" : "36",
+        "id" : "49",
+        "sourceId" : "47",
         "tags" : "Relationship",
         "technology" : "Rust"
+      } ],
+      "tags" : "Element"
+    }, {
+      "description" : "Accepts the current page, match keys, cursor, warnings, and sidebar counts",
+      "id" : "41",
+      "metadata" : "Client state",
+      "name" : "Result projection",
+      "properties" : {
+        "structurizr.dsl.identifier" : "searchResults"
+      },
+      "tags" : "Element"
+    }, {
+      "description" : "GET /checkouts/{checkout}/tickets with page_size and filters",
+      "id" : "40",
+      "metadata" : "HTTP contract",
+      "name" : "Paged search request",
+      "properties" : {
+        "structurizr.dsl.identifier" : "searchPage"
+      },
+      "relationships" : [ {
+        "description" : "Returns rows and cursor",
+        "destinationId" : "41",
+        "id" : "46",
+        "sourceId" : "40",
+        "tags" : "Relationship",
+        "technology" : "JSON"
+      } ],
+      "tags" : "Element"
+    }, {
+      "description" : "Debounces the request and invalidates older generations",
+      "id" : "39",
+      "metadata" : "Client effect",
+      "name" : "Search scheduler",
+      "properties" : {
+        "structurizr.dsl.identifier" : "searchScheduler"
+      },
+      "relationships" : [ {
+        "description" : "Fetches first page",
+        "destinationId" : "40",
+        "id" : "45",
+        "sourceId" : "39",
+        "tags" : "Relationship",
+        "technology" : "HTTP"
+      } ],
+      "tags" : "Element"
+    }, {
+      "description" : "Coalesces typing; publishes structural edits immediately",
+      "id" : "38",
+      "metadata" : "Client state",
+      "name" : "Search projection",
+      "properties" : {
+        "structurizr.dsl.identifier" : "searchProjection"
+      },
+      "relationships" : [ {
+        "description" : "Schedules search",
+        "destinationId" : "39",
+        "id" : "44",
+        "sourceId" : "38",
+        "tags" : "Relationship",
+        "technology" : "Client state"
+      } ],
+      "tags" : "Element"
+    }, {
+      "description" : "Owns typed text, filter chips, and suggestions",
+      "id" : "37",
+      "metadata" : "Kerf state",
+      "name" : "SearchFieldModel",
+      "properties" : {
+        "structurizr.dsl.identifier" : "searchFieldModel"
+      },
+      "relationships" : [ {
+        "description" : "Publishes edit",
+        "destinationId" : "38",
+        "id" : "43",
+        "sourceId" : "37",
+        "tags" : "Relationship",
+        "technology" : "Kerf signal"
+      } ],
+      "tags" : "Element"
+    }, {
+      "description" : "Opens and focuses the workspace search editor",
+      "id" : "36",
+      "metadata" : "UI action",
+      "name" : "Search tickets control",
+      "properties" : {
+        "structurizr.dsl.identifier" : "searchControl"
+      },
+      "relationships" : [ {
+        "description" : "Opens editor",
+        "destinationId" : "37",
+        "id" : "42",
+        "sourceId" : "36",
+        "tags" : "Relationship",
+        "technology" : "UI event"
       } ],
       "tags" : "Element"
     }, {
@@ -138,8 +232,8 @@
         "technology" : "Rust"
       }, {
         "description" : "Checks cache",
-        "destinationId" : "36",
-        "id" : "37",
+        "destinationId" : "47",
+        "id" : "48",
         "sourceId" : "19",
         "tags" : "Relationship",
         "technology" : "Rust"
@@ -205,8 +299,7 @@
         "tags" : "Relationship",
         "technology" : "TypeScript"
       } ],
-      "tags" : "Element",
-      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/clients/web/src/features/workspace-search.ts"
+      "tags" : "Element"
     } ],
     "people" : [ {
       "description" : "Uses the web client or headless CLI",
@@ -340,7 +433,7 @@
           "title" : "Clients use the server API"
         } ],
         "sections" : [ {
-          "content" : "# Scope of this sample\n\nThis model follows only two paths: listing or searching tickets from the web\nclient, and creating a local Git-backed ticket from either the web client or CLI.\nThe source-module views are deliberately more detailed than the C4 runtime view.\nExternal providers, auth, WebSocket updates, terminal sessions, and the rest of\nHot Sheet 2 are outside this sample.\n\nThe model was reviewed against `docs/01-architecture.md`,\n`docs/04-core-server-cli.md`, and the source files linked from the feature-code\nelements. It is an authored example, not an automatically extracted graph.\n",
+          "content" : "# Scope of this sample\n\nThis model follows only two paths: listing or searching tickets from the web\nclient, and creating a local Git-backed ticket from either the web client or CLI.\nThe source-module views are deliberately more detailed than the C4 runtime view.\nThe search concepts view and companion interaction walkthrough connect the user\ncontrol, Kerf state, request, response, and rendered results. Their UI and data\nexamples are synthetic rather than a captured production session.\nExternal providers, auth, WebSocket updates, terminal sessions, and the rest of\nHot Sheet 2 are outside this sample.\n\nThe model was reviewed against `docs/01-architecture.md`,\n`docs/04-core-server-cli.md`, and the source files linked from the feature-code\nelements. It is an authored example, not an automatically extracted graph.\n",
           "filename" : "01-scope.md",
           "format" : "Markdown",
           "order" : 1,
@@ -454,6 +547,54 @@
         "vertices" : true
       },
       "elements" : [ {
+        "id" : "36",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "37",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "38",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "39",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "40",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "41",
+        "x" : 0,
+        "y" : 0
+      } ],
+      "key" : "SearchConcepts",
+      "name" : "Custom View: Client search state and request concepts",
+      "order" : 4,
+      "relationships" : [ {
+        "id" : "42"
+      }, {
+        "id" : "43"
+      }, {
+        "id" : "44"
+      }, {
+        "id" : "45"
+      }, {
+        "id" : "46"
+      } ],
+      "title" : "Client search state and request concepts"
+    }, {
+      "automaticLayout" : {
+        "edgeSeparation" : 50,
+        "nodeSeparation" : 200,
+        "rankDirection" : "LeftRight",
+        "rankSeparation" : 300,
+        "vertices" : true
+      },
+      "elements" : [ {
         "id" : "16",
         "x" : 0,
         "y" : 0
@@ -476,7 +617,7 @@
       } ],
       "key" : "SearchCode",
       "name" : "Custom View: Source modules for web ticket search",
-      "order" : 5,
+      "order" : 6,
       "relationships" : [ {
         "id" : "26"
       }, {
@@ -522,7 +663,7 @@
       } ],
       "key" : "CreateCode",
       "name" : "Custom View: Source modules for ticket creation",
-      "order" : 6,
+      "order" : 7,
       "relationships" : [ {
         "id" : "27"
       }, {
@@ -564,13 +705,13 @@
         "x" : 0,
         "y" : 0
       }, {
-        "id" : "36",
+        "id" : "47",
         "x" : 0,
         "y" : 0
       } ],
       "key" : "ProposalSearchCode",
       "name" : "Custom View: Hypothetical cache added to web ticket search",
-      "order" : 7,
+      "order" : 8,
       "relationships" : [ {
         "id" : "26"
       }, {
@@ -580,9 +721,9 @@
       }, {
         "id" : "31"
       }, {
-        "id" : "37"
+        "id" : "48"
       }, {
-        "id" : "38"
+        "id" : "49"
       } ],
       "title" : "Hypothetical cache added to web ticket search"
     } ],
@@ -632,6 +773,16 @@
         "id" : "12",
         "order" : "3",
         "response" : false
+      }, {
+        "description" : "Returns rows, cursor, counts, and source errors",
+        "id" : "11",
+        "order" : "4",
+        "response" : true
+      }, {
+        "description" : "Displays current matching rows",
+        "id" : "8",
+        "order" : "5",
+        "response" : true
       } ]
     }, {
       "automaticLayout" : {
@@ -659,7 +810,7 @@
       "externalBoundariesVisible" : false,
       "key" : "CliCreate",
       "name" : "Dynamic View: Hot Sheet 2",
-      "order" : 4,
+      "order" : 5,
       "relationships" : [ {
         "description" : "Runs hotsheet-cli new",
         "id" : "10",
