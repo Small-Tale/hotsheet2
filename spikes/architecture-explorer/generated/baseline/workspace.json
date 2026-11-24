@@ -1,0 +1,629 @@
+{
+  "configuration" : {
+    "scope" : "SoftwareSystem"
+  },
+  "description" : "A focused, source-linked architecture sample",
+  "documentation" : { },
+  "id" : 0,
+  "model" : {
+    "customElements" : [ {
+      "description" : "Reads and writes ticket files",
+      "id" : "25",
+      "metadata" : "Rust core module",
+      "name" : "Filesystem store",
+      "properties" : {
+        "structurizr.dsl.identifier" : "fsStore"
+      },
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/crates/hotsheet-ticketing/src/store.rs"
+    }, {
+      "description" : "Queries and updates searchable rows",
+      "id" : "24",
+      "metadata" : "Rust core module",
+      "name" : "Ticket index",
+      "properties" : {
+        "structurizr.dsl.identifier" : "sqliteIndex"
+      },
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/crates/hotsheet-index/src/lib.rs"
+    }, {
+      "description" : "Creates Git-backed tickets",
+      "id" : "23",
+      "metadata" : "Rust core module",
+      "name" : "Ticket operations",
+      "properties" : {
+        "structurizr.dsl.identifier" : "ticketOps"
+      },
+      "relationships" : [ {
+        "description" : "Writes file",
+        "destinationId" : "25",
+        "id" : "35",
+        "sourceId" : "23",
+        "tags" : "Relationship",
+        "technology" : "Rust"
+      } ],
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/crates/hotsheet-ticketing/src/ops.rs"
+    }, {
+      "description" : "Orders pages across sources",
+      "id" : "22",
+      "metadata" : "Rust core module",
+      "name" : "Checkout page merge",
+      "properties" : {
+        "structurizr.dsl.identifier" : "checkoutPage"
+      },
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/crates/hotsheet-ticketing/src/checkout_page.rs"
+    }, {
+      "description" : "Lists and creates tickets headlessly",
+      "id" : "21",
+      "metadata" : "Rust module",
+      "name" : "CLI ticket commands",
+      "properties" : {
+        "structurizr.dsl.identifier" : "cliTickets"
+      },
+      "relationships" : [ {
+        "description" : "Creates ticket",
+        "destinationId" : "23",
+        "id" : "33",
+        "sourceId" : "21",
+        "tags" : "Relationship",
+        "technology" : "Rust"
+      }, {
+        "description" : "Lists rows",
+        "destinationId" : "24",
+        "id" : "34",
+        "sourceId" : "21",
+        "tags" : "Relationship",
+        "technology" : "Rust"
+      } ],
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/crates/hotsheet-cli/src/dispatch/tickets.rs"
+    }, {
+      "description" : "Creates a ticket in the selected source",
+      "id" : "20",
+      "metadata" : "Rust module",
+      "name" : "Ticket create route",
+      "properties" : {
+        "structurizr.dsl.identifier" : "serverCreate"
+      },
+      "relationships" : [ {
+        "description" : "Creates ticket",
+        "destinationId" : "23",
+        "id" : "32",
+        "sourceId" : "20",
+        "tags" : "Relationship",
+        "technology" : "Rust"
+      } ],
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/crates/hotsheet-server/src/routes/ticket_writes.rs"
+    }, {
+      "description" : "Merges bounded pages from linked sources",
+      "id" : "19",
+      "metadata" : "Rust module",
+      "name" : "Checkout listing route",
+      "properties" : {
+        "structurizr.dsl.identifier" : "serverList"
+      },
+      "relationships" : [ {
+        "description" : "Merges pages",
+        "destinationId" : "22",
+        "id" : "30",
+        "sourceId" : "19",
+        "tags" : "Relationship",
+        "technology" : "Rust"
+      }, {
+        "description" : "Queries rows",
+        "destinationId" : "24",
+        "id" : "31",
+        "sourceId" : "19",
+        "tags" : "Relationship",
+        "technology" : "Rust"
+      } ],
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/crates/hotsheet-server/src/routes/checkouts/listing.rs"
+    }, {
+      "description" : "Calls checkout ticket routes",
+      "id" : "18",
+      "metadata" : "TypeScript module",
+      "name" : "Web API client",
+      "properties" : {
+        "structurizr.dsl.identifier" : "webApi"
+      },
+      "relationships" : [ {
+        "description" : "GET tickets",
+        "destinationId" : "19",
+        "id" : "28",
+        "sourceId" : "18",
+        "tags" : "Relationship",
+        "technology" : "HTTP"
+      }, {
+        "description" : "POST tickets",
+        "destinationId" : "20",
+        "id" : "29",
+        "sourceId" : "18",
+        "tags" : "Relationship",
+        "technology" : "HTTP"
+      } ],
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/clients/web/src/api.ts"
+    }, {
+      "description" : "Submits new tickets",
+      "id" : "17",
+      "metadata" : "TypeScript feature",
+      "name" : "Web ticket workflow",
+      "properties" : {
+        "structurizr.dsl.identifier" : "webCreate"
+      },
+      "relationships" : [ {
+        "description" : "Submits ticket",
+        "destinationId" : "18",
+        "id" : "27",
+        "sourceId" : "17",
+        "tags" : "Relationship",
+        "technology" : "TypeScript"
+      } ],
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/clients/web/src/features/ticket-workflows.ts"
+    }, {
+      "description" : "Loads checkout ticket pages",
+      "id" : "16",
+      "metadata" : "TypeScript feature",
+      "name" : "Web ticket search",
+      "properties" : {
+        "structurizr.dsl.identifier" : "webSearch"
+      },
+      "relationships" : [ {
+        "description" : "Requests page",
+        "destinationId" : "18",
+        "id" : "26",
+        "sourceId" : "16",
+        "tags" : "Relationship",
+        "technology" : "TypeScript"
+      } ],
+      "tags" : "Element",
+      "url" : "https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/clients/web/src/features/workspace-search.ts"
+    } ],
+    "people" : [ {
+      "description" : "Uses the web client or headless CLI",
+      "id" : "1",
+      "name" : "Developer",
+      "properties" : {
+        "structurizr.dsl.identifier" : "developer"
+      },
+      "relationships" : [ {
+        "description" : "Uses",
+        "destinationId" : "3",
+        "id" : "8",
+        "sourceId" : "1",
+        "tags" : "Relationship",
+        "technology" : "Browser"
+      }, {
+        "description" : "Uses",
+        "destinationId" : "2",
+        "id" : "9",
+        "linkedRelationshipId" : "8",
+        "sourceId" : "1",
+        "technology" : "Browser"
+      }, {
+        "description" : "Runs",
+        "destinationId" : "5",
+        "id" : "10",
+        "sourceId" : "1",
+        "tags" : "Relationship",
+        "technology" : "Terminal"
+      } ],
+      "tags" : "Element,Person"
+    } ],
+    "softwareSystems" : [ {
+      "containers" : [ {
+        "description" : "Searches and creates tickets",
+        "documentation" : { },
+        "id" : "3",
+        "name" : "Web client",
+        "properties" : {
+          "structurizr.dsl.identifier" : "web"
+        },
+        "relationships" : [ {
+          "description" : "Requests and creates tickets",
+          "destinationId" : "4",
+          "id" : "11",
+          "sourceId" : "3",
+          "tags" : "Relationship",
+          "technology" : "HTTP"
+        } ],
+        "tags" : "Element,Container",
+        "technology" : "TypeScript / Kerf"
+      }, {
+        "description" : "Hosts checkout ticket routes",
+        "documentation" : { },
+        "id" : "4",
+        "name" : "Server",
+        "properties" : {
+          "structurizr.dsl.identifier" : "server"
+        },
+        "relationships" : [ {
+          "description" : "Queries and updates local rows",
+          "destinationId" : "7",
+          "id" : "12",
+          "sourceId" : "4",
+          "tags" : "Relationship",
+          "technology" : "Rust API"
+        }, {
+          "description" : "Creates tickets through the selected local provider",
+          "destinationId" : "6",
+          "id" : "13",
+          "sourceId" : "4",
+          "tags" : "Relationship",
+          "technology" : "Rust API"
+        } ],
+        "tags" : "Element,Container",
+        "technology" : "Rust / Axum"
+      }, {
+        "description" : "Runs ticket commands without a server",
+        "documentation" : { },
+        "id" : "5",
+        "name" : "CLI",
+        "properties" : {
+          "structurizr.dsl.identifier" : "cli"
+        },
+        "relationships" : [ {
+          "description" : "Queries local rows",
+          "destinationId" : "7",
+          "id" : "14",
+          "sourceId" : "5",
+          "tags" : "Relationship",
+          "technology" : "Rust API"
+        }, {
+          "description" : "Creates tickets directly",
+          "destinationId" : "6",
+          "id" : "15",
+          "sourceId" : "5",
+          "tags" : "Relationship",
+          "technology" : "Rust API"
+        } ],
+        "tags" : "Element,Container",
+        "technology" : "Rust / Clap"
+      }, {
+        "description" : "Authoritative ticket files",
+        "documentation" : { },
+        "id" : "6",
+        "name" : "Git ticket store",
+        "properties" : {
+          "structurizr.dsl.identifier" : "store"
+        },
+        "tags" : "Element,Container",
+        "technology" : "Markdown / Git"
+      }, {
+        "description" : "Disposable ticket projection",
+        "documentation" : { },
+        "id" : "7",
+        "name" : "Local search index",
+        "properties" : {
+          "structurizr.dsl.identifier" : "index"
+        },
+        "tags" : "Element,Container",
+        "technology" : "SQLite / FTS5"
+      } ],
+      "description" : "Local ticket management across web, server, CLI, and shared Rust crates",
+      "documentation" : {
+        "decisions" : [ {
+          "content" : "# 1. Clients use the server API\n\nDate: 2026-11-24\n\nStatus: Accepted\n\n## Context\n\nThe project needs the web and future native clients to share one server contract.\n\n## Decision\n\nClients consume the server API. The CLI also supports direct-to-disk operation\nwithout a running server.\n\n## Source\n\nSee `docs/01-architecture.md` sections 1.1-1.3 and\n`docs/09-technology-decisions.md` section 9.5 for the authoritative discussion.\nThis record exists to demonstrate Structurizr's decision navigation.\n",
+          "date" : "2026-11-23T16:00:00Z",
+          "format" : "Markdown",
+          "id" : "1",
+          "status" : "Proposed",
+          "title" : "Clients use the server API"
+        } ],
+        "sections" : [ {
+          "content" : "# Scope of this sample\n\nThis model follows only two paths: listing or searching tickets from the web\nclient, and creating a local Git-backed ticket from either the web client or CLI.\nThe source-module views are deliberately more detailed than the C4 runtime view.\nExternal providers, auth, WebSocket updates, terminal sessions, and the rest of\nHot Sheet 2 are outside this sample.\n\nThe model was reviewed against `docs/01-architecture.md`,\n`docs/04-core-server-cli.md`, and the source files linked from the feature-code\nelements. It is an authored example, not an automatically extracted graph.\n",
+          "filename" : "01-scope.md",
+          "format" : "Markdown",
+          "order" : 1,
+          "title" : ""
+        } ]
+      },
+      "id" : "2",
+      "name" : "Hot Sheet 2",
+      "properties" : {
+        "structurizr.dsl.identifier" : "hs2"
+      },
+      "tags" : "Element,Software System"
+    } ]
+  },
+  "name" : "Hot Sheet 2: ticket search and creation",
+  "properties" : {
+    "structurizr.inspection.error" : "0",
+    "structurizr.inspection.info" : "0",
+    "structurizr.inspection.ignore" : "0",
+    "structurizr.inspection.warning" : "0"
+  },
+  "views" : {
+    "configuration" : {
+      "styles" : {
+        "elements" : [ {
+          "background" : "#f1f5f9",
+          "color" : "#172033",
+          "fontSize" : 20,
+          "height" : 190,
+          "stroke" : "#64748b",
+          "tag" : "Element",
+          "width" : 320
+        }, {
+          "background" : "#dbeafe",
+          "tag" : "Person"
+        }, {
+          "background" : "#d7e8dc",
+          "tag" : "Software System"
+        } ],
+        "relationships" : [ {
+          "color" : "#475569",
+          "fontSize" : 17,
+          "style" : "Solid",
+          "tag" : "Relationship",
+          "width" : 150
+        } ]
+      },
+      "terminology" : { }
+    },
+    "containerViews" : [ {
+      "automaticLayout" : {
+        "edgeSeparation" : 50,
+        "nodeSeparation" : 50,
+        "rankDirection" : "LeftRight",
+        "rankSeparation" : 100,
+        "vertices" : true
+      },
+      "description" : "The five runtime and storage boundaries",
+      "elements" : [ {
+        "id" : "1",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "3",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "4",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "5",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "6",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "7",
+        "x" : 0,
+        "y" : 0
+      } ],
+      "externalSoftwareSystemBoundariesVisible" : false,
+      "key" : "Runtime",
+      "name" : "Container View: Hot Sheet 2",
+      "order" : 2,
+      "relationships" : [ {
+        "id" : "10"
+      }, {
+        "id" : "11"
+      }, {
+        "id" : "12"
+      }, {
+        "id" : "13"
+      }, {
+        "id" : "14"
+      }, {
+        "id" : "15"
+      }, {
+        "id" : "8"
+      } ],
+      "softwareSystemId" : "2"
+    } ],
+    "customViews" : [ {
+      "automaticLayout" : {
+        "edgeSeparation" : 50,
+        "nodeSeparation" : 200,
+        "rankDirection" : "LeftRight",
+        "rankSeparation" : 300,
+        "vertices" : true
+      },
+      "elements" : [ {
+        "id" : "16",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "18",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "19",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "22",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "24",
+        "x" : 0,
+        "y" : 0
+      } ],
+      "key" : "SearchCode",
+      "name" : "Custom View: Source modules for web ticket search",
+      "order" : 5,
+      "relationships" : [ {
+        "id" : "26"
+      }, {
+        "id" : "28"
+      }, {
+        "id" : "30"
+      }, {
+        "id" : "31"
+      } ],
+      "title" : "Source modules for web ticket search"
+    }, {
+      "automaticLayout" : {
+        "edgeSeparation" : 50,
+        "nodeSeparation" : 200,
+        "rankDirection" : "LeftRight",
+        "rankSeparation" : 300,
+        "vertices" : true
+      },
+      "elements" : [ {
+        "id" : "17",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "18",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "20",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "21",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "23",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "25",
+        "x" : 0,
+        "y" : 0
+      } ],
+      "key" : "CreateCode",
+      "name" : "Custom View: Source modules for ticket creation",
+      "order" : 6,
+      "relationships" : [ {
+        "id" : "27"
+      }, {
+        "id" : "29"
+      }, {
+        "id" : "32"
+      }, {
+        "id" : "33"
+      }, {
+        "id" : "35"
+      } ],
+      "title" : "Source modules for ticket creation"
+    } ],
+    "dynamicViews" : [ {
+      "automaticLayout" : {
+        "edgeSeparation" : 50,
+        "nodeSeparation" : 50,
+        "rankDirection" : "LeftRight",
+        "rankSeparation" : 100,
+        "vertices" : true
+      },
+      "description" : "Search tickets in the web client",
+      "elementId" : "2",
+      "elements" : [ {
+        "id" : "1",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "3",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "4",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "7",
+        "x" : 0,
+        "y" : 0
+      } ],
+      "externalBoundariesVisible" : false,
+      "key" : "WebSearch",
+      "name" : "Dynamic View: Hot Sheet 2",
+      "order" : 3,
+      "relationships" : [ {
+        "description" : "Enters a search",
+        "id" : "8",
+        "order" : "1",
+        "response" : false
+      }, {
+        "description" : "Requests a checkout page",
+        "id" : "11",
+        "order" : "2",
+        "response" : false
+      }, {
+        "description" : "Queries local ticket rows",
+        "id" : "12",
+        "order" : "3",
+        "response" : false
+      } ]
+    }, {
+      "automaticLayout" : {
+        "edgeSeparation" : 50,
+        "nodeSeparation" : 50,
+        "rankDirection" : "LeftRight",
+        "rankSeparation" : 100,
+        "vertices" : true
+      },
+      "description" : "Create a ticket without the server",
+      "elementId" : "2",
+      "elements" : [ {
+        "id" : "1",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "5",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "6",
+        "x" : 0,
+        "y" : 0
+      } ],
+      "externalBoundariesVisible" : false,
+      "key" : "CliCreate",
+      "name" : "Dynamic View: Hot Sheet 2",
+      "order" : 4,
+      "relationships" : [ {
+        "description" : "Runs hotsheet-cli new",
+        "id" : "10",
+        "order" : "1",
+        "response" : false
+      }, {
+        "description" : "Writes the ticket file",
+        "id" : "15",
+        "order" : "2",
+        "response" : false
+      } ]
+    } ],
+    "systemContextViews" : [ {
+      "automaticLayout" : {
+        "edgeSeparation" : 50,
+        "nodeSeparation" : 50,
+        "rankDirection" : "LeftRight",
+        "rankSeparation" : 100,
+        "vertices" : true
+      },
+      "description" : "The developer uses Hot Sheet 2 through two clients",
+      "elements" : [ {
+        "id" : "1",
+        "x" : 0,
+        "y" : 0
+      }, {
+        "id" : "2",
+        "x" : 0,
+        "y" : 0
+      } ],
+      "enterpriseBoundaryVisible" : true,
+      "key" : "Context",
+      "name" : "System Context View: Hot Sheet 2",
+      "order" : 1,
+      "relationships" : [ {
+        "id" : "9"
+      } ],
+      "softwareSystemId" : "2"
+    } ]
+  }
+}
