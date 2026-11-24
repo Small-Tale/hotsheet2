@@ -13,21 +13,41 @@ running C4 containers. Click a code element in the viewer for its source link.
 The model is illustrative and scoped to local Git ticket data; it does not claim
 to cover external providers, auth, watcher events, or the whole application.
 
-## Explore
+## Watch the real search flow
+
+Open the [side-by-side playback](real-playback.html). Its left pane shows actual
+Hot Sheet browser frames at five checkpoints; the right pane shows observed
+client DOM state, the HTTP request and response, and the real isolated Rust
+server's boundary state. The [Domotion animation](real-sequence.svg) plays the
+same checkpoints, and the [browser video](real-capture/actual-client.webm)
+shows the uninterrupted UI interaction.
+
+The capture uses a synthetic 12-ticket Git store. The project-picker shell is
+stubbed so the browser can open that disposable checkout; ticket reads go to
+the real server. The test holds the first search response briefly after the
+server answers to make the before/after state visible. The server code path
+shown in the playback is inferred from source rather than traced internally.
+Search itself is read-only, so no persistent server state changes. The
+[capture data](real-capture/capture.json) records the actual query parameters,
+status, result identity, and sampled DOM state.
+
+Regenerate the capture from the repository root after building the isolated
+fixture binaries, then render the side-by-side animation from `clients/web`:
+
+```sh
+cargo build -p hotsheet-cli -p hotsheet-server --bins --features hotsheet-aitools/test-permission-vault
+cd clients/web
+zsh -ic 'HOTSHEET_ARCHITECTURE_CAPTURE=1 npx playwright test tests/architecture-capture.spec.ts --workers=1'
+zsh -ic 'npx --no-install domotion animate ../../spikes/architecture-explorer/real-sequence.json -o ../../spikes/architecture-explorer/real-sequence.svg'
+```
+
+## Explore the architecture model
 
 The branch includes [runtime](generated/baseline/images/Runtime.png),
 [search path](generated/baseline/images/SearchCode.png), and
 [creation path](generated/baseline/images/CreateCode.png) previews. The
 **SearchConcepts** view in Structurizr goes further into the client's state and
 request pipeline.
-For a deeper view, open the [interactive web search walkthrough](search-walkthrough.html)
-or its [Domotion animated SVG](search-sequence.svg). The walkthrough shows the
-Search tickets control, typed query, client state, example HTTP request and
-response, server work, and result rendering. Its UI and ticket rows are
-schematic synthetic examples, not a capture of the running application.
-The walkthrough links relevant source and documentation at each step. Structurizr
-accepts absolute URLs for element links, so the local walkthrough is opened
-separately instead of attached to a model element.
 Generate the interactive viewer from the DSL with the commands below. Press
 **Space** to switch views; use the mouse wheel to zoom. The static viewer does not include the DSL's
 documentation and decision pages.
@@ -53,12 +73,10 @@ Open `generated/baseline/site/index.html` and
 `/tmp/hs2-architecture-proposal/index.html`. Static exports are generated
 locally rather than committed with Structurizr's bundled JavaScript assets.
 
-To regenerate the animated SVG with the project's Domotion dependency, run
-this from `clients/web` using the configured login shell:
-
-```sh
-zsh -ic 'npx --no-install domotion animate ../../spikes/architecture-explorer/search-sequence.json -o ../../spikes/architecture-explorer/search-sequence.svg'
-```
+The earlier [concept-only sketch](search-walkthrough.html) remains in the spike
+as a comparison; the recorded playback above is the review artifact for the
+client and server interaction. Structurizr accepts absolute URLs for element
+links, so portable local walkthroughs open separately from model nodes.
 
 The checked-in DSL can be validated without the viewer:
 
@@ -76,7 +94,7 @@ to JSON, then compare stable DSL identifiers and relationships:
 mkdir -p /tmp/hs2-architecture-before /tmp/hs2-architecture-after
 java -jar /path/to/structurizr.war export -workspace workspace.dsl -format json -output /tmp/hs2-architecture-before
 java -jar /path/to/structurizr.war export -workspace proposal.dsl -format json -output /tmp/hs2-architecture-after
-node diff.mjs /tmp/hs2-architecture-before/workspace.json /tmp/hs2-architecture-after/proposal.json
+zsh -ic 'node diff.mjs /tmp/hs2-architecture-before/workspace.json /tmp/hs2-architecture-after/proposal.json'
 ```
 
 For historical comparison, export `workspace.dsl` from two Git revisions and

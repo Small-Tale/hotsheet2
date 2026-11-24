@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hot Sheet 2 · Real search capture</title>
+  <style>
+    :root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #14243a; background: #e8eef6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    .frame { width: 1920px; min-height: 1080px; margin: auto; padding: 35px 40px; background: #f7f9fc; }
+    .top { display: flex; justify-content: space-between; align-items: start; gap: 30px; }
+    .eyebrow { color: #1965a5; font-size: 12px; font-weight: 800; letter-spacing: .15em; text-transform: uppercase; }
+    h1 { margin: 5px 0 4px; font-size: 34px; letter-spacing: -.04em; }
+    .sub { margin: 0; color: #52637a; font-size: 15px; }
+    .toplinks { display: flex; gap: 18px; padding-top: 16px; white-space: nowrap; font-size: 14px; font-weight: 700; }
+    a { color: #125a9b; text-underline-offset: 2px; }
+    .steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; margin: 23px 0 18px; }
+    .step { border: 1px solid #c8d6e5; border-radius: 10px; background: white; color: #243750; min-height: 72px; padding: 10px 13px; text-align: left; cursor: pointer; font: inherit; }
+    .step[aria-current="step"] { background: #e4f2ff; border-color: #2a76b6; box-shadow: 0 0 0 2px #9bc8ed inset; }
+    .step small { display: block; color: #276fa8; font-weight: 800; font-size: 11px; margin-bottom: 5px; letter-spacing: .07em; }
+    .step strong { font-size: 15px; }
+    .content { display: grid; grid-template-columns: 1200px 1fr; gap: 18px; }
+    .card { background: white; border: 1px solid #cedbe8; border-radius: 14px; overflow: hidden; }
+    .card-head { height: 47px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; background: #edf3f8; border-bottom: 1px solid #d7e2ec; font-size: 14px; font-weight: 750; }
+    .card-head span:last-child { color: #526985; font-size: 12px; font-weight: 600; }
+    #client-image { display: block; width: 1200px; height: 750px; object-fit: contain; background: white; }
+    .right { padding: 16px; min-height: 797px; }
+    .right h2 { font-size: 20px; margin: 0 0 8px; }
+    .explain { font-size: 13px; line-height: 1.4; color: #4a5e75; margin: 0 0 14px; min-height: 36px; }
+    .layer { border: 1px solid #ccdae8; border-radius: 11px; margin: 9px 0; background: #fbfdff; overflow: hidden; }
+    .layer h3 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 12px; background: #edf4fa; color: #1c527f; font-size: 13px; }
+    .layer h3 em { margin-left: auto; font-size: 10px; font-style: normal; color: #4e6b86; text-transform: uppercase; letter-spacing: .08em; }
+    .layer pre { min-height: 54px; margin: 0; padding: 10px 12px; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #203750; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .connector { margin: -2px 0 -2px 15px; font-size: 11px; font-weight: 800; color: #2d75ad; }
+    .evidence { display: flex; gap: 12px; flex-wrap: wrap; border-top: 1px solid #dae4ee; margin-top: 12px; padding-top: 12px; font-size: 11px; }
+    .inferred { padding: 11px 12px; margin-top: 11px; border: 1px dashed #b9cce0; border-radius: 10px; background: #f6f9fc; }
+    .inferred b { display: block; font-size: 11px; color: #566d86; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
+    .path { display: flex; gap: 6px; align-items: center; font-size: 11px; font-weight: 750; }
+    .path span { background: #e7f0f8; padding: 7px 8px; border-radius: 6px; }
+    .path i { font-style: normal; color: #4480b2; }
+    .foot { margin-top: 12px; color: #667790; font-size: 12px; }
+    @media (max-width: 1950px) { .frame { margin: 0; } }
+  </style>
+</head>
+<body>
+  <main class="frame">
+    <header class="top">
+      <div><div class="eyebrow">HS2-MW7T1C / recorded client and server</div><h1>Search tickets across the actual app and wire</h1><p class="sub">Real Hot Sheet client and isolated Rust server; synthetic Git tickets. Select a checkpoint to inspect synchronized evidence.</p></div>
+      <div class="toplinks"><a href="real-capture/actual-client.webm">Play uncut client video</a><a href="generated/baseline/site/index.html">Architecture views</a><a href="README.md">Method and limits</a></div>
+    </header>
+    <nav class="steps" aria-label="Captured checkpoints">
+      <button class="step" data-step="0" aria-current="step"><small>01 · CLIENT</small><strong>Project open</strong></button>
+      <button class="step" data-step="1"><small>02 · CLICK</small><strong>Open Search tickets</strong></button>
+      <button class="step" data-step="2"><small>03 · WIRE</small><strong>Send query</strong></button>
+      <button class="step" data-step="3"><small>04 · SERVER</small><strong>Answer ready</strong></button>
+      <button class="step" data-step="4"><small>05 · CLIENT</small><strong>Render result</strong></button>
+    </nav>
+    <div class="content">
+      <section class="card" aria-label="Actual client capture">
+        <div class="card-head"><span>Actual Hot Sheet 2 browser frame</span><span id="frame-caption">Before search</span></div>
+        <img id="client-image" src="real-capture/01-project-open.png" alt="Captured Hot Sheet client">
+      </section>
+      <section class="card right" aria-label="Observed client and server state">
+        <h2 id="stage-title">Project open</h2>
+        <p class="explain" id="stage-explain"></p>
+        <div class="layer"><h3>Client DOM state <em>observed</em></h3><pre id="client-state"></pre></div>
+        <div class="connector">request goes to server</div>
+        <div class="layer"><h3>HTTP boundary <em>observed</em></h3><pre id="wire-state"></pre></div>
+        <div class="connector">response returns to client</div>
+        <div class="layer"><h3>Rust server <em>observed boundary</em></h3><pre id="server-state"></pre></div>
+        <div class="inferred"><b>Conceptual path from source · not runtime traced</b><div class="path"><span>Axum listing route</span><i>→</i><span>Checkout page merge</span><i>→</i><span>SQLite ticket index</span></div></div>
+        <div class="evidence"><a href="https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/clients/web/src/features/workspace-search.ts">Client search logic</a><a href="https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/clients/web/src/api.ts">HTTP client</a><a href="https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/crates/hotsheet-server/src/routes/checkouts/listing.rs">Server route</a><a href="https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/crates/hotsheet-ticketing/src/checkout_page.rs">Page merge</a><a href="https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/docs/01-architecture.md">Architecture doc</a><a href="https://github.com/Small-Tale/hotsheet2/blob/c85634ec5/docs/ux-components.md">UI doc</a></div>
+      </section>
+    </div>
+    <p class="foot">The browser test holds the first response briefly after the real server answers, solely to expose the before/after frames. Internal Rust function transitions are inferred from source, not instrumented in this capture. Search is read-only, so the server has no persistent state mutation.</p>
+  </main>
+  <script src="real-capture/capture-data.js"></script>
+  <script>
+    const capture = window.HS2_CAPTURE;
+    const stages = [
+      ['Project open', 'The browser loads a real list from the isolated server before the search action.', 'Before search'],
+      ['Search control clicked', 'Playwright clicks the actual Search tickets button. Kerf opens and focuses the search field.', 'Field open'],
+      ['Query sent', 'The browser requests a bounded ticket page. The captured URL parameters are from the actual Api client.', 'Request in flight'],
+      ['Server answered', 'The real Rust server returned HTTP 200 and one synthetic ticket. Delivery is held briefly by the capture harness.', 'Answer held at bridge'],
+      ['Result rendered', 'The browser receives the response; the actual ticket list now shows the matching row.', 'Result visible'],
+    ];
+    const $ = (id) => document.getElementById(id);
+    function show(index) {
+      const step = capture.steps[index], [title, explanation, caption] = stages[index];
+      document.querySelectorAll('.step').forEach((button, i) => button.setAttribute('aria-current', i === index ? 'step' : 'false'));
+      $('client-image').src = `real-capture/${step.image}`;
+      $('stage-title').textContent = title;
+      $('stage-explain').textContent = explanation;
+      $('frame-caption').textContent = caption;
+      const client = step.client;
+      $('client-state').textContent = `searchOpen: ${client.searchOpen}\nquery: ${JSON.stringify(client.searchText)}\nvisible rows: ${client.visibleRows.length}${client.visibleRows.length === 1 ? ` (${client.visibleRows[0]})` : ''}`;
+      const wire = step.wire;
+      $('wire-state').textContent = wire.method
+        ? `${wire.method} ${wire.path}\ntext=${wire.query.text}; collection=${wire.query.collection}\npage_size=${wire.query.page_size}; sort=${wire.query.sort}\n${wire.status ? `HTTP ${wire.status}; ${wire.items.length} item(s); cursor=${wire.nextCursor ?? 'none'}` : 'waiting for server response'}`
+        : 'No search request yet';
+      const server = step.server;
+      $('server-state').textContent = `${server.phase}${server.tickets ? `\nfixture tickets: ${server.tickets}` : ''}${server.rows !== undefined ? `\nmatching rows: ${server.rows}` : ''}${wire.serverMs !== undefined ? `\nproxied server round trip: ${wire.serverMs} ms` : ''}`;
+    }
+    document.querySelectorAll('.step').forEach((button) => button.addEventListener('click', () => show(Number(button.dataset.step))));
+    show(0);
+  </script>
+</body>
+</html>

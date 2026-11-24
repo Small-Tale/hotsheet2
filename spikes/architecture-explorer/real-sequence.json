@@ -1,0 +1,12 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "cursor": "auto",
+  "frames": [
+    { "input": "real-playback.html", "duration": 1600, "transition": { "type": "crossfade", "duration": 240 } },
+    { "continue": true, "duration": 1700, "actions": [{ "type": "click", "selector": "[data-step='1']" }], "transition": { "type": "crossfade", "duration": 240 } },
+    { "continue": true, "duration": 1900, "actions": [{ "type": "click", "selector": "[data-step='2']" }], "transition": { "type": "crossfade", "duration": 240 } },
+    { "continue": true, "duration": 1900, "actions": [{ "type": "click", "selector": "[data-step='3']" }], "transition": { "type": "crossfade", "duration": 240 } },
+    { "continue": true, "duration": 2700, "actions": [{ "type": "click", "selector": "[data-step='4']" }] }
+  ]
+}
