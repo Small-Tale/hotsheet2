@@ -203,3 +203,122 @@ pub struct EnvironmentResponse {
     #[prost(string, repeated, tag = "1")]
     pub names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
+/// Replaces the process-local configuration for one connection. Repeating the
+/// same request is idempotent. Hosts resend after process restart or changes.
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct TicketSourceConfigureRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub locator: ::prost::alloc::string::String,
+    #[prost(map = "string, string", tag = "3")]
+    pub settings: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+    /// Keys match declared secret settings. Values are resolved by the host and
+    /// live only in memory. An empty map replaces any previously provided secrets.
+    #[prost(map = "string, string", tag = "4")]
+    pub credentials: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceDescribeRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+}
+/// Describes the configured connection. Feature names match ProviderCapabilities;
+/// omitted features are unsupported, and query fields use TicketQuery names.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceDescription {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "2")]
+    pub features: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "3")]
+    pub query_fields: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceParseNativeIdRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    /// Provider URL, native id, or provider-defined short form.
+    #[prost(string, tag = "2")]
+    pub input: ::prost::alloc::string::String,
+}
+/// Native ids are meaningful only within their connection.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceRef {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub native_id: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceWatchRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    /// Opaque provider position. Omit for a new subscription. On reconnect, use
+    /// the cursor from the most recent event applied by the host.
+    #[prost(string, optional, tag = "2")]
+    pub cursor: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceChange {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(enumeration = "TicketSourceChangeKind", tag = "2")]
+    pub kind: i32,
+    #[prost(string, tag = "3")]
+    pub cursor: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceGetAttachmentRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub attachment_id: ::prost::alloc::string::String,
+    #[prost(bool, tag = "3")]
+    pub original: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceChunk {
+    /// Zero-based byte position in the attachment.
+    #[prost(uint64, tag = "1")]
+    pub offset: u64,
+    /// Chunks are contiguous and carry at most 1 MiB of data each.
+    #[prost(bytes = "vec", tag = "2")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TicketSourceChangeKind {
+    Unspecified = 0,
+    Upsert = 1,
+    Delete = 2,
+}
+impl TicketSourceChangeKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TICKET_SOURCE_CHANGE_KIND_UNSPECIFIED",
+            Self::Upsert => "TICKET_SOURCE_CHANGE_KIND_UPSERT",
+            Self::Delete => "TICKET_SOURCE_CHANGE_KIND_DELETE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TICKET_SOURCE_CHANGE_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "TICKET_SOURCE_CHANGE_KIND_UPSERT" => Some(Self::Upsert),
+            "TICKET_SOURCE_CHANGE_KIND_DELETE" => Some(Self::Delete),
+            _ => None,
+        }
+    }
+}

@@ -20,6 +20,7 @@ pub mod diagnostics;
 mod error;
 pub mod handshake;
 pub mod serve;
+pub mod ticket_source;
 pub mod wire;
 
 #[cfg(feature = "regen")]

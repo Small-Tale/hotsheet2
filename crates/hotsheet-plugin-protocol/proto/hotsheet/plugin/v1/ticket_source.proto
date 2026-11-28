@@ -1,0 +1,84 @@
+// The ticket_source capability (docs/38 §38.8, HS2-5P32MR).
+// RPCs use the "ticket_source.<Method>" names over either negotiated stdio
+// transport. Streaming RPC replies carry these results as $/stream items
+// and finish with Empty (or PluginError).
+syntax = "proto3";
+
+package hotsheet.plugin.v1;
+
+import "hotsheet/plugin/v1/envelope.proto";
+
+service TicketSource {
+  rpc Configure(TicketSourceConfigureRequest) returns (Empty);
+  rpc Describe(TicketSourceDescribeRequest) returns (TicketSourceDescription);
+  rpc ParseNativeId(TicketSourceParseNativeIdRequest) returns (TicketSourceRef);
+  rpc Watch(TicketSourceWatchRequest) returns (stream TicketSourceChange);
+  rpc GetAttachment(TicketSourceGetAttachmentRequest) returns (stream TicketSourceChunk);
+}
+
+// Replaces the process-local configuration for one connection. Repeating the
+// same request is idempotent. Hosts resend after process restart or changes.
+message TicketSourceConfigureRequest {
+  string connection_id = 1;
+  string locator = 2;
+  map<string, string> settings = 3;
+  // Keys match declared secret settings. Values are resolved by the host and
+  // live only in memory. An empty map replaces any previously provided secrets.
+  map<string, string> credentials = 4;
+}
+
+message TicketSourceDescribeRequest {
+  string connection_id = 1;
+}
+
+// Describes the configured connection. Feature names match ProviderCapabilities;
+// omitted features are unsupported, and query fields use TicketQuery names.
+message TicketSourceDescription {
+  string connection_id = 1;
+  repeated string features = 2;
+  repeated string query_fields = 3;
+}
+
+message TicketSourceParseNativeIdRequest {
+  string connection_id = 1;
+  // Provider URL, native id, or provider-defined short form.
+  string input = 2;
+}
+
+// Native ids are meaningful only within their connection.
+message TicketSourceRef {
+  string connection_id = 1;
+  string native_id = 2;
+}
+
+message TicketSourceWatchRequest {
+  string connection_id = 1;
+  // Opaque provider position. Omit for a new subscription. On reconnect, use
+  // the cursor from the most recent event applied by the host.
+  optional string cursor = 2;
+}
+
+enum TicketSourceChangeKind {
+  TICKET_SOURCE_CHANGE_KIND_UNSPECIFIED = 0;
+  TICKET_SOURCE_CHANGE_KIND_UPSERT = 1;
+  TICKET_SOURCE_CHANGE_KIND_DELETE = 2;
+}
+
+message TicketSourceChange {
+  TicketSourceRef ticket = 1;
+  TicketSourceChangeKind kind = 2;
+  string cursor = 3;
+}
+
+message TicketSourceGetAttachmentRequest {
+  TicketSourceRef ticket = 1;
+  string attachment_id = 2;
+  bool original = 3;
+}
+
+message TicketSourceChunk {
+  // Zero-based byte position in the attachment.
+  uint64 offset = 1;
+  // Chunks are contiguous and carry at most 1 MiB of data each.
+  bytes data = 2;
+}

@@ -256,6 +256,18 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
 
 ## 38.8 Capability: `ticket_source`
 
+The initial IDL in
+`crates/hotsheet-plugin-protocol/proto/hotsheet/plugin/v1/ticket_source.proto`
+defines configuration, capability discovery, native-id parsing, change streams and
+attachment reads. It generates the same message types for JSON-RPC and framed
+protobuf. This is the wire contract only. The host adapter, provider executables
+and the rest of the operations below are part of HS2-5P32MR.
+
+Configuration replaces in-memory settings and resolved credentials for one
+connection. For a watch, send the last applied event's opaque cursor after a
+disconnect. Attachment chunks carry their byte offsets. Both streams end with
+an empty reply on success or a structured error on failure.
+
 This mirrors `TicketProvider` (`crates/hotsheet-ticketing/src/provider.rs`), so the
 host-side adapter is a thin `TicketProvider` implementation that forwards each call.
 Provider-neutral machinery stays in the host:

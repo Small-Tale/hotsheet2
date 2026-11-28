@@ -10,6 +10,7 @@ use std::path::Path;
 pub const PROTO_FILES: &[&str] = &[
     "proto/hotsheet/plugin/v1/envelope.proto",
     "proto/hotsheet/plugin/v1/diagnostics.proto",
+    "proto/hotsheet/plugin/v1/ticket_source.proto",
 ];
 
 /// The generated files `generate` writes into `out_dir`.
@@ -24,6 +25,7 @@ pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
     let mut config = prost_build::Config::new();
     config
         .protoc_executable(protoc)
+        .skip_debug([".hotsheet.plugin.v1.TicketSourceConfigureRequest"])
         .out_dir(out_dir)
         .file_descriptor_set_path(&descriptor);
     config.compile_protos(&files, &[crate_dir.join("proto")])?;
