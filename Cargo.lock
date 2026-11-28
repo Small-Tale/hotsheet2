@@ -1374,6 +1374,7 @@ dependencies = [
  "hotsheet-mcp",
  "hotsheet-model",
  "hotsheet-notify",
+ "hotsheet-plugin-host",
  "hotsheet-plugins",
  "hotsheet-process-journal",
  "hotsheet-resource-claims",

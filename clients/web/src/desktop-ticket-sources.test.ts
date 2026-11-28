@@ -1,0 +1,35 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { expect, it } from 'vitest';
+
+import { packagedTicketSources } from './desktop-ticket-sources';
+
+it('HS2-5P32MR derives the bundled root from the running bridge and its own Node', () => {
+  const temp = mkdtempSync(resolve(realpathSync(tmpdir()), 'hs-package-'));
+  try {
+    const contents = resolve(temp, 'Hot Sheet 2.app/Contents');
+    const bridge = resolve(contents, 'Resources/dist-host/local-host.mjs');
+    const node = resolve(contents, 'MacOS/node');
+    const outside = resolve(temp, 'node');
+    const root = resolve(contents, 'Resources/ticket-sources');
+    for (const file of [bridge, node, outside]) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'fixture');
+    }
+    const bridgeUrl = pathToFileURL(bridge).href;
+    expect(packagedTicketSources(bridgeUrl, node, 'darwin')).toBeUndefined();
+    mkdirSync(root);
+    expect(packagedTicketSources(bridgeUrl, node, 'darwin')).toBe(root);
+    expect(packagedTicketSources(bridgeUrl, outside, 'darwin')).toBeUndefined();
+    expect(packagedTicketSources(pathToFileURL(outside).href, node, 'darwin')).toBeUndefined();
+    expect(packagedTicketSources(bridgeUrl, node, 'linux')).toBeUndefined();
+    rmSync(root, { recursive: true });
+    symlinkSync(temp, root, 'junction');
+    expect(packagedTicketSources(bridgeUrl, node, 'darwin')).toBeUndefined();
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});

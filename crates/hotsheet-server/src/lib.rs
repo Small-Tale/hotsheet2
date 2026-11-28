@@ -10,6 +10,7 @@ mod ai_tool_discovery;
 mod api_error;
 pub mod auto_group;
 mod blocking_offload;
+pub mod bundled_ticket_sources;
 mod catch_panic;
 pub mod ci_follow;
 pub mod ci_status;
@@ -278,6 +279,7 @@ pub struct AppState {
     /// Wakes the checkout-local command recurrence loop after schedule edits.
     pub(crate) command_schedule_kick: Arc<tokio::sync::Notify>,
     remote_runtime: Option<Arc<hotsheet_cli::remote_servers::RemoteRuntime>>,
+    bundled_ticket_sources: Option<Arc<hotsheet_plugin_host::PluginHost>>,
     orchestration_runtime: Option<Arc<hotsheet_cli::orchestration::OrchestrationRuntime>>,
     /// HS2-H1CSSN: this server's orchestration loops and threads, stopped and joined at
     /// shutdown. Every runtime the server builds starts its threads under it.
@@ -664,6 +666,7 @@ impl AppState {
             command_schedule_kick: Arc::new(tokio::sync::Notify::new()),
             store,
             remote_runtime: None,
+            bundled_ticket_sources: None,
             orchestration_runtime: None,
             orchestration_tasks: Arc::default(),
             primary_instance_id,
@@ -978,6 +981,19 @@ impl AppState {
     pub fn with_token_failure_budget(mut self, budget: u32, window: std::time::Duration) -> Self {
         self.token_failures = Arc::new(token_throttle::FailureBudget::new(budget, window));
         self
+    }
+
+    /// Keep the bundled manifest registry available for the server's lifetime.
+    pub fn with_bundled_ticket_sources(
+        mut self,
+        host: Arc<hotsheet_plugin_host::PluginHost>,
+    ) -> Self {
+        self.bundled_ticket_sources = Some(host);
+        self
+    }
+
+    pub fn bundled_ticket_sources(&self) -> Option<&Arc<hotsheet_plugin_host::PluginHost>> {
+        self.bundled_ticket_sources.as_ref()
     }
 
     /// A direct remote listener accepts the machine bearer only from an accepted loopback peer.

@@ -9,6 +9,7 @@ use anyhow::Result;
 use clap::Parser;
 use hotsheet_index::Index;
 use hotsheet_model::Timestamp;
+use hotsheet_server::bundled_ticket_sources::{DESKTOP_TICKET_SOURCES_ENV, discover};
 use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::FsStore;
 use time::OffsetDateTime;
@@ -381,6 +382,15 @@ async fn main() -> Result<()> {
         .with_permission_rules_deferred(permission_rules_path)
         .with_client_drive_persistence(drive_root.join("sessions.json"), drive_root.join("homes"))?
         .with_machine_remote_auth()?;
+    if let Some(root) = std::env::var_os(DESKTOP_TICKET_SOURCES_ENV) {
+        match discover(
+            &hotsheet_plugins::hotsheet_home(),
+            std::path::Path::new(&root),
+        ) {
+            Ok(host) => state = state.with_bundled_ticket_sources(host),
+            Err(error) => tracing::warn!(%error, "bundled ticket-source discovery unavailable"),
+        }
+    }
     if let Some(auth) = state.remote_auth() {
         let migration = auth.migration();
         if !migration.merged.is_empty() {

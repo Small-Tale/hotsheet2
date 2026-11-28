@@ -411,9 +411,11 @@ ticket-source binaries and holds the matching `bundled/<id>/manifest.toml` files
 Desktop preparation stages them under the app resource directory at
 `ticket-sources/<id>/manifest.toml` and `ticket-sources/<id>/bin/`. The executable
 is resolved relative to its manifest, with `.exe` overrides for both Windows
-architectures. Desktop resource discovery, standalone distribution, and moving
-normal CLI and server routing to the plugin host are part of the remaining
-extraction work.
+architectures. The macOS app's bridge matches its own installed module and bundled
+Node paths before handing the resource path to the snapshotted server. The server
+registers the three known manifests and retains digest approval for each executable.
+Standalone distribution and normal CLI and server routing through the plugin host
+are part of the remaining extraction work.
 
 `hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,
 or is folded into them. The policy test from HS2-WXBD02 then pins that host crates

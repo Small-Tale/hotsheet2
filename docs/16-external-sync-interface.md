@@ -30,9 +30,11 @@ attachment operations to the existing provider APIs. Capabilities and query fiel
 reflect the provider calls behind those RPCs. Uploads stage contiguous chunks
 until commit and discard an incomplete stage without calling the provider.
 Desktop preparation stages the three executables and manifests under the app's
-`ticket-sources` resources. The host continues to use the direct provider routes.
-HS2-5P32MR also covers package discovery by the desktop host, headless installation
-and discovery, and upgrade verification using existing connections.
+`ticket-sources` resources. The macOS bridge discovers that directory from the
+running app bundle and passes it to the server it launches. The server registers
+the three manifests under the normal digest-approval policy. It continues to use
+the direct provider routes while HS2-5P32MR verifies headless installation and
+discovery, provider authentication and webhooks, and upgrades of existing connections.
 
 ## 16.2 Provider identity and ticket references
 
