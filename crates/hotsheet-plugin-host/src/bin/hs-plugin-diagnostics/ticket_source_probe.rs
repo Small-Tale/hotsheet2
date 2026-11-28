@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use hotsheet_plugin_protocol::serve::{CallContext, Handler};
-use hotsheet_plugin_protocol::ticket_source::method;
+use hotsheet_plugin_protocol::ticket_source::{QUERY_STREAM_FEATURE, method};
 use hotsheet_plugin_protocol::{Payload, PluginError, code, v1};
 use hotsheet_sync::LockExt;
 
@@ -66,11 +66,40 @@ impl Handler for TicketSourceProbe {
         if name == method::DESCRIBE.name() {
             let request = method::DESCRIBE.decode_request(&payload)?;
             let count = self.count(&request.connection_id)?;
+            let mut features = vec![count.to_string(), "update".into(), "attachments".into()];
+            if request.connection_id == "synthetic-stream-limit" {
+                features.push(QUERY_STREAM_FEATURE.into());
+            }
             return Ok(context.reply(&v1::TicketSourceDescription {
                 connection_id: request.connection_id,
-                features: vec![count.to_string(), "update".into(), "attachments".into()],
+                features,
                 query_fields: Vec::new(),
             }));
+        }
+        if name == method::QUERY_STREAM.name() {
+            let query = method::QUERY_STREAM.decode_request(&payload)?;
+            self.count(&query.connection_id)?;
+            let late_error = query
+                .filters
+                .as_ref()
+                .and_then(|filters| filters.text.as_deref())
+                == Some("synthetic-late-error");
+            // A deliberately nonconforming fixture exercises the host's requested bound.
+            for native_id in ["007", "008"] {
+                let ticket = self.read_ticket(&v1::TicketSourceRef {
+                    connection_id: query.connection_id.clone(),
+                    native_id: native_id.into(),
+                });
+                context
+                    .send_item(&ticket)
+                    .map_err(|_| PluginError::unavailable("probe stream closed"))?;
+                if late_error {
+                    return Err(PluginError::unavailable(
+                        "synthetic collection failed after a row",
+                    ));
+                }
+            }
+            return Ok(context.reply(&v1::Empty {}));
         }
         if name == method::GET.name() {
             let reference = method::GET.decode_request(&payload)?;

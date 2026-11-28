@@ -1,7 +1,7 @@
 //! HS2-5P32MR: standalone provider details select exact approved package bytes.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -13,6 +13,8 @@ use hotsheet_plugin_host::TrustStore;
 use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, StoreMetadata};
 use serde_json::{Value, json};
 
+#[path = "installed_ticket_source/collection.rs"]
+mod collection;
 #[path = "installed_ticket_source/github_app.rs"]
 mod github_app;
 #[path = "../../test-support/workspace_bin.rs"]
@@ -291,6 +293,10 @@ fn serve_jira_reads(listener: TcpListener) {
 }
 
 fn serve_read(listener: &TcpListener, path: &str, body: &str, auth: (&str, &str)) {
+    serve_request(listener, "GET", path, body, auth);
+}
+
+fn serve_request(listener: &TcpListener, method: &str, path: &str, body: &str, auth: (&str, &str)) {
     let (mut stream, _) = listener.accept().expect("receive provider request");
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -299,26 +305,34 @@ fn serve_read(listener: &TcpListener, path: &str, body: &str, auth: (&str, &str)
     let mut line = String::new();
     request.read_line(&mut line).expect("read request target");
     let mut parts = line.split_whitespace();
-    assert_eq!(parts.next(), Some("GET"));
+    assert_eq!(parts.next(), Some(method));
     assert_eq!(
         parts.next().and_then(|url| url.split('?').next()),
         Some(path)
     );
     let mut authenticated = false;
+    let mut content_length = 0;
     loop {
         line.clear();
         let bytes = request.read_line(&mut line).expect("read request header");
         if bytes == 0 || line.trim().is_empty() {
             break;
         }
-        authenticated |= line.split_once(':').is_some_and(|(name, value)| {
-            name.eq_ignore_ascii_case(auth.0) && value.trim() == auth.1
-        });
+        if let Some((name, value)) = line.split_once(':') {
+            authenticated |= name.eq_ignore_ascii_case(auth.0) && value.trim() == auth.1;
+            if name.eq_ignore_ascii_case("content-length") {
+                content_length = value.trim().parse().expect("synthetic request length");
+            }
+        }
     }
     assert!(
         authenticated,
         "provider request uses resolved synthetic credential"
     );
+    assert!(content_length <= 16_384, "bounded synthetic request body");
+    request
+        .read_exact(&mut vec![0; content_length])
+        .expect("consume synthetic request body");
     respond(&mut stream, body);
 }
 

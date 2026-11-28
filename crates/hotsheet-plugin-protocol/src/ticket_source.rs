@@ -14,6 +14,9 @@ pub const VERIFICATION_CONNECTION_ID: &str = "hotsheet-verify";
 /// Locate the plugin's synthetic fixture, without an account or credentials.
 pub const VERIFICATION_LOCATOR: &str = "hotsheet://verification";
 
+/// The provider can send collection results one ticket at a time.
+pub const QUERY_STREAM_FEATURE: &str = "query_stream";
+
 pub use crate::v1::ticket_source_methods as method;
 
 /// A generated unary entry point tying its wire name to its request and reply.

@@ -2039,7 +2039,7 @@ pub(crate) fn configured_provider(
         &read,
         time::OffsetDateTime::now_utc().unix_timestamp(),
     )?;
-    let provider = match runtime {
+    let provider: Arc<dyn TicketProvider> = match runtime {
         Some(host) => hotsheet_extsync::open_runtime_provider(host, read.connection(), token)?,
         None => hotsheet_extsync::live_provider(read.connection(), token)?,
     };

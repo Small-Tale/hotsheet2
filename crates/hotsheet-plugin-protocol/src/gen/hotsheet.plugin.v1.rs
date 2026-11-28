@@ -1383,6 +1383,10 @@ pub mod ticket_source_methods {
         super::TicketSourceQueryRequest,
         super::TicketSourceTickets,
     > = UnaryMethod::new("ticket_source.Query");
+    pub const QUERY_STREAM: StreamMethod<
+        super::TicketSourceQueryRequest,
+        super::TicketSourceTicket,
+    > = StreamMethod::new("ticket_source.QueryStream");
     pub const QUERY_PAGE: UnaryMethod<
         super::TicketSourceQueryPageRequest,
         super::TicketSourcePage,

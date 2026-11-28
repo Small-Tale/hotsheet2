@@ -8,7 +8,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use hotsheet_extsync::{descriptor, open_runtime_provider};
 use hotsheet_plugin_host::PluginStatus;
 use hotsheet_plugin_protocol::Transport;
-use hotsheet_ticketing::{ProviderConfigRegistry, ProviderError};
+use hotsheet_ticketing::{ProviderConfigRegistry, ProviderError, TicketProvider};
 use serde_json::{Value, json};
 
 use super::start_trusted;

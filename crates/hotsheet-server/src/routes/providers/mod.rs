@@ -1021,13 +1021,20 @@ pub(crate) fn provider_for(
     state: &AppState,
     connection_id: &str,
 ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
-    resolve_provider(state, connection_id, false)
+    resolve_provider(state, connection_id, ProviderRoute::Native)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProviderRoute {
+    Native,
+    Detail,
+    Collection,
 }
 
 fn resolve_provider(
     state: &AppState,
     connection_id: &str,
-    allow_installed_detail: bool,
+    route: ProviderRoute,
 ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
     if let Some(entry) = state.host.get(connection_id) {
         return Ok(Arc::new(
@@ -1060,15 +1067,15 @@ fn resolve_provider(
             .get(connection_id)
             .map_err(|_| ApiError::not_found(connection_id));
     };
-    // The host resolves the current credential before launching each detail process,
+    // The host resolves the current credential before launching each read process,
     // including GitHub App refresh. Jira's pending-write overlay uses its native path.
-    let eligible_for_installed_detail = match read.connection().provider.as_str() {
+    let eligible_for_installed_read = match read.connection().provider.as_str() {
         "github" | "gitlab" => true,
         "jira" => state.jira_outbox.is_none(),
         _ => false,
     };
-    if allow_installed_detail
-        && eligible_for_installed_detail
+    if route != ProviderRoute::Native
+        && eligible_for_installed_read
         && state.injected_providers.get(connection_id).is_err()
         && let Some(host) = hotsheet_plugin_host::PluginHost::approved_installed_ticket_source(
             state.machine_home(),
@@ -1078,10 +1085,15 @@ fn resolve_provider(
         )
     {
         let token = connection_token(&read)?;
-        let provider = hotsheet_extsync::open_runtime_provider(host, read.connection(), token)
-            .map_err(provider_transfer_error)?;
+        let provider =
+            hotsheet_extsync::open_runtime_provider(host, read.connection(), token.clone())
+                .map_err(provider_transfer_error)?;
         read.check().map_err(connection_credential_error)?;
-        return Ok(provider);
+        if route != ProviderRoute::Collection || provider.streams_query() {
+            return Ok(provider);
+        }
+        drop(provider);
+        return native_provider_from_read(state, &read, token);
     }
     provider_from_read(state, &read)
 }
@@ -1104,7 +1116,16 @@ pub(crate) fn provider_from_read(
         read.check().map_err(connection_credential_error)?;
         return Ok(provider);
     }
-    let token = connection_token(read)?;
+    native_provider_from_read(state, read, connection_token(read)?)
+}
+
+fn native_provider_from_read(
+    state: &AppState,
+    read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
+    token: String,
+) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
+    let connection = read.connection();
+    let connection_id = connection.id.as_str();
     use sha2::{Digest, Sha256};
     let mut fingerprint = Sha256::new();
     fingerprint.update(serde_json::to_vec(&connection).map_err(provider_transfer_error)?);
@@ -1147,7 +1168,7 @@ pub(crate) fn provider_read_get(
     connection_id: &str,
     id: &str,
 ) -> Result<ApiTicket, ApiError> {
-    let provider = resolve_provider(state, connection_id, true)?;
+    let provider = resolve_provider(state, connection_id, ProviderRoute::Detail)?;
     if provider.descriptor().capabilities.write_behind {
         if let Some(outbox) = &state.jira_outbox {
             let guard = outbox.lock_or_recover();
@@ -1163,7 +1184,7 @@ pub(crate) fn provider_read_query(
     connection_id: &str,
     query: &TicketQuery,
 ) -> Result<Vec<ApiTicket>, ApiError> {
-    let provider = provider_for(state, connection_id)?;
+    let provider = resolve_provider(state, connection_id, ProviderRoute::Collection)?;
     if provider.descriptor().capabilities.write_behind {
         if let Some(outbox) = &state.jira_outbox {
             let guard = outbox.lock_or_recover();

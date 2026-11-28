@@ -13,6 +13,7 @@ service TicketSource {
   rpc Describe(TicketSourceDescribeRequest) returns (TicketSourceDescription);
   rpc ParseNativeId(TicketSourceParseNativeIdRequest) returns (TicketSourceRef);
   rpc Query(TicketSourceQueryRequest) returns (TicketSourceTickets);
+  rpc QueryStream(TicketSourceQueryRequest) returns (stream TicketSourceTicket);
   rpc QueryPage(TicketSourceQueryPageRequest) returns (TicketSourcePage);
   rpc QueryAfter(TicketSourceQueryAfterRequest) returns (TicketSourceKeysetPage);
   rpc Summary(TicketSourceSummaryRequest) returns (TicketSourceSummary);

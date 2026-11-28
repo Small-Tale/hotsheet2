@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind};
 use std::sync::Arc;
 
 use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest, Timestamp};
-use hotsheet_plugin_protocol::ticket_source::{UnaryMethod, method};
+use hotsheet_plugin_protocol::ticket_source::{QUERY_STREAM_FEATURE, UnaryMethod, method};
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
     AdvisoryClaimEvent, AdvisoryClaimEventKind, AdvisoryClaimProjection,
@@ -44,6 +44,7 @@ pub struct RuntimeTicketProvider {
     plugin_id: String,
     configuration: Arc<v1::TicketSourceConfigureRequest>,
     descriptor: ProviderDescriptor,
+    streams_query: bool,
 }
 
 impl RuntimeTicketProvider {
@@ -59,6 +60,7 @@ impl RuntimeTicketProvider {
             plugin_id,
             configuration,
             descriptor,
+            streams_query: false,
         };
         if provider.descriptor.connection_id != provider.configuration.connection_id {
             return Err(provider.error(
@@ -84,8 +86,16 @@ impl RuntimeTicketProvider {
                 PluginError::invalid_argument("ticket source replied with a different connection"),
             ));
         }
+        provider.streams_query = reply
+            .features
+            .iter()
+            .any(|feature| feature == QUERY_STREAM_FEATURE);
         provider.descriptor.capabilities = capabilities(reply);
         Ok(provider)
+    }
+
+    pub fn streams_query(&self) -> bool {
+        self.streams_query
     }
 
     fn connection_id(&self) -> &str {
@@ -246,6 +256,29 @@ impl TicketProvider for RuntimeTicketProvider {
     fn query(&self, query: &TicketQuery) -> Result<Vec<ApiTicket>, ProviderError> {
         let request = encode_query(self.connection_id(), query)
             .map_err(|error| self.error("", "query", error))?;
+        if self.streams_query {
+            let map_error = |error| self.error("", "query", error);
+            let mut stream = self
+                .session()?
+                .stream(
+                    &method::QUERY_STREAM,
+                    &request,
+                    Some(self.host.config().default_deadline),
+                )
+                .map_err(map_error)?;
+            let mut tickets = Vec::new();
+            for item in &mut stream {
+                let item = item.map_err(map_error)?;
+                if query.limit.is_some_and(|limit| tickets.len() >= limit) {
+                    return Err(map_error(PluginError::invalid_argument(
+                        "ticket-source collection exceeds the requested row limit",
+                    )));
+                }
+                tickets.push(self.ticket(item, "", "query")?);
+            }
+            stream.finish().map_err(map_error)?;
+            return Ok(tickets);
+        }
         let reply = self.call(&method::QUERY, &request, "", "query")?;
         reply
             .tickets

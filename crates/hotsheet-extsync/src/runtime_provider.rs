@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use hotsheet_plugin_host::{PluginHost, RuntimeTicketProvider};
 use hotsheet_plugin_protocol::v1;
-use hotsheet_ticketing::{ProviderConnection, ProviderError, TicketProvider};
+use hotsheet_ticketing::{ProviderConnection, ProviderError};
 
 use crate::github_attachments::{
     ATTACHMENT_BRANCH_SETTING, ATTACHMENT_FOLDER_SETTING, ATTACHMENT_REPO_SETTING,
@@ -16,7 +16,7 @@ pub fn open_runtime_provider(
     host: Arc<PluginHost>,
     connection: &ProviderConnection,
     token: String,
-) -> Result<Arc<dyn TicketProvider>, ProviderError> {
+) -> Result<Arc<RuntimeTicketProvider>, ProviderError> {
     if connection.disabled {
         return Err(ProviderError::Disabled {
             connection_id: connection.id.clone(),
@@ -25,7 +25,7 @@ pub fn open_runtime_provider(
     let descriptor = crate::descriptor(connection)?;
     let configuration = Arc::new(configuration(connection, token));
     RuntimeTicketProvider::open(host, connection.provider.clone(), configuration, descriptor)
-        .map(|provider| Arc::new(provider) as Arc<dyn TicketProvider>)
+        .map(Arc::new)
 }
 
 fn configuration(

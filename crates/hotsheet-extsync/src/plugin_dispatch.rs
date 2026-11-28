@@ -11,7 +11,7 @@ use std::sync::{Arc, RwLock};
 use hotsheet_plugin_host::ticket_source_mapping::{decode_filters, decode_merge_key, decode_query};
 use hotsheet_plugin_host::ticket_source_ticket::encode_ticket;
 use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve};
-use hotsheet_plugin_protocol::ticket_source::{CAPABILITY, method};
+use hotsheet_plugin_protocol::ticket_source::{CAPABILITY, QUERY_STREAM_FEATURE, method};
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
 use hotsheet_ticketing::wire::ApiTicket;
 use hotsheet_ticketing::{ProviderCapabilities, ProviderConnection, ProviderError, TicketProvider};
@@ -82,9 +82,11 @@ impl TicketSourceDispatcher {
         request: v1::TicketSourceDescribeRequest,
     ) -> Result<v1::TicketSourceDescription, PluginError> {
         let descriptor = self.provider(&request.connection_id)?.descriptor();
+        let mut features = supported_features(&descriptor.capabilities);
+        features.push(QUERY_STREAM_FEATURE.into());
         Ok(v1::TicketSourceDescription {
             connection_id: request.connection_id,
-            features: supported_features(&descriptor.capabilities),
+            features,
             query_fields: descriptor.capabilities.query_fields,
         })
     }
@@ -209,6 +211,18 @@ impl Handler for TicketSourceDispatcher {
         reply!(DESCRIBE, describe);
         reply!(PARSE_NATIVE_ID, parse_native_id);
         reply!(QUERY, query);
+        if name == method::QUERY_STREAM.name() {
+            let request = method::QUERY_STREAM.decode_request(&payload)?;
+            for ticket in self.query(request)?.tickets {
+                if context.is_cancelled() {
+                    return Err(PluginError::cancelled());
+                }
+                context
+                    .send_item(&ticket)
+                    .map_err(|_| PluginError::unavailable("ticket collection stream closed"))?;
+            }
+            return Ok(context.reply(&v1::Empty {}));
+        }
         reply!(QUERY_PAGE, query_page);
         reply!(QUERY_AFTER, query_after);
         reply!(GET, get);

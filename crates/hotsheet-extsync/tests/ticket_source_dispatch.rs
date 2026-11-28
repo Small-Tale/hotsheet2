@@ -98,6 +98,25 @@ fn read_provider_fixtures(transport: Transport) {
         assert_eq!(rows.tickets.len(), 1);
         assert_eq!(rows.tickets[0].ticket.as_ref(), Some(&parsed));
 
+        let mut collection = host
+            .stream_ticket_source(
+                name,
+                &method::QUERY_STREAM,
+                &v1::TicketSourceQueryRequest {
+                    connection_id: VERIFY_ID.into(),
+                    limit: Some(1),
+                    ..Default::default()
+                },
+                Some(Duration::from_secs(10)),
+            )
+            .expect("open per-ticket collection stream");
+        assert_eq!(
+            collection.next().expect("one row").expect("scoped row"),
+            rows.tickets[0]
+        );
+        assert!(collection.next().is_none());
+        collection.finish().expect("stream terminal reply");
+
         let page = call!(
             QUERY_PAGE,
             v1::TicketSourceQueryPageRequest {

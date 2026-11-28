@@ -638,7 +638,38 @@ fn hs2_5p32mr_runtime_adapter_preserves_provider_errors_and_chunked_bytes() {
 
         let original = provider.get("007").unwrap();
         assert_eq!(original.qualified_id, "synthetic-connection:007");
+        assert!(!provider.streams_query());
         assert_eq!(provider.query(&TicketQuery::default()).unwrap().len(), 1);
+        let streaming_connection = "synthetic-stream-limit";
+        let mut descriptor = provider.descriptor();
+        descriptor.connection_id = streaming_connection.into();
+        let streaming = RuntimeTicketProvider::open(
+            host.clone(),
+            ID.to_string(),
+            Arc::new(v1::TicketSourceConfigureRequest {
+                connection_id: streaming_connection.into(),
+                locator: "synthetic-project".into(),
+                ..Default::default()
+            }),
+            descriptor,
+        )
+        .unwrap();
+        assert!(streaming.streams_query());
+        let overrun = streaming
+            .query(&TicketQuery {
+                limit: Some(1),
+                ..Default::default()
+            })
+            .expect_err("a provider cannot exceed the requested stream size");
+        assert!(overrun.to_string().contains("requested row limit"));
+        let late_error = streaming
+            .query(&TicketQuery {
+                text: Some("synthetic-late-error".into()),
+                limit: Some(2),
+                ..Default::default()
+            })
+            .expect_err("a late terminal error must reject the entire collection");
+        assert!(late_error.to_string().contains("failed after a row"));
         let timestamp = Timestamp::new("2026-06-01T00:00:00Z");
         let edit = ProviderPatch {
             expected_token: original.concurrency_token.clone(),

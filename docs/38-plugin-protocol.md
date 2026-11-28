@@ -297,6 +297,12 @@ connection. For a watch, send the last applied event's opaque cursor after a
 disconnect. Attachment chunks carry their byte offsets. Both streams end with
 an empty reply on success or a structured error on failure.
 
+Providers advertising `query_stream` in `Describe` can answer `QueryStream`.
+It applies the same filters and limit as `Query`, emits one `TicketSourceTicket`
+per frame in result order, and finishes with `Empty`. `Query` remains available
+for callers and plugins using the unary contract. The standalone HTTP list uses
+the native provider when the approved package lacks streamed query support.
+
 For the first-party sources, the host projects only the provider's endpoint and
 identity settings and supported GitHub attachment settings into `Configure`.
 Setting values are JSON-encoded strings. The resolved token uses the `credential`
@@ -437,11 +443,11 @@ uses the existing executable disclosure and approval. Configured CLI provider
 commands select the bundled executable only when its digest matches that approval.
 Without a matching approval or runnable package, they use the native provider.
 The standalone server applies the same approval to GitHub, GitLab, and Jira
-ticket-detail reads and owns their plugin process for one request. GitHub App
-renewal and its selected-source rechecks happen in the host before that process
-receives the access token. Jira's configured pending-write outbox and authenticated
-GitHub webhook delivery use their native provider paths. General routing requires
-shared process lifecycle and connection replacement.
+ticket-detail and collection reads and owns their plugin process for one request.
+GitHub App renewal and its selected-source rechecks happen in the host before that
+process receives the access token. Jira's configured pending-write outbox, checkout
+keysets, and authenticated GitHub webhook delivery use their native provider paths.
+General routing requires shared process lifecycle and connection replacement.
 
 `hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,
 or is folded into them. The policy test from HS2-WXBD02 then pins that host crates
