@@ -1,8 +1,8 @@
-//! HS2-5P32MR: standalone GitLab and Jira details select exact approved package bytes.
+//! HS2-5P32MR: standalone provider details select exact approved package bytes.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -13,6 +13,8 @@ use hotsheet_plugin_host::TrustStore;
 use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, StoreMetadata};
 use serde_json::{Value, json};
 
+#[path = "installed_ticket_source/github_app.rs"]
+mod github_app;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -215,6 +217,7 @@ fn start_server(binary: &Path, store: &Path, home: &Path, root: &Path) -> (Serve
             .env("HOTSHEET_CACHE_DIR", root.join("cache"))
             .env("HOTSHEET_NATIVE_SECRETS", "deny")
             .env("HOTSHEET_API_KEY_SYNTHETIC_SERVER_KEY", TOKEN)
+            .env_remove("HOTSHEET_API_KEY_SYNTHETIC_GITHUB_APP")
             .env_remove("HOTSHEET_SERVER")
             .env_remove("HOTSHEET_SECRET")
             .env_remove("HOTSHEET_DESKTOP_TICKET_SOURCES")
@@ -316,5 +319,9 @@ fn serve_read(listener: &TcpListener, path: &str, body: &str, auth: (&str, &str)
         authenticated,
         "provider request uses resolved synthetic credential"
     );
+    respond(&mut stream, body);
+}
+
+fn respond(stream: &mut TcpStream, body: &str) {
     write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).expect("send provider response");
 }

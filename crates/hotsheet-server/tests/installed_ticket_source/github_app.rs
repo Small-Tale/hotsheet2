@@ -1,0 +1,184 @@
+//! HS2-5P32MR: refresh and source ownership stay in the host before GitHub detail RPC.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use hotsheet_plugin_host::TrustStore;
+use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, StoreMetadata};
+use serde_json::{Value, json};
+
+use super::{
+    SECRET, TITLE, check_detail, respond, serve_read, stage_server, start_server, workspace_bin,
+};
+
+const APP_REF: &str = "synthetic-github-app";
+const CLIENT_ID: &str = "Iv1synthetic5p32mr";
+const REFRESH: &str = "synthetic-github-refresh";
+const RENEWED: &str = "synthetic-github-renewed";
+
+#[test]
+fn hs2_5p32mr_installed_github_detail_refreshes_before_start_and_rechecks_source() {
+    let fixture = tempfile::tempdir().expect("isolated package, store and home");
+    let root = fixture.path();
+    let (server, resources) = stage_server(root);
+    let home = root.join("home");
+    let store = FsStore::init_git(root.join("store.hs2"), &StoreMetadata::new("SYN"))
+        .expect("temporary store");
+    let config =
+        ProviderConfigRegistry::for_store_in(&home, store.root()).expect("fixture registry");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind synthetic GitHub");
+    let origin = format!(
+        "http://{}",
+        listener.local_addr().expect("GitHub fixture address")
+    );
+    let connection: ProviderConnection = serde_json::from_value(json!({
+        "id": "legacy-github", "provider": "github", "locator": "synthetic/project",
+        "settings": {"api_base": format!("{origin}/api/v3"), "credential": {"secret": APP_REF}}
+    }))
+    .expect("existing GitHub connection");
+    config
+        .save(&[connection])
+        .expect("seed explicit fixture home");
+    TrustStore::new(&home)
+        .approve("github", &resources.join("github"))
+        .expect("approve exact fixture bytes");
+    seed_expired_bundle(&home, &origin);
+    let fixture_http = std::thread::spawn(move || serve_github(listener, config));
+
+    let (_server, url) = start_server(&server, store.root(), &home, root);
+    let data = home
+        .join(hotsheet_plugin_host::PLUGIN_DATA_DIR)
+        .join("github");
+    check_detail(&url, "legacy-github", "42");
+    assert!(
+        data.is_dir(),
+        "renewed token reached the approved packaged subprocess"
+    );
+    // The next request opens a new process with the persisted fresh token and no refresh.
+    check_detail(&url, "legacy-github", "42");
+
+    fs::remove_dir(&data).expect("clear the isolated process marker");
+    seed_expired_bundle(&home, &origin);
+    let error = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .get(&format!("{url}/providers/legacy-github/tickets/42"))
+        .set("x-hotsheet-secret", SECRET)
+        .call()
+        .expect_err("source changed during the synthetic refresh");
+    assert!(
+        matches!(error, ureq::Error::Status(409, _)),
+        "the source proof rejects the refresh"
+    );
+    assert!(!data.exists(), "source drift prevents provider startup");
+    fixture_http.join().expect("synthetic GitHub exchanges");
+}
+
+fn seed_expired_bundle(home: &Path, origin: &str) {
+    let mut cli = Command::new(workspace_bin::path("hotsheet-cli"));
+    let mut child = cli
+        .current_dir(home)
+        .args(["--test-fixture-credentials", "key", "set", APP_REF])
+        .env("HOTSHEET_HOME", home)
+        .env("HOTSHEET_NATIVE_SECRETS", "deny")
+        .env_remove("HOTSHEET_SERVER")
+        .env_remove("HOTSHEET_SECRET")
+        .env_remove("HOTSHEET_API_KEY_SYNTHETIC_GITHUB_APP")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start isolated synthetic key writer");
+    let bundle = json!({"kind":"github_app", "client_id":CLIENT_ID, "web_base":origin,
+        "obtained_at":1, "token":{"access_token":"synthetic-github-expired", "refresh_token":REFRESH, "expires_in":120}});
+    child
+        .stdin
+        .take()
+        .expect("fixture credential input")
+        .write_all(bundle.to_string().as_bytes())
+        .expect("write synthetic bundle");
+    let output = child.wait_with_output().expect("complete scoped key write");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn serve_github(listener: TcpListener, config: ProviderConfigRegistry) {
+    serve_refresh(&listener, || {}, RENEWED);
+    let issue = json!({"number":42,"title":TITLE,"state":"open",
+                      "html_url":"https://github.example.invalid/synthetic/project/issues/42",
+                      "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:01:00Z",
+                      "labels":[],"assignees":[]})
+    .to_string();
+    let bearer = format!("Bearer {RENEWED}");
+    let auth = ("authorization", bearer.as_str());
+    const ISSUE: &str = "/api/v3/repos/synthetic/project/issues/42";
+    for _ in 0..2 {
+        serve_read(&listener, ISSUE, &issue, auth);
+        serve_read(&listener, &format!("{ISSUE}/comments"), "[]", auth);
+    }
+    serve_refresh(
+        &listener,
+        || {
+            config
+                .update(|connections| {
+                    connections[0].disabled = true;
+                    Ok(())
+                })
+                .expect("change the source during refresh");
+        },
+        "synthetic-github-must-not-launch",
+    );
+}
+
+fn serve_refresh(listener: &TcpListener, before_reply: impl FnOnce(), new_token: &str) {
+    let (mut stream, _) = listener
+        .accept()
+        .expect("receive synthetic refresh request");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("bound refresh read");
+    let mut request = BufReader::new(&stream);
+    let mut line = String::new();
+    request
+        .read_line(&mut line)
+        .expect("read refresh request target");
+    assert!(line.starts_with("POST /login/oauth/access_token "));
+    let mut length = None;
+    loop {
+        line.clear();
+        let bytes = request.read_line(&mut line).expect("read refresh header");
+        if bytes == 0 || line.trim().is_empty() {
+            break;
+        }
+        if let Some((_, value)) = line
+            .split_once(':')
+            .filter(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        {
+            length = value.trim().parse::<usize>().ok();
+        }
+    }
+    let length = length
+        .filter(|&bytes| bytes <= 4096)
+        .expect("bounded refresh JSON length");
+    let mut body = vec![0; length];
+    request.read_exact(&mut body).expect("read refresh JSON");
+    let body: Value = serde_json::from_slice(&body).expect("synthetic refresh body");
+    assert!(
+        body["client_id"] == CLIENT_ID
+            && body["grant_type"] == "refresh_token"
+            && body["refresh_token"] == REFRESH,
+        "only the host uses its expected synthetic refresh credential"
+    );
+    before_reply();
+    respond(
+        &mut stream,
+        &json!({"access_token": new_token, "expires_in": 3600}).to_string(),
+    );
+}

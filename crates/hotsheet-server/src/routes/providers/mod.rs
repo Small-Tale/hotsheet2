@@ -1060,10 +1060,10 @@ fn resolve_provider(
             .get(connection_id)
             .map_err(|_| ApiError::not_found(connection_id));
     };
-    // Static-credential details can use a request-owned process. Jira's pending-write
-    // overlay keeps its native provider until the routed overlay has acceptance coverage.
+    // The host resolves the current credential before launching each detail process,
+    // including GitHub App refresh. Jira's pending-write overlay uses its native path.
     let eligible_for_installed_detail = match read.connection().provider.as_str() {
-        "gitlab" => true,
+        "github" | "gitlab" => true,
         "jira" => state.jira_outbox.is_none(),
         _ => false,
     };

@@ -36,13 +36,13 @@ stages the same manifest and executable pairs beside the CLI and server. In eith
 layout the server registers the three manifests under the normal digest-approval
 policy. Configured CLI commands in a standalone prefix use the packaged runtime
 when its exact bytes have explicit digest approval. A missing package or approval
-uses the native provider. The standalone server also uses approved GitLab and Jira
-packages for provider ticket detail reads. Each read opens its own process so a
-subsequent request can adopt a changed endpoint or credential. Jira detail uses
-the native provider when its pending-write outbox is configured. GitHub App renewal,
-authenticated webhooks, and the other server and orchestration operations use the
-native providers pending the shared lifecycle and full upgrade verification in
-HS2-5P32MR.
+uses the native provider. The standalone server also uses approved GitHub, GitLab,
+and Jira packages for provider ticket detail reads. Each read opens its own process
+so a subsequent request can adopt a changed endpoint or credential. The host refreshes
+GitHub App credentials and rechecks the selected connection before starting that
+process. Jira details with a configured pending-write outbox and authenticated GitHub
+webhooks use their native provider paths. General server and orchestration routing
+awaits the shared lifecycle and full upgrade verification in HS2-5P32MR.
 The shared first-party adapter projects saved connection metadata into the runtime
 configuration and accepts the token resolved by the host. It keeps key references
 and webhook configuration in the host and preserves the connection's qualified ID.
