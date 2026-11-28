@@ -31,10 +31,11 @@ reflect the provider calls behind those RPCs. Uploads stage contiguous chunks
 until commit and discard an incomplete stage without calling the provider.
 Desktop preparation stages the three executables and manifests under the app's
 `ticket-sources` resources. The macOS bridge discovers that directory from the
-running app bundle and passes it to the server it launches. The server registers
-the three manifests under the normal digest-approval policy. It continues to use
-the direct provider routes while HS2-5P32MR verifies headless installation and
-discovery, provider authentication and webhooks, and upgrades of existing connections.
+running app bundle and passes it to the server it launches. The standalone package
+stages the same manifest and executable pairs beside the CLI and server. In either
+layout the server registers the three manifests under the normal digest-approval
+policy. Provider routing through the runtime awaits provider authentication,
+webhooks, and upgrade verification for existing connections in HS2-5P32MR.
 
 ## 16.2 Provider identity and ticket references
 

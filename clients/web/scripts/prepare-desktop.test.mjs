@@ -5,8 +5,12 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
 import { TAURI_TARGETS } from '../../../scripts/platform-matrix.mjs';
+import {
+  copyPackageFiles,
+  ticketSourcePackage,
+  verifyPackageSources,
+} from '../../../scripts/ticket-source-package.mjs';
 import { desktopResourcePlan, desktopTarget } from './desktop-node-runtime.mjs';
-import { stageTicketSourcePlugins } from './stage-ticket-source-plugins.mjs';
 
 const ticketSourceManifests = new URL('../../../crates/hotsheet-extsync/bundled/', import.meta.url);
 
@@ -27,11 +31,18 @@ it.each([
     for (const provider of providers.slice(0, 2)) {
       writeFileSync(resolve(release, `hs-ticket-source-${provider}${extension}`), provider);
     }
-    expect(() => stageTicketSourcePlugins(root, resources, platform, arch)).toThrow(/hs-ticket-source-jira/);
+    const files = ticketSourcePackage(
+      root,
+      release,
+      resolve(resources, 'ticket-sources'),
+      desktopTarget(platform, arch).extension,
+    );
+    expect(() => verifyPackageSources(files)).toThrow(/hs-ticket-source-jira/);
     expect(existsSync(resources)).toBe(false);
     writeFileSync(resolve(release, `hs-ticket-source-jira${extension}`), 'jira');
 
-    stageTicketSourcePlugins(root, resources, platform, arch);
+    verifyPackageSources(files);
+    copyPackageFiles(files);
 
     for (const provider of providers) {
       const program = `hs-ticket-source-${provider}${extension}`;

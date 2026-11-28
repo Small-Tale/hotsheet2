@@ -1,6 +1,6 @@
-//! Discovers the manifests staged in a packaged desktop app (HS2-5P32MR).
+//! Discovers manifests staged in desktop and standalone packages (HS2-5P32MR).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hotsheet_plugin_host::manifest::CodePluginManifest;
@@ -10,7 +10,18 @@ pub const DESKTOP_TICKET_SOURCES_ENV: &str = "HOTSHEET_DESKTOP_TICKET_SOURCES";
 
 const IDS: [&str; 3] = ["github", "gitlab", "jira"];
 
-/// The desktop bridge supplies the resource path before it snapshots the server executable.
+/// Standalone packages put the resource tree beside `bin`, relative to the real executable.
+pub fn installed_root(server_executable: &Path) -> Option<PathBuf> {
+    let executable = server_executable.canonicalize().ok()?;
+    let bin = executable.parent()?;
+    if bin.file_name()? != "bin" {
+        return None;
+    }
+    let root = bin.parent()?.join("share/hotsheet2/ticket-sources");
+    (root.is_dir() && root.canonicalize().ok().as_ref() == Some(&root)).then_some(root)
+}
+
+/// Loads all three provider manifests before making the registry available.
 /// Discovery leaves the host's normal digest approval in place for every executable.
 pub fn discover(home: &Path, root: &Path) -> Result<Arc<PluginHost>, String> {
     let root = root
@@ -54,6 +65,36 @@ mod tests {
     use hotsheet_plugin_host::{PluginStatus, TrustError};
 
     use super::*;
+
+    #[test]
+    fn hs2_5p32mr_installed_root_follows_the_relocated_executable() {
+        let temp = tempfile::tempdir().expect("temporary install folder");
+        let install = temp
+            .path()
+            .canonicalize()
+            .expect("canonical path")
+            .join("stage");
+        let relative_server = format!("bin/hotsheet-server{}", std::env::consts::EXE_SUFFIX);
+        let server = install.join(&relative_server);
+        fs::create_dir_all(server.parent().expect("bin")).expect("create bin");
+        fs::write(&server, b"synthetic executable").expect("write server");
+        assert!(installed_root(&server).is_none());
+
+        let resources = Path::new("share/hotsheet2/ticket-sources");
+        fs::create_dir_all(install.join(resources)).expect("create resources");
+        assert_eq!(installed_root(&server), Some(install.join(resources)));
+        let outside = install.join("hotsheet-server");
+        fs::copy(&server, &outside).expect("copy executable outside bin");
+        assert!(installed_root(&outside).is_none());
+
+        let moved = install.with_file_name("relocated");
+        fs::rename(install, &moved).expect("relocate whole prefix");
+        assert!(installed_root(&server).is_none());
+        assert_eq!(
+            installed_root(&moved.join(relative_server)),
+            Some(moved.join(resources))
+        );
+    }
 
     #[test]
     fn hs2_5p32mr_discovery_registers_the_package_without_granting_trust() {

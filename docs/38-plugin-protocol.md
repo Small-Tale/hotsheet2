@@ -414,8 +414,22 @@ is resolved relative to its manifest, with `.exe` overrides for both Windows
 architectures. The macOS app's bridge matches its own installed module and bundled
 Node paths before handing the resource path to the snapshotted server. The server
 registers the three known manifests and retains digest approval for each executable.
-Standalone distribution and normal CLI and server routing through the plugin host
-are part of the remaining extraction work.
+
+To assemble the standalone artifact from a matching release build, run these from
+the checkout root. The staging directory must be new and its parent must exist.
+
+```sh
+cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync --bins
+node scripts/stage-headless.mjs target/release /path/to/new-install-prefix
+```
+
+The relocatable prefix contains `bin/hotsheet-cli`, `bin/hotsheet-server`, and
+`share/hotsheet2/ticket-sources/<id>/` with each plugin's manifest and executable.
+The server finds that resource tree from the real path to its executable. To verify
+a staged provider explicitly, run `hotsheet-cli plugin install <provider-directory>`
+and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installation
+uses the existing executable disclosure and approval. Normal provider routing
+through this host awaits the rest of HS2-5P32MR.
 
 `hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,
 or is folded into them. The policy test from HS2-WXBD02 then pins that host crates

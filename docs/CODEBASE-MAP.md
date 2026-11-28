@@ -248,6 +248,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   Cargo.toml                 # Rust workspace (edition 2024, resolver 3)
   .gitattributes             # Keep tracked text LF on Windows checkouts while leaving binary files binary (HS2-AHE5SV; tests: scripts/windows-line-endings.test.mjs)
   scripts/check-test-coverage.mjs # CI validator for docs/TEST-COVERAGE.md evidence
+  scripts/stage-headless.mjs # Relocatable CLI/server prefix with bundled ticket-source manifests and executables (HS2-5P32MR)
   scripts/windows-line-endings.test.mjs # Synthetic core.autocrlf=true checkout/control regression for formatted text, migrator shebang, and binary bytes (HS2-AHE5SV)
   scripts/repository-env-isolation.test.mjs # HS2-KKDZF4 policy: every Node git spawn under scripts/, clients/web/{scripts,tests}/, migrator/ passes withoutGitRepositoryEnv; real fixtures under a hook-style GIT_DIR/GIT_INDEX_FILE leave a sentinel repo byte-identical (no commit, no core.bare)
   scripts/test-quiet.mjs     # Quiet per-tier test wrapper: named leak diagnostics, capped failure excerpts, full log path (HS2-CP63FG, HS2-ET5FF1; tests: test-quiet.test.mjs + fixtures/test-quiet/)
@@ -827,7 +828,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       tests/git_env_isolation.rs # real hotsheet-cli under hook-style GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE aimed at a sentinel repo: init/new/edit/sync touch only the store (HS2-RRD417)
       tests/plugin_conformance.rs #  HS2-64 hard gate: every plugin (builtin + on-disk) validated — capabilities + headless-setup E2E; a new tool inherits it by existing
     hotsheet-server/         # `hotsheet-server` binary (axum HTTP + WS)
-      src/bundled_ticket_sources.rs # manifest discovery from the packaged macOS bridge's resource directory, with normal plugin digest approval (HS2-5P32MR)
+      src/bundled_ticket_sources.rs # manifest discovery from staged macOS bridge and relocatable standalone prefix, with normal plugin digest approval (HS2-5P32MR)
       src/routes/providers/admission_tests.rs # HS2-6H8ZY6 owned-Git child HTTP/cache/CLI and selected-transfer admission composition
       src/routes/providers/admission_tests/read_coverage.rs # called account HTTP/counting, managed-secret cache, stale-proof return and registry HTTP normalization/refusal scenarios
       github-app-client-id.txt, github-app-slug.txt # Build-validated public App identity; shared origin configuration in hotsheet-extsync/src/github_app_config.rs also normalizes device/API routing (HS2-K0D3TJ), and source freshness includes both files (HS2-FDTJ98)
