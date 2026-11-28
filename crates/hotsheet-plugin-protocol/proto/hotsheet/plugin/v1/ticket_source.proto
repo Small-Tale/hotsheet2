@@ -275,13 +275,15 @@ message TicketSourceAnnotation {
 
 message TicketSourceFreehand {
   repeated TicketSourcePoint points = 1;
+  optional bool closed = 2; // Omitted for the model's default closed shape.
 }
 
 message TicketSourceArrow {
-  TicketSourcePoint start = 1;
-  TicketSourcePoint end = 2;
+  reserved 1, 2;
+  reserved "start", "end";
   optional string start_head = 3;
   optional string end_head = 4;
+  repeated TicketSourcePoint points = 5; // Includes intermediate points.
 }
 
 // Mirrors TicketQuery, including presence of false for three-state filters.

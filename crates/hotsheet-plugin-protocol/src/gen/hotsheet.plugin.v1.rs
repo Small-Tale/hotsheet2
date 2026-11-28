@@ -572,17 +572,19 @@ pub mod ticket_source_annotation {
 pub struct TicketSourceFreehand {
     #[prost(message, repeated, tag = "1")]
     pub points: ::prost::alloc::vec::Vec<TicketSourcePoint>,
+    /// Omitted for the model's default closed shape.
+    #[prost(bool, optional, tag = "2")]
+    pub closed: ::core::option::Option<bool>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TicketSourceArrow {
-    #[prost(message, optional, tag = "1")]
-    pub start: ::core::option::Option<TicketSourcePoint>,
-    #[prost(message, optional, tag = "2")]
-    pub end: ::core::option::Option<TicketSourcePoint>,
     #[prost(string, optional, tag = "3")]
     pub start_head: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "4")]
     pub end_head: ::core::option::Option<::prost::alloc::string::String>,
+    /// Includes intermediate points.
+    #[prost(message, repeated, tag = "5")]
+    pub points: ::prost::alloc::vec::Vec<TicketSourcePoint>,
 }
 /// Mirrors TicketQuery, including presence of false for three-state filters.
 #[derive(Clone, PartialEq, ::prost::Message)]

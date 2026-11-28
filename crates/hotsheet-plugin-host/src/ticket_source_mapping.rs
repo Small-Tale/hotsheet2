@@ -1,0 +1,365 @@
+//! Lossless mappings between the ticketing core and generated ticket-source requests (HS2-5P32MR).
+
+use hotsheet_model::{Confidence, NoteActor, Timestamp};
+use hotsheet_plugin_protocol::{PluginError, v1};
+use hotsheet_ticketing::checkout_order::{AfterKey, MergeKey};
+use hotsheet_ticketing::ops::{SortKey, TicketCollection, TicketQuery};
+use hotsheet_ticketing::provider::ProviderPatch;
+use serde::{Serialize, de::DeserializeOwned, de::value::StringDeserializer};
+
+use v1::ticket_source_string_change::Change;
+
+/// Builds a qualified query without changing any filter or continuation.
+pub fn encode_query(
+    connection_id: &str,
+    query: &TicketQuery,
+) -> Result<v1::TicketSourceQueryRequest, PluginError> {
+    let after_key = query.after_key.as_ref().map(|after| {
+        if after.connection_id != connection_id {
+            return Err(invalid("after key connection"));
+        }
+        encode_merge_key(&after.key)
+    });
+    Ok(v1::TicketSourceQueryRequest {
+        connection_id: connection_id.to_string(),
+        filters: Some(encode_filters(query)?),
+        limit: query
+            .limit
+            .map(|limit| u32::try_from(limit).map_err(|_| invalid("limit")))
+            .transpose()?,
+        page_after: query.page_after.map(|value| value.to_string()),
+        after_key: after_key.transpose()?,
+    })
+}
+
+/// Reads every query filter, including false values and explicit zero bounds.
+pub fn decode_query(request: v1::TicketSourceQueryRequest) -> Result<TicketQuery, PluginError> {
+    let mut query = decode_filters(request.filters.unwrap_or_default())?;
+    query.limit = request
+        .limit
+        .map(|limit| usize::try_from(limit).map_err(|_| invalid("limit")))
+        .transpose()?;
+    query.page_after = request
+        .page_after
+        .map(|value| parse("page_after", &value))
+        .transpose()?;
+    query.after_key = request
+        .after_key
+        .map(|key| {
+            Ok(AfterKey {
+                key: decode_merge_key(key)?,
+                connection_id: request.connection_id,
+            })
+        })
+        .transpose()?;
+    Ok(query)
+}
+
+/// Encodes the filters shared by query, opaque page, and keyset calls.
+pub fn encode_filters(query: &TicketQuery) -> Result<v1::TicketSourceFilters, PluginError> {
+    Ok(v1::TicketSourceFilters {
+        status: query.status.map(enum_name).transpose()?,
+        collection: query.collection.map(collection_name).map(str::to_owned),
+        priority: query.priority.map(enum_name).transpose()?,
+        category: query.category.clone(),
+        tags: query.tags.clone(),
+        text: query.text.clone(),
+        up_next_only: query.up_next_only,
+        open_only: query.open_only,
+        close_reason: query.close_reason.map(enum_name).transpose()?,
+        closed: query.closed,
+        assignee: query.assignee.clone(),
+        review_requested: query.review_requested.clone(),
+        review_by: query.review_by.clone(),
+        needs_review: query.needs_review,
+        ai_created: query.ai_created,
+        claimed: query.claimed,
+        blocked: query.blocked,
+        group: query.group.clone(),
+        group_ids: query.group_ids.clone(),
+        has_group: query.has_group,
+        created_after: query.created_after.clone(),
+        created_before: query.created_before.clone(),
+        updated_after: query.updated_after.clone(),
+        updated_before: query.updated_before.clone(),
+        completed_after: query.completed_after.clone(),
+        completed_before: query.completed_before.clone(),
+        verified_after: query.verified_after.clone(),
+        verified_before: query.verified_before.clone(),
+        has_attachment: query.has_attachment,
+        has_media_annotation: query.has_media_annotation,
+        attachment_patterns: query.attachment_patterns.clone(),
+        min_confidence: query.min_confidence.map(u32::from),
+        max_confidence: query.max_confidence.map(u32::from),
+        sort: Some(sort_name(query.sort).to_string()),
+        descending: query.descending,
+    })
+}
+
+/// Decodes the filters shared by query, opaque page, and keyset calls.
+pub fn decode_filters(filter: v1::TicketSourceFilters) -> Result<TicketQuery, PluginError> {
+    Ok(TicketQuery {
+        status: filter
+            .status
+            .map(|value| parse_enum("status", value))
+            .transpose()?,
+        collection: filter
+            .collection
+            .map(|value| parse("collection", &value))
+            .transpose()?,
+        priority: filter
+            .priority
+            .map(|value| parse_enum("priority", value))
+            .transpose()?,
+        category: filter.category,
+        tags: filter.tags,
+        text: filter.text,
+        up_next_only: filter.up_next_only,
+        open_only: filter.open_only,
+        close_reason: filter
+            .close_reason
+            .map(|value| parse_enum("close_reason", value))
+            .transpose()?,
+        closed: filter.closed,
+        assignee: filter.assignee,
+        review_requested: filter.review_requested,
+        review_by: filter.review_by,
+        needs_review: filter.needs_review,
+        ai_created: filter.ai_created,
+        claimed: filter.claimed,
+        blocked: filter.blocked,
+        group: filter.group,
+        group_ids: filter.group_ids,
+        has_group: filter.has_group,
+        created_after: filter.created_after,
+        created_before: filter.created_before,
+        updated_after: filter.updated_after,
+        updated_before: filter.updated_before,
+        completed_after: filter.completed_after,
+        completed_before: filter.completed_before,
+        verified_after: filter.verified_after,
+        verified_before: filter.verified_before,
+        has_attachment: filter.has_attachment,
+        has_media_annotation: filter.has_media_annotation,
+        attachment_patterns: filter.attachment_patterns,
+        min_confidence: filter
+            .min_confidence
+            .map(|value| confidence("min_confidence", value))
+            .transpose()?,
+        max_confidence: filter
+            .max_confidence
+            .map(|value| confidence("max_confidence", value))
+            .transpose()?,
+        sort: filter
+            .sort
+            .map(|value| parse("sort", &value))
+            .transpose()?
+            .unwrap_or_default(),
+        descending: filter.descending,
+        ..Default::default()
+    })
+}
+
+/// Encodes the stable global ordering key of a row from any connection.
+pub fn encode_merge_key(key: &MergeKey) -> Result<v1::TicketSourceMergeKey, PluginError> {
+    let (connection_id, native_id) = key
+        .qualified_id
+        .split_once(':')
+        .ok_or_else(|| invalid("qualified continuation"))?;
+    if connection_id.is_empty() || native_id.is_empty() || native_id != key.native_id {
+        return Err(invalid("qualified continuation"));
+    }
+    Ok(v1::TicketSourceMergeKey {
+        ticket: Some(v1::TicketSourceRef {
+            connection_id: connection_id.to_string(),
+            native_id: native_id.to_string(),
+        }),
+        title: key.title.clone(),
+        created_at: key.created_at.clone(),
+        updated_at: key.updated_at.clone(),
+        priority_rank: u32::from(key.priority_rank),
+        status_rank: u32::from(key.status_rank),
+        confidence_rank: u32::from(key.confidence_rank),
+    })
+}
+
+/// Reads a value-keyset cursor without coercing or rewriting native ids.
+pub fn decode_merge_key(key: v1::TicketSourceMergeKey) -> Result<MergeKey, PluginError> {
+    let ticket = key.ticket.ok_or_else(|| invalid("continuation ticket"))?;
+    if ticket.connection_id.is_empty() || ticket.native_id.is_empty() {
+        return Err(invalid("qualified continuation"));
+    }
+    Ok(MergeKey {
+        qualified_id: format!("{}:{}", ticket.connection_id, ticket.native_id),
+        native_id: ticket.native_id,
+        title: key.title,
+        created_at: key.created_at,
+        updated_at: key.updated_at,
+        priority_rank: u8::try_from(key.priority_rank).map_err(|_| invalid("priority rank"))?,
+        status_rank: u8::try_from(key.status_rank).map_err(|_| invalid("status rank"))?,
+        confidence_rank: u8::try_from(key.confidence_rank)
+            .map_err(|_| invalid("confidence rank"))?,
+    })
+}
+
+/// Builds a write request without changing presence, provenance, or edit tokens.
+pub fn encode_update(
+    ticket: v1::TicketSourceRef,
+    now: &Timestamp,
+    patch: &ProviderPatch,
+) -> Result<v1::TicketSourceUpdateRequest, PluginError> {
+    let started_phase = patch
+        .started_phase
+        .map(|phase| phase.map(enum_name).transpose())
+        .transpose()?;
+    Ok(v1::TicketSourceUpdateRequest {
+        ticket: Some(ticket),
+        now: now.to_string(),
+        expected_token: patch.expected_token.clone(),
+        title: patch.title.clone(),
+        details: patch.details.clone(),
+        category: patch.category.clone(),
+        priority: patch.priority.map(enum_name).transpose()?,
+        status: patch.status.map(enum_name).transpose()?,
+        started_phase: encode_string_change(started_phase),
+        tags: patch
+            .tags
+            .clone()
+            .map(|values| v1::TicketSourceStrings { values }),
+        up_next: patch.up_next,
+        blocked_by: patch
+            .blocked_by
+            .clone()
+            .map(|values| v1::TicketSourceStrings { values }),
+        blocked_reason: encode_string_change(patch.blocked_reason.clone()),
+        group: encode_string_change(patch.group.clone()),
+        actor: patch.actor.as_ref().map(encode_actor).transpose()?,
+    })
+}
+
+/// Decodes provider-owned fields and keeps leave, clear and empty writes distinct.
+pub fn decode_update(
+    request: v1::TicketSourceUpdateRequest,
+) -> Result<(v1::TicketSourceRef, Timestamp, ProviderPatch), PluginError> {
+    let ticket = request.ticket.ok_or_else(|| invalid("ticket"))?;
+    if ticket.connection_id.is_empty() || ticket.native_id.is_empty() {
+        return Err(invalid("ticket"));
+    }
+    let started_phase = decode_string_change("started_phase", request.started_phase)?
+        .map(|phase| {
+            phase
+                .map(|value| parse_enum("started_phase", value))
+                .transpose()
+        })
+        .transpose()?;
+    Ok((
+        ticket,
+        Timestamp::new(request.now),
+        ProviderPatch {
+            expected_token: request.expected_token,
+            title: request.title,
+            details: request.details,
+            category: request.category,
+            priority: request
+                .priority
+                .map(|value| parse_enum("priority", value))
+                .transpose()?,
+            status: request
+                .status
+                .map(|value| parse_enum("status", value))
+                .transpose()?,
+            started_phase,
+            tags: request.tags.map(|list| list.values),
+            up_next: request.up_next,
+            blocked_by: request.blocked_by.map(|list| list.values),
+            blocked_reason: decode_string_change("blocked_reason", request.blocked_reason)?,
+            group: decode_string_change("group", request.group)?,
+            actor: request.actor.map(decode_actor).transpose()?,
+        },
+    ))
+}
+
+fn encode_actor(actor: &NoteActor) -> Result<v1::TicketSourceActor, PluginError> {
+    Ok(v1::TicketSourceActor {
+        role: enum_name(actor.role)?,
+        id: actor.id.clone(),
+        display_name: None,
+    })
+}
+
+fn decode_actor(actor: v1::TicketSourceActor) -> Result<NoteActor, PluginError> {
+    Ok(NoteActor {
+        role: parse_enum("actor role", actor.role)?,
+        id: actor.id,
+    })
+}
+
+fn encode_string_change(value: Option<Option<String>>) -> Option<v1::TicketSourceStringChange> {
+    value.map(|change| v1::TicketSourceStringChange {
+        change: Some(match change {
+            Some(value) => Change::Set(value),
+            None => Change::Clear(v1::Empty {}),
+        }),
+    })
+}
+
+fn decode_string_change(
+    field: &str,
+    value: Option<v1::TicketSourceStringChange>,
+) -> Result<Option<Option<String>>, PluginError> {
+    match value {
+        None => Ok(None),
+        Some(value) => match value.change {
+            Some(Change::Set(value)) => Ok(Some(Some(value))),
+            Some(Change::Clear(_)) => Ok(Some(None)),
+            None => Err(invalid(field)),
+        },
+    }
+}
+
+fn collection_name(collection: TicketCollection) -> &'static str {
+    match collection {
+        TicketCollection::Queue => "queue",
+        TicketCollection::Archive => "archive",
+        TicketCollection::Trash => "trash",
+        TicketCollection::All => "all",
+    }
+}
+
+fn sort_name(sort: SortKey) -> &'static str {
+    match sort {
+        SortKey::Id => "id",
+        SortKey::Created => "created",
+        SortKey::Updated => "updated",
+        SortKey::Priority => "priority",
+        SortKey::Status => "status",
+        SortKey::Title => "title",
+        SortKey::Confidence => "confidence",
+    }
+}
+
+fn parse_enum<T: DeserializeOwned>(field: &str, value: String) -> Result<T, PluginError> {
+    T::deserialize(StringDeserializer::<serde::de::value::Error>::new(value))
+        .map_err(|_| invalid(field))
+}
+
+fn parse<T: std::str::FromStr>(field: &str, value: &str) -> Result<T, PluginError> {
+    value.parse().map_err(|_| invalid(field))
+}
+
+fn enum_name<T: Serialize>(value: T) -> Result<String, PluginError> {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => Ok(name),
+        _ => Err(PluginError::internal("expected a ticket model enum name")),
+    }
+}
+
+fn confidence(field: &str, value: u32) -> Result<u8, PluginError> {
+    Confidence::new(u64::from(value))
+        .map(Confidence::get)
+        .map_err(|_| invalid(field))
+}
+
+fn invalid(field: &str) -> PluginError {
+    PluginError::invalid_argument(format!("invalid ticket-source {field}"))
+}

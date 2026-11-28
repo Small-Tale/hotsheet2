@@ -212,3 +212,46 @@ fn hs2_5p32mr_auth_and_webhook_payloads_keep_bytes_and_redact_diagnostics() {
     assert_eq!(error.code, code::INVALID_ARGUMENT);
     assert!(!error.message.contains(marker));
 }
+
+#[test]
+fn hs2_5p32mr_upload_keeps_polyline_arrows_and_open_freehand_shapes() {
+    use v1::ticket_source_annotation::Shape;
+
+    let point = |x, y| v1::TicketSourcePoint { x, y };
+    let request = v1::TicketSourceBeginAttachmentUploadRequest {
+        size_bytes: 107,
+        attachment: Some(v1::TicketSourceAttachment {
+            id: "synthetic-attachment".into(),
+            annotations: vec![
+                v1::TicketSourceAnnotation {
+                    id: "synthetic-arrow".into(),
+                    shape: Some(Shape::Arrow(v1::TicketSourceArrow {
+                        points: vec![point(1, 1), point(7, 11), point(13, 3)],
+                        end_head: Some("closed".into()),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                },
+                v1::TicketSourceAnnotation {
+                    id: "synthetic-freehand".into(),
+                    shape: Some(Shape::Freehand(v1::TicketSourceFreehand {
+                        points: vec![point(7, 2), point(3, 7)],
+                        closed: Some(false),
+                    })),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    for transport in TRANSPORTS {
+        let payload = Payload::encode(transport, &request);
+        assert_eq!(
+            method::BEGIN_ATTACHMENT_UPLOAD
+                .decode_request(&payload)
+                .unwrap(),
+            request
+        );
+    }
+}

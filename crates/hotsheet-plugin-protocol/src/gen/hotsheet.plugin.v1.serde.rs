@@ -3982,30 +3982,24 @@ impl serde::Serialize for TicketSourceArrow {
     {
         use serde::ser::SerializeStruct;
         let mut len = 0;
-        if self.start.is_some() {
-            len += 1;
-        }
-        if self.end.is_some() {
-            len += 1;
-        }
         if self.start_head.is_some() {
             len += 1;
         }
         if self.end_head.is_some() {
             len += 1;
         }
+        if !self.points.is_empty() {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceArrow", len)?;
-        if let Some(v) = self.start.as_ref() {
-            struct_ser.serialize_field("start", v)?;
-        }
-        if let Some(v) = self.end.as_ref() {
-            struct_ser.serialize_field("end", v)?;
-        }
         if let Some(v) = self.start_head.as_ref() {
             struct_ser.serialize_field("startHead", v)?;
         }
         if let Some(v) = self.end_head.as_ref() {
             struct_ser.serialize_field("endHead", v)?;
+        }
+        if !self.points.is_empty() {
+            struct_ser.serialize_field("points", &self.points)?;
         }
         struct_ser.end()
     }
@@ -4017,20 +4011,18 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
         D: serde::Deserializer<'de>,
     {
         const FIELDS: &[&str] = &[
-            "start",
-            "end",
             "start_head",
             "startHead",
             "end_head",
             "endHead",
+            "points",
         ];
 
         #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
-            Start,
-            End,
             StartHead,
             EndHead,
+            Points,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -4052,10 +4044,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
                         E: serde::de::Error,
                     {
                         match value {
-                            "start" => Ok(GeneratedField::Start),
-                            "end" => Ok(GeneratedField::End),
                             "startHead" | "start_head" => Ok(GeneratedField::StartHead),
                             "endHead" | "end_head" => Ok(GeneratedField::EndHead),
+                            "points" => Ok(GeneratedField::Points),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -4075,24 +4066,11 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
                 where
                     V: serde::de::MapAccess<'de>,
             {
-                let mut start__ = None;
-                let mut end__ = None;
                 let mut start_head__ = None;
                 let mut end_head__ = None;
+                let mut points__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
-                        GeneratedField::Start => {
-                            if start__.is_some() {
-                                return Err(serde::de::Error::duplicate_field("start"));
-                            }
-                            start__ = map_.next_value()?;
-                        }
-                        GeneratedField::End => {
-                            if end__.is_some() {
-                                return Err(serde::de::Error::duplicate_field("end"));
-                            }
-                            end__ = map_.next_value()?;
-                        }
                         GeneratedField::StartHead => {
                             if start_head__.is_some() {
                                 return Err(serde::de::Error::duplicate_field("startHead"));
@@ -4105,13 +4083,18 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
                             }
                             end_head__ = map_.next_value()?;
                         }
+                        GeneratedField::Points => {
+                            if points__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("points"));
+                            }
+                            points__ = Some(map_.next_value()?);
+                        }
                     }
                 }
                 Ok(TicketSourceArrow {
-                    start: start__,
-                    end: end__,
                     start_head: start_head__,
                     end_head: end_head__,
+                    points: points__.unwrap_or_default(),
                 })
             }
         }
@@ -8708,9 +8691,15 @@ impl serde::Serialize for TicketSourceFreehand {
         if !self.points.is_empty() {
             len += 1;
         }
+        if self.closed.is_some() {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceFreehand", len)?;
         if !self.points.is_empty() {
             struct_ser.serialize_field("points", &self.points)?;
+        }
+        if let Some(v) = self.closed.as_ref() {
+            struct_ser.serialize_field("closed", v)?;
         }
         struct_ser.end()
     }
@@ -8723,11 +8712,13 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
     {
         const FIELDS: &[&str] = &[
             "points",
+            "closed",
         ];
 
         #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Points,
+            Closed,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -8750,6 +8741,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
                     {
                         match value {
                             "points" => Ok(GeneratedField::Points),
+                            "closed" => Ok(GeneratedField::Closed),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -8770,6 +8762,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
                     V: serde::de::MapAccess<'de>,
             {
                 let mut points__ = None;
+                let mut closed__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Points => {
@@ -8778,10 +8771,17 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
                             }
                             points__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::Closed => {
+                            if closed__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("closed"));
+                            }
+                            closed__ = map_.next_value()?;
+                        }
                     }
                 }
                 Ok(TicketSourceFreehand {
                     points: points__.unwrap_or_default(),
+                    closed: closed__,
                 })
             }
         }

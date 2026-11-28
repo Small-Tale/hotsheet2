@@ -7,6 +7,7 @@
 mod connection;
 mod host;
 pub mod manifest;
+pub mod ticket_source_mapping;
 mod ticket_source_scope;
 mod ticket_source_session;
 mod tree;
