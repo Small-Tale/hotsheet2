@@ -1,14 +1,21 @@
 //! Lossless mappings between the ticketing core and generated ticket-source requests (HS2-5P32MR).
 
-use hotsheet_model::{Confidence, NoteActor, Timestamp};
+use hotsheet_model::{Confidence, NoteActor, NoteKind, Timestamp};
 use hotsheet_plugin_protocol::{PluginError, v1};
 use hotsheet_ticketing::advisory_claim::{AdvisoryClaim, AdvisoryClaimProjection};
 use hotsheet_ticketing::checkout_order::{AfterKey, MergeKey};
-use hotsheet_ticketing::ops::{SortKey, TicketCollection, TicketQuery};
-use hotsheet_ticketing::provider::{MutationContext, ProviderCapabilities, ProviderPatch};
+use hotsheet_ticketing::ops::{
+    NoteEditInput, NoteMetadataInput, SortKey, TicketCollection, TicketQuery,
+};
+use hotsheet_ticketing::provider::{
+    MutationContext, ProviderCapabilities, ProviderDraft, ProviderPatch, TicketRef,
+    TransferProvenance,
+};
 use serde::{Serialize, de::DeserializeOwned, de::value::StringDeserializer};
 
 use v1::ticket_source_string_change::Change;
+
+use crate::ticket_source_ticket::decode_feedback;
 
 /// Builds a qualified query without changing any filter or continuation.
 pub fn encode_query(
@@ -430,4 +437,106 @@ pub(crate) fn decode_advisory_projection(
         invalid_markers: usize::try_from(reply.invalid_markers)
             .map_err(|_| PluginError::invalid_argument("invalid advisory marker count"))?,
     })
+}
+
+/// Converts a scoped first-party creation request to the existing provider draft.
+pub fn decode_create(
+    request: v1::TicketSourceCreateRequest,
+) -> Result<(MutationContext, ProviderDraft), PluginError> {
+    let transfer = request
+        .transfer
+        .map(|transfer| {
+            let source = transfer.source.ok_or_else(|| invalid("transfer source"))?;
+            if source.connection_id.is_empty()
+                || source.native_id.is_empty()
+                || transfer.operation_id.is_empty()
+            {
+                return Err(invalid("transfer provenance"));
+            }
+            Ok(TransferProvenance {
+                operation_id: transfer.operation_id,
+                source: TicketRef {
+                    connection_id: source.connection_id,
+                    native_id: source.native_id,
+                },
+            })
+        })
+        .transpose()?;
+    Ok((
+        decode_mutation(request.mutation)?,
+        ProviderDraft {
+            title: request.title,
+            category: request.category,
+            priority: parse_enum("priority", request.priority)?,
+            status: parse_enum("status", request.status)?,
+            details: request.details,
+            tags: request.tags,
+            up_next: request.up_next,
+            blocked_by: request.blocked_by,
+            transfer,
+            created_by: request.created_by.map(decode_actor).transpose()?,
+            group: request.group,
+        },
+    ))
+}
+
+/// Converts an append operation without defaulting away explicitly supplied metadata.
+pub fn decode_add_note(
+    request: v1::TicketSourceAddNoteRequest,
+) -> Result<(MutationContext, NoteKind, NoteMetadataInput, String), PluginError> {
+    Ok((
+        decode_mutation(request.mutation)?,
+        parse_enum("note kind", request.kind)?,
+        NoteMetadataInput {
+            kind_explicit: request.kind_explicit,
+            summary: request.summary,
+            confidence: request.confidence.map(decode_confidence).transpose()?,
+            actor: request.actor.map(decode_actor).transpose()?,
+            ai_feedback: request.ai_feedback.map(decode_feedback).transpose()?,
+            human_edited: request.human_edited,
+            response_to: request.response_to,
+        },
+        request.text,
+    ))
+}
+
+/// Converts note edit fields, preserving explicit clear and the prompt-edit guard.
+pub fn decode_edit_note(
+    request: v1::TicketSourceEditNoteRequest,
+) -> Result<NoteEditInput, PluginError> {
+    use v1::ticket_source_confidence_change::Change as ConfidenceChange;
+    let confidence = request
+        .confidence
+        .map(|field| match field.change {
+            Some(ConfidenceChange::Set(value)) => decode_confidence(value).map(Some),
+            Some(ConfidenceChange::Clear(_)) => Ok(None),
+            None => Err(invalid("note confidence change")),
+        })
+        .transpose()?;
+    Ok(NoteEditInput {
+        kind: request
+            .kind
+            .map(|kind| parse_enum("note kind", kind))
+            .transpose()?,
+        text: request.text,
+        summary: decode_string_change("note summary", request.summary)?,
+        confidence,
+        actor: request.actor.map(decode_actor).transpose()?,
+        allow_feedback_prompt_edit: request.allow_feedback_prompt_edit,
+        response_to: decode_string_change("note response", request.response_to)?,
+    })
+}
+
+fn decode_mutation(
+    context: Option<v1::TicketSourceMutation>,
+) -> Result<MutationContext, PluginError> {
+    let context = context.ok_or_else(|| invalid("mutation context"))?;
+    Ok(MutationContext {
+        now: Timestamp::new(context.now),
+        generated_id: parse("mutation id", &context.generated_id)?,
+    })
+}
+
+fn decode_confidence(value: u32) -> Result<Confidence, PluginError> {
+    Confidence::new(u64::from(value)).map_err(|_| invalid("note confidence"))
 }

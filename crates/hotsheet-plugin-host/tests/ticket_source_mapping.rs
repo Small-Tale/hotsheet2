@@ -237,3 +237,96 @@ fn hs2_5p32mr_ticket_projection_preserves_external_markers_and_media() {
     let error = decode_ticket("another-source", response).unwrap_err();
     assert_eq!(error.code, code::INVALID_ARGUMENT);
 }
+
+#[test]
+fn hs2_5p32mr_provider_mutation_inputs_keep_idempotency_and_note_presence() {
+    use hotsheet_model::NoteKind;
+    use hotsheet_plugin_host::ticket_source_mapping::{
+        decode_add_note, decode_create, decode_edit_note,
+    };
+    use v1::ticket_source_confidence_change::Change as ConfidenceChange;
+    use v1::ticket_source_string_change::Change;
+
+    let generated_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    let mutation = v1::TicketSourceMutation {
+        now: "2026-04-28T16:00:00+08:00".into(),
+        generated_id: generated_id.into(),
+    };
+    let create = v1::TicketSourceCreateRequest {
+        connection_id: "target-connection".into(),
+        mutation: Some(mutation.clone()),
+        title: "Synthetic transfer".into(),
+        priority: "default".into(),
+        status: "started".into(),
+        transfer: Some(v1::TicketSourceTransfer {
+            operation_id: "transfer-007".into(),
+            source: Some(v1::TicketSourceRef {
+                connection_id: "source-connection".into(),
+                native_id: "001".into(),
+            }),
+        }),
+        ..Default::default()
+    };
+    let append = v1::TicketSourceAddNoteRequest {
+        mutation: Some(mutation),
+        kind: "regular".into(),
+        kind_explicit: true,
+        summary: Some(String::new()),
+        confidence: Some(0),
+        human_edited: true,
+        response_to: Some("synthetic-feedback-1".into()),
+        text: "Synthetic note".into(),
+        ..Default::default()
+    };
+    let edit = v1::TicketSourceEditNoteRequest {
+        summary: Some(v1::TicketSourceStringChange {
+            change: Some(Change::Set(String::new())),
+        }),
+        confidence: Some(v1::TicketSourceConfidenceChange {
+            change: Some(ConfidenceChange::Clear(v1::Empty {})),
+        }),
+        response_to: Some(v1::TicketSourceStringChange {
+            change: Some(Change::Clear(v1::Empty {})),
+        }),
+        allow_feedback_prompt_edit: true,
+        ..Default::default()
+    };
+    for transport in TRANSPORTS {
+        let (context, draft) = decode_create(
+            method::CREATE
+                .decode_request(&Payload::encode(transport, &create))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(context.generated_id.to_string(), generated_id);
+        let provenance = draft.transfer.unwrap();
+        assert_eq!(provenance.operation_id, "transfer-007");
+        assert_eq!(provenance.source.qualified(), "source-connection:001");
+
+        let (context, kind, note, text) = decode_add_note(
+            method::ADD_NOTE
+                .decode_request(&Payload::encode(transport, &append))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(context.generated_id.to_string(), generated_id);
+        assert_eq!(kind, NoteKind::Regular);
+        assert_eq!(text, "Synthetic note");
+        assert!(note.kind_explicit && note.human_edited);
+        assert_eq!(note.summary, Some(String::new()));
+        assert_eq!(note.confidence.unwrap().get(), 0);
+        assert_eq!(note.response_to.as_deref(), Some("synthetic-feedback-1"));
+
+        let edited = decode_edit_note(
+            method::EDIT_NOTE
+                .decode_request(&Payload::encode(transport, &edit))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(edited.text, None);
+        assert_eq!(edited.summary, Some(Some(String::new())));
+        assert_eq!(edited.confidence, Some(None));
+        assert_eq!(edited.response_to, Some(None));
+        assert!(edited.allow_feedback_prompt_edit);
+    }
+}
