@@ -406,6 +406,15 @@ Shared machinery also stays in the host:
 | `hotsheet-plugin-conformance`                         | per-capability conformance suites                                                                                                |
 | `plugins/<id>/` crates (e.g. `plugins/github-source`) | first-party plugin executables, built and shipped beside the CLI and server                                                      |
 
+During extraction (HS2-5P32MR), `hotsheet-extsync` builds the three first-party
+ticket-source binaries and holds the matching `bundled/<id>/manifest.toml` files.
+Desktop preparation stages them under the app resource directory at
+`ticket-sources/<id>/manifest.toml` and `ticket-sources/<id>/bin/`. The executable
+is resolved relative to its manifest, with `.exe` overrides for both Windows
+architectures. Desktop resource discovery, standalone distribution, and moving
+normal CLI and server routing to the plugin host are part of the remaining
+extraction work.
+
 `hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,
 or is folded into them. The policy test from HS2-WXBD02 then pins that host crates
 carry no tool- or provider-specific code.

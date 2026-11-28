@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 
 import { assertStandaloneNode, desktopNodeRuntime, desktopResourcePlan } from './desktop-node-runtime.mjs';
 import { stageMigratorDependencies } from './stage-migrator-dependencies.mjs';
+import { stageTicketSourcePlugins } from './stage-ticket-source-plugins.mjs';
 
 const web = fileURLToPath(new URL('..', import.meta.url));
 const root = resolve(web, '../..');
@@ -33,6 +34,7 @@ mkdirSync(binaries, { recursive: true });
 mkdirSync(resolve(resources, 'dist-host'), { recursive: true });
 mkdirSync(resolve(resources, 'migrator'), { recursive: true });
 for (const { source, destination } of copyPlan) copyExecutable(source, destination);
+stageTicketSourcePlugins(root, resources);
 cpSync(resolve(web, 'dist'), resolve(resources, 'dist'), { recursive: true });
 // The bridge checks these live template bytes against the CLI's embedded copy
 // before refresh, so a packaged checkout needs the same source tree.

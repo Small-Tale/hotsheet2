@@ -29,8 +29,10 @@ instances by connection ID. It forwards reads, edits, notes, claims, trash, and
 attachment operations to the existing provider APIs. Capabilities and query fields
 reflect the provider calls behind those RPCs. Uploads stage contiguous chunks
 until commit and discard an incomplete stage without calling the provider.
-The existing host route remains in use while the installed bundles and registry
-integration are built.
+Desktop preparation stages the three executables and manifests under the app's
+`ticket-sources` resources. The host continues to use the direct provider routes.
+HS2-5P32MR also covers package discovery by the desktop host, headless installation
+and discovery, and upgrade verification using existing connections.
 
 ## 16.2 Provider identity and ticket references
 

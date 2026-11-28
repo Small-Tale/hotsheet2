@@ -295,19 +295,17 @@ fn hs2_pjq0mq_live_settings_replace_the_binding_without_network_reads() {
 }
 
 fn start_trusted(root: &std::path::Path, name: &str, transport: Transport) -> Arc<PluginHost> {
-    let dir = root.join(name);
+    let dir = root.join("ticket-sources").join(name);
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).expect("plugin directory");
     let executable = workspace_bin::path(&format!("hs-ticket-source-{name}"));
     let file = executable.file_name().expect("binary file name");
     std::fs::copy(&executable, bin.join(file)).expect("copy binary");
-    std::fs::write(
-        dir.join("manifest.toml"),
-        format!(
-            "id = {name:?}\ndisplay_name = {name:?}\nversion = \"0.0.0\"\nprotocol = {{ min = 1, max = 1 }}\ncapabilities = [\"ticket_source\"]\n\n[executable]\nprogram = \"bin/{}\"\n",
-            file.to_string_lossy(),
-        ),
-    ).expect("write manifest");
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("bundled")
+        .join(name)
+        .join("manifest.toml");
+    std::fs::copy(manifest, dir.join("manifest.toml")).expect("copy bundled manifest");
 
     let mut config = HostConfig::new(root.join("home"), "hotsheet-test", "0.0.0");
     config.transports = vec![transport];
