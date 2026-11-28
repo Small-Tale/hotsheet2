@@ -1,0 +1,101 @@
+//! Adapts the persisted first-party connection into the plugin configuration (HS2-5P32MR).
+
+use std::sync::Arc;
+
+use hotsheet_plugin_host::{PluginHost, RuntimeTicketProvider};
+use hotsheet_plugin_protocol::v1;
+use hotsheet_ticketing::{ProviderConnection, ProviderError, TicketProvider};
+
+use crate::github_attachments::{
+    ATTACHMENT_BRANCH_SETTING, ATTACHMENT_FOLDER_SETTING, ATTACHMENT_REPO_SETTING,
+};
+
+/// Open the registered first-party plugin for an existing provider connection. The caller
+/// supplies the credential resolved under the host's connection and key-registry policy.
+pub fn open_runtime_provider(
+    host: Arc<PluginHost>,
+    connection: &ProviderConnection,
+    token: String,
+) -> Result<Arc<dyn TicketProvider>, ProviderError> {
+    if connection.disabled {
+        return Err(ProviderError::Disabled {
+            connection_id: connection.id.clone(),
+        });
+    }
+    let descriptor = crate::descriptor(connection)?;
+    let configuration = Arc::new(configuration(connection, token));
+    RuntimeTicketProvider::open(host, connection.provider.clone(), configuration, descriptor)
+        .map(|provider| Arc::new(provider) as Arc<dyn TicketProvider>)
+}
+
+fn configuration(
+    connection: &ProviderConnection,
+    token: String,
+) -> v1::TicketSourceConfigureRequest {
+    // Select only the settings the native constructors use. Credential references,
+    // webhook configuration, and unknown connection metadata stay with the host.
+    let keys: &[&str] = match connection.provider.as_str() {
+        "github" => &[
+            "api_base",
+            ATTACHMENT_REPO_SETTING,
+            ATTACHMENT_FOLDER_SETTING,
+            ATTACHMENT_BRANCH_SETTING,
+        ],
+        "gitlab" => &["api_base"],
+        "jira" => &["base_url", "email"],
+        _ => &[],
+    };
+    let settings = keys
+        .iter()
+        .filter_map(|&key| {
+            let value = connection.settings.get(key)?;
+            value.is_string().then(|| (key.into(), value.to_string()))
+        })
+        .collect();
+    v1::TicketSourceConfigureRequest {
+        connection_id: connection.id.clone(),
+        locator: connection.locator.clone(),
+        settings,
+        credentials: [("credential".into(), token)].into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn hs2_5p32mr_configuration_keeps_host_only_settings_out_of_the_wire() {
+        let connection: ProviderConnection = serde_json::from_value(json!({
+            "id": "legacy-source",
+            "provider": "github",
+            "locator": "synthetic/project",
+            "settings": {
+                "api_base": "http://localhost.example.invalid",
+                "attachment_repo": "synthetic/assets",
+                "attachment_folder": "legacy/attachments",
+                "attachment_branch": "main",
+                "credential": {"secret": "host-token-reference"},
+                "webhook": {"secret": "host-webhook-reference"},
+                "unexpected": "host-extension-value"
+            }
+        }))
+        .expect("legacy connection");
+        let request = configuration(&connection, "resolved-test-token".into());
+        assert_eq!(request.connection_id, "legacy-source");
+        assert_eq!(request.locator, "synthetic/project");
+        assert_eq!(request.settings.len(), 4);
+        for key in [
+            "api_base",
+            "attachment_repo",
+            "attachment_folder",
+            "attachment_branch",
+        ] {
+            assert_eq!(request.settings[key], connection.settings[key].to_string());
+        }
+        assert_eq!(request.credentials.len(), 1);
+        assert_eq!(request.credentials["credential"], "resolved-test-token");
+    }
+}

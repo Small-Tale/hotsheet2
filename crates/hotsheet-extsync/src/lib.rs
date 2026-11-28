@@ -14,12 +14,14 @@ pub mod gitlab;
 pub mod jira;
 mod native_id;
 pub mod plugin_dispatch;
+mod runtime_provider;
 mod source_resolution;
 pub use source_resolution::source_resolution;
 pub mod note_trailer;
 pub mod source_connect;
 
 pub use native_id::unqualified_native_id;
+pub use runtime_provider::open_runtime_provider;
 
 pub use github::{
     GitHubConfig, GitHubProvider, GitHubTransport, GitHubWebhook, HttpResponse,

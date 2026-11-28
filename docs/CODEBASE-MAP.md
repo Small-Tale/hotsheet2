@@ -667,6 +667,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     hotsheet-extsync/          # Direct authoritative external providers (network deps, no terminals)
       bundled/               # First-party provider manifests; desktop preparation stages each with its release executable (HS2-5P32MR)
       src/plugin_dispatch.rs # first-party runtime provider bindings, typed scoped reads and mutations, chunked upload staging, and separate GitHub/GitLab/Jira entry points (HS2-PJQ0MQ, HS2-5P32MR)
+      src/runtime_provider.rs # first-party runtime adapter for existing connection records and host-resolved credentials (HS2-5P32MR)
       src/github_credential.rs #   shared account token resolution and HS2-6H8ZY6 owner-bound selected-source read context; read_tests.rs guards selected-source reads
       src/github.rs            #   GitHub Issues mapping, pagination/incremental reads, webhook invalidation, errors/auth/concurrency, 25-alias GraphQL crop-manifest detail batches with REST fallback, Contents-SHA CAS and comment repair, fake + opt-in live tests (HS2-JAXS4Z/HS2-X09EJ1/HS2-5MFV7Q)
       src/github_trash.rs      #   GH-5 GitHub Trash: `status:deleted` / `deleted-from:<status>` / trash-only `closed:` labels, Restore to the prior status and reason, GraphQL `deleteIssue` with retained-on-refusal; stateful fake tests in github_trash_tests.rs, opt-in live test in github_live_tests.rs; tests/github_trash_http.rs in hotsheet-server covers the routes and sweep

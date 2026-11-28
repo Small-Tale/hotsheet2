@@ -36,6 +36,9 @@ stages the same manifest and executable pairs beside the CLI and server. In eith
 layout the server registers the three manifests under the normal digest-approval
 policy. Provider routing through the runtime awaits provider authentication,
 webhooks, and upgrade verification for existing connections in HS2-5P32MR.
+The shared first-party adapter projects saved connection metadata into the runtime
+configuration and accepts the token resolved by the host. It keeps key references
+and webhook configuration in the host and preserves the connection's qualified ID.
 
 ## 16.2 Provider identity and ticket references
 

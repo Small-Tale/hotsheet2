@@ -1,5 +1,7 @@
 //! HS2-PJQ0MQ: exercise the first-party plugin executables through their trusted host.
 
+#[path = "ticket_source_dispatch/upgrade.rs"]
+mod upgrade;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 

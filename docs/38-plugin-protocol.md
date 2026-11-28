@@ -297,6 +297,11 @@ connection. For a watch, send the last applied event's opaque cursor after a
 disconnect. Attachment chunks carry their byte offsets. Both streams end with
 an empty reply on success or a structured error on failure.
 
+For the first-party sources, the host projects only the provider's endpoint and
+identity settings and supported GitHub attachment settings into `Configure`.
+Setting values are JSON-encoded strings. The resolved token uses the `credential`
+secret field. Saved key references and webhook settings stay in the host.
+
 This mirrors `TicketProvider` (`crates/hotsheet-ticketing/src/provider.rs`), so the
 host-side adapter is a thin `TicketProvider` implementation that forwards each call.
 Provider-neutral machinery stays in the host:
