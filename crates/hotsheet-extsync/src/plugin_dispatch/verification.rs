@@ -1,6 +1,6 @@
 //! Reserved account-free verification fixtures using the real provider parsers.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use hotsheet_plugin_protocol::ticket_source::VERIFICATION_CONNECTION_ID;
 use hotsheet_plugin_protocol::{PluginError, v1};
@@ -18,6 +18,7 @@ const ENDPOINT: &str = "https://ticket-source-fixture.invalid";
 const TITLE: &str = "Synthetic ticket";
 const CREATED: &str = "2026-01-01T00:00:00Z";
 const UPDATED: &str = "2026-01-01T00:01:00Z";
+const AFTER_EDIT: &str = "2026-01-01T00:02:00Z";
 
 pub(super) fn provider(
     kind: FirstPartySource,
@@ -48,7 +49,13 @@ pub(super) fn provider(
         }),
         disabled: false,
     };
-    let transport = Arc::new(FixtureTransport(kind));
+    let transport = Arc::new(FixtureTransport {
+        kind,
+        state: Mutex::new(FixtureState {
+            title: TITLE.into(),
+            edited: false,
+        }),
+    });
     Ok(match kind {
         FirstPartySource::GitHub => Arc::new(GitHubProvider::new(
             GitHubConfig::from_connection(&connection, "").map_err(provider_error)?,
@@ -65,7 +72,15 @@ pub(super) fn provider(
     })
 }
 
-struct FixtureTransport(FirstPartySource);
+struct FixtureTransport {
+    kind: FirstPartySource,
+    state: Mutex<FixtureState>,
+}
+
+struct FixtureState {
+    title: String,
+    edited: bool,
+}
 
 impl GitHubTransport for FixtureTransport {
     fn request(
@@ -73,29 +88,59 @@ impl GitHubTransport for FixtureTransport {
         method: &str,
         url: &str,
         _headers: &[(&str, String)],
-        _body: Option<&Value>,
+        body: Option<&Value>,
     ) -> Result<HttpResponse, String> {
-        let path = url.split('?').next().unwrap_or_default();
-        let body = match self.0 {
-            FirstPartySource::GitHub => match (method, path.strip_prefix(ENDPOINT)) {
-                ("GET", Some("/repos/synthetic/project/issues")) => Some(json!([self.issue()])),
-                ("GET", Some("/repos/synthetic/project/issues/42")) => Some(self.issue()),
+        let path = url
+            .split('?')
+            .next()
+            .unwrap_or_default()
+            .strip_prefix(ENDPOINT);
+        let edit = match (self.kind, method, path) {
+            (FirstPartySource::GitHub, "PATCH", Some("/repos/synthetic/project/issues/42"))
+            | (FirstPartySource::GitLab, "PUT", Some("/projects/synthetic%2Fproject/issues/42")) => {
+                body.and_then(|body| body.get("title"))
+                    .and_then(Value::as_str)
+            }
+            (FirstPartySource::Jira, "PUT", Some("/rest/api/3/issue/SYNTH-42")) => body
+                .and_then(|body| body.pointer("/fields/summary"))
+                .and_then(Value::as_str),
+            _ => None,
+        };
+        if let Some(title) = edit {
+            let mut state = self.state.lock().map_err(|_| "fixture state unavailable")?;
+            state.title = title.into();
+            state.edited = true;
+            return Ok(HttpResponse {
+                status: 200,
+                headers: Default::default(),
+                body: self.issue(&state).to_string(),
+            });
+        }
+        let state = self.state.lock().map_err(|_| "fixture state unavailable")?;
+        let body = match self.kind {
+            FirstPartySource::GitHub => match (method, path) {
+                ("GET", Some("/repos/synthetic/project/issues")) => {
+                    Some(json!([self.issue(&state)]))
+                }
+                ("GET", Some("/repos/synthetic/project/issues/42")) => Some(self.issue(&state)),
                 ("GET", Some("/repos/synthetic/project/issues/42/comments")) => Some(json!([])),
                 _ => None,
             },
-            FirstPartySource::GitLab => match (method, path.strip_prefix(ENDPOINT)) {
+            FirstPartySource::GitLab => match (method, path) {
                 ("GET", Some("/projects/synthetic%2Fproject/issues")) => {
-                    Some(json!([self.issue()]))
+                    Some(json!([self.issue(&state)]))
                 }
-                ("GET", Some("/projects/synthetic%2Fproject/issues/42")) => Some(self.issue()),
+                ("GET", Some("/projects/synthetic%2Fproject/issues/42")) => {
+                    Some(self.issue(&state))
+                }
                 ("GET", Some("/projects/synthetic%2Fproject/issues/42/notes")) => Some(json!([])),
                 _ => None,
             },
-            FirstPartySource::Jira => match (method, path.strip_prefix(ENDPOINT)) {
+            FirstPartySource::Jira => match (method, path) {
                 ("POST", Some("/rest/api/3/search/jql")) => {
-                    Some(json!({"issues":[self.issue()],"isLast":true}))
+                    Some(json!({"issues":[self.issue(&state)],"isLast":true}))
                 }
-                ("GET", Some("/rest/api/3/issue/SYNTH-42")) => Some(self.issue()),
+                ("GET", Some("/rest/api/3/issue/SYNTH-42")) => Some(self.issue(&state)),
                 ("GET", Some("/rest/api/3/issue/SYNTH-42/comment")) => {
                     Some(json!({"total":0,"comments":[]}))
                 }
@@ -111,23 +156,24 @@ impl GitHubTransport for FixtureTransport {
 }
 
 impl FixtureTransport {
-    fn issue(&self) -> Value {
-        match self.0 {
+    fn issue(&self, state: &FixtureState) -> Value {
+        let updated = if state.edited { AFTER_EDIT } else { UPDATED };
+        match self.kind {
             FirstPartySource::GitHub => json!({
-                "number":42,"title":TITLE,"body":"Fixture only","state":"open",
+                "number":42,"title":state.title,"body":"Fixture only","state":"open",
                 "html_url":format!("{ENDPOINT}/synthetic/project/issues/42"),
-                "created_at":CREATED,"updated_at":UPDATED,"labels":[],"assignees":[],
+                "created_at":CREATED,"updated_at":updated,"labels":[],"assignees":[],
             }),
             FirstPartySource::GitLab => json!({
-                "iid":42,"title":TITLE,"description":"Fixture only","state":"opened",
+                "iid":42,"title":state.title,"description":"Fixture only","state":"opened",
                 "web_url":format!("{ENDPOINT}/synthetic/project/-/issues/42"),
-                "created_at":CREATED,"updated_at":UPDATED,"labels":[],"assignees":[],
+                "created_at":CREATED,"updated_at":updated,"labels":[],"assignees":[],
             }),
             FirstPartySource::Jira => json!({
                 "key":"SYNTH-42",
                 "fields":{
-                    "summary":TITLE,"status":{"statusCategory":{"key":"new"}},
-                    "issuetype":{"name":"Task"},"labels":[],"created":CREATED,"updated":UPDATED,
+                    "summary":state.title,"status":{"statusCategory":{"key":"new"}},
+                    "issuetype":{"name":"Task"},"labels":[],"created":CREATED,"updated":updated,
                 },
             }),
         }

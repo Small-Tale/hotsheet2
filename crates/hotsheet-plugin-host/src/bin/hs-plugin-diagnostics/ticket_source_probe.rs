@@ -95,6 +95,9 @@ impl Handler for TicketSourceProbe {
         }
         if name == method::UPDATE.name() {
             let update = method::UPDATE.decode_request(&payload)?;
+            if update.started_phase.is_some() {
+                return Err(PluginError::unsupported("started_phase"));
+            }
             let reference = update
                 .ticket
                 .ok_or_else(|| PluginError::invalid_argument("missing ticket"))?;

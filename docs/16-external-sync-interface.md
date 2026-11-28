@@ -24,12 +24,13 @@ repository may connect to multiple ticket systems—for example GitHub Issues fo
 bugs, Jira for company planning, and a local git provider for private scratch work.
 
 The runtime migration (HS2-5P32MR) uses separate GitHub, GitLab and Jira executables.
-Their first-party read dispatcher (HS2-PJQ0MQ) scopes configured provider instances
-by connection ID and serves Describe, native-ID parsing, Query, QueryPage,
-QueryAfter and Get over the typed plugin protocol. Supported query fields come
-from the provider. Other operations return an explicit unsupported error until
-their RPCs are implemented. The existing host route remains in use while the
-provider adapter, write operations and deployment wiring are built.
+Their first-party dispatcher (HS2-PJQ0MQ, HS2-5P32MR) scopes configured provider
+instances by connection ID. It forwards reads, edits, notes, claims, trash, and
+attachment operations to the existing provider APIs. Capabilities and query fields
+reflect the provider calls behind those RPCs. Uploads stage contiguous chunks
+until commit and discard an incomplete stage without calling the provider.
+The existing host route remains in use while the installed bundles and registry
+integration are built.
 
 ## 16.2 Provider identity and ticket references
 

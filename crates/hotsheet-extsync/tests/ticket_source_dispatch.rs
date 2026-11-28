@@ -64,8 +64,11 @@ fn read_provider_fixtures(transport: Transport) {
         assert_eq!(description.connection_id, VERIFY_ID);
         assert!(!description.query_fields.is_empty(), "{name}");
         assert!(
-            description.features.is_empty(),
-            "unimplemented writes must not be advertised"
+            description
+                .features
+                .iter()
+                .any(|feature| feature == "update"),
+            "native title edits are available"
         );
 
         let parsed = call!(
@@ -121,9 +124,88 @@ fn read_provider_fixtures(transport: Transport) {
         assert!(next.items.is_empty());
         assert!(next.exhausted);
 
-        let unsupported = call!(UPDATE, v1::TicketSourceUpdateRequest::default())
-            .expect_err("write dispatcher unavailable");
+        let malformed = call!(UPDATE, v1::TicketSourceUpdateRequest::default())
+            .expect_err("write requires qualified identity");
+        assert_eq!(malformed.code, code::INVALID_ARGUMENT);
+        let unsupported = call!(
+            GROUP_DIRECTORY,
+            v1::TicketSourceDescribeRequest {
+                connection_id: VERIFY_ID.into(),
+            }
+        )
+        .expect_err("grouped writes are unavailable");
         assert_eq!(unsupported.code, code::UNSUPPORTED);
+
+        let update = v1::TicketSourceUpdateRequest {
+            ticket: Some(parsed.clone()),
+            now: "2026-01-01T00:02:00Z".into(),
+            expected_token: merge_row.concurrency_token,
+            title: Some("Edited synthetic ticket".into()),
+            ..Default::default()
+        };
+        let new = call!(UPDATE, update).expect("native provider edit");
+        assert_eq!(new.title, "Edited synthetic ticket");
+        assert_eq!(call!(GET, parsed).expect("persisted edit").title, new.title);
+        let stale = call!(UPDATE, update).expect_err("stale provider token");
+        assert_eq!(stale.code, code::CONFLICT);
+        assert!(stale.stale);
+        let phase = call!(
+            UPDATE,
+            v1::TicketSourceUpdateRequest {
+                ticket: Some(parsed.clone()),
+                started_phase: Some(v1::TicketSourceStringChange {
+                    change: Some(v1::ticket_source_string_change::Change::Set(
+                        "working".into()
+                    )),
+                }),
+                ..Default::default()
+            }
+        )
+        .expect_err("provider does not support started-phase writes");
+        assert_eq!(phase.code, code::UNSUPPORTED);
+        assert_eq!(phase.capability, "started_phase");
+
+        let upload = call!(
+            BEGIN_ATTACHMENT_UPLOAD,
+            v1::TicketSourceBeginAttachmentUploadRequest {
+                ticket: Some(parsed.clone()),
+                attachment: Some(v1::TicketSourceAttachment {
+                    id: "synthetic-upload".into(),
+                    filename: "fixture.bin".into(),
+                    ..Default::default()
+                }),
+                size_bytes: 4,
+            }
+        )
+        .expect("stage upload");
+        let bad_offset = call!(
+            UPLOAD_CHUNK,
+            v1::TicketSourceUploadChunkRequest {
+                upload: Some(upload.clone()),
+                chunk: Some(v1::TicketSourceChunk {
+                    offset: 7,
+                    data: vec![1, 2]
+                }),
+            }
+        )
+        .expect_err("invalid file offset");
+        assert_eq!(bad_offset.code, code::INVALID_ARGUMENT);
+        call!(
+            UPLOAD_CHUNK,
+            v1::TicketSourceUploadChunkRequest {
+                upload: Some(upload.clone()),
+                chunk: Some(v1::TicketSourceChunk {
+                    offset: 0,
+                    data: vec![1, 2]
+                }),
+            }
+        )
+        .expect("stage first bytes");
+        let incomplete = call!(COMMIT_ATTACHMENT_UPLOAD, upload).expect_err("incomplete file");
+        assert_eq!(incomplete.code, code::INVALID_ARGUMENT);
+        let closed = call!(COMMIT_ATTACHMENT_UPLOAD, upload).expect_err("discarded file");
+        assert_eq!(closed.code, code::NOT_FOUND);
+
         let unrelated = call!(GET, reference("another-connection")).expect_err("wrong scope");
         assert_eq!(unrelated.code, code::NOT_FOUND);
 

@@ -24,7 +24,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::ticket_source_mapping::{
     capabilities, decode_actor, decode_advisory_projection, encode_actor, encode_filters,
     encode_merge_key, encode_mutation, encode_query, encode_string_change, encode_update,
-    enum_name,
+    enum_name, unsupported_capability,
 };
 use crate::ticket_source_ticket::{
     decode_feedback, decode_ticket, encode_annotation, encode_attachment, encode_crop,
@@ -175,7 +175,6 @@ impl RuntimeTicketProvider {
             if chunk.offset != bytes.len() as u64
                 || chunk.data.is_empty()
                 || chunk.data.len() > ATTACHMENT_CHUNK_BYTES
-                || bytes.len() + chunk.data.len() > ATTACHMENT_MAX_BYTES
             {
                 return Err(map_error(PluginError::invalid_argument(
                     "invalid attachment chunk",
@@ -207,7 +206,7 @@ impl RuntimeTicketProvider {
             }
             code::UNSUPPORTED => ProviderError::Unsupported {
                 connection_id,
-                capability,
+                capability: unsupported_capability(&error.capability, capability),
             },
             code::AUTHENTICATION => ProviderError::Authentication {
                 connection_id,

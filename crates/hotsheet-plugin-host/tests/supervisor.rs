@@ -583,7 +583,7 @@ fn hs2_5p32mr_ticket_source_calls_stay_on_the_configured_process() {
 
 #[test]
 fn hs2_5p32mr_runtime_adapter_preserves_provider_errors_and_chunked_bytes() {
-    use hotsheet_model::{CloseReason, Timestamp};
+    use hotsheet_model::{CloseReason, StartedPhase, Timestamp};
     use hotsheet_plugin_host::RuntimeTicketProvider;
     use hotsheet_ticketing::wire::ApiAttachment;
     use hotsheet_ticketing::{
@@ -653,6 +653,23 @@ fn hs2_5p32mr_runtime_adapter_preserves_provider_errors_and_chunked_bytes() {
         let stale = provider.update("007", timestamp.clone(), edit).unwrap_err();
         assert!(stale.is_changed_since_read());
         assert!(provider.get("wrong-scope").is_err());
+        let field = provider
+            .update(
+                "007",
+                timestamp.clone(),
+                ProviderPatch {
+                    started_phase: Some(Some(StartedPhase::Working)),
+                    ..Default::default()
+                },
+            )
+            .unwrap_err();
+        assert!(matches!(
+            field,
+            ProviderError::Unsupported {
+                capability: "started_phase",
+                ..
+            }
+        ));
 
         let unsupported = provider
             .close("007", timestamp.clone(), CloseReason::Completed, None)

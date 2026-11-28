@@ -540,3 +540,35 @@ fn decode_mutation(
 fn decode_confidence(value: u32) -> Result<Confidence, PluginError> {
     Confidence::new(u64::from(value)).map_err(|_| invalid("note confidence"))
 }
+
+/// Restore a stable core capability without storing arbitrary plugin strings in
+/// the provider error's static capability field.
+pub(crate) fn unsupported_capability(reported: &str, requested: &'static str) -> &'static str {
+    const PROVIDER_FIELDS: &[&str] = &[
+        "assignment requires provider-native numeric user ids",
+        "attachment_crop",
+        "attachments",
+        "blocked_reason",
+        "bounded advisory claim property capacity",
+        "bounded advisory claim property scan",
+        "claims",
+        "close transitions require project workflow mapping",
+        "complete numeric assignee ids",
+        "current credential user id",
+        "dependencies",
+        "groups",
+        "multiple assignees",
+        "note_kind_edit",
+        "note_response_link",
+        "requested query filter",
+        "review_requests",
+        "started_phase",
+        "status transitions",
+        "up_next",
+    ];
+    PROVIDER_FIELDS
+        .iter()
+        .copied()
+        .find(|capability| *capability == reported)
+        .unwrap_or(requested)
+}

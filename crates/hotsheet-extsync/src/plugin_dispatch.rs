@@ -1,5 +1,7 @@
 //! First-party ticket-source RPCs over the runtime plugin transport (HS2-PJQ0MQ).
 
+mod mutations;
+mod uploads;
 mod verification;
 
 use std::collections::HashMap;
@@ -12,7 +14,7 @@ use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve}
 use hotsheet_plugin_protocol::ticket_source::{CAPABILITY, method};
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
 use hotsheet_ticketing::wire::ApiTicket;
-use hotsheet_ticketing::{ProviderConnection, ProviderError, TicketProvider};
+use hotsheet_ticketing::{ProviderCapabilities, ProviderConnection, ProviderError, TicketProvider};
 use serde_json::Value;
 
 type SharedProvider = Arc<dyn TicketProvider>;
@@ -23,6 +25,7 @@ type Factory =
 pub struct TicketSourceDispatcher {
     factory: Box<Factory>,
     providers: RwLock<HashMap<String, SharedProvider>>,
+    uploads: uploads::Uploads,
 }
 
 impl TicketSourceDispatcher {
@@ -36,6 +39,7 @@ impl TicketSourceDispatcher {
         Self {
             factory: Box::new(factory),
             providers: RwLock::default(),
+            uploads: uploads::Uploads::default(),
         }
     }
 
@@ -80,8 +84,7 @@ impl TicketSourceDispatcher {
         let descriptor = self.provider(&request.connection_id)?.descriptor();
         Ok(v1::TicketSourceDescription {
             connection_id: request.connection_id,
-            // Only the read RPCs below are reachable through this dispatcher today.
-            features: Vec::new(),
+            features: supported_features(&descriptor.capabilities),
             query_fields: descriptor.capabilities.query_fields,
         })
     }
@@ -209,6 +212,33 @@ impl Handler for TicketSourceDispatcher {
         reply!(QUERY_PAGE, query_page);
         reply!(QUERY_AFTER, query_after);
         reply!(GET, get);
+        reply!(SUMMARY, summary);
+        reply!(CREATE, create);
+        reply!(UPDATE, update);
+        reply!(CLOSE, close);
+        reply!(ASSIGN, assign);
+        reply!(ADD_NOTE, add_note);
+        reply!(EDIT_NOTE, edit_note);
+        reply!(DELETE_NOTE, delete_note);
+        reply!(CLAIM_NEXT, claim_next);
+        reply!(RELEASE, release);
+        reply!(RENEW, renew);
+        reply!(ADVISORY_CLAIMS, advisory_claims);
+        reply!(APPEND_ADVISORY_CLAIM_EVENT, append_advisory_claim_event);
+        reply!(RESTORE, restore);
+        reply!(PURGE_TRASHED, purge_trashed);
+        reply!(FIND_TRANSFER, find_transfer);
+        reply!(ASSIGN_CURRENT_USER, assign_current_user);
+        reply!(SET_ATTACHMENT_MARKUP, set_attachment_markup);
+        reply!(DELETE_ATTACHMENT, delete_attachment);
+        reply!(BEGIN_ATTACHMENT_UPLOAD, begin_attachment_upload);
+        reply!(UPLOAD_CHUNK, upload_chunk);
+        reply!(COMMIT_ATTACHMENT_UPLOAD, commit_attachment_upload);
+        if name == method::GET_ATTACHMENT.name() {
+            let request = method::GET_ATTACHMENT.decode_request(&payload)?;
+            let empty = self.get_attachment(request, context)?;
+            return Ok(context.reply(&empty));
+        }
         Err(PluginError::unsupported("ticket-source operation"))
     }
 }
@@ -238,6 +268,7 @@ fn encode_scoped_ticket(
 fn provider_error(error: ProviderError) -> PluginError {
     // Provider errors may carry response snippets, URLs or credential settings.
     // Keep stable codes and safe diagnostics across the process boundary.
+    let stale = error.is_changed_since_read();
     match error {
         ProviderError::UnknownConnection(_) | ProviderError::NotFound { .. } => PluginError::new(
             code::NOT_FOUND,
@@ -249,7 +280,9 @@ fn provider_error(error: ProviderError) -> PluginError {
             "provider authorization or endpoint review is required",
         ),
         ProviderError::Conflict { .. } => {
-            PluginError::new(code::CONFLICT, "provider rejected the operation")
+            let mut error = PluginError::new(code::CONFLICT, "provider rejected the operation");
+            error.stale = stale;
+            error
         }
         ProviderError::RateLimited {
             retry_after_seconds,
@@ -263,6 +296,41 @@ fn provider_error(error: ProviderError) -> PluginError {
             PluginError::invalid_argument("invalid native ticket ID")
         }
     }
+}
+
+fn supported_features(caps: &ProviderCapabilities) -> Vec<String> {
+    let mut features = Vec::new();
+    macro_rules! include {
+        ($($field:ident),+ $(,)?) => {
+            $(if caps.$field { features.push(stringify!($field).into()); })+
+        };
+    }
+    include!(
+        create,
+        update,
+        close,
+        notes,
+        note_kind_edit,
+        note_response_link,
+        note_edit,
+        note_delete,
+        attachments,
+        attachment_delete,
+        attachment_crop,
+        assignment,
+        review_requests,
+        dependencies,
+        up_next,
+        close_reasons,
+        claims,
+        advisory_claims,
+        note_confidence,
+        offline_mutation,
+        write_behind,
+        history,
+        provider_idempotency,
+    );
+    features
 }
 
 /// The built-in provider selected by the executable entry point.
