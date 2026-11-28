@@ -15,8 +15,9 @@
 > that had no room gains it, HS2-AWB7BX), AI tool capacity states with tool
 > selection (§26.11, HS2-AHG7HW), extra validation steps with immutable result
 > references (§26.12, HS2-WN0MXZ), CI and deployment gates of runs (§26.13,
-> HS2-5JBYPV; deployments are recorded and allowed, not yet executed; the Job
-> monitor is started by whoever links or follows a gate, HS2-VVHVF0),
+> HS2-5JBYPV, with execution through the target's checked-in deploy script,
+> HS2-G3VAK4, and a Job monitor started by whoever links or follows a gate,
+> HS2-VVHVF0),
 > recovery with reconciliation, pause, handoff and correction (§26.14, HS2-WBREDM;
 > reconciliation reads the CI runs gating a run, HS2-7QNK7Y, its deployments,
 > HS2-BYEB60, its validation attempts, HS2-G5H9FQ, and its sessions, HS2-75Q254),
