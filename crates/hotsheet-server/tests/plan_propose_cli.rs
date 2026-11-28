@@ -1,4 +1,4 @@
-#![cfg(unix)] // Process groups and `flock` for the fixture.
+#![cfg(unix)] // Process groups, `flock` and a named pipe for the fixture.
 
 //! HS2-YWN8JT: the headless `hotsheet-cli orchestration plan propose` against a real
 //! running `hotsheet-server` starts the planner on its first try, even while the
@@ -7,8 +7,11 @@
 //! agent; no AI tool is launched and nothing leaves loopback. Synthetic data only.
 
 use std::fs;
+use std::io::Write;
 use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -59,6 +62,10 @@ struct World {
 
 impl World {
     fn new() -> Self {
+        Self::with_parked_probe(None)
+    }
+
+    fn with_parked_probe(probe: Option<&Path>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         fs::create_dir(&home).unwrap();
@@ -82,6 +89,18 @@ impl World {
         let fake_agent =
             first_launch::launched(workspace_bin::path("hs-fake-agent"), &["--hold-ms", "0"]);
         let bin = fake_agent.parent().unwrap().to_path_buf();
+        let program = probe.unwrap_or(&fake_agent);
+        // Only the server's interactive launch runs this version probe. Headless
+        // tool setup and startup detection keep using the ordinary fake binary.
+        let session_push = if probe.is_some() {
+            r#"
+[session_push]
+mechanism = "opencode-http"
+port_args = ["--port", "{port}"]
+"#
+        } else {
+            ""
+        };
         let plugin = home.join("plugins").join(TOOL);
         fs::create_dir_all(&plugin).unwrap();
         fs::write(plugin.join("instructions.md"), "Synthetic agent\n").unwrap();
@@ -110,7 +129,7 @@ server_name = "hotsheet"
 command = "hotsheet-mcp"
 args = ["--path", "{{store}}"]
 [launch]
-program = {fake_agent:?}
+program = {program:?}
 args = ["--report-dir", {reports:?}, "--print", "ready", "--hold-ms", "600000"]
 prompt_args = ["--prompt", "{{prompt}}"]
 [hooks]
@@ -119,6 +138,7 @@ machine_local = true
 event = "PermissionRequest"
 additional_events = ["SessionStart"]
 command = "hotsheet-cli permission-hook --agent synthetic"
+{session_push}
 "#
             ),
         )
@@ -144,7 +164,11 @@ command = "hotsheet-cli permission-hook --agent synthetic"
         .arg("-C")
         .arg(&self.store)
         .args(["--bind", "127.0.0.1:0", "--secret", SECRET])
-        .args(["--no-terminal-broker", "--exit-on-stdin-eof"])
+        .args([
+            "--no-terminal-broker",
+            "--exit-on-stdin-eof",
+            "--ai-probe-timeout-ms=120000",
+        ])
         .current_dir(&self.project)
         .env("HOTSHEET_HOME", &self.home)
         .env("PATH", &self.path)
@@ -187,16 +211,20 @@ command = "hotsheet-cli permission-hook --agent synthetic"
     }
 
     fn cli(&self, arguments: &[&str]) -> Output {
-        Command::new(workspace_bin::path("hotsheet-cli"))
+        self.cli_command(arguments).output().unwrap()
+    }
+
+    fn cli_command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
+        command
             .args(["--actor-role", "human", "--actor-id", "maintainer", "-C"])
             .arg(&self.store)
             .args(arguments)
             .current_dir(&self.project)
             .env("HOTSHEET_HOME", &self.home)
             .env("PATH", &self.path)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+            .stdin(Stdio::null());
+        command
     }
 }
 
@@ -248,13 +276,10 @@ fn hold_vault(home: &Path) -> std::thread::JoinHandle<()> {
     })
 }
 
-#[test]
-fn hs2_ywn8jt_the_first_headless_propose_starts_the_planner_on_a_running_server() {
-    let world = World::new();
-    let server = world.server();
+fn prepare_planner(world: &World, server: &Server) -> (String, hotsheet_model::Ticket) {
     // The orchestration project orchestrates itself as its one bound target.
     let checkout = call(
-        &server,
+        server,
         "POST",
         "/checkouts",
         json!({"root": world.project, "stores": [world.store]}),
@@ -262,19 +287,19 @@ fn hs2_ywn8jt_the_first_headless_propose_starts_the_planner_on_a_running_server(
     let owner = checkout["id"].as_str().unwrap().to_owned();
     let base = format!("/checkouts/{owner}/orchestration");
     let added = call(
-        &server,
+        server,
         "POST",
         &format!("{base}/targets"),
         json!({"target_id": TARGET, "label": "Self", "expected_revision": null}),
     );
     let candidate = call(
-        &server,
+        server,
         "POST",
         &format!("{base}/inspect"),
         json!({"destination": {"kind": "local", "checkout_id": owner}}),
     );
     call(
-        &server,
+        server,
         "PUT",
         &format!("{base}/targets/{TARGET}/binding"),
         json!({"target": {"owner_checkout_id": owner, "target_id": TARGET},
@@ -292,21 +317,32 @@ fn hs2_ywn8jt_the_first_headless_propose_starts_the_planner_on_a_running_server(
         },
     )
     .unwrap();
+    (owner, goal)
+}
 
-    let held = hold_vault(&world.home);
-    let started = Instant::now();
-    let propose = [
+fn propose(owner: &str) -> [&str; 9] {
+    [
         "orchestration",
         "plan",
         "propose",
         "--project",
-        owner.as_str(),
+        owner,
         "--tool",
         TOOL,
         "--operation-id",
         "press-1",
-    ];
-    let output = world.cli(&propose);
+    ]
+}
+
+#[test]
+fn hs2_ywn8jt_the_first_headless_propose_starts_the_planner_on_a_running_server() {
+    let world = World::new();
+    let server = world.server();
+    let (owner, goal) = prepare_planner(&world, &server);
+
+    let held = hold_vault(&world.home);
+    let started = Instant::now();
+    let output = world.cli(&propose(&owner));
     held.join().unwrap();
     assert!(
         output.status.success(),
@@ -387,4 +423,136 @@ fn hs2_ywn8jt_the_first_headless_propose_starts_the_planner_on_a_running_server(
     assert_eq!(again["outcome"], "existing", "{again}");
     let terminals = call(&server, "GET", "/terminals", Value::Null);
     assert_eq!(terminals.as_array().unwrap().len(), 1, "{terminals}");
+}
+
+struct CliChild(Child);
+
+impl Drop for CliChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct ParkedProbe {
+    release: fs::File,
+    events: hotsheet_jobs::ChangeWaiter,
+    directory: tempfile::TempDir,
+}
+
+impl ParkedProbe {
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path();
+        let fifo = path.join("release");
+        let c_path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path owned by this isolated fixture.
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        let release = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&fifo)
+            .unwrap();
+        let program = path.join("probe.sh");
+        fs::write(
+            &program,
+            r#"#!/bin/sh
+gate=${0%/*}
+if [ "$1" = "--version" ] && [ ! -e "$gate/entered" ]; then
+    : > "$gate/entered"
+    IFS= read -r resume < "$gate/release" && [ "$resume" = "release" ] || exit 1
+    : > "$gate/released"
+fi
+exec hs-fake-agent "$@"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        let events = hotsheet_jobs::ChangeWaiter::starting(&[path]).unwrap();
+        Self {
+            release,
+            events,
+            directory,
+        }
+    }
+
+    fn program(&self) -> PathBuf {
+        self.directory.path().join("probe.sh")
+    }
+
+    fn await_marker(&self, marker: &str, server: &Server) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !self.directory.path().join(marker).is_file() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(!remaining.is_zero(), "missing {marker}: {}", server.log());
+            self.events.wait(remaining);
+        }
+    }
+
+    fn release(&mut self, server: &Server) {
+        self.release.write_all(b"release\n").unwrap();
+        self.await_marker("released", server);
+    }
+}
+
+fn has_active_mutation(server: &Server) -> bool {
+    call(server, "GET", "/lifecycle/quiescence", Value::Null)["report"]["blockers"]
+        .as_array()
+        .expect("quiescence reports its blockers")
+        .iter()
+        .any(|blocker| blocker["kind"] == "mutations")
+}
+
+#[test]
+fn hs2_v2jx78_killing_the_headless_cli_during_launch_starts_no_terminal() {
+    let mut probe = ParkedProbe::new();
+    let world = World::with_parked_probe(Some(&probe.program()));
+    let server = world.server();
+    let (owner, _) = prepare_planner(&world, &server);
+    let mut cli = CliChild(
+        world
+            .cli_command(&propose(&owner))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    probe.await_marker("entered", &server);
+    assert!(has_active_mutation(&server), "the launch request is parked");
+
+    cli.0.kill().unwrap();
+    assert_eq!(cli.0.wait().unwrap().signal(), Some(libc::SIGKILL));
+    // The TCP disconnect takes the request out of mutation admission while the
+    // version probe is still blocked. Once dropped, the handler cannot spawn.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while has_active_mutation(&server) {
+        assert!(
+            Instant::now() < deadline,
+            "the disconnected launch remains active: {}",
+            server.log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    probe.release(&server);
+    assert_eq!(call(&server, "GET", "/terminals", Value::Null), json!([]));
+    assert_eq!(fs::read_dir(&world.reports).unwrap().count(), 0);
+
+    // A connected request using the same prepared tool can start and list a terminal.
+    let control = call(
+        &server,
+        "POST",
+        "/terminals",
+        json!({"connect":TOOL,"cwd":world.project,"id":"connected-control"}),
+    );
+    assert_eq!(control["id"], "connected-control");
+    let terminals = call(&server, "GET", "/terminals", Value::Null);
+    assert_eq!(terminals.as_array().unwrap().len(), 1, "{terminals}");
+    assert_eq!(terminals[0]["id"], "connected-control");
+    assert_eq!(terminals[0]["alive"], true);
+    call(
+        &server,
+        "DELETE",
+        "/terminals/connected-control",
+        Value::Null,
+    );
 }
