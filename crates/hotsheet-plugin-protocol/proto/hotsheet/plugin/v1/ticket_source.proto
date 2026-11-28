@@ -12,8 +12,43 @@ service TicketSource {
   rpc Configure(TicketSourceConfigureRequest) returns (Empty);
   rpc Describe(TicketSourceDescribeRequest) returns (TicketSourceDescription);
   rpc ParseNativeId(TicketSourceParseNativeIdRequest) returns (TicketSourceRef);
+  rpc Query(TicketSourceQueryRequest) returns (TicketSourceTickets);
+  rpc QueryPage(TicketSourceQueryPageRequest) returns (TicketSourcePage);
+  rpc QueryAfter(TicketSourceQueryAfterRequest) returns (TicketSourceKeysetPage);
+  rpc Summary(TicketSourceSummaryRequest) returns (TicketSourceSummary);
+  rpc Get(TicketSourceRef) returns (TicketSourceTicket);
+  rpc Create(TicketSourceCreateRequest) returns (TicketSourceTicket);
+  rpc Update(TicketSourceUpdateRequest) returns (TicketSourceTicket);
+  rpc Close(TicketSourceCloseRequest) returns (TicketSourceTicket);
+  rpc Assign(TicketSourceAssignRequest) returns (TicketSourceTicket);
+  rpc AddNote(TicketSourceAddNoteRequest) returns (TicketSourceTicket);
+  rpc EditNote(TicketSourceEditNoteRequest) returns (TicketSourceTicket);
+  rpc DeleteNote(TicketSourceNoteRequest) returns (TicketSourceTicket);
+  rpc ClaimNext(TicketSourceClaimNextRequest) returns (TicketSourceMaybeTicket);
+  rpc Release(TicketSourceReleaseRequest) returns (TicketSourceTicket);
+  rpc Renew(TicketSourceRenewRequest) returns (TicketSourceTicket);
+  rpc AdvisoryClaims(TicketSourceAdvisoryClaimsRequest) returns (TicketSourceAdvisoryProjection);
+  rpc AppendAdvisoryClaimEvent(TicketSourceAppendAdvisoryClaimEventRequest) returns (TicketSourceAdvisoryProjection);
   rpc Watch(TicketSourceWatchRequest) returns (stream TicketSourceChange);
   rpc GetAttachment(TicketSourceGetAttachmentRequest) returns (stream TicketSourceChunk);
+  rpc BeginAttachmentUpload(TicketSourceBeginAttachmentUploadRequest) returns (TicketSourceUploadRef);
+  rpc UploadChunk(TicketSourceUploadChunkRequest) returns (Empty);
+  rpc CommitAttachmentUpload(TicketSourceUploadRef) returns (TicketSourceTicket);
+  rpc SetAttachmentMarkup(TicketSourceSetAttachmentMarkupRequest) returns (TicketSourceTicket);
+  rpc DeleteAttachment(TicketSourceDeleteAttachmentRequest) returns (TicketSourceTicket);
+  rpc Restore(TicketSourceTimedTicketRequest) returns (TicketSourceTicket);
+  rpc PurgeTrashed(TicketSourceRef) returns (TicketSourcePurgeOutcome);
+  rpc GroupDirectory(TicketSourceDescribeRequest) returns (TicketSourceGroupDirectory);
+  rpc SetGroupOfMembers(TicketSourceSetGroupOfMembersRequest) returns (TicketSourceGroupWrite);
+  rpc AiFeedbackRecords(TicketSourceDescribeRequest) returns (TicketSourceFeedbackRecords);
+  rpc RateAiContent(TicketSourceRateAiContentRequest) returns (TicketSourceTicket);
+  rpc ReportNotWorking(TicketSourceNotWorkingRequest) returns (TicketSourceTicket);
+  rpc FindTransfer(TicketSourceFindTransferRequest) returns (TicketSourceMaybeTicket);
+  rpc AssignCurrentUser(TicketSourceRef) returns (TicketSourceTicket);
+  rpc HandleWebhook(TicketSourceWebhookRequest) returns (TicketSourceWebhookResponse);
+  rpc Connect(TicketSourceConfigureRequest) returns (TicketSourceDescription);
+  rpc BeginAuth(TicketSourceBeginAuthRequest) returns (TicketSourceAuthPrompt);
+  rpc CompleteAuth(TicketSourceCompleteAuthRequest) returns (TicketSourceCompleteAuthResponse);
 }
 
 // Replaces the process-local configuration for one connection. Repeating the
@@ -81,4 +116,604 @@ message TicketSourceChunk {
   uint64 offset = 1;
   // Chunks are contiguous and carry at most 1 MiB of data each.
   bytes data = 2;
+}
+
+// Serialized values from the shared ticket model (docs/17) use their canonical
+// lowercase names, such as "not_started". Unknown inputs are invalid_argument.
+message TicketSourceTicket {
+  TicketSourceRef ticket = 1;
+  optional string native_url = 2;
+  optional string concurrency_token = 3;
+  string slug = 4;
+  string title = 5;
+  string details = 6;
+  string category = 7;
+  string priority = 8;
+  string status = 9;
+  optional string started_phase = 10;
+  bool up_next = 11;
+  bool feedback_needed = 12;
+  bool needs_review = 13;
+  repeated string tags = 14;
+  repeated string blocked_by = 15;
+  optional string blocked_reason = 16;
+  optional string group = 17;
+  string created_at = 18;
+  TicketSourceActor created_by = 19;
+  string updated_at = 20;
+  optional string completed_at = 21;
+  optional string verified_at = 22;
+  optional string closed_at = 23;
+  optional string close_reason = 24;
+  optional string duplicate_of = 25;
+  TicketSourceTransfer transfer = 26;
+  repeated string assignees = 27;
+  repeated TicketSourceReview reviews = 28;
+  repeated TicketSourceNote notes = 29;
+  repeated TicketSourceAttachment attachments = 30;
+  repeated string warnings = 31;
+  optional uint32 latest_confidence = 32;
+  optional string claimed_by = 33;
+  optional string claim_lease_expires_at = 34;
+  optional string claim_eta_at = 35;
+  optional string worker_label = 36;
+  uint32 claim_count = 37;
+  repeated TicketSourceClaimEvent claim_history = 38;
+  optional string started_phase_since = 39;
+  optional uint64 started_phase_estimate_ms = 40;
+  repeated TicketSourceProjectRef follow_ups = 41;
+  repeated TicketSourceOrchestrationLink orchestration_links = 42;
+}
+
+message TicketSourceProjectRef {
+  string project_id = 1;
+  TicketSourceRef ticket = 2;
+}
+
+message TicketSourceOrchestrationLink {
+  string target_id = 1;
+  string connection_id = 2;
+  optional string native_id = 3;
+  string relation = 4;
+  optional string operation_id = 5;
+}
+
+message TicketSourceTransfer {
+  string operation_id = 1;
+  TicketSourceRef source = 2;
+}
+
+message TicketSourceActor {
+  string role = 1;
+  optional string id = 2;
+  optional string display_name = 3; // Attachment authors may disclose a display name.
+}
+
+message TicketSourceReview {
+  string who = 1;
+  string kind = 2;
+  string by = 3;
+  string at = 4;
+  optional string requested_by = 5;
+}
+
+message TicketSourceClaimEvent {
+  string id = 1;
+  string kind = 2;
+  string worker = 3;
+  string at = 4;
+  optional string lease_expires_at = 5;
+  optional string eta_at = 6;
+  optional string worker_label = 7;
+  optional string host = 8;
+}
+
+message TicketSourceFeedback {
+  string target = 1;
+  optional string rating = 2; // Absent after withdrawal.
+  optional string explanation = 3;
+}
+
+message TicketSourceNote {
+  string id = 1;
+  optional string hotsheet_note_id = 2;
+  string kind = 3;
+  bool kind_explicit = 4;
+  string created_at = 5;
+  string edited_at = 6;
+  optional string summary = 7;
+  optional uint32 confidence = 8;
+  optional string feedback_for = 9;
+  bool feedback_request = 10;
+  optional string response_to = 11;
+  TicketSourceFeedback ai_feedback = 12;
+  bool human_edited = 13;
+  TicketSourceActor actor = 14;
+  string text = 15;
+}
+
+message TicketSourceAttachment {
+  string id = 1;
+  string filename = 2;
+  string created_at = 3;
+  optional string batch_id = 4;
+  optional string batch_label = 5;
+  TicketSourceActor actor = 6;
+  optional string purpose = 7;
+  repeated TicketSourceAnnotation annotations = 8;
+  TicketSourceRectangle crop = 9;
+  optional string revision = 10;
+}
+
+message TicketSourceRectangle {
+  uint32 x = 1;
+  uint32 y = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+}
+
+message TicketSourcePoint {
+  uint32 x = 1;
+  uint32 y = 2;
+}
+
+message TicketSourceAnnotation {
+  string id = 1;
+  TicketSourceRectangle bounds = 2;
+  optional uint64 start_ms = 3;
+  optional uint64 end_ms = 4;
+  string text = 5;
+  repeated string intents = 6;
+  oneof shape {
+    Empty rect = 7;
+    Empty strike = 8;
+    TicketSourceFreehand freehand = 9;
+    TicketSourceArrow arrow = 10;
+    TicketSourcePoint insertion = 11;
+  }
+}
+
+message TicketSourceFreehand {
+  repeated TicketSourcePoint points = 1;
+}
+
+message TicketSourceArrow {
+  TicketSourcePoint start = 1;
+  TicketSourcePoint end = 2;
+  optional string start_head = 3;
+  optional string end_head = 4;
+}
+
+// Mirrors TicketQuery, including presence of false for three-state filters.
+message TicketSourceFilters {
+  optional string status = 1;
+  optional string collection = 2;
+  optional string priority = 3;
+  optional string category = 4;
+  repeated string tags = 5;
+  optional string text = 6;
+  bool up_next_only = 7;
+  bool open_only = 8;
+  optional string close_reason = 9;
+  optional bool closed = 10;
+  optional string assignee = 11;
+  optional string review_requested = 12;
+  optional string review_by = 13;
+  optional bool needs_review = 14;
+  optional bool ai_created = 15;
+  optional bool claimed = 16;
+  optional bool blocked = 17;
+  optional string group = 18;
+  repeated string group_ids = 19;
+  optional bool has_group = 20;
+  optional string created_after = 21;
+  optional string created_before = 22;
+  optional string updated_after = 23;
+  optional string updated_before = 24;
+  optional string completed_after = 25;
+  optional string completed_before = 26;
+  optional string verified_after = 27;
+  optional string verified_before = 28;
+  optional bool has_attachment = 29;
+  optional bool has_media_annotation = 30;
+  repeated string attachment_patterns = 31;
+  optional uint32 min_confidence = 32;
+  optional uint32 max_confidence = 33;
+  optional string sort = 34;
+  bool descending = 35;
+}
+
+message TicketSourceQueryRequest {
+  string connection_id = 1;
+  TicketSourceFilters filters = 2;
+  optional uint32 limit = 3;
+  optional string page_after = 4;
+  TicketSourceMergeKey after_key = 5;
+}
+
+message TicketSourceQueryPageRequest {
+  string connection_id = 1;
+  TicketSourceFilters filters = 2;
+  optional string cursor = 3;
+  uint32 limit = 4;
+}
+
+message TicketSourceQueryAfterRequest {
+  string connection_id = 1;
+  TicketSourceFilters filters = 2;
+  TicketSourceMergeKey after = 3;
+  optional string resume = 4;
+  uint32 limit = 5;
+}
+
+message TicketSourceMergeKey {
+  TicketSourceRef ticket = 1;
+  string title = 2;
+  string created_at = 3;
+  string updated_at = 4;
+  uint32 priority_rank = 5;
+  uint32 status_rank = 6;
+  uint32 confidence_rank = 7;
+}
+
+message TicketSourceTickets {
+  repeated TicketSourceTicket tickets = 1;
+}
+
+message TicketSourceMaybeTicket {
+  TicketSourceTicket ticket = 1;
+}
+
+message TicketSourcePage {
+  repeated TicketSourceTicket tickets = 1;
+  optional string next_cursor = 2;
+}
+
+message TicketSourceKeysetItem {
+  TicketSourceTicket ticket = 1;
+  optional string resume = 2;
+}
+
+message TicketSourceKeysetPage {
+  repeated TicketSourceKeysetItem items = 1;
+  bool exhausted = 2;
+}
+
+message TicketSourceSummaryRequest {
+  string connection_id = 1;
+  string now = 2;
+  repeated string day_starts = 3;
+}
+
+message TicketSourceSummary {
+  uint64 total = 1;
+  uint64 queued = 2;
+  uint64 backlog = 3;
+  uint64 archive = 4;
+  uint64 trash = 5;
+  uint64 open = 6;
+  uint64 up_next = 7;
+  uint64 active = 8;
+  uint64 started = 9;
+  uint64 verified = 10;
+  uint64 completed_today = 11;
+  repeated uint64 completion_trend = 12;
+}
+
+message TicketSourceMutation {
+  string now = 1;
+  string generated_id = 2; // Stable idempotency key supplied by the host.
+}
+
+message TicketSourceCreateRequest {
+  string connection_id = 1;
+  TicketSourceMutation mutation = 2;
+  string title = 3;
+  string category = 4;
+  string priority = 5;
+  string status = 6;
+  string details = 7;
+  repeated string tags = 8;
+  bool up_next = 9;
+  repeated string blocked_by = 10;
+  TicketSourceTransfer transfer = 11;
+  TicketSourceActor created_by = 12;
+  optional string group = 13;
+}
+
+// An absent change leaves the field unchanged. A present change selects set or
+// clear explicitly. In particular set("") is distinct from clear.
+message TicketSourceStringChange {
+  oneof change {
+    string set = 1;
+    Empty clear = 2;
+  }
+}
+
+message TicketSourceConfidenceChange {
+  oneof change {
+    uint32 set = 1;
+    Empty clear = 2;
+  }
+}
+
+// An absent list leaves the field unchanged; a present empty list clears it.
+message TicketSourceStrings {
+  repeated string values = 1;
+}
+
+message TicketSourceUpdateRequest {
+  TicketSourceRef ticket = 1;
+  string now = 2;
+  optional string expected_token = 3;
+  optional string title = 4;
+  optional string details = 5;
+  optional string category = 6;
+  optional string priority = 7;
+  optional string status = 8;
+  TicketSourceStringChange started_phase = 9;
+  TicketSourceStrings tags = 10;
+  optional bool up_next = 11;
+  TicketSourceStrings blocked_by = 12;
+  TicketSourceStringChange blocked_reason = 13;
+  TicketSourceStringChange group = 14;
+  TicketSourceActor actor = 15;
+}
+
+message TicketSourceCloseRequest {
+  TicketSourceRef ticket = 1;
+  string now = 2;
+  string reason = 3;
+  optional string duplicate_of = 4;
+}
+
+message TicketSourceAssignRequest {
+  TicketSourceRef ticket = 1;
+  string now = 2;
+  TicketSourceStrings assignees = 3;
+  repeated TicketSourceReview reviews = 4;
+}
+
+message TicketSourceAddNoteRequest {
+  TicketSourceRef ticket = 1;
+  TicketSourceMutation mutation = 2;
+  string kind = 3;
+  string text = 4;
+  bool kind_explicit = 5;
+  optional string summary = 6;
+  optional uint32 confidence = 7;
+  TicketSourceActor actor = 8;
+  TicketSourceFeedback ai_feedback = 9;
+  bool human_edited = 10;
+  optional string response_to = 11;
+}
+
+message TicketSourceNoteRequest {
+  TicketSourceRef ticket = 1;
+  string note_id = 2;
+  string now = 3;
+}
+
+message TicketSourceEditNoteRequest {
+  TicketSourceNoteRequest note = 1;
+  optional string kind = 2;
+  optional string text = 3;
+  TicketSourceStringChange summary = 4;
+  TicketSourceConfidenceChange confidence = 5;
+  TicketSourceActor actor = 6;
+  bool allow_feedback_prompt_edit = 7;
+  TicketSourceStringChange response_to = 8;
+}
+
+message TicketSourceClaimNextRequest {
+  string connection_id = 1;
+  string now = 2;
+  string lease_expires = 3;
+  string worker = 4;
+  optional string label = 5;
+}
+
+message TicketSourceReleaseRequest {
+  TicketSourceRef ticket = 1;
+  string now = 2;
+  string worker = 3;
+  bool force = 4;
+}
+
+message TicketSourceRenewRequest {
+  TicketSourceRef ticket = 1;
+  string now = 2;
+  string lease_expires = 3;
+  string worker = 4;
+}
+
+message TicketSourceAdvisoryClaimsRequest {
+  TicketSourceRef ticket = 1;
+  int64 now_unix_ms = 2;
+  int64 skew_allowance_ms = 3;
+}
+
+message TicketSourceAppendAdvisoryClaimEventRequest {
+  TicketSourceAdvisoryClaimsRequest scope = 1;
+  string worker = 2;
+  string operation_id = 3;
+  oneof event {
+    int64 claim_expires_unix_ms = 4;
+    int64 renew_expires_unix_ms = 5;
+    Empty release = 6;
+  }
+}
+
+message TicketSourceAdvisoryClaim {
+  string worker = 1;
+  string operation_id = 2;
+  int64 expires_unix_ms = 3;
+}
+
+message TicketSourceAdvisoryProjection {
+  repeated TicketSourceAdvisoryClaim claims = 1;
+  bool conflicted = 2;
+  uint64 invalid_markers = 3;
+}
+
+message TicketSourceBeginAttachmentUploadRequest {
+  TicketSourceRef ticket = 1;
+  TicketSourceAttachment attachment = 2;
+  uint64 size_bytes = 3; // At most 100 MiB.
+}
+
+message TicketSourceUploadRef {
+  string connection_id = 1;
+  string upload_id = 2;
+}
+
+message TicketSourceUploadChunkRequest {
+  TicketSourceUploadRef upload = 1;
+  TicketSourceChunk chunk = 2;
+}
+
+message TicketSourceSetAttachmentMarkupRequest {
+  TicketSourceRef ticket = 1;
+  string attachment_id = 2;
+  optional string expected_revision = 3;
+  repeated TicketSourceAnnotation annotations = 4;
+  TicketSourceRectangle crop = 5;
+}
+
+message TicketSourceDeleteAttachmentRequest {
+  TicketSourceRef ticket = 1;
+  string attachment_id = 2;
+  string now = 3;
+}
+
+message TicketSourceTimedTicketRequest {
+  TicketSourceRef ticket = 1;
+  string now = 2;
+}
+
+message TicketSourcePurgeOutcome {
+  oneof outcome {
+    Empty purged = 1;
+    string retained_reason = 2;
+  }
+}
+
+message TicketSourceGroupMember {
+  string native_id = 1;
+  string value = 2;
+  bool live = 3;
+}
+
+message TicketSourceGroupDirectory {
+  repeated TicketSourceGroupMember members = 1;
+}
+
+message TicketSourceSetGroupOfMembersRequest {
+  string connection_id = 1;
+  TicketSourceGroupDirectory directory = 2;
+  string from_key = 3;
+  optional string to = 4;
+  string message = 5;
+}
+
+message TicketSourceGroupWrite {
+  repeated TicketSourceTicket tickets = 1;
+  uint64 updated = 2;
+}
+
+message TicketSourceFeedbackRecord {
+  TicketSourceRef ticket = 1;
+  string slug = 2;
+  string note_id = 3;
+  TicketSourceFeedback feedback = 4;
+  TicketSourceActor rater = 5;
+  string created_at = 6;
+  string edited_at = 7;
+  bool legacy = 8;
+}
+
+message TicketSourceFeedbackRecords {
+  repeated TicketSourceFeedbackRecord records = 1;
+}
+
+message TicketSourceRateAiContentRequest {
+  TicketSourceRef ticket = 1;
+  string now = 2;
+  TicketSourceFeedback feedback = 3;
+  TicketSourceActor actor = 4;
+  optional string expected_token = 5;
+}
+
+message TicketSourceEvidence {
+  string id = 1;
+  string filename = 2;
+  string created_at = 3;
+  // Data staged by BeginAttachmentUpload and UploadChunk, for atomic report.
+  TicketSourceUploadRef upload = 4;
+}
+
+message TicketSourceNotWorkingRequest {
+  TicketSourceRef ticket = 1;
+  string now = 2;
+  optional string expected_token = 3;
+  optional string note_id = 4;
+  optional string note_text = 5;
+  repeated TicketSourceEvidence evidence = 6;
+}
+
+message TicketSourceFindTransferRequest {
+  string connection_id = 1;
+  string operation_id = 2;
+}
+
+message TicketSourceHeader {
+  string name = 1;
+  bytes value = 2;
+}
+
+message TicketSourceWebhookRequest {
+  string connection_id = 1;
+  repeated TicketSourceHeader headers = 2; // Repeated names and original bytes survive.
+  bytes body = 3; // Verify the provider signature against these exact bytes.
+}
+
+message TicketSourceWebhookResponse {
+  // Native ids the verified delivery changed, within the request's connection.
+  repeated string native_ids = 1;
+}
+
+message TicketSourceBeginAuthRequest {
+  string connection_id = 1;
+  string locator = 2;
+  map<string, string> settings = 3;
+}
+
+message TicketSourceAuthPrompt {
+  string flow_id = 1; // Opaque to the host; sent back only to this plugin.
+  optional string verification_uri = 2;
+  optional string user_code = 3;
+  optional string instruction = 4;
+  optional uint32 expires_in_seconds = 5;
+  optional uint32 poll_after_seconds = 6;
+}
+
+message TicketSourceCompleteAuthRequest {
+  string connection_id = 1;
+  string flow_id = 2;
+  map<string, string> input = 3; // User-supplied responses, possibly secret.
+}
+
+message TicketSourceAuthPending {
+  uint32 retry_after_seconds = 1;
+}
+
+message TicketSourceAuthCredentials {
+  map<string, string> values = 1; // Host stores using the configured secret store.
+}
+
+message TicketSourceCompleteAuthResponse {
+  oneof state {
+    TicketSourceAuthPending pending = 1;
+    TicketSourceAuthCredentials authorized = 2;
+  }
 }

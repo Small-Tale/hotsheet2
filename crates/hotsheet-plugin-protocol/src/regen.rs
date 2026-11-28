@@ -3,6 +3,7 @@
 //! hotsheet-plugin-protocol-regen` rewrites `src/gen/`, and `tests/regen.rs` fails when the
 //! checked-in files differ from a fresh generation.
 
+use std::fmt::Write as _;
 use std::io;
 use std::path::Path;
 
@@ -11,6 +12,7 @@ pub const PROTO_FILES: &[&str] = &[
     "proto/hotsheet/plugin/v1/envelope.proto",
     "proto/hotsheet/plugin/v1/diagnostics.proto",
     "proto/hotsheet/plugin/v1/ticket_source.proto",
+    "proto/hotsheet/plugin/v1/host.proto",
 ];
 
 /// The generated files `generate` writes into `out_dir`.
@@ -25,8 +27,16 @@ pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
     let mut config = prost_build::Config::new();
     config
         .protoc_executable(protoc)
-        .skip_debug([".hotsheet.plugin.v1.TicketSourceConfigureRequest"])
+        .skip_debug([
+            ".hotsheet.plugin.v1.TicketSourceConfigureRequest",
+            ".hotsheet.plugin.v1.TicketSourceWebhookRequest",
+            ".hotsheet.plugin.v1.TicketSourceAuthPrompt",
+            ".hotsheet.plugin.v1.TicketSourceCompleteAuthRequest",
+            ".hotsheet.plugin.v1.TicketSourceAuthCredentials",
+            ".hotsheet.plugin.v1.HostStoreCredentialRequest",
+        ])
         .out_dir(out_dir)
+        .service_generator(Box::new(StdioMethods))
         .file_descriptor_set_path(&descriptor);
     config.compile_protos(&files, &[crate_dir.join("proto")])?;
     let bytes = std::fs::read(&descriptor)?;
@@ -55,4 +65,40 @@ fn tempfile_dir(near: &Path) -> io::Result<std::path::PathBuf> {
     let dir = near.join(".regen-scratch");
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
+}
+
+/// Emits the same name and types for the host, plugin SDK and conformance checks.
+struct StdioMethods;
+
+impl prost_build::ServiceGenerator for StdioMethods {
+    fn generate(&mut self, service: prost_build::Service, buf: &mut String) {
+        let (module, capability) = match service.proto_name.as_str() {
+            "TicketSource" => ("ticket_source_methods", "ticket_source"),
+            "Host" => ("host_methods", "host"),
+            _ => return,
+        };
+        writeln!(buf, "pub mod {module} {{").expect("writing to a String cannot fail");
+        if service.methods.iter().any(|method| method.server_streaming) {
+            buf.push_str("use crate::ticket_source::StreamMethod;\n");
+        }
+        buf.push_str("use crate::ticket_source::UnaryMethod;\n");
+        for method in service.methods {
+            assert!(
+                !method.client_streaming,
+                "stdio does not support client streams"
+            );
+            let method_type = if method.server_streaming {
+                "StreamMethod"
+            } else {
+                "UnaryMethod"
+            };
+            let constant = method.name.to_ascii_uppercase();
+            writeln!(
+                buf,
+                "pub const {constant}: {method_type}<super::{}, super::{}> = {method_type}::new(\"{capability}.{}\");",
+                method.input_type, method.output_type, method.proto_name,
+            ).expect("writing to a String cannot fail");
+        }
+        buf.push_str("}\n");
+    }
 }

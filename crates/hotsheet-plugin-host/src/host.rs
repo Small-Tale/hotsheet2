@@ -6,12 +6,12 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
-use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use hotsheet_plugin_protocol::ticket_source::{StreamMethod, UnaryMethod};
 use hotsheet_plugin_protocol::{PROTOCOL_VERSION, Payload, PluginError, Transport, v1};
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -314,10 +314,41 @@ impl PluginHost {
         Req: prost::Message + Serialize,
         Resp: prost::Message + Default + DeserializeOwned,
     {
+        self.call_with_decoder(id, method, request, deadline, |payload| payload.decode())
+    }
+
+    /// A typed ticket-source call whose malformed reply errors omit input contents.
+    pub fn call_ticket_source<Req, Resp>(
+        self: &Arc<Self>,
+        id: &str,
+        method: &UnaryMethod<Req, Resp>,
+        request: &Req,
+        deadline: Option<Duration>,
+    ) -> Result<Resp, PluginError>
+    where
+        Req: prost::Message + Serialize,
+        Resp: prost::Message + Default + DeserializeOwned,
+    {
+        self.call_with_decoder(id, method.name(), request, deadline, |payload| {
+            method.decode_reply(payload)
+        })
+    }
+
+    fn call_with_decoder<Req, Resp>(
+        self: &Arc<Self>,
+        id: &str,
+        method: &str,
+        request: &Req,
+        deadline: Option<Duration>,
+        decode: impl FnOnce(&Payload) -> Result<Resp, PluginError>,
+    ) -> Result<Resp, PluginError>
+    where
+        Req: prost::Message + Serialize,
+    {
         let deadline = deadline.unwrap_or(self.config.default_deadline);
         let (conn, call_id, rx) = self.send(id, method, request, deadline)?;
         match rx.recv_timeout(deadline) {
-            Ok(Event::Done(outcome)) => outcome.and_then(|payload| payload.decode()),
+            Ok(Event::Done(outcome)) => outcome.and_then(|payload| decode(&payload)),
             Ok(Event::Item(_)) => {
                 conn.cancel(call_id);
                 Err(PluginError::internal(format!(
@@ -347,6 +378,50 @@ impl PluginHost {
         Item: prost::Message + Default + DeserializeOwned,
         Resp: prost::Message + Default + DeserializeOwned,
     {
+        self.stream_with_decoders(
+            id,
+            method,
+            request,
+            deadline,
+            Payload::decode,
+            Payload::decode,
+        )
+    }
+
+    /// Streams typed ticket-source items with an empty successful final reply.
+    pub fn stream_ticket_source<Req, Item>(
+        self: &Arc<Self>,
+        id: &str,
+        method: &StreamMethod<Req, Item>,
+        request: &Req,
+        deadline: Option<Duration>,
+    ) -> Result<CallStream<Item, v1::Empty>, PluginError>
+    where
+        Req: prost::Message + Serialize,
+        Item: prost::Message + Default + DeserializeOwned,
+    {
+        self.stream_with_decoders(
+            id,
+            method.name(),
+            request,
+            deadline,
+            StreamMethod::<Req, Item>::decode_item,
+            StreamMethod::<Req, Item>::decode_reply,
+        )
+    }
+
+    fn stream_with_decoders<Req, Item, Resp>(
+        self: &Arc<Self>,
+        id: &str,
+        method: &str,
+        request: &Req,
+        deadline: Option<Duration>,
+        decode_item: Decoder<Item>,
+        decode_reply: Decoder<Resp>,
+    ) -> Result<CallStream<Item, Resp>, PluginError>
+    where
+        Req: prost::Message + Serialize,
+    {
         let (conn, call_id, rx) = self.send(id, method, request, deadline.unwrap_or_default())?;
         Ok(CallStream {
             conn,
@@ -354,7 +429,8 @@ impl PluginHost {
             rx,
             deadline: deadline.map(|d| (Instant::now() + d, d)),
             outcome: None,
-            _types: PhantomData,
+            decode_item,
+            decode_reply,
         })
     }
 
@@ -621,6 +697,8 @@ fn status_of(state: &SlotState) -> PluginStatus {
     PluginStatus::Stopped
 }
 
+type Decoder<T> = fn(&Payload) -> Result<T, PluginError>;
+
 /// The items of a streaming call, then its final response through
 /// [`CallStream::finish`]. Dropping it early cancels the call.
 pub struct CallStream<Item, Resp> {
@@ -629,7 +707,8 @@ pub struct CallStream<Item, Resp> {
     rx: Receiver<Event>,
     deadline: Option<(Instant, Duration)>,
     outcome: Option<Result<Resp, PluginError>>,
-    _types: PhantomData<fn() -> (Item, Resp)>,
+    decode_item: Decoder<Item>,
+    decode_reply: Decoder<Resp>,
 }
 
 impl<Item, Resp> CallStream<Item, Resp>
@@ -684,9 +763,9 @@ where
             },
         };
         match event {
-            Event::Item(payload) => Some(payload.decode()),
+            Event::Item(payload) => Some((self.decode_item)(&payload)),
             Event::Done(outcome) => {
-                self.outcome = Some(outcome.and_then(|payload| payload.decode()));
+                self.outcome = Some(outcome.and_then(|payload| (self.decode_reply)(&payload)));
                 None
             }
         }

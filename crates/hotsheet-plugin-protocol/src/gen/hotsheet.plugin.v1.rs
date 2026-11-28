@@ -293,6 +293,1036 @@ pub struct TicketSourceChunk {
     #[prost(bytes = "vec", tag = "2")]
     pub data: ::prost::alloc::vec::Vec<u8>,
 }
+/// Serialized values from the shared ticket model (docs/17) use their canonical
+/// lowercase names, such as "not_started". Unknown inputs are invalid_argument.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceTicket {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, optional, tag = "2")]
+    pub native_url: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub concurrency_token: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "4")]
+    pub slug: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub details: ::prost::alloc::string::String,
+    #[prost(string, tag = "7")]
+    pub category: ::prost::alloc::string::String,
+    #[prost(string, tag = "8")]
+    pub priority: ::prost::alloc::string::String,
+    #[prost(string, tag = "9")]
+    pub status: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "10")]
+    pub started_phase: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, tag = "11")]
+    pub up_next: bool,
+    #[prost(bool, tag = "12")]
+    pub feedback_needed: bool,
+    #[prost(bool, tag = "13")]
+    pub needs_review: bool,
+    #[prost(string, repeated, tag = "14")]
+    pub tags: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "15")]
+    pub blocked_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "16")]
+    pub blocked_reason: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "17")]
+    pub group: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "18")]
+    pub created_at: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "19")]
+    pub created_by: ::core::option::Option<TicketSourceActor>,
+    #[prost(string, tag = "20")]
+    pub updated_at: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "21")]
+    pub completed_at: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "22")]
+    pub verified_at: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "23")]
+    pub closed_at: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "24")]
+    pub close_reason: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "25")]
+    pub duplicate_of: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "26")]
+    pub transfer: ::core::option::Option<TicketSourceTransfer>,
+    #[prost(string, repeated, tag = "27")]
+    pub assignees: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "28")]
+    pub reviews: ::prost::alloc::vec::Vec<TicketSourceReview>,
+    #[prost(message, repeated, tag = "29")]
+    pub notes: ::prost::alloc::vec::Vec<TicketSourceNote>,
+    #[prost(message, repeated, tag = "30")]
+    pub attachments: ::prost::alloc::vec::Vec<TicketSourceAttachment>,
+    #[prost(string, repeated, tag = "31")]
+    pub warnings: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint32, optional, tag = "32")]
+    pub latest_confidence: ::core::option::Option<u32>,
+    #[prost(string, optional, tag = "33")]
+    pub claimed_by: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "34")]
+    pub claim_lease_expires_at: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "35")]
+    pub claim_eta_at: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "36")]
+    pub worker_label: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, tag = "37")]
+    pub claim_count: u32,
+    #[prost(message, repeated, tag = "38")]
+    pub claim_history: ::prost::alloc::vec::Vec<TicketSourceClaimEvent>,
+    #[prost(string, optional, tag = "39")]
+    pub started_phase_since: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint64, optional, tag = "40")]
+    pub started_phase_estimate_ms: ::core::option::Option<u64>,
+    #[prost(message, repeated, tag = "41")]
+    pub follow_ups: ::prost::alloc::vec::Vec<TicketSourceProjectRef>,
+    #[prost(message, repeated, tag = "42")]
+    pub orchestration_links: ::prost::alloc::vec::Vec<TicketSourceOrchestrationLink>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceProjectRef {
+    #[prost(string, tag = "1")]
+    pub project_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceOrchestrationLink {
+    #[prost(string, tag = "1")]
+    pub target_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "3")]
+    pub native_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "4")]
+    pub relation: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "5")]
+    pub operation_id: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceTransfer {
+    #[prost(string, tag = "1")]
+    pub operation_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub source: ::core::option::Option<TicketSourceRef>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceActor {
+    #[prost(string, tag = "1")]
+    pub role: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "2")]
+    pub id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Attachment authors may disclose a display name.
+    #[prost(string, optional, tag = "3")]
+    pub display_name: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceReview {
+    #[prost(string, tag = "1")]
+    pub who: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub by: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub at: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "5")]
+    pub requested_by: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceClaimEvent {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub worker: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub at: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "5")]
+    pub lease_expires_at: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "6")]
+    pub eta_at: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "7")]
+    pub worker_label: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "8")]
+    pub host: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceFeedback {
+    #[prost(string, tag = "1")]
+    pub target: ::prost::alloc::string::String,
+    /// Absent after withdrawal.
+    #[prost(string, optional, tag = "2")]
+    pub rating: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub explanation: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceNote {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "2")]
+    pub hotsheet_note_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "3")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(bool, tag = "4")]
+    pub kind_explicit: bool,
+    #[prost(string, tag = "5")]
+    pub created_at: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub edited_at: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "7")]
+    pub summary: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, optional, tag = "8")]
+    pub confidence: ::core::option::Option<u32>,
+    #[prost(string, optional, tag = "9")]
+    pub feedback_for: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, tag = "10")]
+    pub feedback_request: bool,
+    #[prost(string, optional, tag = "11")]
+    pub response_to: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "12")]
+    pub ai_feedback: ::core::option::Option<TicketSourceFeedback>,
+    #[prost(bool, tag = "13")]
+    pub human_edited: bool,
+    #[prost(message, optional, tag = "14")]
+    pub actor: ::core::option::Option<TicketSourceActor>,
+    #[prost(string, tag = "15")]
+    pub text: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceAttachment {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub filename: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub created_at: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub batch_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "5")]
+    pub batch_label: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "6")]
+    pub actor: ::core::option::Option<TicketSourceActor>,
+    #[prost(string, optional, tag = "7")]
+    pub purpose: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "8")]
+    pub annotations: ::prost::alloc::vec::Vec<TicketSourceAnnotation>,
+    #[prost(message, optional, tag = "9")]
+    pub crop: ::core::option::Option<TicketSourceRectangle>,
+    #[prost(string, optional, tag = "10")]
+    pub revision: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct TicketSourceRectangle {
+    #[prost(uint32, tag = "1")]
+    pub x: u32,
+    #[prost(uint32, tag = "2")]
+    pub y: u32,
+    #[prost(uint32, tag = "3")]
+    pub width: u32,
+    #[prost(uint32, tag = "4")]
+    pub height: u32,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct TicketSourcePoint {
+    #[prost(uint32, tag = "1")]
+    pub x: u32,
+    #[prost(uint32, tag = "2")]
+    pub y: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceAnnotation {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub bounds: ::core::option::Option<TicketSourceRectangle>,
+    #[prost(uint64, optional, tag = "3")]
+    pub start_ms: ::core::option::Option<u64>,
+    #[prost(uint64, optional, tag = "4")]
+    pub end_ms: ::core::option::Option<u64>,
+    #[prost(string, tag = "5")]
+    pub text: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "6")]
+    pub intents: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(oneof = "ticket_source_annotation::Shape", tags = "7, 8, 9, 10, 11")]
+    pub shape: ::core::option::Option<ticket_source_annotation::Shape>,
+}
+/// Nested message and enum types in `TicketSourceAnnotation`.
+pub mod ticket_source_annotation {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Shape {
+        #[prost(message, tag = "7")]
+        Rect(super::Empty),
+        #[prost(message, tag = "8")]
+        Strike(super::Empty),
+        #[prost(message, tag = "9")]
+        Freehand(super::TicketSourceFreehand),
+        #[prost(message, tag = "10")]
+        Arrow(super::TicketSourceArrow),
+        #[prost(message, tag = "11")]
+        Insertion(super::TicketSourcePoint),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceFreehand {
+    #[prost(message, repeated, tag = "1")]
+    pub points: ::prost::alloc::vec::Vec<TicketSourcePoint>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceArrow {
+    #[prost(message, optional, tag = "1")]
+    pub start: ::core::option::Option<TicketSourcePoint>,
+    #[prost(message, optional, tag = "2")]
+    pub end: ::core::option::Option<TicketSourcePoint>,
+    #[prost(string, optional, tag = "3")]
+    pub start_head: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub end_head: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// Mirrors TicketQuery, including presence of false for three-state filters.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceFilters {
+    #[prost(string, optional, tag = "1")]
+    pub status: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "2")]
+    pub collection: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub priority: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub category: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "5")]
+    pub tags: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "6")]
+    pub text: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, tag = "7")]
+    pub up_next_only: bool,
+    #[prost(bool, tag = "8")]
+    pub open_only: bool,
+    #[prost(string, optional, tag = "9")]
+    pub close_reason: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag = "10")]
+    pub closed: ::core::option::Option<bool>,
+    #[prost(string, optional, tag = "11")]
+    pub assignee: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "12")]
+    pub review_requested: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "13")]
+    pub review_by: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag = "14")]
+    pub needs_review: ::core::option::Option<bool>,
+    #[prost(bool, optional, tag = "15")]
+    pub ai_created: ::core::option::Option<bool>,
+    #[prost(bool, optional, tag = "16")]
+    pub claimed: ::core::option::Option<bool>,
+    #[prost(bool, optional, tag = "17")]
+    pub blocked: ::core::option::Option<bool>,
+    #[prost(string, optional, tag = "18")]
+    pub group: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "19")]
+    pub group_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag = "20")]
+    pub has_group: ::core::option::Option<bool>,
+    #[prost(string, optional, tag = "21")]
+    pub created_after: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "22")]
+    pub created_before: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "23")]
+    pub updated_after: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "24")]
+    pub updated_before: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "25")]
+    pub completed_after: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "26")]
+    pub completed_before: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "27")]
+    pub verified_after: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "28")]
+    pub verified_before: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, optional, tag = "29")]
+    pub has_attachment: ::core::option::Option<bool>,
+    #[prost(bool, optional, tag = "30")]
+    pub has_media_annotation: ::core::option::Option<bool>,
+    #[prost(string, repeated, tag = "31")]
+    pub attachment_patterns: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(uint32, optional, tag = "32")]
+    pub min_confidence: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "33")]
+    pub max_confidence: ::core::option::Option<u32>,
+    #[prost(string, optional, tag = "34")]
+    pub sort: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, tag = "35")]
+    pub descending: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceQueryRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub filters: ::core::option::Option<TicketSourceFilters>,
+    #[prost(uint32, optional, tag = "3")]
+    pub limit: ::core::option::Option<u32>,
+    #[prost(string, optional, tag = "4")]
+    pub page_after: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "5")]
+    pub after_key: ::core::option::Option<TicketSourceMergeKey>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceQueryPageRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub filters: ::core::option::Option<TicketSourceFilters>,
+    #[prost(string, optional, tag = "3")]
+    pub cursor: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, tag = "4")]
+    pub limit: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceQueryAfterRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub filters: ::core::option::Option<TicketSourceFilters>,
+    #[prost(message, optional, tag = "3")]
+    pub after: ::core::option::Option<TicketSourceMergeKey>,
+    #[prost(string, optional, tag = "4")]
+    pub resume: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, tag = "5")]
+    pub limit: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceMergeKey {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub created_at: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub updated_at: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "5")]
+    pub priority_rank: u32,
+    #[prost(uint32, tag = "6")]
+    pub status_rank: u32,
+    #[prost(uint32, tag = "7")]
+    pub confidence_rank: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceTickets {
+    #[prost(message, repeated, tag = "1")]
+    pub tickets: ::prost::alloc::vec::Vec<TicketSourceTicket>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceMaybeTicket {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceTicket>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourcePage {
+    #[prost(message, repeated, tag = "1")]
+    pub tickets: ::prost::alloc::vec::Vec<TicketSourceTicket>,
+    #[prost(string, optional, tag = "2")]
+    pub next_cursor: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceKeysetItem {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceTicket>,
+    #[prost(string, optional, tag = "2")]
+    pub resume: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceKeysetPage {
+    #[prost(message, repeated, tag = "1")]
+    pub items: ::prost::alloc::vec::Vec<TicketSourceKeysetItem>,
+    #[prost(bool, tag = "2")]
+    pub exhausted: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceSummaryRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "3")]
+    pub day_starts: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceSummary {
+    #[prost(uint64, tag = "1")]
+    pub total: u64,
+    #[prost(uint64, tag = "2")]
+    pub queued: u64,
+    #[prost(uint64, tag = "3")]
+    pub backlog: u64,
+    #[prost(uint64, tag = "4")]
+    pub archive: u64,
+    #[prost(uint64, tag = "5")]
+    pub trash: u64,
+    #[prost(uint64, tag = "6")]
+    pub open: u64,
+    #[prost(uint64, tag = "7")]
+    pub up_next: u64,
+    #[prost(uint64, tag = "8")]
+    pub active: u64,
+    #[prost(uint64, tag = "9")]
+    pub started: u64,
+    #[prost(uint64, tag = "10")]
+    pub verified: u64,
+    #[prost(uint64, tag = "11")]
+    pub completed_today: u64,
+    #[prost(uint64, repeated, tag = "12")]
+    pub completion_trend: ::prost::alloc::vec::Vec<u64>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceMutation {
+    #[prost(string, tag = "1")]
+    pub now: ::prost::alloc::string::String,
+    /// Stable idempotency key supplied by the host.
+    #[prost(string, tag = "2")]
+    pub generated_id: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceCreateRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub mutation: ::core::option::Option<TicketSourceMutation>,
+    #[prost(string, tag = "3")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub category: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub priority: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub status: ::prost::alloc::string::String,
+    #[prost(string, tag = "7")]
+    pub details: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "8")]
+    pub tags: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(bool, tag = "9")]
+    pub up_next: bool,
+    #[prost(string, repeated, tag = "10")]
+    pub blocked_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "11")]
+    pub transfer: ::core::option::Option<TicketSourceTransfer>,
+    #[prost(message, optional, tag = "12")]
+    pub created_by: ::core::option::Option<TicketSourceActor>,
+    #[prost(string, optional, tag = "13")]
+    pub group: ::core::option::Option<::prost::alloc::string::String>,
+}
+/// An absent change leaves the field unchanged. A present change selects set or
+/// clear explicitly. In particular set("") is distinct from clear.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceStringChange {
+    #[prost(oneof = "ticket_source_string_change::Change", tags = "1, 2")]
+    pub change: ::core::option::Option<ticket_source_string_change::Change>,
+}
+/// Nested message and enum types in `TicketSourceStringChange`.
+pub mod ticket_source_string_change {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Change {
+        #[prost(string, tag = "1")]
+        Set(::prost::alloc::string::String),
+        #[prost(message, tag = "2")]
+        Clear(super::Empty),
+    }
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct TicketSourceConfidenceChange {
+    #[prost(oneof = "ticket_source_confidence_change::Change", tags = "1, 2")]
+    pub change: ::core::option::Option<ticket_source_confidence_change::Change>,
+}
+/// Nested message and enum types in `TicketSourceConfidenceChange`.
+pub mod ticket_source_confidence_change {
+    #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
+    pub enum Change {
+        #[prost(uint32, tag = "1")]
+        Set(u32),
+        #[prost(message, tag = "2")]
+        Clear(super::Empty),
+    }
+}
+/// An absent list leaves the field unchanged; a present empty list clears it.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceStrings {
+    #[prost(string, repeated, tag = "1")]
+    pub values: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceUpdateRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "3")]
+    pub expected_token: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub title: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "5")]
+    pub details: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "6")]
+    pub category: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "7")]
+    pub priority: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "8")]
+    pub status: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "9")]
+    pub started_phase: ::core::option::Option<TicketSourceStringChange>,
+    #[prost(message, optional, tag = "10")]
+    pub tags: ::core::option::Option<TicketSourceStrings>,
+    #[prost(bool, optional, tag = "11")]
+    pub up_next: ::core::option::Option<bool>,
+    #[prost(message, optional, tag = "12")]
+    pub blocked_by: ::core::option::Option<TicketSourceStrings>,
+    #[prost(message, optional, tag = "13")]
+    pub blocked_reason: ::core::option::Option<TicketSourceStringChange>,
+    #[prost(message, optional, tag = "14")]
+    pub group: ::core::option::Option<TicketSourceStringChange>,
+    #[prost(message, optional, tag = "15")]
+    pub actor: ::core::option::Option<TicketSourceActor>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceCloseRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub reason: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub duplicate_of: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceAssignRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub assignees: ::core::option::Option<TicketSourceStrings>,
+    #[prost(message, repeated, tag = "4")]
+    pub reviews: ::prost::alloc::vec::Vec<TicketSourceReview>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceAddNoteRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(message, optional, tag = "2")]
+    pub mutation: ::core::option::Option<TicketSourceMutation>,
+    #[prost(string, tag = "3")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub text: ::prost::alloc::string::String,
+    #[prost(bool, tag = "5")]
+    pub kind_explicit: bool,
+    #[prost(string, optional, tag = "6")]
+    pub summary: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, optional, tag = "7")]
+    pub confidence: ::core::option::Option<u32>,
+    #[prost(message, optional, tag = "8")]
+    pub actor: ::core::option::Option<TicketSourceActor>,
+    #[prost(message, optional, tag = "9")]
+    pub ai_feedback: ::core::option::Option<TicketSourceFeedback>,
+    #[prost(bool, tag = "10")]
+    pub human_edited: bool,
+    #[prost(string, optional, tag = "11")]
+    pub response_to: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceNoteRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub note_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub now: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceEditNoteRequest {
+    #[prost(message, optional, tag = "1")]
+    pub note: ::core::option::Option<TicketSourceNoteRequest>,
+    #[prost(string, optional, tag = "2")]
+    pub kind: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub text: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "4")]
+    pub summary: ::core::option::Option<TicketSourceStringChange>,
+    #[prost(message, optional, tag = "5")]
+    pub confidence: ::core::option::Option<TicketSourceConfidenceChange>,
+    #[prost(message, optional, tag = "6")]
+    pub actor: ::core::option::Option<TicketSourceActor>,
+    #[prost(bool, tag = "7")]
+    pub allow_feedback_prompt_edit: bool,
+    #[prost(message, optional, tag = "8")]
+    pub response_to: ::core::option::Option<TicketSourceStringChange>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceClaimNextRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub lease_expires: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub worker: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "5")]
+    pub label: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceReleaseRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub worker: ::prost::alloc::string::String,
+    #[prost(bool, tag = "4")]
+    pub force: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceRenewRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub lease_expires: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub worker: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceAdvisoryClaimsRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(int64, tag = "2")]
+    pub now_unix_ms: i64,
+    #[prost(int64, tag = "3")]
+    pub skew_allowance_ms: i64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceAppendAdvisoryClaimEventRequest {
+    #[prost(message, optional, tag = "1")]
+    pub scope: ::core::option::Option<TicketSourceAdvisoryClaimsRequest>,
+    #[prost(string, tag = "2")]
+    pub worker: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub operation_id: ::prost::alloc::string::String,
+    #[prost(
+        oneof = "ticket_source_append_advisory_claim_event_request::Event",
+        tags = "4, 5, 6"
+    )]
+    pub event: ::core::option::Option<
+        ticket_source_append_advisory_claim_event_request::Event,
+    >,
+}
+/// Nested message and enum types in `TicketSourceAppendAdvisoryClaimEventRequest`.
+pub mod ticket_source_append_advisory_claim_event_request {
+    #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
+    pub enum Event {
+        #[prost(int64, tag = "4")]
+        ClaimExpiresUnixMs(i64),
+        #[prost(int64, tag = "5")]
+        RenewExpiresUnixMs(i64),
+        #[prost(message, tag = "6")]
+        Release(super::Empty),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceAdvisoryClaim {
+    #[prost(string, tag = "1")]
+    pub worker: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub operation_id: ::prost::alloc::string::String,
+    #[prost(int64, tag = "3")]
+    pub expires_unix_ms: i64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceAdvisoryProjection {
+    #[prost(message, repeated, tag = "1")]
+    pub claims: ::prost::alloc::vec::Vec<TicketSourceAdvisoryClaim>,
+    #[prost(bool, tag = "2")]
+    pub conflicted: bool,
+    #[prost(uint64, tag = "3")]
+    pub invalid_markers: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceBeginAttachmentUploadRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(message, optional, tag = "2")]
+    pub attachment: ::core::option::Option<TicketSourceAttachment>,
+    /// At most 100 MiB.
+    #[prost(uint64, tag = "3")]
+    pub size_bytes: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceUploadRef {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub upload_id: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceUploadChunkRequest {
+    #[prost(message, optional, tag = "1")]
+    pub upload: ::core::option::Option<TicketSourceUploadRef>,
+    #[prost(message, optional, tag = "2")]
+    pub chunk: ::core::option::Option<TicketSourceChunk>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceSetAttachmentMarkupRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub attachment_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "3")]
+    pub expected_revision: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "4")]
+    pub annotations: ::prost::alloc::vec::Vec<TicketSourceAnnotation>,
+    #[prost(message, optional, tag = "5")]
+    pub crop: ::core::option::Option<TicketSourceRectangle>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceDeleteAttachmentRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub attachment_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub now: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceTimedTicketRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourcePurgeOutcome {
+    #[prost(oneof = "ticket_source_purge_outcome::Outcome", tags = "1, 2")]
+    pub outcome: ::core::option::Option<ticket_source_purge_outcome::Outcome>,
+}
+/// Nested message and enum types in `TicketSourcePurgeOutcome`.
+pub mod ticket_source_purge_outcome {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Outcome {
+        #[prost(message, tag = "1")]
+        Purged(super::Empty),
+        #[prost(string, tag = "2")]
+        RetainedReason(::prost::alloc::string::String),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceGroupMember {
+    #[prost(string, tag = "1")]
+    pub native_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub value: ::prost::alloc::string::String,
+    #[prost(bool, tag = "3")]
+    pub live: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceGroupDirectory {
+    #[prost(message, repeated, tag = "1")]
+    pub members: ::prost::alloc::vec::Vec<TicketSourceGroupMember>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceSetGroupOfMembersRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub directory: ::core::option::Option<TicketSourceGroupDirectory>,
+    #[prost(string, tag = "3")]
+    pub from_key: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub to: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "5")]
+    pub message: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceGroupWrite {
+    #[prost(message, repeated, tag = "1")]
+    pub tickets: ::prost::alloc::vec::Vec<TicketSourceTicket>,
+    #[prost(uint64, tag = "2")]
+    pub updated: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceFeedbackRecord {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub slug: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub note_id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "4")]
+    pub feedback: ::core::option::Option<TicketSourceFeedback>,
+    #[prost(message, optional, tag = "5")]
+    pub rater: ::core::option::Option<TicketSourceActor>,
+    #[prost(string, tag = "6")]
+    pub created_at: ::prost::alloc::string::String,
+    #[prost(string, tag = "7")]
+    pub edited_at: ::prost::alloc::string::String,
+    #[prost(bool, tag = "8")]
+    pub legacy: bool,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceFeedbackRecords {
+    #[prost(message, repeated, tag = "1")]
+    pub records: ::prost::alloc::vec::Vec<TicketSourceFeedbackRecord>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceRateAiContentRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "3")]
+    pub feedback: ::core::option::Option<TicketSourceFeedback>,
+    #[prost(message, optional, tag = "4")]
+    pub actor: ::core::option::Option<TicketSourceActor>,
+    #[prost(string, optional, tag = "5")]
+    pub expected_token: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceEvidence {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub filename: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub created_at: ::prost::alloc::string::String,
+    /// Data staged by BeginAttachmentUpload and UploadChunk, for atomic report.
+    #[prost(message, optional, tag = "4")]
+    pub upload: ::core::option::Option<TicketSourceUploadRef>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceNotWorkingRequest {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceRef>,
+    #[prost(string, tag = "2")]
+    pub now: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "3")]
+    pub expected_token: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub note_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "5")]
+    pub note_text: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "6")]
+    pub evidence: ::prost::alloc::vec::Vec<TicketSourceEvidence>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceFindTransferRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub operation_id: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceHeader {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub value: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct TicketSourceWebhookRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    /// Repeated names and original bytes survive.
+    #[prost(message, repeated, tag = "2")]
+    pub headers: ::prost::alloc::vec::Vec<TicketSourceHeader>,
+    /// Verify the provider signature against these exact bytes.
+    #[prost(bytes = "vec", tag = "3")]
+    pub body: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceWebhookResponse {
+    /// Native ids the verified delivery changed, within the request's connection.
+    #[prost(string, repeated, tag = "1")]
+    pub native_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceBeginAuthRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub locator: ::prost::alloc::string::String,
+    #[prost(map = "string, string", tag = "3")]
+    pub settings: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct TicketSourceAuthPrompt {
+    /// Opaque to the host; sent back only to this plugin.
+    #[prost(string, tag = "1")]
+    pub flow_id: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "2")]
+    pub verification_uri: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub user_code: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "4")]
+    pub instruction: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, optional, tag = "5")]
+    pub expires_in_seconds: ::core::option::Option<u32>,
+    #[prost(uint32, optional, tag = "6")]
+    pub poll_after_seconds: ::core::option::Option<u32>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct TicketSourceCompleteAuthRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub flow_id: ::prost::alloc::string::String,
+    /// User-supplied responses, possibly secret.
+    #[prost(map = "string, string", tag = "3")]
+    pub input: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct TicketSourceAuthPending {
+    #[prost(uint32, tag = "1")]
+    pub retry_after_seconds: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct TicketSourceAuthCredentials {
+    /// Host stores using the configured secret store.
+    #[prost(map = "string, string", tag = "1")]
+    pub values: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceCompleteAuthResponse {
+    #[prost(oneof = "ticket_source_complete_auth_response::State", tags = "1, 2")]
+    pub state: ::core::option::Option<ticket_source_complete_auth_response::State>,
+}
+/// Nested message and enum types in `TicketSourceCompleteAuthResponse`.
+pub mod ticket_source_complete_auth_response {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum State {
+        #[prost(message, tag = "1")]
+        Pending(super::TicketSourceAuthPending),
+        #[prost(message, tag = "2")]
+        Authorized(super::TicketSourceAuthCredentials),
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum TicketSourceChangeKind {
@@ -321,4 +1351,201 @@ impl TicketSourceChangeKind {
             _ => None,
         }
     }
+}
+pub mod ticket_source_methods {
+    use crate::ticket_source::StreamMethod;
+    use crate::ticket_source::UnaryMethod;
+    pub const CONFIGURE: UnaryMethod<
+        super::TicketSourceConfigureRequest,
+        super::Empty,
+    > = UnaryMethod::new("ticket_source.Configure");
+    pub const DESCRIBE: UnaryMethod<
+        super::TicketSourceDescribeRequest,
+        super::TicketSourceDescription,
+    > = UnaryMethod::new("ticket_source.Describe");
+    pub const PARSE_NATIVE_ID: UnaryMethod<
+        super::TicketSourceParseNativeIdRequest,
+        super::TicketSourceRef,
+    > = UnaryMethod::new("ticket_source.ParseNativeId");
+    pub const QUERY: UnaryMethod<
+        super::TicketSourceQueryRequest,
+        super::TicketSourceTickets,
+    > = UnaryMethod::new("ticket_source.Query");
+    pub const QUERY_PAGE: UnaryMethod<
+        super::TicketSourceQueryPageRequest,
+        super::TicketSourcePage,
+    > = UnaryMethod::new("ticket_source.QueryPage");
+    pub const QUERY_AFTER: UnaryMethod<
+        super::TicketSourceQueryAfterRequest,
+        super::TicketSourceKeysetPage,
+    > = UnaryMethod::new("ticket_source.QueryAfter");
+    pub const SUMMARY: UnaryMethod<
+        super::TicketSourceSummaryRequest,
+        super::TicketSourceSummary,
+    > = UnaryMethod::new("ticket_source.Summary");
+    pub const GET: UnaryMethod<super::TicketSourceRef, super::TicketSourceTicket> = UnaryMethod::new(
+        "ticket_source.Get",
+    );
+    pub const CREATE: UnaryMethod<
+        super::TicketSourceCreateRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.Create");
+    pub const UPDATE: UnaryMethod<
+        super::TicketSourceUpdateRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.Update");
+    pub const CLOSE: UnaryMethod<
+        super::TicketSourceCloseRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.Close");
+    pub const ASSIGN: UnaryMethod<
+        super::TicketSourceAssignRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.Assign");
+    pub const ADD_NOTE: UnaryMethod<
+        super::TicketSourceAddNoteRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.AddNote");
+    pub const EDIT_NOTE: UnaryMethod<
+        super::TicketSourceEditNoteRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.EditNote");
+    pub const DELETE_NOTE: UnaryMethod<
+        super::TicketSourceNoteRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.DeleteNote");
+    pub const CLAIM_NEXT: UnaryMethod<
+        super::TicketSourceClaimNextRequest,
+        super::TicketSourceMaybeTicket,
+    > = UnaryMethod::new("ticket_source.ClaimNext");
+    pub const RELEASE: UnaryMethod<
+        super::TicketSourceReleaseRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.Release");
+    pub const RENEW: UnaryMethod<
+        super::TicketSourceRenewRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.Renew");
+    pub const ADVISORY_CLAIMS: UnaryMethod<
+        super::TicketSourceAdvisoryClaimsRequest,
+        super::TicketSourceAdvisoryProjection,
+    > = UnaryMethod::new("ticket_source.AdvisoryClaims");
+    pub const APPEND_ADVISORY_CLAIM_EVENT: UnaryMethod<
+        super::TicketSourceAppendAdvisoryClaimEventRequest,
+        super::TicketSourceAdvisoryProjection,
+    > = UnaryMethod::new("ticket_source.AppendAdvisoryClaimEvent");
+    pub const WATCH: StreamMethod<
+        super::TicketSourceWatchRequest,
+        super::TicketSourceChange,
+    > = StreamMethod::new("ticket_source.Watch");
+    pub const GET_ATTACHMENT: StreamMethod<
+        super::TicketSourceGetAttachmentRequest,
+        super::TicketSourceChunk,
+    > = StreamMethod::new("ticket_source.GetAttachment");
+    pub const BEGIN_ATTACHMENT_UPLOAD: UnaryMethod<
+        super::TicketSourceBeginAttachmentUploadRequest,
+        super::TicketSourceUploadRef,
+    > = UnaryMethod::new("ticket_source.BeginAttachmentUpload");
+    pub const UPLOAD_CHUNK: UnaryMethod<
+        super::TicketSourceUploadChunkRequest,
+        super::Empty,
+    > = UnaryMethod::new("ticket_source.UploadChunk");
+    pub const COMMIT_ATTACHMENT_UPLOAD: UnaryMethod<
+        super::TicketSourceUploadRef,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.CommitAttachmentUpload");
+    pub const SET_ATTACHMENT_MARKUP: UnaryMethod<
+        super::TicketSourceSetAttachmentMarkupRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.SetAttachmentMarkup");
+    pub const DELETE_ATTACHMENT: UnaryMethod<
+        super::TicketSourceDeleteAttachmentRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.DeleteAttachment");
+    pub const RESTORE: UnaryMethod<
+        super::TicketSourceTimedTicketRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.Restore");
+    pub const PURGE_TRASHED: UnaryMethod<
+        super::TicketSourceRef,
+        super::TicketSourcePurgeOutcome,
+    > = UnaryMethod::new("ticket_source.PurgeTrashed");
+    pub const GROUP_DIRECTORY: UnaryMethod<
+        super::TicketSourceDescribeRequest,
+        super::TicketSourceGroupDirectory,
+    > = UnaryMethod::new("ticket_source.GroupDirectory");
+    pub const SET_GROUP_OF_MEMBERS: UnaryMethod<
+        super::TicketSourceSetGroupOfMembersRequest,
+        super::TicketSourceGroupWrite,
+    > = UnaryMethod::new("ticket_source.SetGroupOfMembers");
+    pub const AI_FEEDBACK_RECORDS: UnaryMethod<
+        super::TicketSourceDescribeRequest,
+        super::TicketSourceFeedbackRecords,
+    > = UnaryMethod::new("ticket_source.AiFeedbackRecords");
+    pub const RATE_AI_CONTENT: UnaryMethod<
+        super::TicketSourceRateAiContentRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.RateAiContent");
+    pub const REPORT_NOT_WORKING: UnaryMethod<
+        super::TicketSourceNotWorkingRequest,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.ReportNotWorking");
+    pub const FIND_TRANSFER: UnaryMethod<
+        super::TicketSourceFindTransferRequest,
+        super::TicketSourceMaybeTicket,
+    > = UnaryMethod::new("ticket_source.FindTransfer");
+    pub const ASSIGN_CURRENT_USER: UnaryMethod<
+        super::TicketSourceRef,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.AssignCurrentUser");
+    pub const HANDLE_WEBHOOK: UnaryMethod<
+        super::TicketSourceWebhookRequest,
+        super::TicketSourceWebhookResponse,
+    > = UnaryMethod::new("ticket_source.HandleWebhook");
+    pub const CONNECT: UnaryMethod<
+        super::TicketSourceConfigureRequest,
+        super::TicketSourceDescription,
+    > = UnaryMethod::new("ticket_source.Connect");
+    pub const BEGIN_AUTH: UnaryMethod<
+        super::TicketSourceBeginAuthRequest,
+        super::TicketSourceAuthPrompt,
+    > = UnaryMethod::new("ticket_source.BeginAuth");
+    pub const COMPLETE_AUTH: UnaryMethod<
+        super::TicketSourceCompleteAuthRequest,
+        super::TicketSourceCompleteAuthResponse,
+    > = UnaryMethod::new("ticket_source.CompleteAuth");
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct HostStoreCredentialRequest {
+    #[prost(string, tag = "1")]
+    pub connection_id: ::prost::alloc::string::String,
+    /// Declared secret key; the host resolves the destination in its own vault.
+    #[prost(string, tag = "2")]
+    pub key: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub value: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct HostProgressRequest {
+    /// The in-flight host request being reported.
+    #[prost(uint64, tag = "1")]
+    pub request_id: u64,
+    #[prost(uint64, tag = "2")]
+    pub completed: u64,
+    #[prost(uint64, optional, tag = "3")]
+    pub total: ::core::option::Option<u64>,
+}
+pub mod host_methods {
+    use crate::ticket_source::UnaryMethod;
+    pub const STORE_CREDENTIAL: UnaryMethod<
+        super::HostStoreCredentialRequest,
+        super::Empty,
+    > = UnaryMethod::new("host.StoreCredential");
+    pub const EMIT_CHANGE: UnaryMethod<super::TicketSourceChange, super::Empty> = UnaryMethod::new(
+        "host.EmitChange",
+    );
+    pub const PROGRESS: UnaryMethod<super::HostProgressRequest, super::Empty> = UnaryMethod::new(
+        "host.Progress",
+    );
 }

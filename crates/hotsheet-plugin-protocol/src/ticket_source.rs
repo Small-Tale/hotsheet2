@@ -1,33 +1,117 @@
 //! Ticket-source method names and handling of credential-bearing configuration.
 use std::fmt;
+use std::marker::PhantomData;
+
+use serde::de::DeserializeOwned;
 
 use crate::{Payload, PluginError, v1};
 
 /// Capability name in the plugin manifest and handshake.
 pub const CAPABILITY: &str = "ticket_source";
 
-/// Methods defined by `ticket_source.proto`.
-pub mod method {
-    pub const CONFIGURE: &str = "ticket_source.Configure";
-    pub const DESCRIBE: &str = "ticket_source.Describe";
-    pub const PARSE_NATIVE_ID: &str = "ticket_source.ParseNativeId";
-    pub const WATCH: &str = "ticket_source.Watch";
-    pub const GET_ATTACHMENT: &str = "ticket_source.GetAttachment";
+pub use crate::v1::ticket_source_methods as method;
+
+/// A generated unary entry point tying its wire name to its request and reply.
+pub struct UnaryMethod<Request, Reply> {
+    name: &'static str,
+    types: PhantomData<fn(Request) -> Reply>,
 }
 
-/// Decodes configuration without exposing reflected input from a decoder error.
-pub fn decode_configure(
-    payload: &Payload,
-) -> Result<v1::TicketSourceConfigureRequest, PluginError> {
-    payload
-        .decode()
-        .map_err(|_| PluginError::invalid_argument("malformed ticket-source configuration"))
-}
+impl<Request, Reply> UnaryMethod<Request, Reply> {
+    pub(crate) const fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            types: PhantomData,
+        }
+    }
 
-impl fmt::Debug for v1::TicketSourceConfigureRequest {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("TicketSourceConfigureRequest")
-            .finish_non_exhaustive()
+    /// The exact RPC name.
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Invalid request errors omit potentially sensitive values.
+    pub fn decode_request(&self, payload: &Payload) -> Result<Request, PluginError>
+    where
+        Request: prost::Message + Default + DeserializeOwned,
+    {
+        decode_payload(payload)
+    }
+
+    /// Invalid reply errors omit potentially sensitive values.
+    pub fn decode_reply(&self, payload: &Payload) -> Result<Reply, PluginError>
+    where
+        Reply: prost::Message + Default + DeserializeOwned,
+    {
+        decode_payload(payload)
     }
 }
+
+/// A generated streaming entry point; its successful final reply is Empty.
+pub struct StreamMethod<Request, Item> {
+    name: &'static str,
+    types: PhantomData<fn(Request) -> Item>,
+}
+
+impl<Request, Item> StreamMethod<Request, Item> {
+    pub(crate) const fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            types: PhantomData,
+        }
+    }
+
+    /// The exact RPC name.
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Invalid request errors omit potentially sensitive values.
+    pub fn decode_request(&self, payload: &Payload) -> Result<Request, PluginError>
+    where
+        Request: prost::Message + Default + DeserializeOwned,
+    {
+        decode_payload(payload)
+    }
+
+    /// Invalid stream item errors omit potentially sensitive values.
+    pub fn decode_item(payload: &Payload) -> Result<Item, PluginError>
+    where
+        Item: prost::Message + Default + DeserializeOwned,
+    {
+        decode_payload(payload)
+    }
+
+    /// Invalid final reply errors omit potentially sensitive values.
+    pub fn decode_reply(payload: &Payload) -> Result<v1::Empty, PluginError> {
+        decode_payload(payload)
+    }
+}
+
+fn decode_payload<T>(payload: &Payload) -> Result<T, PluginError>
+where
+    T: prost::Message + Default + DeserializeOwned,
+{
+    payload
+        .decode()
+        .map_err(|_| PluginError::invalid_argument("malformed ticket-source payload"))
+}
+
+macro_rules! redacted_debug {
+    ($($name:ident),+ $(,)?) => {$(
+        impl fmt::Debug for v1::$name {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.debug_struct(stringify!($name)).finish_non_exhaustive()
+            }
+        }
+    )+};
+}
+
+redacted_debug!(
+    TicketSourceConfigureRequest,
+    TicketSourceWebhookRequest,
+    TicketSourceAuthPrompt,
+    TicketSourceCompleteAuthRequest,
+    TicketSourceAuthCredentials,
+    HostStoreCredentialRequest,
+);

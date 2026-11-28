@@ -158,6 +158,8 @@ The host refuses the plugin, and reports the reason, if:
   - `host.StoreCredential`, used when a refreshed OAuth or app token must be written back;
   - `host.EmitChange`, used to push changes when a remote reports them;
   - `host.Progress`, for long operations.
+- The generated callback contract exists. Host dispatch and connection-scoped credential
+  storage remain part of HS2-5P32MR.
 - Request ids are per-direction integers.
 - Responses may arrive out of order, and the host keeps several requests in flight.
 
@@ -256,12 +258,20 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
 
 ## 38.8 Capability: `ticket_source`
 
-The initial IDL in
+The IDL in
 `crates/hotsheet-plugin-protocol/proto/hotsheet/plugin/v1/ticket_source.proto`
-defines configuration, capability discovery, native-id parsing, change streams and
-attachment reads. It generates the same message types for JSON-RPC and framed
-protobuf. This is the wire contract only. The host adapter, provider executables
-and the rest of the operations below are part of HS2-5P32MR.
+generates the same types and method descriptors for JSON-RPC and framed protobuf.
+Rust hosts use `PluginHost::call_ticket_source` and `stream_ticket_source` with
+those descriptors. The wire contract and typed call path are implemented. The
+provider adapters and executables remain part of HS2-5P32MR.
+
+A plugin returns provider-owned ticket fields. The host derives qualified ids,
+pending local writes, standing project guidance and other project-local overlay
+data. Patch fields with set and clear states use a typed change object: omission
+keeps the field, `set` stores its value (including an empty string where valid)
+and `clear` removes it. Watch and page cursors and concurrency tokens are opaque.
+The webhook request preserves the exact body and repeated header values for
+provider verification. Decode errors for these typed payloads omit input values.
 
 Configuration replaces in-memory settings and resolved credentials for one
 connection. For a watch, send the last applied event's opaque cursor after a

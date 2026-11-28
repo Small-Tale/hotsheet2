@@ -1623,6 +1623,270 @@ impl<'de> serde::Deserialize<'de> for HostInfo {
         deserializer.deserialize_struct("hotsheet.plugin.v1.HostInfo", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for HostProgressRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.request_id != 0 {
+            len += 1;
+        }
+        if self.completed != 0 {
+            len += 1;
+        }
+        if self.total.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.HostProgressRequest", len)?;
+        if self.request_id != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("requestId", ToString::to_string(&self.request_id).as_str())?;
+        }
+        if self.completed != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("completed", ToString::to_string(&self.completed).as_str())?;
+        }
+        if let Some(v) = self.total.as_ref() {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("total", ToString::to_string(&v).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for HostProgressRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "request_id",
+            "requestId",
+            "completed",
+            "total",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            RequestId,
+            Completed,
+            Total,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "requestId" | "request_id" => Ok(GeneratedField::RequestId),
+                            "completed" => Ok(GeneratedField::Completed),
+                            "total" => Ok(GeneratedField::Total),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = HostProgressRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.HostProgressRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<HostProgressRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut request_id__ = None;
+                let mut completed__ = None;
+                let mut total__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::RequestId => {
+                            if request_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("requestId"));
+                            }
+                            request_id__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Completed => {
+                            if completed__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("completed"));
+                            }
+                            completed__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Total => {
+                            if total__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("total"));
+                            }
+                            total__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(HostProgressRequest {
+                    request_id: request_id__.unwrap_or_default(),
+                    completed: completed__.unwrap_or_default(),
+                    total: total__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.HostProgressRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for HostStoreCredentialRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if !self.key.is_empty() {
+            len += 1;
+        }
+        if !self.value.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.HostStoreCredentialRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if !self.key.is_empty() {
+            struct_ser.serialize_field("key", &self.key)?;
+        }
+        if !self.value.is_empty() {
+            struct_ser.serialize_field("value", &self.value)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for HostStoreCredentialRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "key",
+            "value",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Key,
+            Value,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "key" => Ok(GeneratedField::Key),
+                            "value" => Ok(GeneratedField::Value),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = HostStoreCredentialRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.HostStoreCredentialRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<HostStoreCredentialRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut key__ = None;
+                let mut value__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Key => {
+                            if key__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("key"));
+                            }
+                            key__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Value => {
+                            if value__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("value"));
+                            }
+                            value__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(HostStoreCredentialRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    key: key__.unwrap_or_default(),
+                    value: value__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.HostStoreCredentialRequest", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for Log {
     #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
@@ -2483,6 +2747,2396 @@ impl<'de> serde::Deserialize<'de> for StreamItem {
         deserializer.deserialize_struct("hotsheet.plugin.v1.StreamItem", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for TicketSourceActor {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.role.is_empty() {
+            len += 1;
+        }
+        if self.id.is_some() {
+            len += 1;
+        }
+        if self.display_name.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceActor", len)?;
+        if !self.role.is_empty() {
+            struct_ser.serialize_field("role", &self.role)?;
+        }
+        if let Some(v) = self.id.as_ref() {
+            struct_ser.serialize_field("id", v)?;
+        }
+        if let Some(v) = self.display_name.as_ref() {
+            struct_ser.serialize_field("displayName", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceActor {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "role",
+            "id",
+            "display_name",
+            "displayName",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Role,
+            Id,
+            DisplayName,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "role" => Ok(GeneratedField::Role),
+                            "id" => Ok(GeneratedField::Id),
+                            "displayName" | "display_name" => Ok(GeneratedField::DisplayName),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceActor;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceActor")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceActor, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut role__ = None;
+                let mut id__ = None;
+                let mut display_name__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Role => {
+                            if role__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("role"));
+                            }
+                            role__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Id => {
+                            if id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("id"));
+                            }
+                            id__ = map_.next_value()?;
+                        }
+                        GeneratedField::DisplayName => {
+                            if display_name__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("displayName"));
+                            }
+                            display_name__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceActor {
+                    role: role__.unwrap_or_default(),
+                    id: id__,
+                    display_name: display_name__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceActor", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAddNoteRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if self.mutation.is_some() {
+            len += 1;
+        }
+        if !self.kind.is_empty() {
+            len += 1;
+        }
+        if !self.text.is_empty() {
+            len += 1;
+        }
+        if self.kind_explicit {
+            len += 1;
+        }
+        if self.summary.is_some() {
+            len += 1;
+        }
+        if self.confidence.is_some() {
+            len += 1;
+        }
+        if self.actor.is_some() {
+            len += 1;
+        }
+        if self.ai_feedback.is_some() {
+            len += 1;
+        }
+        if self.human_edited {
+            len += 1;
+        }
+        if self.response_to.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAddNoteRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if let Some(v) = self.mutation.as_ref() {
+            struct_ser.serialize_field("mutation", v)?;
+        }
+        if !self.kind.is_empty() {
+            struct_ser.serialize_field("kind", &self.kind)?;
+        }
+        if !self.text.is_empty() {
+            struct_ser.serialize_field("text", &self.text)?;
+        }
+        if self.kind_explicit {
+            struct_ser.serialize_field("kindExplicit", &self.kind_explicit)?;
+        }
+        if let Some(v) = self.summary.as_ref() {
+            struct_ser.serialize_field("summary", v)?;
+        }
+        if let Some(v) = self.confidence.as_ref() {
+            struct_ser.serialize_field("confidence", v)?;
+        }
+        if let Some(v) = self.actor.as_ref() {
+            struct_ser.serialize_field("actor", v)?;
+        }
+        if let Some(v) = self.ai_feedback.as_ref() {
+            struct_ser.serialize_field("aiFeedback", v)?;
+        }
+        if self.human_edited {
+            struct_ser.serialize_field("humanEdited", &self.human_edited)?;
+        }
+        if let Some(v) = self.response_to.as_ref() {
+            struct_ser.serialize_field("responseTo", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAddNoteRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "mutation",
+            "kind",
+            "text",
+            "kind_explicit",
+            "kindExplicit",
+            "summary",
+            "confidence",
+            "actor",
+            "ai_feedback",
+            "aiFeedback",
+            "human_edited",
+            "humanEdited",
+            "response_to",
+            "responseTo",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Mutation,
+            Kind,
+            Text,
+            KindExplicit,
+            Summary,
+            Confidence,
+            Actor,
+            AiFeedback,
+            HumanEdited,
+            ResponseTo,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "mutation" => Ok(GeneratedField::Mutation),
+                            "kind" => Ok(GeneratedField::Kind),
+                            "text" => Ok(GeneratedField::Text),
+                            "kindExplicit" | "kind_explicit" => Ok(GeneratedField::KindExplicit),
+                            "summary" => Ok(GeneratedField::Summary),
+                            "confidence" => Ok(GeneratedField::Confidence),
+                            "actor" => Ok(GeneratedField::Actor),
+                            "aiFeedback" | "ai_feedback" => Ok(GeneratedField::AiFeedback),
+                            "humanEdited" | "human_edited" => Ok(GeneratedField::HumanEdited),
+                            "responseTo" | "response_to" => Ok(GeneratedField::ResponseTo),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAddNoteRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAddNoteRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAddNoteRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut mutation__ = None;
+                let mut kind__ = None;
+                let mut text__ = None;
+                let mut kind_explicit__ = None;
+                let mut summary__ = None;
+                let mut confidence__ = None;
+                let mut actor__ = None;
+                let mut ai_feedback__ = None;
+                let mut human_edited__ = None;
+                let mut response_to__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Mutation => {
+                            if mutation__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("mutation"));
+                            }
+                            mutation__ = map_.next_value()?;
+                        }
+                        GeneratedField::Kind => {
+                            if kind__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("kind"));
+                            }
+                            kind__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Text => {
+                            if text__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("text"));
+                            }
+                            text__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::KindExplicit => {
+                            if kind_explicit__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("kindExplicit"));
+                            }
+                            kind_explicit__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Summary => {
+                            if summary__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("summary"));
+                            }
+                            summary__ = map_.next_value()?;
+                        }
+                        GeneratedField::Confidence => {
+                            if confidence__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("confidence"));
+                            }
+                            confidence__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::Actor => {
+                            if actor__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("actor"));
+                            }
+                            actor__ = map_.next_value()?;
+                        }
+                        GeneratedField::AiFeedback => {
+                            if ai_feedback__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("aiFeedback"));
+                            }
+                            ai_feedback__ = map_.next_value()?;
+                        }
+                        GeneratedField::HumanEdited => {
+                            if human_edited__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("humanEdited"));
+                            }
+                            human_edited__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ResponseTo => {
+                            if response_to__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("responseTo"));
+                            }
+                            response_to__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceAddNoteRequest {
+                    ticket: ticket__,
+                    mutation: mutation__,
+                    kind: kind__.unwrap_or_default(),
+                    text: text__.unwrap_or_default(),
+                    kind_explicit: kind_explicit__.unwrap_or_default(),
+                    summary: summary__,
+                    confidence: confidence__,
+                    actor: actor__,
+                    ai_feedback: ai_feedback__,
+                    human_edited: human_edited__.unwrap_or_default(),
+                    response_to: response_to__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAddNoteRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAdvisoryClaim {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.worker.is_empty() {
+            len += 1;
+        }
+        if !self.operation_id.is_empty() {
+            len += 1;
+        }
+        if self.expires_unix_ms != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAdvisoryClaim", len)?;
+        if !self.worker.is_empty() {
+            struct_ser.serialize_field("worker", &self.worker)?;
+        }
+        if !self.operation_id.is_empty() {
+            struct_ser.serialize_field("operationId", &self.operation_id)?;
+        }
+        if self.expires_unix_ms != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("expiresUnixMs", ToString::to_string(&self.expires_unix_ms).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaim {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "worker",
+            "operation_id",
+            "operationId",
+            "expires_unix_ms",
+            "expiresUnixMs",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Worker,
+            OperationId,
+            ExpiresUnixMs,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "worker" => Ok(GeneratedField::Worker),
+                            "operationId" | "operation_id" => Ok(GeneratedField::OperationId),
+                            "expiresUnixMs" | "expires_unix_ms" => Ok(GeneratedField::ExpiresUnixMs),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAdvisoryClaim;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAdvisoryClaim")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAdvisoryClaim, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut worker__ = None;
+                let mut operation_id__ = None;
+                let mut expires_unix_ms__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Worker => {
+                            if worker__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("worker"));
+                            }
+                            worker__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::OperationId => {
+                            if operation_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("operationId"));
+                            }
+                            operation_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ExpiresUnixMs => {
+                            if expires_unix_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("expiresUnixMs"));
+                            }
+                            expires_unix_ms__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceAdvisoryClaim {
+                    worker: worker__.unwrap_or_default(),
+                    operation_id: operation_id__.unwrap_or_default(),
+                    expires_unix_ms: expires_unix_ms__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAdvisoryClaim", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAdvisoryClaimsRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if self.now_unix_ms != 0 {
+            len += 1;
+        }
+        if self.skew_allowance_ms != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAdvisoryClaimsRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if self.now_unix_ms != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("nowUnixMs", ToString::to_string(&self.now_unix_ms).as_str())?;
+        }
+        if self.skew_allowance_ms != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("skewAllowanceMs", ToString::to_string(&self.skew_allowance_ms).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaimsRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "now_unix_ms",
+            "nowUnixMs",
+            "skew_allowance_ms",
+            "skewAllowanceMs",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            NowUnixMs,
+            SkewAllowanceMs,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "nowUnixMs" | "now_unix_ms" => Ok(GeneratedField::NowUnixMs),
+                            "skewAllowanceMs" | "skew_allowance_ms" => Ok(GeneratedField::SkewAllowanceMs),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAdvisoryClaimsRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAdvisoryClaimsRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAdvisoryClaimsRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut now_unix_ms__ = None;
+                let mut skew_allowance_ms__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::NowUnixMs => {
+                            if now_unix_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("nowUnixMs"));
+                            }
+                            now_unix_ms__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::SkewAllowanceMs => {
+                            if skew_allowance_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("skewAllowanceMs"));
+                            }
+                            skew_allowance_ms__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceAdvisoryClaimsRequest {
+                    ticket: ticket__,
+                    now_unix_ms: now_unix_ms__.unwrap_or_default(),
+                    skew_allowance_ms: skew_allowance_ms__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAdvisoryClaimsRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAdvisoryProjection {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.claims.is_empty() {
+            len += 1;
+        }
+        if self.conflicted {
+            len += 1;
+        }
+        if self.invalid_markers != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAdvisoryProjection", len)?;
+        if !self.claims.is_empty() {
+            struct_ser.serialize_field("claims", &self.claims)?;
+        }
+        if self.conflicted {
+            struct_ser.serialize_field("conflicted", &self.conflicted)?;
+        }
+        if self.invalid_markers != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("invalidMarkers", ToString::to_string(&self.invalid_markers).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryProjection {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "claims",
+            "conflicted",
+            "invalid_markers",
+            "invalidMarkers",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Claims,
+            Conflicted,
+            InvalidMarkers,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "claims" => Ok(GeneratedField::Claims),
+                            "conflicted" => Ok(GeneratedField::Conflicted),
+                            "invalidMarkers" | "invalid_markers" => Ok(GeneratedField::InvalidMarkers),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAdvisoryProjection;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAdvisoryProjection")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAdvisoryProjection, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut claims__ = None;
+                let mut conflicted__ = None;
+                let mut invalid_markers__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Claims => {
+                            if claims__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("claims"));
+                            }
+                            claims__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Conflicted => {
+                            if conflicted__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("conflicted"));
+                            }
+                            conflicted__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::InvalidMarkers => {
+                            if invalid_markers__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("invalidMarkers"));
+                            }
+                            invalid_markers__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceAdvisoryProjection {
+                    claims: claims__.unwrap_or_default(),
+                    conflicted: conflicted__.unwrap_or_default(),
+                    invalid_markers: invalid_markers__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAdvisoryProjection", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAnnotation {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.id.is_empty() {
+            len += 1;
+        }
+        if self.bounds.is_some() {
+            len += 1;
+        }
+        if self.start_ms.is_some() {
+            len += 1;
+        }
+        if self.end_ms.is_some() {
+            len += 1;
+        }
+        if !self.text.is_empty() {
+            len += 1;
+        }
+        if !self.intents.is_empty() {
+            len += 1;
+        }
+        if self.shape.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAnnotation", len)?;
+        if !self.id.is_empty() {
+            struct_ser.serialize_field("id", &self.id)?;
+        }
+        if let Some(v) = self.bounds.as_ref() {
+            struct_ser.serialize_field("bounds", v)?;
+        }
+        if let Some(v) = self.start_ms.as_ref() {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("startMs", ToString::to_string(&v).as_str())?;
+        }
+        if let Some(v) = self.end_ms.as_ref() {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("endMs", ToString::to_string(&v).as_str())?;
+        }
+        if !self.text.is_empty() {
+            struct_ser.serialize_field("text", &self.text)?;
+        }
+        if !self.intents.is_empty() {
+            struct_ser.serialize_field("intents", &self.intents)?;
+        }
+        if let Some(v) = self.shape.as_ref() {
+            match v {
+                ticket_source_annotation::Shape::Rect(v) => {
+                    struct_ser.serialize_field("rect", v)?;
+                }
+                ticket_source_annotation::Shape::Strike(v) => {
+                    struct_ser.serialize_field("strike", v)?;
+                }
+                ticket_source_annotation::Shape::Freehand(v) => {
+                    struct_ser.serialize_field("freehand", v)?;
+                }
+                ticket_source_annotation::Shape::Arrow(v) => {
+                    struct_ser.serialize_field("arrow", v)?;
+                }
+                ticket_source_annotation::Shape::Insertion(v) => {
+                    struct_ser.serialize_field("insertion", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAnnotation {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "id",
+            "bounds",
+            "start_ms",
+            "startMs",
+            "end_ms",
+            "endMs",
+            "text",
+            "intents",
+            "rect",
+            "strike",
+            "freehand",
+            "arrow",
+            "insertion",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Id,
+            Bounds,
+            StartMs,
+            EndMs,
+            Text,
+            Intents,
+            Rect,
+            Strike,
+            Freehand,
+            Arrow,
+            Insertion,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "id" => Ok(GeneratedField::Id),
+                            "bounds" => Ok(GeneratedField::Bounds),
+                            "startMs" | "start_ms" => Ok(GeneratedField::StartMs),
+                            "endMs" | "end_ms" => Ok(GeneratedField::EndMs),
+                            "text" => Ok(GeneratedField::Text),
+                            "intents" => Ok(GeneratedField::Intents),
+                            "rect" => Ok(GeneratedField::Rect),
+                            "strike" => Ok(GeneratedField::Strike),
+                            "freehand" => Ok(GeneratedField::Freehand),
+                            "arrow" => Ok(GeneratedField::Arrow),
+                            "insertion" => Ok(GeneratedField::Insertion),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAnnotation;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAnnotation")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAnnotation, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut id__ = None;
+                let mut bounds__ = None;
+                let mut start_ms__ = None;
+                let mut end_ms__ = None;
+                let mut text__ = None;
+                let mut intents__ = None;
+                let mut shape__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Id => {
+                            if id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("id"));
+                            }
+                            id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Bounds => {
+                            if bounds__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("bounds"));
+                            }
+                            bounds__ = map_.next_value()?;
+                        }
+                        GeneratedField::StartMs => {
+                            if start_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("startMs"));
+                            }
+                            start_ms__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::EndMs => {
+                            if end_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("endMs"));
+                            }
+                            end_ms__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::Text => {
+                            if text__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("text"));
+                            }
+                            text__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Intents => {
+                            if intents__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("intents"));
+                            }
+                            intents__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Rect => {
+                            if shape__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("rect"));
+                            }
+                            shape__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_annotation::Shape::Rect)
+;
+                        }
+                        GeneratedField::Strike => {
+                            if shape__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("strike"));
+                            }
+                            shape__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_annotation::Shape::Strike)
+;
+                        }
+                        GeneratedField::Freehand => {
+                            if shape__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("freehand"));
+                            }
+                            shape__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_annotation::Shape::Freehand)
+;
+                        }
+                        GeneratedField::Arrow => {
+                            if shape__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("arrow"));
+                            }
+                            shape__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_annotation::Shape::Arrow)
+;
+                        }
+                        GeneratedField::Insertion => {
+                            if shape__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("insertion"));
+                            }
+                            shape__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_annotation::Shape::Insertion)
+;
+                        }
+                    }
+                }
+                Ok(TicketSourceAnnotation {
+                    id: id__.unwrap_or_default(),
+                    bounds: bounds__,
+                    start_ms: start_ms__,
+                    end_ms: end_ms__,
+                    text: text__.unwrap_or_default(),
+                    intents: intents__.unwrap_or_default(),
+                    shape: shape__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAnnotation", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAppendAdvisoryClaimEventRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.scope.is_some() {
+            len += 1;
+        }
+        if !self.worker.is_empty() {
+            len += 1;
+        }
+        if !self.operation_id.is_empty() {
+            len += 1;
+        }
+        if self.event.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAppendAdvisoryClaimEventRequest", len)?;
+        if let Some(v) = self.scope.as_ref() {
+            struct_ser.serialize_field("scope", v)?;
+        }
+        if !self.worker.is_empty() {
+            struct_ser.serialize_field("worker", &self.worker)?;
+        }
+        if !self.operation_id.is_empty() {
+            struct_ser.serialize_field("operationId", &self.operation_id)?;
+        }
+        if let Some(v) = self.event.as_ref() {
+            match v {
+                ticket_source_append_advisory_claim_event_request::Event::ClaimExpiresUnixMs(v) => {
+                    #[allow(clippy::needless_borrow)]
+                    #[allow(clippy::needless_borrows_for_generic_args)]
+                    struct_ser.serialize_field("claimExpiresUnixMs", ToString::to_string(&v).as_str())?;
+                }
+                ticket_source_append_advisory_claim_event_request::Event::RenewExpiresUnixMs(v) => {
+                    #[allow(clippy::needless_borrow)]
+                    #[allow(clippy::needless_borrows_for_generic_args)]
+                    struct_ser.serialize_field("renewExpiresUnixMs", ToString::to_string(&v).as_str())?;
+                }
+                ticket_source_append_advisory_claim_event_request::Event::Release(v) => {
+                    struct_ser.serialize_field("release", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAppendAdvisoryClaimEventRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "scope",
+            "worker",
+            "operation_id",
+            "operationId",
+            "claim_expires_unix_ms",
+            "claimExpiresUnixMs",
+            "renew_expires_unix_ms",
+            "renewExpiresUnixMs",
+            "release",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Scope,
+            Worker,
+            OperationId,
+            ClaimExpiresUnixMs,
+            RenewExpiresUnixMs,
+            Release,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "scope" => Ok(GeneratedField::Scope),
+                            "worker" => Ok(GeneratedField::Worker),
+                            "operationId" | "operation_id" => Ok(GeneratedField::OperationId),
+                            "claimExpiresUnixMs" | "claim_expires_unix_ms" => Ok(GeneratedField::ClaimExpiresUnixMs),
+                            "renewExpiresUnixMs" | "renew_expires_unix_ms" => Ok(GeneratedField::RenewExpiresUnixMs),
+                            "release" => Ok(GeneratedField::Release),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAppendAdvisoryClaimEventRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAppendAdvisoryClaimEventRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAppendAdvisoryClaimEventRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut scope__ = None;
+                let mut worker__ = None;
+                let mut operation_id__ = None;
+                let mut event__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Scope => {
+                            if scope__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("scope"));
+                            }
+                            scope__ = map_.next_value()?;
+                        }
+                        GeneratedField::Worker => {
+                            if worker__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("worker"));
+                            }
+                            worker__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::OperationId => {
+                            if operation_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("operationId"));
+                            }
+                            operation_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ClaimExpiresUnixMs => {
+                            if event__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("claimExpiresUnixMs"));
+                            }
+                            event__ = map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| ticket_source_append_advisory_claim_event_request::Event::ClaimExpiresUnixMs(x.0));
+                        }
+                        GeneratedField::RenewExpiresUnixMs => {
+                            if event__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("renewExpiresUnixMs"));
+                            }
+                            event__ = map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| ticket_source_append_advisory_claim_event_request::Event::RenewExpiresUnixMs(x.0));
+                        }
+                        GeneratedField::Release => {
+                            if event__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("release"));
+                            }
+                            event__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_append_advisory_claim_event_request::Event::Release)
+;
+                        }
+                    }
+                }
+                Ok(TicketSourceAppendAdvisoryClaimEventRequest {
+                    scope: scope__,
+                    worker: worker__.unwrap_or_default(),
+                    operation_id: operation_id__.unwrap_or_default(),
+                    event: event__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAppendAdvisoryClaimEventRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceArrow {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.start.is_some() {
+            len += 1;
+        }
+        if self.end.is_some() {
+            len += 1;
+        }
+        if self.start_head.is_some() {
+            len += 1;
+        }
+        if self.end_head.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceArrow", len)?;
+        if let Some(v) = self.start.as_ref() {
+            struct_ser.serialize_field("start", v)?;
+        }
+        if let Some(v) = self.end.as_ref() {
+            struct_ser.serialize_field("end", v)?;
+        }
+        if let Some(v) = self.start_head.as_ref() {
+            struct_ser.serialize_field("startHead", v)?;
+        }
+        if let Some(v) = self.end_head.as_ref() {
+            struct_ser.serialize_field("endHead", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "start",
+            "end",
+            "start_head",
+            "startHead",
+            "end_head",
+            "endHead",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Start,
+            End,
+            StartHead,
+            EndHead,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "start" => Ok(GeneratedField::Start),
+                            "end" => Ok(GeneratedField::End),
+                            "startHead" | "start_head" => Ok(GeneratedField::StartHead),
+                            "endHead" | "end_head" => Ok(GeneratedField::EndHead),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceArrow;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceArrow")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceArrow, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut start__ = None;
+                let mut end__ = None;
+                let mut start_head__ = None;
+                let mut end_head__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Start => {
+                            if start__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("start"));
+                            }
+                            start__ = map_.next_value()?;
+                        }
+                        GeneratedField::End => {
+                            if end__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("end"));
+                            }
+                            end__ = map_.next_value()?;
+                        }
+                        GeneratedField::StartHead => {
+                            if start_head__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("startHead"));
+                            }
+                            start_head__ = map_.next_value()?;
+                        }
+                        GeneratedField::EndHead => {
+                            if end_head__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("endHead"));
+                            }
+                            end_head__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceArrow {
+                    start: start__,
+                    end: end__,
+                    start_head: start_head__,
+                    end_head: end_head__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceArrow", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAssignRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if self.assignees.is_some() {
+            len += 1;
+        }
+        if !self.reviews.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAssignRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if let Some(v) = self.assignees.as_ref() {
+            struct_ser.serialize_field("assignees", v)?;
+        }
+        if !self.reviews.is_empty() {
+            struct_ser.serialize_field("reviews", &self.reviews)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAssignRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "now",
+            "assignees",
+            "reviews",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Now,
+            Assignees,
+            Reviews,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "now" => Ok(GeneratedField::Now),
+                            "assignees" => Ok(GeneratedField::Assignees),
+                            "reviews" => Ok(GeneratedField::Reviews),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAssignRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAssignRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAssignRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut now__ = None;
+                let mut assignees__ = None;
+                let mut reviews__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Assignees => {
+                            if assignees__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("assignees"));
+                            }
+                            assignees__ = map_.next_value()?;
+                        }
+                        GeneratedField::Reviews => {
+                            if reviews__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("reviews"));
+                            }
+                            reviews__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceAssignRequest {
+                    ticket: ticket__,
+                    now: now__.unwrap_or_default(),
+                    assignees: assignees__,
+                    reviews: reviews__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAssignRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAttachment {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.id.is_empty() {
+            len += 1;
+        }
+        if !self.filename.is_empty() {
+            len += 1;
+        }
+        if !self.created_at.is_empty() {
+            len += 1;
+        }
+        if self.batch_id.is_some() {
+            len += 1;
+        }
+        if self.batch_label.is_some() {
+            len += 1;
+        }
+        if self.actor.is_some() {
+            len += 1;
+        }
+        if self.purpose.is_some() {
+            len += 1;
+        }
+        if !self.annotations.is_empty() {
+            len += 1;
+        }
+        if self.crop.is_some() {
+            len += 1;
+        }
+        if self.revision.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAttachment", len)?;
+        if !self.id.is_empty() {
+            struct_ser.serialize_field("id", &self.id)?;
+        }
+        if !self.filename.is_empty() {
+            struct_ser.serialize_field("filename", &self.filename)?;
+        }
+        if !self.created_at.is_empty() {
+            struct_ser.serialize_field("createdAt", &self.created_at)?;
+        }
+        if let Some(v) = self.batch_id.as_ref() {
+            struct_ser.serialize_field("batchId", v)?;
+        }
+        if let Some(v) = self.batch_label.as_ref() {
+            struct_ser.serialize_field("batchLabel", v)?;
+        }
+        if let Some(v) = self.actor.as_ref() {
+            struct_ser.serialize_field("actor", v)?;
+        }
+        if let Some(v) = self.purpose.as_ref() {
+            struct_ser.serialize_field("purpose", v)?;
+        }
+        if !self.annotations.is_empty() {
+            struct_ser.serialize_field("annotations", &self.annotations)?;
+        }
+        if let Some(v) = self.crop.as_ref() {
+            struct_ser.serialize_field("crop", v)?;
+        }
+        if let Some(v) = self.revision.as_ref() {
+            struct_ser.serialize_field("revision", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAttachment {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "id",
+            "filename",
+            "created_at",
+            "createdAt",
+            "batch_id",
+            "batchId",
+            "batch_label",
+            "batchLabel",
+            "actor",
+            "purpose",
+            "annotations",
+            "crop",
+            "revision",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Id,
+            Filename,
+            CreatedAt,
+            BatchId,
+            BatchLabel,
+            Actor,
+            Purpose,
+            Annotations,
+            Crop,
+            Revision,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "id" => Ok(GeneratedField::Id),
+                            "filename" => Ok(GeneratedField::Filename),
+                            "createdAt" | "created_at" => Ok(GeneratedField::CreatedAt),
+                            "batchId" | "batch_id" => Ok(GeneratedField::BatchId),
+                            "batchLabel" | "batch_label" => Ok(GeneratedField::BatchLabel),
+                            "actor" => Ok(GeneratedField::Actor),
+                            "purpose" => Ok(GeneratedField::Purpose),
+                            "annotations" => Ok(GeneratedField::Annotations),
+                            "crop" => Ok(GeneratedField::Crop),
+                            "revision" => Ok(GeneratedField::Revision),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAttachment;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAttachment")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAttachment, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut id__ = None;
+                let mut filename__ = None;
+                let mut created_at__ = None;
+                let mut batch_id__ = None;
+                let mut batch_label__ = None;
+                let mut actor__ = None;
+                let mut purpose__ = None;
+                let mut annotations__ = None;
+                let mut crop__ = None;
+                let mut revision__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Id => {
+                            if id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("id"));
+                            }
+                            id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Filename => {
+                            if filename__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("filename"));
+                            }
+                            filename__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::CreatedAt => {
+                            if created_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdAt"));
+                            }
+                            created_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::BatchId => {
+                            if batch_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("batchId"));
+                            }
+                            batch_id__ = map_.next_value()?;
+                        }
+                        GeneratedField::BatchLabel => {
+                            if batch_label__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("batchLabel"));
+                            }
+                            batch_label__ = map_.next_value()?;
+                        }
+                        GeneratedField::Actor => {
+                            if actor__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("actor"));
+                            }
+                            actor__ = map_.next_value()?;
+                        }
+                        GeneratedField::Purpose => {
+                            if purpose__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("purpose"));
+                            }
+                            purpose__ = map_.next_value()?;
+                        }
+                        GeneratedField::Annotations => {
+                            if annotations__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("annotations"));
+                            }
+                            annotations__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Crop => {
+                            if crop__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("crop"));
+                            }
+                            crop__ = map_.next_value()?;
+                        }
+                        GeneratedField::Revision => {
+                            if revision__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("revision"));
+                            }
+                            revision__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceAttachment {
+                    id: id__.unwrap_or_default(),
+                    filename: filename__.unwrap_or_default(),
+                    created_at: created_at__.unwrap_or_default(),
+                    batch_id: batch_id__,
+                    batch_label: batch_label__,
+                    actor: actor__,
+                    purpose: purpose__,
+                    annotations: annotations__.unwrap_or_default(),
+                    crop: crop__,
+                    revision: revision__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAttachment", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAuthCredentials {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.values.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAuthCredentials", len)?;
+        if !self.values.is_empty() {
+            struct_ser.serialize_field("values", &self.values)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAuthCredentials {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "values",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Values,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "values" => Ok(GeneratedField::Values),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAuthCredentials;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAuthCredentials")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAuthCredentials, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut values__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Values => {
+                            if values__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("values"));
+                            }
+                            values__ = Some(
+                                map_.next_value::<std::collections::HashMap<_, _>>()?
+                            );
+                        }
+                    }
+                }
+                Ok(TicketSourceAuthCredentials {
+                    values: values__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAuthCredentials", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAuthPending {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.retry_after_seconds != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAuthPending", len)?;
+        if self.retry_after_seconds != 0 {
+            struct_ser.serialize_field("retryAfterSeconds", &self.retry_after_seconds)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAuthPending {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "retry_after_seconds",
+            "retryAfterSeconds",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            RetryAfterSeconds,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "retryAfterSeconds" | "retry_after_seconds" => Ok(GeneratedField::RetryAfterSeconds),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAuthPending;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAuthPending")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAuthPending, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut retry_after_seconds__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::RetryAfterSeconds => {
+                            if retry_after_seconds__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("retryAfterSeconds"));
+                            }
+                            retry_after_seconds__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceAuthPending {
+                    retry_after_seconds: retry_after_seconds__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAuthPending", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceAuthPrompt {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.flow_id.is_empty() {
+            len += 1;
+        }
+        if self.verification_uri.is_some() {
+            len += 1;
+        }
+        if self.user_code.is_some() {
+            len += 1;
+        }
+        if self.instruction.is_some() {
+            len += 1;
+        }
+        if self.expires_in_seconds.is_some() {
+            len += 1;
+        }
+        if self.poll_after_seconds.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceAuthPrompt", len)?;
+        if !self.flow_id.is_empty() {
+            struct_ser.serialize_field("flowId", &self.flow_id)?;
+        }
+        if let Some(v) = self.verification_uri.as_ref() {
+            struct_ser.serialize_field("verificationUri", v)?;
+        }
+        if let Some(v) = self.user_code.as_ref() {
+            struct_ser.serialize_field("userCode", v)?;
+        }
+        if let Some(v) = self.instruction.as_ref() {
+            struct_ser.serialize_field("instruction", v)?;
+        }
+        if let Some(v) = self.expires_in_seconds.as_ref() {
+            struct_ser.serialize_field("expiresInSeconds", v)?;
+        }
+        if let Some(v) = self.poll_after_seconds.as_ref() {
+            struct_ser.serialize_field("pollAfterSeconds", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceAuthPrompt {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "flow_id",
+            "flowId",
+            "verification_uri",
+            "verificationUri",
+            "user_code",
+            "userCode",
+            "instruction",
+            "expires_in_seconds",
+            "expiresInSeconds",
+            "poll_after_seconds",
+            "pollAfterSeconds",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            FlowId,
+            VerificationUri,
+            UserCode,
+            Instruction,
+            ExpiresInSeconds,
+            PollAfterSeconds,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "flowId" | "flow_id" => Ok(GeneratedField::FlowId),
+                            "verificationUri" | "verification_uri" => Ok(GeneratedField::VerificationUri),
+                            "userCode" | "user_code" => Ok(GeneratedField::UserCode),
+                            "instruction" => Ok(GeneratedField::Instruction),
+                            "expiresInSeconds" | "expires_in_seconds" => Ok(GeneratedField::ExpiresInSeconds),
+                            "pollAfterSeconds" | "poll_after_seconds" => Ok(GeneratedField::PollAfterSeconds),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceAuthPrompt;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceAuthPrompt")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceAuthPrompt, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut flow_id__ = None;
+                let mut verification_uri__ = None;
+                let mut user_code__ = None;
+                let mut instruction__ = None;
+                let mut expires_in_seconds__ = None;
+                let mut poll_after_seconds__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::FlowId => {
+                            if flow_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("flowId"));
+                            }
+                            flow_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::VerificationUri => {
+                            if verification_uri__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("verificationUri"));
+                            }
+                            verification_uri__ = map_.next_value()?;
+                        }
+                        GeneratedField::UserCode => {
+                            if user_code__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("userCode"));
+                            }
+                            user_code__ = map_.next_value()?;
+                        }
+                        GeneratedField::Instruction => {
+                            if instruction__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("instruction"));
+                            }
+                            instruction__ = map_.next_value()?;
+                        }
+                        GeneratedField::ExpiresInSeconds => {
+                            if expires_in_seconds__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("expiresInSeconds"));
+                            }
+                            expires_in_seconds__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::PollAfterSeconds => {
+                            if poll_after_seconds__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("pollAfterSeconds"));
+                            }
+                            poll_after_seconds__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceAuthPrompt {
+                    flow_id: flow_id__.unwrap_or_default(),
+                    verification_uri: verification_uri__,
+                    user_code: user_code__,
+                    instruction: instruction__,
+                    expires_in_seconds: expires_in_seconds__,
+                    poll_after_seconds: poll_after_seconds__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceAuthPrompt", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceBeginAttachmentUploadRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if self.attachment.is_some() {
+            len += 1;
+        }
+        if self.size_bytes != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceBeginAttachmentUploadRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if let Some(v) = self.attachment.as_ref() {
+            struct_ser.serialize_field("attachment", v)?;
+        }
+        if self.size_bytes != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("sizeBytes", ToString::to_string(&self.size_bytes).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceBeginAttachmentUploadRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "attachment",
+            "size_bytes",
+            "sizeBytes",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Attachment,
+            SizeBytes,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "attachment" => Ok(GeneratedField::Attachment),
+                            "sizeBytes" | "size_bytes" => Ok(GeneratedField::SizeBytes),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceBeginAttachmentUploadRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceBeginAttachmentUploadRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceBeginAttachmentUploadRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut attachment__ = None;
+                let mut size_bytes__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Attachment => {
+                            if attachment__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("attachment"));
+                            }
+                            attachment__ = map_.next_value()?;
+                        }
+                        GeneratedField::SizeBytes => {
+                            if size_bytes__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("sizeBytes"));
+                            }
+                            size_bytes__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceBeginAttachmentUploadRequest {
+                    ticket: ticket__,
+                    attachment: attachment__,
+                    size_bytes: size_bytes__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceBeginAttachmentUploadRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceBeginAuthRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if !self.locator.is_empty() {
+            len += 1;
+        }
+        if !self.settings.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceBeginAuthRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if !self.locator.is_empty() {
+            struct_ser.serialize_field("locator", &self.locator)?;
+        }
+        if !self.settings.is_empty() {
+            struct_ser.serialize_field("settings", &self.settings)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceBeginAuthRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "locator",
+            "settings",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Locator,
+            Settings,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "locator" => Ok(GeneratedField::Locator),
+                            "settings" => Ok(GeneratedField::Settings),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceBeginAuthRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceBeginAuthRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceBeginAuthRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut locator__ = None;
+                let mut settings__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Locator => {
+                            if locator__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("locator"));
+                            }
+                            locator__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Settings => {
+                            if settings__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("settings"));
+                            }
+                            settings__ = Some(
+                                map_.next_value::<std::collections::HashMap<_, _>>()?
+                            );
+                        }
+                    }
+                }
+                Ok(TicketSourceBeginAuthRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    locator: locator__.unwrap_or_default(),
+                    settings: settings__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceBeginAuthRequest", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for TicketSourceChange {
     #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
@@ -2800,6 +5454,869 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChunk {
         deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceChunk", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for TicketSourceClaimEvent {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.id.is_empty() {
+            len += 1;
+        }
+        if !self.kind.is_empty() {
+            len += 1;
+        }
+        if !self.worker.is_empty() {
+            len += 1;
+        }
+        if !self.at.is_empty() {
+            len += 1;
+        }
+        if self.lease_expires_at.is_some() {
+            len += 1;
+        }
+        if self.eta_at.is_some() {
+            len += 1;
+        }
+        if self.worker_label.is_some() {
+            len += 1;
+        }
+        if self.host.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceClaimEvent", len)?;
+        if !self.id.is_empty() {
+            struct_ser.serialize_field("id", &self.id)?;
+        }
+        if !self.kind.is_empty() {
+            struct_ser.serialize_field("kind", &self.kind)?;
+        }
+        if !self.worker.is_empty() {
+            struct_ser.serialize_field("worker", &self.worker)?;
+        }
+        if !self.at.is_empty() {
+            struct_ser.serialize_field("at", &self.at)?;
+        }
+        if let Some(v) = self.lease_expires_at.as_ref() {
+            struct_ser.serialize_field("leaseExpiresAt", v)?;
+        }
+        if let Some(v) = self.eta_at.as_ref() {
+            struct_ser.serialize_field("etaAt", v)?;
+        }
+        if let Some(v) = self.worker_label.as_ref() {
+            struct_ser.serialize_field("workerLabel", v)?;
+        }
+        if let Some(v) = self.host.as_ref() {
+            struct_ser.serialize_field("host", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceClaimEvent {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "id",
+            "kind",
+            "worker",
+            "at",
+            "lease_expires_at",
+            "leaseExpiresAt",
+            "eta_at",
+            "etaAt",
+            "worker_label",
+            "workerLabel",
+            "host",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Id,
+            Kind,
+            Worker,
+            At,
+            LeaseExpiresAt,
+            EtaAt,
+            WorkerLabel,
+            Host,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "id" => Ok(GeneratedField::Id),
+                            "kind" => Ok(GeneratedField::Kind),
+                            "worker" => Ok(GeneratedField::Worker),
+                            "at" => Ok(GeneratedField::At),
+                            "leaseExpiresAt" | "lease_expires_at" => Ok(GeneratedField::LeaseExpiresAt),
+                            "etaAt" | "eta_at" => Ok(GeneratedField::EtaAt),
+                            "workerLabel" | "worker_label" => Ok(GeneratedField::WorkerLabel),
+                            "host" => Ok(GeneratedField::Host),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceClaimEvent;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceClaimEvent")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceClaimEvent, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut id__ = None;
+                let mut kind__ = None;
+                let mut worker__ = None;
+                let mut at__ = None;
+                let mut lease_expires_at__ = None;
+                let mut eta_at__ = None;
+                let mut worker_label__ = None;
+                let mut host__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Id => {
+                            if id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("id"));
+                            }
+                            id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Kind => {
+                            if kind__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("kind"));
+                            }
+                            kind__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Worker => {
+                            if worker__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("worker"));
+                            }
+                            worker__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::At => {
+                            if at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("at"));
+                            }
+                            at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::LeaseExpiresAt => {
+                            if lease_expires_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("leaseExpiresAt"));
+                            }
+                            lease_expires_at__ = map_.next_value()?;
+                        }
+                        GeneratedField::EtaAt => {
+                            if eta_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("etaAt"));
+                            }
+                            eta_at__ = map_.next_value()?;
+                        }
+                        GeneratedField::WorkerLabel => {
+                            if worker_label__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("workerLabel"));
+                            }
+                            worker_label__ = map_.next_value()?;
+                        }
+                        GeneratedField::Host => {
+                            if host__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("host"));
+                            }
+                            host__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceClaimEvent {
+                    id: id__.unwrap_or_default(),
+                    kind: kind__.unwrap_or_default(),
+                    worker: worker__.unwrap_or_default(),
+                    at: at__.unwrap_or_default(),
+                    lease_expires_at: lease_expires_at__,
+                    eta_at: eta_at__,
+                    worker_label: worker_label__,
+                    host: host__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceClaimEvent", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceClaimNextRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if !self.lease_expires.is_empty() {
+            len += 1;
+        }
+        if !self.worker.is_empty() {
+            len += 1;
+        }
+        if self.label.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceClaimNextRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if !self.lease_expires.is_empty() {
+            struct_ser.serialize_field("leaseExpires", &self.lease_expires)?;
+        }
+        if !self.worker.is_empty() {
+            struct_ser.serialize_field("worker", &self.worker)?;
+        }
+        if let Some(v) = self.label.as_ref() {
+            struct_ser.serialize_field("label", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceClaimNextRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "now",
+            "lease_expires",
+            "leaseExpires",
+            "worker",
+            "label",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Now,
+            LeaseExpires,
+            Worker,
+            Label,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "now" => Ok(GeneratedField::Now),
+                            "leaseExpires" | "lease_expires" => Ok(GeneratedField::LeaseExpires),
+                            "worker" => Ok(GeneratedField::Worker),
+                            "label" => Ok(GeneratedField::Label),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceClaimNextRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceClaimNextRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceClaimNextRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut now__ = None;
+                let mut lease_expires__ = None;
+                let mut worker__ = None;
+                let mut label__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::LeaseExpires => {
+                            if lease_expires__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("leaseExpires"));
+                            }
+                            lease_expires__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Worker => {
+                            if worker__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("worker"));
+                            }
+                            worker__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Label => {
+                            if label__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("label"));
+                            }
+                            label__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceClaimNextRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    now: now__.unwrap_or_default(),
+                    lease_expires: lease_expires__.unwrap_or_default(),
+                    worker: worker__.unwrap_or_default(),
+                    label: label__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceClaimNextRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceCloseRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if !self.reason.is_empty() {
+            len += 1;
+        }
+        if self.duplicate_of.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceCloseRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if !self.reason.is_empty() {
+            struct_ser.serialize_field("reason", &self.reason)?;
+        }
+        if let Some(v) = self.duplicate_of.as_ref() {
+            struct_ser.serialize_field("duplicateOf", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceCloseRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "now",
+            "reason",
+            "duplicate_of",
+            "duplicateOf",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Now,
+            Reason,
+            DuplicateOf,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "now" => Ok(GeneratedField::Now),
+                            "reason" => Ok(GeneratedField::Reason),
+                            "duplicateOf" | "duplicate_of" => Ok(GeneratedField::DuplicateOf),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceCloseRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceCloseRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceCloseRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut now__ = None;
+                let mut reason__ = None;
+                let mut duplicate_of__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Reason => {
+                            if reason__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("reason"));
+                            }
+                            reason__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::DuplicateOf => {
+                            if duplicate_of__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("duplicateOf"));
+                            }
+                            duplicate_of__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceCloseRequest {
+                    ticket: ticket__,
+                    now: now__.unwrap_or_default(),
+                    reason: reason__.unwrap_or_default(),
+                    duplicate_of: duplicate_of__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceCloseRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceCompleteAuthRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if !self.flow_id.is_empty() {
+            len += 1;
+        }
+        if !self.input.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceCompleteAuthRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if !self.flow_id.is_empty() {
+            struct_ser.serialize_field("flowId", &self.flow_id)?;
+        }
+        if !self.input.is_empty() {
+            struct_ser.serialize_field("input", &self.input)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "flow_id",
+            "flowId",
+            "input",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            FlowId,
+            Input,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "flowId" | "flow_id" => Ok(GeneratedField::FlowId),
+                            "input" => Ok(GeneratedField::Input),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceCompleteAuthRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceCompleteAuthRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceCompleteAuthRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut flow_id__ = None;
+                let mut input__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::FlowId => {
+                            if flow_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("flowId"));
+                            }
+                            flow_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Input => {
+                            if input__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("input"));
+                            }
+                            input__ = Some(
+                                map_.next_value::<std::collections::HashMap<_, _>>()?
+                            );
+                        }
+                    }
+                }
+                Ok(TicketSourceCompleteAuthRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    flow_id: flow_id__.unwrap_or_default(),
+                    input: input__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceCompleteAuthRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceCompleteAuthResponse {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.state.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceCompleteAuthResponse", len)?;
+        if let Some(v) = self.state.as_ref() {
+            match v {
+                ticket_source_complete_auth_response::State::Pending(v) => {
+                    struct_ser.serialize_field("pending", v)?;
+                }
+                ticket_source_complete_auth_response::State::Authorized(v) => {
+                    struct_ser.serialize_field("authorized", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthResponse {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "pending",
+            "authorized",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Pending,
+            Authorized,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "pending" => Ok(GeneratedField::Pending),
+                            "authorized" => Ok(GeneratedField::Authorized),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceCompleteAuthResponse;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceCompleteAuthResponse")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceCompleteAuthResponse, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut state__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Pending => {
+                            if state__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("pending"));
+                            }
+                            state__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_complete_auth_response::State::Pending)
+;
+                        }
+                        GeneratedField::Authorized => {
+                            if state__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("authorized"));
+                            }
+                            state__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_complete_auth_response::State::Authorized)
+;
+                        }
+                    }
+                }
+                Ok(TicketSourceCompleteAuthResponse {
+                    state: state__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceCompleteAuthResponse", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceConfidenceChange {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.change.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceConfidenceChange", len)?;
+        if let Some(v) = self.change.as_ref() {
+            match v {
+                ticket_source_confidence_change::Change::Set(v) => {
+                    struct_ser.serialize_field("set", v)?;
+                }
+                ticket_source_confidence_change::Change::Clear(v) => {
+                    struct_ser.serialize_field("clear", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceConfidenceChange {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "set",
+            "clear",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Set,
+            Clear,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "set" => Ok(GeneratedField::Set),
+                            "clear" => Ok(GeneratedField::Clear),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceConfidenceChange;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceConfidenceChange")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceConfidenceChange, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut change__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Set => {
+                            if change__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("set"));
+                            }
+                            change__ = map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| ticket_source_confidence_change::Change::Set(x.0));
+                        }
+                        GeneratedField::Clear => {
+                            if change__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("clear"));
+                            }
+                            change__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_confidence_change::Change::Clear)
+;
+                        }
+                    }
+                }
+                Ok(TicketSourceConfidenceChange {
+                    change: change__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceConfidenceChange", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for TicketSourceConfigureRequest {
     #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
@@ -2945,6 +6462,431 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfigureRequest {
             }
         }
         deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceConfigureRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceCreateRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if self.mutation.is_some() {
+            len += 1;
+        }
+        if !self.title.is_empty() {
+            len += 1;
+        }
+        if !self.category.is_empty() {
+            len += 1;
+        }
+        if !self.priority.is_empty() {
+            len += 1;
+        }
+        if !self.status.is_empty() {
+            len += 1;
+        }
+        if !self.details.is_empty() {
+            len += 1;
+        }
+        if !self.tags.is_empty() {
+            len += 1;
+        }
+        if self.up_next {
+            len += 1;
+        }
+        if !self.blocked_by.is_empty() {
+            len += 1;
+        }
+        if self.transfer.is_some() {
+            len += 1;
+        }
+        if self.created_by.is_some() {
+            len += 1;
+        }
+        if self.group.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceCreateRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if let Some(v) = self.mutation.as_ref() {
+            struct_ser.serialize_field("mutation", v)?;
+        }
+        if !self.title.is_empty() {
+            struct_ser.serialize_field("title", &self.title)?;
+        }
+        if !self.category.is_empty() {
+            struct_ser.serialize_field("category", &self.category)?;
+        }
+        if !self.priority.is_empty() {
+            struct_ser.serialize_field("priority", &self.priority)?;
+        }
+        if !self.status.is_empty() {
+            struct_ser.serialize_field("status", &self.status)?;
+        }
+        if !self.details.is_empty() {
+            struct_ser.serialize_field("details", &self.details)?;
+        }
+        if !self.tags.is_empty() {
+            struct_ser.serialize_field("tags", &self.tags)?;
+        }
+        if self.up_next {
+            struct_ser.serialize_field("upNext", &self.up_next)?;
+        }
+        if !self.blocked_by.is_empty() {
+            struct_ser.serialize_field("blockedBy", &self.blocked_by)?;
+        }
+        if let Some(v) = self.transfer.as_ref() {
+            struct_ser.serialize_field("transfer", v)?;
+        }
+        if let Some(v) = self.created_by.as_ref() {
+            struct_ser.serialize_field("createdBy", v)?;
+        }
+        if let Some(v) = self.group.as_ref() {
+            struct_ser.serialize_field("group", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "mutation",
+            "title",
+            "category",
+            "priority",
+            "status",
+            "details",
+            "tags",
+            "up_next",
+            "upNext",
+            "blocked_by",
+            "blockedBy",
+            "transfer",
+            "created_by",
+            "createdBy",
+            "group",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Mutation,
+            Title,
+            Category,
+            Priority,
+            Status,
+            Details,
+            Tags,
+            UpNext,
+            BlockedBy,
+            Transfer,
+            CreatedBy,
+            Group,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "mutation" => Ok(GeneratedField::Mutation),
+                            "title" => Ok(GeneratedField::Title),
+                            "category" => Ok(GeneratedField::Category),
+                            "priority" => Ok(GeneratedField::Priority),
+                            "status" => Ok(GeneratedField::Status),
+                            "details" => Ok(GeneratedField::Details),
+                            "tags" => Ok(GeneratedField::Tags),
+                            "upNext" | "up_next" => Ok(GeneratedField::UpNext),
+                            "blockedBy" | "blocked_by" => Ok(GeneratedField::BlockedBy),
+                            "transfer" => Ok(GeneratedField::Transfer),
+                            "createdBy" | "created_by" => Ok(GeneratedField::CreatedBy),
+                            "group" => Ok(GeneratedField::Group),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceCreateRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceCreateRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceCreateRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut mutation__ = None;
+                let mut title__ = None;
+                let mut category__ = None;
+                let mut priority__ = None;
+                let mut status__ = None;
+                let mut details__ = None;
+                let mut tags__ = None;
+                let mut up_next__ = None;
+                let mut blocked_by__ = None;
+                let mut transfer__ = None;
+                let mut created_by__ = None;
+                let mut group__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Mutation => {
+                            if mutation__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("mutation"));
+                            }
+                            mutation__ = map_.next_value()?;
+                        }
+                        GeneratedField::Title => {
+                            if title__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("title"));
+                            }
+                            title__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Category => {
+                            if category__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("category"));
+                            }
+                            category__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Priority => {
+                            if priority__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("priority"));
+                            }
+                            priority__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Status => {
+                            if status__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("status"));
+                            }
+                            status__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Details => {
+                            if details__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("details"));
+                            }
+                            details__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Tags => {
+                            if tags__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tags"));
+                            }
+                            tags__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::UpNext => {
+                            if up_next__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("upNext"));
+                            }
+                            up_next__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::BlockedBy => {
+                            if blocked_by__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("blockedBy"));
+                            }
+                            blocked_by__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Transfer => {
+                            if transfer__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("transfer"));
+                            }
+                            transfer__ = map_.next_value()?;
+                        }
+                        GeneratedField::CreatedBy => {
+                            if created_by__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdBy"));
+                            }
+                            created_by__ = map_.next_value()?;
+                        }
+                        GeneratedField::Group => {
+                            if group__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("group"));
+                            }
+                            group__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceCreateRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    mutation: mutation__,
+                    title: title__.unwrap_or_default(),
+                    category: category__.unwrap_or_default(),
+                    priority: priority__.unwrap_or_default(),
+                    status: status__.unwrap_or_default(),
+                    details: details__.unwrap_or_default(),
+                    tags: tags__.unwrap_or_default(),
+                    up_next: up_next__.unwrap_or_default(),
+                    blocked_by: blocked_by__.unwrap_or_default(),
+                    transfer: transfer__,
+                    created_by: created_by__,
+                    group: group__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceCreateRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceDeleteAttachmentRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.attachment_id.is_empty() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceDeleteAttachmentRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.attachment_id.is_empty() {
+            struct_ser.serialize_field("attachmentId", &self.attachment_id)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceDeleteAttachmentRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "attachment_id",
+            "attachmentId",
+            "now",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            AttachmentId,
+            Now,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "attachmentId" | "attachment_id" => Ok(GeneratedField::AttachmentId),
+                            "now" => Ok(GeneratedField::Now),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceDeleteAttachmentRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceDeleteAttachmentRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceDeleteAttachmentRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut attachment_id__ = None;
+                let mut now__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::AttachmentId => {
+                            if attachment_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("attachmentId"));
+                            }
+                            attachment_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceDeleteAttachmentRequest {
+                    ticket: ticket__,
+                    attachment_id: attachment_id__.unwrap_or_default(),
+                    now: now__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceDeleteAttachmentRequest", FIELDS, GeneratedVisitor)
     }
 }
 impl serde::Serialize for TicketSourceDescribeRequest {
@@ -3166,6 +7108,1686 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescription {
         deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceDescription", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for TicketSourceEditNoteRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.note.is_some() {
+            len += 1;
+        }
+        if self.kind.is_some() {
+            len += 1;
+        }
+        if self.text.is_some() {
+            len += 1;
+        }
+        if self.summary.is_some() {
+            len += 1;
+        }
+        if self.confidence.is_some() {
+            len += 1;
+        }
+        if self.actor.is_some() {
+            len += 1;
+        }
+        if self.allow_feedback_prompt_edit {
+            len += 1;
+        }
+        if self.response_to.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceEditNoteRequest", len)?;
+        if let Some(v) = self.note.as_ref() {
+            struct_ser.serialize_field("note", v)?;
+        }
+        if let Some(v) = self.kind.as_ref() {
+            struct_ser.serialize_field("kind", v)?;
+        }
+        if let Some(v) = self.text.as_ref() {
+            struct_ser.serialize_field("text", v)?;
+        }
+        if let Some(v) = self.summary.as_ref() {
+            struct_ser.serialize_field("summary", v)?;
+        }
+        if let Some(v) = self.confidence.as_ref() {
+            struct_ser.serialize_field("confidence", v)?;
+        }
+        if let Some(v) = self.actor.as_ref() {
+            struct_ser.serialize_field("actor", v)?;
+        }
+        if self.allow_feedback_prompt_edit {
+            struct_ser.serialize_field("allowFeedbackPromptEdit", &self.allow_feedback_prompt_edit)?;
+        }
+        if let Some(v) = self.response_to.as_ref() {
+            struct_ser.serialize_field("responseTo", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceEditNoteRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "note",
+            "kind",
+            "text",
+            "summary",
+            "confidence",
+            "actor",
+            "allow_feedback_prompt_edit",
+            "allowFeedbackPromptEdit",
+            "response_to",
+            "responseTo",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Note,
+            Kind,
+            Text,
+            Summary,
+            Confidence,
+            Actor,
+            AllowFeedbackPromptEdit,
+            ResponseTo,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "note" => Ok(GeneratedField::Note),
+                            "kind" => Ok(GeneratedField::Kind),
+                            "text" => Ok(GeneratedField::Text),
+                            "summary" => Ok(GeneratedField::Summary),
+                            "confidence" => Ok(GeneratedField::Confidence),
+                            "actor" => Ok(GeneratedField::Actor),
+                            "allowFeedbackPromptEdit" | "allow_feedback_prompt_edit" => Ok(GeneratedField::AllowFeedbackPromptEdit),
+                            "responseTo" | "response_to" => Ok(GeneratedField::ResponseTo),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceEditNoteRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceEditNoteRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceEditNoteRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut note__ = None;
+                let mut kind__ = None;
+                let mut text__ = None;
+                let mut summary__ = None;
+                let mut confidence__ = None;
+                let mut actor__ = None;
+                let mut allow_feedback_prompt_edit__ = None;
+                let mut response_to__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Note => {
+                            if note__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("note"));
+                            }
+                            note__ = map_.next_value()?;
+                        }
+                        GeneratedField::Kind => {
+                            if kind__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("kind"));
+                            }
+                            kind__ = map_.next_value()?;
+                        }
+                        GeneratedField::Text => {
+                            if text__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("text"));
+                            }
+                            text__ = map_.next_value()?;
+                        }
+                        GeneratedField::Summary => {
+                            if summary__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("summary"));
+                            }
+                            summary__ = map_.next_value()?;
+                        }
+                        GeneratedField::Confidence => {
+                            if confidence__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("confidence"));
+                            }
+                            confidence__ = map_.next_value()?;
+                        }
+                        GeneratedField::Actor => {
+                            if actor__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("actor"));
+                            }
+                            actor__ = map_.next_value()?;
+                        }
+                        GeneratedField::AllowFeedbackPromptEdit => {
+                            if allow_feedback_prompt_edit__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("allowFeedbackPromptEdit"));
+                            }
+                            allow_feedback_prompt_edit__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ResponseTo => {
+                            if response_to__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("responseTo"));
+                            }
+                            response_to__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceEditNoteRequest {
+                    note: note__,
+                    kind: kind__,
+                    text: text__,
+                    summary: summary__,
+                    confidence: confidence__,
+                    actor: actor__,
+                    allow_feedback_prompt_edit: allow_feedback_prompt_edit__.unwrap_or_default(),
+                    response_to: response_to__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceEditNoteRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceEvidence {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.id.is_empty() {
+            len += 1;
+        }
+        if !self.filename.is_empty() {
+            len += 1;
+        }
+        if !self.created_at.is_empty() {
+            len += 1;
+        }
+        if self.upload.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceEvidence", len)?;
+        if !self.id.is_empty() {
+            struct_ser.serialize_field("id", &self.id)?;
+        }
+        if !self.filename.is_empty() {
+            struct_ser.serialize_field("filename", &self.filename)?;
+        }
+        if !self.created_at.is_empty() {
+            struct_ser.serialize_field("createdAt", &self.created_at)?;
+        }
+        if let Some(v) = self.upload.as_ref() {
+            struct_ser.serialize_field("upload", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceEvidence {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "id",
+            "filename",
+            "created_at",
+            "createdAt",
+            "upload",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Id,
+            Filename,
+            CreatedAt,
+            Upload,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "id" => Ok(GeneratedField::Id),
+                            "filename" => Ok(GeneratedField::Filename),
+                            "createdAt" | "created_at" => Ok(GeneratedField::CreatedAt),
+                            "upload" => Ok(GeneratedField::Upload),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceEvidence;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceEvidence")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceEvidence, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut id__ = None;
+                let mut filename__ = None;
+                let mut created_at__ = None;
+                let mut upload__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Id => {
+                            if id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("id"));
+                            }
+                            id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Filename => {
+                            if filename__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("filename"));
+                            }
+                            filename__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::CreatedAt => {
+                            if created_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdAt"));
+                            }
+                            created_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Upload => {
+                            if upload__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("upload"));
+                            }
+                            upload__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceEvidence {
+                    id: id__.unwrap_or_default(),
+                    filename: filename__.unwrap_or_default(),
+                    created_at: created_at__.unwrap_or_default(),
+                    upload: upload__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceEvidence", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceFeedback {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.target.is_empty() {
+            len += 1;
+        }
+        if self.rating.is_some() {
+            len += 1;
+        }
+        if self.explanation.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceFeedback", len)?;
+        if !self.target.is_empty() {
+            struct_ser.serialize_field("target", &self.target)?;
+        }
+        if let Some(v) = self.rating.as_ref() {
+            struct_ser.serialize_field("rating", v)?;
+        }
+        if let Some(v) = self.explanation.as_ref() {
+            struct_ser.serialize_field("explanation", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceFeedback {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "target",
+            "rating",
+            "explanation",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Target,
+            Rating,
+            Explanation,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "target" => Ok(GeneratedField::Target),
+                            "rating" => Ok(GeneratedField::Rating),
+                            "explanation" => Ok(GeneratedField::Explanation),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceFeedback;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceFeedback")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceFeedback, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut target__ = None;
+                let mut rating__ = None;
+                let mut explanation__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Target => {
+                            if target__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("target"));
+                            }
+                            target__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Rating => {
+                            if rating__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("rating"));
+                            }
+                            rating__ = map_.next_value()?;
+                        }
+                        GeneratedField::Explanation => {
+                            if explanation__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("explanation"));
+                            }
+                            explanation__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceFeedback {
+                    target: target__.unwrap_or_default(),
+                    rating: rating__,
+                    explanation: explanation__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceFeedback", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceFeedbackRecord {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.slug.is_empty() {
+            len += 1;
+        }
+        if !self.note_id.is_empty() {
+            len += 1;
+        }
+        if self.feedback.is_some() {
+            len += 1;
+        }
+        if self.rater.is_some() {
+            len += 1;
+        }
+        if !self.created_at.is_empty() {
+            len += 1;
+        }
+        if !self.edited_at.is_empty() {
+            len += 1;
+        }
+        if self.legacy {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceFeedbackRecord", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.slug.is_empty() {
+            struct_ser.serialize_field("slug", &self.slug)?;
+        }
+        if !self.note_id.is_empty() {
+            struct_ser.serialize_field("noteId", &self.note_id)?;
+        }
+        if let Some(v) = self.feedback.as_ref() {
+            struct_ser.serialize_field("feedback", v)?;
+        }
+        if let Some(v) = self.rater.as_ref() {
+            struct_ser.serialize_field("rater", v)?;
+        }
+        if !self.created_at.is_empty() {
+            struct_ser.serialize_field("createdAt", &self.created_at)?;
+        }
+        if !self.edited_at.is_empty() {
+            struct_ser.serialize_field("editedAt", &self.edited_at)?;
+        }
+        if self.legacy {
+            struct_ser.serialize_field("legacy", &self.legacy)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecord {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "slug",
+            "note_id",
+            "noteId",
+            "feedback",
+            "rater",
+            "created_at",
+            "createdAt",
+            "edited_at",
+            "editedAt",
+            "legacy",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Slug,
+            NoteId,
+            Feedback,
+            Rater,
+            CreatedAt,
+            EditedAt,
+            Legacy,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "slug" => Ok(GeneratedField::Slug),
+                            "noteId" | "note_id" => Ok(GeneratedField::NoteId),
+                            "feedback" => Ok(GeneratedField::Feedback),
+                            "rater" => Ok(GeneratedField::Rater),
+                            "createdAt" | "created_at" => Ok(GeneratedField::CreatedAt),
+                            "editedAt" | "edited_at" => Ok(GeneratedField::EditedAt),
+                            "legacy" => Ok(GeneratedField::Legacy),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceFeedbackRecord;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceFeedbackRecord")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceFeedbackRecord, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut slug__ = None;
+                let mut note_id__ = None;
+                let mut feedback__ = None;
+                let mut rater__ = None;
+                let mut created_at__ = None;
+                let mut edited_at__ = None;
+                let mut legacy__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Slug => {
+                            if slug__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("slug"));
+                            }
+                            slug__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::NoteId => {
+                            if note_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("noteId"));
+                            }
+                            note_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Feedback => {
+                            if feedback__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("feedback"));
+                            }
+                            feedback__ = map_.next_value()?;
+                        }
+                        GeneratedField::Rater => {
+                            if rater__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("rater"));
+                            }
+                            rater__ = map_.next_value()?;
+                        }
+                        GeneratedField::CreatedAt => {
+                            if created_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdAt"));
+                            }
+                            created_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::EditedAt => {
+                            if edited_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("editedAt"));
+                            }
+                            edited_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Legacy => {
+                            if legacy__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("legacy"));
+                            }
+                            legacy__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceFeedbackRecord {
+                    ticket: ticket__,
+                    slug: slug__.unwrap_or_default(),
+                    note_id: note_id__.unwrap_or_default(),
+                    feedback: feedback__,
+                    rater: rater__,
+                    created_at: created_at__.unwrap_or_default(),
+                    edited_at: edited_at__.unwrap_or_default(),
+                    legacy: legacy__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceFeedbackRecord", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceFeedbackRecords {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.records.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceFeedbackRecords", len)?;
+        if !self.records.is_empty() {
+            struct_ser.serialize_field("records", &self.records)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecords {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "records",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Records,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "records" => Ok(GeneratedField::Records),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceFeedbackRecords;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceFeedbackRecords")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceFeedbackRecords, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut records__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Records => {
+                            if records__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("records"));
+                            }
+                            records__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceFeedbackRecords {
+                    records: records__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceFeedbackRecords", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceFilters {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.status.is_some() {
+            len += 1;
+        }
+        if self.collection.is_some() {
+            len += 1;
+        }
+        if self.priority.is_some() {
+            len += 1;
+        }
+        if self.category.is_some() {
+            len += 1;
+        }
+        if !self.tags.is_empty() {
+            len += 1;
+        }
+        if self.text.is_some() {
+            len += 1;
+        }
+        if self.up_next_only {
+            len += 1;
+        }
+        if self.open_only {
+            len += 1;
+        }
+        if self.close_reason.is_some() {
+            len += 1;
+        }
+        if self.closed.is_some() {
+            len += 1;
+        }
+        if self.assignee.is_some() {
+            len += 1;
+        }
+        if self.review_requested.is_some() {
+            len += 1;
+        }
+        if self.review_by.is_some() {
+            len += 1;
+        }
+        if self.needs_review.is_some() {
+            len += 1;
+        }
+        if self.ai_created.is_some() {
+            len += 1;
+        }
+        if self.claimed.is_some() {
+            len += 1;
+        }
+        if self.blocked.is_some() {
+            len += 1;
+        }
+        if self.group.is_some() {
+            len += 1;
+        }
+        if !self.group_ids.is_empty() {
+            len += 1;
+        }
+        if self.has_group.is_some() {
+            len += 1;
+        }
+        if self.created_after.is_some() {
+            len += 1;
+        }
+        if self.created_before.is_some() {
+            len += 1;
+        }
+        if self.updated_after.is_some() {
+            len += 1;
+        }
+        if self.updated_before.is_some() {
+            len += 1;
+        }
+        if self.completed_after.is_some() {
+            len += 1;
+        }
+        if self.completed_before.is_some() {
+            len += 1;
+        }
+        if self.verified_after.is_some() {
+            len += 1;
+        }
+        if self.verified_before.is_some() {
+            len += 1;
+        }
+        if self.has_attachment.is_some() {
+            len += 1;
+        }
+        if self.has_media_annotation.is_some() {
+            len += 1;
+        }
+        if !self.attachment_patterns.is_empty() {
+            len += 1;
+        }
+        if self.min_confidence.is_some() {
+            len += 1;
+        }
+        if self.max_confidence.is_some() {
+            len += 1;
+        }
+        if self.sort.is_some() {
+            len += 1;
+        }
+        if self.descending {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceFilters", len)?;
+        if let Some(v) = self.status.as_ref() {
+            struct_ser.serialize_field("status", v)?;
+        }
+        if let Some(v) = self.collection.as_ref() {
+            struct_ser.serialize_field("collection", v)?;
+        }
+        if let Some(v) = self.priority.as_ref() {
+            struct_ser.serialize_field("priority", v)?;
+        }
+        if let Some(v) = self.category.as_ref() {
+            struct_ser.serialize_field("category", v)?;
+        }
+        if !self.tags.is_empty() {
+            struct_ser.serialize_field("tags", &self.tags)?;
+        }
+        if let Some(v) = self.text.as_ref() {
+            struct_ser.serialize_field("text", v)?;
+        }
+        if self.up_next_only {
+            struct_ser.serialize_field("upNextOnly", &self.up_next_only)?;
+        }
+        if self.open_only {
+            struct_ser.serialize_field("openOnly", &self.open_only)?;
+        }
+        if let Some(v) = self.close_reason.as_ref() {
+            struct_ser.serialize_field("closeReason", v)?;
+        }
+        if let Some(v) = self.closed.as_ref() {
+            struct_ser.serialize_field("closed", v)?;
+        }
+        if let Some(v) = self.assignee.as_ref() {
+            struct_ser.serialize_field("assignee", v)?;
+        }
+        if let Some(v) = self.review_requested.as_ref() {
+            struct_ser.serialize_field("reviewRequested", v)?;
+        }
+        if let Some(v) = self.review_by.as_ref() {
+            struct_ser.serialize_field("reviewBy", v)?;
+        }
+        if let Some(v) = self.needs_review.as_ref() {
+            struct_ser.serialize_field("needsReview", v)?;
+        }
+        if let Some(v) = self.ai_created.as_ref() {
+            struct_ser.serialize_field("aiCreated", v)?;
+        }
+        if let Some(v) = self.claimed.as_ref() {
+            struct_ser.serialize_field("claimed", v)?;
+        }
+        if let Some(v) = self.blocked.as_ref() {
+            struct_ser.serialize_field("blocked", v)?;
+        }
+        if let Some(v) = self.group.as_ref() {
+            struct_ser.serialize_field("group", v)?;
+        }
+        if !self.group_ids.is_empty() {
+            struct_ser.serialize_field("groupIds", &self.group_ids)?;
+        }
+        if let Some(v) = self.has_group.as_ref() {
+            struct_ser.serialize_field("hasGroup", v)?;
+        }
+        if let Some(v) = self.created_after.as_ref() {
+            struct_ser.serialize_field("createdAfter", v)?;
+        }
+        if let Some(v) = self.created_before.as_ref() {
+            struct_ser.serialize_field("createdBefore", v)?;
+        }
+        if let Some(v) = self.updated_after.as_ref() {
+            struct_ser.serialize_field("updatedAfter", v)?;
+        }
+        if let Some(v) = self.updated_before.as_ref() {
+            struct_ser.serialize_field("updatedBefore", v)?;
+        }
+        if let Some(v) = self.completed_after.as_ref() {
+            struct_ser.serialize_field("completedAfter", v)?;
+        }
+        if let Some(v) = self.completed_before.as_ref() {
+            struct_ser.serialize_field("completedBefore", v)?;
+        }
+        if let Some(v) = self.verified_after.as_ref() {
+            struct_ser.serialize_field("verifiedAfter", v)?;
+        }
+        if let Some(v) = self.verified_before.as_ref() {
+            struct_ser.serialize_field("verifiedBefore", v)?;
+        }
+        if let Some(v) = self.has_attachment.as_ref() {
+            struct_ser.serialize_field("hasAttachment", v)?;
+        }
+        if let Some(v) = self.has_media_annotation.as_ref() {
+            struct_ser.serialize_field("hasMediaAnnotation", v)?;
+        }
+        if !self.attachment_patterns.is_empty() {
+            struct_ser.serialize_field("attachmentPatterns", &self.attachment_patterns)?;
+        }
+        if let Some(v) = self.min_confidence.as_ref() {
+            struct_ser.serialize_field("minConfidence", v)?;
+        }
+        if let Some(v) = self.max_confidence.as_ref() {
+            struct_ser.serialize_field("maxConfidence", v)?;
+        }
+        if let Some(v) = self.sort.as_ref() {
+            struct_ser.serialize_field("sort", v)?;
+        }
+        if self.descending {
+            struct_ser.serialize_field("descending", &self.descending)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "status",
+            "collection",
+            "priority",
+            "category",
+            "tags",
+            "text",
+            "up_next_only",
+            "upNextOnly",
+            "open_only",
+            "openOnly",
+            "close_reason",
+            "closeReason",
+            "closed",
+            "assignee",
+            "review_requested",
+            "reviewRequested",
+            "review_by",
+            "reviewBy",
+            "needs_review",
+            "needsReview",
+            "ai_created",
+            "aiCreated",
+            "claimed",
+            "blocked",
+            "group",
+            "group_ids",
+            "groupIds",
+            "has_group",
+            "hasGroup",
+            "created_after",
+            "createdAfter",
+            "created_before",
+            "createdBefore",
+            "updated_after",
+            "updatedAfter",
+            "updated_before",
+            "updatedBefore",
+            "completed_after",
+            "completedAfter",
+            "completed_before",
+            "completedBefore",
+            "verified_after",
+            "verifiedAfter",
+            "verified_before",
+            "verifiedBefore",
+            "has_attachment",
+            "hasAttachment",
+            "has_media_annotation",
+            "hasMediaAnnotation",
+            "attachment_patterns",
+            "attachmentPatterns",
+            "min_confidence",
+            "minConfidence",
+            "max_confidence",
+            "maxConfidence",
+            "sort",
+            "descending",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Status,
+            Collection,
+            Priority,
+            Category,
+            Tags,
+            Text,
+            UpNextOnly,
+            OpenOnly,
+            CloseReason,
+            Closed,
+            Assignee,
+            ReviewRequested,
+            ReviewBy,
+            NeedsReview,
+            AiCreated,
+            Claimed,
+            Blocked,
+            Group,
+            GroupIds,
+            HasGroup,
+            CreatedAfter,
+            CreatedBefore,
+            UpdatedAfter,
+            UpdatedBefore,
+            CompletedAfter,
+            CompletedBefore,
+            VerifiedAfter,
+            VerifiedBefore,
+            HasAttachment,
+            HasMediaAnnotation,
+            AttachmentPatterns,
+            MinConfidence,
+            MaxConfidence,
+            Sort,
+            Descending,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "status" => Ok(GeneratedField::Status),
+                            "collection" => Ok(GeneratedField::Collection),
+                            "priority" => Ok(GeneratedField::Priority),
+                            "category" => Ok(GeneratedField::Category),
+                            "tags" => Ok(GeneratedField::Tags),
+                            "text" => Ok(GeneratedField::Text),
+                            "upNextOnly" | "up_next_only" => Ok(GeneratedField::UpNextOnly),
+                            "openOnly" | "open_only" => Ok(GeneratedField::OpenOnly),
+                            "closeReason" | "close_reason" => Ok(GeneratedField::CloseReason),
+                            "closed" => Ok(GeneratedField::Closed),
+                            "assignee" => Ok(GeneratedField::Assignee),
+                            "reviewRequested" | "review_requested" => Ok(GeneratedField::ReviewRequested),
+                            "reviewBy" | "review_by" => Ok(GeneratedField::ReviewBy),
+                            "needsReview" | "needs_review" => Ok(GeneratedField::NeedsReview),
+                            "aiCreated" | "ai_created" => Ok(GeneratedField::AiCreated),
+                            "claimed" => Ok(GeneratedField::Claimed),
+                            "blocked" => Ok(GeneratedField::Blocked),
+                            "group" => Ok(GeneratedField::Group),
+                            "groupIds" | "group_ids" => Ok(GeneratedField::GroupIds),
+                            "hasGroup" | "has_group" => Ok(GeneratedField::HasGroup),
+                            "createdAfter" | "created_after" => Ok(GeneratedField::CreatedAfter),
+                            "createdBefore" | "created_before" => Ok(GeneratedField::CreatedBefore),
+                            "updatedAfter" | "updated_after" => Ok(GeneratedField::UpdatedAfter),
+                            "updatedBefore" | "updated_before" => Ok(GeneratedField::UpdatedBefore),
+                            "completedAfter" | "completed_after" => Ok(GeneratedField::CompletedAfter),
+                            "completedBefore" | "completed_before" => Ok(GeneratedField::CompletedBefore),
+                            "verifiedAfter" | "verified_after" => Ok(GeneratedField::VerifiedAfter),
+                            "verifiedBefore" | "verified_before" => Ok(GeneratedField::VerifiedBefore),
+                            "hasAttachment" | "has_attachment" => Ok(GeneratedField::HasAttachment),
+                            "hasMediaAnnotation" | "has_media_annotation" => Ok(GeneratedField::HasMediaAnnotation),
+                            "attachmentPatterns" | "attachment_patterns" => Ok(GeneratedField::AttachmentPatterns),
+                            "minConfidence" | "min_confidence" => Ok(GeneratedField::MinConfidence),
+                            "maxConfidence" | "max_confidence" => Ok(GeneratedField::MaxConfidence),
+                            "sort" => Ok(GeneratedField::Sort),
+                            "descending" => Ok(GeneratedField::Descending),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceFilters;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceFilters")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceFilters, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut status__ = None;
+                let mut collection__ = None;
+                let mut priority__ = None;
+                let mut category__ = None;
+                let mut tags__ = None;
+                let mut text__ = None;
+                let mut up_next_only__ = None;
+                let mut open_only__ = None;
+                let mut close_reason__ = None;
+                let mut closed__ = None;
+                let mut assignee__ = None;
+                let mut review_requested__ = None;
+                let mut review_by__ = None;
+                let mut needs_review__ = None;
+                let mut ai_created__ = None;
+                let mut claimed__ = None;
+                let mut blocked__ = None;
+                let mut group__ = None;
+                let mut group_ids__ = None;
+                let mut has_group__ = None;
+                let mut created_after__ = None;
+                let mut created_before__ = None;
+                let mut updated_after__ = None;
+                let mut updated_before__ = None;
+                let mut completed_after__ = None;
+                let mut completed_before__ = None;
+                let mut verified_after__ = None;
+                let mut verified_before__ = None;
+                let mut has_attachment__ = None;
+                let mut has_media_annotation__ = None;
+                let mut attachment_patterns__ = None;
+                let mut min_confidence__ = None;
+                let mut max_confidence__ = None;
+                let mut sort__ = None;
+                let mut descending__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Status => {
+                            if status__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("status"));
+                            }
+                            status__ = map_.next_value()?;
+                        }
+                        GeneratedField::Collection => {
+                            if collection__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("collection"));
+                            }
+                            collection__ = map_.next_value()?;
+                        }
+                        GeneratedField::Priority => {
+                            if priority__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("priority"));
+                            }
+                            priority__ = map_.next_value()?;
+                        }
+                        GeneratedField::Category => {
+                            if category__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("category"));
+                            }
+                            category__ = map_.next_value()?;
+                        }
+                        GeneratedField::Tags => {
+                            if tags__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tags"));
+                            }
+                            tags__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Text => {
+                            if text__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("text"));
+                            }
+                            text__ = map_.next_value()?;
+                        }
+                        GeneratedField::UpNextOnly => {
+                            if up_next_only__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("upNextOnly"));
+                            }
+                            up_next_only__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::OpenOnly => {
+                            if open_only__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("openOnly"));
+                            }
+                            open_only__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::CloseReason => {
+                            if close_reason__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("closeReason"));
+                            }
+                            close_reason__ = map_.next_value()?;
+                        }
+                        GeneratedField::Closed => {
+                            if closed__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("closed"));
+                            }
+                            closed__ = map_.next_value()?;
+                        }
+                        GeneratedField::Assignee => {
+                            if assignee__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("assignee"));
+                            }
+                            assignee__ = map_.next_value()?;
+                        }
+                        GeneratedField::ReviewRequested => {
+                            if review_requested__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("reviewRequested"));
+                            }
+                            review_requested__ = map_.next_value()?;
+                        }
+                        GeneratedField::ReviewBy => {
+                            if review_by__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("reviewBy"));
+                            }
+                            review_by__ = map_.next_value()?;
+                        }
+                        GeneratedField::NeedsReview => {
+                            if needs_review__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("needsReview"));
+                            }
+                            needs_review__ = map_.next_value()?;
+                        }
+                        GeneratedField::AiCreated => {
+                            if ai_created__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("aiCreated"));
+                            }
+                            ai_created__ = map_.next_value()?;
+                        }
+                        GeneratedField::Claimed => {
+                            if claimed__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("claimed"));
+                            }
+                            claimed__ = map_.next_value()?;
+                        }
+                        GeneratedField::Blocked => {
+                            if blocked__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("blocked"));
+                            }
+                            blocked__ = map_.next_value()?;
+                        }
+                        GeneratedField::Group => {
+                            if group__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("group"));
+                            }
+                            group__ = map_.next_value()?;
+                        }
+                        GeneratedField::GroupIds => {
+                            if group_ids__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("groupIds"));
+                            }
+                            group_ids__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::HasGroup => {
+                            if has_group__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("hasGroup"));
+                            }
+                            has_group__ = map_.next_value()?;
+                        }
+                        GeneratedField::CreatedAfter => {
+                            if created_after__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdAfter"));
+                            }
+                            created_after__ = map_.next_value()?;
+                        }
+                        GeneratedField::CreatedBefore => {
+                            if created_before__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdBefore"));
+                            }
+                            created_before__ = map_.next_value()?;
+                        }
+                        GeneratedField::UpdatedAfter => {
+                            if updated_after__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("updatedAfter"));
+                            }
+                            updated_after__ = map_.next_value()?;
+                        }
+                        GeneratedField::UpdatedBefore => {
+                            if updated_before__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("updatedBefore"));
+                            }
+                            updated_before__ = map_.next_value()?;
+                        }
+                        GeneratedField::CompletedAfter => {
+                            if completed_after__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("completedAfter"));
+                            }
+                            completed_after__ = map_.next_value()?;
+                        }
+                        GeneratedField::CompletedBefore => {
+                            if completed_before__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("completedBefore"));
+                            }
+                            completed_before__ = map_.next_value()?;
+                        }
+                        GeneratedField::VerifiedAfter => {
+                            if verified_after__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("verifiedAfter"));
+                            }
+                            verified_after__ = map_.next_value()?;
+                        }
+                        GeneratedField::VerifiedBefore => {
+                            if verified_before__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("verifiedBefore"));
+                            }
+                            verified_before__ = map_.next_value()?;
+                        }
+                        GeneratedField::HasAttachment => {
+                            if has_attachment__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("hasAttachment"));
+                            }
+                            has_attachment__ = map_.next_value()?;
+                        }
+                        GeneratedField::HasMediaAnnotation => {
+                            if has_media_annotation__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("hasMediaAnnotation"));
+                            }
+                            has_media_annotation__ = map_.next_value()?;
+                        }
+                        GeneratedField::AttachmentPatterns => {
+                            if attachment_patterns__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("attachmentPatterns"));
+                            }
+                            attachment_patterns__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::MinConfidence => {
+                            if min_confidence__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("minConfidence"));
+                            }
+                            min_confidence__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::MaxConfidence => {
+                            if max_confidence__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("maxConfidence"));
+                            }
+                            max_confidence__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::Sort => {
+                            if sort__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("sort"));
+                            }
+                            sort__ = map_.next_value()?;
+                        }
+                        GeneratedField::Descending => {
+                            if descending__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("descending"));
+                            }
+                            descending__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceFilters {
+                    status: status__,
+                    collection: collection__,
+                    priority: priority__,
+                    category: category__,
+                    tags: tags__.unwrap_or_default(),
+                    text: text__,
+                    up_next_only: up_next_only__.unwrap_or_default(),
+                    open_only: open_only__.unwrap_or_default(),
+                    close_reason: close_reason__,
+                    closed: closed__,
+                    assignee: assignee__,
+                    review_requested: review_requested__,
+                    review_by: review_by__,
+                    needs_review: needs_review__,
+                    ai_created: ai_created__,
+                    claimed: claimed__,
+                    blocked: blocked__,
+                    group: group__,
+                    group_ids: group_ids__.unwrap_or_default(),
+                    has_group: has_group__,
+                    created_after: created_after__,
+                    created_before: created_before__,
+                    updated_after: updated_after__,
+                    updated_before: updated_before__,
+                    completed_after: completed_after__,
+                    completed_before: completed_before__,
+                    verified_after: verified_after__,
+                    verified_before: verified_before__,
+                    has_attachment: has_attachment__,
+                    has_media_annotation: has_media_annotation__,
+                    attachment_patterns: attachment_patterns__.unwrap_or_default(),
+                    min_confidence: min_confidence__,
+                    max_confidence: max_confidence__,
+                    sort: sort__,
+                    descending: descending__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceFilters", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceFindTransferRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if !self.operation_id.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceFindTransferRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if !self.operation_id.is_empty() {
+            struct_ser.serialize_field("operationId", &self.operation_id)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceFindTransferRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "operation_id",
+            "operationId",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            OperationId,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "operationId" | "operation_id" => Ok(GeneratedField::OperationId),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceFindTransferRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceFindTransferRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceFindTransferRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut operation_id__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::OperationId => {
+                            if operation_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("operationId"));
+                            }
+                            operation_id__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceFindTransferRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    operation_id: operation_id__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceFindTransferRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceFreehand {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.points.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceFreehand", len)?;
+        if !self.points.is_empty() {
+            struct_ser.serialize_field("points", &self.points)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "points",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Points,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "points" => Ok(GeneratedField::Points),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceFreehand;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceFreehand")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceFreehand, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut points__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Points => {
+                            if points__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("points"));
+                            }
+                            points__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceFreehand {
+                    points: points__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceFreehand", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for TicketSourceGetAttachmentRequest {
     #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
@@ -3292,6 +8914,1984 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGetAttachmentRequest {
         deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceGetAttachmentRequest", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for TicketSourceGroupDirectory {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.members.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceGroupDirectory", len)?;
+        if !self.members.is_empty() {
+            struct_ser.serialize_field("members", &self.members)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceGroupDirectory {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "members",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Members,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "members" => Ok(GeneratedField::Members),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceGroupDirectory;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceGroupDirectory")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceGroupDirectory, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut members__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Members => {
+                            if members__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("members"));
+                            }
+                            members__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceGroupDirectory {
+                    members: members__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceGroupDirectory", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceGroupMember {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.native_id.is_empty() {
+            len += 1;
+        }
+        if !self.value.is_empty() {
+            len += 1;
+        }
+        if self.live {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceGroupMember", len)?;
+        if !self.native_id.is_empty() {
+            struct_ser.serialize_field("nativeId", &self.native_id)?;
+        }
+        if !self.value.is_empty() {
+            struct_ser.serialize_field("value", &self.value)?;
+        }
+        if self.live {
+            struct_ser.serialize_field("live", &self.live)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceGroupMember {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "native_id",
+            "nativeId",
+            "value",
+            "live",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            NativeId,
+            Value,
+            Live,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "nativeId" | "native_id" => Ok(GeneratedField::NativeId),
+                            "value" => Ok(GeneratedField::Value),
+                            "live" => Ok(GeneratedField::Live),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceGroupMember;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceGroupMember")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceGroupMember, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut native_id__ = None;
+                let mut value__ = None;
+                let mut live__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::NativeId => {
+                            if native_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("nativeId"));
+                            }
+                            native_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Value => {
+                            if value__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("value"));
+                            }
+                            value__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Live => {
+                            if live__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("live"));
+                            }
+                            live__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceGroupMember {
+                    native_id: native_id__.unwrap_or_default(),
+                    value: value__.unwrap_or_default(),
+                    live: live__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceGroupMember", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceGroupWrite {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.tickets.is_empty() {
+            len += 1;
+        }
+        if self.updated != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceGroupWrite", len)?;
+        if !self.tickets.is_empty() {
+            struct_ser.serialize_field("tickets", &self.tickets)?;
+        }
+        if self.updated != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("updated", ToString::to_string(&self.updated).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceGroupWrite {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "tickets",
+            "updated",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Tickets,
+            Updated,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "tickets" => Ok(GeneratedField::Tickets),
+                            "updated" => Ok(GeneratedField::Updated),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceGroupWrite;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceGroupWrite")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceGroupWrite, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut tickets__ = None;
+                let mut updated__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Tickets => {
+                            if tickets__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tickets"));
+                            }
+                            tickets__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Updated => {
+                            if updated__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("updated"));
+                            }
+                            updated__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceGroupWrite {
+                    tickets: tickets__.unwrap_or_default(),
+                    updated: updated__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceGroupWrite", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceHeader {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.name.is_empty() {
+            len += 1;
+        }
+        if !self.value.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceHeader", len)?;
+        if !self.name.is_empty() {
+            struct_ser.serialize_field("name", &self.name)?;
+        }
+        if !self.value.is_empty() {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("value", pbjson::private::base64::encode(&self.value).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceHeader {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "name",
+            "value",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Name,
+            Value,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "name" => Ok(GeneratedField::Name),
+                            "value" => Ok(GeneratedField::Value),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceHeader;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceHeader")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceHeader, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut name__ = None;
+                let mut value__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Name => {
+                            if name__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("name"));
+                            }
+                            name__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Value => {
+                            if value__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("value"));
+                            }
+                            value__ =
+                                Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceHeader {
+                    name: name__.unwrap_or_default(),
+                    value: value__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceHeader", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceKeysetItem {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if self.resume.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceKeysetItem", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if let Some(v) = self.resume.as_ref() {
+            struct_ser.serialize_field("resume", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceKeysetItem {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "resume",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Resume,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "resume" => Ok(GeneratedField::Resume),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceKeysetItem;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceKeysetItem")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceKeysetItem, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut resume__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Resume => {
+                            if resume__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("resume"));
+                            }
+                            resume__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceKeysetItem {
+                    ticket: ticket__,
+                    resume: resume__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceKeysetItem", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceKeysetPage {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.items.is_empty() {
+            len += 1;
+        }
+        if self.exhausted {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceKeysetPage", len)?;
+        if !self.items.is_empty() {
+            struct_ser.serialize_field("items", &self.items)?;
+        }
+        if self.exhausted {
+            struct_ser.serialize_field("exhausted", &self.exhausted)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceKeysetPage {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "items",
+            "exhausted",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Items,
+            Exhausted,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "items" => Ok(GeneratedField::Items),
+                            "exhausted" => Ok(GeneratedField::Exhausted),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceKeysetPage;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceKeysetPage")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceKeysetPage, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut items__ = None;
+                let mut exhausted__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Items => {
+                            if items__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("items"));
+                            }
+                            items__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Exhausted => {
+                            if exhausted__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("exhausted"));
+                            }
+                            exhausted__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceKeysetPage {
+                    items: items__.unwrap_or_default(),
+                    exhausted: exhausted__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceKeysetPage", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceMaybeTicket {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceMaybeTicket", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceMaybeTicket {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceMaybeTicket;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceMaybeTicket")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceMaybeTicket, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceMaybeTicket {
+                    ticket: ticket__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceMaybeTicket", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceMergeKey {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.title.is_empty() {
+            len += 1;
+        }
+        if !self.created_at.is_empty() {
+            len += 1;
+        }
+        if !self.updated_at.is_empty() {
+            len += 1;
+        }
+        if self.priority_rank != 0 {
+            len += 1;
+        }
+        if self.status_rank != 0 {
+            len += 1;
+        }
+        if self.confidence_rank != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceMergeKey", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.title.is_empty() {
+            struct_ser.serialize_field("title", &self.title)?;
+        }
+        if !self.created_at.is_empty() {
+            struct_ser.serialize_field("createdAt", &self.created_at)?;
+        }
+        if !self.updated_at.is_empty() {
+            struct_ser.serialize_field("updatedAt", &self.updated_at)?;
+        }
+        if self.priority_rank != 0 {
+            struct_ser.serialize_field("priorityRank", &self.priority_rank)?;
+        }
+        if self.status_rank != 0 {
+            struct_ser.serialize_field("statusRank", &self.status_rank)?;
+        }
+        if self.confidence_rank != 0 {
+            struct_ser.serialize_field("confidenceRank", &self.confidence_rank)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceMergeKey {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "title",
+            "created_at",
+            "createdAt",
+            "updated_at",
+            "updatedAt",
+            "priority_rank",
+            "priorityRank",
+            "status_rank",
+            "statusRank",
+            "confidence_rank",
+            "confidenceRank",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Title,
+            CreatedAt,
+            UpdatedAt,
+            PriorityRank,
+            StatusRank,
+            ConfidenceRank,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "title" => Ok(GeneratedField::Title),
+                            "createdAt" | "created_at" => Ok(GeneratedField::CreatedAt),
+                            "updatedAt" | "updated_at" => Ok(GeneratedField::UpdatedAt),
+                            "priorityRank" | "priority_rank" => Ok(GeneratedField::PriorityRank),
+                            "statusRank" | "status_rank" => Ok(GeneratedField::StatusRank),
+                            "confidenceRank" | "confidence_rank" => Ok(GeneratedField::ConfidenceRank),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceMergeKey;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceMergeKey")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceMergeKey, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut title__ = None;
+                let mut created_at__ = None;
+                let mut updated_at__ = None;
+                let mut priority_rank__ = None;
+                let mut status_rank__ = None;
+                let mut confidence_rank__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Title => {
+                            if title__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("title"));
+                            }
+                            title__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::CreatedAt => {
+                            if created_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdAt"));
+                            }
+                            created_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::UpdatedAt => {
+                            if updated_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("updatedAt"));
+                            }
+                            updated_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::PriorityRank => {
+                            if priority_rank__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("priorityRank"));
+                            }
+                            priority_rank__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::StatusRank => {
+                            if status_rank__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("statusRank"));
+                            }
+                            status_rank__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::ConfidenceRank => {
+                            if confidence_rank__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("confidenceRank"));
+                            }
+                            confidence_rank__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceMergeKey {
+                    ticket: ticket__,
+                    title: title__.unwrap_or_default(),
+                    created_at: created_at__.unwrap_or_default(),
+                    updated_at: updated_at__.unwrap_or_default(),
+                    priority_rank: priority_rank__.unwrap_or_default(),
+                    status_rank: status_rank__.unwrap_or_default(),
+                    confidence_rank: confidence_rank__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceMergeKey", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceMutation {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if !self.generated_id.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceMutation", len)?;
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if !self.generated_id.is_empty() {
+            struct_ser.serialize_field("generatedId", &self.generated_id)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceMutation {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "now",
+            "generated_id",
+            "generatedId",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Now,
+            GeneratedId,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "now" => Ok(GeneratedField::Now),
+                            "generatedId" | "generated_id" => Ok(GeneratedField::GeneratedId),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceMutation;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceMutation")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceMutation, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut now__ = None;
+                let mut generated_id__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::GeneratedId => {
+                            if generated_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("generatedId"));
+                            }
+                            generated_id__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceMutation {
+                    now: now__.unwrap_or_default(),
+                    generated_id: generated_id__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceMutation", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceNotWorkingRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if self.expected_token.is_some() {
+            len += 1;
+        }
+        if self.note_id.is_some() {
+            len += 1;
+        }
+        if self.note_text.is_some() {
+            len += 1;
+        }
+        if !self.evidence.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceNotWorkingRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if let Some(v) = self.expected_token.as_ref() {
+            struct_ser.serialize_field("expectedToken", v)?;
+        }
+        if let Some(v) = self.note_id.as_ref() {
+            struct_ser.serialize_field("noteId", v)?;
+        }
+        if let Some(v) = self.note_text.as_ref() {
+            struct_ser.serialize_field("noteText", v)?;
+        }
+        if !self.evidence.is_empty() {
+            struct_ser.serialize_field("evidence", &self.evidence)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceNotWorkingRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "now",
+            "expected_token",
+            "expectedToken",
+            "note_id",
+            "noteId",
+            "note_text",
+            "noteText",
+            "evidence",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Now,
+            ExpectedToken,
+            NoteId,
+            NoteText,
+            Evidence,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "now" => Ok(GeneratedField::Now),
+                            "expectedToken" | "expected_token" => Ok(GeneratedField::ExpectedToken),
+                            "noteId" | "note_id" => Ok(GeneratedField::NoteId),
+                            "noteText" | "note_text" => Ok(GeneratedField::NoteText),
+                            "evidence" => Ok(GeneratedField::Evidence),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceNotWorkingRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceNotWorkingRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceNotWorkingRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut now__ = None;
+                let mut expected_token__ = None;
+                let mut note_id__ = None;
+                let mut note_text__ = None;
+                let mut evidence__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ExpectedToken => {
+                            if expected_token__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("expectedToken"));
+                            }
+                            expected_token__ = map_.next_value()?;
+                        }
+                        GeneratedField::NoteId => {
+                            if note_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("noteId"));
+                            }
+                            note_id__ = map_.next_value()?;
+                        }
+                        GeneratedField::NoteText => {
+                            if note_text__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("noteText"));
+                            }
+                            note_text__ = map_.next_value()?;
+                        }
+                        GeneratedField::Evidence => {
+                            if evidence__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("evidence"));
+                            }
+                            evidence__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceNotWorkingRequest {
+                    ticket: ticket__,
+                    now: now__.unwrap_or_default(),
+                    expected_token: expected_token__,
+                    note_id: note_id__,
+                    note_text: note_text__,
+                    evidence: evidence__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceNotWorkingRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceNote {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.id.is_empty() {
+            len += 1;
+        }
+        if self.hotsheet_note_id.is_some() {
+            len += 1;
+        }
+        if !self.kind.is_empty() {
+            len += 1;
+        }
+        if self.kind_explicit {
+            len += 1;
+        }
+        if !self.created_at.is_empty() {
+            len += 1;
+        }
+        if !self.edited_at.is_empty() {
+            len += 1;
+        }
+        if self.summary.is_some() {
+            len += 1;
+        }
+        if self.confidence.is_some() {
+            len += 1;
+        }
+        if self.feedback_for.is_some() {
+            len += 1;
+        }
+        if self.feedback_request {
+            len += 1;
+        }
+        if self.response_to.is_some() {
+            len += 1;
+        }
+        if self.ai_feedback.is_some() {
+            len += 1;
+        }
+        if self.human_edited {
+            len += 1;
+        }
+        if self.actor.is_some() {
+            len += 1;
+        }
+        if !self.text.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceNote", len)?;
+        if !self.id.is_empty() {
+            struct_ser.serialize_field("id", &self.id)?;
+        }
+        if let Some(v) = self.hotsheet_note_id.as_ref() {
+            struct_ser.serialize_field("hotsheetNoteId", v)?;
+        }
+        if !self.kind.is_empty() {
+            struct_ser.serialize_field("kind", &self.kind)?;
+        }
+        if self.kind_explicit {
+            struct_ser.serialize_field("kindExplicit", &self.kind_explicit)?;
+        }
+        if !self.created_at.is_empty() {
+            struct_ser.serialize_field("createdAt", &self.created_at)?;
+        }
+        if !self.edited_at.is_empty() {
+            struct_ser.serialize_field("editedAt", &self.edited_at)?;
+        }
+        if let Some(v) = self.summary.as_ref() {
+            struct_ser.serialize_field("summary", v)?;
+        }
+        if let Some(v) = self.confidence.as_ref() {
+            struct_ser.serialize_field("confidence", v)?;
+        }
+        if let Some(v) = self.feedback_for.as_ref() {
+            struct_ser.serialize_field("feedbackFor", v)?;
+        }
+        if self.feedback_request {
+            struct_ser.serialize_field("feedbackRequest", &self.feedback_request)?;
+        }
+        if let Some(v) = self.response_to.as_ref() {
+            struct_ser.serialize_field("responseTo", v)?;
+        }
+        if let Some(v) = self.ai_feedback.as_ref() {
+            struct_ser.serialize_field("aiFeedback", v)?;
+        }
+        if self.human_edited {
+            struct_ser.serialize_field("humanEdited", &self.human_edited)?;
+        }
+        if let Some(v) = self.actor.as_ref() {
+            struct_ser.serialize_field("actor", v)?;
+        }
+        if !self.text.is_empty() {
+            struct_ser.serialize_field("text", &self.text)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceNote {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "id",
+            "hotsheet_note_id",
+            "hotsheetNoteId",
+            "kind",
+            "kind_explicit",
+            "kindExplicit",
+            "created_at",
+            "createdAt",
+            "edited_at",
+            "editedAt",
+            "summary",
+            "confidence",
+            "feedback_for",
+            "feedbackFor",
+            "feedback_request",
+            "feedbackRequest",
+            "response_to",
+            "responseTo",
+            "ai_feedback",
+            "aiFeedback",
+            "human_edited",
+            "humanEdited",
+            "actor",
+            "text",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Id,
+            HotsheetNoteId,
+            Kind,
+            KindExplicit,
+            CreatedAt,
+            EditedAt,
+            Summary,
+            Confidence,
+            FeedbackFor,
+            FeedbackRequest,
+            ResponseTo,
+            AiFeedback,
+            HumanEdited,
+            Actor,
+            Text,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "id" => Ok(GeneratedField::Id),
+                            "hotsheetNoteId" | "hotsheet_note_id" => Ok(GeneratedField::HotsheetNoteId),
+                            "kind" => Ok(GeneratedField::Kind),
+                            "kindExplicit" | "kind_explicit" => Ok(GeneratedField::KindExplicit),
+                            "createdAt" | "created_at" => Ok(GeneratedField::CreatedAt),
+                            "editedAt" | "edited_at" => Ok(GeneratedField::EditedAt),
+                            "summary" => Ok(GeneratedField::Summary),
+                            "confidence" => Ok(GeneratedField::Confidence),
+                            "feedbackFor" | "feedback_for" => Ok(GeneratedField::FeedbackFor),
+                            "feedbackRequest" | "feedback_request" => Ok(GeneratedField::FeedbackRequest),
+                            "responseTo" | "response_to" => Ok(GeneratedField::ResponseTo),
+                            "aiFeedback" | "ai_feedback" => Ok(GeneratedField::AiFeedback),
+                            "humanEdited" | "human_edited" => Ok(GeneratedField::HumanEdited),
+                            "actor" => Ok(GeneratedField::Actor),
+                            "text" => Ok(GeneratedField::Text),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceNote;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceNote")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceNote, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut id__ = None;
+                let mut hotsheet_note_id__ = None;
+                let mut kind__ = None;
+                let mut kind_explicit__ = None;
+                let mut created_at__ = None;
+                let mut edited_at__ = None;
+                let mut summary__ = None;
+                let mut confidence__ = None;
+                let mut feedback_for__ = None;
+                let mut feedback_request__ = None;
+                let mut response_to__ = None;
+                let mut ai_feedback__ = None;
+                let mut human_edited__ = None;
+                let mut actor__ = None;
+                let mut text__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Id => {
+                            if id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("id"));
+                            }
+                            id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::HotsheetNoteId => {
+                            if hotsheet_note_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("hotsheetNoteId"));
+                            }
+                            hotsheet_note_id__ = map_.next_value()?;
+                        }
+                        GeneratedField::Kind => {
+                            if kind__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("kind"));
+                            }
+                            kind__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::KindExplicit => {
+                            if kind_explicit__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("kindExplicit"));
+                            }
+                            kind_explicit__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::CreatedAt => {
+                            if created_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdAt"));
+                            }
+                            created_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::EditedAt => {
+                            if edited_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("editedAt"));
+                            }
+                            edited_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Summary => {
+                            if summary__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("summary"));
+                            }
+                            summary__ = map_.next_value()?;
+                        }
+                        GeneratedField::Confidence => {
+                            if confidence__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("confidence"));
+                            }
+                            confidence__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::FeedbackFor => {
+                            if feedback_for__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("feedbackFor"));
+                            }
+                            feedback_for__ = map_.next_value()?;
+                        }
+                        GeneratedField::FeedbackRequest => {
+                            if feedback_request__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("feedbackRequest"));
+                            }
+                            feedback_request__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ResponseTo => {
+                            if response_to__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("responseTo"));
+                            }
+                            response_to__ = map_.next_value()?;
+                        }
+                        GeneratedField::AiFeedback => {
+                            if ai_feedback__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("aiFeedback"));
+                            }
+                            ai_feedback__ = map_.next_value()?;
+                        }
+                        GeneratedField::HumanEdited => {
+                            if human_edited__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("humanEdited"));
+                            }
+                            human_edited__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Actor => {
+                            if actor__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("actor"));
+                            }
+                            actor__ = map_.next_value()?;
+                        }
+                        GeneratedField::Text => {
+                            if text__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("text"));
+                            }
+                            text__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceNote {
+                    id: id__.unwrap_or_default(),
+                    hotsheet_note_id: hotsheet_note_id__,
+                    kind: kind__.unwrap_or_default(),
+                    kind_explicit: kind_explicit__.unwrap_or_default(),
+                    created_at: created_at__.unwrap_or_default(),
+                    edited_at: edited_at__.unwrap_or_default(),
+                    summary: summary__,
+                    confidence: confidence__,
+                    feedback_for: feedback_for__,
+                    feedback_request: feedback_request__.unwrap_or_default(),
+                    response_to: response_to__,
+                    ai_feedback: ai_feedback__,
+                    human_edited: human_edited__.unwrap_or_default(),
+                    actor: actor__,
+                    text: text__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceNote", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceNoteRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.note_id.is_empty() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceNoteRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.note_id.is_empty() {
+            struct_ser.serialize_field("noteId", &self.note_id)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceNoteRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "note_id",
+            "noteId",
+            "now",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            NoteId,
+            Now,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "noteId" | "note_id" => Ok(GeneratedField::NoteId),
+                            "now" => Ok(GeneratedField::Now),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceNoteRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceNoteRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceNoteRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut note_id__ = None;
+                let mut now__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::NoteId => {
+                            if note_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("noteId"));
+                            }
+                            note_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceNoteRequest {
+                    ticket: ticket__,
+                    note_id: note_id__.unwrap_or_default(),
+                    now: now__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceNoteRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceOrchestrationLink {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.target_id.is_empty() {
+            len += 1;
+        }
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if self.native_id.is_some() {
+            len += 1;
+        }
+        if !self.relation.is_empty() {
+            len += 1;
+        }
+        if self.operation_id.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceOrchestrationLink", len)?;
+        if !self.target_id.is_empty() {
+            struct_ser.serialize_field("targetId", &self.target_id)?;
+        }
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if let Some(v) = self.native_id.as_ref() {
+            struct_ser.serialize_field("nativeId", v)?;
+        }
+        if !self.relation.is_empty() {
+            struct_ser.serialize_field("relation", &self.relation)?;
+        }
+        if let Some(v) = self.operation_id.as_ref() {
+            struct_ser.serialize_field("operationId", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceOrchestrationLink {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "target_id",
+            "targetId",
+            "connection_id",
+            "connectionId",
+            "native_id",
+            "nativeId",
+            "relation",
+            "operation_id",
+            "operationId",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            TargetId,
+            ConnectionId,
+            NativeId,
+            Relation,
+            OperationId,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "targetId" | "target_id" => Ok(GeneratedField::TargetId),
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "nativeId" | "native_id" => Ok(GeneratedField::NativeId),
+                            "relation" => Ok(GeneratedField::Relation),
+                            "operationId" | "operation_id" => Ok(GeneratedField::OperationId),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceOrchestrationLink;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceOrchestrationLink")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceOrchestrationLink, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut target_id__ = None;
+                let mut connection_id__ = None;
+                let mut native_id__ = None;
+                let mut relation__ = None;
+                let mut operation_id__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::TargetId => {
+                            if target_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("targetId"));
+                            }
+                            target_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::NativeId => {
+                            if native_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("nativeId"));
+                            }
+                            native_id__ = map_.next_value()?;
+                        }
+                        GeneratedField::Relation => {
+                            if relation__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("relation"));
+                            }
+                            relation__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::OperationId => {
+                            if operation_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("operationId"));
+                            }
+                            operation_id__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceOrchestrationLink {
+                    target_id: target_id__.unwrap_or_default(),
+                    connection_id: connection_id__.unwrap_or_default(),
+                    native_id: native_id__,
+                    relation: relation__.unwrap_or_default(),
+                    operation_id: operation_id__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceOrchestrationLink", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourcePage {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.tickets.is_empty() {
+            len += 1;
+        }
+        if self.next_cursor.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourcePage", len)?;
+        if !self.tickets.is_empty() {
+            struct_ser.serialize_field("tickets", &self.tickets)?;
+        }
+        if let Some(v) = self.next_cursor.as_ref() {
+            struct_ser.serialize_field("nextCursor", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourcePage {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "tickets",
+            "next_cursor",
+            "nextCursor",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Tickets,
+            NextCursor,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "tickets" => Ok(GeneratedField::Tickets),
+                            "nextCursor" | "next_cursor" => Ok(GeneratedField::NextCursor),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourcePage;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourcePage")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourcePage, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut tickets__ = None;
+                let mut next_cursor__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Tickets => {
+                            if tickets__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tickets"));
+                            }
+                            tickets__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::NextCursor => {
+                            if next_cursor__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("nextCursor"));
+                            }
+                            next_cursor__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourcePage {
+                    tickets: tickets__.unwrap_or_default(),
+                    next_cursor: next_cursor__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourcePage", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for TicketSourceParseNativeIdRequest {
     #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
@@ -3399,6 +10999,1117 @@ impl<'de> serde::Deserialize<'de> for TicketSourceParseNativeIdRequest {
             }
         }
         deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceParseNativeIdRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourcePoint {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.x != 0 {
+            len += 1;
+        }
+        if self.y != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourcePoint", len)?;
+        if self.x != 0 {
+            struct_ser.serialize_field("x", &self.x)?;
+        }
+        if self.y != 0 {
+            struct_ser.serialize_field("y", &self.y)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourcePoint {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "x",
+            "y",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            X,
+            Y,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "x" => Ok(GeneratedField::X),
+                            "y" => Ok(GeneratedField::Y),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourcePoint;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourcePoint")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourcePoint, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut x__ = None;
+                let mut y__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::X => {
+                            if x__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("x"));
+                            }
+                            x__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Y => {
+                            if y__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("y"));
+                            }
+                            y__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourcePoint {
+                    x: x__.unwrap_or_default(),
+                    y: y__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourcePoint", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceProjectRef {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.project_id.is_empty() {
+            len += 1;
+        }
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceProjectRef", len)?;
+        if !self.project_id.is_empty() {
+            struct_ser.serialize_field("projectId", &self.project_id)?;
+        }
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceProjectRef {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "project_id",
+            "projectId",
+            "ticket",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ProjectId,
+            Ticket,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "projectId" | "project_id" => Ok(GeneratedField::ProjectId),
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceProjectRef;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceProjectRef")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceProjectRef, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut project_id__ = None;
+                let mut ticket__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ProjectId => {
+                            if project_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("projectId"));
+                            }
+                            project_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceProjectRef {
+                    project_id: project_id__.unwrap_or_default(),
+                    ticket: ticket__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceProjectRef", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourcePurgeOutcome {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.outcome.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourcePurgeOutcome", len)?;
+        if let Some(v) = self.outcome.as_ref() {
+            match v {
+                ticket_source_purge_outcome::Outcome::Purged(v) => {
+                    struct_ser.serialize_field("purged", v)?;
+                }
+                ticket_source_purge_outcome::Outcome::RetainedReason(v) => {
+                    struct_ser.serialize_field("retainedReason", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourcePurgeOutcome {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "purged",
+            "retained_reason",
+            "retainedReason",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Purged,
+            RetainedReason,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "purged" => Ok(GeneratedField::Purged),
+                            "retainedReason" | "retained_reason" => Ok(GeneratedField::RetainedReason),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourcePurgeOutcome;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourcePurgeOutcome")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourcePurgeOutcome, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut outcome__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Purged => {
+                            if outcome__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("purged"));
+                            }
+                            outcome__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_purge_outcome::Outcome::Purged)
+;
+                        }
+                        GeneratedField::RetainedReason => {
+                            if outcome__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("retainedReason"));
+                            }
+                            outcome__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_purge_outcome::Outcome::RetainedReason);
+                        }
+                    }
+                }
+                Ok(TicketSourcePurgeOutcome {
+                    outcome: outcome__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourcePurgeOutcome", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceQueryAfterRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if self.filters.is_some() {
+            len += 1;
+        }
+        if self.after.is_some() {
+            len += 1;
+        }
+        if self.resume.is_some() {
+            len += 1;
+        }
+        if self.limit != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceQueryAfterRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if let Some(v) = self.filters.as_ref() {
+            struct_ser.serialize_field("filters", v)?;
+        }
+        if let Some(v) = self.after.as_ref() {
+            struct_ser.serialize_field("after", v)?;
+        }
+        if let Some(v) = self.resume.as_ref() {
+            struct_ser.serialize_field("resume", v)?;
+        }
+        if self.limit != 0 {
+            struct_ser.serialize_field("limit", &self.limit)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceQueryAfterRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "filters",
+            "after",
+            "resume",
+            "limit",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Filters,
+            After,
+            Resume,
+            Limit,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "filters" => Ok(GeneratedField::Filters),
+                            "after" => Ok(GeneratedField::After),
+                            "resume" => Ok(GeneratedField::Resume),
+                            "limit" => Ok(GeneratedField::Limit),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceQueryAfterRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceQueryAfterRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceQueryAfterRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut filters__ = None;
+                let mut after__ = None;
+                let mut resume__ = None;
+                let mut limit__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Filters => {
+                            if filters__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("filters"));
+                            }
+                            filters__ = map_.next_value()?;
+                        }
+                        GeneratedField::After => {
+                            if after__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("after"));
+                            }
+                            after__ = map_.next_value()?;
+                        }
+                        GeneratedField::Resume => {
+                            if resume__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("resume"));
+                            }
+                            resume__ = map_.next_value()?;
+                        }
+                        GeneratedField::Limit => {
+                            if limit__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("limit"));
+                            }
+                            limit__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceQueryAfterRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    filters: filters__,
+                    after: after__,
+                    resume: resume__,
+                    limit: limit__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceQueryAfterRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceQueryPageRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if self.filters.is_some() {
+            len += 1;
+        }
+        if self.cursor.is_some() {
+            len += 1;
+        }
+        if self.limit != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceQueryPageRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if let Some(v) = self.filters.as_ref() {
+            struct_ser.serialize_field("filters", v)?;
+        }
+        if let Some(v) = self.cursor.as_ref() {
+            struct_ser.serialize_field("cursor", v)?;
+        }
+        if self.limit != 0 {
+            struct_ser.serialize_field("limit", &self.limit)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceQueryPageRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "filters",
+            "cursor",
+            "limit",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Filters,
+            Cursor,
+            Limit,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "filters" => Ok(GeneratedField::Filters),
+                            "cursor" => Ok(GeneratedField::Cursor),
+                            "limit" => Ok(GeneratedField::Limit),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceQueryPageRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceQueryPageRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceQueryPageRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut filters__ = None;
+                let mut cursor__ = None;
+                let mut limit__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Filters => {
+                            if filters__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("filters"));
+                            }
+                            filters__ = map_.next_value()?;
+                        }
+                        GeneratedField::Cursor => {
+                            if cursor__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("cursor"));
+                            }
+                            cursor__ = map_.next_value()?;
+                        }
+                        GeneratedField::Limit => {
+                            if limit__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("limit"));
+                            }
+                            limit__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceQueryPageRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    filters: filters__,
+                    cursor: cursor__,
+                    limit: limit__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceQueryPageRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceQueryRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if self.filters.is_some() {
+            len += 1;
+        }
+        if self.limit.is_some() {
+            len += 1;
+        }
+        if self.page_after.is_some() {
+            len += 1;
+        }
+        if self.after_key.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceQueryRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if let Some(v) = self.filters.as_ref() {
+            struct_ser.serialize_field("filters", v)?;
+        }
+        if let Some(v) = self.limit.as_ref() {
+            struct_ser.serialize_field("limit", v)?;
+        }
+        if let Some(v) = self.page_after.as_ref() {
+            struct_ser.serialize_field("pageAfter", v)?;
+        }
+        if let Some(v) = self.after_key.as_ref() {
+            struct_ser.serialize_field("afterKey", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceQueryRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "filters",
+            "limit",
+            "page_after",
+            "pageAfter",
+            "after_key",
+            "afterKey",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Filters,
+            Limit,
+            PageAfter,
+            AfterKey,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "filters" => Ok(GeneratedField::Filters),
+                            "limit" => Ok(GeneratedField::Limit),
+                            "pageAfter" | "page_after" => Ok(GeneratedField::PageAfter),
+                            "afterKey" | "after_key" => Ok(GeneratedField::AfterKey),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceQueryRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceQueryRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceQueryRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut filters__ = None;
+                let mut limit__ = None;
+                let mut page_after__ = None;
+                let mut after_key__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Filters => {
+                            if filters__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("filters"));
+                            }
+                            filters__ = map_.next_value()?;
+                        }
+                        GeneratedField::Limit => {
+                            if limit__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("limit"));
+                            }
+                            limit__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::PageAfter => {
+                            if page_after__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("pageAfter"));
+                            }
+                            page_after__ = map_.next_value()?;
+                        }
+                        GeneratedField::AfterKey => {
+                            if after_key__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("afterKey"));
+                            }
+                            after_key__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceQueryRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    filters: filters__,
+                    limit: limit__,
+                    page_after: page_after__,
+                    after_key: after_key__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceQueryRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceRateAiContentRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if self.feedback.is_some() {
+            len += 1;
+        }
+        if self.actor.is_some() {
+            len += 1;
+        }
+        if self.expected_token.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceRateAiContentRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if let Some(v) = self.feedback.as_ref() {
+            struct_ser.serialize_field("feedback", v)?;
+        }
+        if let Some(v) = self.actor.as_ref() {
+            struct_ser.serialize_field("actor", v)?;
+        }
+        if let Some(v) = self.expected_token.as_ref() {
+            struct_ser.serialize_field("expectedToken", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceRateAiContentRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "now",
+            "feedback",
+            "actor",
+            "expected_token",
+            "expectedToken",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Now,
+            Feedback,
+            Actor,
+            ExpectedToken,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "now" => Ok(GeneratedField::Now),
+                            "feedback" => Ok(GeneratedField::Feedback),
+                            "actor" => Ok(GeneratedField::Actor),
+                            "expectedToken" | "expected_token" => Ok(GeneratedField::ExpectedToken),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceRateAiContentRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceRateAiContentRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceRateAiContentRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut now__ = None;
+                let mut feedback__ = None;
+                let mut actor__ = None;
+                let mut expected_token__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Feedback => {
+                            if feedback__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("feedback"));
+                            }
+                            feedback__ = map_.next_value()?;
+                        }
+                        GeneratedField::Actor => {
+                            if actor__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("actor"));
+                            }
+                            actor__ = map_.next_value()?;
+                        }
+                        GeneratedField::ExpectedToken => {
+                            if expected_token__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("expectedToken"));
+                            }
+                            expected_token__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceRateAiContentRequest {
+                    ticket: ticket__,
+                    now: now__.unwrap_or_default(),
+                    feedback: feedback__,
+                    actor: actor__,
+                    expected_token: expected_token__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceRateAiContentRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceRectangle {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.x != 0 {
+            len += 1;
+        }
+        if self.y != 0 {
+            len += 1;
+        }
+        if self.width != 0 {
+            len += 1;
+        }
+        if self.height != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceRectangle", len)?;
+        if self.x != 0 {
+            struct_ser.serialize_field("x", &self.x)?;
+        }
+        if self.y != 0 {
+            struct_ser.serialize_field("y", &self.y)?;
+        }
+        if self.width != 0 {
+            struct_ser.serialize_field("width", &self.width)?;
+        }
+        if self.height != 0 {
+            struct_ser.serialize_field("height", &self.height)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceRectangle {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "x",
+            "y",
+            "width",
+            "height",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            X,
+            Y,
+            Width,
+            Height,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "x" => Ok(GeneratedField::X),
+                            "y" => Ok(GeneratedField::Y),
+                            "width" => Ok(GeneratedField::Width),
+                            "height" => Ok(GeneratedField::Height),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceRectangle;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceRectangle")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceRectangle, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut x__ = None;
+                let mut y__ = None;
+                let mut width__ = None;
+                let mut height__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::X => {
+                            if x__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("x"));
+                            }
+                            x__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Y => {
+                            if y__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("y"));
+                            }
+                            y__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Width => {
+                            if width__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("width"));
+                            }
+                            width__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Height => {
+                            if height__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("height"));
+                            }
+                            height__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceRectangle {
+                    x: x__.unwrap_or_default(),
+                    y: y__.unwrap_or_default(),
+                    width: width__.unwrap_or_default(),
+                    height: height__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceRectangle", FIELDS, GeneratedVisitor)
     }
 }
 impl serde::Serialize for TicketSourceRef {
@@ -3511,6 +12222,3110 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRef {
         deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceRef", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for TicketSourceReleaseRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if !self.worker.is_empty() {
+            len += 1;
+        }
+        if self.force {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceReleaseRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if !self.worker.is_empty() {
+            struct_ser.serialize_field("worker", &self.worker)?;
+        }
+        if self.force {
+            struct_ser.serialize_field("force", &self.force)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceReleaseRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "now",
+            "worker",
+            "force",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Now,
+            Worker,
+            Force,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "now" => Ok(GeneratedField::Now),
+                            "worker" => Ok(GeneratedField::Worker),
+                            "force" => Ok(GeneratedField::Force),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceReleaseRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceReleaseRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceReleaseRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut now__ = None;
+                let mut worker__ = None;
+                let mut force__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Worker => {
+                            if worker__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("worker"));
+                            }
+                            worker__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Force => {
+                            if force__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("force"));
+                            }
+                            force__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceReleaseRequest {
+                    ticket: ticket__,
+                    now: now__.unwrap_or_default(),
+                    worker: worker__.unwrap_or_default(),
+                    force: force__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceReleaseRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceRenewRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if !self.lease_expires.is_empty() {
+            len += 1;
+        }
+        if !self.worker.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceRenewRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if !self.lease_expires.is_empty() {
+            struct_ser.serialize_field("leaseExpires", &self.lease_expires)?;
+        }
+        if !self.worker.is_empty() {
+            struct_ser.serialize_field("worker", &self.worker)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceRenewRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "now",
+            "lease_expires",
+            "leaseExpires",
+            "worker",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Now,
+            LeaseExpires,
+            Worker,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "now" => Ok(GeneratedField::Now),
+                            "leaseExpires" | "lease_expires" => Ok(GeneratedField::LeaseExpires),
+                            "worker" => Ok(GeneratedField::Worker),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceRenewRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceRenewRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceRenewRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut now__ = None;
+                let mut lease_expires__ = None;
+                let mut worker__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::LeaseExpires => {
+                            if lease_expires__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("leaseExpires"));
+                            }
+                            lease_expires__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Worker => {
+                            if worker__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("worker"));
+                            }
+                            worker__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceRenewRequest {
+                    ticket: ticket__,
+                    now: now__.unwrap_or_default(),
+                    lease_expires: lease_expires__.unwrap_or_default(),
+                    worker: worker__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceRenewRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceReview {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.who.is_empty() {
+            len += 1;
+        }
+        if !self.kind.is_empty() {
+            len += 1;
+        }
+        if !self.by.is_empty() {
+            len += 1;
+        }
+        if !self.at.is_empty() {
+            len += 1;
+        }
+        if self.requested_by.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceReview", len)?;
+        if !self.who.is_empty() {
+            struct_ser.serialize_field("who", &self.who)?;
+        }
+        if !self.kind.is_empty() {
+            struct_ser.serialize_field("kind", &self.kind)?;
+        }
+        if !self.by.is_empty() {
+            struct_ser.serialize_field("by", &self.by)?;
+        }
+        if !self.at.is_empty() {
+            struct_ser.serialize_field("at", &self.at)?;
+        }
+        if let Some(v) = self.requested_by.as_ref() {
+            struct_ser.serialize_field("requestedBy", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceReview {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "who",
+            "kind",
+            "by",
+            "at",
+            "requested_by",
+            "requestedBy",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Who,
+            Kind,
+            By,
+            At,
+            RequestedBy,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "who" => Ok(GeneratedField::Who),
+                            "kind" => Ok(GeneratedField::Kind),
+                            "by" => Ok(GeneratedField::By),
+                            "at" => Ok(GeneratedField::At),
+                            "requestedBy" | "requested_by" => Ok(GeneratedField::RequestedBy),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceReview;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceReview")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceReview, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut who__ = None;
+                let mut kind__ = None;
+                let mut by__ = None;
+                let mut at__ = None;
+                let mut requested_by__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Who => {
+                            if who__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("who"));
+                            }
+                            who__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Kind => {
+                            if kind__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("kind"));
+                            }
+                            kind__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::By => {
+                            if by__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("by"));
+                            }
+                            by__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::At => {
+                            if at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("at"));
+                            }
+                            at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::RequestedBy => {
+                            if requested_by__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("requestedBy"));
+                            }
+                            requested_by__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceReview {
+                    who: who__.unwrap_or_default(),
+                    kind: kind__.unwrap_or_default(),
+                    by: by__.unwrap_or_default(),
+                    at: at__.unwrap_or_default(),
+                    requested_by: requested_by__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceReview", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceSetAttachmentMarkupRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.attachment_id.is_empty() {
+            len += 1;
+        }
+        if self.expected_revision.is_some() {
+            len += 1;
+        }
+        if !self.annotations.is_empty() {
+            len += 1;
+        }
+        if self.crop.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceSetAttachmentMarkupRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.attachment_id.is_empty() {
+            struct_ser.serialize_field("attachmentId", &self.attachment_id)?;
+        }
+        if let Some(v) = self.expected_revision.as_ref() {
+            struct_ser.serialize_field("expectedRevision", v)?;
+        }
+        if !self.annotations.is_empty() {
+            struct_ser.serialize_field("annotations", &self.annotations)?;
+        }
+        if let Some(v) = self.crop.as_ref() {
+            struct_ser.serialize_field("crop", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceSetAttachmentMarkupRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "attachment_id",
+            "attachmentId",
+            "expected_revision",
+            "expectedRevision",
+            "annotations",
+            "crop",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            AttachmentId,
+            ExpectedRevision,
+            Annotations,
+            Crop,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "attachmentId" | "attachment_id" => Ok(GeneratedField::AttachmentId),
+                            "expectedRevision" | "expected_revision" => Ok(GeneratedField::ExpectedRevision),
+                            "annotations" => Ok(GeneratedField::Annotations),
+                            "crop" => Ok(GeneratedField::Crop),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceSetAttachmentMarkupRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceSetAttachmentMarkupRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceSetAttachmentMarkupRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut attachment_id__ = None;
+                let mut expected_revision__ = None;
+                let mut annotations__ = None;
+                let mut crop__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::AttachmentId => {
+                            if attachment_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("attachmentId"));
+                            }
+                            attachment_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ExpectedRevision => {
+                            if expected_revision__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("expectedRevision"));
+                            }
+                            expected_revision__ = map_.next_value()?;
+                        }
+                        GeneratedField::Annotations => {
+                            if annotations__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("annotations"));
+                            }
+                            annotations__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Crop => {
+                            if crop__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("crop"));
+                            }
+                            crop__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceSetAttachmentMarkupRequest {
+                    ticket: ticket__,
+                    attachment_id: attachment_id__.unwrap_or_default(),
+                    expected_revision: expected_revision__,
+                    annotations: annotations__.unwrap_or_default(),
+                    crop: crop__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceSetAttachmentMarkupRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceSetGroupOfMembersRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if self.directory.is_some() {
+            len += 1;
+        }
+        if !self.from_key.is_empty() {
+            len += 1;
+        }
+        if self.to.is_some() {
+            len += 1;
+        }
+        if !self.message.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceSetGroupOfMembersRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if let Some(v) = self.directory.as_ref() {
+            struct_ser.serialize_field("directory", v)?;
+        }
+        if !self.from_key.is_empty() {
+            struct_ser.serialize_field("fromKey", &self.from_key)?;
+        }
+        if let Some(v) = self.to.as_ref() {
+            struct_ser.serialize_field("to", v)?;
+        }
+        if !self.message.is_empty() {
+            struct_ser.serialize_field("message", &self.message)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceSetGroupOfMembersRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "directory",
+            "from_key",
+            "fromKey",
+            "to",
+            "message",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Directory,
+            FromKey,
+            To,
+            Message,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "directory" => Ok(GeneratedField::Directory),
+                            "fromKey" | "from_key" => Ok(GeneratedField::FromKey),
+                            "to" => Ok(GeneratedField::To),
+                            "message" => Ok(GeneratedField::Message),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceSetGroupOfMembersRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceSetGroupOfMembersRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceSetGroupOfMembersRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut directory__ = None;
+                let mut from_key__ = None;
+                let mut to__ = None;
+                let mut message__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Directory => {
+                            if directory__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("directory"));
+                            }
+                            directory__ = map_.next_value()?;
+                        }
+                        GeneratedField::FromKey => {
+                            if from_key__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("fromKey"));
+                            }
+                            from_key__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::To => {
+                            if to__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("to"));
+                            }
+                            to__ = map_.next_value()?;
+                        }
+                        GeneratedField::Message => {
+                            if message__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("message"));
+                            }
+                            message__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceSetGroupOfMembersRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    directory: directory__,
+                    from_key: from_key__.unwrap_or_default(),
+                    to: to__,
+                    message: message__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceSetGroupOfMembersRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceStringChange {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.change.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceStringChange", len)?;
+        if let Some(v) = self.change.as_ref() {
+            match v {
+                ticket_source_string_change::Change::Set(v) => {
+                    struct_ser.serialize_field("set", v)?;
+                }
+                ticket_source_string_change::Change::Clear(v) => {
+                    struct_ser.serialize_field("clear", v)?;
+                }
+            }
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceStringChange {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "set",
+            "clear",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Set,
+            Clear,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "set" => Ok(GeneratedField::Set),
+                            "clear" => Ok(GeneratedField::Clear),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceStringChange;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceStringChange")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceStringChange, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut change__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Set => {
+                            if change__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("set"));
+                            }
+                            change__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_string_change::Change::Set);
+                        }
+                        GeneratedField::Clear => {
+                            if change__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("clear"));
+                            }
+                            change__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_string_change::Change::Clear)
+;
+                        }
+                    }
+                }
+                Ok(TicketSourceStringChange {
+                    change: change__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceStringChange", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceStrings {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.values.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceStrings", len)?;
+        if !self.values.is_empty() {
+            struct_ser.serialize_field("values", &self.values)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceStrings {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "values",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Values,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "values" => Ok(GeneratedField::Values),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceStrings;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceStrings")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceStrings, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut values__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Values => {
+                            if values__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("values"));
+                            }
+                            values__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceStrings {
+                    values: values__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceStrings", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceSummary {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.total != 0 {
+            len += 1;
+        }
+        if self.queued != 0 {
+            len += 1;
+        }
+        if self.backlog != 0 {
+            len += 1;
+        }
+        if self.archive != 0 {
+            len += 1;
+        }
+        if self.trash != 0 {
+            len += 1;
+        }
+        if self.open != 0 {
+            len += 1;
+        }
+        if self.up_next != 0 {
+            len += 1;
+        }
+        if self.active != 0 {
+            len += 1;
+        }
+        if self.started != 0 {
+            len += 1;
+        }
+        if self.verified != 0 {
+            len += 1;
+        }
+        if self.completed_today != 0 {
+            len += 1;
+        }
+        if !self.completion_trend.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceSummary", len)?;
+        if self.total != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("total", ToString::to_string(&self.total).as_str())?;
+        }
+        if self.queued != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("queued", ToString::to_string(&self.queued).as_str())?;
+        }
+        if self.backlog != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("backlog", ToString::to_string(&self.backlog).as_str())?;
+        }
+        if self.archive != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("archive", ToString::to_string(&self.archive).as_str())?;
+        }
+        if self.trash != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("trash", ToString::to_string(&self.trash).as_str())?;
+        }
+        if self.open != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("open", ToString::to_string(&self.open).as_str())?;
+        }
+        if self.up_next != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("upNext", ToString::to_string(&self.up_next).as_str())?;
+        }
+        if self.active != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("active", ToString::to_string(&self.active).as_str())?;
+        }
+        if self.started != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("started", ToString::to_string(&self.started).as_str())?;
+        }
+        if self.verified != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("verified", ToString::to_string(&self.verified).as_str())?;
+        }
+        if self.completed_today != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("completedToday", ToString::to_string(&self.completed_today).as_str())?;
+        }
+        if !self.completion_trend.is_empty() {
+            struct_ser.serialize_field("completionTrend", &self.completion_trend.iter().map(ToString::to_string).collect::<Vec<_>>())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "total",
+            "queued",
+            "backlog",
+            "archive",
+            "trash",
+            "open",
+            "up_next",
+            "upNext",
+            "active",
+            "started",
+            "verified",
+            "completed_today",
+            "completedToday",
+            "completion_trend",
+            "completionTrend",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Total,
+            Queued,
+            Backlog,
+            Archive,
+            Trash,
+            Open,
+            UpNext,
+            Active,
+            Started,
+            Verified,
+            CompletedToday,
+            CompletionTrend,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "total" => Ok(GeneratedField::Total),
+                            "queued" => Ok(GeneratedField::Queued),
+                            "backlog" => Ok(GeneratedField::Backlog),
+                            "archive" => Ok(GeneratedField::Archive),
+                            "trash" => Ok(GeneratedField::Trash),
+                            "open" => Ok(GeneratedField::Open),
+                            "upNext" | "up_next" => Ok(GeneratedField::UpNext),
+                            "active" => Ok(GeneratedField::Active),
+                            "started" => Ok(GeneratedField::Started),
+                            "verified" => Ok(GeneratedField::Verified),
+                            "completedToday" | "completed_today" => Ok(GeneratedField::CompletedToday),
+                            "completionTrend" | "completion_trend" => Ok(GeneratedField::CompletionTrend),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceSummary;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceSummary")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceSummary, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut total__ = None;
+                let mut queued__ = None;
+                let mut backlog__ = None;
+                let mut archive__ = None;
+                let mut trash__ = None;
+                let mut open__ = None;
+                let mut up_next__ = None;
+                let mut active__ = None;
+                let mut started__ = None;
+                let mut verified__ = None;
+                let mut completed_today__ = None;
+                let mut completion_trend__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Total => {
+                            if total__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("total"));
+                            }
+                            total__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Queued => {
+                            if queued__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("queued"));
+                            }
+                            queued__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Backlog => {
+                            if backlog__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("backlog"));
+                            }
+                            backlog__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Archive => {
+                            if archive__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("archive"));
+                            }
+                            archive__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Trash => {
+                            if trash__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("trash"));
+                            }
+                            trash__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Open => {
+                            if open__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("open"));
+                            }
+                            open__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::UpNext => {
+                            if up_next__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("upNext"));
+                            }
+                            up_next__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Active => {
+                            if active__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("active"));
+                            }
+                            active__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Started => {
+                            if started__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("started"));
+                            }
+                            started__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::Verified => {
+                            if verified__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("verified"));
+                            }
+                            verified__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CompletedToday => {
+                            if completed_today__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("completedToday"));
+                            }
+                            completed_today__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::CompletionTrend => {
+                            if completion_trend__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("completionTrend"));
+                            }
+                            completion_trend__ =
+                                Some(map_.next_value::<Vec<::pbjson::private::NumberDeserialize<_>>>()?
+                                    .into_iter().map(|x| x.0).collect())
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceSummary {
+                    total: total__.unwrap_or_default(),
+                    queued: queued__.unwrap_or_default(),
+                    backlog: backlog__.unwrap_or_default(),
+                    archive: archive__.unwrap_or_default(),
+                    trash: trash__.unwrap_or_default(),
+                    open: open__.unwrap_or_default(),
+                    up_next: up_next__.unwrap_or_default(),
+                    active: active__.unwrap_or_default(),
+                    started: started__.unwrap_or_default(),
+                    verified: verified__.unwrap_or_default(),
+                    completed_today: completed_today__.unwrap_or_default(),
+                    completion_trend: completion_trend__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceSummary", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceSummaryRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if !self.day_starts.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceSummaryRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if !self.day_starts.is_empty() {
+            struct_ser.serialize_field("dayStarts", &self.day_starts)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceSummaryRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "now",
+            "day_starts",
+            "dayStarts",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Now,
+            DayStarts,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "now" => Ok(GeneratedField::Now),
+                            "dayStarts" | "day_starts" => Ok(GeneratedField::DayStarts),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceSummaryRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceSummaryRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceSummaryRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut now__ = None;
+                let mut day_starts__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::DayStarts => {
+                            if day_starts__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("dayStarts"));
+                            }
+                            day_starts__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceSummaryRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    now: now__.unwrap_or_default(),
+                    day_starts: day_starts__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceSummaryRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceTicket {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if self.native_url.is_some() {
+            len += 1;
+        }
+        if self.concurrency_token.is_some() {
+            len += 1;
+        }
+        if !self.slug.is_empty() {
+            len += 1;
+        }
+        if !self.title.is_empty() {
+            len += 1;
+        }
+        if !self.details.is_empty() {
+            len += 1;
+        }
+        if !self.category.is_empty() {
+            len += 1;
+        }
+        if !self.priority.is_empty() {
+            len += 1;
+        }
+        if !self.status.is_empty() {
+            len += 1;
+        }
+        if self.started_phase.is_some() {
+            len += 1;
+        }
+        if self.up_next {
+            len += 1;
+        }
+        if self.feedback_needed {
+            len += 1;
+        }
+        if self.needs_review {
+            len += 1;
+        }
+        if !self.tags.is_empty() {
+            len += 1;
+        }
+        if !self.blocked_by.is_empty() {
+            len += 1;
+        }
+        if self.blocked_reason.is_some() {
+            len += 1;
+        }
+        if self.group.is_some() {
+            len += 1;
+        }
+        if !self.created_at.is_empty() {
+            len += 1;
+        }
+        if self.created_by.is_some() {
+            len += 1;
+        }
+        if !self.updated_at.is_empty() {
+            len += 1;
+        }
+        if self.completed_at.is_some() {
+            len += 1;
+        }
+        if self.verified_at.is_some() {
+            len += 1;
+        }
+        if self.closed_at.is_some() {
+            len += 1;
+        }
+        if self.close_reason.is_some() {
+            len += 1;
+        }
+        if self.duplicate_of.is_some() {
+            len += 1;
+        }
+        if self.transfer.is_some() {
+            len += 1;
+        }
+        if !self.assignees.is_empty() {
+            len += 1;
+        }
+        if !self.reviews.is_empty() {
+            len += 1;
+        }
+        if !self.notes.is_empty() {
+            len += 1;
+        }
+        if !self.attachments.is_empty() {
+            len += 1;
+        }
+        if !self.warnings.is_empty() {
+            len += 1;
+        }
+        if self.latest_confidence.is_some() {
+            len += 1;
+        }
+        if self.claimed_by.is_some() {
+            len += 1;
+        }
+        if self.claim_lease_expires_at.is_some() {
+            len += 1;
+        }
+        if self.claim_eta_at.is_some() {
+            len += 1;
+        }
+        if self.worker_label.is_some() {
+            len += 1;
+        }
+        if self.claim_count != 0 {
+            len += 1;
+        }
+        if !self.claim_history.is_empty() {
+            len += 1;
+        }
+        if self.started_phase_since.is_some() {
+            len += 1;
+        }
+        if self.started_phase_estimate_ms.is_some() {
+            len += 1;
+        }
+        if !self.follow_ups.is_empty() {
+            len += 1;
+        }
+        if !self.orchestration_links.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceTicket", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if let Some(v) = self.native_url.as_ref() {
+            struct_ser.serialize_field("nativeUrl", v)?;
+        }
+        if let Some(v) = self.concurrency_token.as_ref() {
+            struct_ser.serialize_field("concurrencyToken", v)?;
+        }
+        if !self.slug.is_empty() {
+            struct_ser.serialize_field("slug", &self.slug)?;
+        }
+        if !self.title.is_empty() {
+            struct_ser.serialize_field("title", &self.title)?;
+        }
+        if !self.details.is_empty() {
+            struct_ser.serialize_field("details", &self.details)?;
+        }
+        if !self.category.is_empty() {
+            struct_ser.serialize_field("category", &self.category)?;
+        }
+        if !self.priority.is_empty() {
+            struct_ser.serialize_field("priority", &self.priority)?;
+        }
+        if !self.status.is_empty() {
+            struct_ser.serialize_field("status", &self.status)?;
+        }
+        if let Some(v) = self.started_phase.as_ref() {
+            struct_ser.serialize_field("startedPhase", v)?;
+        }
+        if self.up_next {
+            struct_ser.serialize_field("upNext", &self.up_next)?;
+        }
+        if self.feedback_needed {
+            struct_ser.serialize_field("feedbackNeeded", &self.feedback_needed)?;
+        }
+        if self.needs_review {
+            struct_ser.serialize_field("needsReview", &self.needs_review)?;
+        }
+        if !self.tags.is_empty() {
+            struct_ser.serialize_field("tags", &self.tags)?;
+        }
+        if !self.blocked_by.is_empty() {
+            struct_ser.serialize_field("blockedBy", &self.blocked_by)?;
+        }
+        if let Some(v) = self.blocked_reason.as_ref() {
+            struct_ser.serialize_field("blockedReason", v)?;
+        }
+        if let Some(v) = self.group.as_ref() {
+            struct_ser.serialize_field("group", v)?;
+        }
+        if !self.created_at.is_empty() {
+            struct_ser.serialize_field("createdAt", &self.created_at)?;
+        }
+        if let Some(v) = self.created_by.as_ref() {
+            struct_ser.serialize_field("createdBy", v)?;
+        }
+        if !self.updated_at.is_empty() {
+            struct_ser.serialize_field("updatedAt", &self.updated_at)?;
+        }
+        if let Some(v) = self.completed_at.as_ref() {
+            struct_ser.serialize_field("completedAt", v)?;
+        }
+        if let Some(v) = self.verified_at.as_ref() {
+            struct_ser.serialize_field("verifiedAt", v)?;
+        }
+        if let Some(v) = self.closed_at.as_ref() {
+            struct_ser.serialize_field("closedAt", v)?;
+        }
+        if let Some(v) = self.close_reason.as_ref() {
+            struct_ser.serialize_field("closeReason", v)?;
+        }
+        if let Some(v) = self.duplicate_of.as_ref() {
+            struct_ser.serialize_field("duplicateOf", v)?;
+        }
+        if let Some(v) = self.transfer.as_ref() {
+            struct_ser.serialize_field("transfer", v)?;
+        }
+        if !self.assignees.is_empty() {
+            struct_ser.serialize_field("assignees", &self.assignees)?;
+        }
+        if !self.reviews.is_empty() {
+            struct_ser.serialize_field("reviews", &self.reviews)?;
+        }
+        if !self.notes.is_empty() {
+            struct_ser.serialize_field("notes", &self.notes)?;
+        }
+        if !self.attachments.is_empty() {
+            struct_ser.serialize_field("attachments", &self.attachments)?;
+        }
+        if !self.warnings.is_empty() {
+            struct_ser.serialize_field("warnings", &self.warnings)?;
+        }
+        if let Some(v) = self.latest_confidence.as_ref() {
+            struct_ser.serialize_field("latestConfidence", v)?;
+        }
+        if let Some(v) = self.claimed_by.as_ref() {
+            struct_ser.serialize_field("claimedBy", v)?;
+        }
+        if let Some(v) = self.claim_lease_expires_at.as_ref() {
+            struct_ser.serialize_field("claimLeaseExpiresAt", v)?;
+        }
+        if let Some(v) = self.claim_eta_at.as_ref() {
+            struct_ser.serialize_field("claimEtaAt", v)?;
+        }
+        if let Some(v) = self.worker_label.as_ref() {
+            struct_ser.serialize_field("workerLabel", v)?;
+        }
+        if self.claim_count != 0 {
+            struct_ser.serialize_field("claimCount", &self.claim_count)?;
+        }
+        if !self.claim_history.is_empty() {
+            struct_ser.serialize_field("claimHistory", &self.claim_history)?;
+        }
+        if let Some(v) = self.started_phase_since.as_ref() {
+            struct_ser.serialize_field("startedPhaseSince", v)?;
+        }
+        if let Some(v) = self.started_phase_estimate_ms.as_ref() {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("startedPhaseEstimateMs", ToString::to_string(&v).as_str())?;
+        }
+        if !self.follow_ups.is_empty() {
+            struct_ser.serialize_field("followUps", &self.follow_ups)?;
+        }
+        if !self.orchestration_links.is_empty() {
+            struct_ser.serialize_field("orchestrationLinks", &self.orchestration_links)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "native_url",
+            "nativeUrl",
+            "concurrency_token",
+            "concurrencyToken",
+            "slug",
+            "title",
+            "details",
+            "category",
+            "priority",
+            "status",
+            "started_phase",
+            "startedPhase",
+            "up_next",
+            "upNext",
+            "feedback_needed",
+            "feedbackNeeded",
+            "needs_review",
+            "needsReview",
+            "tags",
+            "blocked_by",
+            "blockedBy",
+            "blocked_reason",
+            "blockedReason",
+            "group",
+            "created_at",
+            "createdAt",
+            "created_by",
+            "createdBy",
+            "updated_at",
+            "updatedAt",
+            "completed_at",
+            "completedAt",
+            "verified_at",
+            "verifiedAt",
+            "closed_at",
+            "closedAt",
+            "close_reason",
+            "closeReason",
+            "duplicate_of",
+            "duplicateOf",
+            "transfer",
+            "assignees",
+            "reviews",
+            "notes",
+            "attachments",
+            "warnings",
+            "latest_confidence",
+            "latestConfidence",
+            "claimed_by",
+            "claimedBy",
+            "claim_lease_expires_at",
+            "claimLeaseExpiresAt",
+            "claim_eta_at",
+            "claimEtaAt",
+            "worker_label",
+            "workerLabel",
+            "claim_count",
+            "claimCount",
+            "claim_history",
+            "claimHistory",
+            "started_phase_since",
+            "startedPhaseSince",
+            "started_phase_estimate_ms",
+            "startedPhaseEstimateMs",
+            "follow_ups",
+            "followUps",
+            "orchestration_links",
+            "orchestrationLinks",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            NativeUrl,
+            ConcurrencyToken,
+            Slug,
+            Title,
+            Details,
+            Category,
+            Priority,
+            Status,
+            StartedPhase,
+            UpNext,
+            FeedbackNeeded,
+            NeedsReview,
+            Tags,
+            BlockedBy,
+            BlockedReason,
+            Group,
+            CreatedAt,
+            CreatedBy,
+            UpdatedAt,
+            CompletedAt,
+            VerifiedAt,
+            ClosedAt,
+            CloseReason,
+            DuplicateOf,
+            Transfer,
+            Assignees,
+            Reviews,
+            Notes,
+            Attachments,
+            Warnings,
+            LatestConfidence,
+            ClaimedBy,
+            ClaimLeaseExpiresAt,
+            ClaimEtaAt,
+            WorkerLabel,
+            ClaimCount,
+            ClaimHistory,
+            StartedPhaseSince,
+            StartedPhaseEstimateMs,
+            FollowUps,
+            OrchestrationLinks,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "nativeUrl" | "native_url" => Ok(GeneratedField::NativeUrl),
+                            "concurrencyToken" | "concurrency_token" => Ok(GeneratedField::ConcurrencyToken),
+                            "slug" => Ok(GeneratedField::Slug),
+                            "title" => Ok(GeneratedField::Title),
+                            "details" => Ok(GeneratedField::Details),
+                            "category" => Ok(GeneratedField::Category),
+                            "priority" => Ok(GeneratedField::Priority),
+                            "status" => Ok(GeneratedField::Status),
+                            "startedPhase" | "started_phase" => Ok(GeneratedField::StartedPhase),
+                            "upNext" | "up_next" => Ok(GeneratedField::UpNext),
+                            "feedbackNeeded" | "feedback_needed" => Ok(GeneratedField::FeedbackNeeded),
+                            "needsReview" | "needs_review" => Ok(GeneratedField::NeedsReview),
+                            "tags" => Ok(GeneratedField::Tags),
+                            "blockedBy" | "blocked_by" => Ok(GeneratedField::BlockedBy),
+                            "blockedReason" | "blocked_reason" => Ok(GeneratedField::BlockedReason),
+                            "group" => Ok(GeneratedField::Group),
+                            "createdAt" | "created_at" => Ok(GeneratedField::CreatedAt),
+                            "createdBy" | "created_by" => Ok(GeneratedField::CreatedBy),
+                            "updatedAt" | "updated_at" => Ok(GeneratedField::UpdatedAt),
+                            "completedAt" | "completed_at" => Ok(GeneratedField::CompletedAt),
+                            "verifiedAt" | "verified_at" => Ok(GeneratedField::VerifiedAt),
+                            "closedAt" | "closed_at" => Ok(GeneratedField::ClosedAt),
+                            "closeReason" | "close_reason" => Ok(GeneratedField::CloseReason),
+                            "duplicateOf" | "duplicate_of" => Ok(GeneratedField::DuplicateOf),
+                            "transfer" => Ok(GeneratedField::Transfer),
+                            "assignees" => Ok(GeneratedField::Assignees),
+                            "reviews" => Ok(GeneratedField::Reviews),
+                            "notes" => Ok(GeneratedField::Notes),
+                            "attachments" => Ok(GeneratedField::Attachments),
+                            "warnings" => Ok(GeneratedField::Warnings),
+                            "latestConfidence" | "latest_confidence" => Ok(GeneratedField::LatestConfidence),
+                            "claimedBy" | "claimed_by" => Ok(GeneratedField::ClaimedBy),
+                            "claimLeaseExpiresAt" | "claim_lease_expires_at" => Ok(GeneratedField::ClaimLeaseExpiresAt),
+                            "claimEtaAt" | "claim_eta_at" => Ok(GeneratedField::ClaimEtaAt),
+                            "workerLabel" | "worker_label" => Ok(GeneratedField::WorkerLabel),
+                            "claimCount" | "claim_count" => Ok(GeneratedField::ClaimCount),
+                            "claimHistory" | "claim_history" => Ok(GeneratedField::ClaimHistory),
+                            "startedPhaseSince" | "started_phase_since" => Ok(GeneratedField::StartedPhaseSince),
+                            "startedPhaseEstimateMs" | "started_phase_estimate_ms" => Ok(GeneratedField::StartedPhaseEstimateMs),
+                            "followUps" | "follow_ups" => Ok(GeneratedField::FollowUps),
+                            "orchestrationLinks" | "orchestration_links" => Ok(GeneratedField::OrchestrationLinks),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceTicket;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceTicket")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceTicket, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut native_url__ = None;
+                let mut concurrency_token__ = None;
+                let mut slug__ = None;
+                let mut title__ = None;
+                let mut details__ = None;
+                let mut category__ = None;
+                let mut priority__ = None;
+                let mut status__ = None;
+                let mut started_phase__ = None;
+                let mut up_next__ = None;
+                let mut feedback_needed__ = None;
+                let mut needs_review__ = None;
+                let mut tags__ = None;
+                let mut blocked_by__ = None;
+                let mut blocked_reason__ = None;
+                let mut group__ = None;
+                let mut created_at__ = None;
+                let mut created_by__ = None;
+                let mut updated_at__ = None;
+                let mut completed_at__ = None;
+                let mut verified_at__ = None;
+                let mut closed_at__ = None;
+                let mut close_reason__ = None;
+                let mut duplicate_of__ = None;
+                let mut transfer__ = None;
+                let mut assignees__ = None;
+                let mut reviews__ = None;
+                let mut notes__ = None;
+                let mut attachments__ = None;
+                let mut warnings__ = None;
+                let mut latest_confidence__ = None;
+                let mut claimed_by__ = None;
+                let mut claim_lease_expires_at__ = None;
+                let mut claim_eta_at__ = None;
+                let mut worker_label__ = None;
+                let mut claim_count__ = None;
+                let mut claim_history__ = None;
+                let mut started_phase_since__ = None;
+                let mut started_phase_estimate_ms__ = None;
+                let mut follow_ups__ = None;
+                let mut orchestration_links__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::NativeUrl => {
+                            if native_url__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("nativeUrl"));
+                            }
+                            native_url__ = map_.next_value()?;
+                        }
+                        GeneratedField::ConcurrencyToken => {
+                            if concurrency_token__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("concurrencyToken"));
+                            }
+                            concurrency_token__ = map_.next_value()?;
+                        }
+                        GeneratedField::Slug => {
+                            if slug__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("slug"));
+                            }
+                            slug__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Title => {
+                            if title__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("title"));
+                            }
+                            title__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Details => {
+                            if details__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("details"));
+                            }
+                            details__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Category => {
+                            if category__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("category"));
+                            }
+                            category__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Priority => {
+                            if priority__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("priority"));
+                            }
+                            priority__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Status => {
+                            if status__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("status"));
+                            }
+                            status__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::StartedPhase => {
+                            if started_phase__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("startedPhase"));
+                            }
+                            started_phase__ = map_.next_value()?;
+                        }
+                        GeneratedField::UpNext => {
+                            if up_next__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("upNext"));
+                            }
+                            up_next__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::FeedbackNeeded => {
+                            if feedback_needed__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("feedbackNeeded"));
+                            }
+                            feedback_needed__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::NeedsReview => {
+                            if needs_review__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("needsReview"));
+                            }
+                            needs_review__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Tags => {
+                            if tags__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tags"));
+                            }
+                            tags__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::BlockedBy => {
+                            if blocked_by__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("blockedBy"));
+                            }
+                            blocked_by__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::BlockedReason => {
+                            if blocked_reason__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("blockedReason"));
+                            }
+                            blocked_reason__ = map_.next_value()?;
+                        }
+                        GeneratedField::Group => {
+                            if group__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("group"));
+                            }
+                            group__ = map_.next_value()?;
+                        }
+                        GeneratedField::CreatedAt => {
+                            if created_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdAt"));
+                            }
+                            created_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::CreatedBy => {
+                            if created_by__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("createdBy"));
+                            }
+                            created_by__ = map_.next_value()?;
+                        }
+                        GeneratedField::UpdatedAt => {
+                            if updated_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("updatedAt"));
+                            }
+                            updated_at__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::CompletedAt => {
+                            if completed_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("completedAt"));
+                            }
+                            completed_at__ = map_.next_value()?;
+                        }
+                        GeneratedField::VerifiedAt => {
+                            if verified_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("verifiedAt"));
+                            }
+                            verified_at__ = map_.next_value()?;
+                        }
+                        GeneratedField::ClosedAt => {
+                            if closed_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("closedAt"));
+                            }
+                            closed_at__ = map_.next_value()?;
+                        }
+                        GeneratedField::CloseReason => {
+                            if close_reason__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("closeReason"));
+                            }
+                            close_reason__ = map_.next_value()?;
+                        }
+                        GeneratedField::DuplicateOf => {
+                            if duplicate_of__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("duplicateOf"));
+                            }
+                            duplicate_of__ = map_.next_value()?;
+                        }
+                        GeneratedField::Transfer => {
+                            if transfer__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("transfer"));
+                            }
+                            transfer__ = map_.next_value()?;
+                        }
+                        GeneratedField::Assignees => {
+                            if assignees__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("assignees"));
+                            }
+                            assignees__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Reviews => {
+                            if reviews__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("reviews"));
+                            }
+                            reviews__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Notes => {
+                            if notes__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("notes"));
+                            }
+                            notes__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Attachments => {
+                            if attachments__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("attachments"));
+                            }
+                            attachments__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Warnings => {
+                            if warnings__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("warnings"));
+                            }
+                            warnings__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::LatestConfidence => {
+                            if latest_confidence__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("latestConfidence"));
+                            }
+                            latest_confidence__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::ClaimedBy => {
+                            if claimed_by__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("claimedBy"));
+                            }
+                            claimed_by__ = map_.next_value()?;
+                        }
+                        GeneratedField::ClaimLeaseExpiresAt => {
+                            if claim_lease_expires_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("claimLeaseExpiresAt"));
+                            }
+                            claim_lease_expires_at__ = map_.next_value()?;
+                        }
+                        GeneratedField::ClaimEtaAt => {
+                            if claim_eta_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("claimEtaAt"));
+                            }
+                            claim_eta_at__ = map_.next_value()?;
+                        }
+                        GeneratedField::WorkerLabel => {
+                            if worker_label__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("workerLabel"));
+                            }
+                            worker_label__ = map_.next_value()?;
+                        }
+                        GeneratedField::ClaimCount => {
+                            if claim_count__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("claimCount"));
+                            }
+                            claim_count__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::ClaimHistory => {
+                            if claim_history__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("claimHistory"));
+                            }
+                            claim_history__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::StartedPhaseSince => {
+                            if started_phase_since__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("startedPhaseSince"));
+                            }
+                            started_phase_since__ = map_.next_value()?;
+                        }
+                        GeneratedField::StartedPhaseEstimateMs => {
+                            if started_phase_estimate_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("startedPhaseEstimateMs"));
+                            }
+                            started_phase_estimate_ms__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
+                        GeneratedField::FollowUps => {
+                            if follow_ups__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("followUps"));
+                            }
+                            follow_ups__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::OrchestrationLinks => {
+                            if orchestration_links__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("orchestrationLinks"));
+                            }
+                            orchestration_links__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceTicket {
+                    ticket: ticket__,
+                    native_url: native_url__,
+                    concurrency_token: concurrency_token__,
+                    slug: slug__.unwrap_or_default(),
+                    title: title__.unwrap_or_default(),
+                    details: details__.unwrap_or_default(),
+                    category: category__.unwrap_or_default(),
+                    priority: priority__.unwrap_or_default(),
+                    status: status__.unwrap_or_default(),
+                    started_phase: started_phase__,
+                    up_next: up_next__.unwrap_or_default(),
+                    feedback_needed: feedback_needed__.unwrap_or_default(),
+                    needs_review: needs_review__.unwrap_or_default(),
+                    tags: tags__.unwrap_or_default(),
+                    blocked_by: blocked_by__.unwrap_or_default(),
+                    blocked_reason: blocked_reason__,
+                    group: group__,
+                    created_at: created_at__.unwrap_or_default(),
+                    created_by: created_by__,
+                    updated_at: updated_at__.unwrap_or_default(),
+                    completed_at: completed_at__,
+                    verified_at: verified_at__,
+                    closed_at: closed_at__,
+                    close_reason: close_reason__,
+                    duplicate_of: duplicate_of__,
+                    transfer: transfer__,
+                    assignees: assignees__.unwrap_or_default(),
+                    reviews: reviews__.unwrap_or_default(),
+                    notes: notes__.unwrap_or_default(),
+                    attachments: attachments__.unwrap_or_default(),
+                    warnings: warnings__.unwrap_or_default(),
+                    latest_confidence: latest_confidence__,
+                    claimed_by: claimed_by__,
+                    claim_lease_expires_at: claim_lease_expires_at__,
+                    claim_eta_at: claim_eta_at__,
+                    worker_label: worker_label__,
+                    claim_count: claim_count__.unwrap_or_default(),
+                    claim_history: claim_history__.unwrap_or_default(),
+                    started_phase_since: started_phase_since__,
+                    started_phase_estimate_ms: started_phase_estimate_ms__,
+                    follow_ups: follow_ups__.unwrap_or_default(),
+                    orchestration_links: orchestration_links__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceTicket", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceTickets {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.tickets.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceTickets", len)?;
+        if !self.tickets.is_empty() {
+            struct_ser.serialize_field("tickets", &self.tickets)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceTickets {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "tickets",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Tickets,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "tickets" => Ok(GeneratedField::Tickets),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceTickets;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceTickets")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceTickets, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut tickets__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Tickets => {
+                            if tickets__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tickets"));
+                            }
+                            tickets__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceTickets {
+                    tickets: tickets__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceTickets", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceTimedTicketRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceTimedTicketRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceTimedTicketRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "now",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Now,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "now" => Ok(GeneratedField::Now),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceTimedTicketRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceTimedTicketRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceTimedTicketRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut now__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceTimedTicketRequest {
+                    ticket: ticket__,
+                    now: now__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceTimedTicketRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceTransfer {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.operation_id.is_empty() {
+            len += 1;
+        }
+        if self.source.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceTransfer", len)?;
+        if !self.operation_id.is_empty() {
+            struct_ser.serialize_field("operationId", &self.operation_id)?;
+        }
+        if let Some(v) = self.source.as_ref() {
+            struct_ser.serialize_field("source", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceTransfer {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "operation_id",
+            "operationId",
+            "source",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            OperationId,
+            Source,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "operationId" | "operation_id" => Ok(GeneratedField::OperationId),
+                            "source" => Ok(GeneratedField::Source),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceTransfer;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceTransfer")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceTransfer, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut operation_id__ = None;
+                let mut source__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::OperationId => {
+                            if operation_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("operationId"));
+                            }
+                            operation_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Source => {
+                            if source__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("source"));
+                            }
+                            source__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceTransfer {
+                    operation_id: operation_id__.unwrap_or_default(),
+                    source: source__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceTransfer", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceUpdateRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if !self.now.is_empty() {
+            len += 1;
+        }
+        if self.expected_token.is_some() {
+            len += 1;
+        }
+        if self.title.is_some() {
+            len += 1;
+        }
+        if self.details.is_some() {
+            len += 1;
+        }
+        if self.category.is_some() {
+            len += 1;
+        }
+        if self.priority.is_some() {
+            len += 1;
+        }
+        if self.status.is_some() {
+            len += 1;
+        }
+        if self.started_phase.is_some() {
+            len += 1;
+        }
+        if self.tags.is_some() {
+            len += 1;
+        }
+        if self.up_next.is_some() {
+            len += 1;
+        }
+        if self.blocked_by.is_some() {
+            len += 1;
+        }
+        if self.blocked_reason.is_some() {
+            len += 1;
+        }
+        if self.group.is_some() {
+            len += 1;
+        }
+        if self.actor.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceUpdateRequest", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if !self.now.is_empty() {
+            struct_ser.serialize_field("now", &self.now)?;
+        }
+        if let Some(v) = self.expected_token.as_ref() {
+            struct_ser.serialize_field("expectedToken", v)?;
+        }
+        if let Some(v) = self.title.as_ref() {
+            struct_ser.serialize_field("title", v)?;
+        }
+        if let Some(v) = self.details.as_ref() {
+            struct_ser.serialize_field("details", v)?;
+        }
+        if let Some(v) = self.category.as_ref() {
+            struct_ser.serialize_field("category", v)?;
+        }
+        if let Some(v) = self.priority.as_ref() {
+            struct_ser.serialize_field("priority", v)?;
+        }
+        if let Some(v) = self.status.as_ref() {
+            struct_ser.serialize_field("status", v)?;
+        }
+        if let Some(v) = self.started_phase.as_ref() {
+            struct_ser.serialize_field("startedPhase", v)?;
+        }
+        if let Some(v) = self.tags.as_ref() {
+            struct_ser.serialize_field("tags", v)?;
+        }
+        if let Some(v) = self.up_next.as_ref() {
+            struct_ser.serialize_field("upNext", v)?;
+        }
+        if let Some(v) = self.blocked_by.as_ref() {
+            struct_ser.serialize_field("blockedBy", v)?;
+        }
+        if let Some(v) = self.blocked_reason.as_ref() {
+            struct_ser.serialize_field("blockedReason", v)?;
+        }
+        if let Some(v) = self.group.as_ref() {
+            struct_ser.serialize_field("group", v)?;
+        }
+        if let Some(v) = self.actor.as_ref() {
+            struct_ser.serialize_field("actor", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "now",
+            "expected_token",
+            "expectedToken",
+            "title",
+            "details",
+            "category",
+            "priority",
+            "status",
+            "started_phase",
+            "startedPhase",
+            "tags",
+            "up_next",
+            "upNext",
+            "blocked_by",
+            "blockedBy",
+            "blocked_reason",
+            "blockedReason",
+            "group",
+            "actor",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Ticket,
+            Now,
+            ExpectedToken,
+            Title,
+            Details,
+            Category,
+            Priority,
+            Status,
+            StartedPhase,
+            Tags,
+            UpNext,
+            BlockedBy,
+            BlockedReason,
+            Group,
+            Actor,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "now" => Ok(GeneratedField::Now),
+                            "expectedToken" | "expected_token" => Ok(GeneratedField::ExpectedToken),
+                            "title" => Ok(GeneratedField::Title),
+                            "details" => Ok(GeneratedField::Details),
+                            "category" => Ok(GeneratedField::Category),
+                            "priority" => Ok(GeneratedField::Priority),
+                            "status" => Ok(GeneratedField::Status),
+                            "startedPhase" | "started_phase" => Ok(GeneratedField::StartedPhase),
+                            "tags" => Ok(GeneratedField::Tags),
+                            "upNext" | "up_next" => Ok(GeneratedField::UpNext),
+                            "blockedBy" | "blocked_by" => Ok(GeneratedField::BlockedBy),
+                            "blockedReason" | "blocked_reason" => Ok(GeneratedField::BlockedReason),
+                            "group" => Ok(GeneratedField::Group),
+                            "actor" => Ok(GeneratedField::Actor),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceUpdateRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceUpdateRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceUpdateRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut now__ = None;
+                let mut expected_token__ = None;
+                let mut title__ = None;
+                let mut details__ = None;
+                let mut category__ = None;
+                let mut priority__ = None;
+                let mut status__ = None;
+                let mut started_phase__ = None;
+                let mut tags__ = None;
+                let mut up_next__ = None;
+                let mut blocked_by__ = None;
+                let mut blocked_reason__ = None;
+                let mut group__ = None;
+                let mut actor__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Now => {
+                            if now__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("now"));
+                            }
+                            now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::ExpectedToken => {
+                            if expected_token__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("expectedToken"));
+                            }
+                            expected_token__ = map_.next_value()?;
+                        }
+                        GeneratedField::Title => {
+                            if title__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("title"));
+                            }
+                            title__ = map_.next_value()?;
+                        }
+                        GeneratedField::Details => {
+                            if details__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("details"));
+                            }
+                            details__ = map_.next_value()?;
+                        }
+                        GeneratedField::Category => {
+                            if category__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("category"));
+                            }
+                            category__ = map_.next_value()?;
+                        }
+                        GeneratedField::Priority => {
+                            if priority__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("priority"));
+                            }
+                            priority__ = map_.next_value()?;
+                        }
+                        GeneratedField::Status => {
+                            if status__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("status"));
+                            }
+                            status__ = map_.next_value()?;
+                        }
+                        GeneratedField::StartedPhase => {
+                            if started_phase__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("startedPhase"));
+                            }
+                            started_phase__ = map_.next_value()?;
+                        }
+                        GeneratedField::Tags => {
+                            if tags__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tags"));
+                            }
+                            tags__ = map_.next_value()?;
+                        }
+                        GeneratedField::UpNext => {
+                            if up_next__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("upNext"));
+                            }
+                            up_next__ = map_.next_value()?;
+                        }
+                        GeneratedField::BlockedBy => {
+                            if blocked_by__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("blockedBy"));
+                            }
+                            blocked_by__ = map_.next_value()?;
+                        }
+                        GeneratedField::BlockedReason => {
+                            if blocked_reason__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("blockedReason"));
+                            }
+                            blocked_reason__ = map_.next_value()?;
+                        }
+                        GeneratedField::Group => {
+                            if group__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("group"));
+                            }
+                            group__ = map_.next_value()?;
+                        }
+                        GeneratedField::Actor => {
+                            if actor__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("actor"));
+                            }
+                            actor__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceUpdateRequest {
+                    ticket: ticket__,
+                    now: now__.unwrap_or_default(),
+                    expected_token: expected_token__,
+                    title: title__,
+                    details: details__,
+                    category: category__,
+                    priority: priority__,
+                    status: status__,
+                    started_phase: started_phase__,
+                    tags: tags__,
+                    up_next: up_next__,
+                    blocked_by: blocked_by__,
+                    blocked_reason: blocked_reason__,
+                    group: group__,
+                    actor: actor__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceUpdateRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceUploadChunkRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.upload.is_some() {
+            len += 1;
+        }
+        if self.chunk.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceUploadChunkRequest", len)?;
+        if let Some(v) = self.upload.as_ref() {
+            struct_ser.serialize_field("upload", v)?;
+        }
+        if let Some(v) = self.chunk.as_ref() {
+            struct_ser.serialize_field("chunk", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceUploadChunkRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "upload",
+            "chunk",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            Upload,
+            Chunk,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "upload" => Ok(GeneratedField::Upload),
+                            "chunk" => Ok(GeneratedField::Chunk),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceUploadChunkRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceUploadChunkRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceUploadChunkRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut upload__ = None;
+                let mut chunk__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Upload => {
+                            if upload__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("upload"));
+                            }
+                            upload__ = map_.next_value()?;
+                        }
+                        GeneratedField::Chunk => {
+                            if chunk__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("chunk"));
+                            }
+                            chunk__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceUploadChunkRequest {
+                    upload: upload__,
+                    chunk: chunk__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceUploadChunkRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceUploadRef {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if !self.upload_id.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceUploadRef", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if !self.upload_id.is_empty() {
+            struct_ser.serialize_field("uploadId", &self.upload_id)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceUploadRef {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "upload_id",
+            "uploadId",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            UploadId,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "uploadId" | "upload_id" => Ok(GeneratedField::UploadId),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceUploadRef;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceUploadRef")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceUploadRef, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut upload_id__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::UploadId => {
+                            if upload_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("uploadId"));
+                            }
+                            upload_id__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceUploadRef {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    upload_id: upload_id__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceUploadRef", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for TicketSourceWatchRequest {
     #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
@@ -3618,5 +15433,227 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWatchRequest {
             }
         }
         deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceWatchRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceWebhookRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.connection_id.is_empty() {
+            len += 1;
+        }
+        if !self.headers.is_empty() {
+            len += 1;
+        }
+        if !self.body.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceWebhookRequest", len)?;
+        if !self.connection_id.is_empty() {
+            struct_ser.serialize_field("connectionId", &self.connection_id)?;
+        }
+        if !self.headers.is_empty() {
+            struct_ser.serialize_field("headers", &self.headers)?;
+        }
+        if !self.body.is_empty() {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("body", pbjson::private::base64::encode(&self.body).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceWebhookRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "connection_id",
+            "connectionId",
+            "headers",
+            "body",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            ConnectionId,
+            Headers,
+            Body,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
+                            "headers" => Ok(GeneratedField::Headers),
+                            "body" => Ok(GeneratedField::Body),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceWebhookRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceWebhookRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceWebhookRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut connection_id__ = None;
+                let mut headers__ = None;
+                let mut body__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::ConnectionId => {
+                            if connection_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionId"));
+                            }
+                            connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Headers => {
+                            if headers__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("headers"));
+                            }
+                            headers__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Body => {
+                            if body__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("body"));
+                            }
+                            body__ =
+                                Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceWebhookRequest {
+                    connection_id: connection_id__.unwrap_or_default(),
+                    headers: headers__.unwrap_or_default(),
+                    body: body__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceWebhookRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceWebhookResponse {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.native_ids.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceWebhookResponse", len)?;
+        if !self.native_ids.is_empty() {
+            struct_ser.serialize_field("nativeIds", &self.native_ids)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceWebhookResponse {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "native_ids",
+            "nativeIds",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            NativeIds,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "nativeIds" | "native_ids" => Ok(GeneratedField::NativeIds),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceWebhookResponse;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceWebhookResponse")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceWebhookResponse, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut native_ids__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::NativeIds => {
+                            if native_ids__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("nativeIds"));
+                            }
+                            native_ids__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(TicketSourceWebhookResponse {
+                    native_ids: native_ids__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceWebhookResponse", FIELDS, GeneratedVisitor)
     }
 }
