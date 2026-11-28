@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use hotsheet_plugin_host::manifest::{MANIFEST_FILE, SettingKind, installed_ticket_source_root};
+use hotsheet_plugin_host::manifest::{MANIFEST_FILE, SettingKind};
 use hotsheet_plugin_host::{CodePluginManifest, HostConfig, PluginHost, TrustError, TrustStore};
 use hotsheet_plugin_protocol::diagnostics::{self, method};
 use hotsheet_plugin_protocol::ticket_source::CAPABILITY as TICKET_SOURCE_CAPABILITY;
@@ -62,24 +62,12 @@ pub fn find(root: &Path, id: &str) -> Option<(PathBuf, CodePluginManifest)> {
 /// can receive an existing provider connection. A separately installed plugin of the same
 /// id does not select the runtime unless its approved bytes match the packaged copy.
 pub fn trusted_packaged_ticket_source(home: &Path, id: &str) -> Option<Arc<PluginHost>> {
-    TrustStore::new(home).approval(id).ok().flatten()?;
-    let root = installed_ticket_source_root(&std::env::current_exe().ok()?)?;
-    let (dir, manifest) = find(&root, id)?;
-    if manifest.capabilities != ["ticket_source"]
-        || dir.canonicalize().ok().as_ref() != Some(&dir)
-        || manifest.resolve_program(&dir).is_err()
-    {
-        return None;
-    }
-    let config = HostConfig::new(
-        home.to_path_buf(),
+    PluginHost::approved_installed_ticket_source(
+        home,
         "hotsheet-cli",
         env!("CARGO_PKG_VERSION"),
-    );
-    let host = PluginHost::new(config);
-    host.register(&dir).ok()?;
-    host.check_trust(id).ok()?;
-    Some(host)
+        id,
+    )
 }
 
 /// `trusted`, `not trusted`, `changed since trusted`, or why trust could not be read.

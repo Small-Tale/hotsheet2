@@ -36,8 +36,12 @@ stages the same manifest and executable pairs beside the CLI and server. In eith
 layout the server registers the three manifests under the normal digest-approval
 policy. Configured CLI commands in a standalone prefix use the packaged runtime
 when its exact bytes have explicit digest approval. A missing package or approval
-uses the native provider. Server and orchestration routing, authentication and
-webhook transitions, and full upgrade acceptance are tracked in HS2-5P32MR.
+uses the native provider. The standalone server also uses an approved GitLab
+package for provider ticket detail reads. Each read opens its own process so a
+subsequent request can adopt a changed endpoint or credential. GitHub App renewal,
+authenticated webhooks, and the other server and orchestration operations use the
+native providers pending the shared lifecycle and full upgrade verification in
+HS2-5P32MR.
 The shared first-party adapter projects saved connection metadata into the runtime
 configuration and accepts the token resolved by the host. It keeps key references
 and webhook configuration in the host and preserves the connection's qualified ID.

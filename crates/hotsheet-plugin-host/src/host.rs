@@ -16,7 +16,7 @@ use hotsheet_plugin_protocol::{PROTOCOL_VERSION, Payload, PluginError, Transport
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::connection::{Connection, Event, LaunchSpec, StartError, lock};
-use crate::manifest::CodePluginManifest;
+use crate::manifest::{CodePluginManifest, installed_ticket_source_root, is_valid_plugin_id};
 use crate::ticket_source_session::{TicketSourceSession, start_pinned_call};
 use crate::trust::{TrustError, TrustStore};
 
@@ -151,6 +151,33 @@ impl PluginHost {
             config,
             slots: Mutex::default(),
         })
+    }
+
+    /// Admit a runnable first-party source beside the running executable only after its
+    /// packaged directory matches an explicit machine approval.
+    pub fn approved_installed_ticket_source(
+        home: &Path,
+        host_name: &str,
+        host_version: &str,
+        id: &str,
+    ) -> Option<Arc<Self>> {
+        if !is_valid_plugin_id(id) {
+            return None;
+        }
+        TrustStore::new(home).approval(id).ok().flatten()?;
+        let root = installed_ticket_source_root(&std::env::current_exe().ok()?)?;
+        let dir = root.join(id);
+        let manifest = CodePluginManifest::load(&dir).ok()?;
+        if manifest.capabilities != [ticket_source::CAPABILITY]
+            || dir.canonicalize().ok().as_ref() != Some(&dir)
+            || manifest.resolve_program(&dir).is_err()
+        {
+            return None;
+        }
+        let host = Self::new(HostConfig::new(home.to_path_buf(), host_name, host_version));
+        host.register(&dir).ok()?;
+        host.check_trust(id).ok()?;
+        Some(host)
     }
 
     /// The configuration in use.

@@ -1021,6 +1021,14 @@ pub(crate) fn provider_for(
     state: &AppState,
     connection_id: &str,
 ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, false)
+}
+
+fn resolve_provider(
+    state: &AppState,
+    connection_id: &str,
+    allow_installed_detail: bool,
+) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
     if let Some(entry) = state.host.get(connection_id) {
         return Ok(Arc::new(
             GitProvider::new(connection_id, entry.store.clone()).with_resolver(entry.resolver()),
@@ -1052,6 +1060,24 @@ pub(crate) fn provider_for(
             .get(connection_id)
             .map_err(|_| ApiError::not_found(connection_id));
     };
+    // GitLab detail reads can use a request-owned process. Host-wide renewal and
+    // configuration replacement need a shared lifecycle before enabling other routes.
+    if allow_installed_detail
+        && read.connection().provider == "gitlab"
+        && state.injected_providers.get(connection_id).is_err()
+        && let Some(host) = hotsheet_plugin_host::PluginHost::approved_installed_ticket_source(
+            state.machine_home(),
+            "hotsheet-server",
+            env!("CARGO_PKG_VERSION"),
+            &read.connection().provider,
+        )
+    {
+        let token = connection_token(&read)?;
+        let provider = hotsheet_extsync::open_runtime_provider(host, read.connection(), token)
+            .map_err(provider_transfer_error)?;
+        read.check().map_err(connection_credential_error)?;
+        return Ok(provider);
+    }
     provider_from_read(state, &read)
 }
 
@@ -1116,7 +1142,7 @@ pub(crate) fn provider_read_get(
     connection_id: &str,
     id: &str,
 ) -> Result<ApiTicket, ApiError> {
-    let provider = provider_for(state, connection_id)?;
+    let provider = resolve_provider(state, connection_id, true)?;
     if provider.descriptor().capabilities.write_behind {
         if let Some(outbox) = &state.jira_outbox {
             let guard = outbox.lock_or_recover();
