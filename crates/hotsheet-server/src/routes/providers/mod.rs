@@ -1060,10 +1060,15 @@ fn resolve_provider(
             .get(connection_id)
             .map_err(|_| ApiError::not_found(connection_id));
     };
-    // GitLab detail reads can use a request-owned process. Host-wide renewal and
-    // configuration replacement need a shared lifecycle before enabling other routes.
+    // Static-credential details can use a request-owned process. Jira's pending-write
+    // overlay keeps its native provider until the routed overlay has acceptance coverage.
+    let eligible_for_installed_detail = match read.connection().provider.as_str() {
+        "gitlab" => true,
+        "jira" => state.jira_outbox.is_none(),
+        _ => false,
+    };
     if allow_installed_detail
-        && read.connection().provider == "gitlab"
+        && eligible_for_installed_detail
         && state.injected_providers.get(connection_id).is_err()
         && let Some(host) = hotsheet_plugin_host::PluginHost::approved_installed_ticket_source(
             state.machine_home(),

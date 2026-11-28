@@ -436,10 +436,11 @@ and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installa
 uses the existing executable disclosure and approval. Configured CLI provider
 commands select the bundled executable only when its digest matches that approval.
 Without a matching approval or runnable package, they use the native provider.
-The standalone server applies the same approval to GitLab ticket-detail reads and
-owns their plugin process for one request. General server and orchestration routing
-requires shared process lifecycle and connection replacement. GitHub App token
-renewal and authenticated webhook delivery stay on the native path in this slice.
+The standalone server applies the same approval to GitLab and Jira ticket-detail
+reads and owns their plugin process for one request. Jira's configured pending-write
+outbox uses native detail reads. General server and orchestration routing requires
+shared process lifecycle and connection replacement. GitHub App token renewal and
+authenticated webhook delivery use the native path.
 
 `hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,
 or is folded into them. The policy test from HS2-WXBD02 then pins that host crates
