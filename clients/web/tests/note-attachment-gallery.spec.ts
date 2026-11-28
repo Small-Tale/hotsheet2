@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { backOnPhone, openTicketOnPhone } from './phone-stack';
 
 const row = {
   connection_id: 'git',
@@ -125,8 +126,16 @@ test('each image in one note opens its own gallery attachment', async ({ page })
     /\/tickets\/HS2-OTHER\/attachments\/by-name\/report.pdf$/,
   );
   await details.screenshot({ path: 'target/visual-captures/hs2-w2mwf3-details-attachments-wide.png' });
+  // A phone width has no right rail: a tap pushes the ticket's reader, which renders the same attachment
+  // references (HS2-AZTESX).
   await page.setViewportSize({ width: 940, height: 720 });
-  await details.screenshot({ path: 'target/visual-captures/hs2-w2mwf3-details-attachments-narrow.png' });
+  const pushedDetails = (await openTicketOnPhone(page, 'HS2-IMAGES')).locator('.ticket-info-panel__details-surface');
+  await expect(pushedDetails.getByRole('button', { name: 'Open first.svg in image gallery' })).toHaveAttribute(
+    'data-attachment-url',
+    /\/checkouts\/demo\/tickets\/HS2-IMAGES\/attachments\/A-FIRST$/,
+  );
+  await pushedDetails.screenshot({ path: 'target/visual-captures/hs2-w2mwf3-details-attachments-narrow.png' });
+  await backOnPhone(page);
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.locator('.app-shell[data-mobile="false"]')).toBeVisible();
   const note = visibleInspector.locator('article[data-note-id="N1"]'),

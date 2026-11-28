@@ -27,12 +27,7 @@ import { addTicketTag, openTicketTagSurface, removeTicketTag } from '../componen
 import { type WorkspaceViewMode } from '../components/workspace-header';
 import { maintainContextPopupMenuAnchor } from '../context-menu-position';
 import { copyText } from '../copy-text';
-import {
-  createCoalescedInput,
-  createKeyedCoalescedInput,
-  type DebouncedAutosave,
-  type FocusLossAutosave,
-} from '../debounced-autosave';
+import { createCoalescedInput, type DebouncedAutosave, type FocusLossAutosave } from '../debounced-autosave';
 import { coalescedDraft, coalescedKeyedDraft, flushDraftInputs } from '../draft-input-coalescing';
 import { readerScopeOf } from '../features/linked-reader-subject';
 import type { MinimizedReadersController } from '../features/minimized-readers';
@@ -338,7 +333,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.openInspectorStatusMenu.selector, (event, target) => {
       if (!(event.target instanceof Element) || !event.target.closest('[data-inspector-status-menu] > button')) return;
-      const root = target.closest('#app-right-rail, [data-component="ticket-reader"]');
+      const root = target.closest('#app-right-rail, [data-component="ticket-reader"], [data-reader-part="header"]');
       const menu = root?.querySelector('[data-inspector-status-menu]');
       if (!root || !menu || !isPopupMenuOpen(menu)) return;
       const rect = (target.querySelector('[data-inspector-status-menu] > button') ?? target).getBoundingClientRect();
@@ -494,7 +489,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     }
   }
   function isReaderSurface(target: Element) {
-    return Boolean(target.closest('[data-component="ticket-reader"]'));
+    return Boolean(target.closest('[data-component="ticket-reader"], [data-reader-part="header"]'));
   }
   /** The linked reader frame whose own conflict card contains `target`, or undefined (HS2-JT2AFG). */
   function conflictFrame(target: Element) {
@@ -1074,7 +1069,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   );
   // Keystrokes coalesce for 150 ms before rebuilding the reply map (HS2-2YW8R3); blur, removal, and
   // every submit path flush first so no typed text is lost or answered stale.
-  const inlineFeedbackReplyInput = createKeyedCoalescedInput<{
+  const inlineFeedbackReplyInput = coalescedKeyedDraft<{
     noteId: string;
     offset: number;
     text: string;

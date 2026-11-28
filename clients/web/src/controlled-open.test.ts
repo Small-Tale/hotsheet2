@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CONTROLLED_OPEN_ATTRIBUTE, syncControlledOpen, withControlledOpen } from './controlled-open';
 
-const surface = vi.hoisted(() => ({ openDialog: vi.fn(), closeDialog: vi.fn() }));
+const surface = vi.hoisted(() => ({ openDialog: vi.fn(), closeDialog: vi.fn(), syncDialogStack: vi.fn() }));
 vi.mock('@kerfjs/ui/surface-scaffold', () => surface);
 
 type FakeElement = { open?: boolean; attributes: Map<string, string> } & Pick<
@@ -86,6 +86,20 @@ describe('controlled custom-element open (HS2-KMDJRH)', () => {
       };
     }
     const rootWith = (...elements: object[]) => ({ querySelectorAll: () => elements }) as unknown as ParentNode;
+
+    it('HS2-AZTESX syncs the parent reader stack before opening its controlled child', async () => {
+      surface.syncDialogStack.mockClear();
+      surface.openDialog.mockClear();
+      const child = dialog('true'),
+        root = rootWith(child);
+      withControlledOpen(root, () => 'markup')();
+      await Promise.resolve();
+      expect(surface.syncDialogStack).toHaveBeenCalledExactlyOnceWith(root);
+      expect(surface.openDialog).toHaveBeenCalledExactlyOnceWith(child);
+      expect(surface.syncDialogStack.mock.invocationCallOrder[0]).toBeLessThan(
+        surface.openDialog.mock.invocationCallOrder[0],
+      );
+    });
 
     it('opens a connected dialog with openDialog and closes one with closeDialog, never toggling open', () => {
       surface.openDialog.mockClear();

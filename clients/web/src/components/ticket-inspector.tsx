@@ -151,6 +151,11 @@ export interface TicketInspectorProps {
   providerName?: string;
   updatedLabel?: string;
   presentation?: 'sidebar' | 'reader';
+  /**
+   * The reader is a pushed view of the phone navigation stack (HS2-AZTESX): Kerf's Back dismisses it,
+   * so it has no Minimize or Close of its own.
+   */
+  pushed?: boolean;
   largeText?: boolean;
   fieldConflict?: TicketFieldConflictState;
   fieldConflictResolution?: string;
@@ -258,6 +263,7 @@ export function ticketInspectorPanel({
   source,
   updatedLabel,
   presentation = 'sidebar',
+  pushed = false,
   largeText = false,
   fieldConflict,
   fieldConflictResolution = fieldConflict?.mine ?? '',
@@ -319,18 +325,21 @@ export function ticketInspectorPanel({
             <LucideIcon icon={ALargeSmall} name="a-large-small" />
           </button>
         </ToolbarControlGroup>
-        {/* Minimize keeps the reader and its drafts off the modal stack (HS2-Q8WF64); it sits beside Close. */}
-        <ToolbarControlGroup appearance="borderless" label="Reader Window">
-          <button
-            type="button"
-            {...INSPECTOR_AND_EDITOR_ACTIONS.minimizeTicketReader.attrs}
-            aria-label="Minimize Ticket Reader"
-            title="Minimize"
-          >
-            <LucideIcon icon={Minus} name="minus" />
-          </button>
-          {close}
-        </ToolbarControlGroup>
+        {/* Minimize keeps the reader and its drafts off the modal stack (HS2-Q8WF64); it sits beside Close.
+            A pushed phone view has neither: Back closes it and its drafts stay in the draft store. */}
+        {!pushed && (
+          <ToolbarControlGroup appearance="borderless" label="Reader Window">
+            <button
+              type="button"
+              {...INSPECTOR_AND_EDITOR_ACTIONS.minimizeTicketReader.attrs}
+              aria-label="Minimize Ticket Reader"
+              title="Minimize"
+            >
+              <LucideIcon icon={Minus} name="minus" />
+            </button>
+            {close}
+          </ToolbarControlGroup>
+        )}
       </>
     ) : (
       <ToolbarControlGroup appearance="borderless" label="Ticket Actions">

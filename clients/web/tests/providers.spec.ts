@@ -23,6 +23,17 @@ import { readClipboardText } from './clipboard-text';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
+import {
+  backOnPhone,
+  openTicketOnPhone,
+  phoneReaderViews,
+  phoneStack,
+  phoneTicketView,
+  phoneTopReader,
+  phoneTopView,
+  ticketReader,
+  ticketSurface,
+} from './phone-stack';
 import { attachmentRevealLabel, ticketFileRevealLabel } from './platform-labels';
 import { holdReaderReturnFocus } from './reader-return-focus-delivery';
 import { seedLocalGitTickets } from './real-ticket-fixture';
@@ -795,7 +806,7 @@ test('adds a tag through the Add tag surface inside the modal reader (HS2-Q4JE3V
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/?store=demo-checkout&ticket=HS2-DEMO01');
-    const reader = page.locator('[data-component="ticket-reader"][data-reader-active="true"]');
+    const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
     await expect(reader).toBeVisible();
     const addTag = reader.getByRole('button', { name: 'Add tag' }),
       surface = page.getByRole('dialog', { name: 'Add tag' }),
@@ -2138,7 +2149,9 @@ async function resolvedColor(locator: Locator, value: string) {
 async function captureInspectorStatus(surface: Locator, path: string) {
   const clip = await surface.locator('.ticket-info-panel__status-field').evaluate((node) => {
     const field = node.getBoundingClientRect(),
-      inspector = node.closest('[data-component="ticket-inspector"], #app-right-rail')!.getBoundingClientRect();
+      inspector = node
+        .closest('[data-component="ticket-inspector"], #app-right-rail, [data-reader-part="content"]')!
+        .getBoundingClientRect();
     return { x: inspector.left, y: field.top - 8, width: inspector.width, height: field.height + 16 };
   });
   await surface.page().screenshot({ path, clip });
@@ -5328,13 +5341,9 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
     accounts.evaluate((node) => {
       const rect = node.getBoundingClientRect(),
         left = document.querySelector('#app-left-rail > [data-workbench-panel-content]')?.getBoundingClientRect(),
-        right = document.querySelector('#app-right-rail > [data-workbench-panel-content]')?.getBoundingClientRect();
-      // The main content can reach its phone width before the two overlay rails finish sliding out.
-      return (
-        rect.left >= 0 &&
-        rect.right <= innerWidth &&
-        Boolean(left && left.right <= 0 && right && right.left >= innerWidth)
-      );
+        right = document.querySelector('#app-right-rail');
+      // The phone has no right rail. Its left overlay can still be completing its slide-out.
+      return rect.left >= 0 && rect.right <= innerWidth && Boolean(left && left.right <= 0) && !right;
     });
   await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
   await expect.poll(accountsFitPhone).toBe(true);
@@ -8817,7 +8826,8 @@ test('restores phone shell and drawer geometry after a live desktop resize (HS2-
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(shell).toHaveAttribute('data-mobile', 'true');
   await expect(shell.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
-  await expect(shell.locator('#app-right-rail')).toHaveAttribute('data-collapsed', 'true');
+  // A phone renders no right rail; the work area is the navigation stack (HS2-AZTESX).
+  await expect(shell.locator('#app-right-rail')).toHaveCount(0);
   await expect.poll(() => shell.evaluate((node) => Math.round(node.getBoundingClientRect().width))).toBe(390);
   await expect
     .poll(() =>
@@ -8834,13 +8844,6 @@ test('restores phone shell and drawer geometry after a live desktop resize (HS2-
         .evaluate((node) => node.getBoundingClientRect().right),
     )
     .toBeLessThanOrEqual(0);
-  await expect
-    .poll(() =>
-      shell
-        .locator('#app-right-rail .kui-workbench__panel-content')
-        .evaluate((node) => node.getBoundingClientRect().left),
-    )
-    .toBeGreaterThanOrEqual(390);
   await page.screenshot({ path: 'target/visual-captures/hs2-y2xafw-live-phone.png', fullPage: true });
   await drawer.locator('[data-action="toggle-terminal-drawer-maximize"]').dispatchEvent('dblclick');
   await expect(drawer).toHaveAttribute('data-maximized', 'true');
@@ -8857,7 +8860,7 @@ test('restores phone shell and drawer geometry after a live desktop resize (HS2-
   await page.reload();
   await expect(shell).toHaveAttribute('data-mobile', 'true');
   await expect(shell.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
-  await expect(shell.locator('#app-right-rail')).toHaveAttribute('data-collapsed', 'true');
+  await expect(shell.locator('#app-right-rail')).toHaveCount(0);
   await expect(drawer).toBeVisible();
   await drawer.locator('[data-action="toggle-terminal-drawer-maximize"]').dispatchEvent('dblclick');
   await expect(drawer).toHaveAttribute('data-maximized', 'true');
@@ -12273,10 +12276,13 @@ test('projects an indexed feedback-needed note into the real row and inspector r
   await page.setViewportSize({ width: 760, height: 900 });
   await expect(ticket).toHaveAttribute('data-rail', 'pop');
   await expect(ticket.locator('.kui-summary-row__rail')).toBeVisible();
-  await expect(inspector.locator('[data-component="ticket-inspector-header"]')).toHaveAttribute(
+  await expect(inspector).toHaveCount(0);
+  const pushed = await openTicketOnPhone(page, 'HS2-DEMO01');
+  await expect(pushed.locator('[data-component="ticket-inspector-header"]')).toHaveAttribute(
     'data-needs-review',
     'true',
   );
+  await expect(pushed.locator('.ticket-inspector__feedback')).toContainText('Needs Review');
   await page.screenshot({
     path: 'target/visual-captures/hs2-9fa1bv-feedback-sidebar-without-rail-narrow.png',
     fullPage: true,
@@ -12291,7 +12297,7 @@ test('clicks exact feedback character positions, removes a split, and composes a
   await openMockedProject(page);
   await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
   await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const note = page.getByRole('dialog').locator('article[data-note-id="N4"]'),
+  const note = ticketReader(page).locator('article[data-note-id="N4"]'),
     clickAfter = async (text: string) => {
       const block = note.locator('.note-card__feedback-block').filter({ hasText: text });
       await block.scrollIntoViewIfNeeded();
@@ -12337,15 +12343,27 @@ test('clicks exact feedback character positions, removes a split, and composes a
   await expect(second).toBeFocused();
   await second.fill('My second response');
   await note.screenshot({ path: 'target/visual-captures/hs2-c5sab3-inline-feedback-replies.png' });
+  await second.evaluate((editor: HTMLTextAreaElement) => {
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+  });
+  await expect(second).toHaveJSProperty('selectionStart', 'My second response'.length);
   await page.setViewportSize({ width: 760, height: 900 });
-  const noteBox = (await note.boundingBox())!,
-    replyBox = (await second.boundingBox())!;
-  expect(replyBox.x).toBeGreaterThanOrEqual(noteBox.x);
-  expect(replyBox.x + replyBox.width).toBeLessThanOrEqual(noteBox.x + noteBox.width);
+  await expect
+    .poll(() =>
+      second.evaluate((editor) => {
+        const parent = editor.closest('article[data-note-id]');
+        if (!parent) return false;
+        const noteBox = parent.getBoundingClientRect(),
+          replyBox = editor.getBoundingClientRect();
+        return replyBox.left >= noteBox.left && replyBox.right <= noteBox.right && noteBox.right <= innerWidth;
+      }),
+    )
+    .toBe(true);
   await note.screenshot({ path: 'target/visual-captures/hs2-c5sab3-inline-feedback-replies-narrow.png' });
   // Keystrokes coalesce (HS2-2YW8R3): Respond activated while the field still has focus and its
   // last keys are pending must flush them rather than submit the stale reply.
-  await second.focus();
+  await expect(second).toBeFocused();
+  await expect(second).toHaveJSProperty('selectionStart', 'My second response'.length);
   await page.keyboard.type(' now');
   await note.getByRole('button', { name: 'Respond' }).evaluate((button) => {
     (button as HTMLElement).click();
@@ -12425,7 +12443,7 @@ test('responds to feedback choices embedded in the ticket description', async ({
   await sidebarDetails.screenshot({ path: 'target/visual-captures/hs2-11n1wj-details-feedback-sidebar.png' });
   await expect(open).toBeVisible();
   await open.click();
-  const reader = page.getByRole('dialog'),
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01'),
     readerSurface = reader.locator('.ticket-info-panel__details-surface[data-feedback-needed="true"]'),
     details = reader.locator('[data-details-feedback="true"]'),
     choices = details.getByRole('grid', { name: 'Feedback Choices' }).locator('[data-component="content-item"]');
@@ -12504,7 +12522,7 @@ test('answers two feedback requests independently and keeps review visible until
     .locator('article[data-note-id="N5"]')
     .screenshot({ path: 'target/visual-captures/hs2-w1enzd-newest-pending-wide.png' });
   await inspector.locator('article[data-note-id="N5"]').getByRole('button', { name: 'Respond to Feedback' }).click();
-  let reader = page.getByRole('dialog');
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
   await reader
     .locator('article[data-note-id="N5"]')
     .getByRole('textbox', { name: 'Feedback response' })
@@ -12515,15 +12533,15 @@ test('answers two feedback requests independently and keeps review visible until
   await expect(inspector.getByRole('button', { name: 'Respond to Feedback' })).toHaveCount(1);
   await expect(ticket.locator('.ticket-list-row__feedback')).toContainText('Needs review');
   await inspector.locator('article[data-note-id="N4"]').getByRole('button', { name: 'Respond to Feedback' }).click();
-  reader = page.getByRole('dialog');
   await page.setViewportSize({ width: 390, height: 844 });
   await reader.screenshot({ path: 'target/visual-captures/hs2-w1enzd-one-pending-phone.png' });
   await reader.locator('article[data-note-id="N4"]').getByRole('button', { name: 'No Response Needed' }).click();
   await expect
     .poll(() => patches.some((patch) => patch.response_to === 'N4' && patch.note === 'No response needed'))
     .toBe(true);
-  await page.getByRole('button', { name: 'Close Ticket Reader' }).click();
+  await backOnPhone(page);
   await expect(ticket.locator('.ticket-list-row__feedback')).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(inspector.getByRole('button', { name: 'Respond to Feedback' })).toHaveCount(0);
 });
 
@@ -12540,7 +12558,7 @@ test('answers a feedback prompt with new notes and never rewrites the prompt', a
   await expect(sidebarPrompt).not.toHaveAttribute('data-edit-on-click', 'true');
   await sidebarPrompt.screenshot({ path: 'target/visual-captures/hs2-mb2q10-sidebar-prompt.png' });
   await inspector.getByRole('button', { name: 'Respond to Feedback' }).click();
-  const reader = page.getByRole('dialog', { name: /Read and edit HS2-DEMO01/ }),
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01'),
     prompt = reader.locator('article[data-note-id="N4"]'),
     response = prompt.getByRole('textbox', { name: 'Feedback response' }),
     promptEdits = () => patches.filter((patch) => patch.note_id === 'N4');
@@ -12952,7 +12970,7 @@ test('refreshes repository status from the project long-poll stream without simp
   expect(statusRequests).toBe(3);
 });
 
-test('keeps 24px desktop and 16px narrow gutters around the ticket reader', async ({ page }) => {
+test('keeps the 24px desktop reader gutter and contains the phone stack (HS2-H5VJET, HS2-AZTESX)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockProject(page);
   await page.goto('/');
@@ -12966,9 +12984,16 @@ test('keeps 24px desktop and 16px narrow gutters around the ticket reader', asyn
   expect(wide!.height).toBe(852);
   await page.screenshot({ path: 'target/visual-captures/hs2-h5vjet-reader-height-wide.png', fullPage: true });
   await page.setViewportSize({ width: 760, height: 900 });
-  const narrow = await reader.boundingBox();
-  expect(narrow!.y).toBe(16);
-  expect(narrow!.height).toBe(868);
+  await expect(reader).toHaveCount(0);
+  await expect(phoneTopReader(page)).toBeVisible();
+  await expect
+    .poll(() =>
+      phoneStack(page).evaluate((stack) => {
+        const { bottom, left, right, top } = stack.getBoundingClientRect();
+        return left === 0 && right === innerWidth && top >= 0 && bottom <= innerHeight;
+      }),
+    )
+    .toBe(true);
   await page.screenshot({ path: 'target/visual-captures/hs2-h5vjet-reader-height-narrow.png', fullPage: true });
 });
 
@@ -13006,7 +13031,7 @@ test('enlarges reader description and note text 1.5× with a remembered global t
   await openMockedProject(page);
   await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
   await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  let reader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' });
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
   const details = reader.locator('.ticket-info-panel__details-surface .markdown-preview').first(),
     note = reader.locator('article[data-note-id="N3"] .note-card__body .markdown-preview'),
     feedback = reader.locator('article[data-note-id="N4"] .note-card__feedback-prompt .markdown-preview'),
@@ -13053,7 +13078,6 @@ test('enlarges reader description and note text 1.5× with a remembered global t
   await page.setViewportSize({ width: 1280, height: 900 });
   await reader.getByRole('button', { name: 'Close Ticket Reader' }).click();
   await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  reader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' });
   await expect(reader).toHaveAttribute('data-large-text', 'true');
   await reader.getByRole('button', { name: 'Use standard reader text size' }).click();
   await expect(page.evaluate(() => localStorage.getItem('hotsheet.reader.large-text'))).resolves.toBe('false');
@@ -13130,7 +13154,7 @@ test('disables host-only diff actions with an explanation on a remote device (HS
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/?device=remote&store=demo-checkout&ticket=HS2-DEMO01');
-    const inspector = page.locator('[data-component="ticket-reader"][data-reader-active="true"]');
+    const inspector = ticketReader(page, 'Read and edit HS2-DEMO01');
     await inspector.getByRole('tab', { name: 'Code Review' }).click();
     const review = inspector.locator('[data-component="ticket-code-review"]');
     // Host-only controls are disabled up front with the reason as their tooltip (HS2-TYS5SS).
@@ -13312,7 +13336,11 @@ test('marks unmerged worktree commits and opens them before they are merged (HS2
     )
     .toBe('true,true');
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(pending).toBeVisible();
+  const pushed = await openTicketOnPhone(page, 'HS2-DEMO01');
+  await pushed.getByRole('tab', { name: 'Code Review' }).click();
+  await expect(pushed.locator('li[data-commit-sha="fff6666"] .ticket-code-review__unmerged')).toContainText(
+    'Unmerged · worktree-agent-1 in agent-1',
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: 'target/visual-captures/hs2-0wzrk5-unmerged-narrow.png', fullPage: true });
 });
@@ -13371,11 +13399,13 @@ test('shows recorded shipping work separately from a stale checkout and later pe
   await assertReview();
   await page.screenshot({ path: 'target/visual-captures/hs2-39d5ys-code-review-inspector-1440.png', fullPage: true });
   await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const reader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' });
+  // The reader is the modal on a desktop and the stack's pushed view below 1024px (HS2-AZTESX).
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
   await reader.getByRole('tab', { name: 'Code Review' }).click();
   review = reader.locator('[data-component="ticket-code-review"]');
   for (const width of [900, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
+    await expect(phoneReaderViews(page)).toHaveCount(width < 1024 ? 1 : 0);
     await assertReview();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({
@@ -13474,13 +13504,15 @@ test('wraps follow-up titles inside the inspector Code Review tab (HS2-08EPQM)',
   // The same shared tab in the reader at a narrow phone width, and back to wide.
   await page.setViewportSize({ width: 1440, height: 900 });
   await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const reader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' });
+  // At the phone width the reader is the stack's pushed view (HS2-AZTESX).
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
   await reader.getByRole('tab', { name: 'Code Review' }).click();
   for (const [label, width, height] of [
     ['reader-narrow', 390, 844],
     ['reader-wide-again', 1440, 900],
   ] as const) {
     await page.setViewportSize({ width, height });
+    await expect(phoneReaderViews(page)).toHaveCount(width < 1024 ? 1 : 0);
     await assertFollowUps(reader, label);
     await page.screenshot({ path: `target/visual-captures/hs2-08epqm-follow-ups-${label}.png` });
   }
@@ -13573,7 +13605,9 @@ test('opens every selected ticket file in one difftool launch (HS2-J7HQ5E)', asy
   await expect(page.locator('.app-toast')).toContainText('Opened 2 files in one diff in Glassbox.');
 });
 
-test('keeps change evidence interactive when launched from the modal ticket reader (HS2-6EV2ES)', async ({ page }) => {
+test('keeps change evidence interactive when launched from the modal ticket reader (HS2-6EV2ES)', async ({
+  page,
+}, testInfo) => {
   const actions = await mockProject(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
@@ -13586,9 +13620,10 @@ test('keeps change evidence interactive when launched from the modal ticket read
   await reader.getByRole('tab', { name: 'Code Review' }).click();
   const review = reader.locator('[data-component="ticket-code-review"]');
   await review.getByRole('button', { name: 'Open Change Evidence' }).click();
-  const evidenceDialog = page.locator('[data-repository-surface="change-evidence"]');
-  await expect(evidenceDialog).toBeVisible();
-  // The reader is a modal wa-dialog; a native popover launched from inside it must stay interactive, not sit inert beneath the modal top layer (HS2-EZ10RS / HS2-6EV2ES).
+  const evidenceDialog = page.locator('[data-repository-surface="change-evidence"]'),
+    openEvidence = evidenceDialog.and(page.locator(':popover-open'));
+  // The native popover stays interactive by opening inside the modal reader (HS2-EZ10RS / HS2-6EV2ES).
+  await expect(openEvidence).toBeVisible();
   await expect(evidenceDialog).toHaveAttribute('data-view', 'docs');
   await evidenceDialog.getByRole('button', { name: /Tests 1/ }).click();
   await expect(evidenceDialog).toHaveAttribute('data-view', 'tests');
@@ -13608,8 +13643,16 @@ test('keeps change evidence interactive when launched from the modal ticket read
       ),
     )
     .toBe(true);
-  await page.screenshot({ path: 'target/visual-captures/hs2-6ev2es-evidence-over-reader.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('hs2-sqcbfk-evidence-wide.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 940, height: 820 });
+  await expect(phoneReaderViews(page)).toHaveCount(1);
+  await expect(evidenceDialog).toHaveCount(1);
+  await expect(evidenceDialog).toHaveAttribute('data-view', 'tests');
+  await expect(openEvidence).toBeVisible();
+  await expect(page.locator('#app-compact-navigation [data-nav-revealed]')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('hs2-sqcbfk-evidence-medium.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(openEvidence).toBeVisible();
   const navigation = evidenceDialog.getByRole('navigation', { name: 'Change Evidence Views' }),
     detail = evidenceDialog.getByRole('list', { name: 'tests Change Evidence' });
   // HS2-V462N2: name the state the geometry depends on, so a failure says which one never arrived:
@@ -13628,7 +13671,26 @@ test('keeps change evidence interactive when launched from the modal ticket read
     .toBeGreaterThanOrEqual(0);
   await expect(navigation.getByRole('button', { name: /Tests 1/ })).toBeInViewport({ ratio: 1 });
   await expect(testFile).toBeInViewport({ ratio: 1 });
-  await evidenceDialog.screenshot({ path: 'target/visual-captures/hs2-b2md8z-evidence-phone.png' });
+  await page.screenshot({ path: testInfo.outputPath('hs2-sqcbfk-evidence-phone.png'), animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: testInfo.outputPath('hs2-sqcbfk-evidence-phone-dark.png'), animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(reader.locator(openEvidence)).toBeVisible();
+  await expect(evidenceDialog).toHaveAttribute('data-view', 'tests');
+  await expect(testFile).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('hs2-sqcbfk-evidence-return-wide.png'), animations: 'disabled' });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(phoneTicketView(page).locator(openEvidence)).toBeVisible();
+  await navigation.getByRole('button', { name: /Tests 1/ }).focus();
+  await page.keyboard.press('Escape');
+  await expect(openEvidence).toHaveCount(0);
+  await expect(phoneTicketView(page)).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(reader).toBeVisible();
+  await expect(openEvidence).toHaveCount(0);
 });
 
 test('owns and restores sidebar and reader tabs independently', async ({ page }) => {
@@ -14229,16 +14291,15 @@ test('pushes an uncached ticket row-backed partial detail onto the terminal rail
   await expect(third).toHaveAttribute('data-content-loading', 'true', { timeout: 400 });
   await expect(rail.getByRole('heading', { name: 'Second started ticket' })).toHaveCount(0);
   await expect(third).not.toHaveAttribute('data-content-loading', 'true');
+  // A phone drops the Workspace Grid ticket rail and its toggle (HS2-AZTESX decision 8); the grid keeps
+  // the whole work area, and the rail returns on a desktop.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Show ticket rail' }).click();
-  await rail.getByRole('button', { name: 'Back to ticket list' }).click();
-  await rail.locator('[data-ticket-slug="HS2-DEMO01"]').click();
-  const narrow = rail.locator('[data-component="ticket-inspector-body"][data-ticket-slug="HS2-DEMO01"]');
-  await expect(narrow).toHaveAttribute('data-content-loading', 'true', { timeout: 400 });
-  await expect(rail.locator('[data-nav-chrome-copy]')).toHaveCount(0);
-  await page.screenshot({ path: 'target/visual-captures/hs2-1abeyx-rail-partial-390.png' });
-  await expect(narrow).not.toHaveAttribute('data-content-loading', 'true');
-  await page.screenshot({ path: 'target/visual-captures/hs2-1abeyx-rail-loaded-390.png' });
+  await expect(page.getByRole('button', { name: 'Show ticket rail' })).toHaveCount(0);
+  await expect(rail).toHaveCount(0);
+  await expect(page.locator('#app-compact-navigation [data-nav-key="inspector"]')).toHaveCount(0);
+  await page.screenshot({ path: 'target/visual-captures/hs2-1abeyx-rail-dropped-390.png' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(rail).toBeVisible();
 });
 
 test('reopens a recently viewed ticket without the loading skeleton (HS2-4Q04Z9)', async ({ page }) => {
@@ -14283,12 +14344,16 @@ test('reopens a recently viewed ticket without the loading skeleton (HS2-4Q04Z9)
   expect(sawSkeleton).toBe(false);
   await expect(skeleton).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-4q04z9-cached-reopen-wide.png' });
+  // A phone has no right rail: tapping the recently viewed ticket pushes its reader straight from the
+  // cache, again without the loading skeleton (HS2-AZTESX).
   await page.setViewportSize({ width: 390, height: 844 });
+  const pushed = await openTicketOnPhone(page, 'HS2-START02');
+  await expect(
+    pushed.locator('[data-component="ticket-inspector-header"][data-ticket-slug="HS2-START02"]'),
+  ).toBeVisible({ timeout: 100 });
+  await expect(pushed.locator('[data-component="ticket-inspector-skeleton-body"]')).toHaveCount(0);
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'target/visual-captures/hs2-4q04z9-cached-reopen-390.png' });
-  await expect(
-    region.locator('[data-component="ticket-inspector-header"][data-ticket-slug="HS2-START02"]'),
-  ).toBeVisible();
 });
 
 test('keeps an active editor stable when its already-selected ticket is clicked again', async ({ page }) => {
@@ -14332,8 +14397,8 @@ test('keeps an active editor stable when its already-selected ticket is clicked 
     .toBe(true);
   await page.setViewportSize({ width: 940, height: 844 });
   await expect(editor).toHaveCount(0);
-  await row.click();
-  await expect(inspector).toContainText('Draft preserved across a redundant reselect');
+  const pushed = await openTicketOnPhone(page, 'HS2-DEMO01');
+  await expect(pushed).toContainText('Draft preserved across a redundant reselect');
   await page.screenshot({ path: 'target/visual-captures/hs2-e0mjm8-reselect-editor-narrow.png', fullPage: true });
 });
 
@@ -14572,9 +14637,8 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
   await expect(inspector.getByRole('button', { name: 'Renew Advisory' })).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-2mzwzt-wide.png', fullPage: true });
   await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const readerNotice = page.locator(
-    '.ticket-reader[data-reader-active="true"] [data-component="advisory-claim-notice"]',
-  );
+  // The modal reader's notice, or below 1024px the pushed reader's pinned notice (HS2-AZTESX).
+  const readerNotice = ticketReader(page).locator('[data-component="advisory-claim-notice"]');
   await page.setViewportSize({ width: 940, height: 844 });
   await expect(readerNotice).toContainText('The local claim needs review');
   await page.screenshot({ path: 'target/visual-captures/hs2-2mzwzt-medium.png', fullPage: true });
@@ -14735,9 +14799,8 @@ test('HS2-WHW46N two open clients reconcile advisory claim, conflict, provisiona
     publish();
     await expect(secondNotice).toContainText('The local claim needs review');
     await secondNotice.getByRole('button', { name: 'Open Ticket Reader' }).click();
-    const readerNotice = other.locator(
-      '.ticket-reader[data-reader-active="true"] [data-component="advisory-claim-notice"]',
-    );
+    // The modal reader's notice, or below 1024px the pushed reader's pinned notice (HS2-AZTESX).
+    const readerNotice = ticketReader(other).locator('[data-component="advisory-claim-notice"]');
     await other.setViewportSize({ width: 940, height: 844 });
     await expect(readerNotice).toContainText('The local claim needs review');
     await other.screenshot({ path: testInfo.outputPath('hs2-whw46n-provisional-medium.png'), animations: 'disabled' });
@@ -14756,9 +14819,10 @@ test('HS2-WHW46N two open clients reconcile advisory claim, conflict, provisiona
   }
 });
 
-test('shows Jira outbox attention, retry, discard, and a fresh v2 queued edit (HS2-YSF8TV, HS2-QA1VEF) @ci-smoke', async ({
+test('shows Jira outbox attention, retry, discard, and a fresh v2 queued edit (HS2-YSF8TV, HS2-QA1VEF, HS2-BYAVFD) @ci-smoke', async ({
   page,
-}) => {
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await mockProject(page);
   const external = {
     ...row,
@@ -14807,7 +14871,10 @@ test('shows Jira outbox attention, retry, discard, and a fresh v2 queued edit (H
   );
   await page.route('**/providers/jira-1/outbox**', (route) => {
     const method = route.request().method();
-    if (method === 'GET') return route.fulfill({ json: [operation()] });
+    if (method === 'GET')
+      return route.fulfill({
+        json: [operation(), { ...operation(), native_id: 'PROJ-8', operation_id: 'other-edit' }],
+      });
     if (method === 'POST') state = 'queued';
     if (method === 'DELETE') state = 'discarded';
     return route.fulfill({ json: operation() });
@@ -14830,33 +14897,51 @@ test('shows Jira outbox attention, retry, discard, and a fresh v2 queued edit (H
   await page.route(/\/checkouts\/demo-checkout\/tickets(?:\/|\?|$)/, (route) => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname);
     if (path.endsWith('/tickets'))
-      return route.fulfill({ json: { items: [row, external], counts: { total: 2, queued: 2, open: 2 } } });
+      return route.fulfill({
+        json: { items: [row, external], counts: { total: 2, queued: 2, open: 2, up_next: 2, active: 0 } },
+      });
     if (path.endsWith('/tickets/jira-1:PROJ-7')) return route.fulfill({ json: externalFull });
     return route.fallback();
   });
   await page.goto('/');
   await openMockedProject(page);
   await page.locator('[data-component="summary-row"][data-ticket-slug="JIRA-7"]').click();
-  const sync = page.getByRole('region', { name: 'Jira Sync Status' });
-  await expect(sync).toContainText('Needs attention');
-  await expect(sync).toContainText('Jira rejected the write');
-  await page.screenshot({ path: 'target/visual-captures/hs2-93y887-jira-wide.png', fullPage: true });
+  const desktopSync = page.locator('#app-right-rail').getByRole('region', { name: 'Jira Sync Status' });
+  await expect(desktopSync).toContainText('Needs attention');
+  await expect(desktopSync).toContainText('Jira rejected the write');
+  await page.screenshot({ path: testInfo.outputPath('hs2-byavfd-jira-wide.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 1120, height: 820 });
+  await expect(desktopSync).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('hs2-byavfd-jira-medium.png'), animations: 'disabled' });
+  // A phone pushes the tapped ticket's reader, which carries the same sync status (HS2-AZTESX).
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-  await expect(sync).toBeVisible();
-  await page.screenshot({ path: 'target/visual-captures/hs2-93y887-jira-phone.png', fullPage: true });
+  const inspector = await openTicketOnPhone(page, 'JIRA-7');
+  const sync = inspector.getByRole('region', { name: 'Jira Sync Status' });
+  await expect(sync).toContainText('Jira rejected the write');
+  await expect(sync.getByRole('button', { name: 'Retry' })).toHaveCount(1);
+  await expect(sync.getByRole('button', { name: 'Discard Local Edit' })).toHaveCount(1);
+  await expect(page.locator('#app-compact-navigation [data-nav-revealed]')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('hs2-byavfd-jira-phone.png'), animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: testInfo.outputPath('hs2-byavfd-jira-phone-dark.png'), animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'light' });
   await sync.getByRole('button', { name: 'Retry' }).click();
   await expect.poll(() => state).toBe('queued');
   await expect(sync).toContainText('Queued locally');
   await sync.getByRole('button', { name: 'Discard Local Edit' }).click();
   await expect.poll(() => state).toBe('discarded');
-  const inspector = page.locator('#app-right-rail');
   await inspector.getByRole('heading', { name: 'Pending Jira edit' }).dblclick();
   const titleInput = inspector.getByRole('textbox', { name: 'Ticket Title' });
   await titleInput.fill('Queued from browser');
   await titleInput.blur();
   await expect.poll(() => queuedId).toMatch(/^v2:\d{13}:[a-z0-9-]{16,80}$/);
   await expect(sync).toContainText('Local edit discarded');
+  await expect(inspector.getByRole('heading', { name: 'Queued from browser' })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(
+    ticketReader(page, 'Read and edit JIRA-7').getByRole('region', { name: 'Jira Sync Status' }),
+  ).toContainText('Local edit discarded');
+  await page.screenshot({ path: testInfo.outputPath('hs2-byavfd-jira-return-wide.png'), animations: 'disabled' });
 });
 
 for (const refusal of [
@@ -15337,7 +15422,9 @@ test('contains and centers inspector tabs while showing labels only when they fi
   const sidebarTabs = page.locator('#app-right-rail .ticket-inspector__tabs');
   const captureTabChrome = async (tabs: Locator, path: string) => {
     const clip = await tabs.evaluate((node) => {
-      const inspector = node.closest<HTMLElement>('[data-component="ticket-inspector"], #app-right-rail')!,
+      const inspector = node.closest<HTMLElement>(
+          '[data-component="ticket-inspector"], #app-right-rail, [data-reader-part="header"]',
+        )!,
         frame = inspector.getBoundingClientRect(),
         title = inspector.querySelector('h1')!.getBoundingClientRect(),
         strip = node.getBoundingClientRect(),
@@ -15349,7 +15436,9 @@ test('contains and centers inspector tabs while showing labels only when they fi
   const expectTabGeometry = async (tabs: Locator) => {
     await expect(async () => {
       const geometry = await tabs.evaluate((node) => {
-        const inspector = node.closest<HTMLElement>('[data-component="ticket-inspector"], #app-right-rail')!,
+        const inspector = node.closest<HTMLElement>(
+            '[data-component="ticket-inspector"], #app-right-rail, [data-reader-part="header"]',
+          )!,
           inspectorBox = inspector.getBoundingClientRect(),
           inspectorStyle = getComputedStyle(inspector),
           strip = node.getBoundingClientRect(),
@@ -15422,25 +15511,27 @@ test('contains and centers inspector tabs while showing labels only when they fi
   await captureTabChrome(sidebarTabs, 'target/visual-captures/hs2-wkgmn4-inspector-tabs-narrow.png');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const reader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' }),
+  // The modal reader, or below 1024px the stack's pushed reader view, whose pinned header carries the
+  // tabs (HS2-AZTESX).
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01'),
     readerTabs = reader.locator('.ticket-inspector__tabs');
   await expect(readerTabs.locator('.kui-tab-bar-item__name').first()).toBeVisible();
   await expectTabGeometry(readerTabs);
   await captureTabChrome(readerTabs, 'target/visual-captures/hs2-wkgmn4-reader-tabs-wide.png');
   await page.screenshot({ path: 'target/visual-captures/hs2-2p9k4y-segments-wide.png', fullPage: true });
   await page.setViewportSize({ width: 868, height: 700 });
-  expect(
-    await readerTabs.locator('.kui-tab-bar-item__name').evaluateAll((labels) =>
-      labels.every((label) => {
-        const style = getComputedStyle(label);
-        return style.position === 'absolute' && style.width === '1px' && style.clipPath !== 'none';
-      }),
-    ),
-  ).toBe(true);
+  await expect(phoneReaderViews(page)).toHaveCount(1);
+  const labelWidths = () =>
+    readerTabs
+      .locator('.kui-tab-bar-item__name')
+      .evaluateAll((labels) => labels.map((label) => label.getBoundingClientRect().width));
+  // At 868px the phone uses the whole pane, giving the label track room above Kerf's 832px cutoff.
+  await expect.poll(async () => (await labelWidths()).filter((width) => width > 1)).toHaveLength(4);
   await expect(readerTabs.getByRole('tab', { name: 'Code Review' }).locator('svg')).toBeVisible();
   await expectTabGeometry(readerTabs);
   await page.screenshot({ path: 'target/visual-captures/hs2-2p9k4y-segments-narrow.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => (await labelWidths()).filter((width) => width <= 1)).toHaveLength(4);
   await expectTabGeometry(readerTabs);
   await captureTabChrome(readerTabs, 'target/visual-captures/hs2-wkgmn4-reader-tabs-mobile.png');
 });
@@ -16554,19 +16645,22 @@ async function uploadsToAppendOnlySource(page: Page, testInfo: TestInfo, source:
   await page
     .locator('#app-right-rail')
     .screenshot({ path: `target/visual-captures/${source.capture}-inspector-readonly-wide.png` });
+  // A phone has no right rail (HS2-AZTESX): tapping the issue's row pushes its reader, whose Attachments
+  // tab shows the same read-only list. Let the push settle before capturing (HS2-D2GC8Q).
   await page.setViewportSize({ width: 390, height: 844 });
-  // Crossing to the phone layout closes the inspector (HS2-ZK51WP); capturing while that close
-  // still slides out showed it offset and clipped (HS2-D2GC8Q). Reopen it and let it settle.
-  const rail = page.locator('#app-right-rail');
-  await expect(rail).toHaveAttribute('data-collapsed', 'true');
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-  await expect(rail).toHaveAttribute('data-collapsed', 'false');
-  await rail.locator('> .kui-workbench__panel-content').evaluate(async (node) => {
-    await Promise.all(node.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
-  });
+  await expect(page.locator('#app-right-rail')).toHaveCount(0);
+  const openAttachmentsOnPhone = async () => {
+    const pushed = await openTicketOnPhone(page, source.slug);
+    await pushed.getByRole('tab', { name: /Attachments/ }).click();
+    await pushed.evaluate(async (node) => {
+      await Promise.all(node.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+    });
+    return pushed;
+  };
+  const pushed = await openAttachmentsOnPhone();
   await expect(panel.getByRole('link', { name: 'trace.log' })).toBeInViewport();
-  await rail.screenshot({ path: `target/visual-captures/${source.capture}-inspector-readonly-narrow.png` });
-  await page.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
+  await pushed.screenshot({ path: `target/visual-captures/${source.capture}-inspector-readonly-narrow.png` });
+  await backOnPhone(page);
   await expect(githubRow).toBeVisible();
   await githubRow.screenshot({
     path: testInfo.outputPath(`${source.provider}-issue-row-narrow.png`),
@@ -16574,11 +16668,7 @@ async function uploadsToAppendOnlySource(page: Page, testInfo: TestInfo, source:
   });
   if (source.delete) {
     // Remove through the row ellipsis deletes natively through the checkout route.
-    await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-    await expect(rail).toHaveAttribute('data-collapsed', 'false');
-    await rail.locator('> .kui-workbench__panel-content').evaluate(async (node) => {
-      await Promise.all(node.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
-    });
+    await openAttachmentsOnPhone();
     await panel.getByRole('button', { name: 'More Actions for trace.log' }).click();
     await expect(attachmentMenu).toHaveAttribute('data-kind', 'remote');
     await page.waitForTimeout(400); // let the menu's open transition finish before capturing evidence
@@ -16773,35 +16863,30 @@ test('creates a ticket with a chosen priority and in Backlog from the composer (
   await page.screenshot({ path: 'target/visual-captures/hs2-v72hcc-composer-narrow.png' });
 });
 
-test('creating a ticket on a phone opens the inspector overlay on it (HS2-QFW2A7)', async ({ page }, testInfo) => {
+test('creating a ticket on a phone pushes the new ticket onto the phone stack (HS2-QFW2A7)', async ({
+  page,
+}, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
-  const inspector = page.locator('#app-right-rail');
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+  await expect(phoneReaderViews(page)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'New ticket…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Create ticket' });
   await dialog.getByRole('textbox', { name: 'Ticket Title' }).fill('Created title');
   await dialog.getByRole('button', { name: 'Create ticket' }).click();
 
-  // The overlay opens on the new ticket with its details editor ready, not inert offscreen.
-  await expect(inspector).toHaveAttribute('data-collapsed', 'false');
-  await expect(page.locator('.app-shell__scrim')).toBeVisible();
-  const ticketInspector = page.locator('#app-right-rail');
+  const ticketInspector = phoneTicketView(page);
   await expect(ticketInspector).toBeVisible();
   await expect(
-    page.locator('#app-right-rail [data-component="ticket-inspector-header"][data-ticket-slug="HS2-NEW001"]'),
+    ticketInspector.locator('[data-component="ticket-inspector-header"][data-ticket-slug="HS2-NEW001"]'),
   ).toBeVisible();
   await expect(ticketInspector.getByRole('heading', { name: 'Created title', level: 1 })).toBeVisible();
   await expect(ticketInspector.locator('[name="markdown-source"]')).toBeFocused();
-  await page.waitForTimeout(350);
   await page.screenshot({ path: testInfo.outputPath('hs2-qfw2a7-created-ticket-phone.png') });
 
-  // Tap-away returns to the list with the new ticket still selected.
-  await page.locator('.app-shell__scrim').click({ position: { x: 10, y: 400 } });
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+  await backOnPhone(page);
   await expect(page.locator('[data-component="summary-row"][data-ticket-slug="HS2-NEW001"]')).toBeVisible();
 });
 
@@ -22642,7 +22727,7 @@ test('merges unrelated external ticket fields and offers an editable merge for t
   await inspector.getByRole('button', { name: 'Open Ticket Reader' }).evaluate((node) => {
     (node as HTMLElement).click();
   });
-  const reader = page.getByRole('dialog', { name: /Read and edit HS2-DEMO01/ });
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
   await expect(reader).toBeVisible();
   await reader.getByRole('button', { name: 'Edit Ticket details' }).click({ position: { x: 4, y: 4 } });
   editor = reader.getByRole('textbox', { name: 'Ticket details' });
@@ -23795,10 +23880,12 @@ test('aligns Status controls without duplicating badge insets and preserves sele
   await expectStatusGeometry(inspector);
   await captureInspectorStatus(inspector, 'target/visual-captures/hs2-ahadnk-status-blocked-narrow.png');
   await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const reader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' });
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
   await page.setViewportSize({ width: 390, height: 844 });
   await expectStatusGeometry(reader);
-  await captureInspectorStatus(reader, 'target/visual-captures/hs2-ahadnk-status-reader-mobile.png');
+  await reader
+    .locator('.ticket-info-panel__status-field')
+    .screenshot({ path: 'target/visual-captures/hs2-ahadnk-status-reader-mobile.png' });
 });
 
 test('matches Details label spacing to Category before and after editing (HS2-S6S709)', async ({ page }) => {
@@ -23845,7 +23932,7 @@ test('matches Details label spacing to Category before and after editing (HS2-S6
   await page.setViewportSize({ width: 1024, height: 700 });
   await exerciseDetails(sidebar, 'sidebar-narrow');
   await sidebar.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const reader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' });
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
   await page.setViewportSize({ width: 390, height: 844 });
   await exerciseDetails(reader, 'reader-mobile');
 });
@@ -23956,7 +24043,7 @@ test('links ticket numbers in the blocked reason without stealing its edit entry
   await inspector.getByRole('textbox', { name: 'Blocked Reason' }).blur();
   // The reader shows the same linked reason at a narrow phone width, and back to wide.
   await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const reader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' });
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
   for (const [label, width, height] of [
     ['reader-narrow', 390, 844],
     ['reader-wide-again', 1440, 900],
@@ -24075,10 +24162,10 @@ test('creates a regular note once after a typing pause', async ({ page }) => {
   await expect(inspector.locator('[data-component="note-composer"]')).toHaveCount(0);
   await inspector.screenshot({ path: 'target/visual-captures/hs2-ymngrh-note-autosave-1280.png' });
   await page.setViewportSize({ width: 390, height: 844 });
-  if ((await inspector.getAttribute('data-collapsed')) === 'true')
-    await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-  await expect(inspector).toBeInViewport({ ratio: 1 });
-  await inspector.screenshot({ path: 'target/visual-captures/hs2-ymngrh-note-autosave-390.png' });
+  const reader = await openTicketOnPhone(page, 'HS2-DEMO01');
+  await expect(reader).toBeInViewport({ ratio: 1 });
+  await expect(reader.getByText('Saved after quiet typing', { exact: true })).toBeVisible();
+  await reader.screenshot({ path: 'target/visual-captures/hs2-ymngrh-note-autosave-390.png' });
 });
 
 for (const width of [1280, 390]) {
@@ -24089,8 +24176,9 @@ for (const width of [1280, 390]) {
     const patches = await mockProject(page);
     await page.goto('/');
     await openMockedProject(page);
-    await page.getByText('Use real project tickets').click();
-    const inspector = page.locator('#app-right-rail');
+    const inspector = ticketSurface(page);
+    if (width === 390) await openTicketOnPhone(page, 'HS2-DEMO01');
+    else await page.getByText('Use real project tickets').click();
     const parent = inspector.locator('[data-component="note-card"][data-note-id="N1"]');
     const feedbackDialog = page.locator('[data-dialog-component="ai-feedback-dialog"]');
     await parent.getByRole('button', { name: 'Helpful — Keep Suggestions Like This' }).click();
@@ -24111,9 +24199,8 @@ for (const width of [1280, 390]) {
     await feedbackDisclosure(parent).getByText('AI Feedback', { exact: true }).click();
     await expect(parent.getByText('Keep the short status summary.')).toBeVisible();
     await page.reload();
-    if (width === 390)
-      await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-DEMO01"]').first().click();
-    const reloaded = page.locator('#app-right-rail [data-component="note-card"][data-note-id="N1"]');
+    if (width === 390) await openTicketOnPhone(page, 'HS2-DEMO01');
+    const reloaded = inspector.locator('[data-component="note-card"][data-note-id="N1"]');
     await expect(feedbackDisclosure(reloaded).getByText('AI Feedback', { exact: true })).toBeVisible();
     await expect(reloaded.getByText('Keep the short status summary.')).toBeHidden();
     const disclosure = feedbackDisclosure(reloaded).locator('summary');
@@ -24182,8 +24269,8 @@ for (const width of [1280, 390]) {
     await expect(reloaded.locator('[data-note-ai-feedback] [data-component="note-card"]')).toHaveCount(1);
     await expect(reloaded).toContainText('Withdrawn.');
     await reloaded.getByRole('button', { name: 'Delete Note' }).first().click();
-    await expect(page.locator('#app-right-rail [data-note-id="N1"]')).toHaveCount(0);
-    await expect(page.locator('#app-right-rail')).not.toContainText('Keep the short status summary.');
+    await expect(inspector.locator('[data-note-id="N1"]')).toHaveCount(0);
+    await expect(inspector).not.toContainText('Keep the short status summary.');
   });
 }
 
@@ -24221,7 +24308,9 @@ test('aligns the empty Notes text and preserves Add note before the first note e
     expect(geometry.paddingBlock).toEqual(['0px', '0px']);
     const clip = await notes.evaluate((node) => {
       const notes = node.getBoundingClientRect(),
-        inspector = node.closest('[data-component="ticket-inspector"], #app-right-rail')!.getBoundingClientRect();
+        inspector = node
+          .closest('[data-component="ticket-inspector"], #app-right-rail, [data-reader-part="content"]')!
+          .getBoundingClientRect();
       return { x: inspector.left, y: notes.top, width: inspector.width, height: notes.height };
     });
     await page.screenshot({ path: `target/visual-captures/hs2-d4vee8-empty-notes-${name}.png`, clip });
@@ -24242,7 +24331,7 @@ test('aligns the empty Notes text and preserves Add note before the first note e
   await expect(inspector.getByRole('textbox', { name: 'New note' })).toHaveCount(0);
   await expectEmptyNotes(inspector, 'after-cancel');
   await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const reader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' });
+  const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
   await page.setViewportSize({ width: 390, height: 844 });
   await expectEmptyNotes(reader, 'reader-mobile');
   await reader.getByRole('button', { name: 'Add Note', exact: true }).last().click();
@@ -24368,13 +24457,13 @@ test('wraps long titles while editing in the sidebar and reader at 1280 and 390 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.locator('[data-ticket-slug="HS2-DEMO01"]').first().click();
-    const inspector = page.locator('#app-right-rail');
+    const inspector = ticketSurface(page);
     const before = patches.length;
     const sidebarTitle = await editLongTitleThroughWrappingEditor(
       page,
       inspector,
       () => inspector.locator('[data-action="edit-ticket-title"]').dblclick(),
-      `Sidebar at ${width}: the ticket title editor wraps a long title onto every line the heading shows`,
+      `${width === 390 ? 'Phone reader' : 'Sidebar'} at ${width}: the ticket title editor wraps a long title onto every line the heading shows`,
       test.info().outputPath(`hs2-98zvpe-app-sidebar-editing-${width}.png`),
     );
     // One server write per finished edit, each with a single-line title.
@@ -24383,6 +24472,13 @@ test('wraps long titles while editing in the sidebar and reader at 1280 and 390 
     expect(titles.at(-1)).toBe(sidebarTitle);
     expect(titles.some((title) => /[\r\n]/.test(title))).toBe(false);
 
+    if (width === 390) {
+      await backOnPhone(page);
+      await expect(
+        page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-DEMO01"]').first(),
+      ).toContainText(sidebarTitle);
+      continue;
+    }
     await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
     const reader = page.getByRole('dialog').locator('[data-component="ticket-inspector-header"]');
     const readerBefore = patches.length;
@@ -24401,50 +24497,46 @@ test('wraps long titles while editing in the sidebar and reader at 1280 and 390 
   }
 });
 
-test('caps and discloses long mobile titles in the shipped inspector and reader (HS2-11F5F7)', async ({ page }) => {
+test('caps and discloses long mobile titles in the shipped phone reader (HS2-11F5F7)', async ({ page }) => {
   const patches = await mockProject(page);
   const longTitle =
-    'A long ticket title that fills more than three lines on a phone and can be expanded in the sidebar or reader independently';
+    'A long ticket title that fills more than three lines on a phone and can be expanded in the ticket reader';
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await openMockedProject(page);
-  await page.locator('[data-ticket-slug="HS2-DEMO01"]').first().click();
-  const inspector = page.locator('#app-right-rail');
+  const inspector = await openTicketOnPhone(page, 'HS2-DEMO01');
   await inspector.locator('[data-action="edit-ticket-title"]').dblclick();
   const editor = inspector.getByRole('textbox', { name: 'Ticket Title' });
   await editor.fill(longTitle);
   await editor.press('Enter');
   await expect.poll(() => patches.at(-1)?.title).toBe(longTitle);
 
-  const sidebar = inspector.locator('[data-ticket-title-disclosure]'),
-    sidebarTitle = sidebar.getByRole('heading', { name: longTitle }),
-    sidebarToggle = sidebar.getByRole('button', { name: 'Show full title' });
-  await expect(sidebarToggle).toBeVisible();
+  const reader = inspector.locator('[data-ticket-title-disclosure]'),
+    title = reader.getByRole('heading', { name: longTitle }),
+    toggle = reader.getByRole('button', { name: 'Show full title' });
+  await expect(toggle).toBeVisible();
   const heightInLines = (element: HTMLElement) => {
     const style = getComputedStyle(element);
     return element.getBoundingClientRect().height / parseFloat(style.lineHeight);
   };
-  expect(await sidebarTitle.evaluate(heightInLines)).toBeLessThanOrEqual(3.1);
-  await sidebar.screenshot({ path: test.info().outputPath('hs2-11f5f7-sidebar-collapsed-390.png') });
-  await sidebarToggle.click();
-  await expect(sidebar).toHaveAttribute('data-title-expanded', 'true');
-  expect(await sidebarTitle.evaluate(heightInLines)).toBeGreaterThan(3.1);
-  await sidebar.screenshot({ path: test.info().outputPath('hs2-11f5f7-sidebar-expanded-390.png') });
-  await sidebar.getByRole('button', { name: 'Collapse title' }).click();
-  await expect(sidebar).toHaveAttribute('data-title-expanded', 'false');
-  await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const reader = page.getByRole('dialog').locator('[data-ticket-title-disclosure]');
-  await expect(reader).toHaveAttribute('data-title-expanded', 'false');
+  expect(await title.evaluate(heightInLines)).toBeLessThanOrEqual(3.1);
   await reader.screenshot({ path: test.info().outputPath('hs2-11f5f7-reader-collapsed-390.png') });
-  await reader.getByRole('button', { name: 'Show full title' }).click();
+  await toggle.click();
   await expect(reader).toHaveAttribute('data-title-expanded', 'true');
+  expect(await title.evaluate(heightInLines)).toBeGreaterThan(3.1);
   await reader.screenshot({ path: test.info().outputPath('hs2-11f5f7-reader-expanded-390.png') });
-  await page.getByRole('button', { name: 'Close Ticket Reader' }).click();
-  await expect(reader).toBeHidden();
-  await expect(sidebar).toHaveAttribute('data-title-expanded', 'false');
+  await reader.getByRole('button', { name: 'Collapse title' }).click();
+  await expect(reader).toHaveAttribute('data-title-expanded', 'false');
+  await backOnPhone(page);
+  await openTicketOnPhone(page, 'HS2-DEMO01');
+  await expect(reader).toHaveAttribute('data-title-expanded', 'false');
+  await backOnPhone(page);
   await page.setViewportSize({ width: 1280, height: 844 });
+  const sidebar = page.locator('#app-right-rail [data-ticket-title-disclosure]');
   await expect(sidebar.getByRole('button', { name: 'Show full title' })).toBeHidden();
-  expect(await sidebarTitle.evaluate((node) => getComputedStyle(node).webkitLineClamp)).toBe('none');
+  expect(
+    await sidebar.getByRole('heading', { name: longTitle }).evaluate((node) => getComputedStyle(node).webkitLineClamp),
+  ).toBe('none');
   await page.screenshot({ path: test.info().outputPath('hs2-11f5f7-app-wide-1280.png'), fullPage: true });
 });
 
@@ -24467,6 +24559,41 @@ test('keeps the title editor on the surface that started the edit at 1280 and 39
         );
       });
   for (const width of [1280, 390]) {
+    if (width === 390) {
+      await page.setViewportSize({ width, height: 844 });
+      const phone = await openTicketOnPhone(page, 'HS2-DEMO01');
+      const title = phone.locator('[data-action="edit-ticket-title"]');
+      const initial = (await title.textContent())!.trim();
+      await title.dblclick();
+      const editor = phone.getByRole('textbox', { name: 'Ticket Title' });
+      await expect(editor).toBeFocused();
+      await expect(editor).toHaveJSProperty('value', initial);
+      await expect(page.getByRole('textbox', { name: 'Ticket Title' })).toHaveCount(1);
+      await expect.poll(() => ringVisible(editor)).toBe(true);
+      await page.screenshot({ path: test.info().outputPath('hs2-2m5bbn-reader-editing-390.png') });
+      await editor.fill('');
+      await editor.evaluate((node) => {
+        node.blur();
+      });
+      await expect(editor).not.toBeFocused();
+      await expect.poll(() => ringVisible(editor)).toBe(false);
+      await editor.fill('Phone reader only edit');
+      await editor.press('Enter');
+      await expect(editor).toHaveCount(0);
+      await expect.poll(() => patches.at(-1)?.title).toBe('Phone reader only edit');
+      await expect(phone.getByRole('heading', { name: 'Phone reader only edit' })).toBeVisible();
+      await backOnPhone(page);
+      const row = page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-DEMO01"]').first();
+      await expect(row).toContainText('Phone reader only edit');
+      await openTicketOnPhone(page, 'HS2-DEMO01');
+      await expect(editor).toHaveCount(0);
+      await title.dblclick();
+      await editor.fill(initial);
+      await editor.press('Enter');
+      await expect.poll(() => patches.at(-1)?.title).toBe(initial);
+      await backOnPhone(page);
+      continue;
+    }
     await page.setViewportSize({ width, height: 844 });
     await page.locator('[data-ticket-slug="HS2-DEMO01"]').first().click();
     const sidebarTitle = inspector.locator('[data-action="edit-ticket-title"]');
@@ -24638,31 +24765,34 @@ test('edits and clears the Started phase without changing lifecycle status', asy
   await page
     .locator('[data-column-id="started"] [data-ticket-slug="HS2-DEMO01"]')
     .screenshot({ path: 'target/visual-captures/hs2-hhkjsc-column-wide.png' });
+  await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-  await inspector.getByRole('tab', { name: 'Timeline' }).click();
-  await expect(inspector.locator('[data-component="ticket-timeline"]')).toContainText('Initial testing');
-  await inspector.screenshot({ path: 'target/visual-captures/hs2-6t2vjm-phase-timeline-narrow.png' });
-  await inspector.getByRole('tab', { name: 'Info' }).click();
-  await inspector
+  const pushed = phoneTicketView(page),
+    phoneStatus = pushed.locator('.ticket-status-menu'),
+    phonePhase = phoneStatus.locator('[data-component="status-badge"]');
+  await pushed.getByRole('tab', { name: 'Timeline' }).click();
+  await expect(pushed.locator('[data-component="ticket-timeline"]')).toContainText('Initial testing');
+  await pushed.screenshot({ path: 'target/visual-captures/hs2-6t2vjm-phase-timeline-narrow.png' });
+  await pushed.getByRole('tab', { name: 'Info' }).click();
+  await pushed
     .locator('.ticket-info-panel__metadata')
     .screenshot({ path: 'target/visual-captures/hs2-hhkjsc-phase-narrow.png' });
-  await status.locator('[data-inspector-status-menu] > button').click();
-  await status.locator('[data-ticket-status="started"]').hover();
+  await phoneStatus.locator('[data-inspector-status-menu] > button').click();
+  await phoneStatus.locator('[data-ticket-status="started"]').hover();
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'target/visual-captures/hs2-hhkjsc-menu-narrow.png' });
-  await status.locator('[data-started-phase=""]').click();
+  await phoneStatus.locator('[data-started-phase=""]').click();
   await expect.poll(() => patches.at(-1)?.started_phase).toBeNull();
-  await expect(phase).toHaveText('Started');
+  await expect(phonePhase).toHaveText('Started');
   expect(patches.every((patch) => !('status' in patch))).toBe(true);
-  await status.locator('[data-inspector-status-menu] > button').click();
-  await status.locator('[data-ticket-status="completed"]').click();
-  await expect(phase).toHaveText('Completed');
-  await status.locator('[data-inspector-status-menu] > button').click();
-  await status.locator('[data-ticket-status="started"]').hover();
-  await status.locator('[data-started-phase="planning"]').click();
+  await phoneStatus.locator('[data-inspector-status-menu] > button').click();
+  await phoneStatus.locator('[data-ticket-status="completed"]').click();
+  await expect(phonePhase).toHaveText('Completed');
+  await phoneStatus.locator('[data-inspector-status-menu] > button').click();
+  await phoneStatus.locator('[data-ticket-status="started"]').hover();
+  await phoneStatus.locator('[data-started-phase="planning"]').click();
   await expect.poll(() => patches.at(-1)).toMatchObject({ status: 'started', started_phase: 'planning' });
-  await expect(phase).toHaveText('Planning');
+  await expect(phonePhase).toHaveText('Planning');
 });
 
 test('opens a checkout, discovers its source, and drives real shell ticket flows', async ({ page }) => {
@@ -24697,8 +24827,8 @@ test('opens a checkout, discovers its source, and drives real shell ticket flows
   const timeline = page.locator('[data-component="ticket-timeline"]');
   const firstDuration = timeline.locator('[data-entry-id="01-created"] .ticket-timeline__duration');
   await expect(firstDuration).toHaveText('30m');
-  const durationOffsetFromConnectorCenter = () =>
-    timeline.evaluate((node) => {
+  const durationOffsetFromConnectorCenter = (surface = timeline) =>
+    surface.evaluate((node) => {
       const labels = node.querySelectorAll('.ticket-timeline__duration');
       return Math.max(
         ...Array.from(labels, (label) => {
@@ -24722,15 +24852,20 @@ test('opens a checkout, discovers its source, and drives real shell ticket flows
   await expect(timeline.getByText('Moved to backlog', { exact: true })).toBeVisible();
   await expect(timeline).not.toContainText('Status changed from Completed to Backlog');
   await page.screenshot({ path: 'target/visual-captures/hs2-szycjv-timeline-wide.png' });
+  await page.locator('#app-right-rail').getByRole('button', { name: 'Open Ticket Reader' }).click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-  await expect(page.locator('[data-component="ticket-timeline"]')).toBeVisible();
-  await expect.poll(durationOffsetFromConnectorCenter).toBeLessThan(2);
+  const pushed = phoneTicketView(page);
+  await pushed.getByRole('tab', { name: 'Timeline' }).click();
+  const phoneTimeline = pushed.locator('[data-component="ticket-timeline"]');
+  await expect(phoneTimeline.getByText('Moved to backlog', { exact: true })).toBeVisible();
+  await expect.poll(() => durationOffsetFromConnectorCenter(phoneTimeline)).toBeLessThan(2);
   await page.screenshot({ path: 'target/visual-captures/hs2-szycjv-timeline-narrow.png' });
-  await page.getByRole('tab', { name: 'Info' }).click();
-  await expect(activityNote).toBeVisible();
+  await pushed.getByRole('tab', { name: 'Info' }).click();
+  await expect(pushed.locator('article[data-note-id="N1"]')).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-a32eak-activity-note-narrow.png', fullPage: true });
+  await backOnPhone(page);
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('#app-right-rail').getByRole('tab', { name: 'Info' }).click();
   await page.getByRole('button', { name: 'New ticket…' }).click();
   await page.locator('input[name="new-ticket-title"]').evaluate((node: HTMLElement & { value: string }) => {
     node.value = '[client] [Needs Review] Created from the real shell';
@@ -24789,7 +24924,8 @@ test('adapts the production AppShell below the former 1024 by 600 desktop floor'
   expect(bounds?.height).toBe(500);
   await expect(shell).toHaveAttribute('data-mobile', 'true');
   await expect(shell.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
-  await expect(shell.locator('#app-right-rail')).toHaveAttribute('data-collapsed', 'true');
+  await expect(shell.locator('#app-right-rail')).toHaveCount(0);
+  await expect(phoneTopView(page)).toBeVisible();
   await expect(page.locator('kui-select[name="mobile-project"]')).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 600 });
   await page.waitForTimeout(300);
@@ -26729,7 +26865,7 @@ test('reflows the shell and drawer chat across the phone breakpoint without a re
   await expect(page.locator('kui-select[name="mobile-project"]')).toBeVisible();
   await expect(page.locator('[data-tab-kind="project"]')).toHaveCount(0);
   await expect(page.locator('#app-left-rail')).toHaveAttribute('data-presentation', 'overlay');
-  await expect(page.locator('#app-right-rail')).toHaveAttribute('data-collapsed', 'true');
+  await expect(page.locator('#app-right-rail')).toHaveCount(0);
   await expect(embedded).toContainText('The event stream remains authoritative.');
   await expect
     .poll(() =>
@@ -26740,7 +26876,7 @@ test('reflows the shell and drawer chat across the phone breakpoint without a re
     )
     .toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-  // The rails slide out as overlays; once settled, the workspace spans the whole phone width.
+  // With the project sidebar closed, the workspace spans the whole phone width.
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -29065,7 +29201,8 @@ for (const width of [1280, 390])
     test(`preserves newer ${intent} focus when reader return arrives late at ${width}px (HS2-FRFPA5)`, async ({
       page,
     }) => {
-      const delivery = await holdReaderReturnFocus(page);
+      const phone = width === 390;
+      const delivery = await holdReaderReturnFocus(page, phone);
       try {
         await mockProject(page);
         await page.setViewportSize({ width, height: 900 });
@@ -29077,8 +29214,8 @@ for (const width of [1280, 390])
         // page stays responsive; a 10 s per-click cap turned that delay into a failure.
         await test.step('Select the workspace ticket', () => row.click());
         const opener = page.getByRole('button', { name: 'Open Ticket Reader', exact: true });
-        await test.step('Open the selected ticket reader', () => opener.click());
-        const reader = page.locator('[data-component="ticket-reader"][data-reader-active="true"]');
+        if (!phone) await test.step('Open the selected ticket reader', () => opener.click());
+        const reader = ticketReader(page, 'Read and edit HS2-DEMO01');
         await expect(reader).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(reader).toBeHidden();
@@ -29088,12 +29225,6 @@ for (const width of [1280, 390])
         await expect
           .poll(() => page.evaluate(() => !document.querySelector('wa-dialog[open], dialog:modal')))
           .toBe(true);
-        // HS2-CSP42A separately covers invoking search from the compact inspector.
-        // This case exercises newer intent in a workspace the user has revealed.
-        if (width === 390)
-          await test.step('Reveal the phone workspace after reader close', async () => {
-            await page.getByRole('button', { name: 'Hide Ticket Inspector', exact: true }).click();
-          });
         await test.step(`Open the newer ${intent} editor`, async () => {
           if (intent === 'keyboard') await page.keyboard.press('ControlOrMeta+k');
           else await page.getByRole('button', { name: 'New ticket…', exact: true }).click();
@@ -29153,6 +29284,7 @@ for (const width of [1280, 390])
               .poll(() => page.evaluate(() => !document.activeElement?.closest('[data-component="search-field"]')))
               .toBe(true);
             await expect(editor).toBeHidden();
+            if (phone) await backOnPhone(page);
           });
         } else {
           await editor.fill('Synthetic draft after reader close');
@@ -29177,12 +29309,8 @@ for (const width of [1280, 390])
             .click();
           await expect(editor).toBeHidden();
         }
-        if (width === 390) {
-          const hideInspector = page.getByRole('button', { name: 'Hide Ticket Inspector', exact: true });
-          if (await hideInspector.isVisible()) await hideInspector.click();
-        }
         await test.step('Select the workspace ticket', () => row.click());
-        await test.step('Open the selected ticket reader', () => opener.click());
+        if (!phone) await test.step('Open the selected ticket reader', () => opener.click());
         await expect(reader).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(reader).toBeHidden();
@@ -29231,9 +29359,11 @@ test('renders canonical attachment references for filenames containing backticks
   await expect(reference).toHaveAttribute('href', /\/attachments\/A-BACKTICK$/);
   await inspector.screenshot({ path: 'target/visual-captures/hs2-h2ptvz-backtick-reference-wide.png' });
   await page.setViewportSize({ width: 760, height: 700 });
-  await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-DEMO01"]').click();
-  await expect(reference).toBeVisible();
-  await inspector.screenshot({ path: 'target/visual-captures/hs2-h2ptvz-backtick-reference-narrow.png' });
+  const pushed = await openTicketOnPhone(page, 'HS2-DEMO01');
+  const pushedReference = pushed.getByRole('link', { name: filename });
+  await expect(pushedReference).toBeVisible();
+  await expect(pushedReference).toHaveAttribute('href', /\/attachments\/A-BACKTICK$/);
+  await pushed.screenshot({ path: 'target/visual-captures/hs2-h2ptvz-backtick-reference-narrow.png' });
 });
 
 test('crops a gallery image and restores hidden original annotations (HS2-VFBYZY, HS2-KGC823) @ci-smoke', async ({
@@ -29627,11 +29757,13 @@ test('draws, edits, resizes, and deletes durable image annotations in the full-s
   await activity.scrollIntoViewIfNeeded();
   await inspector.screenshot({ path: 'target/visual-captures/hs2-grgdze-annotation-note-wide.png' });
   await page.setViewportSize({ width: 940, height: 844 });
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-  await activity.scrollIntoViewIfNeeded();
-  await inspector.screenshot({ path: 'target/visual-captures/hs2-grgdze-annotation-note-narrow.png' });
-  await page.getByRole('tab', { name: /Attachments/ }).click();
-  await page.getByRole('button', { name: 'Open proof.png in media gallery' }).click();
+  const pushed = await openTicketOnPhone(page, 'HS2-DEMO01');
+  const pushedActivity = pushed.locator('article').filter({ hasText: 'Annotations changed for' }).last();
+  await expect(pushedActivity.getByRole('link', { name: 'attachment:proof.png' })).toBeVisible();
+  await pushedActivity.scrollIntoViewIfNeeded();
+  await pushed.screenshot({ path: 'target/visual-captures/hs2-grgdze-annotation-note-narrow.png' });
+  await pushed.getByRole('tab', { name: /Attachments/ }).click();
+  await pushed.getByRole('button', { name: 'Open proof.png in media gallery' }).click();
   await gallery.getByRole('button', { name: 'Annotate media' }).click();
   await gallery.getByRole('button', { name: 'Finish markup' }).click();
   await page.waitForTimeout(200);
@@ -29716,9 +29848,9 @@ test('keeps the markup-saved toast clear of the gallery zoom controls at wide an
     [390, 844],
   ] as const) {
     await page.setViewportSize({ width, height });
-    if (width < 940) await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-    await page.getByRole('tab', { name: /Attachments/ }).click();
-    await page.getByRole('button', { name: 'Open proof.png in media gallery' }).click();
+    const ticket = width < 1024 ? await openTicketOnPhone(page, 'HS2-DEMO01') : page.locator('#app-right-rail');
+    await ticket.getByRole('tab', { name: /Attachments/ }).click();
+    await ticket.getByRole('button', { name: 'Open proof.png in media gallery' }).click();
     await gallery.getByRole('button', { name: 'Annotate media' }).click();
     await gallery.getByRole('button', { name: 'Add rectangle' }).click();
     const box = (await gallery.locator('[data-gallery-annotation-surface="true"]').boundingBox())!;
@@ -29806,12 +29938,11 @@ test('keeps a toast dismissible over the modal media gallery and lifts one alrea
     await gallery.getByRole('button', { name: 'Finish markup' }).click();
     await expect(toast).toContainText(/saved\./);
   };
-  const openGallery = async () => {
-    // At phone width the inspector overlay closes with the gallery; reopen it first.
-    const showInspector = page.getByRole('button', { name: 'Show Ticket Inspector' });
-    if ((page.viewportSize()?.width ?? 0) < 940 && (await showInspector.isVisible())) await showInspector.click();
-    await page.getByRole('tab', { name: /Attachments/ }).click();
-    await page.getByRole('button', { name: 'Open proof.png in media gallery' }).click();
+  const openGallery = async (phone: boolean) => {
+    if (phone && (await phoneTicketView(page).count()) === 0) await openTicketOnPhone(page, 'HS2-DEMO01');
+    const reader = ticketSurface(page);
+    await reader.getByRole('tab', { name: /Attachments/ }).click();
+    await reader.getByRole('button', { name: 'Open proof.png in media gallery' }).click();
     await expect(gallery).toBeVisible();
   };
   for (const [width, height] of [
@@ -29819,9 +29950,9 @@ test('keeps a toast dismissible over the modal media gallery and lifts one alrea
     [390, 844],
   ] as const) {
     await page.setViewportSize({ width, height });
-    // HS2-T7GHJQ: wait for the responsive inspector state before deciding whether to open it.
+    // Wait for the workspace presentation before checking for a pushed reader (HS2-T7GHJQ).
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await openGallery();
+    await openGallery(width < 1024);
     // A toast raised over the open gallery is part of the modal surface: focusable and clickable.
     await saveMarkup();
     await expect.poll(clearsFooter).toBe(true);
@@ -29841,7 +29972,7 @@ test('keeps a toast dismissible over the modal media gallery and lifts one alrea
     await expect(gallery).toHaveCount(0);
     await expect(toast).toBeVisible();
     await expect(page.locator('body > wa-toast')).toHaveCount(1);
-    await openGallery();
+    await openGallery(width < 1024);
     await expect(page.locator('dialog[data-component="attachment-gallery"] wa-toast')).toHaveCount(1);
     await expect(toast).toBeVisible();
     await expect.poll(clearsFooter).toBe(true);
@@ -30524,7 +30655,7 @@ test('links ticket references in details and notes and layers the referenced tic
   );
 });
 
-test('pushes, covers, and pops native reader layers with Escape at desktop and phone widths (HS2-F25C3V)', async ({
+test('pushes, covers, and pops reader layers with Escape in the desktop dialog and phone stack (HS2-F25C3V)', async ({
   page,
 }) => {
   await mockProject(page);
@@ -30546,27 +30677,35 @@ test('pushes, covers, and pops native reader layers with Escape at desktop and p
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-DEMO01"]').click();
-    await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-    const layers = page.locator('dialog.ticket-reader-dialog');
+    const phone = width === 390;
+    if (!phone) await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
+    const layers = phone ? phoneReaderViews(page) : page.locator('dialog.ticket-reader-dialog');
+    const active = phone ? 'data-nav-active' : 'data-stack-active';
     await expect(layers).toHaveCount(1);
     await layers.last().getByRole('link', { name: 'HS2-BACK01' }).click();
     await expect(layers).toHaveCount(2);
-    await expect(layers.nth(0)).toHaveAttribute('aria-modal', 'false');
-    await expect(layers.nth(0)).toHaveAttribute('inert', '');
-    await expect(layers.nth(1)).toHaveAttribute('aria-modal', 'true');
+    if (phone) {
+      await expect(layers.nth(0)).not.toHaveAttribute(active, 'true');
+      await expect(layers.nth(1)).toHaveAttribute(active, 'true');
+    } else {
+      await expect(layers.nth(0)).toHaveAttribute('aria-modal', 'false');
+      await expect(layers.nth(0)).toHaveAttribute('inert', '');
+      await expect(layers.nth(1)).toHaveAttribute('aria-modal', 'true');
+    }
     await layers.nth(1).getByRole('link', { name: 'HS2-ARCH01' }).click();
     await expect(layers).toHaveCount(3);
-    await expect(layers.nth(2)).toHaveAttribute('data-stack-active', 'true');
-    await expect.poll(async () => (await layers.nth(2).boundingBox())?.x).toBe(width === 390 ? 16 : 128);
+    await expect(layers.nth(2)).toHaveAttribute(active, 'true');
+    await expect.poll(async () => (await layers.nth(2).boundingBox())?.x).toBe(phone ? 0 : 128);
     await page.screenshot({ path: `target/visual-captures/hs2-f25c3v-reader-stack-${width}.png`, fullPage: true });
     await page.keyboard.press('Escape');
     await expect(layers).toHaveCount(2);
-    await expect(layers.nth(1)).toHaveAttribute('data-stack-active', 'true');
+    await expect(layers.nth(1)).toHaveAttribute(active, 'true');
     await page.keyboard.press('Escape');
     await expect(layers).toHaveCount(1);
-    await expect(layers.nth(0)).toHaveAttribute('data-stack-active', 'true');
+    await expect(layers.nth(0)).toHaveAttribute(active, 'true');
     await page.keyboard.press('Escape');
-    await expect(layers.nth(0)).not.toHaveAttribute('open');
+    if (phone) await expect(layers).toHaveCount(0);
+    else await expect(layers.nth(0)).not.toHaveAttribute('open');
   }
 });
 
@@ -30717,14 +30856,14 @@ test('renders attachment identity from a selected real ticket', async ({ page })
     .screenshot({ path: 'target/visual-captures/hs2-vqvf5b-attachment-menu-wide.png' });
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 940, height: 844 });
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
+  const pushed = await openTicketOnPhone(page, 'HS2-DEMO01');
+  await pushed.getByRole('tab', { name: /Attachments/ }).click();
   await item.scrollIntoViewIfNeeded();
   await more.click();
   await expect(attachmentMenu.getByRole('menuitem', { name: attachmentRevealLabel })).toBeVisible();
-  await page
-    .locator('#app-right-rail')
-    .screenshot({ path: 'target/visual-captures/hs2-vqvf5b-attachment-menu-narrow.png' });
+  await pushed.screenshot({ path: 'target/visual-captures/hs2-vqvf5b-attachment-menu-narrow.png' });
   await page.keyboard.press('Escape');
+  await backOnPhone(page);
   await page.setViewportSize({ width: 1280, height: 720 });
   // Narrow the inspector body inside the right rail's panel content (HS2-QQW6CT).
   await page.locator('#app-right-rail [data-component="ticket-inspector-body"]').evaluate((node: HTMLElement) => {
@@ -30773,15 +30912,19 @@ test('renders attachment identity from a selected real ticket', async ({ page })
   await zone.scrollIntoViewIfNeeded();
   await zone.screenshot({ path: 'target/visual-captures/hs2-p413mb-drop-hover-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-  await surface.evaluate((node) => {
+  const phone = await openTicketOnPhone(page, 'HS2-DEMO01');
+  await phone.getByRole('tab', { name: /Attachments/ }).click();
+  const phoneSurface = phone.locator('[data-component="ticket-attachments"]');
+  const phoneDropZone = phoneSurface.locator('[data-component="file-drop-zone"]');
+  await phoneSurface.evaluate((node) => {
     const transfer = new DataTransfer();
     transfer.items.add(new File(['hover'], 'hover.txt', { type: 'text/plain' }));
     node.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }));
   });
-  await expect(zone).toHaveAttribute('data-dragging', 'true');
-  await zone.scrollIntoViewIfNeeded();
-  await zone.screenshot({ path: 'target/visual-captures/hs2-p413mb-drop-hover-phone.png' });
+  await expect(phoneDropZone).toHaveAttribute('data-dragging', 'true');
+  await phoneDropZone.scrollIntoViewIfNeeded();
+  await phoneDropZone.screenshot({ path: 'target/visual-captures/hs2-p413mb-drop-hover-phone.png' });
+  await backOnPhone(page);
   await page.setViewportSize({ width: 1280, height: 720 });
   await surface.evaluate((node) => {
     const transfer = new DataTransfer();
@@ -33685,9 +33828,9 @@ test('HS2-RNR35H keeps the project tab and New ticket label in the narrow board 
   await page.setViewportSize({ width: 800, height: 900 });
   await expect(launcher).toHaveCount(0);
   await expect(page.locator('.project-tab-bar--mobile')).toBeVisible();
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+  await expect(inspector).toHaveCount(0);
   await expect(page.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
-  // The rails slide out as overlays; capture the settled phone layout, not the slide.
+  // Wait until the project sidebar finishes closing before capturing.
   await page.evaluate(() =>
     Promise.allSettled(
       document
@@ -36686,13 +36829,11 @@ test('keeps the Settings work area at its resting x when a control takes focus a
   await expect.poll(() => panelExtent(leftRail).then((extent) => extent.left)).toBe(0);
   await expect(workspace).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-dyg55s-permissions-1280.png', animations: 'disabled' });
-  // Narrow: both rails collapse with Kerf's 200ms slide. Until it ends their surfaces still cover the
-  // work area's edges, which is the transient "shift" this ticket saw; the work area itself never moves.
+  // On phones the inspector disappears and the project sidebar finishes its closing slide.
   await page.setViewportSize({ width: 760, height: 720 });
   await expect(leftRail).toHaveAttribute('data-collapsed', 'true');
-  await expect(rightRail).toHaveAttribute('data-collapsed', 'true');
+  await expect(rightRail).toHaveCount(0);
   await expect.poll(() => panelExtent(leftRail).then((extent) => extent.right <= 0)).toBe(true);
-  await expect.poll(() => panelExtent(rightRail).then((extent) => extent.left >= 760)).toBe(true);
   const resting = await restingX();
   expect(resting).toEqual({ main: 0, workspace: 16, documentScroll: 0, scrolled: [] });
   await expect(main).toHaveJSProperty('scrollLeft', 0);
@@ -38362,10 +38503,11 @@ test('autosaves a production attachment label once on blur, page hide, and Enter
   await expect(readerBatch.getByRole('button', { name: 'Edit Batch Label Reader label' })).toBeVisible();
   await page.getByRole('button', { name: 'Close Ticket Reader' }).click();
 
-  // At 390 the inspector overlay edits the same way; Escape restores the label and writes nothing.
+  // The phone reader edits the same way; Escape restores the label and writes nothing.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('[data-ticket-slug="HS2-DEMO01"]').first().click();
-  const narrow = page.locator('#app-right-rail').locator('[data-attachment-group-drop-target]').first();
+  const ticket = await openTicketOnPhone(page, 'HS2-DEMO01');
+  await ticket.getByRole('tab', { name: /Attachments/ }).click();
+  const narrow = ticket.locator('[data-attachment-group-drop-target]').first();
   await narrow.getByRole('button', { name: 'Edit Batch Label Reader label' }).dblclick();
   const narrowEditor = narrow.getByRole('textbox', { name: /^Batch Label for/ });
   await expect(narrowEditor).toBeFocused();
@@ -38376,22 +38518,17 @@ test('autosaves a production attachment label once on blur, page hide, and Enter
   await expect(narrow.getByRole('heading', { level: 3 })).toHaveText('Reader label');
   await expect.poll(storedDraft).toEqual([]);
   expect(writes).toHaveLength(4);
-  // That Escape finished only the edit: the inspector overlay stays open (HS2-Q2T01A).
-  const rail = page.locator('#app-right-rail');
-  await expect(rail).toHaveAttribute('data-presentation', 'overlay');
-  await expect(rail).toHaveAttribute('data-collapsed', 'false');
-  // The title editor finishes the same way: Escape leaves the field (its blur autosaves) and the overlay
-  // stays open.
-  await rail.locator('[data-action="edit-ticket-title"]').first().dblclick();
-  const titleField = rail.locator('[name="ticket-title"]');
+  // Escape finishes each edit before it can pop the ticket (HS2-Q2T01A).
+  await expect(ticket).toBeVisible();
+  await ticket.locator('[data-action="edit-ticket-title"]').first().dblclick();
+  const titleField = ticket.locator('[name="ticket-title"]');
   await expect(titleField).toBeFocused();
   await titleField.press('Escape');
   await expect(titleField).toHaveCount(0);
-  await expect(rail).toHaveAttribute('data-collapsed', 'false');
-  await page.screenshot({ path: test.info().outputPath('hs2-q2t01a-overlay-kept-390.png') });
-  // A second Escape, outside any editor, dismisses the overlay as before.
+  await expect(ticket).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('hs2-q2t01a-stack-kept-390.png') });
   await page.keyboard.press('Escape');
-  await expect(rail).toHaveAttribute('data-collapsed', 'true');
+  await expect(phoneReaderViews(page)).toHaveCount(0);
 });
 
 test('keeps an unmergeable attachment label recovery copy in a conflict card and auto-merges a disjoint one (HS2-9DQXGY)', async ({
@@ -38675,7 +38812,12 @@ test('moves a media thumbnail between batches and removes active media from its 
   expect(uploads).toHaveLength(0);
   await attachments.screenshot({ path: 'target/visual-captures/hs2-9pa2kd-media-move-wide.png' });
   await page.setViewportSize({ width: 760, height: 640 });
-  await attachments.screenshot({ path: 'target/visual-captures/hs2-9pa2kd-media-move-narrow.png' });
+  const pushed = await openTicketOnPhone(page, 'HS2-DEMO01');
+  await pushed.getByRole('tab', { name: /Attachments/ }).click();
+  await pushed
+    .locator('[data-component="ticket-attachments"]')
+    .screenshot({ path: 'target/visual-captures/hs2-9pa2kd-media-move-narrow.png' });
+  await backOnPhone(page);
   await page.setViewportSize({ width: 1280, height: 720 });
   await thumbnail.click();
   const gallery = page.getByRole('dialog', { name: /proof.png/ });
@@ -39176,7 +39318,7 @@ test('creates and reviews a durable follow-up through the real app (HS2-2Z11A5)'
     ] as const) {
       await page.setViewportSize({ width, height });
       await page.goto(`/?store=demo-checkout&ticket=${source.slug}`);
-      const reader = page.locator('[data-component="ticket-reader"][data-reader-active="true"]');
+      const reader = ticketReader(page, `Read and edit ${source.slug}`);
       await expect(reader).toBeVisible();
       await reader.getByRole('tab', { name: 'Code Review' }).click();
       await expect(reader.locator('[data-component="ticket-code-review"]')).toContainText('Synthetic follow-up ticket');
@@ -39291,7 +39433,7 @@ test('shows recorded completion confidence through the real server (HS2-DWTJ43)'
     await expect(header.locator('[data-band="verified"]')).toBeVisible();
     // The reader composition renders the same header and note badges.
     await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-    const reader = page.getByRole('dialog').filter({ has: page.locator('[data-component="ticket-inspector"]') });
+    const reader = ticketReader(page, `Read and edit ${created.slug}`);
     await expect(reader.locator('.ticket-inspector__confidence')).toHaveAttribute('data-confidence', '93');
     await expect(reader.locator(`article[data-note-id="${first.id}"] [data-confidence-badge]`)).toHaveText('48%');
     await page.waitForTimeout(500); // let the reader's open transition settle before capturing evidence
@@ -40310,7 +40452,7 @@ test('a quoting feedback reply clears Needs review through the real server (HS2-
     await expect(row.locator('.ticket-list-row__feedback')).toContainText('Needs review');
     await row.click();
     await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-    const reader = page.getByRole('dialog').filter({ has: page.locator('[data-component="ticket-inspector"]') }),
+    const reader = ticketReader(page),
       inspector = reader.locator('[data-component="ticket-inspector"]'),
       note = reader.locator(`article[data-note-id="${requestNote.id}"]`);
     await expect(inspector).toHaveAttribute('data-needs-review', 'true');
@@ -40342,10 +40484,13 @@ test('a quoting feedback reply clears Needs review through the real server (HS2-
     await replyCard.scrollIntoViewIfNeeded();
     await reader.screenshot({ path: 'target/visual-captures/hs2-avxycb-feedback-answered-wide.png' });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(inspector).toHaveAttribute('data-needs-review', 'false');
+    await expect(phoneTopReader(page).locator('[data-component="ticket-inspector-header"]')).toHaveAttribute(
+      'data-needs-review',
+      'false',
+    );
     await replyCard.scrollIntoViewIfNeeded();
     await reader.screenshot({ path: 'target/visual-captures/hs2-avxycb-feedback-answered-mobile.png' });
-    await page.getByRole('button', { name: 'Close Ticket Reader' }).click();
+    await backOnPhone(page);
     await expect(row.locator('.ticket-list-row__feedback')).toHaveCount(0);
     await page.reload();
     await expect(row).toBeVisible();
@@ -40573,18 +40718,16 @@ test('keeps Add project beside the last project tab on dashboard project strips 
   }
 });
 
-test('keeps the gallery zoom and markup toolbars visible on a phone while the inspector overlay is open (HS2-5TYNAS)', async ({
+test('keeps the gallery zoom and markup toolbars visible on a phone from a pushed ticket (HS2-5TYNAS)', async ({
   page,
 }, testInfo) => {
   await mockProject(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await openMockedProject(page);
-  // Tapping the ticket opens the inspector as a Workbench rail overlay, which covers the work area.
-  await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
-  await expect(page.locator('#app-right-rail')).toHaveAttribute('data-collapsed', 'false');
-  await page.getByRole('tab', { name: /Attachments/ }).click();
-  await page.getByRole('button', { name: 'Open proof.png in media gallery' }).click();
+  const ticket = await openTicketOnPhone(page, 'HS2-DEMO01');
+  await ticket.getByRole('tab', { name: /Attachments/ }).click();
+  await ticket.getByRole('button', { name: 'Open proof.png in media gallery' }).click();
   const gallery = page.getByRole('dialog', { name: /Image 1 of 1: proof.png/ }),
     zoom = gallery.getByRole('toolbar', { name: 'Media Zoom' });
   await expect(zoom).toBeVisible();
@@ -41945,7 +42088,9 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
     await expect.poll(async () => (await noteOf(activity.id))?.confidence).toBeUndefined();
     await page.locator('#app-right-rail').getByRole('button', { name: 'Open Ticket Reader' }).click();
     await page.setViewportSize({ width: 390, height: 800 });
-    const readerCard = page.getByRole('dialog').locator(`article[data-note-id="${regular.id}"]`);
+    const readerCard = ticketReader(page, `Read and edit ${created.slug}`).locator(
+      `article[data-note-id="${regular.id}"]`,
+    );
     await readerCard.focus();
     await page.keyboard.press('ContextMenu');
     await page.getByRole('menuitem', { name: /Change Type/ }).click();
@@ -42258,21 +42403,14 @@ test('preserves explicit note kinds and infers omitted UI requests through the r
     await desktopCapture('medium', 1100);
     await page.setViewportSize({ width: 390, height: 900 });
     await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-    await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+    await expect(inspector).toHaveCount(0);
     await expect
       .poll(async () => {
         const box = (await leftContent.boundingBox())!;
         return Math.round(box.x + box.width);
       })
       .toBe(0);
-    await expect.poll(async () => Math.round((await rightContent.boundingBox())!.x)).toBeGreaterThanOrEqual(390);
-    await page.locator(`[data-ticket-slug="${created.slug}"]`).first().click();
-    await expect(inspector).toHaveAttribute('data-collapsed', 'false');
-    await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toHaveAttribute('open', '');
-    await expect(dialog).not.toHaveAttribute('data-kui-dialog-motion');
-    const reader = dialog.locator('[data-component="ticket-inspector"]');
+    const reader = await openTicketOnPhone(page, created.slug);
     await expect(reader.locator(`article[data-note-id="${original.id}"]`)).toBeInViewport();
     await expect(reader.locator('[data-component="ticket-inspector-header"]')).toHaveAttribute(
       'data-needs-review',
@@ -42286,7 +42424,7 @@ test('preserves explicit note kinds and infers omitted UI requests through the r
       .toBe(true);
     expect(await page.evaluate(() => window.scrollX)).toBe(0);
     await page.screenshot({ path: test.info().outputPath('hs2-cv5nmc-narrow.png') });
-    await page.getByRole('button', { name: 'Close Ticket Reader' }).click();
+    await backOnPhone(page);
     await desktopCapture('wide-again', 1440);
   } finally {
     await server.stop(page);
@@ -42380,14 +42518,16 @@ test('keeps the list Needs review marker aligned with details after a kind corre
       // Capture the resting layout, not a frame of the rail collapse/restore motion.
       const narrow = width < 600;
       await expect(sidebar).toHaveAttribute('data-collapsed', String(narrow));
-      await expect(inspector).toHaveAttribute('data-collapsed', String(narrow));
       await expect(leftContent).toHaveCSS('transform', narrow ? /matrix/ : 'none');
-      await expect
-        .poll(async () => {
-          const box = (await rightContent.boundingBox())!;
-          return narrow ? Math.round(box.x) >= width : Math.round(box.x + box.width) <= width;
-        })
-        .toBe(true);
+      if (narrow) await expect(inspector).toHaveCount(0);
+      else {
+        await expect(inspector).toHaveAttribute('data-collapsed', 'false');
+        await expect
+          .poll(async () =>
+            Math.round((await rightContent.boundingBox())!.x + (await rightContent.boundingBox())!.width),
+          )
+          .toBeLessThanOrEqual(width);
+      }
       await expect(rowMarker(legacyTicket.slug)).toBeInViewport();
       await expect(rowMarker(explicitTicket.slug)).toHaveCount(0);
       expect(await page.evaluate(() => window.scrollX)).toBe(0);
@@ -42689,7 +42829,7 @@ test('resolves a stale No Response Needed without a doomed write after its reque
     await page.locator(`[data-ticket-slug="${created.slug}"]`).first().click();
     const inspector = page.locator('#app-right-rail');
     await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = ticketReader(page, `Read and edit ${created.slug}`);
     const dismiss = dialog.getByRole('button', { name: 'No Response Needed' });
     await expect(dismiss).toBeVisible();
     await dialog.getByRole('textbox', { name: 'Feedback response', exact: true }).fill('A local reply to discard');

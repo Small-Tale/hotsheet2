@@ -6,6 +6,7 @@ import {
   releaseInspectorResizeDelivery,
 } from './inspector-resize-delivery';
 import { openMockedProject } from './open-mocked-project';
+import { backOnPhone, openTicketOnPhone, phoneTicketView } from './phone-stack';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 // HS2-9S8CV1: a real Markdown checkout 409 names the ticket in its message (`ticket '<slug>' changed
@@ -407,27 +408,29 @@ async function exerciseResponsiveConflict(page: Page, controlledResize: boolean)
       ['narrow', 390, 844],
       ['wide-again', 1440, 900],
     ] as const,
-    capture = async (state: string, subject: () => Locator) => {
-      const rail = page.locator('#app-right-rail');
+    /** `subject` names the outcome in the right rail, or on a phone in the ticket's pushed reader. */
+    capture = async (state: string, slug: string, subject: (phone: boolean) => Locator) => {
+      const rail = page.locator('#app-right-rail'),
+        shell = page.locator('section#app');
       for (const [label, width, height] of widths) {
-        const controlled = controlledResize && state === 'conflict' && label === 'narrow';
+        const controlled = controlledResize && state === 'conflict' && label === 'narrow',
+          phone = width < 1024;
         if (controlled) await page.evaluate(() => window.dispatchEvent(new Event('hs2-zv9m6r-arm-resize')));
         await page.setViewportSize({ width, height });
         if (controlled) await expectPendingInspectorResize(page);
-        const readRail = async (name: string) => {
-          const value = await rail.getAttribute(name);
+        const readLayout = async () => {
+          const value = (await shell.getAttribute('data-compact-navigation-active')) === 'true';
           if (controlled) await releaseInspectorResizeDelivery(page);
           return value;
         };
-        // HS2-ZV9M6R/HS2-3HJP95: resize delivery can follow setViewportSize.
-        // Observe the new presentation before its collapse state; desktop return
-        // also restores the saved rail preference in a later animation frame.
-        await expect.poll(() => readRail('data-presentation')).toBe(width < 1024 ? 'overlay' : 'inline');
-        if (width < 1024) {
-          await expect(rail).toHaveAttribute('data-collapsed', 'true');
-          await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-        }
-        await expect(rail).toHaveAttribute('data-collapsed', 'false');
+        // HS2-ZV9M6R/HS2-3HJP95: resize delivery can follow setViewportSize. Observe the new layout
+        // before opening the ticket; desktop return also restores the saved rail preference in a later
+        // animation frame. A phone has no right rail: a row tap pushes the ticket's reader (HS2-AZTESX).
+        await expect.poll(readLayout).toBe(phone);
+        if (phone) {
+          await expect(rail).toHaveCount(0);
+          await openTicketOnPhone(page, slug);
+        } else await expect(rail).toHaveAttribute('data-collapsed', 'false');
         // Rails slide after a breakpoint change; wait until no finite animation is still running.
         await expect
           .poll(() =>
@@ -443,10 +446,10 @@ async function exerciseResponsiveConflict(page: Page, controlledResize: boolean)
             ),
           )
           .toBe(0);
-        await subject().scrollIntoViewIfNeeded();
-        await expect(subject()).toBeInViewport();
+        await subject(phone).scrollIntoViewIfNeeded();
+        await expect(subject(phone)).toBeInViewport();
         await expect
-          .poll(() => subject().evaluate((node) => node.getBoundingClientRect().right <= innerWidth + 1))
+          .poll(() => subject(phone).evaluate((node) => node.getBoundingClientRect().right <= innerWidth + 1))
           .toBe(true);
         if (width >= 1024)
           await expect
@@ -454,6 +457,7 @@ async function exerciseResponsiveConflict(page: Page, controlledResize: boolean)
             .toBe(0);
         const captureSlug = controlledResize ? 'hs2-zv9m6r-controlled' : 'hs2-zv9m6r';
         await page.screenshot({ path: `target/visual-captures/${captureSlug}-${state}-${label}.png` });
+        if (phone) await backOnPhone(page);
       }
     };
   try {
@@ -470,7 +474,9 @@ async function exerciseResponsiveConflict(page: Page, controlledResize: boolean)
     const conflict = page.locator('#app-right-rail [data-component="ticket-field-conflict"]');
     await expect(conflict).toBeVisible();
     expectRealStaleRefusal(attempts[0], ticket.slug);
-    await capture('conflict', () => conflict);
+    await capture('conflict', ticket.slug, (phone) =>
+      phone ? phoneTicketView(page).locator('[data-component="ticket-field-conflict"]') : conflict,
+    );
     await expect(conflict).toBeVisible();
     await expect(conflict).toContainText('Intro by the AI');
     await conflict.getByRole('textbox', { name: 'Merged details' }).fill('Intro by me and the AI\nMiddle');
@@ -480,7 +486,9 @@ async function exerciseResponsiveConflict(page: Page, controlledResize: boolean)
     await expect(page.locator('#app-right-rail')).toContainText('Intro by me and the AI');
     const saved = page.locator('#app-right-rail').getByRole('textbox', { name: 'Ticket details' });
     await expect(saved).toHaveValue('Intro by me and the AI\nMiddle');
-    await capture('saved', () => saved);
+    await capture('saved', ticket.slug, (phone) =>
+      phone ? phoneTicketView(page).getByText('Intro by me and the AI').first() : saved,
+    );
     await expect(saved).toHaveValue('Intro by me and the AI\nMiddle');
     await expect(page.locator('.app-error')).toHaveCount(0);
   } finally {

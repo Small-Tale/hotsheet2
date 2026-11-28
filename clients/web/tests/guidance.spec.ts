@@ -138,7 +138,9 @@ test('HS2-1YXCCW and HS2-F203CG review full pins in a settled responsive shell',
   const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
   if (await hideSettings.isVisible()) await hideSettings.click();
   await expect(shell.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
-  await expect(shell.locator('#app-right-rail')).toHaveAttribute('data-collapsed', 'true');
+  // A phone renders no right rail; the work area is the navigation stack's root view (HS2-AZTESX).
+  await expect(shell.locator('#app-right-rail')).toHaveCount(0);
+  await expect(page.locator('section#app')).toHaveAttribute('data-compact-navigation-active', 'true');
   await expect
     .poll(() =>
       shell
@@ -146,13 +148,6 @@ test('HS2-1YXCCW and HS2-F203CG review full pins in a settled responsive shell',
         .evaluate((element) => element.getBoundingClientRect().right),
     )
     .toBeLessThanOrEqual(0);
-  await expect
-    .poll(() =>
-      shell
-        .locator('#app-right-rail .kui-workbench__panel-content')
-        .evaluate((element) => element.getBoundingClientRect().left),
-    )
-    .toBeGreaterThanOrEqual(768);
   await pins.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => ({ scrollX, width: document.documentElement.scrollWidth }))).toEqual({
     scrollX: 0,

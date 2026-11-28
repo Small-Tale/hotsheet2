@@ -5,6 +5,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { openMockedProject } from './open-mocked-project';
+import { phoneReaderViews, ticketReader } from './phone-stack';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 const execute = promisify(execFile);
@@ -185,7 +186,8 @@ test('disables the follow-up link with its reason for a provider without relatio
 async function openReaderCodeReview(page: Page, slug: string) {
   await page.locator(`[data-ticket-slug="${slug}"]`).click();
   await page.locator('#app-right-rail').getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const reader = page.getByRole('dialog', { name: `Read and edit ${slug}` });
+  // The modal reader, or at a phone width the same reader as the stack's pushed view (HS2-AZTESX).
+  const reader = ticketReader(page, `Read and edit ${slug}`);
   await reader.getByRole('tab', { name: 'Code Review' }).click();
   const section = reader.getByRole('region', { name: 'Follow-Up Tickets' });
   await expect(section).toBeVisible({ timeout: 20_000 });
@@ -239,7 +241,9 @@ test('links an existing follow-up from the modal reader and its linked frames (H
     await row.click();
     for (const [label, width, height] of READER_WIDTHS) {
       await page.setViewportSize({ width, height });
+      await expect(phoneReaderViews(page)).toHaveCount(width < 1024 ? 1 : 0);
       await expect(dialog.getByRole('button', { name: 'Link Follow-Up' })).toBeInViewport();
+      await dialog.getByRole('button', { name: 'Link Follow-Up' }).click({ trial: true });
       await page.screenshot({ path: `target/visual-captures/hs2-nxsmc7-reader-link-dialog-${label}.png` });
     }
     await dialog.getByRole('button', { name: 'Link Follow-Up' }).click();

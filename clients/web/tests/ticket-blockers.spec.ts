@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
+import { backOnPhone, phoneReaderViews, ticketReader, ticketSurface } from './phone-stack';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
@@ -44,11 +45,20 @@ async function openProject(page: Page, server: Server, providers?: (body: unknow
   await openMockedProject(page);
 }
 
-/** Select a ticket and return its Info tab's Blocked By section and Add Blocker action. */
+/**
+ * Select a ticket and return its Info tab's Blocked By section and Add Blocker action: in the right
+ * rail, or on a phone in the ticket's pushed reader (HS2-AZTESX).
+ */
 async function blockedBy(page: Page, slug: string) {
-  await page.locator(`[data-ticket-slug="${slug}"]`).first().click();
-  const inspector = page.locator('#app-right-rail');
-  await expect(inspector).toContainText(slug, { timeout: 20_000 });
+  await page.locator(`[data-action="select-ticket-row"][data-ticket-slug="${slug}"]`).first().click();
+  const inspector = ticketSurface(page);
+  await expect(inspector.locator(`[data-component="ticket-inspector-header"][data-ticket-slug="${slug}"]`)).toBeVisible(
+    {
+      timeout: 20_000,
+    },
+  );
+  const info = inspector.getByRole('tab', { name: 'Info' });
+  if ((await info.count()) > 0) await info.click();
   const section = inspector.getByRole('region', { name: 'Blocked By' });
   await expect(section).toBeVisible({ timeout: 20_000 });
   return { section, add: section.getByRole('button', { name: 'Add Blocker…' }) };
@@ -157,6 +167,8 @@ test('opens a blocker from its row and keeps the layout across widths (HS2-CHH28
       await expect(section.locator(`[data-blocker-state][data-blocker-id="${done.id}"]`)).toContainText('Done');
       await section.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `target/visual-captures/hs2-chh28e-blocked-by-${width}.png` });
+      // A phone shows the ticket as a pushed reader; Back returns to the list before the next width.
+      if (width < 1024) await backOnPhone(page);
     }
     const { section } = await blockedBy(page, blocked.slug);
     await section
@@ -216,7 +228,9 @@ test('adds, refuses a cycle for, and removes blockers in the modal reader and a 
     await openProject(page, server);
     await page.locator(`[data-ticket-slug="${blocked.slug}"]`).first().click();
     await page.locator('#app-right-rail').getByRole('button', { name: 'Open Ticket Reader' }).click();
-    const reader = page.getByRole('dialog', { name: `Read and edit ${blocked.slug}` });
+    // At the narrow width the reader is the phone's pushed view, with the same dialog and section inside it
+    // (HS2-AZTESX).
+    const reader = ticketReader(page, `Read and edit ${blocked.slug}`);
     await reader.getByRole('tab', { name: 'Info' }).click();
     const section = reader.getByRole('region', { name: 'Blocked By' });
     await expect(section).toBeVisible({ timeout: 20_000 });
@@ -243,7 +257,9 @@ test('adds, refuses a cycle for, and removes blockers in the modal reader and a 
     await row.click();
     for (const [label, width, height] of READER_WIDTHS) {
       await page.setViewportSize({ width, height });
+      await expect(phoneReaderViews(page)).toHaveCount(width < 1024 ? 1 : 0);
       await expect(dialog.getByRole('button', { name: 'Add Blocker' })).toBeInViewport();
+      await dialog.getByRole('button', { name: 'Add Blocker' }).click({ trial: true });
       await page.screenshot({ path: `target/visual-captures/hs2-15pe59-reader-blocker-dialog-${label}.png` });
     }
     await dialog.getByRole('button', { name: 'Add Blocker' }).click();

@@ -516,7 +516,8 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
     ),
   );
   function openAttachmentContextMenu({ x, y, kind, origin, target }: AttachmentContextMenuRequest) {
-    const reader = target.closest<HTMLElement>('[data-component="ticket-reader"]')?.dataset.readerFrameId;
+    const reader = target.closest<HTMLElement>('[data-component="ticket-reader"], [data-reader-part="header"]')?.dataset
+      .readerFrameId;
     if (origin === 'gallery' && target.matches(ATTACHMENTS_AND_GALLERY_ACTIONS.openGalleryAttachmentMenu.selector)) {
       const active = attachmentGalleryUrl.value,
         images = galleryImages(),

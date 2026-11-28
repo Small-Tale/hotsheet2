@@ -471,6 +471,8 @@ describe('UX demo catalog', () => {
         'Live-claim spinner, ETA, and header notice rendered within TicketRow and TicketInspector (both demo every claim state).',
       'phase-estimate':
         'Testing-phase time-left label rendered within TicketRow (demoes its estimate and overrun states) and the inspector status line.',
+      'ticket-reader-view':
+        'Pushed phone ticket reader view (HS2-AZTESX), demoed through the cataloged AppShell Phone navigation stack setting.',
       'main-shell': 'Typed application configuration boundary around the cataloged AppShell.',
       'orchestration-inspector-section':
         'Titled section shell of the cataloged OrchestrationInspector, rendered by every one of its sections (demoed).',

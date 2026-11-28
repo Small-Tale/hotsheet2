@@ -159,6 +159,25 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   sit in a compact `Disclosure` (Technical Details) inside the empty state. Server-unreachable
   copy reuses the H0QGK7 region title Server Unavailable, and an unrecognized error reuses
   Project Unavailable.
+- Phones (viewport < 1024px) present the work area as a navigation stack (HS2-AZTESX) on
+  Kerf's Workbench `compactNavigation` (KF-CD05D5), as Kerf's app-layout table prescribes for a
+  Workbench on smaller classes, instead of a right-rail overlay and a separate reader modal. The
+  maintainer's decisions (note 01M8FZXE33Q4ZN1K7ZDQ3SZ19F): a linked ticket pushes at any depth
+  and names its other project; Minimize is dropped on phones and drafts survive Back through the
+  draft store, while readers minimized on a desktop still restore by pushing; a row tap resets the
+  stack to the list plus that ticket; the breakpoint stays the app's own 1024px (rendered as
+  `compactNavigation.active`, so it never disagrees with the rest of the phone layout); Back keeps
+  the selection and scroll, and multi-selection never pushes; the orchestration card, settings
+  project, machine, and unreadable-ticket details push while the notification and
+  unavailable-project placeholders and the Workspace Grid ticket rail are dropped.
+  - **History entries.** Beyond Kerf's Back, each pushed view adds a same-URL browser history
+    entry whose state records its depth, so browser and Android Back and the iOS edge swipe pop
+    the stack. Kerf's Back goes through `history.back()` so the two never drift; a reload or
+    Forward into a closed view settles on the restored stack. This was the maintainer's choice
+    over Back-and-Escape only.
+  - **Terminal push.** The maintainer also chose to push a terminal as its own full-screen view
+    from a ticket's live-claim or session control; until that follow-up lands, the terminal
+    drawer stays docked under the stack at every depth.
 
 ## Hot Sheet ticket lessons
 

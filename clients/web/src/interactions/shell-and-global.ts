@@ -63,7 +63,6 @@ export function galleryKeyTargetsTextField(event: Event): boolean {
 
 /** Live application bindings used by this handler group. */
 export interface ShellAndGlobalInteractionsDependencies {
-  readonly viewportMobile: Signal<boolean>;
   /**
    * The keyboard command that minimizes the active ticket reader or the open new-ticket composer, or
    * restores a minimized one (HS2-Q8WF64, HS2-3JR0ZH).
@@ -112,8 +111,7 @@ export interface ShellAndGlobalInteractionsDependencies {
   readonly keyboardShortcutOverrides: Signal<Record<string, ShortcutChord>>;
   readonly isEditableEvent: (event: Event) => boolean;
   readonly appleShortcutPlatform: boolean;
-  readonly searchOpen: Signal<boolean>;
-  readonly focusWorkspaceSearch: (offset?: number) => void;
+  readonly openWorkspaceSearchShortcut: () => Promise<void>;
   readonly inspectorVisible: Signal<boolean>;
   readonly terminalDrawerVisible: Signal<boolean>;
   readonly switchWorkspaceView: (mode: WorkspaceViewMode) => void;
@@ -202,8 +200,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     keyboardShortcutOverrides,
     isEditableEvent,
     appleShortcutPlatform,
-    searchOpen,
-    focusWorkspaceSearch,
+    openWorkspaceSearchShortcut,
     terminalDrawerVisible,
     switchWorkspaceView,
     setShellMode,
@@ -793,9 +790,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
         editable = isEditableEvent(event);
       if (matchesShortcut('open-search', event, overrides, appleShortcutPlatform)) {
         event.preventDefault();
-        if (dependencies.viewportMobile.value) setInspectorVisible(false);
-        searchOpen.value = true;
-        focusWorkspaceSearch();
+        void openWorkspaceSearchShortcut();
         return;
       }
       if (!editable && matchesShortcut('redo', event, overrides, appleShortcutPlatform)) {

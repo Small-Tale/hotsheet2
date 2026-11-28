@@ -49,7 +49,7 @@ describe('dialog lifecycle event contracts', () => {
     expect(source).toMatchSource(
       /delegateCapture\(document\.body,'close',INSPECTOR_AND_EDITOR_TARGETS\.ticketReaderDialog\.selector/,
     );
-    expect(source).toContainSource('wireDialogStack(appRoot)');
+    expect(source).toContainSource('mount(appRoot,withControlledOpen(appRoot,HotSheetApp))');
     expect(source).not.toMatch(
       /delegate(?:Capture)?\(document\.body,'keydown',INSPECTOR_AND_EDITOR_TARGETS\.ticketReader\.selector/,
     );

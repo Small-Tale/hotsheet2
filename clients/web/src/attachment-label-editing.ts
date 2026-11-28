@@ -89,8 +89,8 @@ export const INSPECTOR_ATTACHMENT_LABEL_SCOPE = 'inspector';
 /** The editing scope owning `target`: its ticket reader frame, else the inspector. */
 export function attachmentLabelEditScope(target: Element): string {
   return (
-    target.closest<HTMLElement>('[data-component="ticket-reader"]')?.dataset.readerFrameId ??
-    INSPECTOR_ATTACHMENT_LABEL_SCOPE
+    target.closest<HTMLElement>('[data-component="ticket-reader"], [data-reader-part="header"]')?.dataset
+      .readerFrameId ?? INSPECTOR_ATTACHMENT_LABEL_SCOPE
   );
 }
 

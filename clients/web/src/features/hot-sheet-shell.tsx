@@ -1,7 +1,8 @@
+import type { NavStackView } from '@kerfjs/ui/nav-stack';
 import type { SearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
-import { type Signal, signal } from 'kerfjs';
+import { type ReadonlySignal, type Signal, signal } from 'kerfjs';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
 
 import {
@@ -22,7 +23,7 @@ import {
   ProjectOpeningState,
   ProjectRestoreState,
 } from '../components/app-empty-state';
-import { type AppShellMobileView } from '../components/app-shell';
+import { type AppShellMobileView, type AppShellProps } from '../components/app-shell';
 import { ClientUpdateNoticeBanner } from '../components/client-update-notice-banner';
 import { CodexHooksNoticeBanner } from '../components/codex-hooks-notice-banner';
 import type { CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
@@ -52,7 +53,7 @@ import { RepositorySizeBanner } from '../components/repository-size-banner';
 import { SearchScopeToolbar } from '../components/search-scope-toolbar';
 import { ServerBuildNoticeBanner } from '../components/server-build-notice-banner';
 import { type SettingsCategory, settingsCategoryTitle } from '../components/settings-navigation';
-import type { SidebarPanelParts } from '../components/sidebar-panel';
+import { isNavigationPanel, type RailPanelParts, type SidebarPanelParts } from '../components/sidebar-panel';
 import { SourceStaleNoticeBanner } from '../components/source-stale-notice-banner';
 import { systemsInspectorPanel } from '../components/systems-inspector';
 import { systemsSidebarPanel } from '../components/systems-sidebar';
@@ -67,6 +68,7 @@ import {
   inspectorSkeletonPanel,
   notificationInspectorSurfacePanel,
 } from '../components/ticket-inspector-surface';
+import { panelNavigationView } from '../components/ticket-reader-view';
 import { TicketStoreSyncBanner } from '../components/ticket-store-sync-banner';
 import type {
   GlobalWorkspaceSurfaceProps,
@@ -105,6 +107,7 @@ import { migrationPercent, migrationPhaseLabel } from '../migration-progress';
 import type { MobileTerminalFocusState } from '../mobile-terminal-focus';
 import { mobileViewChoices } from '../mobile-view-choices';
 import type { PermissionItem } from '../permission-notifications';
+import { PHONE_WORKSPACE_READER, phoneNavigationBackLabel, type PhoneNavigationEntry } from '../phone-navigation';
 import type { WorkersLive } from '../project-live-summary';
 import { minimizedProjectDescription } from '../project-minimization';
 import { projectTabDropKind } from '../project-tab-file-drop';
@@ -248,6 +251,12 @@ export interface HotSheetShellDependencies {
   ticketViewTitle: (view: TicketScope) => string;
   viewMode: Signal<WorkspaceViewMode>;
   viewportMobile: Signal<boolean>;
+  /** The phone navigation stack's pushed entries (HS2-AZTESX). */
+  phoneEntries: ReadonlySignal<readonly PhoneNavigationEntry[]>;
+  /** The open reader layers as pushed phone views, keyed by frame id (HS2-AZTESX). */
+  phoneReaderViews: () => ReadonlyMap<string, NavStackView>;
+  /** A pushed entry's short name, for the Back control of the view above it. */
+  phoneEntryName: (entry: PhoneNavigationEntry) => string;
   /** The project strip's tabs overflow, so its New ticket launcher shows the compact "Ticket…" label
    * (HS2-RNR35H) and Settings → Commands its compact "Group…"/"Command…" pills (HS2-MQPY61);
    * `projectTabActionFit` decides it from Kerf's fit report. */
@@ -358,6 +367,9 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     ticketViewTitle,
     viewMode,
     viewportMobile,
+    phoneEntries,
+    phoneReaderViews,
+    phoneEntryName,
     projectTabActionCompact,
     projectDashboardsFolded,
     workspaceSearchModel,
@@ -367,6 +379,30 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     allTicketsSearchAvailable,
   } = dependencies;
   const pendingProjectName = (root: string) => root.split('/').filter(Boolean).at(-1) ?? root;
+  /**
+   * The phone navigation stack's pushed views (HS2-AZTESX): the right-rail surface, then the open
+   * readers. The selected ticket's reader shows its row-backed partial or skeleton until its detail
+   * loads (HS2-15833W), under the same key, so the loaded reader replaces it in place.
+   */
+  function phoneCompactNavigation(
+    root: string,
+    inspector: RailPanelParts | undefined,
+    workspaceLoading?: SidebarPanelParts,
+  ): AppShellProps['compactNavigation'] {
+    const entries = phoneEntries.value;
+    if (!viewportMobile.value || entries.length === 0) return undefined;
+    const readers = phoneReaderViews();
+    const views = entries.flatMap((entry) => {
+      if (entry.kind === 'inspector')
+        return inspector && !isNavigationPanel(inspector) ? [panelNavigationView(entry.key, inspector)] : [];
+      const view =
+        entry.frameId === PHONE_WORKSPACE_READER && workspaceLoading
+          ? panelNavigationView(entry.key, workspaceLoading)
+          : readers.get(entry.frameId);
+      return view ? [view] : [];
+    });
+    return { views, backLabel: phoneNavigationBackLabel(entries, { root, entry: phoneEntryName }) };
+  }
   function HotSheetShell() {
     if (initialProjectRestorePending.value) return <ProjectRestoreState />;
     const current = project(),
@@ -568,6 +604,12 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           }
           inspectorVisible={!inspectorCollapsed.value}
           inspectorSize={inspectorSize.value}
+          // A phone drops the Workspace Grid's ticket rail and Stats details and pushes a machine's
+          // details (HS2-AZTESX decision 8).
+          compactNavigation={phoneCompactNavigation(
+            shellMode.value === 'terminals' ? 'Workspace Grid' : shellMode.value === 'systems' ? 'Systems' : 'Stats',
+            systemsView ? systemsInspectorPanel(systemsView.inspector) : undefined,
+          )}
           sidePanelSeparator={magnifiedTerminalKey.value ? 'hidden' : 'auto'}
           workAreaFocusRing={!magnifiedTerminalKey.value}
           overlay={ticketContextMenuSurface()}
@@ -969,6 +1011,15 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
         inspector={inspectorContent}
         inspectorVisible={!inspectorCollapsed.value}
         inspectorSize={inspectorSize.value}
+        compactNavigation={phoneCompactNavigation(
+          workspaceTitle,
+          inspectorContent,
+          selectedSlug && !selectedReady
+            ? inspectorProps
+              ? inspectorPanel({ ...inspectorProps, presentation: 'reader', pushed: true })
+              : inspectorSkeletonPanel({ slug: selectedSlug })
+            : undefined,
+        )}
         overlay={ticketContextMenuSurface()}
         viewportOverlay={popup}
       />

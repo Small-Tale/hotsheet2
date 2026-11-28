@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { phoneReaderViews, phoneTicketView } from './phone-stack';
 
 // Search scope across the built-in views: searching from Trash searches only Trash (HS2-S6TXSW), and
 // any other search can switch into All Tickets from its floating toolbar (HS2-4J6764).
@@ -217,44 +218,58 @@ for (const width of [1280, 940, 390]) {
     const rail = page.locator('#app-right-rail'),
       ticket = page.locator('[data-component="summary-row"][data-ticket-slug="HS2-QUEUE1"]').first(),
       compact = width < 1024;
-    await test.step('Open the synthetic project and its ticket inspector', async () => {
+    // A phone pushes the tapped ticket's reader onto the navigation stack instead of opening the
+    // inspector (HS2-AZTESX).
+    const pushed = phoneTicketView(page);
+    await test.step('Open the synthetic project and its ticket', async () => {
       await mockSearchProject(page);
       await ticket.click();
-      if (!compact && (await rail.getAttribute('data-collapsed')) === 'true')
-        await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-      await expect(rail).toHaveAttribute('data-collapsed', 'false');
+      if (compact) {
+        await expect(pushed).toBeVisible();
+        await expect(rail).toHaveCount(0);
+      } else {
+        if ((await rail.getAttribute('data-collapsed')) === 'true')
+          await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
+        await expect(rail).toHaveAttribute('data-collapsed', 'false');
+      }
     });
 
-    // A real modal must continue to suppress the global shortcut without dismissing its rail.
+    // A real modal must continue to suppress the global shortcut without dismissing its rail. A phone has
+    // no reader modal: its reader is the pushed view.
     const reader = page.locator('[data-reader-dialog][open]');
-    await test.step('Preserve native reader shortcut suppression and close it', async () => {
-      await rail.getByRole('button', { name: 'Open Ticket Reader' }).click();
-      await expect(reader).toBeVisible();
-      await page.keyboard.press('ControlOrMeta+k');
-      await expect(reader).toBeVisible();
-      await expect(rail).toHaveAttribute('data-collapsed', 'false');
-      await expect(page.getByRole('searchbox', { name: 'Search tickets' })).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      // This locator selects only open native dialogs; a retained closed frame is also acceptable.
-      await expect(reader).toHaveCount(0);
-      await expect(page.locator('dialog:modal')).toHaveCount(0);
-    });
+    if (!compact)
+      await test.step('Preserve native reader shortcut suppression and close it', async () => {
+        await rail.getByRole('button', { name: 'Open Ticket Reader' }).click();
+        await expect(reader).toBeVisible();
+        await page.keyboard.press('ControlOrMeta+k');
+        await expect(reader).toBeVisible();
+        await expect(rail).toHaveAttribute('data-collapsed', 'false');
+        await expect(page.getByRole('searchbox', { name: 'Search tickets' })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        // This locator selects only open native dialogs; a retained closed frame is also acceptable.
+        await expect(reader).toHaveCount(0);
+        await expect(page.locator('dialog:modal')).toHaveCount(0);
+      });
 
-    await page.keyboard.press('ControlOrMeta+k');
-    await expect(rail).toHaveAttribute('data-collapsed', compact ? 'true' : 'false');
-    const search = await expectReachableWorkspaceSearch(page);
+    // On a phone the search intent returns to the list, popping the pushed ticket, so the field is reachable.
+    const searchIntentShowsList = async () => {
+      await page.keyboard.press('ControlOrMeta+k');
+      if (compact) await expect(phoneReaderViews(page)).toHaveCount(0);
+      else await expect(rail).toHaveAttribute('data-collapsed', 'false');
+      return expectReachableWorkspaceSearch(page);
+    };
+    const search = await searchIntentShowsList();
     if (width === 390)
       await page.screenshot({ path: 'target/visual-captures/HS2-CSP42A-after-reader-390.png', animations: 'disabled' });
     await search.pressSequentially('badge');
     await expect(ticket).toBeVisible();
     await expect(page.locator('[data-ticket-slug="HS2-QUEUE2"]')).toHaveCount(0);
 
-    // Selecting a result reopens the phone inspector; a second search intent preserves its query.
+    // Selecting a result pushes the phone reader again; a second search intent preserves its query.
     await ticket.click();
-    await expect(rail).toHaveAttribute('data-collapsed', 'false');
-    await page.keyboard.press('ControlOrMeta+k');
-    await expect(rail).toHaveAttribute('data-collapsed', compact ? 'true' : 'false');
-    await expect(await expectReachableWorkspaceSearch(page)).toHaveText('badge');
+    if (compact) await expect(pushed).toBeVisible();
+    else await expect(rail).toHaveAttribute('data-collapsed', 'false');
+    await expect(await searchIntentShowsList()).toHaveText('badge');
     await page.screenshot({ path: `target/visual-captures/HS2-CSP42A-search-${width}.png`, animations: 'disabled' });
   });
 }
@@ -268,14 +283,14 @@ test('HS2-CSP42A compact search dismissal preserves the wide inspector preferenc
   if ((await rail.getAttribute('data-collapsed')) === 'true')
     await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
   await expect(rail).toHaveAttribute('data-collapsed', 'false');
+  // A phone has no right rail; a tapped ticket pushes its reader and the search intent pops it (HS2-AZTESX).
   for (const width of [940, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(rail).toHaveAttribute('data-presentation', 'overlay');
-    await expect(rail).toHaveAttribute('data-collapsed', 'true');
+    await expect(rail).toHaveCount(0);
     await ticket.click();
-    await expect(rail).toHaveAttribute('data-collapsed', 'false');
+    await expect(phoneTicketView(page)).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
-    await expect(rail).toHaveAttribute('data-collapsed', 'true');
+    await expect(phoneReaderViews(page)).toHaveCount(0);
     await expectReachableWorkspaceSearch(page);
     await page.screenshot({
       path: `target/visual-captures/HS2-CSP42A-search-resize-${width}.png`,

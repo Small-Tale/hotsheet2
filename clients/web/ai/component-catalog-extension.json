@@ -3682,9 +3682,9 @@
       "id": "ticket-reader",
       "name": "TicketReader",
       "kind": "composition",
-      "purpose": "Large dialog presentation of the complete ticket inspector.",
+      "purpose": "Complete ticket inspector in a desktop dialog or a pushed phone workbench view.",
       "useWhen": [
-        "Hot Sheet needs large dialog presentation of the complete ticket inspector."
+        "Hot Sheet needs the complete ticket inspector in a desktop reader or a pushed phone view."
       ],
       "avoidWhen": [
         "The interaction does not need Hot Sheet's domain-specific TicketReader behavior."

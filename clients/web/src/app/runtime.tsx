@@ -4,7 +4,6 @@ import { openPopupMenu } from '@kerfjs/ui/popup-menu';
 import { type ResizableRegionAxis, type ResizableRegionEdge } from '@kerfjs/ui/resizable-region';
 import { placeSearchFieldCaret } from '@kerfjs/ui/search-field';
 import { createSearchFieldModel } from '@kerfjs/ui/search-field-model';
-import { wireDialogStack } from '@kerfjs/ui/surface-scaffold';
 import { wireNavStack } from '@kerfjs/ui/wire-nav-stack';
 import { wireWorkbench } from '@kerfjs/ui/wire-workbench';
 import { batch, computed, effect, mount, type SafeHtml, signal } from 'kerfjs';
@@ -262,7 +261,7 @@ import { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
 import { machineSettingsKey, machineSettingsProject } from '../machine-settings-source';
 import { loadMinimizedComposers, type MinimizedComposer } from '../minimized-composer';
 import { loadMinimizedReaders, type MinimizedReader } from '../minimized-readers';
-import { isMobileViewport, isSidePanelPortal } from '../mobile-layout';
+import { isMobileViewport, isSidePanelPortal, MOBILE_BREAKPOINT } from '../mobile-layout';
 import { loadMobileTerminalColumns } from '../mobile-terminal-columns';
 import { INACTIVE_MOBILE_TERMINAL_FOCUS } from '../mobile-terminal-focus';
 import { sendSystemNotification, shouldUseSystemNotification } from '../native-notifications';
@@ -270,6 +269,8 @@ import { type ProjectTicketSources, resolveNewTicketSource } from '../new-ticket
 import { parseNoteRepairProposal, previewNoteRepair } from '../note-repair-proposal';
 import { responseLinkLabel, responseLinkTargets, responseLinkUnavailable } from '../note-response-link';
 import { mergeRetainedCreatedRows, PendingCreatedTickets, prependCreatedTicketRow } from '../pending-created-tickets';
+import { PHONE_WORKSPACE_READER, phoneNavigationBackTarget, phoneNavigationEntries } from '../phone-navigation';
+import { createPhoneNavigationHistory } from '../phone-navigation-history';
 import { priorityFromWire } from '../priority-wire';
 import { afterBrowserPaint } from '../project-activation';
 import { type DrawerAIChat } from '../project-drive';
@@ -354,7 +355,13 @@ import { clusterTicketsByGroup, ticketGroupValue } from '../ticket-groups';
 import { parseTicketLinkReference, resolveTicketLink, type TicketLinkMatch } from '../ticket-link-resolution';
 import { waitForTicketMotionSettled } from '../ticket-motion';
 import { type ClipboardTicket, type TicketHistory, type TicketSnapshot } from '../ticket-operations';
-import { focusTopTicketReader, restoreTicketReaderFocus } from '../ticket-reader-focus';
+import {
+  carryTicketReaderResponseFocus,
+  focusTopTicketReader,
+  rememberTicketReaderOpener,
+  restoreTicketReaderFocus,
+  type TicketReaderFocusOpener,
+} from '../ticket-reader-focus';
 import {
   activeTicketReaderProject,
   popTicketReaderFrame,
@@ -1135,7 +1142,7 @@ export async function startHotSheetWebClient() {
     // A minimized new-ticket composer per project tab; its draft stays in the project session (HS2-3JR0ZH).
     minimizedComposers = signal<MinimizedComposer[]>(loadMinimizedComposers(localStorage)),
     readerLargeText = signal(localStorage.getItem('hotsheet.reader.large-text') === 'true');
-  const readerReturnFocus = new Map<string, HTMLElement>();
+  const readerReturnFocus = new Map<string, TicketReaderFocusOpener>();
   const readerClosing = new Set<string>(),
     readerApprovedClose = new Set<string>();
   let ticketLinkReturnFocus: HTMLElement | undefined;
@@ -3876,6 +3883,42 @@ export async function startHotSheetWebClient() {
     sidebarCollapsed = signal(viewportMobile.value || !sidebarVisible.value),
     inspectorCollapsed = signal(viewportMobile.value || !inspectorVisible.value);
   /**
+   * Whether the phone's right-rail surface has content of its own worth a pushed view (HS2-AZTESX
+   * decision 8): an orchestration card, the orchestration settings project, a machine, or an
+   * unreadable ticket. The empty notification inspector, the unavailable-project placeholder, the
+   * Workspace Grid ticket rail, and Stats push nothing; a ticket pushes its reader instead.
+   */
+  function phoneInspectorSurface(): boolean {
+    if (shellMode.value === 'systems') return true;
+    if (shellMode.value !== 'project') return false;
+    const current = project();
+    if (!current) return false;
+    switch (viewMode.value) {
+      case 'orchestration':
+        return orchestrationView.selected() !== undefined;
+      case 'settings':
+        return orchestrationSurfaceRef.current?.inspector(current) !== undefined;
+      case 'list':
+      case 'board':
+      case 'workers':
+        return selectedCorruptKey.value !== undefined;
+      case 'notifications':
+        return false;
+      default:
+        return viewMode.value satisfies never;
+    }
+  }
+  /** The phone navigation stack's pushed views, derived from the reader and rail state (HS2-AZTESX). */
+  const phoneEntries = computed(() =>
+    phoneNavigationEntries({
+      mobile: viewportMobile.value,
+      inspectorPushed: !inspectorCollapsed.value && phoneInspectorSurface(),
+      workspaceReaderOpen: shellMode.value === 'project' && readerOpen.value,
+      singleSelection: selectedTicketSlugs.value.length === 1,
+      linkedFrameIds: linkedReaderStack.value.filter((frame) => frame.open).map((frame) => frame.id),
+    }),
+  );
+  /**
    * The orchestrator permission requests still waiting, each with its operation and project. The inbox is
    * not a signal; its revision is what changes when a request arrives or is answered. HS2-NY0MRJ: Run
    * Validation recovers from it after a reload; HS2-BPTQ5X: so does a drawer hand-back.
@@ -4004,14 +4047,40 @@ export async function startHotSheetWebClient() {
     sidebarVisible.value = visible;
     persistWorkspacePreferences();
   }
-  /** Show the inspector for a ticket the user tapped or just created: on a phone the overlay opens (Kerf
-   * closes the sidebar); larger layouts keep the inspector the user chose (HS2-N7RPFP, HS2-QFW2A7). */
-  function revealInspectorOverlay() {
-    if (viewportMobile.value) inspectorCollapsed.value = false;
+  /** Show a ticket the user tapped or just created: a phone pushes its reader onto the navigation stack
+   * (HS2-AZTESX, formerly the inspector overlay of HS2-N7RPFP and HS2-QFW2A7); larger layouts keep the
+   * inspector the user chose. Reports whether the reader was pushed. */
+  function revealInspectorOverlay(trigger?: HTMLElement) {
+    return pushPhoneTicket(trigger);
+  }
+  // HS2-SQCBFK: the same reader frame mounts a new native popover when changing presentations.
+  function carryOpenChangeEvidence(mobile: boolean) {
+    const frameId = changeEvidenceReader.peek();
+    if (!frameId) return;
+    const previous = readerSurface(frameId)?.querySelector('#change-evidence-dialog:popover-open');
+    if (!previous) return;
+    const projectId = selectedProjectId.peek();
+    const ticketId = selectedTicket.peek()?.qualified_id;
+    requestAnimationFrame(() => {
+      if (
+        viewportMobile.peek() !== mobile ||
+        changeEvidenceReader.peek() !== frameId ||
+        selectedProjectId.peek() !== projectId ||
+        selectedTicket.peek()?.qualified_id !== ticketId
+      )
+        return;
+      const owner = readerSurface(frameId);
+      const next = owner?.querySelector<HTMLElement>('#change-evidence-dialog');
+      if (owner?.dataset.readerActive === 'true' && next && next !== previous) next.showPopover();
+    });
   }
   window.addEventListener('resize', () => {
     const mobile = isMobileViewport(window.innerWidth);
     if (mobile !== viewportMobile.value) {
+      carryOpenChangeEvidence(mobile);
+      carryTicketReaderResponseFocus();
+      // The new textarea needs the live draft before its saved selection can be restored.
+      flushDraftInputs();
       viewportMobile.value = mobile;
       if (mobile) {
         sidebarCollapsed.value = true;
@@ -4058,6 +4127,14 @@ export async function startHotSheetWebClient() {
   };
   const pendingOperations = (ids?: string[]) =>
     ids?.map((id) => providerOutboxOperations.value[id]).filter((item) => item !== undefined) ?? [];
+  const pendingOperationsFor = (ticket: Pick<WireTicketRow, 'connection_id' | 'native_id'>) =>
+    Object.values(providerOutboxOperations.value)
+      .filter((operation): operation is ProviderOutboxOperation =>
+        Boolean(
+          operation && operation.connection_id === ticket.connection_id && operation.native_id === ticket.native_id,
+        ),
+      )
+      .slice(0, 5);
   /** A row's group display name from the project's registry summaries (HS2-9KZSD4). */
   const rowGroupName = (ticket: WireTicketRow) => {
     const value = ticketGroupValue(ticket);
@@ -4256,15 +4333,29 @@ export async function startHotSheetWebClient() {
     onOpen: () => void,
     afterOpen?: () => void,
   ) {
-    if (trigger) readerReturnFocus.set(id, trigger);
+    if (trigger) readerReturnFocus.set(id, rememberTicketReaderOpener(trigger));
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     onOpen();
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
+        // A phone pushes the reader onto the navigation stack, whose wiring moves focus into it
+        // (HS2-AZTESX); a follow-up such as Respond to Feedback still runs there.
+        if (viewportMobile.value) {
+          if (readerSurface(id)) afterOpen?.();
+          return;
+        }
         if (!readerDialog(id)?.open) return;
         if (afterOpen) afterOpen();
         else focusTopTicketReader();
       }),
+    );
+  }
+  /** The open reader frame's own surface: the desktop modal, or a phone's pushed reader content. */
+  function readerSurface(id: string): HTMLElement | null {
+    const dialog = readerDialog(id);
+    if (dialog?.open) return dialog;
+    return document.querySelector<HTMLElement>(
+      `[data-component="ticket-reader"][data-reader-part="content"][data-reader-frame-id="${CSS.escape(id)}"]`,
     );
   }
   function focusAfterTicketReader(id: string, slug: string) {
@@ -4401,6 +4492,72 @@ export async function startHotSheetWebClient() {
     linkedReaderAutosaves.delete(id);
     linkedReaderStack.value = popped.stack;
     focusAfterTicketReader(id, popped.closed?.ticket.slug ?? '');
+  }
+  /**
+   * Close a phone's pushed reader (HS2-AZTESX): the same saved dismissal the modal reader's close
+   * approves, without a dialog to close. A failed save keeps the view, as it keeps the modal open.
+   */
+  async function closePhoneReader(id: string): Promise<boolean> {
+    if (readerClosing.has(id)) return false;
+    readerClosing.add(id);
+    const saved = await (id === PHONE_WORKSPACE_READER ? flushWorkspaceTicketReader() : flushLinkedReader(id));
+    readerClosing.delete(id);
+    if (!saved) return false;
+    if (id === PHONE_WORKSPACE_READER) {
+      const slug = selectedTicket.value?.slug ?? '';
+      readerOpen.value = false;
+      focusAfterTicketReader(id, slug);
+      return true;
+    }
+    // Typed text still waiting for a pause lands in the frame before it closes (HS2-WV0VPE).
+    flushDraftInputs();
+    const closed = linkedReaderStack.value.find((frame) => frame.id === id);
+    linkedReaderAutosaves.delete(id);
+    linkedReaderStack.value = linkedReaderStack.value.filter((frame) => frame.id !== id);
+    focusAfterTicketReader(id, closed?.ticket.slug ?? '');
+    return true;
+  }
+  /** Close the phone stack's top views until `depth` remain; Back and the browser's history land here. */
+  let phonePopping: Promise<boolean> | undefined;
+  function popPhoneNavigation(depth: number) {
+    const run = async () => {
+      for (;;) {
+        const entries = phoneEntries.peek();
+        if (entries.length <= depth) return true;
+        const top = phoneNavigationBackTarget(entries);
+        if (!top) return false;
+        if (top.kind === 'inspector') inspectorCollapsed.value = true;
+        else if (!(await closePhoneReader(top.frameId))) return false;
+      }
+    };
+    const popping = (phonePopping ?? Promise.resolve()).then(run).finally(() => {
+      if (phonePopping === popping) phonePopping = undefined;
+    });
+    phonePopping = popping;
+    return popping;
+  }
+  async function openWorkspaceSearchShortcut() {
+    // On a phone the workspace search belongs to the root view (HS2-CSP42A, HS2-AZTESX).
+    // Follow Back's save rules so a failed save keeps search from hiding the reader.
+    if (viewportMobile.peek()) {
+      if (phoneEntries.peek().length > 0 && !(await popPhoneNavigation(0))) return;
+      inspectorCollapsed.value = true;
+    }
+    searchOpen.value = true;
+    focusWorkspaceSearch();
+  }
+  /**
+   * A plain tap on a ticket row on a phone (HS2-AZTESX decisions 3 and 6): the stack resets to the
+   * list plus that ticket's reader, which renders the row's partial detail until the full detail loads.
+   * Back returns focus to `trigger`.
+   */
+  function pushPhoneTicket(trigger?: HTMLElement) {
+    if (!viewportMobile.value) return false;
+    inspectorCollapsed.value = true;
+    for (const frame of linkedReaderStack.peek()) if (frame.open) void closePhoneReader(frame.id);
+    if (trigger) readerReturnFocus.set(PHONE_WORKSPACE_READER, trigger);
+    readerOpen.value = true;
+    return true;
   }
   function cancelTicketLinkChoice() {
     ticketLinkChoice.value = undefined;
@@ -5609,7 +5766,10 @@ export async function startHotSheetWebClient() {
     restoreAll: minimizedDialogs.restoreAll,
     closeAll: minimizedDialogs.closeAll,
     toggle: (activeReaderId: string | undefined, composerOpen = false) => {
-      if (activeReaderId) void minimizedReaderControls.minimize(activeReaderId);
+      // A phone has no Minimize: Back closes a pushed reader and its drafts stay in the draft store
+      // (HS2-AZTESX decision 2). The shortcut still restores readers minimized on a desktop.
+      if (activeReaderId && !viewportMobile.value) void minimizedReaderControls.minimize(activeReaderId);
+      else if (activeReaderId) return;
       // A composer still animating closed after a minimize is not open; the command restores it.
       else if (composerOpen && composerExpanded.value) void minimizedComposerControls.minimize();
       else minimizedDialogs.restoreOrList();
@@ -6672,9 +6832,9 @@ export async function startHotSheetWebClient() {
       newNoteDraft,
       noteDraft,
       notes,
+      pendingOperationsFor,
       priority,
       project,
-      providerOutboxOperations,
       readerOpen,
       selectedTicket,
       status,
@@ -6684,7 +6844,7 @@ export async function startHotSheetWebClient() {
       titleDraft,
       titleEditingSurface,
     });
-  const { gallerySourceFor, readerLayersSurfaceProps } = createReaderLayersSurface({
+  const { gallerySourceFor, readerLayersSurfaceProps, phoneReaderViews } = createReaderLayersSurface({
     upNextDisabledReasonFor,
     ago,
     attachmentContext,
@@ -6724,6 +6884,7 @@ export async function startHotSheetWebClient() {
     advisoryClaimNotice,
     newNoteDraft,
     notes,
+    pendingOperationsFor,
     priority,
     project,
     projects,
@@ -6738,6 +6899,7 @@ export async function startHotSheetWebClient() {
     readerLargeText,
     readerNoteDraft,
     readerOpen,
+    phone: () => viewportMobile.value,
     readerTab,
     selectedTicket,
     status,
@@ -7036,6 +7198,14 @@ export async function startHotSheetWebClient() {
     ticketViewTitle,
     viewMode,
     viewportMobile,
+    phoneEntries,
+    phoneReaderViews,
+    phoneEntryName: (entry) =>
+      entry.kind === 'inspector'
+        ? 'Details'
+        : entry.frameId === PHONE_WORKSPACE_READER
+          ? (selectedTicket.value?.slug ?? selectedTicketSlugs.value.at(0) ?? 'Ticket')
+          : (linkedReaderStack.value.find((frame) => frame.id === entry.frameId)?.ticket.slug ?? 'Ticket'),
     projectTabActionCompact,
     projectDashboardsFolded,
     workspaceSearchModel,
@@ -7256,7 +7426,6 @@ export async function startHotSheetWebClient() {
     terminalScopeGroups,
   });
   mount(appRoot, withControlledOpen(appRoot, HotSheetApp));
-  wireDialogStack(appRoot);
   const disposeStandby = standby.wire();
   toastHost.className = 'app-toast-stack';
   (toastHost as HTMLElement & { placement: string }).placement = 'bottom-end';
@@ -7272,8 +7441,77 @@ export async function startHotSheetWebClient() {
   // signals, the phone overlays' exclusivity, Escape/outside-press dismissal, focus trap, and focus
   // return (HS2-Y1B1Y1); the terminal drawer keeps the app's own drag for its measured maximum and
   // drag-past-minimum collapse.
+  // The phone work area is Kerf's compact navigation stack (HS2-AZTESX, KF-CD05D5). The app's own
+  // viewport breakpoint decides it (`viewportMobile`, rendered as `compactNavigation.active`), so it
+  // never disagrees with the rest of the phone layout; Kerf measures into a signal of its own and wires
+  // the stack's push/pop motion, focus, and Back, which goes through the browser history.
+  const phoneHistory = createPhoneNavigationHistory({
+    history: window.history,
+    depth: () => phoneEntries.peek().length,
+    popTo: (depth) => {
+      void popPhoneNavigation(depth);
+    },
+  });
+  window.addEventListener('popstate', (event) => {
+    phoneHistory.popState(event.state);
+  });
+  effect(() => {
+    const depth = phoneEntries.value.length;
+    queueMicrotask(() => {
+      phoneHistory.sync(depth);
+    });
+  });
+  // Back keeps the list's scroll position (HS2-AZTESX decision 6). The stack keeps the root view mounted,
+  // but WebKit resets the scroll of a hidden scroller, so the root's scroll offsets are recorded on the
+  // first push and restored once the root shows again.
+  let phoneRootScroll: [Element, number][] = [],
+    phoneDepth = 0;
+  effect(() => {
+    const depth = phoneEntries.value.length;
+    if (phoneDepth === 0 && depth > 0) {
+      const main = appRoot.querySelector('.app-shell__main');
+      phoneRootScroll = main
+        ? [main, ...main.querySelectorAll('*')].flatMap((node): [Element, number][] =>
+            node.scrollTop > 0 ? [[node, node.scrollTop]] : [],
+          )
+        : [];
+    } else if (phoneDepth > 0 && depth === 0) {
+      const saved = phoneRootScroll;
+      phoneRootScroll = [];
+      const restore = () => {
+        for (const [node, top] of saved) if (node.isConnected && node.scrollTop !== top) node.scrollTop = top;
+      };
+      requestAnimationFrame(() => {
+        restore();
+        requestAnimationFrame(restore);
+      });
+    }
+    phoneDepth = depth;
+  });
+  // Escape steps back like Kerf's Back, unless an editor, menu, or dialog owns it.
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || phoneEntries.peek().length === 0) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      target?.closest(
+        'input, textarea, select, kui-select, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="listbox"], dialog, wa-dialog',
+      ) ||
+      document.querySelector('dialog:modal, wa-dialog[open], #change-evidence-dialog:popover-open')
+    )
+      return;
+    event.preventDefault();
+    phoneHistory.back();
+  });
+  const compactNavigationMeasured = signal(viewportMobile.peek());
   wireWorkbench(appRoot, {
     id: APP_WORKBENCH_ID,
+    compactNavigation: {
+      at: MOBILE_BREAKPOINT - 1,
+      active: compactNavigationMeasured,
+      onBack: () => {
+        phoneHistory.back();
+      },
+    },
     panels: {
       // Menus and dialogs a phone overlay launches keep it open (HS2-5APX20, Kerf `keepOpenOn`).
       leftRail: {
@@ -7443,7 +7681,7 @@ export async function startHotSheetWebClient() {
       !(
         focused instanceof HTMLTextAreaElement &&
         focused.name === 'markdown-source' &&
-        Boolean(focused.closest('[data-component="ticket-reader"]')) === task.reader
+        Boolean(focused.closest('[data-component="ticket-reader"], [data-reader-part="header"]')) === task.reader
       ) &&
       selectedTicket.value?.id === task.ticketId &&
       (task.reader ? readerDetailsEditGeneration : detailsEditGeneration) === task.generation
@@ -7470,6 +7708,7 @@ export async function startHotSheetWebClient() {
     pointerDetailsTimer = window.setTimeout(completePointerDetailsFinish, 0);
   }
   function activeTicketSurface(): ParentNode {
+    // A phone's pushed reader splits into a pinned header and content; editors live in the content.
     return (readerOpen.value ? document.querySelector('[data-component="ticket-reader"]') : null) ?? document;
   }
 
@@ -8057,6 +8296,7 @@ export async function startHotSheetWebClient() {
     workspaceSearchTokenOffset,
     searchHelpOpen,
     focusWorkspaceSearch,
+    openWorkspaceSearchShortcut,
     searchQuery,
     searchTokens,
     scheduleTicketSearch,

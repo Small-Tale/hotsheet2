@@ -239,7 +239,8 @@ describe('application shell components', () => {
         }),
       ).includes('app-shell__scrim');
     expect(scrim({ mobile: true, sidebarVisible: true, inspectorVisible: false })).toBe(true);
-    expect(scrim({ mobile: true, sidebarVisible: false, inspectorVisible: true })).toBe(true);
+    // A phone has no right rail: its surfaces push onto the compact navigation stack (HS2-AZTESX).
+    expect(scrim({ mobile: true, sidebarVisible: false, inspectorVisible: true })).toBe(false);
     expect(scrim({ mobile: true, sidebarVisible: false, inspectorVisible: false })).toBe(false);
     expect(scrim({ mobile: false, sidebarVisible: true })).toBe(false);
     // Phone stats and a fullscreen grid compose no rails, so remembered rail visibility must not dim them.
@@ -951,9 +952,28 @@ describe('application shell components', () => {
         sidePanelSeparator: 'hidden',
       }),
     );
-    expect(markup.match(/data-presentation="overlay"/g)).toHaveLength(2);
-    expect(markup.match(/data-separator="hidden"/g)).toHaveLength(2);
-    expect(markup.match(/data-collapse-motion="slide"/g)).toHaveLength(2);
+    // The phone keeps the left rail as an overlay; the right rail gives way to the compact navigation
+    // stack, whose root view is the workspace (HS2-AZTESX, KF-CD05D5).
+    expect(markup.match(/data-presentation="overlay"/g)).toHaveLength(1);
+    expect(markup).toContain('data-compact-navigation-active="true"');
+    expect(markup).not.toContain('data-region-id="app-right-rail"');
+    expect(markup).toContain('id="app-compact-navigation"');
+    const desktop = String(
+      AppShell({
+        tabs: [],
+        sidebar: sidebarParts('Project Sidebar'),
+        header: 'head' as never,
+        workspace: 'work' as never,
+        inspector: inspectorParts('inspect'),
+        sidePanelSeparator: 'hidden',
+        compactNavigation: { backLabel: 'Back to Queue', views: [{ key: 'reader:x', content: 'pushed' as never }] },
+      }),
+    );
+    // Desktop never activates the stack or renders pushed views, and keeps both rails.
+    expect(desktop).not.toContain('data-compact-navigation-active');
+    expect(desktop).not.toContain('pushed');
+    expect(desktop.match(/data-separator="hidden"/g)).toHaveLength(2);
+    expect(desktop.match(/data-collapse-motion="slide"/g)).toHaveLength(2);
   });
 
   it('keeps the ticket rail beside the terminal dashboard', () => {

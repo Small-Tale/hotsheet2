@@ -34,7 +34,8 @@ import { type Control, type NotWorkingTarget, type PendingEvidence } from './typ
 export interface TicketSelectionInteractionsDependencies {
   readonly viewportMobile: Signal<boolean>;
   /** Open the inspector overlay on a phone (Kerf closes the sidebar); a no-op on larger layouts. */
-  readonly revealInspectorOverlay: () => void;
+  /** A phone pushes the tapped ticket's reader, resetting the stack to the list plus it (HS2-AZTESX). */
+  readonly revealInspectorOverlay: (trigger?: HTMLElement) => boolean;
   readonly selectTickets: (
     slug: string,
     intent?: { range?: boolean; toggle?: boolean },
@@ -195,9 +196,9 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       select: (slug, intent, ordered, row, event) => {
         const pointer = event.type === 'click' ? (event as MouseEvent) : undefined,
           rail = Boolean(pointer && row.closest('[data-component="terminal-ticket-rail-list"]'));
-        // Mobile has no persistent side inspector, so a plain tap on a workspace-list ticket auto-opens the
-        // right inspector overlay (tap-away on the scrim returns to the list) — HS2-N7RPFP. Range/toggle
-        // multi-select taps and the terminal rail are excluded.
+        // Mobile has no side inspector, so a plain tap on a workspace-list ticket pushes its reader onto
+        // the phone navigation stack, and Back returns to the list (HS2-N7RPFP, HS2-AZTESX). Range/toggle
+        // multi-select taps and the terminal rail never push.
         if (
           pointer &&
           shouldAutoOpenInspectorOnTap({
@@ -208,7 +209,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
             ctrlKey: pointer.ctrlKey,
           })
         )
-          revealInspectorOverlay();
+          revealInspectorOverlay(row);
         const loading = selectTickets(slug, intent, ordered, row.dataset.ticketQualifiedId),
           single = selectedTicketSlugs.value.length === 1 ? selectedTicketSlugs.value[0] : undefined;
         // The rail pushes the detail at once; an uncached ticket shows its row-backed partial while
@@ -336,7 +337,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
           pointer.button === 0 &&
           active instanceof HTMLElement &&
           active.closest(
-            '[data-component="ticket-inspector-header"], [data-component="ticket-inspector-body"], [data-component="ticket-reader"]',
+            '[data-component="ticket-inspector-header"], [data-component="ticket-inspector-body"], [data-component="ticket-reader"], [data-reader-part="header"]',
           ) &&
           active.matches(
             'input, textarea, select, kui-select, [role="textbox"], [contenteditable]:not([contenteditable="false"])',

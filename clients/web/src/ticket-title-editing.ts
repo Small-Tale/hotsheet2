@@ -41,5 +41,5 @@ export type TicketTitleEditSurface = 'inspector' | 'reader';
 
 /** The surface an edit-title gesture came from: the ticket reader when inside it, else the inspector. */
 export function ticketTitleEditSurfaceOf(target: Element): TicketTitleEditSurface {
-  return target.closest('[data-component="ticket-reader"]') ? 'reader' : 'inspector';
+  return target.closest('[data-component="ticket-reader"], [data-reader-part="header"]') ? 'reader' : 'inspector';
 }

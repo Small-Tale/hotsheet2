@@ -34,6 +34,7 @@ import { TicketBoard } from '../components/ticket-board';
 import { ticketInspectorPanel } from '../components/ticket-inspector';
 import { ticketInspectorPlaceholderPanel } from '../components/ticket-inspector-placeholder';
 import { TicketList } from '../components/ticket-list';
+import { ticketReaderNavigationView } from '../components/ticket-reader-view';
 import {
   unavailableInspectorPanel,
   unavailableSidebarPanel,
@@ -42,6 +43,7 @@ import {
 import { WorkspaceControls, WorkspaceIdentity } from '../components/workspace-header';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
+import { phoneReaderViewKey } from '../phone-navigation';
 import { hostCallouts, projectLiveSummary } from '../project-live-summary';
 import type { ProjectUnavailableCause } from '../project-unavailable-cause';
 import { unavailableProjectShell } from '../project-unavailable-shell';
@@ -144,6 +146,11 @@ export const appShellSettings = {
   /** The phone page header (`mobileView`): a ticket-view Select beside the view's action (HS2-T35VN7). */
   mobileView: signal(false),
   mobileViewValue: signal('all'),
+  /**
+   * The phone navigation stack (HS2-AZTESX): the shell renders `mobile` with the example ticket's reader
+   * pushed over the workspace, as a phone shows it after a row tap; Back pops it.
+   */
+  phoneStack: signal(false),
   /** The selected project is unavailable (HS2-H0QGK7): every region stays, empty, with controls disabled. */
   projectUnavailable: signal(false),
   /** Which failure the unavailable project reports; the main panel explains it plainly (HS2-ZKAVZZ). */
@@ -183,6 +190,7 @@ export function resetAppShellDemo(root?: ParentNode): void {
   appShellSettings.overlayOpen.value = false;
   appShellSettings.mobileView.value = false;
   appShellSettings.mobileViewValue.value = 'all';
+  appShellSettings.phoneStack.value = false;
   appShellSettings.projectUnavailable.value = false;
   appShellSettings.unavailableCause.value = 'folder-missing';
   appShellSettings.unavailableDetailsOpen.value = false;
@@ -196,6 +204,7 @@ export function resetAppShellDemo(root?: ParentNode): void {
       checked: {
         'overlay-open': appShellSettings.overlayOpen.value,
         'mobile-view-header': appShellSettings.mobileView.value,
+        'phone-stack': appShellSettings.phoneStack.value,
         'project-unavailable': appShellSettings.projectUnavailable.value,
         'unavailable-details-open': appShellSettings.unavailableDetailsOpen.value,
       },
@@ -223,6 +232,11 @@ export function AppShellSettings() {
         name="mobile-view-header"
         checked={appShellSettings.mobileView.value}
         label="Phone view header (view Select and action)"
+      />
+      <Checkbox
+        name="phone-stack"
+        checked={appShellSettings.phoneStack.value}
+        label="Phone navigation stack (ticket reader pushed)"
       />
       <Checkbox
         name="project-unavailable"
@@ -786,7 +800,8 @@ export function AppShellDemo() {
                 )
               : shellSidebarPanel()
         }
-        sidebarVisible={shellSidebarVisible.value}
+        // A phone's sidebar is a closed overlay until its toggle opens it (HS2-AZTESX demo state).
+        sidebarVisible={shellSidebarVisible.value && !appShellSettings.phoneStack.value}
         banner={banner}
         sidebarSize={shellSidebarSize.value}
         header={<WorkspaceIdentity projectName={toolbarTitle} id="app-shell-demo-page-title" headingLevel={1} />}
@@ -856,6 +871,33 @@ export function AppShellDemo() {
                 })
         }
         inspectorVisible={inspectorOpen.value}
+        mobile={appShellSettings.phoneStack.value}
+        compactNavigation={
+          appShellSettings.phoneStack.value && !globalMode && !projectSettings
+            ? {
+                backLabel: 'Back to Queue',
+                views: [
+                  ticketReaderNavigationView({
+                    viewKey: phoneReaderViewKey('demo-reader'),
+                    frameId: 'demo-reader',
+                    slug: ticket.slug,
+                    title: ticket.title,
+                    status: ticket.status,
+                    priority: ticket.priority,
+                    category: ticket.category,
+                    tags: ticket.tags,
+                    details: markdownValue.value,
+                    notes: readerNotes.value,
+                    providerName: 'Hot Sheet Git',
+                    updatedLabel: ticket.updatedLabel,
+                    activeTab: inspectorTab.value,
+                    upNext: ticket.upNext,
+                    otherProjectName: 'Website',
+                  }),
+                ],
+              }
+            : undefined
+        }
       />
       <QuickTicketComposer
         expanded={composerExpanded.value}
@@ -877,6 +919,14 @@ function wireAppShellDemo(root: HTMLElement): () => void {
   wireWorkbench(root, {
     id: 'app',
     panels: { leftRail: { size: shellSidebarSize }, rightRail: { size: shellInspectorSize } },
+    // The phone stack's Back pops the pushed reader, as the app's history-backed Back does (HS2-AZTESX).
+    compactNavigation: {
+      active: signal(false),
+      onBack: () => {
+        appShellSettings.phoneStack.value = false;
+        shellEvent.value = 'Back popped the pushed ticket reader.';
+      },
+    },
   });
   // Tab strips reorder, roam, and edge-autoscroll through the same Kerf wiring the application installs on
   // its body (HS2-KB5PJQ); a reorder only rewrites the controlled demo state that owns that strip.
@@ -1038,6 +1088,7 @@ function wireAppShellDemo(root: HTMLElement): () => void {
         appShellSettings.presentation.value = control.value as typeof appShellSettings.presentation.value;
       if (control.getAttribute('name') === 'overlay-open') appShellSettings.overlayOpen.value = control.checked;
       if (control.getAttribute('name') === 'mobile-view-header') appShellSettings.mobileView.value = control.checked;
+      if (control.getAttribute('name') === 'phone-stack') appShellSettings.phoneStack.value = control.checked;
       if (control.getAttribute('name') === 'project-unavailable')
         appShellSettings.projectUnavailable.value = control.checked;
       if (control.getAttribute('name') === 'unavailable-cause')

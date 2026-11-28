@@ -70,7 +70,7 @@ describe('title edit surface (HS2-2M5BBN)', () => {
   const within = (...components: string[]) =>
     ({
       closest: (selector: string) =>
-        components.some((component) => selector === `[data-component="${component}"]`) ? {} : null,
+        components.some((component) => selector.split(', ').includes(`[data-component="${component}"]`)) ? {} : null,
     }) as unknown as Element;
 
   it('assigns a gesture inside the ticket reader to the reader', () => {

@@ -14,7 +14,7 @@
  * after every render. A user's close request (`kui-request-close`) must therefore clear the app
  * state in the same turn, or the next render would reopen the dialog.
  */
-import { closeDialog, openDialog } from '@kerfjs/ui/surface-scaffold';
+import { closeDialog, openDialog, syncDialogStack } from '@kerfjs/ui/surface-scaffold';
 
 import { quietWebAwesomeNativeDialog } from './wa-dialog-semantics';
 
@@ -89,6 +89,9 @@ export function withControlledOpen<Result>(root: ParentNode, render: () => Resul
     const result = render();
     // `mount` morphs synchronously after render returns; sync once the DOM matches the template.
     queueMicrotask(() => {
+      // On resize a reader can remount with an open child dialog. Put the parent in the top layer
+      // before its controlled child so the child stays interactive (HS2-AZTESX).
+      syncDialogStack(root);
       syncControlledOpen(root);
     });
     return result;

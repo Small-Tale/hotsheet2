@@ -944,7 +944,7 @@ describe('HS2-VBFSZJ response input lifecycle', () => {
         isConnected: true,
         value,
         dataset: { noteId: request.id, noteResponse: 'true', ...(inline ? { offset: '0' } : {}) },
-        closest: (selector: string) => (selector === '[data-component="ticket-reader"]' ? {} : null),
+        closest: (selector: string) => (selector.split(', ').includes('[data-component="ticket-reader"]') ? {} : null),
       }) as unknown as HTMLTextAreaElement;
     const generalInput = handler('input', '[name="note-body"]'),
       inlineInput = handler('input', '[name="inline-feedback-response"]');
@@ -1010,7 +1010,7 @@ describe('HS2-VBFSZJ response input lifecycle', () => {
         isConnected: true,
         value,
         dataset: { noteId: id, noteResponse: 'true' },
-        closest: (selector: string) => (selector === '[data-component="ticket-reader"]' ? {} : null),
+        closest: (selector: string) => (selector.split(', ').includes('[data-component="ticket-reader"]') ? {} : null),
       }) as unknown as HTMLTextAreaElement;
     try {
       const input = handler('input', '[name="note-body"]');

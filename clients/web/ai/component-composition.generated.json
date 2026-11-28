@@ -11087,14 +11087,16 @@
       "id": "ticket-reader",
       "name": "TicketReader",
       "kind": "composition",
-      "purpose": "Large dialog presentation of the complete ticket inspector.",
+      "purpose": "Complete ticket inspector in a desktop dialog or a pushed phone workbench view.",
       "publicExports": [
         {
           "name": "TicketReader"
         }
       ],
       "sourceLinks": [
-        "src/components/ticket-reader.tsx"
+        "src/components/ticket-reader.tsx",
+        "src/components/ticket-reader-view.tsx",
+        "src/components/ticket-reader-view.css"
       ],
       "source": "src/components/ticket-reader.tsx",
       "parents": {

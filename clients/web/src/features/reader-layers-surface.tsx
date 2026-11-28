@@ -1,3 +1,4 @@
+import type { NavStackView } from '@kerfjs/ui/nav-stack';
 import type { Signal } from 'kerfjs';
 
 import { phaseEstimatePresentation } from '../active-ticket-work';
@@ -19,6 +20,7 @@ import type {
   AttachmentContextMenuSurface,
   ChangeEvidenceSurface,
   ReaderLayersSurface,
+  ReaderLayerSurfaceProps,
 } from '../components/reader-overlay-surfaces';
 import { ReaderLayerSurface } from '../components/reader-overlay-surfaces';
 import { type TicketStatus } from '../components/status-badge';
@@ -26,18 +28,20 @@ import type { TicketBlockerDialogState } from '../components/ticket-blocker-dial
 import type { TicketBlockersProps } from '../components/ticket-blockers';
 import type { TicketFollowUpLinkDialogState } from '../components/ticket-follow-up-link-dialog';
 import { type InspectorTab } from '../components/ticket-inspector';
+import { ticketReaderNavigationView } from '../components/ticket-reader-view';
 import { type TicketPriority } from '../components/ticket-row';
 import { fullTicketFeedbackNeeded } from '../feedback-needed';
 import { type InlineFeedbackReply } from '../feedback-replies';
 import type { FeedbackResponseDrafts } from '../feedback-response-drafts';
 import { type GallerySource, type Project } from '../interactions/types';
+import { phoneReaderViewKey } from '../phone-navigation';
 import { ticketUpNextDisabledReason } from '../ticket-bulk-operations';
 import { type TicketFieldConflict } from '../ticket-field-reconciliation';
 import type { FollowUpLinkAvailability } from '../ticket-follow-up-link';
 import { linkedReaderCanUpdate, type TicketReaderFrame } from '../ticket-reader-stack';
 import { type TicketTitleEditSurface } from '../ticket-title-editing';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
-import type { createInspectorSurface } from './inspector-surface';
+import type { createInspectorSurface, InspectorSurfaceDependencies } from './inspector-surface';
 
 /** Live application bindings createReaderLayersSurface reads (HS2-K0VC2C). */
 export interface ReaderLayersSurfaceDependencies {
@@ -107,6 +111,7 @@ export interface ReaderLayersSurfaceDependencies {
     readonly ratingMetadata:
       { target: string; rating: 'helpful' | 'not_helpful' | null; explanation?: string } | undefined;
   }[];
+  pendingOperationsFor: InspectorSurfaceDependencies['pendingOperationsFor'];
   priority: (value?: string) => TicketPriority;
   project: () => Project | undefined;
   projects: Signal<Project[]>;
@@ -121,6 +126,8 @@ export interface ReaderLayersSurfaceDependencies {
   readerNoteDraft: Signal<string>;
   feedbackResponseDrafts: FeedbackResponseDrafts;
   readerOpen: Signal<boolean>;
+  /** A phone pushes the readers onto its navigation stack instead of opening the modal (HS2-AZTESX). */
+  phone?: () => boolean;
   readerTab: Signal<InspectorTab>;
   selectedTicket: Signal<FullTicket | null>;
   status: (value?: string) => TicketStatus;
@@ -182,6 +189,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     advisoryClaimNotice,
     newNoteDraft,
     notes,
+    pendingOperationsFor,
     priority,
     project,
     projects,
@@ -196,6 +204,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     readerNoteDraft,
     feedbackResponseDrafts,
     readerOpen,
+    phone,
     readerTab,
     selectedTicket,
     status,
@@ -205,7 +214,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     titleDraft,
     titleEditingSurface,
   } = dependencies;
-  function readerLayerSurface({
+  function readerLayerProps({
     ticket,
     current,
     active,
@@ -256,131 +265,126 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
         responseRemoved: true,
       });
     }
-    return (
-      <ReaderLayerSurface
-        slug={ticket.slug}
-        title={ticket.title}
-        titleEditing={titleOwner && titleEditingSurface.value === 'reader'}
-        titleDraft={titleOwner ? titleDraft.value : ticket.title}
-        canUpdate={canUpdate}
-        canEditText={frame ? capabilities!.update : canUpdate}
-        canAddNotes={frame ? active && capabilities!.notes : editable && canAddNotes()}
-        canEditNotes={frame ? capabilities!.note_edit : editable && canEditNotes()}
-        canDeleteNotes={frame ? active && capabilities!.note_delete : editable && canDeleteNotes()}
-        canEditStartedPhase={
-          frame
-            ? linkedWritable && canEditStartedPhaseFor(frame.projectId, ticket.connection_id)
-            : editable && canEditStartedPhaseSelected()
-        }
-        composingNote={linked ? linked.composingNote : editable && composingNote.value}
-        composerDraft={linked ? linked.newNoteDraft : editable ? newNoteDraft.value : ''}
-        status={status(ticket.status)}
-        startedPhase={ticket.started_phase}
-        phaseEstimate={phaseEstimatePresentation(ticket)}
-        priority={priority(ticket.priority)}
-        category={ticket.category ?? 'issue'}
-        tags={ticket.tags}
-        tagSuggestions={canUpdate ? tagSuggestions() : undefined}
-        details={
-          linked?.detailsMode === 'write'
-            ? linked.detailsDraft
-            : editable && readerDetailsMode.value === 'write'
-              ? readerDetailsDraft.value
-              : ticket.details
-        }
-        liveClaim={liveClaimNotice(ticket)}
-        advisoryClaim={editable ? advisoryClaimNotice(ticket) : undefined}
-        detailsMode={linked?.detailsMode ?? (editable ? readerDetailsMode.value : 'preview')}
-        detailsDirty={
-          Boolean(linked && linked.detailsDraft !== ticket.details) ||
-          (editable && readerDetailsDraft.value !== ticket.details)
-        }
-        notes={renderedNotes}
-        editingNoteId={
-          responseOwner?.request.id ?? linked?.editingNoteId ?? (editable ? readerEditingNoteId.value : undefined)
-        }
-        noteDraft={responseOwner ? (responseOwner.draft ?? '') : publishedNoteDraft}
-        inlineFeedbackReplies={
-          linked ? linked.inlineFeedbackReplies : editable ? readerInlineFeedbackReplies.value : {}
-        }
-        feedbackChoiceSelections={
-          linked ? linked.feedbackChoiceSelections : editable ? readerFeedbackChoiceSelections.value : {}
-        }
-        blockedReason={ticket.blocked_reason}
-        blockedReasonEditing={linked?.blockedReasonEditing ?? (editable && readerBlockedReasonEditing.value)}
-        blockedReasonDraft={
-          linked?.blockedReasonDraft ?? (editable ? readerBlockedReasonDraft.value : (ticket.blocked_reason ?? ''))
-        }
-        providerName="Hot Sheet Git"
-        updatedLabel={`Updated ${ago(ticket.updated_at)}`}
-        activeTab={activeTab}
-        upNext={ticket.up_next}
-        upNextEligible={canUpdate && (ticket.status === 'not_started' || ticket.status === 'started')}
-        upNextDisabledReason={
-          frame ? ticketUpNextDisabledReason([ticket], () => capabilities) : upNextDisabledReasonFor(ticket)
-        }
-        feedbackNeeded={ticket.needs_review || fullTicketFeedbackNeeded(ticket)}
-        closeReason={ticket.close_reason}
-        latestConfidence={ticket.latest_confidence}
-        duplicateTarget={duplicateTargetFor(ticket)}
-        timelineEntries={timeline(ticket)}
-        timelineUsage={timelineUsage(ticket)}
-        attachments={attachmentItems(ticket, current)}
-        attachmentContext={attachmentContext(ticket, current)}
-        codeReview={frame ? frame.codeReview?.review : editable ? codeReview.value : undefined}
-        codeReviewLoading={frame ? Boolean(frame.codeReview?.loading) : editable && codeReviewLoading.value}
-        codeReviewMessage={frame ? (frame.codeReview?.message ?? '') : editable ? codeReviewMessage.value : ''}
-        expandedCodeReviewCommits={frame || editable ? expandedCodeReviewCommits.value : []}
-        followUpLink={followUpLinkFor(current.id, ticket.connection_id)}
-        attachmentsEnabled={frame ? active && capabilities!.attachments : editable && canUseAttachments()}
-        attachmentsEditable={
-          frame
-            ? active && (capabilities!.attachment_edit ?? capabilities!.attachments)
-            : editable && canEditAttachments()
-        }
-        attachmentsRemovable={
-          frame
-            ? active && (capabilities!.attachment_delete ?? capabilities!.attachment_edit ?? capabilities!.attachments)
-            : editable && canRemoveAttachments()
-        }
-        attachmentMessage={editable || (frame && active) ? attachmentMessage.value : ''}
-        attachmentFilenameEdit={
-          attachmentFilenameEditing?.value?.scope === readerScope &&
-          attachmentFilenameEditing.value.ticketKey === ticket.qualified_id
-            ? attachmentFilenameEditing.value
-            : undefined
-        }
-        attachmentLabelEditing={attachmentLabelEditingKey(attachmentLabelEditing.value, readerScope)}
-        attachmentLabelDraft={attachmentLabelEditingDraft(attachmentLabelEditing.value, readerScope)}
-        attachmentLabelConflict={attachmentLabelConflictFor(
-          attachmentLabelConflict?.value,
-          readerScope,
-          ticket.qualified_id,
-        )}
-        largeText={readerLargeText.value}
-        // A linked reader shows its own frame's conflict card, beneath the field it resolves (HS2-JT2AFG).
-        fieldConflict={frame ? frame.fieldConflict?.conflict : editable ? fieldConflict.value : undefined}
-        fieldConflictResolution={
-          frame ? (frame.fieldConflict?.resolution ?? '') : editable ? fieldConflictResolution.value : ''
-        }
-        active={active}
-        frameId={readerScope}
-        open={open}
-        projectName={current.name}
-        stackPosition={stackPosition}
-        stackSize={stackSize}
-        attachmentMenu={attachmentMenuSurfaceProps({ readerScope })}
-        evidence={changeEvidenceSurfaceProps(readerScope)}
-        followUpLinkDialog={followUpLinkDialogFor(readerScope)}
-        blockers={blockersFor(readerScope)}
-        blockerDialog={blockerDialogFor(readerScope)}
-        readOnly={frame ? !capabilities!.update && !capabilities!.note_edit && !capabilities!.notes : !editable}
-      />
-    );
+    return {
+      slug: ticket.slug,
+      title: ticket.title,
+      titleEditing: titleOwner && titleEditingSurface.value === 'reader',
+      titleDraft: titleOwner ? titleDraft.value : ticket.title,
+      canUpdate: canUpdate,
+      canEditText: frame ? capabilities!.update : canUpdate,
+      canAddNotes: frame ? active && capabilities!.notes : editable && canAddNotes(),
+      canEditNotes: frame ? capabilities!.note_edit : editable && canEditNotes(),
+      canDeleteNotes: frame ? active && capabilities!.note_delete : editable && canDeleteNotes(),
+      canEditStartedPhase: frame
+        ? linkedWritable && canEditStartedPhaseFor(frame.projectId, ticket.connection_id)
+        : editable && canEditStartedPhaseSelected(),
+      composingNote: linked ? linked.composingNote : editable && composingNote.value,
+      composerDraft: linked ? linked.newNoteDraft : editable ? newNoteDraft.value : '',
+      status: status(ticket.status),
+      startedPhase: ticket.started_phase,
+      phaseEstimate: phaseEstimatePresentation(ticket),
+      priority: priority(ticket.priority),
+      category: ticket.category ?? 'issue',
+      tags: ticket.tags,
+      tagSuggestions: canUpdate ? tagSuggestions() : undefined,
+      details:
+        linked?.detailsMode === 'write'
+          ? linked.detailsDraft
+          : editable && readerDetailsMode.value === 'write'
+            ? readerDetailsDraft.value
+            : ticket.details,
+      liveClaim: liveClaimNotice(ticket),
+      advisoryClaim: editable ? advisoryClaimNotice(ticket) : undefined,
+      // Retry and Discard refresh the selected workspace ticket (HS2-BYAVFD).
+      pendingOperations: editable ? pendingOperationsFor(ticket) : undefined,
+      detailsMode: linked?.detailsMode ?? (editable ? readerDetailsMode.value : 'preview'),
+      detailsDirty:
+        Boolean(linked && linked.detailsDraft !== ticket.details) ||
+        (editable && readerDetailsDraft.value !== ticket.details),
+      notes: renderedNotes,
+      editingNoteId:
+        responseOwner?.request.id ?? linked?.editingNoteId ?? (editable ? readerEditingNoteId.value : undefined),
+      noteDraft: responseOwner ? (responseOwner.draft ?? '') : publishedNoteDraft,
+      inlineFeedbackReplies: linked ? linked.inlineFeedbackReplies : editable ? readerInlineFeedbackReplies.value : {},
+      feedbackChoiceSelections: linked
+        ? linked.feedbackChoiceSelections
+        : editable
+          ? readerFeedbackChoiceSelections.value
+          : {},
+      blockedReason: ticket.blocked_reason,
+      blockedReasonEditing: linked?.blockedReasonEditing ?? (editable && readerBlockedReasonEditing.value),
+      blockedReasonDraft:
+        linked?.blockedReasonDraft ?? (editable ? readerBlockedReasonDraft.value : (ticket.blocked_reason ?? '')),
+      providerName: 'Hot Sheet Git',
+      updatedLabel: `Updated ${ago(ticket.updated_at)}`,
+      activeTab: activeTab,
+      upNext: ticket.up_next,
+      upNextEligible: canUpdate && (ticket.status === 'not_started' || ticket.status === 'started'),
+      upNextDisabledReason: frame
+        ? ticketUpNextDisabledReason([ticket], () => capabilities)
+        : upNextDisabledReasonFor(ticket),
+      feedbackNeeded: ticket.needs_review || fullTicketFeedbackNeeded(ticket),
+      closeReason: ticket.close_reason,
+      latestConfidence: ticket.latest_confidence,
+      duplicateTarget: duplicateTargetFor(ticket),
+      timelineEntries: timeline(ticket),
+      timelineUsage: timelineUsage(ticket),
+      attachments: attachmentItems(ticket, current),
+      attachmentContext: attachmentContext(ticket, current),
+      codeReview: frame ? frame.codeReview?.review : editable ? codeReview.value : undefined,
+      codeReviewLoading: frame ? Boolean(frame.codeReview?.loading) : editable && codeReviewLoading.value,
+      codeReviewMessage: frame ? (frame.codeReview?.message ?? '') : editable ? codeReviewMessage.value : '',
+      expandedCodeReviewCommits: frame || editable ? expandedCodeReviewCommits.value : [],
+      followUpLink: followUpLinkFor(current.id, ticket.connection_id),
+      attachmentsEnabled: frame ? active && capabilities!.attachments : editable && canUseAttachments(),
+      attachmentsEditable: frame
+        ? active && (capabilities!.attachment_edit ?? capabilities!.attachments)
+        : editable && canEditAttachments(),
+      attachmentsRemovable: frame
+        ? active && (capabilities!.attachment_delete ?? capabilities!.attachment_edit ?? capabilities!.attachments)
+        : editable && canRemoveAttachments(),
+      attachmentMessage: editable || (frame && active) ? attachmentMessage.value : '',
+      attachmentFilenameEdit:
+        attachmentFilenameEditing?.value?.scope === readerScope &&
+        attachmentFilenameEditing.value.ticketKey === ticket.qualified_id
+          ? attachmentFilenameEditing.value
+          : undefined,
+      attachmentLabelEditing: attachmentLabelEditingKey(attachmentLabelEditing.value, readerScope),
+      attachmentLabelDraft: attachmentLabelEditingDraft(attachmentLabelEditing.value, readerScope),
+      attachmentLabelConflict: attachmentLabelConflictFor(
+        attachmentLabelConflict?.value,
+        readerScope,
+        ticket.qualified_id,
+      ),
+      largeText: readerLargeText.value,
+      // A linked reader shows its own frame's conflict card, beneath the field it resolves (HS2-JT2AFG).
+      fieldConflict: frame ? frame.fieldConflict?.conflict : editable ? fieldConflict.value : undefined,
+      fieldConflictResolution: frame
+        ? (frame.fieldConflict?.resolution ?? '')
+        : editable
+          ? fieldConflictResolution.value
+          : '',
+      active: active,
+      frameId: readerScope,
+      open: open,
+      projectName: current.name,
+      stackPosition: stackPosition,
+      stackSize: stackSize,
+      attachmentMenu: attachmentMenuSurfaceProps({ readerScope }),
+      evidence: changeEvidenceSurfaceProps(readerScope),
+      followUpLinkDialog: followUpLinkDialogFor(readerScope),
+      blockers: blockersFor(readerScope),
+      blockerDialog: blockerDialogFor(readerScope),
+      readOnly: frame ? !capabilities!.update && !capabilities!.note_edit && !capabilities!.notes : !editable,
+    } satisfies ReaderLayerSurfaceProps;
+  }
+  function readerLayerSurface(layer: Parameters<typeof readerLayerProps>[0]) {
+    return <ReaderLayerSurface {...readerLayerProps(layer)} />;
   }
   // Media opened from a stacked (linked) reader belongs to that reader's ticket and project (HS2-97E0QR).
   function gallerySourceFor(target: Element): GallerySource | undefined {
-    const frameId = target.closest<HTMLElement>('[data-component="ticket-reader"]')?.dataset.readerFrameId,
+    const frameId = target.closest<HTMLElement>('[data-component="ticket-reader"], [data-reader-part="header"]')
+        ?.dataset.readerFrameId,
       frame = frameId ? linkedReaderStack.value.find((item) => item.id === frameId) : undefined,
       owner = frame ? projects.value.find((item) => item.id === frame.projectId) : undefined;
     if (!frame || !owner) return undefined;
@@ -397,7 +401,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
       },
     };
   }
-  function readerLayersSurfaceProps(): Parameters<typeof ReaderLayersSurface>[0] {
+  function openReaderLayers() {
     const current = project(),
       base =
         selectedTicket.value && current
@@ -416,26 +420,48 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
           ? [{ id: frame.id, open: frame.open, project, ticket: frame.ticket, activeTab: frame.activeTab, frame }]
           : [];
       }),
-      openLayers = [...(base?.open ? [base] : []), ...linked.filter((layer) => layer.open)],
-      top = openLayers.at(-1)?.id,
-      position = new Map(openLayers.map((layer, index) => [layer.id, index + 1]));
-    return {
-      layers: [...(base ? [base] : []), ...linked].map((layer) => {
-        const stackPosition = position.get(layer.id) ?? 1,
-          active = layer.id === top;
-        return readerLayerSurface({
-          ticket: layer.ticket,
-          current: layer.project,
-          active,
-          open: layer.open,
-          editable: active && layer.id === 'workspace-reader',
-          frame: layer.frame,
-          activeTab: layer.activeTab,
-          stackPosition,
-          stackSize: Math.max(1, openLayers.length),
-        });
-      }),
-    };
+      openLayers = [...(base?.open ? [base] : []), ...linked.filter((layer) => layer.open)];
+    return { layers: [...(base ? [base] : []), ...linked], openLayers };
   }
-  return { readerLayerSurface, gallerySourceFor, readerLayersSurfaceProps };
+  type ReaderLayer = ReturnType<typeof openReaderLayers>['layers'][number];
+  function layerProps(layer: ReaderLayer, openLayers: readonly ReaderLayer[]) {
+    const top = openLayers.at(-1)?.id,
+      stackPosition = openLayers.findIndex((item) => item.id === layer.id) + 1 || 1,
+      active = layer.id === top;
+    return readerLayerProps({
+      ticket: layer.ticket,
+      current: layer.project,
+      active,
+      open: layer.open,
+      editable: active && layer.id === 'workspace-reader',
+      frame: layer.frame,
+      activeTab: layer.activeTab,
+      stackPosition,
+      stackSize: Math.max(1, openLayers.length),
+    });
+  }
+  function readerLayersSurfaceProps(): Parameters<typeof ReaderLayersSurface>[0] {
+    if (phone?.()) return { layers: [] };
+    const { layers, openLayers } = openReaderLayers();
+    return { layers: layers.map((layer) => <ReaderLayerSurface {...layerProps(layer, openLayers)} />) };
+  }
+  /**
+   * The open reader layers as pushed views of the phone navigation stack (HS2-AZTESX), keyed by frame
+   * id: the same props the modal reader renders, so drafts, routing, and capabilities are unchanged.
+   */
+  function phoneReaderViews(): Map<string, NavStackView> {
+    const { openLayers } = openReaderLayers(),
+      selectedProjectId = project()?.id;
+    return new Map(
+      openLayers.map((layer) => [
+        layer.id,
+        ticketReaderNavigationView({
+          ...layerProps(layer, openLayers),
+          viewKey: phoneReaderViewKey(layer.id),
+          otherProjectName: layer.project.id === selectedProjectId ? undefined : layer.project.name,
+        }),
+      ]),
+    );
+  }
+  return { readerLayerSurface, gallerySourceFor, readerLayersSurfaceProps, phoneReaderViews };
 }

@@ -1,0 +1,8 @@
+/* A pushed phone reader view's pinned header and content (HS2-AZTESX). Large reader text sets the shared
+   reading scale on the frame's own roots, as the reader modal does (HS2-MGVE50). */
+.ticket-reader-view {
+  min-width: 0;
+}
+.ticket-reader-view[data-large-text='true'] {
+  --hotsheet-reading-scale: var(--hs-reader-text-scale);
+}

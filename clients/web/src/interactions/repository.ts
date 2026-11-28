@@ -226,8 +226,9 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
         ) ?? 'docs';
       repositorySelectedFiles.value = [];
       dependencies.repositoryFileSelectionAnchor = undefined;
-      changeEvidenceReader.value = target.closest<HTMLElement>('[data-component="ticket-reader"]')?.dataset
-        .readerFrameId;
+      changeEvidenceReader.value = target.closest<HTMLElement>(
+        '[data-component="ticket-reader"], [data-reader-part="header"]',
+      )?.dataset.readerFrameId;
       requestAnimationFrame(() =>
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         requestAnimationFrame(() => document.querySelector<Control>('#change-evidence-dialog')?.showPopover?.()),

@@ -1778,7 +1778,7 @@ longer contains HS2 store metadata are stale registrations, not user-facing part
   with long-name ellipsis and per-file removal before submission.
 - `InlineEditableField`
 - `ReaderButton`
-- `TicketReader` — **built in the demo and real web shell**: a nearly
+- `TicketReader` — **built in the demo and real web shell**: on desktop, a nearly
   full-browser-height dialog with exactly 24px of backdrop above and below, presenting
   the actual `TicketInspector`, preserving its metadata editing, tabs, attachments, timeline,
   Markdown details, notes, and controlled state rather than maintaining a reduced
@@ -1787,11 +1787,10 @@ longer contains HS2 store metadata are stale registrations, not user-facing part
   affordances without a separate reader-wide Edit mode. The reader demo projects its own title,
   draft, and title-editing signals, so double-clicking (or Enter on) the reader title shows the
   reader-presentation title input in the catalog and autosaves on blur (HS2-0VFPD5). In-progress inline details
-  drafts carry into the larger surface without losing focus or content. Ticket-reference
-  The persistent Web Awesome dialog is opened with `show()`, supplies native modality and
-  focus confinement, delegates nested-control Escape handling to the platform, and is not
-  light-dismissable. Its cancelable hide phase flushes pending edits before the completed
-  hide updates application state and restores focus. Ticket-reference links push exact
+  drafts carry into the larger surface without losing focus or content.
+  Kerf's `DialogSurface` supplies native modality and focus confinement and delegates
+  nested-control Escape handling to the platform. Closing flushes pending edits before the
+  reader stack updates and restores focus. Ticket-reference links push exact
   project-qualified, read-only `TicketReader` layers without changing the
   main project/ticket selection. Navigation may recurse; only the top layer is modal and
   interactive, and Close/Escape unwinds one frame before restoring focus to its originating
@@ -1800,7 +1799,9 @@ longer contains HS2 store metadata are stale registrations, not user-facing part
   (`--hotsheet-reading-scale: var(--hs-reader-text-scale)`, 1.5) on the reader's own root; Markdown
   previews and sources, note bodies, feedback prompts, choices, and response editors multiply their
   own ordinary sizes by it, so every element is exactly 1.5× without the reader restyling them
-  (HS2-MGVE50).
+  (HS2-MGVE50). On phones the workbench pushes the same inspector content onto its navigation stack.
+  The stack owns Back, and its pinned header and scrolling content share the reader frame so the
+  ticket, draft, and active editor carry across presentation changes (HS2-AZTESX).
 - `UnsavedChangesGuard`
 
 ### 4.3 Tags — feature floor

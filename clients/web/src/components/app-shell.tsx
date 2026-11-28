@@ -1,4 +1,5 @@
 import '@kerfjs/ui/floating-toolbar.css';
+import '@kerfjs/ui/nav-stack.css';
 import './app-shell.css';
 
 import { FloatingToolbar } from '@kerfjs/ui/floating-toolbar';
@@ -7,7 +8,12 @@ import type { ResizableRegionContentOverflow, ResizableRegionSeparator } from '@
 import { Select, type SelectChoice } from '@kerfjs/ui/select';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
-import { Workbench, type WorkbenchPanel, type WorkbenchStaticPanel } from '@kerfjs/ui/workbench';
+import {
+  Workbench,
+  type WorkbenchCompactNavigationView,
+  type WorkbenchPanel,
+  type WorkbenchStaticPanel,
+} from '@kerfjs/ui/workbench';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
 import { PanelBottomOpen } from 'lucide';
 
@@ -107,6 +113,12 @@ export interface AppShellProps {
   presentation?: 'framed' | 'viewport';
   /** Show the Standby (moon) button beside the left rail's collapse toggle (HS2-EQVZTZ). */
   standbyControl?: boolean;
+  /**
+   * The phone navigation stack's pushed views (HS2-AZTESX): while `mobile`, the work area is Kerf's
+   * compact NavStack whose root is the workspace and whose pushed views replace the right rail and the
+   * reader modal. `backLabel` names the view Back returns to.
+   */
+  compactNavigation?: { views: readonly WorkbenchCompactNavigationView[]; backLabel: string };
   /** Draw the work area's focus ring. Off while a top-layer overlay that the work area hosts (the
    * magnified terminal) has focus, so the ring never shows through that overlay's scrim. */
   workAreaFocusRing?: boolean;
@@ -167,6 +179,7 @@ export function AppShell({
   presentation = 'framed',
   workAreaFocusRing = true,
   standbyControl = false,
+  compactNavigation,
 }: AppShellProps) {
   const sidePanelPresentation = mobile ? 'overlay' : 'inline';
   const terminalDrawerExpanded = mode === 'project' && Boolean(terminalDrawer) && terminalDrawerVisible;
@@ -253,8 +266,8 @@ export function AppShell({
   // The phone scrim belongs to an open overlay rail. Modes that compose no rail (stats, a fullscreen
   // grid) keep the rails' remembered visibility, so the scrim must follow the rendered rails, not
   // those flags; otherwise it covers the whole UI with nothing to dismiss it (HS2-S2XQP8).
-  const scrimVisible =
-    mobile && ((leftRail !== undefined && sidebarVisible) || (rightRail !== undefined && inspectorVisible));
+  // A phone has no right rail at all: its surfaces push onto the compact navigation stack (HS2-AZTESX).
+  const scrimVisible = mobile && leftRail !== undefined && sidebarVisible;
   // The restore corner shows while the drawer is collapsed and not animating; the minimized tickets
   // control joins it there and floats alone otherwise, so it never flashes mid-motion either.
   const restoreCornerShown = mode === 'project' && Boolean(terminalDrawer) && !terminalDrawerTransitioning;
@@ -321,6 +334,14 @@ export function AppShell({
         leftRail={leftRail}
         rightRail={rightRail}
         bottomDrawer={bottomDrawer}
+        // Always configured, so the workspace keeps its node, scroll, and focus across the breakpoint;
+        // only a phone activates it (HS2-AZTESX, KF-CD05D5).
+        compactNavigation={{
+          active: mobile,
+          views: mobile ? [...(compactNavigation?.views ?? [])] : [],
+          backLabel: compactNavigation?.backLabel,
+          toolbarConfig: { label: 'Ticket Toolbar', dividerSides: '' },
+        }}
         // The app sizes its panels itself (the rails through their bounds, the drawer through its
         // measured maximum), so the work area keeps no Workbench-imposed minimum of its own.
         mainMinSize={0}

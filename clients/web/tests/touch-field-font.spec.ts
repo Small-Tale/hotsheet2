@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
+import { openTicketOnPhone } from './phone-stack';
 
 // HS2-8JPRRC: iOS zooms the page into any focused text field set below 16px, so touch screens keep
 // every text field at least that size while desktop keeps the compact type.
@@ -205,8 +206,9 @@ async function auditAppInteractions(page: Page, phone: boolean) {
     await page.getByRole('button', { name: 'Show Project Sidebar' }).click();
     await audit('phone sidebar');
     await dismiss();
-    await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-    await audit('phone inspector');
+    // A phone has no inspector overlay: tapping a ticket pushes its reader (HS2-AZTESX).
+    await openTicketOnPhone(page, 'HS2-M1');
+    await audit('phone ticket');
     return small;
   }
   await page.getByRole('button', { name: 'Search tickets' }).click();

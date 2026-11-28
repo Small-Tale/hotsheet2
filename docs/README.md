@@ -89,6 +89,8 @@ Jira prunes time-fenced v2 issue properties before a new advisory write
 (HS2-HTYZAG), while the bounded reader fails closed above 1,000 total issue
 properties and at high write rates.
 Safe web offline admission awaits typed provider transport errors (HS2-315TEM).
+The workspace ticket reader shows Jira write-behind status and recovery actions,
+including when the ticket opens as a pushed phone view (HS2-BYAVFD).
 New Jira process claims use a 24-hour v2 operation horizon and a checked 60-second
 provider clock window (HS2-0QEPRW); old v1 markers retain strict reads and a
 legacy tombstone floor. HS2-63669G selected permanent retention of all v1

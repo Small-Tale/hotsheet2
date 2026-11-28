@@ -2824,6 +2824,41 @@ test('round-trips the AppShell phone view header and its Empty Trash action (HS2
   await expect(emptyTrash).toHaveCount(0);
 });
 
+test('round-trips the AppShell phone navigation stack and pops it with Back (HS2-AZTESX)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/ux-demo?component=app-shell');
+  const demo = page.getByRole('region', { name: 'AppShell Examples' }),
+    workbench = demo.locator('[data-component="workbench"]').first(),
+    pushed = demo.locator('[data-nav-key="reader:demo-reader"]');
+  await expect(pushed).toHaveCount(0);
+  await page.locator('[data-action="toggle-settings"]').first().click();
+  const inspector = page.getByRole('complementary', { name: 'AppShell Settings' }),
+    toggle = inspector.locator('input[type="checkbox"][name="phone-stack"]');
+  await expect(toggle).toHaveJSProperty('checked', false);
+  // Control → render: the work area becomes the compact stack with the reader pushed, no right rail.
+  await toggle.click();
+  await expect(workbench).toHaveAttribute('data-compact-navigation-active', 'true');
+  await expect(pushed).toBeVisible();
+  await expect(pushed).toContainText('Website');
+  await expect(demo.locator('#app-right-rail')).toHaveCount(0);
+  await expect(pushed.getByRole('button', { name: 'Minimize Ticket Reader' })).toHaveCount(0);
+  await workbench.screenshot({ path: 'target/visual-captures/hs2-aztesx-app-shell-phone-stack.png' });
+  // Back → state: the demo's Back pops the view and unchecks the control.
+  await setDemoSettingsOpen(page, false);
+  await demo.locator('[data-nav-back]:visible').first().click();
+  await expect(demo.locator('[data-demo-event]')).toHaveText('Back popped the pushed ticket reader.');
+  await expect(pushed).toHaveCount(0);
+  await setDemoSettingsOpen(page, true);
+  await expect(toggle).toHaveJSProperty('checked', false);
+  // Edit again, then Reset clears it.
+  await toggle.click();
+  await expect(pushed).toBeVisible();
+  await setDemoSettingsOpen(page, true);
+  await inspector.getByRole('button', { name: 'Reset' }).click();
+  await expect(toggle).toHaveJSProperty('checked', false);
+  await expect(pushed).toHaveCount(0);
+});
+
 test('round-trips StatusBadge controls through reset and a post-reset edit', async ({ page }) => {
   await page.goto('/ux-demo?component=status-badge');
   const badge = page.locator('[data-component="status-badge"]');

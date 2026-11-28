@@ -283,7 +283,7 @@ test('shows the application toast through Web Awesome at a wide viewport (HS2-KE
   await page.screenshot({ path: testInfo.outputPath('app-toast-wide.png') });
 });
 
-test('mobile viewport uses a single-column layout with overlay sidebars, one at a time (HS2-ZK51WP)', async ({
+test('mobile viewport uses a single-column layout with an overlay sidebar and no right rail (HS2-ZK51WP, HS2-AZTESX)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -291,13 +291,14 @@ test('mobile viewport uses a single-column layout with overlay sidebars, one at 
   const shell = page.locator('[data-component="app-shell"]');
   await expect(shell).toHaveAttribute('data-mobile', 'true');
   const sidebar = page.locator('#app-left-rail');
-  const inspector = page.locator('#app-right-rail');
   const scrim = page.locator('.app-shell__scrim');
-  // Single column: both overlays start closed and the scrim is absent.
+  // Single column: the sidebar overlay starts closed, the scrim is absent, and the right rail gives
+  // way to the phone navigation stack (HS2-AZTESX).
   await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
   await expect(sidebar).toHaveAttribute('data-presentation', 'overlay');
-  await expect(inspector).toHaveAttribute('data-presentation', 'overlay');
+  await expect(page.locator('#app-right-rail')).toHaveCount(0);
+  await expect(page.locator('section#app')).toHaveAttribute('data-compact-navigation-active', 'true');
+  await expect(page.getByRole('button', { name: 'Show Ticket Inspector' })).toHaveCount(0);
   await expect(scrim).toHaveCount(0);
 
   // Open the project sidebar as an overlay.
@@ -310,24 +311,10 @@ test('mobile viewport uses a single-column layout with overlay sidebars, one at 
 
   await page.screenshot({ path: 'target/visual-captures/hs2-zk51wp-mobile-sidebar-overlay.png', fullPage: true });
 
-  // Click-away scrim dismisses the open sidebar and returns to a single column. (The scrim covers
-  // the toolbar, so switching overlays is dismiss-then-open — normal mobile drawer behavior.) Click
-  // the scrim strip on the side the left sidebar does not cover.
+  // Click-away scrim dismisses the open sidebar and returns to a single column. Click the scrim strip
+  // on the side the left sidebar does not cover.
   await scrim.click({ position: { x: 370, y: 400 } });
   await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-  await expect(scrim).toHaveCount(0);
-
-  // The inspector opens as its own overlay while the sidebar stays closed (one at a time).
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-  await expect(inspector).toHaveAttribute('data-collapsed', 'false');
-  await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-  await expect(scrim).toBeVisible();
-  await expect(inspector.locator('.kui-workbench__panel-content')).toHaveCSS('transform', 'none');
-  await page.screenshot({ path: 'target/visual-captures/hs2-zk51wp-mobile-inspector-overlay.png', fullPage: true });
-
-  // Dismiss via the scrim strip the right inspector does not cover.
-  await scrim.click({ position: { x: 10, y: 400 } });
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
   await expect(scrim).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-zk51wp-mobile-single-column.png', fullPage: true });
 });
@@ -345,8 +332,7 @@ test('mobile side panels cover the terminal drawer and pad interactive content i
   });
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
   const shell = page.locator('[data-component="app-shell"]'),
-    sidebarRegion = page.locator('#app-left-rail'),
-    inspectorRegion = page.locator('#app-right-rail');
+    sidebarRegion = page.locator('#app-left-rail');
   await page.getByRole('button', { name: 'Show Project Sidebar' }).click();
   await expect(sidebarRegion).toHaveAttribute('data-collapsed', 'false');
   await expect(sidebarRegion.locator('.kui-workbench__panel-content')).toHaveCSS('transform', 'none');
@@ -379,31 +365,29 @@ test('mobile side panels cover the terminal drawer and pad interactive content i
 
   await page.locator('.app-shell__scrim').click({ position: { x: 380, y: 400 } });
   await page.locator('[data-ticket-slug="HS2-M1"]').click();
-  await expect(inspectorRegion).toHaveAttribute('data-collapsed', 'false');
-  await expect(inspectorRegion.locator('.kui-workbench__panel-content')).toHaveCSS('transform', 'none');
+  // The ticket pushes onto the phone navigation stack, and the terminal drawer stays docked under the
+  // stack at every depth (HS2-AZTESX).
+  const pushed = page.locator('#app-compact-navigation [data-nav-key="reader:workspace-reader"]');
+  await expect(pushed).toBeVisible();
+  const drawer = page.locator('#app-bottom-drawer');
+  await expect(drawer).toBeVisible();
   await expect
-    .poll(() =>
-      inspectorRegion.evaluate((node) => {
-        const rect = node.getBoundingClientRect();
-        return { top: rect.top, bottom: rect.bottom, viewportBottom: innerHeight };
-      }),
-    )
-    .toEqual({ top: 0, bottom: 844, viewportBottom: 844 });
-  // The inspector is a Workbench toolbar panel (HS2-QQW6CT): like the sidebar, its Pane surface reaches
-  // every edge and Kerf pads its pinned header and scroller slots once for the device insets (top,
-  // right, and the home indicator), with no app-level padding on top of it (HS2-4A29RR).
-  const inspectorPane = inspectorRegion.locator('[data-component="pane"]').first();
-  await expect(inspectorPane).toHaveCSS('padding-top', '0px');
-  await expect(inspectorPane.locator('> .kui-pane__header')).toHaveCSS('padding-top', '13px');
-  await expect(inspectorPane.locator('> .kui-pane__header')).toHaveCSS('padding-right', '11px');
-  await expect(inspectorPane.locator('> .kui-pane__content')).toHaveCSS('padding-bottom', '37px');
-  await expect(inspectorPane.locator('> .kui-pane__content')).toHaveCSS('padding-right', '11px');
+    .poll(async () => {
+      const view = await pushed.boundingBox(),
+        dock = await drawer.boundingBox();
+      return view && dock ? Math.round(view.y + view.height) <= Math.round(dock.y) + 1 : false;
+    })
+    .toBe(true);
+  // The stack's toolbar takes the device's top inset.
   expect(
-    await inspectorPane.locator('> .kui-pane__content').evaluate((node) => node.getBoundingClientRect().bottom),
-  ).toBe(844);
+    await page
+      .locator('#app-compact-navigation [data-nav-back]')
+      .first()
+      .evaluate((node) => node.getBoundingClientRect().top),
+  ).toBeGreaterThanOrEqual(13);
   await expect(shell).toHaveAttribute('data-mobile', 'true');
   await page.screenshot({
-    path: 'target/visual-captures/hs2-3bvwme-mobile-inspector-full-height.png',
+    path: 'target/visual-captures/hs2-3bvwme-mobile-pushed-ticket-over-drawer.png',
     fullPage: true,
     animations: 'disabled',
   });
@@ -510,27 +494,27 @@ test('mobile keyboard shortcuts toggle mutually exclusive sidebar overlays witho
     /macintosh|mac os|iphone|ipad|ipod/i.test(navigator.userAgent) ? 'Meta' : 'Control',
   );
   const sidebar = page.locator('#app-left-rail'),
-    inspector = page.locator('#app-right-rail'),
     scrim = page.locator('.app-shell__scrim');
-  await page.locator('[data-ticket-slug="HS2-M1"]').click();
-  await expect(inspector).toHaveAttribute('data-collapsed', 'false');
-  await scrim.click({ position: { x: 10, y: 400 } });
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+  // Push and pop a ticket first, so focus rests on its row in the list.
+  await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]').click();
+  await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+  await expect(page.locator('#app-compact-navigation [data-nav-key^="reader:"]')).toHaveCount(0);
   await page.keyboard.press(`${modifier}+b`);
   await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
-  await expect(scrim).toBeVisible();
-  await page.keyboard.press(`${modifier}+Alt+Shift+b`);
-  await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-  await expect(inspector).toHaveAttribute('data-collapsed', 'false');
   await expect(scrim).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-kn79xp-mobile-keyboard-overlays.png', fullPage: true });
-  await page.keyboard.press(`${modifier}+Alt+Shift+b`);
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+  await page.keyboard.press(`${modifier}+b`);
+  await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
   await expect(scrim).toHaveCount(0);
+  // A phone has no right rail (HS2-AZTESX): the inspector shortcut pushes nothing over a ticket list.
+  await page.keyboard.press(`${modifier}+Alt+Shift+b`);
+  await expect(page.locator('#app-right-rail')).toHaveCount(0);
+  await expect(page.locator('#app-compact-navigation [data-nav-key="inspector"]')).toHaveCount(0);
+  await expect(scrim).toHaveCount(0);
+  // The persisted desktop preferences survive the phone session.
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
-  await expect(inspector).toHaveAttribute('data-collapsed', 'false');
+  await expect(page.locator('#app-right-rail')).toHaveAttribute('data-collapsed', 'false');
 });
 
 test('mobile pages the columns view one snapped column at a time and keeps the board on desktop (HS2-ZYJMDP)', async ({
@@ -588,11 +572,12 @@ test('mobile pages the columns view one snapped column at a time and keeps the b
   await expect.poll(() => columnInset(0), { timeout: 5000 }).toBe(8);
   await expect(columns.first()).toBeInViewport({ ratio: 0.95 });
 
-  // Tapping a ticket inside the paged board still opens the mobile inspector overlay.
+  // Tapping a ticket inside the paged board pushes its reader, and Back returns to the board (HS2-AZTESX).
   await board.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]').scrollIntoViewIfNeeded();
   await board.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]').click();
-  await expect(page.locator('#app-right-rail')).toHaveAttribute('data-collapsed', 'false');
-  await page.locator('.app-shell__scrim').click({ position: { x: 8, y: 400 } });
+  await expect(page.locator('#app-compact-navigation [data-nav-key="reader:workspace-reader"]')).toBeVisible();
+  await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+  await expect(page.locator('#app-compact-navigation [data-nav-key="reader:workspace-reader"]')).toHaveCount(0);
 
   // Growing to desktop keeps the board preference in the side-by-side grid layout, and back again.
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -608,33 +593,30 @@ test('mobile pages the columns view one snapped column at a time and keeps the b
   await expect(page.getByRole('button', { name: 'List View' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('tapping a ticket auto-opens the inspector overlay, and tap-away returns to the list (HS2-N7RPFP)', async ({
-  page,
-}) => {
+test('tapping a ticket pushes its reader, and Back returns to the list (HS2-N7RPFP, HS2-AZTESX)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openDemoProject(page);
-  const inspector = page.locator('#app-right-rail');
-  const scrim = page.locator('.app-shell__scrim');
+  const pushed = page.locator('#app-compact-navigation [data-nav-key="reader:workspace-reader"]');
   await expect(page.locator('[data-ticket-slug="HS2-M1"]')).toBeVisible();
-  // Inspector starts closed on mobile.
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+  await expect(pushed).toHaveCount(0);
 
-  // Tapping the ticket row auto-opens the inspector overlay and shows the ticket.
+  // Tapping the ticket row pushes its reader over the list and shows the ticket.
   await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]').click();
-  await expect(inspector).toHaveAttribute('data-collapsed', 'false');
-  await expect(scrim).toBeVisible();
-  await expect(page.locator('#app-right-rail')).toBeVisible();
+  await expect(pushed).toBeVisible();
   // Ordinary Select content retains its name and selected text alongside the custom project control.
   // Kerf's Select trigger is a native combobox button that shows the chosen label.
-  await expect(inspector.getByRole('combobox', { name: 'Category', exact: true })).toContainText('Bug');
-  await expect(inspector.locator('kui-select[name="inspector-category"]')).toHaveJSProperty('value', 'bug');
+  await expect(pushed.getByRole('combobox', { name: 'Category', exact: true })).toContainText('Bug');
+  await expect(pushed.locator('kui-select[name="inspector-category"]')).toHaveJSProperty('value', 'bug');
 
-  // Tap-away on the scrim returns to the list; the selection persists so tapping reopens it.
-  await scrim.click({ position: { x: 10, y: 400 } });
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
-  await expect(scrim).toHaveCount(0);
+  // Back returns to the list; the selection persists so tapping pushes it again.
+  await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+  await expect(pushed).toHaveCount(0);
+  await expect(page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]').click();
-  await expect(inspector).toHaveAttribute('data-collapsed', 'false');
+  await expect(pushed).toBeVisible();
 });
 
 test('mobile replaces the project tabs and view title with select controls (HS2-4C5RM7)', async ({
@@ -817,7 +799,7 @@ test('resizing from mobile back to desktop restores the side-by-side layout (HS2
   await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
 });
 
-test('keeps reopened inspector content within the viewport across desktop and mobile transitions (HS2-5JKNGS)', async ({
+test('keeps reopened ticket content within the viewport across desktop and mobile transitions (HS2-5JKNGS, HS2-AZTESX)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -825,16 +807,16 @@ test('keeps reopened inspector content within the viewport across desktop and mo
   await page.locator('[data-ticket-slug="HS2-M1"]').click();
   const shell = page.locator('[data-component="app-shell"]'),
     inspector = page.locator('#app-right-rail'),
-    content = inspector;
+    pushed = page.locator('#app-compact-navigation [data-nav-key="reader:workspace-reader"]'),
+    row = page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]');
   await expect(inspector).toHaveAttribute('data-collapsed', 'false');
-  // Crossing into mobile intentionally closes desktop panels. Reopen through the public
-  // control before measuring: a still-present closing panel is not an open overlay.
+  // A phone shows the ticket as a pushed reader instead of the right rail; reopen it through a row tap.
   for (const width of [940, 390, 1023, 1024, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(shell).toHaveAttribute('data-mobile', String(width < 1024));
-    if (width < 1024 && (await inspector.getAttribute('data-collapsed')) === 'true')
-      await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-    await expect(inspector).toHaveAttribute('data-collapsed', 'false');
+    const content = width < 1024 ? pushed : inspector;
+    if (width < 1024 && (await pushed.count()) === 0) await row.click();
+    if (width >= 1024) await expect(inspector).toHaveAttribute('data-collapsed', 'false');
     await expect
       .poll(() =>
         content.evaluate((node) => {
@@ -846,24 +828,23 @@ test('keeps reopened inspector content within the viewport across desktop and mo
     const notes = content.locator('[data-component="ticket-notes"]');
     await notes.scrollIntoViewIfNeeded();
     await expect(notes.getByRole('button', { name: 'Add Note', exact: true }).last()).toBeInViewport();
-    await expect(notes.locator('.ticket-notes__empty')).toBeInViewport();
     if (width === 940 || width === 390)
       await page.screenshot({
         path: `target/visual-captures/hs2-5jkngs-inspector-${width}-settled.png`,
         animations: 'disabled',
       });
     if (width < 1024) {
-      await content.getByRole('button', { name: 'Hide Ticket Inspector', exact: true }).click();
-      await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+      await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+      await expect(pushed).toHaveCount(0);
       await expect(page.locator('.app-shell__scrim')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-      await expect(inspector).toHaveAttribute('data-collapsed', 'false');
+      await row.click();
+      await expect(pushed).toBeVisible();
       await expect
-        .poll(() => content.evaluate((node) => node.getBoundingClientRect().right <= innerWidth + 1))
+        .poll(() => pushed.evaluate((node) => node.getBoundingClientRect().right <= innerWidth + 1))
         .toBe(true);
     }
   }
-  await content
+  await inspector
     .locator('[data-component="ticket-notes"]')
     .screenshot({ path: 'target/visual-captures/hs2-5jkngs-inspector-desktop-restored.png', animations: 'disabled' });
 });
@@ -953,12 +934,13 @@ test('preserves child scrolling and usable mobile overlays after search focus (H
   await workspace.hover();
   await page.mouse.wheel(0, -3000);
   await page.locator('[data-ticket-slug="HS2-M1"]').click();
-  const inspector = page.locator('#app-right-rail'),
-    // The rail panel's Pane content is the inspector's one scroll owner (HS2-QQW6CT).
-    body = inspector.locator('[data-component="pane"] > .kui-pane__content').first();
+  // The ticket pushes onto the phone navigation stack (HS2-AZTESX); its Pane content is the view's one
+  // scroll owner.
+  const pushed = page.locator('#app-compact-navigation [data-nav-key="reader:workspace-reader"]'),
+    body = pushed.locator('[data-component="pane"] > .kui-pane__content').first();
   await expect
     .poll(() =>
-      inspector.evaluate((node) => {
+      pushed.evaluate((node) => {
         const rect = node.getBoundingClientRect();
         return rect.left >= -1 && rect.right <= innerWidth + 1;
       }),
@@ -967,9 +949,10 @@ test('preserves child scrolling and usable mobile overlays after search focus (H
   await body.hover();
   await page.mouse.wheel(0, 600);
   await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-  await expect(inspector.getByRole('button', { name: 'Add Note', exact: true }).last()).toBeInViewport();
+  await expect(pushed.getByRole('button', { name: 'Add Note', exact: true }).last()).toBeInViewport();
   await page.screenshot({ path: 'target/visual-captures/hs2-jbtpnr-inspector-mobile.png', animations: 'disabled' });
-  await inspector.getByRole('button', { name: 'Hide Ticket Inspector', exact: true }).click();
+  await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+  await expect(pushed).toHaveCount(0);
   await expect(scrim).toHaveCount(0);
   await expect.poll(() => shell.evaluate((node) => node.scrollLeft)).toBe(0);
 });
@@ -1357,17 +1340,18 @@ test('Kerf drives the phone overlays: Escape closes, Tab stays inside, focus ret
   await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
   await expect(scrim).toHaveCount(0);
   await expect(showSidebar).toBeFocused();
-  // Opening the inspector while the sidebar is open closes the sidebar (Kerf's exclusive overlays).
+  // A ticket tap pushes its reader with the sidebar closed (HS2-AZTESX); Back never touches the persisted
+  // desktop inspector preference.
   await showSidebar.click();
   await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
   await page.keyboard.press('Escape');
   await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]').click();
-  await expect(inspector).toHaveAttribute('data-collapsed', 'false');
+  const pushed = page.locator('#app-compact-navigation [data-nav-key="reader:workspace-reader"]');
+  await expect(pushed).toBeVisible();
   await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-  await page.screenshot({ path: testInfo.outputPath('phone-inspector-overlay.png'), animations: 'disabled' });
-  // Hiding the overlay inspector from its own control never touches the persisted desktop preference.
-  await inspector.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+  await page.screenshot({ path: testInfo.outputPath('phone-pushed-ticket.png'), animations: 'disabled' });
+  await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+  await expect(pushed).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(inspector).toHaveAttribute('data-collapsed', 'false');
   await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
@@ -1446,7 +1430,8 @@ test('touch textareas grow with their content instead of offering a resize grip 
 
   // The inspector's details editor and the note composer grow the same way.
   await page.locator('[data-ticket-slug="HS2-M1"]').tap();
-  const inspector = page.locator('#app-right-rail');
+  // The tap pushes the ticket's reader onto the phone navigation stack (HS2-AZTESX).
+  const inspector = page.locator('#app-compact-navigation [data-nav-key="reader:workspace-reader"]');
   await inspector
     .locator('[data-action="edit-markdown"]')
     .first()
@@ -1499,11 +1484,13 @@ test('side panels settle cleanly across a 1280 -> 390 -> 1280 resize with the si
   const sidebar = page.locator('#app-left-rail'),
     inspector = page.locator('#app-right-rail');
   const settled = async () => {
+    // A phone renders no right rail (HS2-AZTESX), so only the rails present settle.
     for (const rail of [sidebar, inspector])
-      await rail.locator('> .kui-workbench__panel-content').evaluate(async (node) => {
-        // A cancelled animation's `finished` rejects; it is settled, not a failure (HS2-QVHFMX).
-        await Promise.all(node.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
-      });
+      if ((await rail.count()) > 0)
+        await rail.locator('> .kui-workbench__panel-content').evaluate(async (node) => {
+          // A cancelled animation's `finished` rejects; it is settled, not a failure (HS2-QVHFMX).
+          await Promise.all(node.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+        });
   };
   // How much of each rail's panel content is on screen (0 when fully slid out).
   const onScreen = (rail: typeof sidebar) =>
@@ -1525,23 +1512,29 @@ test('side panels settle cleanly across a 1280 -> 390 -> 1280 resize with the si
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
-  await settled();
+  // A phone has no right rail; the ticket pushes onto the navigation stack instead (HS2-AZTESX).
+  await expect(inspector).toHaveCount(0);
+  await sidebar.locator('> .kui-workbench__panel-content').evaluate(async (node) => {
+    await Promise.all(node.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+  });
   expect(await onScreen(sidebar)).toBe(0);
-  expect(await onScreen(inspector)).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.screenshot({ path: 'target/visual-captures/hs2-d2gc8q-390-settled.png' });
 
-  await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-  await expect(inspector).toHaveAttribute('data-collapsed', 'false');
-  await settled();
-  const phone = await geometry(inspector);
-  expect(phone.right).toBe(390);
-  expect(phone.left).toBeGreaterThan(0);
-  await expect(inspector.getByRole('button', { name: 'Hide Ticket Inspector' })).toBeInViewport({ ratio: 1 });
+  await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-M1"]').click();
+  const pushed = page.locator('#app-compact-navigation [data-nav-key="reader:workspace-reader"]');
+  await expect(pushed).toBeVisible();
+  await expect
+    .poll(() =>
+      pushed.evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        return { left: Math.round(rect.left), right: Math.round(rect.right) };
+      }),
+    )
+    .toEqual({ left: 0, right: 390 });
   await page.screenshot({ path: 'target/visual-captures/hs2-d2gc8q-390-inspector.png' });
-  await inspector.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
-  await expect(inspector).toHaveAttribute('data-collapsed', 'true');
+  await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+  await expect(pushed).toHaveCount(0);
   await page.getByRole('button', { name: 'Show Project Sidebar' }).click();
   await expect(sidebar).toHaveAttribute('data-collapsed', 'false');
   await settled();

@@ -735,8 +735,19 @@ the Columns view. Swipe partway toward the next column and lift: the board shoul
 the nearest column's leading edge (the next column when past halfway, otherwise back). Flick
 quickly: momentum should settle on a column start, never between columns. Confirm that vertical
 scrolling inside a column is not hijacked by the horizontal snap, that tapping a ticket still
-opens the inspector overlay, and that rotating the device re-snaps to a column. Playwright
+pushes its reader, and that rotating the device re-snaps to a column. Playwright
 covers wheel/trackpad snapping in Chromium; real touch momentum is manual.
+
+### Phone navigation stack Back gestures (HS2-AZTESX)
+
+On a **physical iPhone** (iOS Safari and the installed PWA) and an **Android phone** (Chrome),
+open a project, tap a ticket, then tap a ticket link inside it (one in another project too).
+Swipe from the left screen edge on iOS, and use the system Back gesture or button on Android:
+each should pop exactly one pushed view, ending on the list with the tapped row still selected
+and the list where it was scrolled. Type into a ticket's Details, swipe back, and reopen the
+ticket: the text is saved. Repeat in a portrait iPad (768pt). Playwright covers browser Back,
+Kerf's Back, and history entries in Chromium and WebKit; real edge-swipe and system-Back
+gestures are manual.
 
 ### Feature areas on a second device (HS2-3GJZGG)
 

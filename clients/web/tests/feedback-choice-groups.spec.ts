@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { backOnPhone, openTicketOnPhone, phoneReaderViews, ticketReader } from './phone-stack';
 
 // HS2-83YCDP: a FEEDBACK NEEDED prompt with several CHOICE groups renders every group as its own
 // selection list (including the blank-line header form) and answers each group under its question.
@@ -175,7 +176,10 @@ async function answerGroups(page: Page, scope: ReturnType<Page['locator']>, capt
   await expect(group(2).nth(1)).toHaveAttribute('aria-selected', 'true');
   await expect(group(2).nth(2)).toHaveAttribute('aria-selected', 'false');
   await scope.screenshot({ path: `target/visual-captures/hs2-83ycdp-${capture}-1280.png` });
+  // A phone shows the reader as a pushed view of the navigation stack (HS2-AZTESX).
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(phoneReaderViews(page)).toHaveCount(1);
+  await expect(group(2).nth(1)).toHaveAttribute('aria-selected', 'true');
   await scope.screenshot({ path: `target/visual-captures/hs2-83ycdp-${capture}-390.png` });
   await page.setViewportSize({ width: 1280, height: 900 });
 }
@@ -184,7 +188,7 @@ test('answers several choice groups in a feedback-needed note through the reader
   await page.setViewportSize({ width: 1280, height: 900 });
   const writes = await mock(page, 'note');
   await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const note = page.getByRole('dialog').locator('article[data-note-id="N4"]');
+  const note = ticketReader(page).locator('article[data-note-id="N4"]');
   await answerGroups(page, note, 'note-reader');
   await note.getByRole('button', { name: 'Respond' }).click();
   await expect.poll(() => writes.find((write) => write.note_kind === 'regular')?.note).toBe(EXPECTED);
@@ -194,7 +198,7 @@ test('answers several choice groups embedded in the ticket description from the 
   await page.setViewportSize({ width: 1280, height: 900 });
   const writes = await mock(page, 'details');
   await page.locator('#app-right-rail').getByRole('button', { name: 'Respond to Feedback' }).click();
-  const details = page.getByRole('dialog').locator('[data-details-feedback="true"]');
+  const details = ticketReader(page).locator('[data-details-feedback="true"]');
   await answerGroups(page, details, 'details-reader');
   await details.getByRole('button', { name: 'Respond' }).click();
   await expect.poll(() => writes.find((write) => write.note_kind === 'regular')?.note).toBe(EXPECTED);
@@ -220,7 +224,7 @@ test('renders a CHOICE: header that carries its own question as a selectable gro
   await page.setViewportSize({ width: 1280, height: 900 });
   const writes = await mock(page, 'note', INLINE_PROMPT);
   await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const note = page.getByRole('dialog').locator('article[data-note-id="N4"]');
+  const note = ticketReader(page).locator('article[data-note-id="N4"]');
   const grid = note.getByRole('grid', { name: 'Feedback Choices' });
   await expect(grid).toBeVisible();
   const options = grid.locator('[data-component="content-item"]');
@@ -270,7 +274,7 @@ test('renders multi-line and lettered choices with details under their labels (H
   await page.setViewportSize({ width: 1280, height: 900 });
   const writes = await mock(page, 'note', DETAILED_PROMPT);
   await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const note = page.getByRole('dialog').locator('article[data-note-id="N4"]');
+  const note = ticketReader(page).locator('article[data-note-id="N4"]');
   const grids = note.getByRole('grid', { name: /^Feedback Choices \d/ });
   await expect(grids).toHaveCount(2);
   await expect(grids.nth(1)).toHaveAccessibleName(
@@ -405,7 +409,7 @@ test('edits a feedback prompt from the reader Edit Note action without posting a
   await page.setViewportSize({ width: 1280, height: 900 });
   const writes = await mock(page, 'note', EDIT_PROMPT);
   await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
-  const note = page.getByRole('dialog').locator('article[data-note-id="N4"]');
+  const note = ticketReader(page).locator('article[data-note-id="N4"]');
   await expect(note.locator('textarea[data-note-response="true"]')).toBeVisible();
   await note.hover();
   const edit = note.getByRole('button', { name: 'Edit Note' });
@@ -566,17 +570,22 @@ test('keeps sidebar choice groups inside the inspector from wide to phone and ba
   const inspector = page.locator('#app-right-rail'),
     note = inspector.locator('article[data-note-id="N4"]'),
     grids = note.getByRole('grid', { name: /^Feedback Choices \d/ });
-  // Every option sits inside the rail's content edge at every width, with no page-level scroll.
-  const fits = async () => {
-    await expect(grids).toHaveCount(2);
-    expect(
-      await inspector.evaluate((rail) => {
-        const edge = rail.getBoundingClientRect().right;
-        return [...rail.querySelectorAll('[data-choice-id]')].every(
-          (option) => option.getBoundingClientRect().right <= Math.min(edge, innerWidth) + 0.5,
-        );
-      }),
-    ).toBe(true);
+  // Every option sits inside the rail's (or the phone's pushed reader's) content edge at every width,
+  // with no page-level scroll.
+  const fits = async (surface = inspector) => {
+    await expect(
+      surface.locator('article[data-note-id="N4"]').getByRole('grid', { name: /^Feedback Choices \d/ }),
+    ).toHaveCount(2);
+    await expect
+      .poll(() =>
+        surface.evaluate((rail) => {
+          const edge = Math.min(rail.getBoundingClientRect().right, innerWidth);
+          return [...rail.querySelectorAll('[data-choice-id]')].every(
+            (option) => option.getBoundingClientRect().right <= edge + 0.5,
+          );
+        }),
+      )
+      .toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   };
   for (const scheme of ['light', 'dark'] as const) {
@@ -590,18 +599,20 @@ test('keeps sidebar choice groups inside the inspector from wide to phone and ba
     await page.setViewportSize({ width: 1024, height: 900 });
     await fits();
     await page.screenshot({ path: `target/visual-captures/hs2-08eah1-page-1024-${scheme}-${browserName}.png` });
-    // The phone layout closes the inspector (HS2-ZK51WP); reopen it as the sheet.
+    // A phone has no inspector rail (HS2-AZTESX): tapping the ticket pushes its reader, which shows the
+    // same choice groups and selection.
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(inspector).toHaveAttribute('data-collapsed', 'true');
-    await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-    await expect(inspector).toHaveAttribute('data-collapsed', 'false');
-    await grids.nth(0).scrollIntoViewIfNeeded();
-    await expect(grids.nth(1).locator('[data-component="content-item"]').nth(1)).toHaveAttribute(
+    await expect(inspector).toHaveCount(0);
+    const pushed = await openTicketOnPhone(page, 'HS2-GROUPS'),
+      pushedGrids = pushed.locator('article[data-note-id="N4"]').getByRole('grid', { name: /^Feedback Choices \d/ });
+    await pushedGrids.nth(0).scrollIntoViewIfNeeded();
+    await expect(pushedGrids.nth(1).locator('[data-component="content-item"]').nth(1)).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    await fits();
+    await fits(pushed);
     await page.screenshot({ path: `target/visual-captures/hs2-08eah1-page-390-${scheme}-${browserName}.png` });
+    await backOnPhone(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(inspector).toHaveAttribute('data-collapsed', 'false');
     await fits();
@@ -686,23 +697,25 @@ test('answers description choice groups from the sidebar inspector through Respo
   await expect.poll(() => writes.find((write) => write.note_kind === 'regular')?.note).toBe(SIDEBAR_EXPECTED);
 });
 
-test('keeps sidebar description choice groups inside the inspector from wide to phone and back (HS2-0MET3B)', async ({
+test('keeps description choice groups in the ticket reader from wide to phone and back (HS2-0MET3B)', async ({
   page,
   browserName,
 }) => {
   const inspector = page.locator('#app-right-rail'),
     details = inspector.locator('.ticket-info-panel__details-surface'),
     grids = details.getByRole('grid', { name: /^Feedback Choices \d/ });
-  const fits = async () => {
-    await expect(grids).toHaveCount(2);
-    expect(
-      await details.evaluate((card) => {
-        const edge = Math.min(card.getBoundingClientRect().right, innerWidth);
-        return [...card.querySelectorAll('[data-choice-id]')].every(
-          (option) => option.getBoundingClientRect().right <= edge + 0.5,
-        );
-      }),
-    ).toBe(true);
+  const fits = async (surface = details) => {
+    await expect(surface.getByRole('grid', { name: /^Feedback Choices \d/ })).toHaveCount(2);
+    await expect
+      .poll(() =>
+        surface.evaluate((card) => {
+          const edge = Math.min(card.getBoundingClientRect().right, innerWidth);
+          return [...card.querySelectorAll('[data-choice-id]')].every(
+            (option) => option.getBoundingClientRect().right <= edge + 0.5,
+          );
+        }),
+      )
+      .toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   };
   for (const scheme of ['light', 'dark'] as const) {
@@ -717,16 +730,18 @@ test('keeps sidebar description choice groups inside the inspector from wide to 
     await fits();
     await page.screenshot({ path: `target/visual-captures/hs2-0met3b-page-1024-${scheme}-${browserName}.png` });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(inspector).toHaveAttribute('data-collapsed', 'true');
-    await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
-    await expect(inspector).toHaveAttribute('data-collapsed', 'false');
-    await grids.nth(0).scrollIntoViewIfNeeded();
-    await expect(grids.nth(1).locator('[data-component="content-item"]').nth(1)).toHaveAttribute(
+    await expect(inspector).toHaveCount(0);
+    const pushed = await openTicketOnPhone(page, 'HS2-GROUPS');
+    const pushedDetails = pushed.locator('[data-details-feedback="true"]');
+    const pushedGrids = pushedDetails.getByRole('grid', { name: /^Feedback Choices \d/ });
+    await pushedGrids.nth(0).scrollIntoViewIfNeeded();
+    await expect(pushedGrids.nth(1).locator('[data-component="content-item"]').nth(1)).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    await fits();
+    await fits(pushedDetails);
     await page.screenshot({ path: `target/visual-captures/hs2-0met3b-page-390-${scheme}-${browserName}.png` });
+    await backOnPhone(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(inspector).toHaveAttribute('data-collapsed', 'false');
     await fits();

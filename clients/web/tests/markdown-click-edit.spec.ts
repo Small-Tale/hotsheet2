@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { phoneReaderViews, ticketSurface } from './phone-stack';
 
 // HS2-H1K9YY: rendered Markdown fields (ticket Details and notes) enter their editor on a single
 // click. Links, ticket references, and other controls inside the rendered Markdown keep their own
@@ -165,7 +166,8 @@ async function openTicket(page: Page, tap = false) {
   const row = page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT01"]');
   if (tap) await row.tap();
   else await row.click();
-  const inspector = page.locator('#app-right-rail');
+  // The right rail, or on a phone the ticket's pushed reader (HS2-AZTESX).
+  const inspector = ticketSurface(page);
   await expect(inspector.getByRole('button', { name: 'Edit Ticket details' })).toContainText('Details mention');
   return inspector;
 }
@@ -340,7 +342,13 @@ test('a single tap edits details and notes on a phone', async ({ browser }) => {
     await expect.poll(() => patches.some((patch) => patch.details === 'Phone edit')).toBe(true);
     const note = inspector.locator('article[data-note-id="N1"]');
     await note.getByRole('link', { name: 'HS2-OTHER1' }).tap();
-    await expect(page.getByRole('dialog', { name: 'Read and edit HS2-OTHER1 in Demo' })).toBeVisible();
+    // The linked ticket pushes another reader view onto the phone stack instead of a modal (HS2-AZTESX).
+    await expect(phoneReaderViews(page)).toHaveCount(2);
+    await expect(
+      phoneReaderViews(page).last().getByRole('heading', { name: 'Linked target', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy ticket number HS2-OTHER1', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(note.getByRole('textbox', { name: 'Note body' })).toHaveCount(0);
   } finally {
     await context.close();

@@ -103,7 +103,7 @@ export interface InspectorSurfaceDependencies {
   }[];
   priority: (value?: string) => TicketPriority;
   project: () => Project | undefined;
-  providerOutboxOperations: Signal<Record<string, ProviderOutboxOperation | undefined>>;
+  pendingOperationsFor: (ticket: Pick<WireTicketRow, 'connection_id' | 'native_id'>) => ProviderOutboxOperation[];
   readerOpen: Signal<boolean>;
   selectedTicket: Signal<FullTicket | null>;
   status: (value?: string) => TicketStatus;
@@ -170,7 +170,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
     notes,
     priority,
     project,
-    providerOutboxOperations,
+    pendingOperationsFor,
     readerOpen,
     selectedTicket,
     status,
@@ -240,13 +240,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
       title: ticket.title,
       liveClaim: liveClaimNotice(ticket),
       advisoryClaim: advisoryClaimNotice(ticket),
-      pendingOperations: Object.values(providerOutboxOperations.value)
-        .filter((operation): operation is ProviderOutboxOperation =>
-          Boolean(
-            operation && operation.connection_id === ticket.connection_id && operation.native_id === ticket.native_id,
-          ),
-        )
-        .slice(0, 5),
+      pendingOperations: pendingOperationsFor(ticket),
       titleEditing: titleEditingSurface.value === 'inspector',
       titleDraft: titleDraft.value,
       canUpdate: canUpdateSelected(),

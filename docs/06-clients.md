@@ -447,11 +447,40 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
 - **Responsive mobile layout.** The web client has a desktop size floor (the app-shell
   `min-width`, 1024px). At and above it the two side panels — the left project sidebar and
   the right ticket inspector — sit beside the main column and resize/persist as usual. Below
-  it the client switches to a single-column mobile layout: the app-shell drops its min-width
-  and both panels become absolute overlays that slide in over the main column instead of
-  taking horizontal space. Only one overlay is open at a time (opening one closes the other),
-  both start closed, and tapping away, pressing Escape, or the overlay's own Hide control
-  dismisses whichever is open — standard mobile-drawer behavior. Crossing the breakpoint back
+  it the client switches to a single-column mobile layout: the app-shell drops its min-width,
+  the project sidebar becomes an absolute overlay that slides in over the main column, and the
+  work area becomes a **phone navigation stack** (HS2-AZTESX) in place of the right rail and the
+  ticket reader modal. The overlay starts closed, and tapping away, pressing Escape, or its own
+  Hide control dismisses it — standard mobile-drawer behavior.
+
+  The phone navigation stack is Kerf's Workbench `compactNavigation` (KF-CD05D5, wired by
+  `wireWorkbench`): the workspace (list, board, or page) is its root view and everything the
+  desktop shows in the right rail or the reader is pushed over it, with Kerf's Back control in
+  each pushed view's toolbar naming the view it returns to. A plain row tap resets the stack to
+  the list plus that ticket's reader, which shows the row-backed partial until the detail loads;
+  range and toggle multi-select taps never push, and bulk actions stay in the toolbar. The
+  pushed ticket is the reader itself (its frame, drafts, and routing are the desktop reader's)
+  without Minimize or Close. Double-click, Return, Open ticket, Respond to Feedback, deep links,
+  new tickets, and restoring a reader minimized on a desktop push it too. A ticket link inside a
+  pushed ticket pushes another view at any depth; a ticket from another project shows that
+  project's name under the ticket number. Back keeps the row selected and the list's scroll
+  position and returns focus to the originating row; drafts are flushed on Back, as closing the
+  reader flushes them. Every pushed view also adds a same-URL browser history entry, so the
+  browser's Back, Android's Back, and the iOS edge swipe pop the stack; Forward into a closed view
+  and a reload settle on the restored stack (`src/phone-navigation.ts`,
+  `src/phone-navigation-history.ts`). Escape steps back when no editor, menu, or dialog owns it.
+  The workspace search shortcut returns to the root and focuses search after the open
+  readers finish saving. A failed save keeps its reader open (HS2-CSP42A).
+  Crossing the breakpoint preserves focus and selection in a feedback response, including
+  a response at a character position. A nested
+  dialog stays above the remounted reader, and closing a linked reader returns focus to the
+  original link in its parent (HS2-XBWGP6, HS2-NXSMC7, HS2-15PE59, HS2-AZTESX).
+  An orchestration card, the Orchestration settings project, a Systems machine, and an
+  unreadable ticket push their right-rail details the same way; the empty notification
+  inspector, the unavailable-project placeholder, the Workspace Grid ticket rail, and Stats
+  details are not shown on phones. The terminal drawer stays docked under the stack at every
+  depth; pushing a terminal as its own full-screen view from a ticket's live-claim control is
+  HS2-AZTESX follow-up work. Crossing the breakpoint back
   to desktop restores the side-by-side layout from the persisted desktop preferences, which
   the ephemeral mobile-open state never changes. The breakpoint is applied from JavaScript (a
   `data-mobile` attribute) so the layout switch and the overlay behavior stay in sync
@@ -549,14 +578,15 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   scroll to the nearest column start (native CSS mandatory scroll snapping; instant under
   reduced motion). Crossing the breakpoint keeps the view-mode preference and switches between
   the paged and side-by-side grid layouts, restarting at the leading column. Because there is no persistent
-  side inspector on mobile, a plain tap on a ticket in the list auto-opens the right inspector
-  overlay (range/toggle multi-select taps and the terminal ticket rail are excluded); tapping
-  away returns to the list, and the selection persists so tapping reopens it (HS2-N7RPFP).
+  side inspector on mobile, a plain tap on a ticket in the list pushes its reader onto the phone
+  navigation stack (range/toggle multi-select taps and the terminal ticket rail are excluded);
+  Back returns to the list, and the selection persists so tapping pushes it again (HS2-N7RPFP,
+  HS2-AZTESX).
   A hidden inspector (side rail or overlay) opens on its own only to show one ticket's
   details: selecting a whole column or group selects its tickets and leaves it hidden
   (HS2-85TR7P).
-  Creating a ticket likewise opens the overlay on the new ticket with its details editor focused,
-  as on desktop, instead of leaving the editor inert in a closed overlay (HS2-QFW2A7). The editor
+  Creating a ticket likewise pushes the new ticket's reader with its details editor focused,
+  as on desktop, instead of leaving the editor inert offscreen (HS2-QFW2A7, HS2-AZTESX). The editor
   takes focus only after the closing composer has returned focus to its launcher, so a busy main
   thread cannot let that restore blur and close the editor (HS2-8YHY6V). The
   left/right sidebar keyboard shortcuts use the same mutually exclusive mobile overlays without
@@ -1434,12 +1464,13 @@ commands`, and the server's command saves). Switching between Archive and Delete
   toolbar shows it wholly inside the toolbar with a tight gap beside the ticket
   number, including in the terminal rail. For an opt-in Jira write-behind source,
   supported field edits show a
-  provisional pending count on the ticket row. The inspector shows queued,
+  provisional pending count on the ticket row. The workspace inspector and ticket reader show queued,
   sending, rate-limited, attention, confirmed, and discarded operations; it offers
   retry or discard when no write is in flight. The local field value remains
   visible until Jira confirms it or the user discards it. Each queued edit keeps
   one time-sortable operation ID across transport retries; an expired ID is a
-  terminal conflict and never starts another Jira write (HS2-QA1VEF).
+  terminal conflict and never starts another Jira write (HS2-QA1VEF). On phones,
+  tapping the ticket opens these controls on the reader's Info tab (HS2-BYAVFD).
   When adding a provider source, **Use as this project's default ticket source** starts
   checked only if the project has no default source. The user can change that choice before
   connecting; editing a source shows whether that source is the current default (HS2-VM6YG9).
@@ -6179,6 +6210,10 @@ At phone widths up to 600px, the change evidence dialog stacks the view navigati
 the detail pane (Repository Status drills down instead, as above). The view rows stay visible first, while
 repository metadata remains reachable by scrolling the navigation pane. The detail pane
 keeps the comparison prompt, side selectors, and Open action usable at 390px (HS2-B2MD8Z).
+An open Change Evidence popover follows its active ticket reader between the desktop
+dialog and the phone stack, preserving the selected view. Escape dismisses the popover
+before Back can leave the phone reader, and a later resize keeps dismissed evidence closed
+(HS2-SQCBFK).
 Value groups render each fact through the shared `ValueTableRow` contract, producing the
 canonical bordered surface, aligned label/value columns, and inset row separators while
 retaining a visible gap between repository identity and synchronization groups. Compare

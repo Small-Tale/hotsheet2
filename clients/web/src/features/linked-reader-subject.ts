@@ -12,7 +12,10 @@ export const WORKSPACE_READER_SCOPE = 'workspace-reader';
  * beneath (HS2-EZ10RS, HS2-NXSMC7).
  */
 export function readerScopeOf(target: Element): string | undefined {
-  return target.closest<HTMLElement>(INSPECTOR_AND_EDITOR_TARGETS.ticketReader.selector)?.dataset.readerFrameId;
+  // A phone's pushed reader pins its header outside the content root, marked by `data-reader-part` (HS2-AZTESX).
+  return target.closest<HTMLElement>(
+    `${INSPECTOR_AND_EDITOR_TARGETS.ticketReader.selector}, [data-reader-part="header"]`,
+  )?.dataset.readerFrameId;
 }
 
 /**

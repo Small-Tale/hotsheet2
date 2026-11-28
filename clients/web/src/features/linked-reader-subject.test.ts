@@ -95,7 +95,9 @@ describe('readerScopeOf (HS2-NXSMC7)', () => {
   it('reads the reader frame id that contains an action, or none outside a reader', () => {
     const inside = {
       closest: (selector: string) =>
-        selector === '[data-component="ticket-reader"]' ? { dataset: { readerFrameId: 'reader-2' } } : null,
+        selector.split(', ').includes('[data-component="ticket-reader"]')
+          ? { dataset: { readerFrameId: 'reader-2' } }
+          : null,
     } as unknown as Element;
     expect(readerScopeOf(inside)).toBe('reader-2');
     expect(readerScopeOf({ closest: () => null } as unknown as Element)).toBeUndefined();

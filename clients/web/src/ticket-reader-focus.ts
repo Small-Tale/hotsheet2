@@ -10,24 +10,110 @@ export function focusTopTicketReader(root: Pick<Document, 'querySelector' | 'act
   );
 }
 
-/** HS2-FRFPA5: return focus only while no newer visible control owns it. */
-export function restoreTicketReaderFocus(
-  trigger: HTMLElement | undefined,
-  slug: string,
-  root: Pick<Document, 'querySelector' | 'querySelectorAll' | 'activeElement' | 'body' | 'documentElement'> = document,
-) {
-  setTimeout(() => {
+export type TicketReaderFocusOpener = HTMLElement | (() => HTMLElement | null);
+
+const READER = '[data-component="ticket-reader"][data-reader-active="true"]';
+
+/** Resolve a nested ticket link even when the reader that owns it is remounted on resize. */
+export function rememberTicketReaderOpener(trigger: HTMLElement): TicketReaderFocusOpener {
+  const frame = trigger.closest<HTMLElement>(READER);
+  const frameId = frame?.dataset.readerFrameId,
+    slug = trigger.dataset.ticketSlug;
+  if (!slug || !trigger.matches('a[data-action="open-linked-ticket"]')) return trigger;
+  const inspector = trigger.closest<HTMLElement>('#app-right-rail [data-component="ticket-inspector-body"]');
+  const inspectorSlug = inspector?.dataset.ticketSlug;
+  const owner = frame ?? inspector;
+  if (!owner || (!frameId && !inspectorSlug)) return trigger;
+  const ownerSelector = frameId
+    ? `${READER}[data-reader-frame-id="${CSS.escape(frameId)}"]`
+    : `#app-right-rail [data-component="ticket-inspector-body"][data-ticket-slug="${CSS.escape(inspectorSlug ?? '')}"]`;
+  const project = trigger.dataset.ticketProjectId;
+  const link = `a[data-action="open-linked-ticket"][data-ticket-slug="${CSS.escape(slug)}"]${
+    project ? `[data-ticket-project-id="${CSS.escape(project)}"]` : ':not([data-ticket-project-id])'
+  }`;
+  const note = trigger.closest<HTMLElement>('article[data-note-id]');
+  const selector = note?.dataset.noteId ? `article[data-note-id="${CSS.escape(note.dataset.noteId)}"] ${link}` : link;
+  const index = [...owner.querySelectorAll(selector)].indexOf(trigger);
+  return () => {
+    if (trigger.isConnected && !trigger.closest('[inert]')) return trigger;
+    const replacement = [...trigger.ownerDocument.querySelectorAll(ownerSelector)].find(
+      (candidate) => !candidate.closest('[inert]'),
+    );
+    return replacement?.querySelectorAll<HTMLElement>(selector)[index] ?? null;
+  };
+}
+
+/** Keep focus and selection in the same feedback draft as its reader changes presentation. */
+export function carryTicketReaderResponseFocus(root: Document = document) {
+  const source = root.activeElement;
+  if (!(source instanceof HTMLTextAreaElement)) return;
+  const frame = source.closest<HTMLElement>(READER),
+    frameId = frame?.dataset.readerFrameId,
+    { noteId, noteResponse, offset } = source.dataset;
+  if (!frameId || !noteId) return;
+  const response = noteResponse === 'true' ? '[data-note-response="true"]' : undefined;
+  const inline =
+    source.name === 'inline-feedback-response' && offset
+      ? `[name="inline-feedback-response"][data-offset="${CSS.escape(offset)}"]`
+      : undefined;
+  const field = response ?? inline;
+  if (!field) return;
+  const { selectionStart, selectionEnd, selectionDirection } = source;
+  const pending = new AbortController();
+  const cancel = () => {
+    pending.abort();
+  };
+  const options = { capture: true, signal: pending.signal };
+  root.addEventListener('pointerdown', cancel, options);
+  root.addEventListener('keydown', cancel, options);
+  requestAnimationFrame(() => {
+    if (pending.signal.aborted) return;
+    cancel();
+    const candidates = root.querySelectorAll<HTMLTextAreaElement>(
+      `${READER}[data-reader-frame-id="${CSS.escape(frameId)}"] textarea${field}[data-note-id="${CSS.escape(noteId)}"]`,
+    );
+    const replacement = [...candidates].find((candidate) => candidate !== source && !candidate.closest('[inert]'));
+    if (!replacement) return;
     const active = root.activeElement;
     if (
       active &&
       active !== root.body &&
       active !== root.documentElement &&
-      active.isConnected &&
-      active.getClientRects().length > 0
+      active.closest<HTMLElement>('[data-reader-frame-id]')?.dataset.readerFrameId !== frameId &&
+      !replacement.closest('[data-nav-key]')?.isSameNode(active)
     )
       return;
-    if (trigger?.isConnected) {
-      trigger.focus({ preventScroll: true });
+    replacement.focus({ preventScroll: true });
+    replacement.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+  });
+}
+
+/** HS2-FRFPA5: return focus only while no newer visible control owns it. */
+export function restoreTicketReaderFocus(
+  trigger: TicketReaderFocusOpener | undefined,
+  slug: string,
+  root: Pick<Document, 'querySelector' | 'querySelectorAll' | 'activeElement' | 'body' | 'documentElement'> = document,
+) {
+  setTimeout(() => {
+    const active = root.activeElement,
+      target = typeof trigger === 'function' ? trigger() : trigger;
+    // Modal activation can give the restored frame or its Close button temporary focus.
+    const defaultReaderFocus =
+      typeof trigger === 'function' &&
+      target &&
+      ((active?.matches('[data-action="close-ticket-reader"]') && target.closest(READER) === active.closest(READER)) ||
+        target.closest('dialog[data-reader-dialog]')?.isSameNode(active));
+    if (
+      active &&
+      active !== root.body &&
+      active !== root.documentElement &&
+      active.isConnected &&
+      active.getClientRects().length > 0 &&
+      !defaultReaderFocus
+    )
+      return;
+    if (target?.isConnected) {
+      target.focus({ preventScroll: true });
       return;
     }
     const row = [

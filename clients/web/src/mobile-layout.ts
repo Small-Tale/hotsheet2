@@ -1,8 +1,8 @@
 /** Mobile single-column layout rules (HS2-ZK51WP).
  *
- * Below the desktop size floor the project sidebar and ticket inspector stop taking horizontal
- * space and overlay the single main column instead. The overlay state itself is each Workbench
- * rail's `collapsed` signal, which Kerf's `wireWorkbench` keeps exclusive and dismisses on Escape or
+ * Below the desktop size floor the project sidebar stops taking horizontal space and overlays the
+ * single main column instead, and the right rail's surfaces push onto the phone navigation stack
+ * (HS2-AZTESX, `phone-navigation.ts`). The sidebar overlay's state is its Workbench rail's `collapsed` signal, which Kerf's `wireWorkbench` keeps exclusive and dismisses on Escape or
  * an outside press (HS2-Y1B1Y1); these pure helpers own the breakpoint and the tap policies around it
  * so they stay unit-testable. */
 
@@ -24,9 +24,9 @@ export function automaticInputFocusAllowed(width: number): boolean {
   return !isMobileViewport(width);
 }
 
-/** Whether tapping a ticket row should auto-open the inspector overlay (HS2-N7RPFP). Only on mobile,
- * only for a plain tap in the main workspace list — a range/toggle multi-select tap or a tap inside
- * the terminal ticket rail must not hijack the inspector. */
+/** Whether tapping a ticket row should push its reader onto the phone navigation stack (HS2-N7RPFP,
+ * HS2-AZTESX). Only on mobile, only for a plain tap in the main workspace list — a range/toggle
+ * multi-select tap or a tap inside the terminal ticket rail never pushes. */
 export function shouldAutoOpenInspectorOnTap(input: {
   mobile: boolean;
   rail: boolean;

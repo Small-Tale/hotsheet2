@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { backOnPhone, openTicketOnPhone, ticketSurface } from './phone-stack';
 
 // HS2-D6RRST: a FEEDBACK NEEDED note card in the sidebar inspector keeps its header on one line.
 // The hover-revealed Edit Note and Delete Note actions take no width at rest, so the "Feedback
@@ -174,30 +175,37 @@ test('the sidebar FEEDBACK NEEDED note header keeps its label on one line and it
   await page.goto('/');
   await openMockedProject(page);
   await page.locator('[data-ticket-slug="HS2-HEADER"]').click();
-  const rail = page.locator('#app-right-rail'),
-    card = rail.locator('[data-key="note-N1"]');
+  // The right rail, or on a phone the ticket's pushed reader (HS2-AZTESX).
+  const card = ticketSurface(page).locator('[data-key="note-N1"]');
   await expect(card.locator('.note-card__kind')).toContainText('Feedback needed');
   await expect(card.locator('.note-card__time')).toBeVisible();
 
   // Wide, medium, narrow sheet, then back to wide: the transitions must not leave a stale layout.
   for (const width of [1440, 1024, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    // The phone layout collapses the rail; its toolbar toggle opens the inspector as a sheet.
-    if (width === 390) await page.getByRole('button', { name: 'Show Ticket Inspector', exact: true }).click();
+    // A phone has no right rail; tapping the ticket pushes its reader onto the navigation stack.
+    if (width === 390) await openTicketOnPhone(page, 'HS2-HEADER');
     await expect(card).toBeInViewport();
     await page.mouse.move(0, 0);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     // At rest the hidden actions take no width, so the whole label fits.
     await expectHeaderFits(card, `rest at ${width}`, { fullLabel: true });
-    // Pointer hover reveals Edit Note and Delete Note; the label may ellipsize but never wraps.
+    // A pushed reader opens the response editor, which hides Delete while editing.
     await card.locator('.note-card__time').hover();
-    await expect(card.getByRole('button', { name: 'Delete Note' })).toBeVisible();
+    const edit = card.getByRole('button', { name: 'Edit Note' });
+    const remove = card.getByRole('button', { name: 'Delete Note' });
+    await expect(edit).toBeVisible();
+    if (width === 390) {
+      await expect(card.getByRole('textbox', { name: 'Feedback response' })).toBeVisible();
+      await expect(remove).toHaveCount(0);
+    } else await expect(remove).toBeVisible();
     await expectHeaderFits(card, `hover at ${width}`, { fullLabel: false });
     await page.mouse.move(0, 0);
     // Keyboard focus reaches the collapsed actions and reveals them the same way.
-    await card.getByRole('button', { name: 'Edit Note' }).focus();
-    await expect(card.getByRole('button', { name: 'Edit Note' })).toBeFocused();
+    await edit.focus();
+    await expect(edit).toBeFocused();
     await expectHeaderFits(card, `focus at ${width}`, { fullLabel: false });
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    if (width === 390) await backOnPhone(page);
   }
 });

@@ -1,251 +1,9 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import type { Attachment } from '../src/api';
-import { appRequests } from './app-requests';
-import { routeAllFeaturesOn } from './feature-areas-route';
-import { openMockedProject } from './open-mocked-project';
+import { GALLERY_PNG, mockLayeredProjects, openProjects, projects, source, target } from './layered-projects-fixture';
+import { phoneBack, phoneReaderViews, phoneTicketView, ticketReader } from './phone-stack';
 import { attachmentRevealLabel } from './platform-labels';
-import { ticketsJson } from './ticket-page-fixture';
-
-const projects = {
-  source: {
-    id: 'source-project',
-    root: '/work/source',
-    name: 'Kerf',
-    stores: ['/work/source.hs2'],
-    apiPath: '/__hotsheet/project-api/source-project',
-  },
-  target: {
-    id: 'target-project',
-    root: '/work/target',
-    name: 'Hot Sheet 2',
-    stores: ['/work/target.hs2'],
-    apiPath: '/__hotsheet/project-api/target-project',
-  },
-  deep: {
-    id: 'third-project',
-    root: '/work/deep',
-    name: 'Deep Work',
-    stores: ['/work/deep.hs2'],
-    apiPath: '/__hotsheet/project-api/third-project',
-  },
-} as const;
-const base = {
-  category: 'bug',
-  priority: 'default',
-  status: 'started',
-  up_next: false,
-  feedback_needed: false,
-  tags: [],
-  blocked_by: [],
-  claim_count: 0,
-  created_at: '2026-09-11T00:00:00Z',
-  updated_at: '2026-09-11T00:01:00Z',
-};
-const source = {
-  ...base,
-  connection_id: 'git-source',
-  native_id: 'source',
-  qualified_id: 'git-source:source',
-  id: 'source',
-  slug: 'KF-ROOT01',
-  title: 'Original workspace selection',
-  details: 'Open @target-project/HS2-LINK01 without leaving this ticket.',
-};
-const target = {
-  ...base,
-  connection_id: 'git-target',
-  native_id: 'target',
-  qualified_id: 'git-target:target',
-  id: 'target',
-  slug: 'HS2-LINK01',
-  title: 'First linked reader',
-  details: 'Continue to @third-project/HS2-LINK01 in another project.',
-};
-const deep = {
-  ...base,
-  connection_id: 'git-deep',
-  native_id: 'deep',
-  qualified_id: 'git-deep:deep',
-  id: 'deep',
-  slug: 'HS2-LINK01',
-  title: 'Same slug, different project',
-  details: 'The navigation stack can now unwind safely.',
-};
-type FixtureTicket = typeof source | typeof target | typeof deep;
-const rows: Record<string, FixtureTicket[]> = {
-  'source-project': [source],
-  'target-project': [target],
-  'third-project': [deep],
-};
-const projectByRoot = new Map<string, (typeof projects)[keyof typeof projects]>(
-  Object.values(projects).map((project) => [project.root, project]),
-);
-
-// A 1×1 PNG served for fixture attachment media.
-const GALLERY_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64',
-);
-
-async function mockLayeredProjects(
-  page: Page,
-  mutations: Array<{ projectId: string; ticketId: string; patch: Record<string, unknown> }> = [],
-  rejectMutations = false,
-  attachmentsFor: Record<string, Attachment[]> = {},
-  notesFor: Record<string, unknown[]> = {},
-  codeReviewRequests: Array<{ projectId: string; ticketId: string; method: string }> = [],
-  capabilityOverrides: Record<string, Record<string, unknown>> = {},
-) {
-  const chooser = ['/work/target', '/work/deep'];
-  await page.route(appRequests, async (route) => {
-    const request = route.request(),
-      url = new URL(request.url()),
-      path = decodeURIComponent(url.pathname);
-    if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) {
-      const root = (request.postDataJSON() as { root: string }).root;
-      return route.fulfill({ status: 201, json: projectByRoot.get(root) ?? projects.source });
-    }
-    if (path === '/__hotsheet/folders/choose') return route.fulfill({ json: { path: chooser.shift() } });
-    const projectId = path.match(/project-api\/([^/]+)/)?.[1],
-      project = projectId ? Object.values(projects).find((item) => item.id === projectId) : undefined,
-      tickets = projectId ? (rows[projectId] ?? []) : [];
-    if (path.endsWith('/providers'))
-      return route.fulfill({
-        json: [
-          {
-            connection_id: tickets[0]?.connection_id ?? 'git-source',
-            provider: 'git',
-            display_name: `${project?.name ?? 'Project'} git`,
-            locator: project?.stores[0] ?? '',
-            default: true,
-            capabilities: {
-              create: true,
-              update: true,
-              close: true,
-              notes: true,
-              note_edit: true,
-              note_delete: true,
-              attachments: true,
-              attachment_edit: true,
-              assignment: true,
-              review_requests: true,
-              dependencies: true,
-              up_next: true,
-              close_reasons: true,
-              claims: true,
-              atomic_batch: true,
-              not_working_report: true,
-              offline_mutation: true,
-              history: true,
-              watch: true,
-              provider_idempotency: true,
-              query_fields: [],
-              ...(capabilityOverrides[projectId ?? ''] ?? {}),
-            },
-          },
-        ],
-      });
-    if (
-      path.endsWith('/provider-connections') ||
-      path.endsWith('/corrupt-tickets') ||
-      path.endsWith('/commands') ||
-      path.endsWith('/terminals') ||
-      path.endsWith('/permissions') ||
-      path.endsWith('/connections') ||
-      path.endsWith('/drive/sessions')
-    )
-      return route.fulfill({ json: [] });
-    if (path.endsWith('/repository/status'))
-      return route.fulfill({
-        json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
-      });
-    if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
-    if (path.endsWith('/ws/poll')) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
-    }
-    if (path.endsWith('/tickets') && request.method() === 'GET') {
-      const query = url.searchParams.get('text')?.toLocaleLowerCase();
-      return route.fulfill({
-        json: ticketsJson(
-          request,
-          query
-            ? tickets.filter(
-                (ticket) =>
-                  ticket.slug.toLocaleLowerCase() === query || ticket.title.toLocaleLowerCase().includes(query),
-              )
-            : tickets,
-        ),
-      });
-    }
-    const reviewTicket = path.match(/\/tickets\/([^/]+)\/code-review$/)?.[1];
-    if (reviewTicket) {
-      codeReviewRequests.push({ projectId: projectId!, ticketId: reviewTicket, method: request.method() });
-      if (request.method() === 'POST') return route.fulfill({ status: 204, body: '' });
-      if (projectId === 'target-project')
-        return route.fulfill({ status: 500, json: { error: 'Code review unavailable for this checkout' } });
-      return route.fulfill({
-        json: {
-          difftool: 'Glassbox',
-          truncated: false,
-          ranges: [],
-          commits: [
-            {
-              sha: `${projectId}-sha`,
-              short_sha: `${projectId}`.slice(0, 7),
-              subject: `${reviewTicket}: commit in ${projectId}`,
-              committed_at: '2026-09-02T10:00:00Z',
-            },
-          ],
-        },
-      });
-    }
-    const ticketId = path.match(/\/tickets\/([^/]+)$/)?.[1];
-    if (ticketId && request.method() === 'PATCH') {
-      if (rejectMutations) return route.fulfill({ status: 500, json: { error: 'Draft persistence failed' } });
-      const ticket = tickets.find((item) =>
-        [item.id, item.native_id, item.qualified_id].some((identity) => identity === ticketId),
-      );
-      const patch = request.postDataJSON() as Record<string, unknown>;
-      if (!ticket) return route.fulfill({ status: 404, json: { error: `No ${ticketId}` } });
-      mutations.push({ projectId: projectId!, ticketId, patch });
-      return route.fulfill({
-        json: {
-          store: ticket.connection_id,
-          ...ticket,
-          ...patch,
-          blocked_reason: patch.blocked_reason ?? null,
-          concurrency_token: `token-${ticket.id}-${mutations.length}`,
-          notes: [],
-          attachments: [],
-        },
-      });
-    }
-    if (/\/attachments\/[^/]+$/.test(path) && request.method() === 'GET')
-      return route.fulfill({ contentType: 'image/png', body: GALLERY_PNG });
-    if (ticketId && request.method() === 'GET') {
-      const ticket = tickets.find((item) =>
-        [item.id, item.native_id, item.qualified_id].some((identity) => identity === ticketId),
-      );
-      return ticket
-        ? route.fulfill({
-            json: {
-              store: ticket.connection_id,
-              ...ticket,
-              blocked_reason: null,
-              concurrency_token: `token-${ticket.id}`,
-              notes: notesFor[ticket.id] ?? [],
-              attachments: attachmentsFor[ticket.id] ?? [],
-            },
-          })
-        : route.fulfill({ status: 404, json: { error: `No ${ticketId}` } });
-    }
-    if (!path.startsWith('/__hotsheet/')) return route.continue();
-    return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
-  });
-  await routeAllFeaturesOn(page);
-}
 
 for (const surface of ['workspace', 'linked'] as const)
   test(`HS2-XBWGP6 preserves early response focus when delayed initial focus runs in the ${surface} reader`, async ({
@@ -274,6 +32,9 @@ for (const surface of ['workspace', 'linked'] as const)
     await expect(response).toHaveValue('Synthetic early reply');
     await response.pressSequentially(' continued');
     await expect(response).toHaveValue('Synthetic early reply continued');
+    await response.evaluate((editor: HTMLTextAreaElement) => {
+      editor.setSelectionRange(4, 9, 'backward');
+    });
     await page.clock.resume();
     if (surface === 'workspace')
       for (const [label, width] of [
@@ -285,7 +46,10 @@ for (const surface of ['workspace', 'linked'] as const)
         await page.setViewportSize({ width, height: 900 });
         await expect(response).toBeInViewport();
         await expect(response).toBeFocused();
-        await page.screenshot({ path: test.info().outputPath(`hs2-xbwgp6-${label}.png`) });
+        await expect(response).toHaveJSProperty('selectionStart', 4);
+        await expect(response).toHaveJSProperty('selectionEnd', 9);
+        await response.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: test.info().outputPath(`hs2-xbwgp6-${label}.png`), animations: 'disabled' });
       }
   });
 
@@ -319,25 +83,29 @@ test('uses native modality for focus, nested Escape, backdrop policy, and respon
   await page.mouse.click(4, 4);
   await expect(reader).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-x1wgx5-reader-modal-wide.png', fullPage: true });
+  // A phone shows the open reader as a pushed view of the navigation stack instead of the modal
+  // (HS2-AZTESX); it stays inside the viewport and no modal remains.
   await page.setViewportSize({ width: 390, height: 844 });
-  let bounds = await reader.evaluate((host) => {
-    const { x, y, width, height } = host.getBoundingClientRect();
-    return { x, y, width, height };
-  });
-  expect(bounds.x).toBeGreaterThanOrEqual(0);
-  expect(bounds.y).toBeGreaterThanOrEqual(0);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
-  expect(bounds.y + bounds.height).toBeLessThanOrEqual(844);
+  const pushed = phoneTicketView(page);
+  await expect(pushed).toBeVisible();
+  await expect(page.locator('dialog:modal')).toHaveCount(0);
+  const expectPushedInViewport = () =>
+    expect
+      .poll(() =>
+        pushed.evaluate((host) => {
+          const { top, right, bottom, left } = host.getBoundingClientRect();
+          return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+        }),
+      )
+      .toBe(true);
+  await expectPushedInViewport();
   await page.screenshot({ path: 'target/visual-captures/hs2-x1wgx5-reader-modal-narrow.png', fullPage: true });
   await page.setViewportSize({ width: 600, height: 450 });
-  bounds = await reader.evaluate((host) => {
-    const { x, y, width, height } = host.getBoundingClientRect();
-    return { x, y, width, height };
-  });
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(600);
-  expect(bounds.y + bounds.height).toBeLessThanOrEqual(450);
+  await expectPushedInViewport();
   await page.screenshot({ path: 'target/visual-captures/hs2-x1wgx5-reader-modal-200-percent.png', fullPage: true });
+  // Escape steps back like Back, and focus returns to the row that opened the reader.
   await page.keyboard.press('Escape');
+  await expect(phoneReaderViews(page)).toHaveCount(0);
   await expect(reader).toBeHidden();
   await expect(row).toBeFocused();
 });
@@ -353,20 +121,17 @@ test('vetoes reader dismissal when an asynchronous draft flush fails', async ({ 
   await expect(page.locator('.app-error')).toContainText('Draft persistence failed');
   await expect(reader).toBeVisible();
   await expect(reader).toHaveAttribute('open', '');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const pushed = phoneTicketView(page);
+  await expect(pushed.getByRole('textbox', { name: 'Ticket details' })).toHaveValue('Unsaved reader draft');
+  const rejected = page.waitForResponse(
+    (response) => response.request().method() === 'PATCH' && response.status() === 500,
+  );
+  await page.keyboard.press('ControlOrMeta+k');
+  await rejected;
+  await expect(pushed).toBeVisible();
+  await expect(pushed.getByRole('textbox', { name: 'Ticket details' })).toHaveValue('Unsaved reader draft');
 });
-
-async function openProjects(page: Page) {
-  await page.goto('/');
-  await openMockedProject(page);
-  await page.getByRole('button', { name: 'Add Project' }).click();
-  await page.getByRole('button', { name: 'Local Project' }).click();
-  await expect(page.getByRole('tab', { name: 'Hot Sheet 2' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: 'Add Project' }).click();
-  await page.getByRole('button', { name: 'Local Project' }).click();
-  await expect(page.getByRole('tab', { name: 'Deep Work' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: 'Kerf' }).click();
-  await page.locator('[data-ticket-slug="KF-ROOT01"]').click();
-}
 
 test('layers exact cross-project ticket readers and unwinds focus without changing workspace selection', async ({
   page,
@@ -385,15 +150,18 @@ test('layers exact cross-project ticket readers and unwinds focus without changi
     'KF-ROOT01',
   );
   await first.getByRole('link', { name: '@third-project/HS2-LINK01' }).click();
-  const third = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Deep Work' });
+  const third = ticketReader(page, 'Read and edit HS2-LINK01 in Deep Work');
   await expect(third).toBeVisible();
   await expect(third.getByText('Reader 2 of 2')).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-t5vnj8-layered-readers-wide.png', fullPage: true });
+  // A phone pushes both linked readers onto the navigation stack, the deeper one on top (HS2-AZTESX).
   await page.setViewportSize({ width: 720, height: 760 });
   await expect(third).toBeVisible();
+  await expect(third).toContainText('Same slug, different project');
+  await expect(phoneReaderViews(page)).toHaveCount(2);
+  await expect(phoneBack(page)).toHaveAccessibleName('Back to HS2-LINK01');
   await page.screenshot({ path: 'target/visual-captures/hs2-t5vnj8-layered-readers-narrow.png', fullPage: true });
-  // In the mobile layout the workspace inspector is a closed overlay whose content Kerf makes inert, so
-  // unwind at the wide layout where the opening link is reachable.
+  // Unwind at the wide layout, where the workspace inspector's opening link is reachable.
   await page.setViewportSize({ width: 1200, height: 900 });
   await page.keyboard.press('Escape');
   await expect(third).toHaveCount(0);
@@ -435,22 +203,33 @@ test('edits same-slug linked readers through their owning project and flushes be
   await deepReader.locator('[data-action="edit-markdown"]').click({ position: { x: 4, y: 4 } });
   await deepReader.getByRole('textbox', { name: 'Ticket details' }).fill('Deep project draft stays with git-deep.');
   await page.screenshot({ path: 'target/visual-captures/hs2-1xqb2k-linked-edit-wide.png', fullPage: true });
+  // On a phone the readers are pushed views and Back unwinds them, flushing each one's draft
+  // (HS2-AZTESX).
   await page.setViewportSize({ width: 720, height: 760 });
+  const pushedDeep = ticketReader(page);
+  await expect(pushedDeep.getByRole('textbox', { name: 'Ticket details' })).toHaveValue(
+    'Deep project draft stays with git-deep.',
+  );
   await page.screenshot({ path: 'target/visual-captures/hs2-1xqb2k-linked-edit-narrow.png', fullPage: true });
-  await deepReader.getByRole('button', { name: 'Close Ticket Reader' }).click();
-  await expect(deepReader).toHaveCount(0);
-  await targetReader.locator('[data-action="edit-markdown"]').click({ position: { x: 4, y: 4 } });
-  await targetReader
+  await phoneBack(page).click();
+  await expect(phoneReaderViews(page)).toHaveCount(1);
+  const pushedTarget = ticketReader(page);
+  await expect(pushedTarget).toContainText('First linked reader');
+  await pushedTarget.locator('[data-action="edit-markdown"]').click({ position: { x: 4, y: 4 } });
+  await pushedTarget
     .getByRole('textbox', { name: 'Ticket details' })
     .fill('Target project draft stays with git-target.');
-  await targetReader.getByRole('button', { name: 'Close Ticket Reader' }).click();
-  await expect(targetReader).toHaveCount(0);
+  await phoneBack(page).click();
+  await expect(phoneReaderViews(page)).toHaveCount(0);
   await expect
     .poll(() => mutations.map((item) => [item.projectId, item.ticketId, item.patch.details]))
     .toEqual([
       ['third-project', 'git-deep:deep', 'Deep project draft stays with git-deep.'],
       ['target-project', 'git-target:target', 'Target project draft stays with git-target.'],
     ]);
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await expect(deepReader).toHaveCount(0);
+  await expect(targetReader).toHaveCount(0);
   await expect(page.locator('#app-right-rail [data-component="ticket-inspector-header"]')).toHaveAttribute(
     'data-ticket-slug',
     'KF-ROOT01',
@@ -469,7 +248,7 @@ test("shows each stacked linked reader's own Code Review tab (HS2-9Q4AFB)", asyn
   await expect(targetReader.getByText('Code review unavailable for this checkout')).toBeVisible();
   await targetReader.getByRole('tab', { name: 'Info' }).click();
   await targetReader.getByRole('link', { name: '@third-project/HS2-LINK01' }).click();
-  const deepReader = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Deep Work' });
+  const deepReader = ticketReader(page, 'Read and edit HS2-LINK01 in Deep Work');
   await expect(deepReader).toBeVisible();
   await deepReader.getByRole('tab', { name: 'Code Review' }).click();
   // The second reader loads its own ticket's commits from its own project, not the workspace selection.
@@ -480,7 +259,9 @@ test("shows each stacked linked reader's own Code Review tab (HS2-9Q4AFB)", asyn
   await expect
     .poll(() => codeReviewRequests.filter((item) => item.method === 'POST'))
     .toEqual([{ projectId: 'third-project', ticketId: 'git-deep:deep', method: 'POST' }]);
+  // On a phone the deeper reader is the top pushed view and keeps its own tab (HS2-AZTESX).
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(phoneReaderViews(page)).toHaveCount(2);
   await expect(deepReader.getByText('deep: commit in third-project')).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-9q4afb-stacked-code-review-narrow.png' });
 });
@@ -512,7 +293,7 @@ test('edits a link-opened reader title and up-next like any other reader (HS2-KR
   await page.setViewportSize({ width: 1200, height: 900 });
   await openProjects(page);
   await page.locator('#app-right-rail').getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
-  const reader = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' });
+  const reader = ticketReader(page, 'Read and edit HS2-LINK01 in Hot Sheet 2');
   await expect(reader).toBeVisible();
   const heading = reader.locator('[data-action="edit-ticket-title"]');
   await expect(heading).toHaveAttribute('data-editable', 'true');
@@ -531,8 +312,10 @@ test('edits a link-opened reader title and up-next like any other reader (HS2-KR
   await page.screenshot({ path: 'target/visual-captures/hs2-krvwkf-linked-title-wide.png', fullPage: true });
   await reader.locator('[data-action="toggle-inspector-up-next"]').click();
   await expect.poll(() => mutations.at(-1)?.patch).toMatchObject({ up_next: true });
+  // On a phone the linked reader is a pushed view showing the saved title (HS2-AZTESX).
   await page.setViewportSize({ width: 720, height: 760 });
-  await expect(reader).toBeVisible();
+  await expect(phoneReaderViews(page)).toHaveCount(1);
+  await expect(reader.locator('[data-action="edit-ticket-title"]')).toContainText('Renamed from a link');
   await page.screenshot({ path: 'target/visual-captures/hs2-krvwkf-linked-title-narrow.png', fullPage: true });
   await page.setViewportSize({ width: 1200, height: 900 });
   await reader.getByRole('button', { name: 'Close Ticket Reader' }).click();
@@ -645,7 +428,7 @@ test('manages attachments in a link-opened reader through its owning project (HS
   await page.locator('[data-component="summary-row"][data-ticket-slug="KF-ROOT01"]').dblclick();
   const workspaceReader = page.getByRole('dialog', { name: 'Read and edit KF-ROOT01 in Kerf' });
   await workspaceReader.getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
-  const linked = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' });
+  const linked = ticketReader(page, 'Read and edit HS2-LINK01 in Hot Sheet 2');
   await linked.getByRole('tab', { name: /Attachments/ }).click();
   const batch = linked.locator('[data-attachment-batch="linked-batch"]');
   // Relabel the batch: the label saves once, on blur, against the frame's own ticket.
@@ -695,7 +478,9 @@ test('manages attachments in a link-opened reader through its owning project (HS
   await linked.locator('[data-context-menu="attachment"] [data-item-id="remove"]').click();
   await expect.poll(() => writes.at(-1)?.method).toBe('DELETE');
   await expect(linked.getByText('renamed-from-link.png')).toHaveCount(0);
+  // On a phone both readers are pushed views, the linked one on top (HS2-AZTESX).
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(phoneReaderViews(page)).toHaveCount(2);
   await expect(linked.getByText('added-from-link.png').first()).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-w8vemp-linked-attachments-narrow.png' });
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -1351,7 +1136,7 @@ test('adds and deletes notes and records the started phase in a link-opened read
   await page.setViewportSize({ width: 1280, height: 900 });
   await openProjects(page);
   await page.locator('#app-right-rail').getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
-  const reader = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' });
+  const reader = ticketReader(page, 'Read and edit HS2-LINK01 in Hot Sheet 2');
   await expect(reader).toBeVisible();
   // The frame owns its composer: opening it never opens the workspace inspector's composer.
   await reader.locator('[data-action="add-ticket-note"]').first().click();
@@ -1390,7 +1175,9 @@ test('adds and deletes notes and records the started phase in a link-opened read
   await working.click();
   await expect.poll(() => requests.at(-1)?.body).toMatchObject({ started_phase: 'working' });
   await expect(status.locator('[data-component="status-badge"]')).toHaveText('Working');
+  // On a phone the linked reader is a pushed view with its own composer (HS2-AZTESX).
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(phoneReaderViews(page)).toHaveCount(1);
   await reader.locator('[data-action="add-ticket-note"]').first().click();
   await expect(reader.getByRole('textbox', { name: 'New note' })).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-anrxae-linked-composer-narrow.png' });
@@ -1483,7 +1270,7 @@ test('keeps inline feedback replies and choices per linked reader frame (HS2-ANR
   await choiceItems(workspaceReader).nth(0).click();
   await expect(choiceItems(workspaceReader).nth(0)).toHaveAttribute('aria-selected', 'true');
   await workspaceReader.getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
-  const linked = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' });
+  const linked = ticketReader(page, 'Read and edit HS2-LINK01 in Hot Sheet 2');
   await expect(linked.getByText('Reader 2 of 2')).toBeVisible();
   // The linked frame starts with none of the workspace reader's reply state for the same note id.
   await expect(linked.getByRole('textbox', { name: /Response at character/ })).toHaveCount(0);
@@ -1495,8 +1282,11 @@ test('keeps inline feedback replies and choices per linked reader frame (HS2-ANR
   await choiceItems(linked).nth(1).click();
   await expect(choiceItems(linked).nth(1)).toHaveAttribute('aria-selected', 'true');
   await page.screenshot({ path: 'target/visual-captures/hs2-anrxae-linked-feedback-wide.png' });
+  // On a phone the linked reader is the top pushed view and keeps its inline reply (HS2-AZTESX).
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(phoneReaderViews(page)).toHaveCount(2);
   await expect(inline).toBeVisible();
+  await expect(inline).toHaveValue('Linked inline reply');
   await page.screenshot({ path: 'target/visual-captures/hs2-anrxae-linked-feedback-narrow.png' });
   await page.setViewportSize({ width: 1280, height: 900 });
   // Respond while the last keys may still be coalescing: the frame's own inline reply is answered.

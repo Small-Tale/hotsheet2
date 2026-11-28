@@ -307,7 +307,8 @@ export interface TicketWorkflowDependencies {
   ) => void;
   beginDetailsEdit: (reader?: boolean, frame?: TicketReaderFrame) => void;
   /** Bring the inspector into view where it is not always visible (the phone overlay). */
-  revealTicketInspector: () => void;
+  /** Reports whether a phone pushed the ticket's reader (HS2-AZTESX). */
+  revealTicketInspector: () => boolean;
   activeTicketSurface: () => ParentNode;
   draftScope: (kind: 'composer' | 'not-working', projectId?: string) => string;
   ago: (value?: string) => string;
@@ -3054,11 +3055,11 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           selectedTicket.value = null;
           selectedTicketSlugs.value = [created.slug];
           state.ticketSelectionAnchor = created.slug;
-          // On a phone the inspector is a closed overlay; open it so the new ticket's details
-          // editor is reachable rather than inert offscreen (HS2-QFW2A7).
-          revealTicketInspector();
+          // On a phone the new ticket's reader is pushed so its details editor is reachable
+          // (HS2-QFW2A7, HS2-AZTESX); the edit opens in that reader.
+          const pushed = revealTicketInspector();
           presentTicket(created);
-          beginDetailsEdit();
+          beginDetailsEdit(pushed);
           completedEpoch = composerAttachmentEpoch;
           afterComposerFocusRestore(() => {
             if (completedEpoch !== composerAttachmentEpoch || project()?.id !== origin.id) return;
