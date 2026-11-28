@@ -509,7 +509,9 @@ pub(crate) fn valid_token(value: &str) -> Result<(), OrchestrationError> {
     Ok(())
 }
 
-pub(crate) fn valid_identifier(value: &str) -> Result<(), OrchestrationError> {
+/// Validate a bounded orchestration identifier made of ASCII letters, digits, dashes,
+/// underscores and dots.
+pub fn valid_identifier(value: &str) -> Result<(), OrchestrationError> {
     if value.is_empty()
         || value.len() > 160
         || !value

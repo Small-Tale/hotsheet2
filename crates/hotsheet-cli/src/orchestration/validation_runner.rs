@@ -19,7 +19,7 @@
 //! codes and numbers only. A runner that dies stops renewing, so its Job reads stalled
 //! and then lost, as any owned Job whose producer is gone.
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use hotsheet_ticketing::orchestration::{
     ExecutionEnd, ExecutionOutcome, HostedValidationKnown, HostedValidationRegistry, StepProcess,
+    valid_identifier,
 };
 use serde::{Deserialize, Serialize};
 
@@ -405,6 +406,18 @@ pub fn run_validation_step(
     checkout_id: &str,
     execution_id: &str,
 ) -> Result<(), OrchestrationError> {
+    // HS2-Z22J7C: the shared grammar allows dots, so require a normal component too.
+    for id in [checkout_id, execution_id] {
+        valid_identifier(id)?;
+        if !matches!(
+            Path::new(id).components().next(),
+            Some(Component::Normal(_))
+        ) {
+            return Err(OrchestrationError::Invalid(
+                "normal path component required",
+            ));
+        }
+    }
     let spec_path = file(home, checkout_id, execution_id, "json");
     let taken = file(home, checkout_id, execution_id, "taken");
     // The claim: only one runner moves the spec.
@@ -518,4 +531,33 @@ fn run_claimed(home: &Path, registry: &HostedValidationRegistry, spec: &StepSpec
         outcome,
     );
     let _ = watcher.join();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hs2_z22j7c_runner_validates_ids_before_opening_step_storage() {
+        let home = tempfile::tempdir().unwrap();
+        let checkout = "sample-0123456789ab";
+        let execution = ulid::Ulid::from(1_u128).to_string();
+        let overlong = "a".repeat(161);
+
+        for malformed in ["", "two words", overlong.as_str()] {
+            assert!(matches!(
+                run_validation_step(home.path(), malformed, &execution),
+                Err(OrchestrationError::Invalid(_))
+            ));
+            assert!(matches!(
+                run_validation_step(home.path(), checkout, malformed),
+                Err(OrchestrationError::Invalid(_))
+            ));
+        }
+        assert!(matches!(
+            run_validation_step(home.path(), checkout, &execution),
+            Err(OrchestrationError::NotFound)
+        ));
+        assert!(home.path().read_dir().unwrap().next().is_none());
+    }
 }

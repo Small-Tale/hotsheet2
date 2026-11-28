@@ -2126,9 +2126,10 @@ at most `wait_ms` (8,000) for it:
   the hosting process restarts (HS2-M7EV18). The host writes the step's launch to a
   private spec file under `${HOTSHEET_HOME}/orchestration-validation-steps/` and starts
   `hotsheet-cli orchestration step-runner` in its own process group (process-journal
-  purpose `validation_step`). The runner claims the spec once, by an atomic rename, so a
-  second runner of the same id runs nothing; it runs the step and records its end in
-  the registry above, which is the runner's outcome file. Any host process answers
+  purpose `validation_step`). The runner checks its checkout and execution identifiers
+  before accessing the spec directory (HS2-Z22J7C). It claims the spec once by an
+  atomic rename. A second runner of the same id runs nothing. The runner records its
+  outcome in the registry above. Any host process answers
   from that record: `running` while the runner (named by pid and start time) still
   runs, the recorded end when it has one, and `unknown` (`execution_lost`) when the
   runner is gone without one. A cancel from any host process leaves a marker the
