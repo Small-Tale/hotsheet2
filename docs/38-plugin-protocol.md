@@ -172,19 +172,19 @@ The host refuses the plugin, and reports the reason, if:
 
 ### Errors
 
-Errors carry one structured `PluginError{code, message, retry_after_seconds?, details}`.
+Errors carry one structured `PluginError{code, message, retry_after_seconds?, stale, capability}`.
 The codes map onto the host's error types; for ticket sources, that is `ProviderError`:
 
-| Code               | Meaning                                                                                     | Host mapping                             |
-| ------------------ | ------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `not_found`        | object does not exist                                                                       | `NotFound`                               |
-| `unsupported`      | capability or method not implemented                                                        | `Unsupported{capability}`                |
-| `authentication`   | credential missing, expired or refused                                                      | `Authentication`                         |
-| `conflict`         | stale concurrency token or competing write; `details.stale=true` replaces the magic strings | `Conflict`                               |
-| `rate_limited`     | remote throttled; `retry_after_seconds` set                                                 | `RateLimited`                            |
-| `invalid_argument` | bad input, including an unparseable native id                                               | `InvalidNativeId`/`Operation`            |
-| `unavailable`      | remote or plugin temporarily unreachable (retryable)                                        | transport-unavailable error (HS2-2YAM7F) |
-| `internal`         | plugin bug                                                                                  | `Operation`                              |
+| Code               | Meaning                                                                             | Host mapping                             |
+| ------------------ | ----------------------------------------------------------------------------------- | ---------------------------------------- |
+| `not_found`        | object does not exist                                                               | `NotFound`                               |
+| `unsupported`      | capability or method not implemented                                                | `Unsupported{capability}`                |
+| `authentication`   | credential missing, expired or refused                                              | `Authentication`                         |
+| `conflict`         | stale concurrency token or competing write; `stale=true` replaces the magic strings | `Conflict`                               |
+| `rate_limited`     | remote throttled; `retry_after_seconds` set                                         | `RateLimited`                            |
+| `invalid_argument` | bad input, including an unparseable native id                                       | `InvalidNativeId`/`Operation`            |
+| `unavailable`      | remote or plugin temporarily unreachable (retryable)                                | transport-unavailable error (HS2-2YAM7F) |
+| `internal`         | plugin bug                                                                          | `Operation`                              |
 
 On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
 `-32000`, and `data` holds the `PluginError`.
@@ -272,7 +272,12 @@ process returns an unavailable error from that session.
 The caller can configure a new process and resume a read or watch from its saved
 cursor. The session does not replay writes. Replacing a connection's settings
 or credentials requires retiring its process before creating the new session.
-The provider adapters, registry wiring and executables remain part of HS2-5P32MR.
+The host's `RuntimeTicketProvider` implements core provider reads and mutations
+against that session, including note edits, advisory claims and chunked attachment
+transfers. It resolves connection scope before returning provider data and translates
+stale writes and unsupported operations into the existing provider errors. The
+registry still uses its legacy provider constructors pending HS2-5P32MR integration.
+Group batching and atomic Not Working reports remain unavailable through this adapter.
 
 The [ticket-source plugin kit](../crates/hotsheet-ticket-source-sdk/README.md)
 provides typed Rust dispatch, a synthetic example and the reserved account-free

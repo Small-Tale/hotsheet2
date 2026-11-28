@@ -250,7 +250,7 @@ fn decode_orchestration_link(
     })
 }
 
-fn encode_review(review: ReviewRequest) -> Result<v1::TicketSourceReview, PluginError> {
+pub(crate) fn encode_review(review: ReviewRequest) -> Result<v1::TicketSourceReview, PluginError> {
     Ok(v1::TicketSourceReview {
         who: review.who,
         kind: enum_name(review.kind)?,
@@ -296,7 +296,9 @@ fn decode_claim(claim: v1::TicketSourceClaimEvent) -> Result<ClaimEvent, PluginE
     })
 }
 
-fn encode_feedback(feedback: AiFeedback) -> Result<v1::TicketSourceFeedback, PluginError> {
+pub(crate) fn encode_feedback(
+    feedback: AiFeedback,
+) -> Result<v1::TicketSourceFeedback, PluginError> {
     Ok(v1::TicketSourceFeedback {
         target: feedback.target,
         rating: feedback.rating.map(enum_name).transpose()?,
@@ -304,7 +306,9 @@ fn encode_feedback(feedback: AiFeedback) -> Result<v1::TicketSourceFeedback, Plu
     })
 }
 
-fn decode_feedback(feedback: v1::TicketSourceFeedback) -> Result<AiFeedback, PluginError> {
+pub(crate) fn decode_feedback(
+    feedback: v1::TicketSourceFeedback,
+) -> Result<AiFeedback, PluginError> {
     Ok(AiFeedback {
         target: feedback.target,
         rating: feedback
@@ -425,7 +429,7 @@ pub fn decode_attachment(
     })
 }
 
-fn encode_annotation(
+pub(crate) fn encode_annotation(
     annotation: MediaAnnotation,
 ) -> Result<v1::TicketSourceAnnotation, PluginError> {
     let shape = match annotation.shape {
@@ -524,7 +528,7 @@ fn decode_point(point: v1::TicketSourcePoint) -> AnnotationPoint {
     }
 }
 
-fn encode_crop(crop: ImageCrop) -> v1::TicketSourceRectangle {
+pub(crate) fn encode_crop(crop: ImageCrop) -> v1::TicketSourceRectangle {
     v1::TicketSourceRectangle {
         x: crop.x,
         y: crop.y,

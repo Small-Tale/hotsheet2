@@ -2,9 +2,10 @@
 
 use hotsheet_model::{Confidence, NoteActor, Timestamp};
 use hotsheet_plugin_protocol::{PluginError, v1};
+use hotsheet_ticketing::advisory_claim::{AdvisoryClaim, AdvisoryClaimProjection};
 use hotsheet_ticketing::checkout_order::{AfterKey, MergeKey};
 use hotsheet_ticketing::ops::{SortKey, TicketCollection, TicketQuery};
-use hotsheet_ticketing::provider::ProviderPatch;
+use hotsheet_ticketing::provider::{MutationContext, ProviderCapabilities, ProviderPatch};
 use serde::{Serialize, de::DeserializeOwned, de::value::StringDeserializer};
 
 use v1::ticket_source_string_change::Change;
@@ -294,7 +295,9 @@ pub(crate) fn decode_actor(actor: v1::TicketSourceActor) -> Result<NoteActor, Pl
     })
 }
 
-fn encode_string_change(value: Option<Option<String>>) -> Option<v1::TicketSourceStringChange> {
+pub(crate) fn encode_string_change(
+    value: Option<Option<String>>,
+) -> Option<v1::TicketSourceStringChange> {
     value.map(|change| v1::TicketSourceStringChange {
         change: Some(match change {
             Some(value) => Change::Set(value),
@@ -365,4 +368,66 @@ pub(crate) fn confidence(field: &str, value: u32) -> Result<u8, PluginError> {
 
 pub(crate) fn invalid(field: &str) -> PluginError {
     PluginError::invalid_argument(format!("invalid ticket-source {field}"))
+}
+
+pub(crate) fn encode_mutation(context: MutationContext) -> v1::TicketSourceMutation {
+    v1::TicketSourceMutation {
+        now: context.now.to_string(),
+        generated_id: context.generated_id.to_string(),
+    }
+}
+
+pub(crate) fn capabilities(description: v1::TicketSourceDescription) -> ProviderCapabilities {
+    let supports = |feature| description.features.iter().any(|name| name == feature);
+    ProviderCapabilities {
+        create: supports("create"),
+        update: supports("update"),
+        close: supports("close"),
+        notes: supports("notes"),
+        note_kind_edit: supports("note_kind_edit"),
+        note_response_link: supports("note_response_link"),
+        note_edit: supports("note_edit"),
+        note_delete: supports("note_delete"),
+        attachments: supports("attachments"),
+        attachment_edit: supports("attachment_edit"),
+        attachment_delete: supports("attachment_delete"),
+        attachment_crop: supports("attachment_crop"),
+        assignment: supports("assignment"),
+        review_requests: supports("review_requests"),
+        dependencies: supports("dependencies"),
+        up_next: supports("up_next"),
+        close_reasons: supports("close_reasons"),
+        claims: supports("claims"),
+        advisory_claims: supports("advisory_claims"),
+        atomic_batch: false,
+        not_working_report: false,
+        note_confidence: supports("note_confidence"),
+        ai_feedback: supports("ai_feedback"),
+        offline_mutation: supports("offline_mutation"),
+        write_behind: supports("write_behind"),
+        history: supports("history"),
+        watch: supports("watch"),
+        provider_idempotency: supports("provider_idempotency"),
+        groups: false,
+        query_fields: description.query_fields,
+    }
+}
+
+pub(crate) fn decode_advisory_projection(
+    reply: v1::TicketSourceAdvisoryProjection,
+) -> Result<AdvisoryClaimProjection, PluginError> {
+    Ok(AdvisoryClaimProjection {
+        claims: reply
+            .claims
+            .into_iter()
+            .map(|claim| AdvisoryClaim {
+                worker: claim.worker,
+                operation_id: claim.operation_id,
+                expires_unix_ms: claim.expires_unix_ms,
+            })
+            .collect(),
+        conflicted: reply.conflicted,
+        invalid_markers: usize::try_from(reply.invalid_markers)
+            .map_err(|_| PluginError::invalid_argument("invalid advisory marker count"))?,
+    })
 }

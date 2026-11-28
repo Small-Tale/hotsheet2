@@ -495,7 +495,7 @@ fn hs2_5p32mr_ticket_source_calls_stay_on_the_configured_process() {
             connection_id: session.connection_id().into(),
         };
         let first = session.call(&source::DESCRIBE, &describe, None).unwrap();
-        assert_eq!(first.features, ["1"]);
+        assert_eq!(first.features.first().map(String::as_str), Some("1"));
         assert_eq!(first.connection_id, session.connection_id());
 
         let same = host
@@ -503,8 +503,8 @@ fn hs2_5p32mr_ticket_source_calls_stay_on_the_configured_process() {
             .expect("idempotent configuration");
         let description = same.call(&source::DESCRIBE, &describe, None).unwrap();
         assert_eq!(
-            description.features,
-            ["1"],
+            description.features.first().map(String::as_str),
+            Some("1"),
             "configured only once per process"
         );
 
@@ -562,8 +562,8 @@ fn hs2_5p32mr_ticket_source_calls_stay_on_the_configured_process() {
             .call(&source::DESCRIBE, &describe, None)
             .unwrap();
         assert_eq!(
-            description.features,
-            ["1"],
+            description.features.first().map(String::as_str),
+            Some("1"),
             "replacement needs a new Configure"
         );
 
@@ -578,5 +578,118 @@ fn hs2_5p32mr_ticket_source_calls_stay_on_the_configured_process() {
         };
         assert_eq!(refusal.code, code::AUTHENTICATION);
         assert!(!format!("{refusal:?}").contains(synthetic_private));
+    }
+}
+
+#[test]
+fn hs2_5p32mr_runtime_adapter_preserves_provider_errors_and_chunked_bytes() {
+    use hotsheet_model::{CloseReason, Timestamp};
+    use hotsheet_plugin_host::RuntimeTicketProvider;
+    use hotsheet_ticketing::wire::ApiAttachment;
+    use hotsheet_ticketing::{
+        ProviderCapabilities, ProviderDescriptor, ProviderError, ProviderPatch, TicketProvider,
+        TicketQuery,
+    };
+
+    for preferred in [Transport::Json, Transport::Protobuf] {
+        let f = fixture();
+        let mut config = config(&f);
+        config.transports = vec![preferred];
+        let dir = write_plugin(
+            &f.plugins,
+            ID,
+            &["--ticket-source-probe"],
+            &["ticket_source"],
+        );
+        let host = PluginHost::new(config);
+        host.register(&dir).expect("register source");
+        host.trust_store()
+            .approve(ID, &dir)
+            .expect("approve source");
+        let connection_id = "synthetic-connection";
+        let descriptor = ProviderDescriptor {
+            connection_id: connection_id.into(),
+            provider: "synthetic".into(),
+            display_name: "Synthetic source".into(),
+            locator: "synthetic-project".into(),
+            default: false,
+            color: None,
+            unverified_recovery: false,
+            identity_review_required: false,
+            identity_mismatch: false,
+            store_unavailable: false,
+            ticket_prefix: None,
+            capabilities: ProviderCapabilities::git(),
+        };
+        let provider = RuntimeTicketProvider::open(
+            host.clone(),
+            ID.to_string(),
+            Arc::new(v1::TicketSourceConfigureRequest {
+                connection_id: connection_id.into(),
+                locator: "synthetic-project".into(),
+                ..Default::default()
+            }),
+            descriptor,
+        )
+        .unwrap();
+        assert!(provider.descriptor().capabilities.update);
+        assert!(provider.descriptor().capabilities.attachments);
+        assert!(!provider.descriptor().capabilities.close);
+
+        let original = provider.get("007").unwrap();
+        assert_eq!(original.qualified_id, "synthetic-connection:007");
+        assert_eq!(provider.query(&TicketQuery::default()).unwrap().len(), 1);
+        let timestamp = Timestamp::new("2026-06-01T00:00:00Z");
+        let edit = ProviderPatch {
+            expected_token: original.concurrency_token.clone(),
+            title: Some("Edited probe title".into()),
+            ..Default::default()
+        };
+        let updated = provider
+            .update("007", timestamp.clone(), edit.clone())
+            .unwrap();
+        assert_eq!(updated.title, "Edited probe title");
+        assert_eq!(provider.get("007").unwrap().title, updated.title);
+        let stale = provider.update("007", timestamp.clone(), edit).unwrap_err();
+        assert!(stale.is_changed_since_read());
+        assert!(provider.get("wrong-scope").is_err());
+
+        let unsupported = provider
+            .close("007", timestamp.clone(), CloseReason::Completed, None)
+            .unwrap_err();
+        assert!(matches!(
+            unsupported,
+            ProviderError::Unsupported {
+                capability: "close",
+                ..
+            }
+        ));
+        assert_eq!(
+            provider.attachment_bytes("007", "ordinary").unwrap(),
+            [1, 2, 3, 255]
+        );
+        assert!(provider.attachment_bytes("007", "invalid-offset").is_err());
+
+        let attachment_data: Vec<u8> = (0..1_048_579).map(|index| (index % 251) as u8).collect();
+        let attachment = ApiAttachment {
+            id: "upload-probe".into(),
+            filename: "synthetic.bin".into(),
+            created_at: timestamp.to_string(),
+            batch_id: None,
+            batch_label: None,
+            actor: None,
+            purpose: None,
+            annotations: vec![],
+            crop: None,
+            revision: None,
+        };
+        let updated = provider
+            .add_attachment("007", attachment, attachment_data.clone())
+            .unwrap();
+        assert_eq!(updated.attachments[0].id, "upload-probe");
+        let downloaded = provider
+            .attachment_original_bytes("007", "upload-probe")
+            .unwrap();
+        assert_eq!(downloaded, attachment_data);
     }
 }
