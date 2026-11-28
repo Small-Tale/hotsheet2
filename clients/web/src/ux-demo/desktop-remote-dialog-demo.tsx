@@ -6,7 +6,12 @@ import { createScope } from 'kerfjs/scope';
 
 import { DesktopRemoteDialog } from '../components/desktop-remote-dialog';
 import { ProjectSourceChoiceDialog } from '../components/project-source-choice-dialog';
-import type { DesktopRemoteDiscovery, DesktopRemotePairing, DesktopRemoteServer } from '../remote-projects/client';
+import type {
+  DesktopRemoteBundle,
+  DesktopRemoteDiscovery,
+  DesktopRemotePairing,
+  DesktopRemoteServer,
+} from '../remote-projects/client';
 import { DemoEvent } from './components/demo-event';
 import type { DemoModule } from './demo-module';
 
@@ -51,11 +56,18 @@ const pairing: DesktopRemotePairing = {
   label: 'Demo Laptop',
 };
 
+const bundle: DesktopRemoteBundle = {
+  handle: 'demo-bundle',
+  serverId: '01ARZ3NDEKTSV4RRFFQ69G5FAW',
+  origin: 'https://studio.example.test:4443',
+};
+
 const variants = {
   choice: 'Local or remote',
   servers: 'Approved servers',
   form: 'Add server',
   pairing: 'Awaiting approval',
+  bundle: 'Pairing bundle selected',
   projects: 'Remote projects',
   error: 'Connection error',
 } as const;
@@ -74,7 +86,7 @@ export function resetDesktopRemoteDialogDemo(): void {
 
 export function DesktopRemoteDialogDemo() {
   const remote = variant.value !== 'choice';
-  const formOpen = variant.value === 'form' || variant.value === 'pairing';
+  const formOpen = variant.value === 'form' || variant.value === 'pairing' || variant.value === 'bundle';
   return (
     <CatalogExample
       label="Interactive"
@@ -97,6 +109,7 @@ export function DesktopRemoteDialogDemo() {
         formOpen={formOpen}
         discovery={variant.value === 'projects' ? discovery : undefined}
         pairing={variant.value === 'pairing' ? pairing : undefined}
+        bundle={variant.value === 'bundle' ? bundle : undefined}
         busy={false}
         error={variant.value === 'error' ? 'Could not reach or authenticate the approved remote server.' : ''}
       />
@@ -146,7 +159,17 @@ export function wireDesktopRemoteDialogDemo(root: HTMLElement): () => void {
   listeners.add(
     delegate(root, 'submit', `${scope} [data-action="begin-desktop-remote-pair"]`, (event) => {
       event.preventDefault();
-      show('pairing');
+      show(variant.value === 'bundle' ? 'projects' : 'pairing');
+    }),
+  );
+  listeners.add(
+    delegate(root, 'click', `${scope} [data-action="choose-desktop-remote-bundle"]`, () => {
+      show('bundle');
+    }),
+  );
+  listeners.add(
+    delegate(root, 'click', `${scope} [data-action="clear-desktop-remote-bundle"]`, () => {
+      show('form');
     }),
   );
   listeners.add(

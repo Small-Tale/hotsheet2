@@ -18,6 +18,7 @@ import type { MigrationStart } from './migration-progress';
 import {
   browserAuthRequest,
   chooseLocalFolder,
+  chooseLocalPairingBundle,
   closeRemoteServerSessions,
   connectGitTicketStoreRemote,
   gitTicketStoreConnectionId,
@@ -56,6 +57,8 @@ import {
 } from './remote-projects/host';
 import { isRemoteProjectId } from './remote-projects/identity';
 import { createRemoteMachineBridge, type RemoteMachineBridge } from './remote-projects/machine';
+import { createPairingBundleImport } from './remote-projects/pairing-bundle';
+import { desktopPairingBundleBridge } from './remote-projects/pairing-bundle-bridge';
 import { remoteRequest } from './remote-projects/transport';
 
 /** A remote session's polls ride the browser's own session cookie, as its project-api requests
@@ -310,6 +313,17 @@ export function createDevApp(
       return context.json({ error: 'Could not read remembered remote projects.' }, 503);
     }
   });
+  app.route(
+    '/',
+    desktopPairingBundleBridge(
+      createPairingBundleImport({ pick: chooseLocalPairingBundle }),
+      () => !remoteBrowserAuthRequired(),
+      (id) => {
+        closeRemoteServerSessions(id);
+        machines.forget(id);
+      },
+    ),
+  );
   app.post('/__hotsheet/remotes/pair', async (context) => {
     try {
       const { address, label, tls, reviewId } = await context.req.json<{

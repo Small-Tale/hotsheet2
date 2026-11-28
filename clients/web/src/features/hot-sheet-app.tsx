@@ -82,7 +82,13 @@ import {
   type TicketSourceChoice,
   writableTicketSources,
 } from '../new-ticket-source';
-import type { DesktopRemoteDiscovery, DesktopRemotePairing, DesktopRemoteServer } from '../remote-projects/client';
+import type {
+  DesktopRemoteBundle,
+  DesktopRemoteDiscovery,
+  DesktopRemoteFormDraft,
+  DesktopRemotePairing,
+  DesktopRemoteServer,
+} from '../remote-projects/client';
 import type { RenderMetrics } from '../render-metrics';
 import { TERMINAL_DASHBOARD_VISIBILITY_SCOPE, type TerminalVisibilityState } from '../terminal-visibility';
 import { isTicketDropTarget, NEW_TICKET_COMPOSER_DROP_KEY } from '../ticket-drop-target';
@@ -187,6 +193,8 @@ export interface HotSheetAppDependencies {
   desktopRemoteEditing: Signal<DesktopRemoteServer | undefined>;
   desktopRemoteDiscovery: Signal<DesktopRemoteDiscovery | undefined>;
   desktopRemotePairing: Signal<DesktopRemotePairing | undefined>;
+  desktopRemoteBundle: Signal<DesktopRemoteBundle | undefined>;
+  desktopRemoteFormDraft: Signal<DesktopRemoteFormDraft>;
   desktopRemoteBusy: Signal<boolean>;
   desktopRemoteError: Signal<string>;
   providerAccountChoice: Signal<string | undefined>;
@@ -338,6 +346,8 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     desktopRemoteEditing,
     desktopRemoteDiscovery,
     desktopRemotePairing,
+    desktopRemoteBundle,
+    desktopRemoteFormDraft,
     desktopRemoteBusy,
     desktopRemoteError,
     providerAccountChoice,
@@ -505,6 +515,8 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
           editing={desktopRemoteEditing.value}
           discovery={desktopRemoteDiscovery.value}
           pairing={desktopRemotePairing.value}
+          bundle={desktopRemoteBundle.value}
+          draft={desktopRemoteFormDraft.value}
           busy={desktopRemoteBusy.value}
           error={desktopRemoteError.value}
         />

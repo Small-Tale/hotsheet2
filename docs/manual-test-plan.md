@@ -1156,6 +1156,16 @@ The synthetic automated CLI/service/MCP and TLS lifecycle cases passed on 2026-1
 
 On the serving machine, run `cert init --host <name>`, serve with `--bind 0.0.0.0:8787`, and confirm `serve --list` reports it `healthy` with a `remote listener:` line and that a CLI write prints no "may be local only" note. Write a bundle with `cert issue <device> --bundle <file> --origin https://<name>:8787 --role read-write`, copy it privately to the other machine, run `remote register --label <label> --bundle <file>` there (expect one keychain prompt), then delete the file on both machines. Start a Claude session on the serving machine from the orchestrator and confirm a permission prompt reaches Hot Sheet rather than Claude's own terminal. Automated coverage uses two isolated homes on one machine (`crates/hotsheet-server/tests/mtls_site.rs`); the real network, the real keychain and a real Claude hook remain manual.
 
+### Desktop pairing bundle import (HS2-P8N4H0)
+
+From a desktop host with a disposable Hot Sheet home, open Remote Project and
+choose Import Pairing Bundle. Cancel the native chooser once, then select a
+synthetic bundle issued by a second host. Confirm that only the suggested server
+address and server ID appear. Edit the suggested address, connect, and open a
+project from the discovered list. Repeat with an address for a different host
+and confirm that the connection is refused. Check that a bundle without a
+suggested address leaves the address available for entry.
+
 ### Pairing through Tailscale Serve (HS2-H4REBS)
 
 Use two machines on one tailnet with disposable homes and synthetic projects. On the

@@ -240,6 +240,9 @@ HTTP or HTTPS address, with an optional port (`https://host.example.ts.net` mean
 port 443), sees the host's approval request, then chooses from freshly discovered
 checkouts. Optional CA and client certificate/key PEM paths are read by the trusted
 Node host; without a CA, HTTPS needs a publicly trusted certificate (HS2-H4REBS). A
+pairing bundle can be selected through Import Pairing Bundle (HS2-P8N4H0). The
+host's file chooser keeps the file on the host. Its suggested address is editable,
+and the form shows the server ID the host verifies before connecting. A
 peer behind Tailscale Serve is reached through its host's peer gateway
 ([08](08-distributed-and-remote.md) §8.2.1); private session and write proof remain
 in the machine secret store. Selected `(server, checkout)` pairs persist in the

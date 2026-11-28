@@ -12,6 +12,8 @@ export const PROJECT_LIFECYCLE_ACTIONS = {
   chooseDesktopRemoteProject: action('choose-desktop-remote-project'),
   cancelProjectSourceChoice: action('cancel-project-source-choice'),
   beginDesktopRemotePair: action('begin-desktop-remote-pair'),
+  chooseDesktopRemoteBundle: action('choose-desktop-remote-bundle'),
+  clearDesktopRemoteBundle: action('clear-desktop-remote-bundle'),
   finishDesktopRemotePair: action('finish-desktop-remote-pair'),
   discoverDesktopRemoteServer: action('discover-desktop-remote-server'),
   editDesktopRemoteServer: action('edit-desktop-remote-server'),
@@ -64,6 +66,7 @@ export const PROJECT_LIFECYCLE_ACTIONS = {
  * Markup spreads `.attrs` where it renders a literal; handlers use `.selector`.
  */
 export const PROJECT_LIFECYCLE_TARGETS = {
+  desktopRemoteDraftField: attr('data-desktop-remote-draft-field', 'true'),
   hs1MigrationDialog: attr('data-component', 'hs1-migration-dialog'),
   hs1JobDetailsDialog: attr('data-hs1-job-details', 'true'),
 } as const;

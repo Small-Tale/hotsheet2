@@ -22,6 +22,8 @@ describe('HS2-7DBJMS remote browser boundary', () => {
     expect((await app.request('/__hotsheet/checkouts')).status).toBe(401);
     expect((await app.request('/__hotsheet/project-api/synthetic/tickets')).status).toBe(401);
     expect((await app.request('/__hotsheet/folders/choose', { method: 'POST' })).status).toBe(404);
+    for (const path of ['/__hotsheet/remotes/bundle/choose', '/__hotsheet/remotes/bundle/selection/register'])
+      expect((await app.request(path, { method: 'POST' })).status).toBe(404);
     // Device management needs a session first, then its admin grant (HS2-DXM0YN).
     expect((await app.request('/__hotsheet/remote-auth/owner')).status).toBe(401);
     expect(
@@ -470,7 +472,13 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
   });
 
   it('HS2-HBM3JN admits only a local-grant session to the cross-server desktop registry', async () => {
-    for (const path of ['/__hotsheet/remotes', '/__hotsheet/remotes/pair', '/__hotsheet/remotes/synthetic/checkouts'])
+    for (const path of [
+      '/__hotsheet/remotes',
+      '/__hotsheet/remotes/pair',
+      '/__hotsheet/remotes/bundle/choose',
+      '/__hotsheet/remotes/bundle/synthetic/register',
+      '/__hotsheet/remotes/synthetic/checkouts',
+    ])
       expect(remoteRouteKind(path), path).toBe('host');
     // An address with a path fails before any network or CLI call, so the bridge answers with
     // its own readable JSON error. Before HS2-HBM3JN every remotes route was a plain-text 404 here.

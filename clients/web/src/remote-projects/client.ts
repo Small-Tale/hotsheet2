@@ -49,6 +49,17 @@ export interface DesktopRemotePairing {
   label: string;
 }
 
+export interface DesktopRemoteBundle {
+  handle: string;
+  serverId: string;
+  origin?: string;
+}
+
+export interface DesktopRemoteFormDraft {
+  address: string;
+  label: string;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set('content-type', 'application/json');
@@ -90,6 +101,13 @@ export const desktopRemoteSelected = () =>
   request<Array<{ binding_id: string; checkout_id: string }>>('/selected-projects');
 export const desktopRemoteDiscover = (id: string) =>
   request<DesktopRemoteDiscovery>(`/${encodeURIComponent(id)}/checkouts`);
+export const desktopRemoteChooseBundle = (reviewId?: string) =>
+  request<DesktopRemoteBundle | null>('/bundle/choose', { method: 'POST', body: JSON.stringify({ reviewId }) });
+export const desktopRemoteRegisterBundle = (handle: string, address: string, label: string) =>
+  request<DesktopRemoteDiscovery>(`/bundle/${encodeURIComponent(handle)}/register`, {
+    method: 'POST',
+    body: JSON.stringify({ address, label }),
+  });
 export const desktopRemoteBeginPair = (
   address: string,
   label: string,

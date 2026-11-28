@@ -145,6 +145,14 @@ verified, and an explicit `--expected-server-id` must equal it; an explicit
 `--origin` overrides the suggestion, since the importer may reach the server by
 another name. Re-importing with the same origin keeps the same registration.
 
+**Desktop pairing bundle import (HS2-P8N4H0).** In Remote Project, choose Import
+Pairing Bundle and select the private file on the desktop host. The form fills
+the suggested address when the bundle has one and shows the server ID. The
+address remains editable. The host keeps the credentials private and verifies
+the peer's server ID when connecting. A review also refuses a bundle for a
+different server. Closing the form discards its pending UI response. If a
+registration finishes on the host, it appears on a subsequent server refresh.
+
 The input bundle keeps `bearer_secret` for stored-format compatibility. It may be
 empty or absent only for an HTTPS device identity (certificate and key, no paired
 session), which never sends it (HS2-FZXXTG). A

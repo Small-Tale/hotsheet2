@@ -70,7 +70,7 @@
       "id": "desktop-remote-dialog",
       "name": "DesktopRemoteDialog",
       "kind": "component",
-      "purpose": "Pair, discover, review and remove machine-local remote server bindings (HS2-BT4KN6).",
+      "purpose": "Pair by approval or bundle, discover, review and remove machine-local remote server bindings (HS2-BT4KN6, HS2-P8N4H0).",
       "source": "src/components/desktop-remote-dialog.tsx",
       "publicExports": [
         {

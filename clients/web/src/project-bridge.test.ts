@@ -12,6 +12,7 @@ import {
   authenticatedServerUrl,
   authenticatedTerminalWebSocketUrl,
   chooseLocalFolder,
+  chooseLocalPairingBundle,
   connectGitTicketStoreRemote,
   createLocalGitTicketStore,
   createServerHealthProbe,
@@ -652,6 +653,21 @@ describe('revealCommand', () => {
 });
 
 describe('native folder chooser', () => {
+  it('passes a selected bundle path only to its host caller and handles native cancellation (HS2-P8N4H0)', async () => {
+    const path = '/work/synthetic-bundle.json';
+    const runner = vi.fn().mockResolvedValue(path);
+    for (const [platform, executable, argument] of [
+      ['darwin', 'osascript', 'choose file'],
+      ['win32', 'powershell.exe', 'OpenFileDialog'],
+      ['linux', 'zenity', '--file-selection'],
+    ] as const) {
+      await expect(chooseLocalPairingBundle(runner, platform)).resolves.toBe(path);
+      expect(runner).toHaveBeenLastCalledWith(executable, expect.arrayContaining([expect.stringContaining(argument)]));
+    }
+    runner.mockResolvedValueOnce(undefined);
+    await expect(chooseLocalPairingBundle(runner, 'darwin')).resolves.toBeUndefined();
+  });
+
   it('uses fixed argument arrays for each host platform and returns the selected path', async () => {
     expect(folderChooserCommand('darwin')).toMatchObject({
       command: 'osascript',

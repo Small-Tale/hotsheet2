@@ -11,10 +11,12 @@ import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
 import { MoreHorizontal, Pencil, X } from 'lucide';
 
-import { PROJECT_LIFECYCLE_ACTIONS } from '../interaction-attrs/project-lifecycle';
+import { PROJECT_LIFECYCLE_ACTIONS, PROJECT_LIFECYCLE_TARGETS } from '../interaction-attrs/project-lifecycle';
 import type {
+  DesktopRemoteBundle,
   DesktopRemoteCheckout,
   DesktopRemoteDiscovery,
+  DesktopRemoteFormDraft,
   DesktopRemotePairing,
   DesktopRemoteServer,
 } from '../remote-projects/client';
@@ -35,6 +37,8 @@ export function DesktopRemoteDialog({
   editing,
   discovery,
   pairing,
+  bundle,
+  draft,
   busy,
   error,
 }: {
@@ -44,6 +48,8 @@ export function DesktopRemoteDialog({
   editing?: DesktopRemoteServer;
   discovery?: DesktopRemoteDiscovery;
   pairing?: DesktopRemotePairing;
+  bundle?: DesktopRemoteBundle;
+  draft?: DesktopRemoteFormDraft;
   busy: boolean;
   error: string;
 }) {
@@ -62,34 +68,72 @@ export function DesktopRemoteDialog({
         {/* Kerf's native dialog body scrolls the form and keeps every focus ring inside its inset; an
             app-owned scroller here cut the rings at both inline edges (HS2-MV0BA4). */}
         <List gap="xs">
-          {formOpen ? (
+          {formOpen && !bundle ? (
             <Text tone="quiet">Connect to another computer. Its host must approve this device once.</Text>
           ) : undefined}
           {formOpen ? (
             <form {...PROJECT_LIFECYCLE_ACTIONS.beginDesktopRemotePair.attrs}>
               <List gap="xs">
+                <Button
+                  action={PROJECT_LIFECYCLE_ACTIONS.chooseDesktopRemoteBundle.value}
+                  emphasis="secondary"
+                  disabled={busy}
+                >
+                  {bundle ? 'Choose Another Pairing Bundle…' : 'Import Pairing Bundle…'}
+                </Button>
                 <TextField
                   name="remote-address"
                   label="Server Address"
                   placeholder="https://host.example.com"
-                  value={editing?.origin ?? ''}
+                  value={draft?.address ?? bundle?.origin ?? editing?.origin ?? ''}
+                  rootAttributes={{
+                    'data-key': 'remote-address',
+                    ...PROJECT_LIFECYCLE_TARGETS.desktopRemoteDraftField.attrs,
+                  }}
                   required
                 />
-                <TextField name="remote-label" label="This Device's Name" value={editing?.label ?? ''} required />
-                <Disclosure title="Advanced TLS Settings" rootAttributes={{ 'data-remote-tls-settings': '' }}>
-                  <List gap="xs">
-                    <TextField name="remote-ca-file" label="Host CA PEM Path (Optional)" />
-                    <TextField name="remote-cert-file" label="Client Certificate PEM Path (Optional)" />
-                    <TextField name="remote-key-file" label="Client Key PEM Path (Optional)" />
-                  </List>
-                </Disclosure>
+                {bundle ? (
+                  <TextField
+                    label="Server ID"
+                    value={bundle.serverId}
+                    rootAttributes={{ 'data-key': 'remote-server-id' }}
+                    readOnly
+                  />
+                ) : undefined}
+                <TextField
+                  name="remote-label"
+                  label="This Device's Name"
+                  value={draft?.label ?? editing?.label ?? ''}
+                  rootAttributes={{
+                    'data-key': 'remote-label',
+                    ...PROJECT_LIFECYCLE_TARGETS.desktopRemoteDraftField.attrs,
+                  }}
+                  required
+                />
+                {bundle ? (
+                  <Button
+                    action={PROJECT_LIFECYCLE_ACTIONS.clearDesktopRemoteBundle.value}
+                    emphasis="plain"
+                    disabled={busy}
+                  >
+                    Use Approval Instead
+                  </Button>
+                ) : (
+                  <Disclosure title="Advanced TLS Settings" rootAttributes={{ 'data-remote-tls-settings': '' }}>
+                    <List gap="xs">
+                      <TextField name="remote-ca-file" label="Host CA PEM Path (Optional)" />
+                      <TextField name="remote-cert-file" label="Client Certificate PEM Path (Optional)" />
+                      <TextField name="remote-key-file" label="Client Key PEM Path (Optional)" />
+                    </List>
+                  </Disclosure>
+                )}
                 <Button type="submit" emphasis="primary" disabled={busy}>
-                  {editing ? 'Review Connection' : 'Request Access'}
+                  {bundle ? 'Connect' : editing ? 'Review Connection' : 'Request Access'}
                 </Button>
               </List>
             </form>
           ) : undefined}
-          {formOpen && pairing && (
+          {formOpen && !bundle && pairing && (
             <div role="status" data-remote-pairing-id={pairing.approvalId}>
               <Text>
                 On the host computer, approve request {pairing.approvalId} for {pairing.label}. Server ID:{' '}

@@ -6,6 +6,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 
+import { desktopOriginRejection, hasJsonContentType } from './desktop-request-guard';
 import {
   DESKTOP_DRAFT_FILE_HEADERS,
   DESKTOP_DRAFT_FILE_LIMIT,
@@ -47,11 +48,9 @@ export function desktopStorageBridge(directory: string): Hono {
   app.use(DESKTOP_DRAFT_FILES_PATH, bodyLimit({ maxSize: DESKTOP_DRAFT_FILE_LIMIT }));
   for (const path of [DESKTOP_STORAGE_PATH, DESKTOP_DRAFT_FILES_PATH])
     app.use(path, async (context, next) => {
-      const origin = context.req.header('origin'),
-        url = new URL(context.req.url);
-      if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
-        return context.json({ error: 'Desktop storage requires a loopback host.' }, 403);
-      if ((origin && origin !== url.origin) || context.req.header('sec-fetch-site') === 'cross-site')
+      const rejection = desktopOriginRejection(context.req.raw);
+      if (rejection === 'loopback') return context.json({ error: 'Desktop storage requires a loopback host.' }, 403);
+      if (rejection === 'origin')
         return context.json({ error: 'Desktop storage requires the local application origin.' }, 403);
       context.header('Cache-Control', 'no-store');
       await next();
@@ -65,8 +64,7 @@ export function desktopStorageBridge(directory: string): Hono {
     return context.json(entries);
   });
   app.put(DESKTOP_STORAGE_PATH, async (context) => {
-    if (!context.req.header('content-type')?.startsWith('application/json'))
-      return context.json({ error: 'Desktop storage requires JSON.' }, 415);
+    if (!hasJsonContentType(context.req.raw)) return context.json({ error: 'Desktop storage requires JSON.' }, 415);
     let entry;
     try {
       entry = parseDesktopStorageMutation(await context.req.json<unknown>());

@@ -308,42 +308,48 @@ export async function finishRemotePairing(handle: string) {
     ?.split('=')[1];
   if (!session || !csrf) throw new Error('The remote server did not issue a complete session.');
   pendingPairs.delete(handle);
-  const args = pending.review
+  const discovery = await registerRemoteCredentials(
+    pending.origin,
+    pending.label,
+    pending.expectedServerId,
+    {
+      bearer_secret: `session:${session}`,
+      session_origin: pending.browserOrigin,
+      session_csrf: csrf,
+      ...pending.tls,
+    },
+    pending.review,
+  );
+  return { discovery, revisedId: pending.review?.id };
+}
+
+/** The only registration boundary for approvals and imported bundles. Credential input stays on stdin. */
+export function registerRemoteCredentials(
+  origin: string,
+  label: string,
+  serverId: string,
+  input: object,
+  review?: RemoteServerView,
+  run: (args: string[], input: object) => Promise<RemoteDiscoveryView> = privateRemoteCli,
+) {
+  const args = review
     ? [
         'review',
-        pending.review.id,
+        review.id,
         '--expected-revision',
-        String(pending.review.revision),
+        String(review.revision),
         '--previous-server-id',
-        pending.review.identity.server_id,
-        ...(pending.review.identity.ca_fingerprint
-          ? ['--previous-ca-fingerprint', pending.review.identity.ca_fingerprint]
-          : []),
+        review.identity.server_id,
+        ...(review.identity.ca_fingerprint ? ['--previous-ca-fingerprint', review.identity.ca_fingerprint] : []),
         '--label',
-        pending.label,
+        label,
         '--origin',
-        pending.origin,
+        origin,
         '--expected-server-id',
-        pending.expectedServerId,
+        serverId,
         '--credentials-file',
         '-',
       ]
-    : [
-        'register',
-        '--label',
-        pending.label,
-        '--origin',
-        pending.origin,
-        '--expected-server-id',
-        pending.expectedServerId,
-        '--credentials-file',
-        '-',
-      ];
-  const result = await privateRemoteCli<RemoteDiscoveryView>(args, {
-    bearer_secret: `session:${session}`,
-    session_origin: pending.browserOrigin,
-    session_csrf: csrf,
-    ...pending.tls,
-  });
-  return { discovery: result, revisedId: pending.review?.id };
+    : ['register', '--label', label, '--origin', origin, '--expected-server-id', serverId, '--credentials-file', '-'];
+  return run(args, input);
 }

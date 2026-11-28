@@ -17,6 +17,10 @@ export interface ProjectLifecycleInteractionsDependencies {
   readonly chooseLocalProject: () => void;
   readonly chooseDesktopRemoteProject: () => Promise<void>;
   readonly beginDesktopRemotePair: (form: HTMLFormElement) => Promise<void>;
+  readonly chooseDesktopRemoteBundle: () => Promise<void>;
+  readonly clearDesktopRemoteBundle: () => void;
+  readonly updateDesktopRemoteDraft: (form: HTMLFormElement) => void;
+  readonly closeDesktopRemoteDialog: () => void;
   readonly finishDesktopRemotePair: () => Promise<void>;
   readonly discoverDesktopRemoteServer: (id: string) => Promise<void>;
   readonly editDesktopRemoteServer: (id: string) => void;
@@ -25,7 +29,6 @@ export interface ProjectLifecycleInteractionsDependencies {
   readonly openDesktopRemoteCheckout: (checkoutId: string) => Promise<void>;
   readonly removeDesktopRemoteServer: (id: string, revision: number) => Promise<void>;
   readonly projectSourceChoiceOpen: Signal<boolean>;
-  readonly desktopRemoteDialogOpen: Signal<boolean>;
   readonly openRemoteProjectDialog: () => Promise<void>;
   readonly chooseAndOpenProject: () => Promise<void>;
   readonly unhealthyServerRecovery: Signal<UnhealthyServerRecovery | undefined>;
@@ -72,6 +75,10 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
     chooseLocalProject,
     chooseDesktopRemoteProject,
     beginDesktopRemotePair,
+    chooseDesktopRemoteBundle,
+    clearDesktopRemoteBundle,
+    updateDesktopRemoteDraft,
+    closeDesktopRemoteDialog,
     finishDesktopRemotePair,
     discoverDesktopRemoteServer,
     editDesktopRemoteServer,
@@ -80,7 +87,6 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
     openDesktopRemoteCheckout,
     removeDesktopRemoteServer,
     projectSourceChoiceOpen,
-    desktopRemoteDialogOpen,
     unhealthyServerRecovery,
     projectDialogOpen,
     openRemoteCheckout,
@@ -146,6 +152,22 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
     }),
   );
   lifetime.add(
+    delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.chooseDesktopRemoteBundle.selector, () => {
+      void chooseDesktopRemoteBundle();
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.clearDesktopRemoteBundle.selector, () => {
+      clearDesktopRemoteBundle();
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'input', PROJECT_LIFECYCLE_TARGETS.desktopRemoteDraftField.selector, (_event, target) => {
+      const form = target.closest('form');
+      if (form) updateDesktopRemoteDraft(form);
+    }),
+  );
+  lifetime.add(
     delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.finishDesktopRemotePair.selector, () => {
       void finishDesktopRemotePair();
     }),
@@ -193,12 +215,12 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
   );
   lifetime.add(
     delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.cancelDesktopRemoteDialog.selector, () => {
-      desktopRemoteDialogOpen.value = false;
+      closeDesktopRemoteDialog();
     }),
   );
   lifetime.add(
     delegate(document.body, 'kui-request-close', '[data-desktop-remote-dialog]', () => {
-      desktopRemoteDialogOpen.value = false;
+      closeDesktopRemoteDialog();
     }),
   );
   lifetime.add(

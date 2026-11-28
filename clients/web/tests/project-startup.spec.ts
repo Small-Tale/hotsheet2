@@ -965,6 +965,205 @@ test('keeps the focused remote server form field ring unclipped (HS2-MV0BA4)', a
   }
 });
 
+test('imports a desktop pairing bundle and preserves the edited address after refusal (HS2-P8N4H0)', async ({
+  page,
+}, testInfo) => {
+  const serverId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+  const suggested = 'https://studio.example.test';
+  const refused = 'https://other.example.test';
+  const accepted = 'https://studio-alternate.example.test';
+  const server = {
+    id: 'studio',
+    label: 'Synthetic device',
+    origin: accepted,
+    identity: { server_id: serverId, ca_fingerprint: null },
+    revision: 1,
+    revoked: false,
+    last_failure: null,
+    stale: false,
+  };
+  let choices = 0;
+  let connected = false;
+  const submissions: unknown[] = [];
+  await startupFixture(page, ['alpha'], 'alpha', false);
+  await page.route('**/__hotsheet/remotes**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/__hotsheet/remotes') return route.fulfill({ json: connected ? [server] : [] });
+    if (path === '/__hotsheet/remotes/selected-projects') return route.fulfill({ json: [] });
+    if (path === '/__hotsheet/remotes/bundle/choose') {
+      choices += 1;
+      return route.fulfill({ json: { handle: `synthetic-${choices}`, serverId, origin: suggested } });
+    }
+    if (path === '/__hotsheet/remotes/bundle/synthetic-2/register') {
+      const submitted = route.request().postDataJSON() as { address: string };
+      submissions.push(submitted);
+      if (submitted.address === refused)
+        return route.fulfill({ status: 409, json: { error: 'The pairing bundle names a different server.' } });
+      connected = true;
+      return route.fulfill({
+        json: {
+          remote: server,
+          checkouts: [{ id: 'synthetic-project', name: 'Synthetic project', state: 'available' }],
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: { error: 'Unknown synthetic remote route' } });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByRole('tab', { name: /^alpha/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Add Project' }).click();
+  await page.locator('[data-project-source-choice]').getByRole('button', { name: 'Remote Project' }).click();
+
+  const dialog = page.locator('[data-desktop-remote-dialog]');
+  const address = dialog.getByRole('textbox', { name: 'Server Address' });
+  const serverIdField = dialog.getByRole('textbox', { name: 'Server ID' });
+  const label = dialog.getByRole('textbox', { name: "This Device's Name" });
+  const choose = dialog.getByRole('button', { name: 'Import Pairing Bundle…' });
+  await expect(dialog).toHaveJSProperty('open', true);
+  await expect(label).toBeVisible();
+  await label.fill(server.label);
+  await choose.click();
+  await expect(address).toHaveValue(suggested);
+  await expect(serverIdField).toHaveValue(serverId);
+  await expect(serverIdField).toHaveJSProperty('readOnly', true);
+  await expect(label).toHaveValue(server.label);
+  await dialog.getByRole('button', { name: 'Use Approval Instead' }).click();
+  await expect(serverIdField).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Request Access' })).toBeVisible();
+  await choose.click();
+  await expect(address).toHaveValue(suggested);
+
+  for (const [step, width] of [1440, 1024, 390, 1440].entries()) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(address).toHaveValue(suggested);
+    await expect(serverIdField).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath(`pairing-bundle-${step}-${width}.png`),
+      animations: 'disabled',
+    });
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await address.fill(refused);
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('The pairing bundle names a different server.');
+  await expect(address).toHaveValue(refused);
+  await expect(label).toHaveValue(server.label);
+  await expect(serverIdField).toHaveValue(serverId);
+  await page.screenshot({ path: testInfo.outputPath('pairing-bundle-refused-narrow.png'), animations: 'disabled' });
+  await address.fill(accepted);
+  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Synthetic project' })).toBeVisible();
+  expect(submissions).toEqual([
+    { address: refused, label: server.label },
+    { address: accepted, label: server.label },
+  ]);
+});
+
+for (const lateResult of ['success', 'refusal'] as const) {
+  test(`ignores a pairing bundle's late ${lateResult} after closing and reopening (HS2-P8N4H0)`, async ({ page }) => {
+    const serverId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
+    const origin = 'https://studio.example.test';
+    const responseFor = (label: string) => ({
+      remote: {
+        id: 'synthetic-studio',
+        label,
+        origin,
+        identity: { server_id: serverId, ca_fingerprint: null },
+        revision: 1,
+        revoked: false,
+        last_failure: null,
+        stale: false,
+      },
+      checkouts: [{ id: 'synthetic-project', name: 'Synthetic project', state: 'available' }],
+    });
+    function heldResponse() {
+      let resolve: () => void = () => undefined;
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      return { promise, resolve };
+    }
+    const old = heldResponse();
+    const current = heldResponse();
+    let choices = 0;
+    let registered: ReturnType<typeof responseFor>['remote'] | undefined;
+    await startupFixture(page, ['alpha'], 'alpha', false);
+    await page.route('**/__hotsheet/remotes**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/__hotsheet/remotes') return route.fulfill({ json: registered ? [registered] : [] });
+      if (path === '/__hotsheet/remotes/selected-projects') return route.fulfill({ json: [] });
+      if (path === '/__hotsheet/remotes/bundle/choose')
+        return route.fulfill({ json: { handle: `synthetic-${++choices}`, serverId, origin } });
+      if (path === '/__hotsheet/remotes/bundle/synthetic-1/register') {
+        await old.promise;
+        if (lateResult === 'refusal')
+          return route.fulfill({ status: 409, json: { error: 'Synthetic refused connection.' } });
+        const response = responseFor('Old device');
+        registered = response.remote;
+        return route.fulfill({ json: response });
+      }
+      if (path === '/__hotsheet/remotes/bundle/synthetic-2/register') {
+        await current.promise;
+        const response = responseFor('Current device');
+        registered = response.remote;
+        return route.fulfill({ json: response });
+      }
+      return route.fulfill({ status: 404, json: { error: 'Unknown synthetic remote route' } });
+    });
+    await page.goto('/');
+    await expect(page.getByRole('tab', { name: /^alpha/ })).toBeVisible();
+    const dialog = page.locator('[data-desktop-remote-dialog]');
+    const label = dialog.getByRole('textbox', { name: "This Device's Name" });
+    const connect = dialog.getByRole('button', { name: 'Connect', exact: true });
+    const open = async () => {
+      await page.getByRole('button', { name: 'Add Project' }).click();
+      await page.locator('[data-project-source-choice]').getByRole('button', { name: 'Remote Project' }).click();
+      await expect(label).toHaveValue('');
+      await dialog.getByRole('button', { name: 'Import Pairing Bundle…' }).click();
+      await expect(dialog.getByRole('textbox', { name: 'Server ID' })).toHaveValue(serverId);
+    };
+    try {
+      await open();
+      await label.fill('Old device');
+      const oldResponse = page.waitForResponse('**/bundle/synthetic-1/register');
+      await connect.click();
+      await expect(connect).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveJSProperty('open', false);
+      await open();
+      await label.fill('Current device');
+      await connect.click();
+      await expect(connect).toBeDisabled();
+
+      old.resolve();
+      await (await oldResponse).finished();
+      // Give Kerf a rendered frame after the old response settles.
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                resolve();
+              }),
+            ),
+          ),
+      );
+      await expect(label).toHaveValue('Current device');
+      await expect(connect).toBeDisabled();
+      await expect(dialog.getByRole('alert')).toHaveCount(0);
+
+      current.resolve();
+      await expect(dialog.getByRole('button', { name: 'Synthetic project' })).toBeVisible();
+    } finally {
+      old.resolve();
+      current.resolve();
+    }
+  });
+}
+
 // HS2-A5CKQS: approved servers and a server's projects are Kerf list rows, not solid buttons. A
 // server row opens discovery and keeps Edit and Remove behind its overflow menu (the maintainer's
 // "Row overflow menu" choice); the projects sit under a heading that names the server; the advanced

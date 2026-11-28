@@ -226,6 +226,22 @@ export async function chooseLocalFolder(
   return runner(command.command, command.args);
 }
 
+/** Open the host's native file chooser without moving the selected file into the browser. */
+export function chooseLocalPairingBundle(
+  runner: FolderChooserRunner = runFolderChooser,
+  hostPlatform = process.platform,
+): Promise<string | undefined> {
+  if (hostPlatform === 'darwin')
+    return runner('osascript', ['-e', 'POSIX path of (choose file with prompt "Choose a Hot Sheet pairing bundle")']);
+  if (hostPlatform === 'win32')
+    return runner('powershell.exe', [
+      '-NoProfile',
+      '-Command',
+      "Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $dialog = New-Object System.Windows.Forms.OpenFileDialog; $dialog.Title = 'Choose a Hot Sheet pairing bundle'; if ($dialog.ShowDialog() -eq 'OK') { $dialog.FileName }",
+    ]);
+  return runner('zenity', ['--file-selection', '--title=Choose a Hot Sheet pairing bundle']);
+}
+
 /** Refuse API use across a negotiated hard boundary. Unknown metadata stays usable
  * for pre-handshake development servers, but an explicit skew result is authoritative. */
 export function requireCompatibleServer(assessment: CompatibilityAssessment): void {

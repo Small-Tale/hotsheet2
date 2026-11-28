@@ -30,11 +30,15 @@ import { openedProjectYieldsToSelection } from '../project-activation';
 import { openProjectFetch, type ProjectOpenResult } from '../project-startup';
 import {
   desktopRemoteBeginPair,
+  type DesktopRemoteBundle,
+  desktopRemoteChooseBundle,
   desktopRemoteDiscover,
   type DesktopRemoteDiscovery,
   desktopRemoteFinishPair,
+  type DesktopRemoteFormDraft,
   desktopRemoteOpen,
   type DesktopRemotePairing,
+  desktopRemoteRegisterBundle,
   desktopRemoteRemove,
   type DesktopRemoteServer,
   desktopRemoteServers as listDesktopRemoteServers,
@@ -114,6 +118,8 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     desktopRemoteEditing = signal<DesktopRemoteServer | undefined>(undefined),
     desktopRemoteDiscovery = signal<DesktopRemoteDiscovery | undefined>(undefined),
     desktopRemotePairing = signal<DesktopRemotePairing | undefined>(undefined),
+    desktopRemoteBundle = signal<DesktopRemoteBundle | undefined>(undefined),
+    desktopRemoteFormDraft = signal<DesktopRemoteFormDraft>({ address: '', label: '' }),
     desktopRemoteBusy = signal(false),
     desktopRemoteError = signal(''),
     unhealthyServerRecovery = signal<UnhealthyServerRecovery | undefined>(undefined),
@@ -1294,57 +1300,126 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     else projectDialogOpen.value = true;
   }
 
-  async function chooseDesktopRemoteProject() {
-    projectSourceChoiceOpen.value = false;
-    desktopRemoteDialogOpen.value = true;
-    desktopRemoteError.value = '';
-    desktopRemoteBusy.value = true;
-    try {
-      desktopRemoteServers.value = await listDesktopRemoteServers();
-      desktopRemoteFormOpen.value = desktopRemoteServers.value.every((server) => server.revoked);
-    } catch (reason) {
-      desktopRemoteError.value = reason instanceof Error ? reason.message : String(reason);
-    } finally {
+  let desktopRemoteDialogRequest: symbol | undefined;
+
+  function clearDesktopRemoteBundle() {
+    if (desktopRemoteDialogRequest) {
+      desktopRemoteDialogRequest = undefined;
       desktopRemoteBusy.value = false;
+    }
+    desktopRemoteBundle.value = undefined;
+    desktopRemoteError.value = '';
+  }
+
+  // Dismissing a form expires its UI request. The host may still finish the registration.
+  async function runDesktopRemoteDialogRequest<T>(load: () => Promise<T>, apply: (result: T) => void) {
+    if (desktopRemoteBusy.value || !desktopRemoteDialogOpen.value) return;
+    const request = Symbol();
+    desktopRemoteDialogRequest = request;
+    desktopRemoteBusy.value = true;
+    desktopRemoteError.value = '';
+    try {
+      const result = await load();
+      if (desktopRemoteDialogRequest === request) apply(result);
+    } catch (reason) {
+      if (desktopRemoteDialogRequest === request)
+        desktopRemoteError.value = reason instanceof Error ? reason.message : String(reason);
+    } finally {
+      if (desktopRemoteDialogRequest === request) {
+        desktopRemoteDialogRequest = undefined;
+        desktopRemoteBusy.value = false;
+      }
     }
   }
 
+  async function chooseDesktopRemoteBundle() {
+    if (!desktopRemoteFormOpen.value) return;
+    await runDesktopRemoteDialogRequest(
+      () => desktopRemoteChooseBundle(desktopRemoteEditing.value?.id),
+      (bundle) => {
+        if (!bundle) return;
+        desktopRemotePairing.value = undefined;
+        if (bundle.origin) desktopRemoteFormDraft.value = { ...desktopRemoteFormDraft.value, address: bundle.origin };
+        desktopRemoteBundle.value = bundle;
+      },
+    );
+  }
+
+  async function chooseDesktopRemoteProject(reviewId?: string) {
+    clearDesktopRemoteBundle();
+    desktopRemoteFormDraft.value = { address: '', label: '' };
+    projectSourceChoiceOpen.value = false;
+    desktopRemoteDialogOpen.value = true;
+    await runDesktopRemoteDialogRequest(listDesktopRemoteServers, (servers) => {
+      desktopRemoteServers.value = servers;
+      desktopRemoteFormOpen.value = servers.every((server) => server.revoked);
+      if (reviewId && servers.some((server) => server.id === reviewId)) editDesktopRemoteServer(reviewId);
+    });
+  }
+
+  function updateDesktopRemoteDraft(form: HTMLFormElement) {
+    const draft = {
+      address: (form.elements.namedItem('remote-address') as HTMLInputElement | null)?.value ?? '',
+      label: (form.elements.namedItem('remote-label') as HTMLInputElement | null)?.value ?? '',
+    };
+    desktopRemoteFormDraft.value = draft;
+    return draft;
+  }
+
   async function beginDesktopRemotePair(form: HTMLFormElement) {
-    if (desktopRemoteBusy.value) return;
-    const address = (form.elements.namedItem('remote-address') as HTMLInputElement | null)?.value ?? '';
-    const label = (form.elements.namedItem('remote-label') as HTMLInputElement | null)?.value ?? '';
+    if (desktopRemoteBusy.value || !desktopRemoteFormOpen.value) return;
+    const { address, label } = updateDesktopRemoteDraft(form);
+    const bundle = desktopRemoteBundle.value;
+    if (bundle) {
+      await runDesktopRemoteDialogRequest(
+        () => refreshDesktopRemoteConnection(desktopRemoteRegisterBundle(bundle.handle, address, label)),
+        presentDesktopRemoteConnection,
+      );
+      return;
+    }
     const tls = {
       caFile: (form.elements.namedItem('remote-ca-file') as HTMLInputElement | null)?.value || undefined,
       certificateFile: (form.elements.namedItem('remote-cert-file') as HTMLInputElement | null)?.value || undefined,
       keyFile: (form.elements.namedItem('remote-key-file') as HTMLInputElement | null)?.value || undefined,
     };
-    desktopRemoteBusy.value = true;
-    desktopRemoteError.value = '';
-    try {
-      desktopRemotePairing.value = await desktopRemoteBeginPair(address, label, tls, desktopRemoteEditing.value?.id);
-    } catch (reason) {
-      desktopRemoteError.value = reason instanceof Error ? reason.message : String(reason);
-    } finally {
-      desktopRemoteBusy.value = false;
-    }
+    await runDesktopRemoteDialogRequest(
+      () => desktopRemoteBeginPair(address, label, tls, desktopRemoteEditing.value?.id),
+      (pairing) => {
+        desktopRemotePairing.value = pairing;
+      },
+    );
+  }
+
+  async function refreshDesktopRemoteConnection(connection: Promise<DesktopRemoteDiscovery>) {
+    const discovery = await connection;
+    const remembered = desktopRemoteServers.value.filter((server) => server.id !== discovery.remote.id);
+    const servers = await listDesktopRemoteServers().catch(() => [...remembered, discovery.remote]);
+    return { discovery, servers };
+  }
+
+  function presentDesktopRemoteConnection({
+    discovery,
+    servers,
+  }: {
+    discovery: DesktopRemoteDiscovery;
+    servers: DesktopRemoteServer[];
+  }) {
+    desktopRemoteDiscovery.value = discovery;
+    desktopRemoteServers.value = servers;
+    desktopRemotePairing.value = undefined;
+    desktopRemoteEditing.value = undefined;
+    desktopRemoteFormOpen.value = false;
+    clearDesktopRemoteBundle();
+    desktopRemoteFormDraft.value = { address: '', label: '' };
   }
 
   async function finishDesktopRemotePair() {
     const pending = desktopRemotePairing.value;
-    if (!pending || desktopRemoteBusy.value) return;
-    desktopRemoteBusy.value = true;
-    desktopRemoteError.value = '';
-    try {
-      desktopRemoteDiscovery.value = await desktopRemoteFinishPair(pending.handle);
-      desktopRemoteServers.value = await listDesktopRemoteServers();
-      desktopRemotePairing.value = undefined;
-      desktopRemoteEditing.value = undefined;
-      desktopRemoteFormOpen.value = false;
-    } catch (reason) {
-      desktopRemoteError.value = reason instanceof Error ? reason.message : String(reason);
-    } finally {
-      desktopRemoteBusy.value = false;
-    }
+    if (!pending || !desktopRemoteFormOpen.value) return;
+    await runDesktopRemoteDialogRequest(
+      () => refreshDesktopRemoteConnection(desktopRemoteFinishPair(pending.handle)),
+      presentDesktopRemoteConnection,
+    );
   }
 
   async function discoverDesktopRemoteServer(id: string) {
@@ -1362,29 +1437,37 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
   }
 
   function editDesktopRemoteServer(id: string) {
-    desktopRemoteEditing.value = desktopRemoteServers.value.find((server) => server.id === id);
+    clearDesktopRemoteBundle();
+    const editing = desktopRemoteServers.value.find((server) => server.id === id);
+    desktopRemoteEditing.value = editing;
+    desktopRemoteFormDraft.value = { address: editing?.origin ?? '', label: editing?.label ?? '' };
     desktopRemoteFormOpen.value = true;
     desktopRemotePairing.value = undefined;
-    desktopRemoteError.value = '';
   }
 
   /** Open the Remote project dialog on one server's review form, to pair it again (HS2-4B0KSD). */
   async function reviewDesktopRemoteServer(id: string) {
-    await chooseDesktopRemoteProject();
-    if (desktopRemoteServers.value.some((server) => server.id === id)) editDesktopRemoteServer(id);
+    await chooseDesktopRemoteProject(id);
   }
 
   function showDesktopRemoteForm() {
+    clearDesktopRemoteBundle();
     desktopRemoteEditing.value = undefined;
+    desktopRemoteFormDraft.value = { address: '', label: '' };
     desktopRemoteFormOpen.value = true;
-    desktopRemoteError.value = '';
   }
 
   function cancelDesktopRemoteForm() {
+    clearDesktopRemoteBundle();
     desktopRemoteFormOpen.value = false;
     desktopRemoteEditing.value = undefined;
     desktopRemotePairing.value = undefined;
-    desktopRemoteError.value = '';
+    desktopRemoteFormDraft.value = { address: '', label: '' };
+  }
+
+  function closeDesktopRemoteDialog() {
+    cancelDesktopRemoteForm();
+    desktopRemoteDialogOpen.value = false;
   }
 
   async function openDesktopRemoteCheckout(checkoutId: string) {
@@ -1503,6 +1586,8 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     desktopRemoteEditing,
     desktopRemoteDiscovery,
     desktopRemotePairing,
+    desktopRemoteBundle,
+    desktopRemoteFormDraft,
     desktopRemoteBusy,
     desktopRemoteError,
     unhealthyServerRecovery,
@@ -1582,6 +1667,10 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     chooseLocalProject,
     chooseDesktopRemoteProject,
     beginDesktopRemotePair,
+    chooseDesktopRemoteBundle,
+    clearDesktopRemoteBundle,
+    updateDesktopRemoteDraft,
+    closeDesktopRemoteDialog,
     finishDesktopRemotePair,
     discoverDesktopRemoteServer,
     editDesktopRemoteServer,
