@@ -1159,6 +1159,8 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-model",
+ "hotsheet-plugin-host",
+ "hotsheet-plugin-protocol",
  "hotsheet-sync",
  "hotsheet-ticketing",
  "image",

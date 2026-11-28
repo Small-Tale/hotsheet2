@@ -23,6 +23,14 @@ No external-provider connection implicitly creates a git ticket store. A project
 repository may connect to multiple ticket systems—for example GitHub Issues for public
 bugs, Jira for company planning, and a local git provider for private scratch work.
 
+The runtime migration (HS2-5P32MR) uses separate GitHub, GitLab and Jira executables.
+Their first-party read dispatcher (HS2-PJQ0MQ) scopes configured provider instances
+by connection ID and serves Describe, native-ID parsing, Query, QueryPage,
+QueryAfter and Get over the typed plugin protocol. Supported query fields come
+from the provider. Other operations return an explicit unsupported error until
+their RPCs are implemented. The existing host route remains in use while the
+provider adapter, write operations and deployment wiring are built.
+
 ## 16.2 Provider identity and ticket references
 
 A configured provider connection has a stable project-scoped id and a discoverable

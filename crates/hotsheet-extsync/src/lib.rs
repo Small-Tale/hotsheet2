@@ -13,6 +13,7 @@ pub mod github_webhook_setup;
 pub mod gitlab;
 pub mod jira;
 mod native_id;
+pub mod plugin_dispatch;
 mod source_resolution;
 pub use source_resolution::source_resolution;
 pub mod note_trailer;
