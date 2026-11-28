@@ -71,7 +71,7 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
     expect(bindings.openMenu).toHaveBeenCalledTimes(2);
   });
 
-  it('opens the group menu under the header overflow button without toggling (HS2-HKXSB1)', () => {
+  it('anchors the group menu to the header overflow button without toggling (HS2-HKXSB1, HS2-52JZA3)', () => {
     const overflow = handler('click', '[data-action="open-ticket-group-menu"]'),
       before = bindings.openMenu.mock.calls.length,
       toggles = bindings.toggle.mock.calls.length,
@@ -82,12 +82,22 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
           closest: () => groupElement,
           getBoundingClientRect: () => rect,
         }) as unknown as Element;
-    overflow(click, button({ right: 900, bottom: 120 }));
+    const top = button({ left: 868, right: 900, bottom: 120 });
+    overflow(click, top);
     expect((click as unknown as { stopPropagation: ReturnType<typeof vi.fn> }).stopPropagation).toHaveBeenCalled();
-    expect(bindings.openMenu).toHaveBeenLastCalledWith('Board', 668, 120, 'started');
-    // A button near the leading edge or the bottom keeps the menu on screen.
-    overflow(fake(), button({ right: 100, bottom: 790 }));
-    expect(bindings.openMenu).toHaveBeenLastCalledWith('Board', 8, 608, 'started');
+    // Kerf anchors the menu to the button's box, trailing edges aligned; the button's bottom-right
+    // corner is only the fallback point.
+    expect(bindings.openMenu).toHaveBeenLastCalledWith('Board', 900, 120, 'started', {
+      element: top,
+      placement: 'bottom-end',
+    });
+    // Near the bottom the app estimates no menu size: Kerf flips the menu above the button itself.
+    const bottom = button({ left: 68, right: 100, bottom: 790 });
+    overflow(fake(), bottom);
+    expect(bindings.openMenu).toHaveBeenLastCalledWith('Board', 100, 790, 'started', {
+      element: bottom,
+      placement: 'bottom-end',
+    });
     overflow(fake(), { dataset: {}, closest: () => null } as unknown as Element);
     expect(bindings.openMenu.mock.calls.length - before).toBe(2);
     expect(bindings.toggle.mock.calls.length).toBe(toggles);

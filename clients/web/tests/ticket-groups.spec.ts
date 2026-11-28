@@ -996,6 +996,84 @@ test('HS2-HKXSB1 opens the group menu from the header overflow button without to
   }, page);
 });
 
+test('HS2-52JZA3 anchors the group menu below its overflow button, above it only near the bottom', async ({ page }) => {
+  test.setTimeout(180_000);
+  await withServer(async (server) => {
+    await open(page, server);
+    const overflow = group(list(page), BOARD).getByRole('button', { name: `${BOARD} Group Actions` }),
+      menu = page.locator('[data-ticket-group-menu="true"]').getByRole('menu'),
+      browser = page.context().browser()?.browserType().name() ?? 'browser';
+    let menuHeight = 0;
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const width of [1440, 1024, 390]) {
+        for (const viewport of ['tall', 'short'] as const) {
+          // A tall viewport leaves room below the button; a short one ends less than the menu's height
+          // under it.
+          await page.setViewportSize({ width, height: 900 });
+          await settle(page);
+          await overflow.evaluate((node) => {
+            node.scrollIntoView({ block: 'start' });
+          });
+          if (viewport === 'short') {
+            const box = (await overflow.boundingBox())!;
+            await page.setViewportSize({
+              width,
+              height: Math.round(box.y + box.height + Math.min(96, menuHeight - 24)),
+            });
+            await settle(page);
+            await overflow.evaluate((node) => {
+              node.scrollIntoView({ block: 'nearest' });
+            });
+          }
+          await settle(page);
+          const opener = (await overflow.boundingBox())!,
+            height = page.viewportSize()!.height,
+            center = { x: opener.x + opener.width / 2, y: opener.y + opener.height / 2 };
+          // Press it where it is: an actionability scroll would move it away from the edge.
+          expect(
+            await overflow.evaluate(
+              (node, point) => node.contains(document.elementFromPoint(point.x, point.y)),
+              center,
+            ),
+            `${scheme} ${width}px ${viewport} viewport: the button is uncovered`,
+          ).toBe(true);
+          await page.mouse.click(center.x, center.y);
+          await expect(menu).toBeVisible();
+          await expect(menu).toBeInViewport({ ratio: 1 });
+          await settle(page);
+          const box = (await menu.boundingBox())!,
+            label = `${scheme} ${width}px ${viewport} viewport`,
+            roomBelow = height - (opener.y + opener.height);
+          if (viewport === 'tall') {
+            // Below first: the menu's top edge meets the button's bottom edge.
+            expect(roomBelow, `${label}: room below`).toBeGreaterThanOrEqual(box.height);
+            expect(Math.abs(box.y - (opener.y + opener.height)), `${label}: below the button`).toBeLessThanOrEqual(2);
+            menuHeight = box.height;
+          } else {
+            // No room below: Kerf flips it above, its bottom edge meeting the button's top edge.
+            expect(roomBelow, `${label}: no room below`).toBeLessThan(box.height);
+            expect(Math.abs(opener.y - (box.y + box.height)), `${label}: above the button`).toBeLessThanOrEqual(2);
+          }
+          // Its trailing edge lines up with the button's unless the viewport edge shifts it inward.
+          if (opener.x + opener.width - box.width >= 10)
+            expect(
+              Math.abs(box.x + box.width - (opener.x + opener.width)),
+              `${label}: trailing edges`,
+            ).toBeLessThanOrEqual(2);
+          await page.screenshot({
+            path: join(captures, `hs2-52jza3-group-menu-${browser}-${viewport}-${width}-${scheme}.png`),
+            animations: 'disabled',
+          });
+          await page.keyboard.press('Escape');
+          await expect(menu).toBeHidden();
+        }
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+  }, page);
+});
+
 test('HS2-44W3TP searches by group and keeps results grouped', async ({ page }) => {
   test.setTimeout(120_000);
   await withServer(async (server, tickets) => {

@@ -1,14 +1,17 @@
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { type ContextMenuPosition, viewportSafeContextMenuPosition } from '../context-menu-position';
+import {
+  type ContextMenuPosition,
+  type MenuTrigger,
+  menuTriggerAnchor,
+  viewportSafePointerPosition,
+} from '../context-menu-position';
 import {
   ATTACHMENTS_AND_GALLERY_ACTIONS,
   ATTACHMENTS_AND_GALLERY_TARGETS,
 } from '../interaction-attrs/attachments-and-gallery';
-import { ATTACHMENT_CONTEXT_MENU_HEIGHT, type AttachmentContextMenuKind } from './attachment-context-menu';
-
-export const ATTACHMENT_CONTEXT_MENU_WIDTH = 224;
+import { type AttachmentContextMenuKind } from './attachment-context-menu';
 
 /** Where an attachment menu was opened: an attachment row, the media gallery, or a Markdown reference. */
 export type AttachmentContextMenuOrigin = 'row' | 'gallery' | 'reference';
@@ -18,6 +21,8 @@ export interface AttachmentContextMenuRequest extends ContextMenuPosition {
   readonly origin: AttachmentContextMenuOrigin;
   /** The ellipsis/gallery trigger that was clicked, or the right-clicked `[data-attachment-url]` element. */
   readonly target: HTMLElement;
+  /** The menu button the menu anchors to; absent for a right-click, which opens at the pointer. */
+  readonly trigger?: MenuTrigger;
 }
 
 export interface AttachmentContextMenuBindings {
@@ -25,19 +30,6 @@ export interface AttachmentContextMenuBindings {
   readonly open: (request: AttachmentContextMenuRequest) => void;
   /** Whether a right-click may replace the native menu (false on read-only providers). */
   readonly canOpenFromPointer?: (target: HTMLElement) => boolean;
-}
-
-/** Keep the attachment menu inside the viewport when opened at `(x, y)` (HS2-1RQA1E). */
-export function attachmentContextMenuPosition(
-  x: number,
-  y: number,
-  viewportWidth = window.innerWidth,
-  viewportHeight = window.innerHeight,
-): ContextMenuPosition {
-  return viewportSafeContextMenuPosition(x, y, viewportWidth, viewportHeight, {
-    width: ATTACHMENT_CONTEXT_MENU_WIDTH,
-    height: ATTACHMENT_CONTEXT_MENU_HEIGHT,
-  });
 }
 
 /** The menu kind and origin a right-clicked `[data-attachment-url]` element declares. */
@@ -55,9 +47,9 @@ export function attachmentContextMenuPointerTarget(target: HTMLElement): {
 
 /**
  * Open/position wiring shared by production and the ticket-metadata UX demo (HS2-1RQA1E): the row
- * ellipsis and gallery menu buttons anchor below their trigger's right edge; a right-click on any
- * `[data-attachment-url]` (row, gallery media, Markdown reference) opens at the pointer. Every
- * position is clamped to the viewport by `attachmentContextMenuPosition`.
+ * ellipsis and gallery menu buttons anchor the menu to themselves, trailing edges aligned and below
+ * the button when it fits (HS2-52JZA3); a right-click on any `[data-attachment-url]` (row, gallery
+ * media, Markdown reference) opens at the pointer. Kerf keeps every menu inside the viewport.
  */
 export function wireAttachmentContextMenuOpeners(
   root: HTMLElement,
@@ -65,9 +57,8 @@ export function wireAttachmentContextMenuOpeners(
 ): () => void {
   const lifetime = createScope();
   const fromTrigger = (target: Element, kind: AttachmentContextMenuKind, origin: AttachmentContextMenuOrigin) => {
-    const rect = target.getBoundingClientRect();
     bindings.open({
-      ...attachmentContextMenuPosition(rect.right, rect.bottom),
+      ...menuTriggerAnchor(target as HTMLElement),
       kind,
       origin,
       target: target as HTMLElement,
@@ -93,7 +84,7 @@ export function wireAttachmentContextMenuOpeners(
       event.preventDefault();
       const pointer = event as MouseEvent;
       bindings.open({
-        ...attachmentContextMenuPosition(pointer.clientX, pointer.clientY),
+        ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
         ...attachmentContextMenuPointerTarget(element),
         target: element,
       });

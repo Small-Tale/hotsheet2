@@ -16,7 +16,7 @@ import {
   type WorkspaceViewMode,
 } from '../components/workspace-header';
 import { wireWorkspaceHeaderActions } from '../components/workspace-header-interactions';
-import { viewportSafeContextMenuPosition } from '../context-menu-position';
+import { type MenuTrigger, menuTriggerAnchor } from '../context-menu-position';
 import { draftFiles } from '../draft-file-recovery';
 import { type InlineSearchToken } from '../inline-search';
 import { restoreInlineSearchCaret } from '../inline-search-caret';
@@ -65,7 +65,8 @@ export interface SearchAndComposerInteractionsDependencies {
   readonly selectedRows: () => WireTicketRow[];
   readonly executeBulkTicketAction: (action: BulkTicketAction, targetSlugs?: string[]) => Promise<boolean>;
   readonly ticketContextMenu: Signal<
-    { x: number; y: number; ticketSlug: string; hideUpNext?: boolean; group?: string } | undefined
+    | { x: number; y: number; trigger?: MenuTrigger; ticketSlug: string; hideUpNext?: boolean; group?: string }
+    | undefined
   >;
   readonly viewMode: Signal<WorkspaceViewMode>;
   readonly openTicketComposer: (trigger?: HTMLElement) => void;
@@ -326,15 +327,8 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
       openSelectedTicketActions: (anchor) => {
         const selected = selectedRows();
         if (selected.length === 0) return;
-        const rect = anchor.getBoundingClientRect(),
-          position = viewportSafeContextMenuPosition(
-            rect.right - 232,
-            rect.bottom,
-            window.innerWidth,
-            window.innerHeight,
-            { width: 232, height: 382 },
-          );
-        ticketContextMenu.value = { ...position, ticketSlug: selected[0].slug, hideUpNext: true };
+        // The menu anchors to the button, trailing edges aligned, below it when it fits (HS2-52JZA3).
+        ticketContextMenu.value = { ...menuTriggerAnchor(anchor), ticketSlug: selected[0].slug, hideUpNext: true };
       },
       openSearch: () => {
         tokenSearchFields.open(guidanceSearchActive() ? 'guidance-search' : 'workspace-search');

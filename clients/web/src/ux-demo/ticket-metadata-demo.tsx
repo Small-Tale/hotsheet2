@@ -34,6 +34,7 @@ import { TicketInfoPanel } from '../components/ticket-info-panel';
 import { TicketPrioritySelect } from '../components/ticket-priority-select';
 import { TicketStatusMenu } from '../components/ticket-status-menu';
 import { TicketTimeline } from '../components/ticket-timeline';
+import type { MenuTrigger, TriggeredMenuState } from '../context-menu-position';
 import { ticketDraftKey } from '../ticket-draft-store';
 import { selectedId } from './components/demo-state';
 import { readerAttachments, readerFeedbackChoiceSelections, SIDEBAR_FEEDBACK_DETAILS } from './content-components-demo';
@@ -362,7 +363,7 @@ export function setGalleryDemoAnnotationEndpoint(endpoint: 'start' | 'end', mill
   });
 }
 export const attachmentDemoMenu = signal<
-  | { x: number; y: number; remote?: boolean; kind?: AttachmentContextMenuKind; origin?: AttachmentContextMenuOrigin }
+  | (TriggeredMenuState & { remote?: boolean; kind?: AttachmentContextMenuKind; origin?: AttachmentContextMenuOrigin })
   | undefined
 >(undefined);
 /** The demo's open batch label editor, owned by state like production's (HS2-SG0AZY). */
@@ -389,8 +390,9 @@ export function showAttachmentDemoMenu(
   remote = false,
   kind: AttachmentContextMenuKind = 'item',
   origin: AttachmentContextMenuOrigin = 'row',
+  trigger?: MenuTrigger,
 ) {
-  attachmentDemoMenu.value = { x, y, remote, kind, origin };
+  attachmentDemoMenu.value = { x, y, trigger, remote, kind, origin };
 }
 export function closeAttachmentDemoMenu() {
   attachmentDemoMenu.value = undefined;
@@ -912,8 +914,8 @@ function wireTicketMetadataDemo(root: HTMLElement): () => void {
   // Row, gallery, and reference menus open and position through production's wiring (HS2-1RQA1E).
   demoListeners.add(
     wireAttachmentContextMenuOpeners(root, {
-      open: ({ x, y, kind, origin, target }) => {
-        showAttachmentDemoMenu(x, y, Boolean(target.closest('[data-attachment-remote-demo]')), kind, origin);
+      open: ({ x, y, kind, origin, target, trigger }) => {
+        showAttachmentDemoMenu(x, y, Boolean(target.closest('[data-attachment-remote-demo]')), kind, origin, trigger);
       },
     }),
   );

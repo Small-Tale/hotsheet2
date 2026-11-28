@@ -139,6 +139,7 @@ import {
 } from '../components/workspace-header';
 import { createComposerRestoreIntent } from '../composer-restore-intent';
 import { createConfirmation } from '../confirmation';
+import type { MenuTrigger } from '../context-menu-position';
 import { withControlledOpen } from '../controlled-open';
 import { createConversationUnreadTracker, trackDocumentVisibility } from '../conversation-unread';
 import { copyText } from '../copy-text';
@@ -887,7 +888,16 @@ export async function startHotSheetWebClient() {
   const selectedCorruptKey = signal<string | undefined>(undefined);
   const selectedTicketSlugs = signal<string[]>([]);
   const ticketContextMenu = signal<
-    { x: number; y: number; ticketSlug: string; hideUpNext?: boolean; group?: string; groupScope?: string } | undefined
+    | {
+        x: number;
+        y: number;
+        trigger?: MenuTrigger;
+        ticketSlug: string;
+        hideUpNext?: boolean;
+        group?: string;
+        groupScope?: string;
+      }
+    | undefined
   >(undefined);
   const ticketCloseDialog = signal<TicketCloseDialogState | undefined>(undefined);
   const appTabContextMenu = signal<AppTabMenuState | undefined>(undefined);

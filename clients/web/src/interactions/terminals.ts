@@ -24,7 +24,7 @@ import {
 import { type TerminalDashboardGroup, type TerminalDashboardSession } from '../components/terminal-dashboard';
 import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
 import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-dialog';
-import { revealContextPopupMenu, viewportSafeContextMenuPosition } from '../context-menu-position';
+import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import { copyWithSelection } from '../copy-text';
 import { type DrawerTabCloseAction, drawerTabCloseIds } from '../drawer-tab-order';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
@@ -497,10 +497,8 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
     const active = document.activeElement;
     editMenuFocus = active instanceof HTMLElement && viewport.contains(active) ? active : undefined;
     terminalEditMenu.value = {
-      ...viewportSafeContextMenuPosition(x, y, window.innerWidth, window.innerHeight, {
-        width: 192,
-        height: selection ? 144 : 96,
-      }),
+      // Kerf flips and shifts the menu at the press point; the app estimates no menu size (HS2-52JZA3).
+      ...viewportSafePointerPosition(x, y, window.innerWidth, window.innerHeight),
       selection: Boolean(selection),
     };
   };
@@ -1182,12 +1180,7 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
         ...(kind === 'project' ? { restoreFailure: data(target).restoreFailure === 'true' } : {}),
         ...(orchestrator ? { orchestrator: { owner: orchestrator.owner } } : {}),
         ...(feedback ? { feedback } : {}),
-        ...viewportSafeContextMenuPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight, {
-          width: 296,
-          height:
-            (orchestrator?.owner === 'orchestrator' ? 266 : orchestrator ? 234 : 202) +
-            (feedback ? (feedback.description && !feedback.disabledReason ? 52 : 32) : 0),
-        }),
+        ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
       };
     }),
   );

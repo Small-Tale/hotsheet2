@@ -2,13 +2,48 @@ import { openPopupMenu, openPopupMenuAt } from '@kerfjs/ui/popup-menu';
 
 import { closedPopupMenuRoot, isPopupMenuOpen } from './popup-menu-state';
 
-export interface ContextMenuSize {
-  width: number;
-  height: number;
-}
 export interface ContextMenuPosition {
   x: number;
   y: number;
+}
+
+/** Which edge of its button a button-opened menu lines up with: the leading or the trailing edge. */
+export type MenuTriggerAlign = 'start' | 'end';
+
+/**
+ * The button a context-mode menu was opened from (HS2-52JZA3). Kerf anchors the menu to the button's
+ * box (`anchorTo: 'opener'`, KF-RBCV74): below it when the menu fits there, above it only when it does
+ * not, and back to the button for focus on dismissal. The app estimates no menu size.
+ */
+export interface MenuTrigger {
+  readonly element: HTMLElement;
+  readonly placement: 'bottom-start' | 'bottom-end';
+}
+
+/** Menu state that may name the button it was opened from. */
+export interface TriggeredMenuState extends ContextMenuPosition {
+  readonly trigger?: MenuTrigger;
+}
+
+/**
+ * The anchor fields of a menu opened from `element`: the button itself, and the corner of its bottom
+ * edge the menu lines up with as the point Kerf falls back to if the button leaves the DOM.
+ */
+export function menuTriggerAnchor(
+  element: HTMLElement,
+  align: MenuTriggerAlign = 'end',
+): ContextMenuPosition & { trigger: MenuTrigger } {
+  const rect = element.getBoundingClientRect();
+  return {
+    ...contextMenuAnchor(align === 'end' ? rect.right : rect.left, rect.bottom),
+    trigger: { element, placement: align === 'end' ? 'bottom-end' : 'bottom-start' },
+  };
+}
+
+function triggerOf(state: unknown): (ContextMenuPosition & { trigger: MenuTrigger }) | undefined {
+  if (typeof state !== 'object' || state === null || !('trigger' in state)) return undefined;
+  const candidate = state as TriggeredMenuState;
+  return candidate.trigger ? { x: candidate.x, y: candidate.y, trigger: candidate.trigger } : undefined;
 }
 
 export function viewportSafePointerPosition(
@@ -23,22 +58,6 @@ export function viewportSafePointerPosition(
   return { x: clamp(x, viewportWidth), y: clamp(y, viewportHeight) };
 }
 
-export function viewportSafeContextMenuPosition(
-  x: number,
-  y: number,
-  viewportWidth: number,
-  viewportHeight: number,
-  size: ContextMenuSize,
-  margin = 8,
-): ContextMenuPosition {
-  const availableWidth = Math.max(0, viewportWidth - margin * 2),
-    availableHeight = Math.max(0, viewportHeight - margin * 2);
-  return {
-    x: Math.max(margin, Math.min(x, margin + Math.max(0, availableWidth - size.width))),
-    y: Math.max(margin, Math.min(y, margin + Math.max(0, availableHeight - size.height))),
-  };
-}
-
 /** The Kerf PopupMenu root a context-mode menu renders (`data-context-menu` names the surface). */
 export type ContextPopupMenuElement = HTMLElement;
 
@@ -49,23 +68,39 @@ export type ContextPopupMenuElement = HTMLElement;
  * the DOM: now if the render was synchronous, else after the microtask/frame Kerf uses to morph
  * (HS2-2EHD8R).
  */
-export function revealContextPopupMenu(surface: string, root: ParentNode = document, attempts = 3): void {
+export function revealContextPopupMenu(
+  surface: string,
+  state?: unknown,
+  root: ParentNode = document,
+  attempts = 3,
+): void {
   const menu = root.querySelector<ContextPopupMenuElement>(`[data-context-menu="${surface}"]`);
   if (menu) {
-    if (!isPopupMenuOpen(menu)) openContextPopupMenu(menu);
+    if (!isPopupMenuOpen(menu)) openContextPopupMenu(menu, state);
     return;
   }
   if (attempts <= 0) return;
   const retry = () => {
-    revealContextPopupMenu(surface, root, attempts - 1);
+    revealContextPopupMenu(surface, state, root, attempts - 1);
   };
   if (attempts === 3) queueMicrotask(retry);
   else requestAnimationFrame(retry);
 }
 
-/** Open one rendered context-mode PopupMenu at the `anchor` it was rendered with. */
-export function openContextPopupMenu(menu: ContextPopupMenuElement): void {
-  openPopupMenu(menu);
+/**
+ * Open one rendered context-mode PopupMenu. A menu whose `state` names a `trigger` button opens
+ * anchored to that button's box, below it when it fits (HS2-52JZA3); any other menu opens at the
+ * `anchor` point it was rendered with, as a right-click or long-press menu does.
+ */
+export function openContextPopupMenu(menu: ContextPopupMenuElement, state?: unknown): void {
+  const triggered = triggerOf(state);
+  if (triggered)
+    openPopupMenuAt(menu, triggered.x, triggered.y, {
+      placement: triggered.trigger.placement,
+      opener: triggered.trigger.element,
+      anchorTo: 'opener',
+    });
+  else openPopupMenu(menu);
 }
 
 /** Keep a context popup opened from a persistent trigger at its click anchor while
@@ -122,6 +157,7 @@ export function reanchorReplacedContextPopupMenus(
   activeSurfaces: readonly string[],
   opened: Map<string, ContextPopupMenuElement>,
   root: ParentNode = document,
+  stateOf: (surface: string) => unknown = () => undefined,
 ): void {
   for (const surface of opened.keys()) if (!activeSurfaces.includes(surface)) opened.delete(surface);
   for (const surface of activeSurfaces) {
@@ -129,7 +165,7 @@ export function reanchorReplacedContextPopupMenus(
     if (!menu) continue;
     if (opened.get(surface) === menu && anchoredStyles.get(menu) === menu.getAttribute('style')) continue;
     opened.set(surface, menu);
-    openContextPopupMenu(menu);
+    openContextPopupMenu(menu, stateOf(surface));
     anchoredStyles.set(menu, menu.getAttribute('style'));
   }
 }

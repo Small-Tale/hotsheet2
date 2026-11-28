@@ -12,8 +12,6 @@ import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-a
  */
 export type AttachmentContextMenuKind = 'item' | 'host' | 'remote';
 
-export const ATTACHMENT_CONTEXT_MENU_HEIGHT = 274;
-
 export interface AttachmentContextMenuProps {
   x: number;
   y: number;

@@ -4,8 +4,9 @@ import {
   contextMenuAnchor,
   type ContextPopupMenuElement,
   maintainContextPopupMenuAnchor,
+  menuTriggerAnchor,
+  openContextPopupMenu,
   reanchorReplacedContextPopupMenus,
-  viewportSafeContextMenuPosition,
   viewportSafePointerPosition,
 } from './context-menu-position';
 
@@ -183,22 +184,62 @@ describe('reanchorReplacedContextPopupMenus', () => {
   });
 });
 
-describe('viewportSafeContextMenuPosition', () => {
-  it('keeps an ordinary pointer position unchanged', () => {
-    expect(viewportSafeContextMenuPosition(200, 150, 1000, 700, { width: 224, height: 208 })).toEqual({
-      x: 200,
-      y: 150,
+describe('menuTriggerAnchor (HS2-52JZA3)', () => {
+  const button = (rect: { left: number; right: number; bottom: number }) =>
+    ({ getBoundingClientRect: () => rect }) as unknown as HTMLElement;
+
+  it('anchors to the button box with its trailing or leading bottom corner as the fallback point', () => {
+    const trailing = button({ left: 868, right: 900, bottom: 120 });
+    expect(menuTriggerAnchor(trailing)).toEqual({
+      x: 900,
+      y: 120,
+      trigger: { element: trailing, placement: 'bottom-end' },
+    });
+    const leading = button({ left: 40, right: 72, bottom: 800 });
+    expect(menuTriggerAnchor(leading, 'start')).toEqual({
+      x: 40,
+      y: 800,
+      trigger: { element: leading, placement: 'bottom-start' },
     });
   });
-  it('flips the menu inward at the bottom-right viewport edge', () => {
-    expect(viewportSafeContextMenuPosition(998, 698, 1000, 700, { width: 224, height: 208 })).toEqual({
-      x: 768,
-      y: 484,
-    });
+
+  it('keeps the fallback point finite for a detached button', () => {
+    const detached = button({ left: Number.NaN, right: Number.NaN, bottom: Number.POSITIVE_INFINITY });
+    expect(menuTriggerAnchor(detached)).toMatchObject({ x: 0, y: 0 });
   });
-  it('honors the safe margin at negative coordinates and tiny viewports', () => {
-    expect(viewportSafeContextMenuPosition(-20, -30, 1000, 700, { width: 224, height: 208 })).toEqual({ x: 8, y: 8 });
-    expect(viewportSafeContextMenuPosition(40, 30, 180, 120, { width: 224, height: 208 })).toEqual({ x: 8, y: 8 });
+});
+
+describe('openContextPopupMenu (HS2-52JZA3)', () => {
+  const recordingMenu = () => {
+    const requests: { type: string; detail: unknown }[] = [];
+    const menu = {
+      style: { setProperty: () => undefined },
+      dispatchEvent: (event: Event) => {
+        requests.push({ type: event.type, detail: (event as CustomEvent).detail });
+        return true;
+      },
+    } as unknown as ContextPopupMenuElement;
+    return { menu, requests };
+  };
+
+  it('anchors a button-opened menu to its trigger box, below it when it fits', () => {
+    const { menu, requests } = recordingMenu(),
+      element = { isConnected: true } as unknown as HTMLElement;
+    openContextPopupMenu(menu, { x: 900, y: 120, trigger: { element, placement: 'bottom-end' } });
+    expect(requests).toEqual([
+      {
+        type: 'kui-popup-menu-open-request',
+        detail: { point: { x: 900, y: 120 }, placement: 'bottom-end', opener: element, anchorElement: element },
+      },
+    ]);
+  });
+
+  it('opens a pointer menu, or a menu without state, at its rendered anchor point', () => {
+    for (const state of [undefined, { x: 10, y: 20 }, { x: 10, y: 20, trigger: undefined }, 'open', null]) {
+      const { menu, requests } = recordingMenu();
+      openContextPopupMenu(menu, state);
+      expect(requests).toEqual([{ type: 'kui-popup-menu-open-request', detail: {} }]);
+    }
   });
 });
 

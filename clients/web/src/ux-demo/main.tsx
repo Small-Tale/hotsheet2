@@ -64,6 +64,10 @@ import {
 import { DEMO_ACTIONS } from './demo-actions';
 import { listen } from './demo-module';
 import { demoEntry, wireDemoModules } from './registry';
+import { repositoryDemoFileMenu } from './repository-status-demo';
+import { terminalDashboardContextMenu } from './terminal-components-demo';
+import { ticketGroupSettings } from './ticket-group-demo';
+import { attachmentDemoMenu } from './ticket-metadata-demo';
 
 // The catalog reviews every production component, so every feature area is on here (HS2-3GJZGG); the
 // Features demo shows the defaults and the quiet workspace.
@@ -89,9 +93,23 @@ demoListeners.add(wireTicketRailToolbarVisibility(root));
 demoListeners.add(wireDemoModules(root));
 // Demo stages render context-mode PopupMenus statically; keep every one open so the catalog shows
 // the menu itself (the app opens them from its own signals, HS2-2EHD8R).
+// A menu a demo opened from a button carries that button as its trigger, so it anchors there as in
+// the app (HS2-52JZA3).
+const triggeredDemoMenus: readonly (readonly [string, () => unknown])[] = [
+  ['ticket', () => contextMenu.value],
+  ['ticket', () => ticketGroupSettings.menu.value],
+  ['terminal', () => terminalDashboardContextMenu.value],
+  ['attachment', () => attachmentDemoMenu.value],
+  ['repository-file', () => repositoryDemoFileMenu.value],
+];
+const triggeredDemoMenuState = (surface: string | undefined) =>
+  triggeredDemoMenus
+    .filter(([id]) => id === surface)
+    .map(([, state]) => state())
+    .find((state) => typeof state === 'object' && state !== null && 'trigger' in state && Boolean(state.trigger));
 const openStagedContextMenus = () => {
   for (const menu of root.querySelectorAll<ContextPopupMenuElement>('[data-context-menu]'))
-    if (!isPopupMenuOpen(menu)) openContextPopupMenu(menu);
+    if (!isPopupMenuOpen(menu)) openContextPopupMenu(menu, triggeredDemoMenuState(menu.dataset.contextMenu));
 };
 new MutationObserver(openStagedContextMenus).observe(root, { childList: true, subtree: true });
 // Magnified terminals are manual popovers in the top layer, as in the app (HS2-Z9PQSC).

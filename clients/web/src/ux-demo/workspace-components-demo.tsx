@@ -48,7 +48,7 @@ import {
   type WorkspaceViewMode,
 } from '../components/workspace-header';
 import { wireWorkspaceHeaderActions } from '../components/workspace-header-interactions';
-import { viewportSafeContextMenuPosition } from '../context-menu-position';
+import { menuTriggerAnchor } from '../context-menu-position';
 import { orderedSearchText } from '../inline-search';
 import { restoreInlineSearchCaret } from '../inline-search-caret';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
@@ -962,14 +962,8 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
   function openSelectedDemoTicketActions(target: Element): void {
     const selected = collectionTickets.value.find((ticket) => ticket.selected);
     if (!selected) return;
-    const rect = target.getBoundingClientRect();
-    contextMenu.value = {
-      ...viewportSafeContextMenuPosition(rect.right - 232, rect.bottom, innerWidth, innerHeight, {
-        width: 232,
-        height: 382,
-      }),
-      ticketSlug: selected.slug,
-    };
+    // Production's anchoring: the menu meets the button's trailing edge, below it when it fits (HS2-52JZA3).
+    contextMenu.value = { ...menuTriggerAnchor(target as HTMLElement), ticketSlug: selected.slug };
   }
   demoListeners.add(delegate(root, 'click', DEMO_ACTIONS.toggleSelectedUpNext.selector, toggleWorkspaceDemoUpNext));
   demoListeners.add(

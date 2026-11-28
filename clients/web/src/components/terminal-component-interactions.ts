@@ -1,7 +1,7 @@
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { viewportSafeContextMenuPosition } from '../context-menu-position';
+import { type MenuTrigger, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import type { FeedbackPrimaryCommand } from '../terminal-feedback-primary';
 import type { TerminalModifier, TerminalSpecialKey } from '../terminal-keys';
@@ -166,11 +166,15 @@ export function wireTerminalRenameDialog(root: HTMLElement, bindings: TerminalRe
   };
 }
 
-/** Where the terminal dashboard context menu opens, already kept inside the viewport. */
+/**
+ * Where the terminal dashboard context menu opens: at the pointer, or anchored to the tile's More
+ * Actions button, which Kerf places it below when it fits (HS2-52JZA3).
+ */
 export interface TerminalDashboardMenuRequest {
   readonly key: string;
   readonly x: number;
   readonly y: number;
+  readonly trigger?: MenuTrigger;
 }
 
 export interface TerminalDashboardMenuBindings {
@@ -180,12 +184,6 @@ export interface TerminalDashboardMenuBindings {
   /** HS2-H3S7YQ: choose or clear the menu's terminal as its project's feedback-primary session. */
   readonly feedbackPrimary?: (key: string | undefined, command: FeedbackPrimaryCommand) => void;
 }
-
-const TERMINAL_MENU_SIZE = { width: 296, height: 176 };
-const menuAt = (key: string, x: number, y: number): TerminalDashboardMenuRequest => ({
-  key,
-  ...viewportSafeContextMenuPosition(x, y, window.innerWidth, window.innerHeight, TERMINAL_MENU_SIZE),
-});
 
 /**
  * Wire the terminal dashboard context menu under `root` (HS2-05NMW0): a right-click on an unmagnified
@@ -200,15 +198,17 @@ export function wireTerminalDashboardMenu(root: HTMLElement, bindings: TerminalD
       if (tile.magnified === 'true') return;
       event.preventDefault();
       const pointer = event as MouseEvent;
-      bindings.open(menuAt(tile.terminalKey ?? tile.itemId ?? '', pointer.clientX, pointer.clientY));
+      bindings.open({
+        key: tile.terminalKey ?? tile.itemId ?? '',
+        ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
+      });
     }),
   );
   lifetime.add(
     delegate(root, 'click', TERMINALS_ACTIONS.openTerminalContextMenu.selector, (event, target) => {
       event.preventDefault();
-      const trigger = (target as HTMLElement).dataset,
-        box = target.getBoundingClientRect();
-      bindings.open(menuAt(trigger.itemId ?? trigger.terminalKey ?? '', box.right, box.bottom));
+      const trigger = (target as HTMLElement).dataset;
+      bindings.open({ key: trigger.itemId ?? trigger.terminalKey ?? '', ...menuTriggerAnchor(target as HTMLElement) });
     }),
   );
   lifetime.add(

@@ -1,7 +1,7 @@
 import { delegate, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { viewportSafeContextMenuPosition } from '../context-menu-position';
+import { type ContextMenuPosition, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
 import { REPOSITORY_ACTIONS } from '../interaction-attrs/repository';
 import { updateRepositoryFileSelection } from '../repository-file-selection';
 import type { ChangeEvidenceView, RepositoryFileMenu, RepositoryStatusView } from './repository-status-popover';
@@ -137,7 +137,8 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
     if (!event.shiftKey) selectionAnchor.set(path);
     fileMenu.value = undefined;
   }
-  function openFileMenu(target: Element, x: number, y: number) {
+  /** Open the file menu at `anchor`: a pointer point, or the row's menu button (HS2-52JZA3). */
+  function openFileMenu(target: Element, anchor: ContextMenuPosition) {
     const row = target.closest<HTMLElement>(fileSelector) ?? (target as HTMLElement),
       path = row.dataset.itemId;
     if (!path) return;
@@ -157,19 +158,6 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
               ? 'unstaged'
               : undefined
         : undefined,
-      width = 232,
-      height = 226,
-      viewportPosition = viewportSafeContextMenuPosition(x, y, window.innerWidth, window.innerHeight, {
-        width,
-        height,
-      }),
-      bounds = row.closest('[data-repository-surface]')?.getBoundingClientRect(),
-      position = bounds
-        ? {
-            x: Math.max(bounds.left + 8, Math.min(viewportPosition.x, bounds.right - width - 8)),
-            y: Math.max(bounds.top + 8, Math.min(viewportPosition.y, bounds.bottom - height - 8)),
-          }
-        : viewportPosition,
       absolutePaths = selected.flatMap((item) => {
         const absolute = bindings.absolutePath(item);
         return absolute ? [absolute] : [];
@@ -181,15 +169,14 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
       absolutePaths,
       diff,
       source,
-      ...position,
+      ...anchor,
     };
   }
   lifetime.add(
     delegate(root, 'click', triggerSelector, (event, target) => {
       event.preventDefault();
       event.stopImmediatePropagation();
-      const box = target.getBoundingClientRect();
-      openFileMenu(target, box.right, box.bottom);
+      openFileMenu(target, menuTriggerAnchor(target as HTMLElement));
     }),
   );
   lifetime.add(
@@ -198,8 +185,7 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
       if (key !== 'Enter' && key !== ' ') return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      const box = target.getBoundingClientRect();
-      openFileMenu(target, box.right, box.bottom);
+      openFileMenu(target, menuTriggerAnchor(target as HTMLElement));
     }),
   );
   lifetime.add(
@@ -226,7 +212,10 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
     delegate(root, 'contextmenu', fileSelector, (event, target) => {
       event.preventDefault();
       const pointer = event as MouseEvent;
-      openFileMenu(target, pointer.clientX, pointer.clientY);
+      openFileMenu(
+        target,
+        viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
+      );
     }),
   );
   lifetime.add(

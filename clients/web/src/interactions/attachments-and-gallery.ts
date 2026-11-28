@@ -515,7 +515,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
       },
     ),
   );
-  function openAttachmentContextMenu({ x, y, kind, origin, target }: AttachmentContextMenuRequest) {
+  function openAttachmentContextMenu({ x, y, trigger, kind, origin, target }: AttachmentContextMenuRequest) {
     const reader = target.closest<HTMLElement>('[data-component="ticket-reader"], [data-reader-part="header"]')?.dataset
       .readerFrameId;
     if (origin === 'gallery' && target.matches(ATTACHMENTS_AND_GALLERY_ACTIONS.openGalleryAttachmentMenu.selector)) {
@@ -527,6 +527,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
         attachmentMenu.value = {
           x,
           y,
+          trigger,
           ticket: image.ticket,
           name: image.name,
           url: image.url,
@@ -544,14 +545,14 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
         url = item?.dataset.attachmentUrl,
         id = item?.dataset.attachmentActionId;
       if (ticket && name && url && id)
-        attachmentMenu.value = { x, y, ticket: ticket.slug, name, url, id, kind, reader };
+        attachmentMenu.value = { x, y, trigger, ticket: ticket.slug, name, url, id, kind, reader };
       return;
     }
     const ticket = data(target).attachmentTicket ?? attachmentOwner(frameIdOf(target))?.ticket.slug,
       name = data(target).attachmentName,
       url = data(target).attachmentUrl,
       id = data(target).attachmentActionId ?? data(target).galleryAttachmentId;
-    if (ticket && name && url) attachmentMenu.value = { x, y, ticket, name, url, id, kind, reader };
+    if (ticket && name && url) attachmentMenu.value = { x, y, trigger, ticket, name, url, id, kind, reader };
   }
   /** The frame owning a menu: the gallery's source frame, else the reader the menu opened in. */
   const menuFrameId = (menu: AttachmentMenu) => menu.owner ?? (menu.reader && scopeFrame(menu.reader));

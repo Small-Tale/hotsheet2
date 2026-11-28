@@ -23,7 +23,7 @@ import {
   Trash2,
 } from 'lucide';
 
-import { contextMenuAnchor } from '../context-menu-position';
+import { contextMenuAnchor, type TriggeredMenuState } from '../context-menu-position';
 import { viewTicketDropKey } from '../ticket-drop-target';
 
 export interface ViewNavigationItem {
@@ -45,11 +45,10 @@ export interface ViewNavigationProps {
   /** Offer Add view; false while the Ticket groups and saved views feature is off (HS2-3GJZGG). */
   addView?: boolean;
 }
-export interface SavedViewContextMenuState {
+/** The saved view menu: at the pointer, or anchored to the row's menu button (HS2-52JZA3). */
+export interface SavedViewContextMenuState extends TriggeredMenuState {
   id: string;
   label: string;
-  x: number;
-  y: number;
 }
 const icons: Record<ViewNavigationItem['icon'], [IconNode, string]> = {
   'needs-review': [ShieldAlert, 'shield-alert'],

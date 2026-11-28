@@ -1,7 +1,7 @@
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { viewportSafeContextMenuPosition, viewportSafePointerPosition } from '../context-menu-position';
+import { type MenuTrigger, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
 import { TICKET_GROUP_ACTIONS, TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';
 import { closedPopupMenuRoot } from '../popup-menu-state';
 import { insideOrchestrationView } from './orchestration-timeline-interactions';
@@ -14,8 +14,11 @@ import { insideOrchestrationView } from './orchestration-timeline-interactions';
 export interface TicketGroupBindings {
   /** Collapse or expand a group. */
   readonly toggle: (group: string) => void;
-  /** Open the group header menu at a viewport point, for the group's container in `scope`. */
-  readonly openMenu: (group: string, x: number, y: number, scope: string) => void;
+  /**
+   * Open the group header menu at a viewport point, for the group's container in `scope`. The overflow
+   * button passes itself as the `trigger` the menu anchors to (HS2-52JZA3).
+   */
+  readonly openMenu: (group: string, x: number, y: number, scope: string, trigger?: MenuTrigger) => void;
   /** Select every ticket the group shows in `scope`: the list, or one board column (HS2-EYEGDQ). */
   readonly selectAll: (group: string, scope: string) => void;
   readonly rename: (group: string) => void;
@@ -32,8 +35,6 @@ export interface TicketGroupBindings {
 const groupSelector = TICKET_GROUP_TARGETS.group.selector;
 const groupOf = (target: Element) =>
   (target as HTMLElement).dataset.ticketGroup ?? target.closest<HTMLElement>(groupSelector)?.dataset.ticketGroup;
-/** The group header menu's footprint, so a menu opened from the overflow button stays on screen. */
-export const TICKET_GROUP_MENU_SIZE = { width: 232, height: 184 } as const;
 const scopeOf = (target: Element) => target.closest<HTMLElement>(groupSelector)?.dataset.ticketGroupScope ?? 'list';
 
 /** The overflow button of one group container, found again after a render may have replaced it. */
@@ -64,16 +65,9 @@ export function wireTicketGroups(root: HTMLElement, bindings: TicketGroupBinding
       event.stopPropagation();
       const group = groupOf(target);
       if (!group) return;
-      const rect = target.getBoundingClientRect(),
-        position = viewportSafeContextMenuPosition(
-          rect.right - TICKET_GROUP_MENU_SIZE.width,
-          rect.bottom,
-          window.innerWidth,
-          window.innerHeight,
-          TICKET_GROUP_MENU_SIZE,
-        );
+      const anchor = menuTriggerAnchor(target as HTMLElement);
       opener = { group, scope: scopeOf(target) };
-      bindings.openMenu(group, position.x, position.y, opener.scope);
+      bindings.openMenu(group, anchor.x, anchor.y, opener.scope, anchor.trigger);
     }),
   );
   // Closing a menu the overflow button opened returns focus to that button, unless a command

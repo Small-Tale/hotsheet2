@@ -104,6 +104,16 @@ anchor through view morphs, including a replaced popup host or cleared inline po
 Reopening a context menu immediately after Escape keeps the new menu open even if the
 previous popup's close event finishes afterward.
 Dismissal ends the status popup's anchor tracking so later renders do not reopen it.
+Menu placement (HS2-52JZA3, HS2-G2CN36): a menu opened from a button anchors to that
+button's box through Kerf's `openPopupMenuAt` with `anchorTo: 'opener'` (KF-RBCV74). It opens
+below the button whenever it fits there, even when there is more room above, and flips above
+the button only when it does not fit below; it never covers the button, and dismissal returns
+focus to it. These are the terminal tile's More Actions button, a ticket group header's
+overflow button, the selected-ticket actions button, a saved view's menu button, the
+repository file menu button, and the attachment row and gallery menu buttons; each menu's
+trailing edge lines up with its button's. A right-click, long-press, or keyboard menu opens at
+its pointer or focus point. Kerf flips, shifts, and caps every menu from its measured size, so
+the app estimates no menu size.
 In the inspector and reader, Add tag is a distinct button that opens its own anchored,
 viewport-contained popover with a Kerf Combobox. It snapshots unused tag suggestions when
 opened; the suggestion listbox rises above the popover instead of clipping inside it.
@@ -3053,8 +3063,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   so later Markdown cannot overlap an image while it loads or after it is scaled. Copying
   a reference or resolved host path reports success through the shared transient toast,
   never by inserting a persistent status label into the attachment panel. The attachment
-  context menu flips inward from every viewport edge, retains an 8px safe margin, and
-  becomes internally scrollable when the viewport is smaller than the menu.
+  context menu flips inward from every viewport edge, retains Kerf's safe margin, and
+  becomes internally scrollable when the viewport is smaller than the menu. A menu button's
+  menu opens below the button when it fits and above it otherwise (HS2-52JZA3).
 
   Plain uppercase ticket references such as `HS2-BD09B6` in details and notes render
   as accessible links. An inline code span whose entire content is one ticket reference

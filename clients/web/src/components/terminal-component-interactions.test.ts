@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  type TerminalDashboardMenuRequest,
   wireTerminalClipboardActions,
   wireTerminalClipboardSheets,
   wireTerminalDashboardMenu,
@@ -117,11 +118,9 @@ describe('terminal dashboard menu and text-size wiring (HS2-05NMW0)', () => {
     contextmenu({ preventDefault: vi.fn(), clientX: 5, clientY: 5 }, { dataset: { itemId: 'b' } });
     contextmenu({ preventDefault: vi.fn(), clientX: 5, clientY: 5 }, { dataset: {} });
     const click = { preventDefault: vi.fn() };
-    const box = { right: 20, bottom: 30 };
-    handler('click', action('open-terminal-context-menu'))(click, {
-      dataset: { itemId: 'c' },
-      getBoundingClientRect: () => box,
-    });
+    const box = { left: 4, right: 20, bottom: 30 },
+      button = { dataset: { itemId: 'c' }, getBoundingClientRect: () => box };
+    handler('click', action('open-terminal-context-menu'))(click, button);
     handler('click', action('open-terminal-context-menu'))(click, {
       dataset: { terminalKey: 'd' },
       getBoundingClientRect: () => box,
@@ -129,11 +128,13 @@ describe('terminal dashboard menu and text-size wiring (HS2-05NMW0)', () => {
     handler('click', action('clear-terminal-halt'))({}, { dataset: { itemId: 'c' } });
     expect(pointer.preventDefault).toHaveBeenCalled();
     expect(click.preventDefault).toHaveBeenCalledTimes(2);
-    const opened = bindings.open.mock.calls.map(([menu]) => menu as { key: string; x: number; y: number });
+    const opened = bindings.open.mock.calls.map(([menu]) => menu as TerminalDashboardMenuRequest);
     expect(opened.map((menu) => menu.key)).toEqual(['a', 'b', '', 'c', 'd']);
-    // A press near the corner keeps the 296 by 176 menu inside the 400 by 300 viewport.
-    expect(opened[0].x + 296).toBeLessThanOrEqual(400);
-    expect(opened[0].y + 176).toBeLessThanOrEqual(300);
+    // A right-click near the corner opens at the raw pointer: Kerf flips and shifts the measured menu, so
+    // the app estimates no menu size (HS2-52JZA3).
+    expect(opened[0]).toEqual({ key: 'a', x: 390, y: 290 });
+    // The tile's button anchors the menu to itself, trailing edges aligned, below it when it fits.
+    expect(opened[3]).toEqual({ key: 'c', x: 20, y: 30, trigger: { element: button, placement: 'bottom-end' } });
     expect(bindings.clearHalt).toHaveBeenCalledWith('c');
     dispose();
     expect(registrations.slice(-3).every((item) => item.disposed)).toBe(true);

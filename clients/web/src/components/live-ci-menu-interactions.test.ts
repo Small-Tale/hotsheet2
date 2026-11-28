@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { LiveCiContextMenu, type LiveCiMenuState } from './live-ci-context-menu';
-import { liveCiMenuSize, liveCiMenuTargets, wireLiveCiMenu } from './live-ci-menu-interactions';
+import { liveCiMenuTargets, wireLiveCiMenu } from './live-ci-menu-interactions';
 
 interface Registration {
   event: string;
@@ -173,14 +173,12 @@ describe('Live CI context menu (HS2-7PSBHQ, HS2-D3JJ49)', () => {
     expect(menu.value!.targets).toHaveLength(2);
   });
 
-  it('keeps the menu inside the viewport near the right and bottom edges, for every item', () => {
+  it('opens at the raw pointer near the right and bottom edges, where Kerf flips the menu (HS2-52JZA3)', () => {
     const menu = signal<LiveCiMenuState | undefined>(undefined);
     wireLiveCiMenu(fakeRoot(), { menu, clear: vi.fn() });
     contextmenu()(event(1275, 795), section([runElement(CI_RUN), runElement(PLATFORMS_RUN)]));
-    const size = liveCiMenuSize(2);
-    expect(size.height).toBeGreaterThan(liveCiMenuSize(1).height);
-    expect(menu.value!.x + size.width).toBeLessThanOrEqual(1280);
-    expect(menu.value!.y + size.height).toBeLessThanOrEqual(800);
+    expect(menu.value).toMatchObject({ x: 1275, y: 795 });
+    expect(menu.value!.targets).toHaveLength(2);
   });
 
   it('closes on an outside press and on Escape, and opens again afterwards', () => {

@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ATTACHMENTS_AND_GALLERY_TARGETS } from '../interaction-attrs/attachments-and-gallery';
-import { ATTACHMENT_CONTEXT_MENU_HEIGHT } from './attachment-context-menu';
 import {
-  ATTACHMENT_CONTEXT_MENU_WIDTH,
-  attachmentContextMenuPosition,
   type AttachmentContextMenuRequest,
   wireAttachmentContextMenuOpeners,
 } from './attachment-context-menu-interactions';
@@ -35,7 +32,7 @@ const handler = (event: string, selector: string) => {
 /** A fake element: `closest` answers only the selectors listed in `ancestors`. */
 const element = (
   dataset: Record<string, string>,
-  rect = { right: 0, bottom: 0 },
+  rect = { left: 0, right: 0, bottom: 0 },
   ancestors: Record<string, unknown> = {},
 ) =>
   ({
@@ -59,39 +56,45 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('attachment context-menu open and positioning (HS2-1RQA1E)', () => {
-  it('clamps the shared menu size inside the viewport margin', () => {
-    expect(attachmentContextMenuPosition(100, 120, 1280, 800)).toEqual({ x: 100, y: 120 });
-    expect(attachmentContextMenuPosition(1270, 790, 1280, 800)).toEqual({
-      x: 1280 - 8 - ATTACHMENT_CONTEXT_MENU_WIDTH,
-      y: 800 - 8 - ATTACHMENT_CONTEXT_MENU_HEIGHT,
-    });
-    // A phone-sized viewport narrower than the menu pins it to the margin.
-    expect(attachmentContextMenuPosition(300, 200, 200, 200)).toEqual({ x: 8, y: 8 });
-  });
-
-  it('opens row, gallery, and reference menus with their kind, origin, and clamped position', () => {
+  it('opens row, gallery, and reference menus with their kind, origin, and anchor (HS2-52JZA3)', () => {
     const opened: AttachmentContextMenuRequest[] = [];
     let editable = true;
     const dispose = wireAttachmentContextMenuOpeners({} as HTMLElement, {
       open: (request) => opened.push(request),
       canOpenFromPointer: () => editable,
     });
-    // Row ellipsis: anchored below the trigger, and the click does not reach the row.
+    // Row ellipsis: anchored to the trigger's box with trailing edges aligned, so Kerf opens it below
+    // the button when it fits. Its bottom-right corner is the fallback point; no menu size is estimated.
     const stop = vi.fn();
-    const row = element({}, { right: 1270, bottom: 40 });
+    const row = element({}, { left: 1238, right: 1270, bottom: 790 });
     handler('click', '[data-action="open-attachment-menu"]')({ stopPropagation: stop }, row);
     expect(stop).toHaveBeenCalledOnce();
-    expect(opened.at(-1)).toMatchObject({ kind: 'item', origin: 'row', x: 1280 - 8 - 224, y: 40, target: row });
-    // Gallery menu button: host kind, anchored at the trigger.
-    const galleryButton = element({}, { right: 600, bottom: 64 });
+    expect(opened.at(-1)).toMatchObject({
+      kind: 'item',
+      origin: 'row',
+      x: 1270,
+      y: 790,
+      target: row,
+      trigger: { element: row, placement: 'bottom-end' },
+    });
+    // Gallery menu button: host kind, anchored to the trigger.
+    const galleryButton = element({}, { left: 568, right: 600, bottom: 64 });
     handler('click', '[data-action="open-gallery-attachment-menu"]')({}, galleryButton);
-    expect(opened.at(-1)).toMatchObject({ kind: 'host', origin: 'gallery', x: 600, y: 64 });
+    expect(opened.at(-1)).toMatchObject({
+      kind: 'host',
+      origin: 'gallery',
+      x: 600,
+      y: 64,
+      trigger: { element: galleryButton, placement: 'bottom-end' },
+    });
     // Right-clicks: a row item, gallery media, and a Markdown reference.
     const contextmenu = handler('contextmenu', '[data-attachment-url]');
     const rowPointer = pointerEvent(50, 790);
     contextmenu(rowPointer, element({ attachmentMenuKind: 'item' }));
     expect(rowPointer.defaultPrevented).toBe(true);
-    expect(opened.at(-1)).toMatchObject({ kind: 'item', origin: 'row', x: 50, y: 800 - 8 - 274 });
+    // A right-click opens at the raw pointer, with no trigger; Kerf flips the menu there.
+    expect(opened.at(-1)).toMatchObject({ kind: 'item', origin: 'row', x: 50, y: 790 });
+    expect(opened.at(-1)?.trigger).toBeUndefined();
     contextmenu(
       pointerEvent(400, 300),
       element({}, undefined, { [ATTACHMENTS_AND_GALLERY_TARGETS.attachmentGallery.selector]: {} }),
@@ -105,7 +108,7 @@ describe('attachment context-menu open and positioning (HS2-1RQA1E)', () => {
     // right-click alike (HS2-51ADSG).
     const remoteRow = element(
       {},
-      { right: 300, bottom: 40 },
+      { left: 268, right: 300, bottom: 40 },
       {
         '[data-attachment-menu-kind]': { dataset: { attachmentMenuKind: 'remote' } },
       },

@@ -2,7 +2,7 @@ import { wireMessageComposers } from '@kerfjs/ui/wire-message-composers';
 import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { revealContextPopupMenu, viewportSafeContextMenuPosition } from '../context-menu-position';
+import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import { toggleActivityGroup } from '../conversation-activity-disclosure';
 import { conversationContextMenu } from '../conversation-context-menu';
 import { type ConversationHistoryDirection, conversationHistoryDirection } from '../conversation-history';
@@ -65,12 +65,10 @@ export function wireAiConversation(root: HTMLElement, bindings: AiConversationBi
     if (!connectionId || !messageId) return;
     const messageIds = bindings.contextMessageIds(connectionId, messageId);
     if (!messageIds.length) return;
-    const anchor = viewportSafeContextMenuPosition(x, y, window.innerWidth, window.innerHeight, {
-      width: 240,
-      height: 112,
-    });
+    // Kerf flips and shifts the menu at the point; the app estimates no menu size (HS2-52JZA3).
+    const anchor = viewportSafePointerPosition(x, y, window.innerWidth, window.innerHeight);
     conversationContextMenu.value = { connectionId, messageIds: [...messageIds], ...anchor };
-    revealContextPopupMenu('conversation', root);
+    revealContextPopupMenu('conversation', undefined, root);
   };
   lifetime.add(
     wireContextMenuDismissal(root, [

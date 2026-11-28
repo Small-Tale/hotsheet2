@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ATTACHMENT_CONTEXT_MENU_HEIGHT, AttachmentContextMenu } from './attachment-context-menu';
+import { AttachmentContextMenu } from './attachment-context-menu';
 
 describe('AttachmentContextMenu', () => {
   it('uses Kerf menu items for attachment-row actions including host-native reveal', () => {
@@ -12,7 +12,6 @@ describe('AttachmentContextMenu', () => {
     expect(markup).toContain('Show in Finder');
     expect(markup).not.toContain('data-lucide="more-horizontal"');
     expect(markup).not.toContain('data-item-id="copy-path"');
-    expect(ATTACHMENT_CONTEXT_MENU_HEIGHT).toBe(274);
   });
 
   it('offers a delete-only provider only Download, Copy reference, and Remove (HS2-51ADSG)', () => {

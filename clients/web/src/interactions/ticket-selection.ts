@@ -14,7 +14,7 @@ import {
   REMOVE_FROM_GROUP_CONTEXT_ACTION,
 } from '../components/ticket-row-context-menu';
 import { isPlainTicketReselection, selectAllTickets } from '../components/ticket-selection';
-import { viewportSafeContextMenuPosition } from '../context-menu-position';
+import { type MenuTrigger, menuTriggerAnchor } from '../context-menu-position';
 import { copyText } from '../copy-text';
 import { createCoalescedInput } from '../debounced-autosave';
 import { draftFiles } from '../draft-file-recovery';
@@ -52,7 +52,16 @@ export interface TicketSelectionInteractionsDependencies {
   ticketSelectionAnchor: string | undefined;
   readonly openTicketReader: (slug: string, ordered?: string[], trigger?: HTMLElement) => Promise<void>;
   readonly ticketContextMenu: Signal<
-    { x: number; y: number; ticketSlug: string; hideUpNext?: boolean; group?: string; groupScope?: string } | undefined
+    | {
+        x: number;
+        y: number;
+        trigger?: MenuTrigger;
+        ticketSlug: string;
+        hideUpNext?: boolean;
+        group?: string;
+        groupScope?: string;
+      }
+    | undefined
   >;
   readonly selectedRows: () => WireTicketRow[];
   readonly executeBulkTicketAction: (action: BulkTicketAction, targetSlugs?: string[]) => Promise<boolean>;
@@ -365,18 +374,12 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     delegate(document.body, 'click', TICKET_SELECTION_ACTIONS.openSelectedTicketActions.selector, (_event, target) => {
       const selected = selectedRows();
       if (selected.length === 0) return;
-      const rect = target.getBoundingClientRect(),
-        position = viewportSafeContextMenuPosition(
-          rect.right - 232,
-          rect.bottom,
-          window.innerWidth,
-          window.innerHeight,
-          {
-            width: 232,
-            height: 422,
-          },
-        );
-      ticketContextMenu.value = { ...position, ticketSlug: selected[0].slug, hideUpNext: true };
+      // The menu anchors to the button, trailing edges aligned, below it when it fits (HS2-52JZA3).
+      ticketContextMenu.value = {
+        ...menuTriggerAnchor(target as HTMLElement),
+        ticketSlug: selected[0].slug,
+        hideUpNext: true,
+      };
     }),
   );
   lifetime.add(
@@ -384,8 +387,8 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       toggle: (group) => {
         ticketGroups.toggleGroup(group);
       },
-      openMenu: (group, x, y, scope) => {
-        ticketContextMenu.value = { x, y, ticketSlug: '', group, groupScope: scope };
+      openMenu: (group, x, y, scope, trigger) => {
+        ticketContextMenu.value = { x, y, trigger, ticketSlug: '', group, groupScope: scope };
       },
       selectAll: (group, scope) => {
         ticketContextMenu.value = undefined;

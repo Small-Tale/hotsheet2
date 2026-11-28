@@ -1,6 +1,7 @@
 import { type FullTicket } from '../api';
 import { type CompatibilityAssessment } from '../compatibility';
 import { type AttachmentContextMenuKind } from '../components/attachment-context-menu';
+import { type TriggeredMenuState } from '../context-menu-position';
 
 export type { RepositoryDetailState } from '../repository-state';
 
@@ -65,9 +66,8 @@ export interface PendingEvidence {
   file: File;
 }
 
-export interface AttachmentMenu {
-  x: number;
-  y: number;
+/** An attachment's menu: at the pointer, or anchored to its menu button (HS2-52JZA3). */
+export interface AttachmentMenu extends TriggeredMenuState {
   ticket: string;
   name: string;
   url: string;

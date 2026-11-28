@@ -931,15 +931,18 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     effect(() => {
       // The handler-transition tests wire this module with partial dependencies, so the signal may be absent.
       const state = (menu as typeof menu | undefined)?.value;
-      if (state) revealContextPopupMenu(surface);
+      // A menu opened from a button carries that button as its trigger (HS2-52JZA3).
+      if (state) revealContextPopupMenu(surface, state);
     });
   // A ticket update can replace PopupMenu's host or morph away its inline pointer anchor while
   // its menu signal remains unchanged. Restore only a missing or changed anchor.
   if (typeof MutationObserver !== 'undefined') {
     const opened = new Map<string, ContextPopupMenuElement>();
     let active: string[] = [];
+    const stateOf = (surface: string): unknown =>
+      (contextMenus.find(([id]) => id === surface)?.[1] as { value: unknown } | undefined)?.value;
     const observer = new MutationObserver(() => {
-      reanchorReplacedContextPopupMenus(active, opened);
+      reanchorReplacedContextPopupMenus(active, opened, document, stateOf);
     });
     effect(() => {
       active = contextMenus
@@ -953,7 +956,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
           attributeFilter: ['style'],
           subtree: true,
         });
-        reanchorReplacedContextPopupMenus(active, opened);
+        reanchorReplacedContextPopupMenus(active, opened, document, stateOf);
       } else opened.clear();
     });
     lifetime.add(() => {

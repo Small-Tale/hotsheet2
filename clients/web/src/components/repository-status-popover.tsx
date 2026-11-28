@@ -49,7 +49,7 @@ import {
 } from 'lucide';
 
 import type { CodeReview, RepositoryFile, RepositoryFileChange, RepositoryStatus } from '../api';
-import { contextMenuAnchor } from '../context-menu-position';
+import { contextMenuAnchor, type TriggeredMenuState } from '../context-menu-position';
 import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-actions';
 import { REPOSITORY_ACTIONS } from '../interaction-attrs/repository';
 import type { RepositoryStatusView } from '../repository-state';
@@ -60,13 +60,12 @@ export type RepositoryStatusState =
   'clean' | 'dirty' | 'ahead' | 'behind' | 'diverged' | 'conflicted' | 'uninitialized' | 'error';
 export type { RepositoryStatusView } from '../repository-state';
 export type ChangeEvidenceView = 'docs' | 'tests' | 'source' | 'other';
-export interface RepositoryFileMenu {
+/** A repository file's menu: at the pointer, or anchored to the row's menu button (HS2-52JZA3). */
+export interface RepositoryFileMenu extends TriggeredMenuState {
   path: string;
   paths?: string[];
   absolutePath?: string;
   absolutePaths?: string[];
-  x: number;
-  y: number;
   diff?: 'ticket' | 'staged' | 'unstaged';
   /** The surface that opened the menu; only that surface renders it (one live context menu). */
   source?: 'repository' | 'ticket';

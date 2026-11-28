@@ -17,6 +17,7 @@ import {
   type TerminalPasteState,
 } from '../components/terminal-clipboard-dialogs';
 import {
+  type TerminalDashboardMenuRequest,
   wireTerminalClipboardActions,
   wireTerminalClipboardSheets,
   wireTerminalDashboardMenu,
@@ -29,7 +30,7 @@ import { TerminalDrawer } from '../components/terminal-drawer';
 import { TerminalFocusSearch } from '../components/terminal-focus-search';
 import { TerminalKeyBar } from '../components/terminal-key-bar';
 import { TerminalRenameDialog, type TerminalRenameTarget } from '../components/terminal-rename-dialog';
-import { viewportSafeContextMenuPosition } from '../context-menu-position';
+import { viewportSafePointerPosition } from '../context-menu-position';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import { nextMobileTerminalColumns } from '../mobile-terminal-columns';
 import { terminalCopyMessage, terminalCopySelection } from '../terminal-clipboard';
@@ -76,7 +77,7 @@ export const renameDemoTargets = {
 // HS2-KKP8YJ long-press edit menu: the stage opens it at a point; items report what production would do.
 export const editMenuDemo = signal<TerminalEditMenuState | undefined>(undefined),
   editMenuDemoOutput = signal('');
-export const terminalDashboardContextMenu = signal<{ key: string; x: number; y: number } | undefined>(undefined);
+export const terminalDashboardContextMenu = signal<TerminalDashboardMenuRequest | undefined>(undefined);
 export const terminalDashboardHaltCleared = signal(false);
 /** HS2-H3S7YQ: the demo session a person chose for feedback notifications, if any. */
 export const terminalDashboardFeedbackChosen = signal<string | undefined>(undefined);
@@ -1103,10 +1104,7 @@ function wireTerminalComponentsDemo(root: HTMLElement): () => void {
         // A long-press on a word leaves a selection, so the menu leads with Copy (HS2-EYR96N).
         selection = (target as HTMLElement).dataset.editMenuDemoOpen === 'selection';
       editMenuDemo.value = {
-        ...viewportSafeContextMenuPosition(box.left + box.width / 2, box.bottom, innerWidth, innerHeight, {
-          width: 192,
-          height: selection ? 144 : 96,
-        }),
+        ...viewportSafePointerPosition(box.left + box.width / 2, box.bottom, innerWidth, innerHeight),
         selection,
       };
     }),

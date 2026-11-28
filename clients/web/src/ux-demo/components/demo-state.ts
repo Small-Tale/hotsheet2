@@ -1,6 +1,7 @@
 import type { CatalogBackgroundStyle } from '@kerfjs/ui/catalog';
 import { signal } from 'kerfjs';
 
+import type { TriggeredMenuState } from '../../context-menu-position';
 import { findDemo } from '../catalog';
 import { readDemoDisplayPreferences, writeDemoDisplayPreferences } from '../display-preferences';
 
@@ -51,7 +52,7 @@ export function applyDisplayPreferences(root: HTMLElement = document.documentEle
 }
 
 /** The ticket-row context menu and the project-tab context menu the shell renders above every demo. */
-export const contextMenu = signal<{ x: number; y: number; ticketSlug?: string } | undefined>(undefined);
+export const contextMenu = signal<(TriggeredMenuState & { ticketSlug?: string }) | undefined>(undefined);
 export const tabContextMenu = signal<{ x: number; y: number; projectId: string; restoreFailure?: boolean } | undefined>(
   undefined,
 );

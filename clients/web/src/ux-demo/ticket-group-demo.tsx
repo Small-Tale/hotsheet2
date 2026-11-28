@@ -12,6 +12,7 @@ import { TicketGroupContextMenu } from '../components/ticket-group-context-menu'
 import { wireTicketGroups } from '../components/ticket-group-interactions';
 import { listEdge } from '../components/ticket-list';
 import { TicketRow, type TicketRowProps } from '../components/ticket-row';
+import type { TriggeredMenuState } from '../context-menu-position';
 import { normalizeTicketGroupName, ticketGroupNameProblem } from '../ticket-groups';
 import { DemoEvent } from './components/demo-event';
 import { selectDemo, selectedId } from './components/demo-state';
@@ -73,7 +74,7 @@ export const ticketGroupSettings = {
   dropTarget: signal(false),
   /** Another group shares this group's name, so its menu offers Merge Duplicate Groups (HS2-9KZSD4). */
   duplicate: signal(false),
-  menu: signal<{ x: number; y: number; group: string; scope: string } | undefined>(undefined),
+  menu: signal<(TriggeredMenuState & { group: string; scope: string }) | undefined>(undefined),
   event: signal(INITIAL_EVENT),
 };
 
@@ -189,8 +190,8 @@ function wireTicketGroupDemo(root: HTMLElement): () => void {
         ticketGroupSettings.event.value = `“${label()}” ${collapsed ? 'collapsed' : 'expanded'}.`;
         syncSettingsControls(root, 'ticket-group', { checked: { 'group-collapsed': collapsed } });
       },
-      openMenu: (group, x, y, scope) => {
-        ticketGroupSettings.menu.value = { x, y, group, scope };
+      openMenu: (group, x, y, scope, trigger) => {
+        ticketGroupSettings.menu.value = { x, y, trigger, group, scope };
         ticketGroupSettings.event.value = `Group menu opened for “${label()}”.`;
       },
       selectAll: (_group, scope) => {

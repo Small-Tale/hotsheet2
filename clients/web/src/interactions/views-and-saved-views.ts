@@ -7,7 +7,7 @@ import {
   wireOrchestrationTimeline,
 } from '../components/orchestration-timeline-interactions';
 import { type SavedViewContextMenuState } from '../components/view-navigation';
-import { revealContextPopupMenu, viewportSafeContextMenuPosition } from '../context-menu-position';
+import { menuTriggerAnchor, revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import { createCoalescedInput } from '../debounced-autosave';
 import { TICKET_GROUP_ACTIONS } from '../interaction-attrs/ticket-groups';
 import {
@@ -107,23 +107,16 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
   lifetime.add(
     delegate(document.body, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.openSavedViewMenu.selector, (event, target) => {
       event.stopPropagation();
-      const rect = target.getBoundingClientRect(),
-        id = data(target).itemId,
+      const id = data(target).itemId,
         label = data(target).itemLabel;
       if (!id || !label) return;
-      savedViewMenu.value = {
-        id,
-        label,
-        ...viewportSafeContextMenuPosition(rect.right, rect.bottom, window.innerWidth, window.innerHeight, {
-          width: 192,
-          height: 96,
-        }),
-      };
+      savedViewMenu.value = { id, label, ...menuTriggerAnchor(target as HTMLElement) };
     }),
   );
   effect(() => {
     // Partial dependencies in the handler-transition tests may omit this signal.
-    if ((savedViewMenu as typeof savedViewMenu | undefined)?.value) revealContextPopupMenu('saved-view');
+    const state = (savedViewMenu as typeof savedViewMenu | undefined)?.value;
+    if (state) revealContextPopupMenu('saved-view', state);
   });
   lifetime.add(
     delegate(document.body, 'contextmenu', '[data-saved-view-id]', (event, target) => {
@@ -136,10 +129,7 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
       savedViewMenu.value = {
         id,
         label,
-        ...viewportSafeContextMenuPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight, {
-          width: 192,
-          height: 96,
-        }),
+        ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
       };
     }),
   );

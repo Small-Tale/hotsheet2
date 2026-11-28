@@ -2,7 +2,7 @@ import { delegate, effect, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { type CiClearTarget, ciClearTargetOf } from '../ci-presentation';
-import { revealContextPopupMenu, viewportSafeContextMenuPosition } from '../context-menu-position';
+import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { wireContextMenuDismissal } from './context-menu-dismissal';
 import type { LiveCiMenuState } from './live-ci-context-menu';
@@ -17,11 +17,6 @@ export interface LiveCiMenuBindings {
 /** The section the menu opens on, and the elements that name a shown run. */
 const SECTION = '[data-component="project-live-section"]';
 const RUN = '[data-ci-clear-checkout]';
-
-/** The menu's size for viewport-safe placement: its width and one row per item. */
-export function liveCiMenuSize(items: number): { width: number; height: number } {
-  return { width: 240, height: 16 + 40 * Math.max(1, items) };
-}
 
 /**
  * The runs a context-menu press on the Live section offers (HS2-D3JJ49): the run of the chip or row under the
@@ -63,12 +58,12 @@ export function wireLiveCiMenu(root: HTMLElement, { menu, clear }: LiveCiMenuBin
         rect = (keyboard && focused && element.contains(focused) ? focused : element).getBoundingClientRect();
       menu.value = {
         targets,
-        ...viewportSafeContextMenuPosition(
+        // Kerf flips and shifts the menu at the point; the app estimates no menu size (HS2-52JZA3).
+        ...viewportSafePointerPosition(
           keyboard ? rect.left : pointer.clientX,
           keyboard ? rect.bottom : pointer.clientY,
           window.innerWidth,
           window.innerHeight,
-          liveCiMenuSize(targets.length),
         ),
       };
     }),
