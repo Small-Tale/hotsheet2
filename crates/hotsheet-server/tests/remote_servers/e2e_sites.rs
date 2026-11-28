@@ -13,7 +13,9 @@
 //! do, through the hosting server's own routes and the shared remotes. Each machine's
 //! sync loop is played by one `sync_pass` of its store clone. Nothing is waited for by
 //! time: every wait is woken by an event stream or a file change, with a deadline.
-use super::e2e::{ACTIONS, ACTOR, Fleet, Side, TARGET_A, TARGET_B, TOOL_A, edit_pool_state};
+use super::e2e::{
+    ACTIONS, ACTOR, Fleet, SchedulerClock, Side, TARGET_A, TARGET_B, TOOL_A, edit_pool_state,
+};
 use super::orchestration::api;
 use super::session_work::{launch_report, now_ms, received_prompt};
 use super::*;
@@ -1202,6 +1204,233 @@ async fn hs2_xa9dza_a_push_on_a_site_reaches_the_followed_feed() {
     commit_file(&peer, "src/handoff.txt", "Synthetic handoff");
     git(&peer, &["push", "-q", "origin", "hs2-xa9dza-handoff"]);
     changed(cursor, "the push").await;
+    fleet.shut_down().await;
+}
+
+/// HS2-1Z49PZ: once timed handoff retries run out, a push on the peer's clone alone
+/// makes the home record the handoff and start its integrator.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn hs2_1z49pz_a_late_push_recovers_the_site_handoff_after_retries_end() {
+    const ASSIGNMENT: &str = "assign-late";
+    const BRANCH: &str = "site/late-handoff";
+    const GIVE_UP_MS: u64 = 30 * 60 * 1_000;
+    let scheduler_clock = Arc::new(SchedulerClock::default());
+    let mut fleet = Fleet::sites_with_scheduler_clock(scheduler_clock.clone()).await;
+    let pool = home_pool(&fleet);
+    let base = git(&fleet.a_project, &["rev-parse", "HEAD"]);
+    let earlier = now_s() - 7_200;
+    pool.register(
+        Role::Integrator,
+        "person-root",
+        "root-1",
+        earlier,
+        60,
+        ReturnRoute::HumanRelay,
+    )
+    .unwrap();
+    pool.set_authority(
+        "person-root",
+        "root-1",
+        earlier,
+        Authority::Dispatcher,
+        true,
+    )
+    .unwrap();
+    pool.publish(
+        "person-root",
+        "root-1",
+        &|| earlier,
+        &base,
+        Vec::new(),
+        &[],
+        &[],
+        false,
+    )
+    .unwrap();
+
+    let goal = fleet.orchestration_ticket("Coordinate the synthetic project");
+    let change = fleet.target_ticket(Side::Controller, "Windows-only synthetic change");
+    converge(&fleet);
+    let defined = fleet
+        .ok(
+            "POST",
+            "/readiness/define",
+            json!({"actor":Fleet::ai(),"ticket":{"native_id":goal.slug},
+                "target_id":TARGET_A,"connection_id":fleet.connection(Side::Controller),
+                "native_id":change.slug,"prerequisites":[],"requirements":{"os":["windows"]}}),
+        )
+        .await;
+    let step = defined["step"]["step_id"].as_str().unwrap();
+    fleet
+        .policy(
+            json!({"targets":[
+                {"target_id":TARGET_A,"actions":ACTIONS,"tools":[{"tool":TOOL_A}],"max_sessions":2},
+                {"target_id":TARGET_B,"actions":ACTIONS,"tools":[{"tool":TOOL_A}],"max_sessions":1}],
+                "placement":{"automatic":true,"actor":ACTOR,"cooldown_minutes":0,
+                "role_sessions":[{"target_id":TARGET_A,"roles":["dispatcher","integrator"]}]}}),
+        )
+        .await;
+    let dispatcher = role_started(&fleet, "dispatcher").await;
+    pool.register(
+        Role::Dispatcher,
+        &dispatcher.worker,
+        "dispatch-1",
+        now_s(),
+        3_600,
+        ReturnRoute::HumanRelay,
+    )
+    .unwrap();
+    let worker = placed_step(&fleet, step, TARGET_B, "os:windows").await;
+    let run_id = worker.run_id.as_deref().unwrap();
+    received_prompt(&fleet.reports, &worker.terminal, "`hotsheet-worker`");
+    pool_until(&fleet, "joined by the site's worker", |state| {
+        state
+            .workers
+            .get(&worker.worker)
+            .is_some_and(|member| member.generation == worker.session_id)
+    });
+    pool.assign(
+        &dispatcher.worker,
+        "dispatch-1",
+        now_s(),
+        assignment(
+            &fleet,
+            ASSIGNMENT,
+            &worker,
+            &worker.session_id,
+            &change,
+            &base,
+            "src/late",
+        ),
+    )
+    .unwrap();
+    received_prompt(&fleet.reports, &worker.terminal, "home site assigned you");
+    assert_eq!(
+        claim(&fleet, Side::Peer, &change, &worker.worker).await,
+        200
+    );
+    sync_published(&fleet.b_store);
+    fleet
+        .run_until(run_id, "seen the site's claim", |run| {
+            run["state"] == "dispatched"
+        })
+        .await;
+
+    // The site's note and release are published while the branch is still local.
+    let peer = fleet.project(Side::Peer);
+    git(peer, &["checkout", "-q", "-b", BRANCH, &base]);
+    let commit = commit_file(
+        peer,
+        "src/late/windows.txt",
+        &format!("{} synthetic change", change.slug),
+    );
+    patch(
+        &fleet,
+        Side::Peer,
+        &change,
+        json!({"note_kind":"regular","note":format!(
+        "## Integration handoff\nBranch: {BRANCH}\nCommit: {commit}\nSite: {TARGET_B}")}),
+    )
+    .await;
+    release(&fleet, Side::Peer, &change, &worker.worker).await;
+    sync_published(&fleet.b_store);
+    let released = fleet
+        .run_until(run_id, "seen the site's release", |run| {
+            run["state"] == "intervened"
+        })
+        .await;
+    let released_at = released["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|transition| transition["to"] == "intervened")
+        .unwrap()["at_ms"]
+        .as_u64()
+        .unwrap();
+    let published_ref = format!("refs/heads/{BRANCH}");
+    assert!(git(peer, &["ls-remote", "--heads", "origin", &published_ref]).is_empty());
+
+    // The background scheduler crosses the actual handoff retry limit on its clock.
+    let deadline = released_at + GIVE_UP_MS;
+    scheduler_clock.advance_to(deadline);
+    let waiting = fleet
+        .run_until(run_id, "given up fetching the missing branch", |run| {
+            run["reconciliation"]["disposition"] == "needs_attention"
+        })
+        .await;
+    assert_eq!(waiting["reconciliation"]["at_ms"], deadline, "{waiting}");
+    assert_eq!(
+        waiting["reconciliation"]["findings"],
+        json!([
+            {"source":"target_ticket","verification":"mismatched","reason":"handoff_fetch_failed"}
+        ]),
+        "{waiting}"
+    );
+    let explanation = fleet
+        .ok(
+            "POST",
+            "/scheduler/explain",
+            json!({"step_id":step,"actor":Fleet::ai()}),
+        )
+        .await;
+    assert_eq!(explanation["reason"], "needs_attention", "{explanation}");
+    assert_eq!(
+        explanation["detail"], "handoff_fetch_failed",
+        "{explanation}"
+    );
+    assert!(explanation.get("retry_at_ms").is_none(), "{explanation}");
+    let handoff_questions = || {
+        ticket_in(&fleet.owner_store, &goal)
+            .notes
+            .iter()
+            .filter(|note| {
+                note.kind == hotsheet_model::NoteKind::FeedbackNeeded
+                    && note.text.contains("handoff_fetch_failed")
+            })
+            .count()
+    };
+    let waiter = hotsheet_jobs::ChangeWaiter::starting(&[fleet.owner_store.as_path()]).unwrap();
+    let wait_until = std::time::Instant::now() + MINUTE;
+    while handoff_questions() == 0 {
+        let remaining = wait_until.saturating_duration_since(std::time::Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "the home never asked about the late handoff"
+        );
+        tokio::task::block_in_place(|| waiter.wait(remaining));
+    }
+    assert_eq!(handoff_questions(), 1);
+    assert_eq!(
+        pool.state().unwrap().assignments[ASSIGNMENT].phase,
+        Phase::Accepted
+    );
+    assert!(
+        fleet
+            .sessions()
+            .await
+            .iter()
+            .all(|session| session["role"] != "integrator")
+    );
+
+    // The peer's push is the only action between give-up and recovery.
+    git(peer, &["push", "-q", "origin", BRANCH]);
+    let handed = pool_until(&fleet, "recorded the late handoff", |state| {
+        state.assignments[ASSIGNMENT].phase == Phase::Handoff
+    });
+    assert_eq!(
+        handed.assignments[ASSIGNMENT].commit.as_deref(),
+        Some(commit.as_str())
+    );
+    assert_eq!(
+        git(
+            &fleet.a_project,
+            &["rev-parse", "refs/hotsheet/site-handoffs/assign-late"]
+        ),
+        commit
+    );
+    role_started(&fleet, "integrator").await;
+    assert_eq!(handoff_questions(), 1);
     fleet.shut_down().await;
 }
 

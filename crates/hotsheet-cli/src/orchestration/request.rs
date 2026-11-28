@@ -479,7 +479,17 @@ impl OrchestrationRuntime {
         )
     }
 
-    /// HS2-ECWG50: one scheduling step on the real clock, for a host's follower.
+    /// HS2-1Z49PZ: supply a clock for the host's background scheduler.
+    #[must_use]
+    pub fn with_scheduler_clock(
+        mut self,
+        clock: Arc<dyn hotsheet_ticketing::Clock + Send + Sync>,
+    ) -> Self {
+        self.scheduler_clock = Some(clock);
+        self
+    }
+
+    /// HS2-ECWG50: one scheduling step, for a host's follower.
     pub fn scheduler_follow_step_now(
         &self,
         owner_id: &str,
@@ -487,12 +497,16 @@ impl OrchestrationRuntime {
         wait_ms: u64,
     ) -> super::SchedulerStep {
         let mut rng = Rng;
+        let clock: &dyn hotsheet_ticketing::Clock = match self.scheduler_clock.as_deref() {
+            Some(clock) => clock,
+            None => &Clock,
+        };
         self.scheduler_follow_step(
             owner_id,
             state,
             wait_ms,
             &mut Transaction {
-                clock: &Clock,
+                clock,
                 rng: &mut rng,
             },
         )

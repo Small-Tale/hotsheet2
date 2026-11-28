@@ -237,6 +237,8 @@ pub struct OrchestrationRuntime {
     sessions: Arc<dyn SessionHost>,
     /// HS2-ECWG50: who starts and winds down the sessions the scheduler places.
     session_executor: Arc<dyn SessionExecutor>,
+    /// HS2-1Z49PZ: a host can advance the scheduler clock in an isolated fleet.
+    scheduler_clock: Option<Arc<dyn hotsheet_ticketing::Clock + Send + Sync>>,
     /// HS2-2FG91X: this machine's live resource claims, for the hosted half.
     claims: Arc<dyn ClaimSource>,
     /// HS2-XHQ1EH: where waiting permission requests are shown to people.
@@ -313,6 +315,7 @@ impl OrchestrationRuntime {
             ],
             sessions: Arc::new(NoSessionHost),
             session_executor: Arc::new(ExecutorUnavailable),
+            scheduler_clock: None,
             claims: Arc::new(MachineClaims::new(&home)),
             prompt: Arc::new(NoPrompt),
             capacity_resample: std::time::Duration::from_millis(capacity::CAPACITY_RESAMPLE_MS),

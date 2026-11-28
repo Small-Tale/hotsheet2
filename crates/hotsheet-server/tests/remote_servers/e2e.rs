@@ -20,6 +20,7 @@ use hotsheet_ticketing::checkouts::{Checkout, CheckoutRegistry};
 use hotsheet_ticketing::{NewTicket, StoreMetadata, ops};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 pub(super) const TARGET_A: &str = "01ARZ3NDEKTSV4RRFFQ69G5FK0";
@@ -310,8 +311,7 @@ pub(super) enum Layout {
     Sites,
 }
 
-/// The controller runtime's shortened waits; `None` keeps each default.
-#[derive(Clone, Copy)]
+/// The controller runtime's timing overrides. `None` keeps each default.
 struct Timing {
     /// HS2-F7ZG0F: the first delay before an ended CI watch is linked again.
     relink_retry: Option<Duration>,
@@ -322,6 +322,23 @@ struct Timing {
     /// HS2-P2TCQS: the first step of the held sign-in re-check; `None` detects sign-in
     /// at every reading instead (HS2-ZRPZJJ) when the machine reports it.
     sign_in_recheck: Option<Duration>,
+    scheduler_clock: Option<Arc<SchedulerClock>>,
+}
+
+/// HS2-1Z49PZ: an isolated scheduler follows wall time until the test advances it.
+#[derive(Default)]
+pub(super) struct SchedulerClock(AtomicU64);
+
+impl SchedulerClock {
+    pub(super) fn advance_to(&self, at_ms: u64) {
+        self.0.fetch_max(at_ms, Ordering::Relaxed);
+    }
+}
+
+impl hotsheet_ticketing::Clock for SchedulerClock {
+    fn now_ms(&self) -> u64 {
+        now_ms().max(self.0.load(Ordering::Relaxed))
+    }
 }
 
 /// HS2-ZRPZJJ, HS2-P2TCQS: whether a machine of the fleet reports its tools' sign-in.
@@ -423,6 +440,7 @@ pub(super) struct Fleet {
     /// HS2-1CC1TQ: the controller's first wait before it reads a home on record as out
     /// again; `None` keeps the runtime's default.
     home_recheck_after: Option<Duration>,
+    scheduler_clock: Option<Arc<SchedulerClock>>,
 }
 
 impl Fleet {
@@ -436,6 +454,7 @@ impl Fleet {
             None,
             false,
             SignIn::Unreported,
+            None,
         )
         .await
     }
@@ -450,6 +469,7 @@ impl Fleet {
             None,
             false,
             SignIn::EveryReading,
+            None,
         )
         .await
     }
@@ -465,6 +485,7 @@ impl Fleet {
             None,
             false,
             SignIn::Rechecked(side, first),
+            None,
         )
         .await
     }
@@ -480,13 +501,37 @@ impl Fleet {
             None,
             true,
             SignIn::Unreported,
+            None,
         )
         .await
     }
 
     /// HS2-RCR4A6: the same two servers holding one project as two sites ([`Layout::Sites`]).
     pub(super) async fn sites() -> Self {
-        Self::build(Layout::Sites, false, None, None, false, SignIn::Unreported).await
+        Self::build(
+            Layout::Sites,
+            false,
+            None,
+            None,
+            false,
+            SignIn::Unreported,
+            None,
+        )
+        .await
+    }
+
+    /// HS2-1Z49PZ: the project's two sites with an adjustable scheduler clock on the home.
+    pub(super) async fn sites_with_scheduler_clock(clock: Arc<SchedulerClock>) -> Self {
+        Self::build(
+            Layout::Sites,
+            false,
+            None,
+            None,
+            false,
+            SignIn::Unreported,
+            Some(clock),
+        )
+        .await
     }
 
     /// HS2-EQ7K35: the same two sites with the peer's target B as the project's home and
@@ -500,6 +545,7 @@ impl Fleet {
             None,
             false,
             SignIn::Unreported,
+            None,
         )
         .await
     }
@@ -518,6 +564,7 @@ impl Fleet {
             Some(recheck_after),
             false,
             SignIn::Unreported,
+            None,
         )
         .await
     }
@@ -529,6 +576,7 @@ impl Fleet {
         home_recheck_after: Option<Duration>,
         peer_monitor: bool,
         sign_in: SignIn,
+        scheduler_clock: Option<Arc<SchedulerClock>>,
     ) -> Self {
         assert!(hotsheet_aitools::test_permission_vault_available());
         hotsheet_aitools::enable_test_permission_vault();
@@ -638,6 +686,7 @@ impl Fleet {
                 home_notify_after,
                 home_recheck_after,
                 sign_in_recheck: sign_in.recheck_on(Side::Controller),
+                scheduler_clock: scheduler_clock.clone(),
             },
         );
         let a_checkout = registry
@@ -687,6 +736,7 @@ impl Fleet {
             sign_in,
             home_notify_after,
             home_recheck_after,
+            scheduler_clock,
         };
         fleet.declare().await;
         fleet.policy(json!({})).await;
@@ -711,6 +761,7 @@ impl Fleet {
             home_notify_after,
             home_recheck_after,
             sign_in_recheck,
+            scheduler_clock,
         } = timing;
         // The runtime a server composes with `OrchestrationRuntime::live`, over the
         // in-memory credentials of the synthetic remote registration.
@@ -727,6 +778,10 @@ impl Fleet {
         };
         let runtime = match home_recheck_after {
             Some(base) => runtime.with_home_recheck_after(base),
+            None => runtime,
+        };
+        let runtime = match scheduler_clock {
+            Some(clock) => runtime.with_scheduler_clock(clock),
             None => runtime,
         };
         // HS2-ZRPZJJ: a sign-in change is seen at the next reading, not ten minutes on.
@@ -1289,6 +1344,7 @@ impl Fleet {
                 home_notify_after: self.home_notify_after,
                 home_recheck_after: self.home_recheck_after,
                 sign_in_recheck: self.sign_in.recheck_on(Side::Controller),
+                scheduler_clock: self.scheduler_clock.clone(),
             },
         );
         next.spawn_run_recovery();
