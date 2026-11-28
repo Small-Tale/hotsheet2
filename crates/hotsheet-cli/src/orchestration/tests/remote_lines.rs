@@ -263,12 +263,16 @@ fn hs2_kb2y51_a_push_pass_sends_only_changes_renewals_and_retries() {
     let renew = 20_000 + LINE_PUSH_TTL_MS / 2;
     assert_eq!(outcomes(&pass(&r, &mut state, renew)), [("pushed", 1)]);
     assert_eq!(pushes(&r), sent + 1);
-    // The peer fails: the renewal is retried with a doubling backoff, never sooner.
+    // HS2-JGC1PB: the peer refuses the pairing. As with other failures, the renewal
+    // is retried with a doubling backoff.
     let fail_at = renew + LINE_PUSH_TTL_MS / 2;
-    *r.peer.status_override.lock().unwrap() = Some(503);
+    *r.peer.status_override.lock().unwrap() = Some(401);
     let failed = pass(&r, &mut state, fail_at);
     assert_eq!(failed.destinations[0].outcome, "failed");
-    assert_eq!(failed.destinations[0].code.as_deref(), Some("status_503"));
+    assert_eq!(
+        failed.destinations[0].code.as_deref(),
+        Some("target_peer_auth_refused")
+    );
     assert_eq!(
         failed.next_due_ms,
         Some(fail_at + LINE_PUSH_FIRST_BACKOFF_MS)
@@ -277,8 +281,10 @@ fn hs2_kb2y51_a_push_pass_sends_only_changes_renewals_and_retries() {
         outcomes(&pass(&r, &mut state, fail_at + 1)),
         [("waiting", 1)]
     );
+    *r.peer.status_override.lock().unwrap() = Some(503);
     let second = pass(&r, &mut state, fail_at + LINE_PUSH_FIRST_BACKOFF_MS);
     assert_eq!(second.destinations[0].outcome, "failed");
+    assert_eq!(second.destinations[0].code.as_deref(), Some("status_503"));
     assert_eq!(
         second.next_due_ms,
         Some(fail_at + 3 * LINE_PUSH_FIRST_BACKOFF_MS)

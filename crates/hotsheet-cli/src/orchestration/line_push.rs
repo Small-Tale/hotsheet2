@@ -22,6 +22,7 @@ use serde_json::Value;
 
 use super::request::{Clock, Rng};
 use super::target_lines::LinesOf;
+use super::tickets::peer_refusal;
 use super::*;
 
 /// The hosted route a push replaces.
@@ -84,6 +85,18 @@ fn backoff(failures: u32) -> u64 {
         .min(LINE_PUSH_MAX_BACKOFF_MS)
 }
 
+fn refusal_code(status: u16, code: Option<&str>) -> String {
+    // HS2-JGC1PB: report pairing refusals the same way as other hosted calls.
+    if matches!(status, 401 | 403) {
+        return peer_refusal(status, code).code().into();
+    }
+    code.map(str::to_owned).unwrap_or_else(|| match status {
+        404 | 405 => "peer_unsupported".into(),
+        429 => "rate_limited".into(),
+        _ => format!("status_{status}"),
+    })
+}
+
 impl OrchestrationRuntime {
     fn send_lines(&self, pushed: &Pushed, body: &ObservedLines) -> Result<(), String> {
         let bytes = serde_json::to_vec(body).map_err(|_| "corrupt".to_owned())?;
@@ -108,18 +121,12 @@ impl OrchestrationRuntime {
         if (200..300).contains(&reply.status) {
             return Ok(());
         }
-        // The peer's own code when it names one; its message text is never kept.
+        // Read only the peer's code. Discard its message text.
         let parsed: Value = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
-        Err(parsed
-            .get("code")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| match reply.status {
-                401 | 403 => "unauthorized".into(),
-                404 | 405 => "peer_unsupported".into(),
-                429 => "rate_limited".into(),
-                _ => format!("status_{}", reply.status),
-            }))
+        Err(refusal_code(
+            reply.status,
+            parsed.get("code").and_then(Value::as_str),
+        ))
     }
 
     /// HS2-KB2Y51: one push pass. With `owner`, only the destinations that owner's
@@ -342,5 +349,33 @@ impl OrchestrationRuntime {
             &sources,
             tx.clock.now_ms(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refusal_code;
+
+    #[test]
+    fn hs2_jgc1pb_pairing_refusals_use_stable_codes() {
+        for (status, code, expected) in [
+            (401, Some("session_expired"), "target_peer_session_expired"),
+            (401, Some("session_revoked"), "target_peer_session_revoked"),
+            (401, Some("session_invalid"), "target_peer_auth_refused"),
+            (403, Some("read_only"), "target_peer_read_only"),
+            (403, Some("csrf_required"), "target_peer_csrf_required"),
+            (403, Some("certificate_denied"), "target_peer_auth_refused"),
+            (403, Some("unknown_refusal"), "target_peer_auth_refused"),
+            (401, None, "target_peer_auth_refused"),
+            (403, None, "target_peer_auth_refused"),
+            (403, Some("target_peer_read_only"), "target_peer_read_only"),
+            (404, None, "peer_unsupported"),
+            (405, None, "peer_unsupported"),
+            (409, Some("owner_limit"), "owner_limit"),
+            (429, None, "rate_limited"),
+            (503, None, "status_503"),
+        ] {
+            assert_eq!(refusal_code(status, code), expected, "{status} {code:?}");
+        }
     }
 }

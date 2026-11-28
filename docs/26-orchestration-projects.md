@@ -6926,6 +6926,10 @@ tickets. A read-only device is refused by the existing write fence. Bounds: 256 
 256 KiB per push, 4 KiB per line, 30 pushes per owner machine and minute (429
 `rate_limited`), 8 owner machines per checkout (409).
 
+The push report uses the same content-free pairing refusal codes as other target
+calls (HS2-JGC1PB). It reports the reason in the destination's `code`, with
+`target_peer_auth_refused` as the fallback for an uncoded or unrecognized 401 or 403. The push retries with the ordinary backoff.
+
 **Storage.** One private file per checkout under
 `HOTSHEET_HOME/orchestration-line-observations/` (`LineObservations`). The target-lines
 read merges the live entries, and its long poll also watches that directory, so a push
