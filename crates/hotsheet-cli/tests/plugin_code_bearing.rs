@@ -3,6 +3,8 @@
 //! plugin over both transports, a changed file needs `plugin trust` again, and `remove`
 //! drops the approval. The AI-tool loader leaves code-bearing directories alone.
 
+#[path = "plugin_code_bearing/packaged_ticket_source.rs"]
+mod packaged_ticket_source;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 

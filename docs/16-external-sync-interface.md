@@ -34,8 +34,10 @@ Desktop preparation stages the three executables and manifests under the app's
 running app bundle and passes it to the server it launches. The standalone package
 stages the same manifest and executable pairs beside the CLI and server. In either
 layout the server registers the three manifests under the normal digest-approval
-policy. Provider routing through the runtime awaits provider authentication,
-webhooks, and upgrade verification for existing connections in HS2-5P32MR.
+policy. Configured CLI commands in a standalone prefix use the packaged runtime
+when its exact bytes have explicit digest approval. A missing package or approval
+uses the native provider. Server and orchestration routing, authentication and
+webhook transitions, and full upgrade acceptance are tracked in HS2-5P32MR.
 The shared first-party adapter projects saved connection metadata into the runtime
 configuration and accepts the token resolved by the host. It keeps key references
 and webhook configuration in the host and preserves the connection's qualified ID.

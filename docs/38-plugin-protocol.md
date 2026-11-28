@@ -433,8 +433,10 @@ The relocatable prefix contains `bin/hotsheet-cli`, `bin/hotsheet-server`, and
 The server finds that resource tree from the real path to its executable. To verify
 a staged provider explicitly, run `hotsheet-cli plugin install <provider-directory>`
 and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installation
-uses the existing executable disclosure and approval. Normal provider routing
-through this host awaits the rest of HS2-5P32MR.
+uses the existing executable disclosure and approval. Configured CLI provider
+commands select the bundled executable only when its digest matches that approval.
+Without a matching approval or runnable package, they use the native provider.
+Server and orchestration routing are part of the remaining HS2-5P32MR work.
 
 `hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,
 or is folded into them. The policy test from HS2-WXBD02 then pins that host crates

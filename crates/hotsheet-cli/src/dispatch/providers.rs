@@ -2030,13 +2030,19 @@ pub(crate) fn configured_provider(
         }
         .into());
     }
-    let keys = KeyRegistry::new(hotsheet_plugins::hotsheet_home(), OsKeychain);
+    let home = hotsheet_plugins::hotsheet_home();
+    let keys = KeyRegistry::new(&home, OsKeychain);
     let read = hotsheet_extsync::ConnectionRead::capture(&registry, &connection, &keys)?;
+    let runtime =
+        hotsheet_cli::code_plugin::trusted_packaged_ticket_source(&home, &connection.provider);
     let token = hotsheet_extsync::connection_access_token(
         &read,
         time::OffsetDateTime::now_utc().unix_timestamp(),
     )?;
-    let provider = hotsheet_extsync::live_provider(read.connection(), token)?;
+    let provider = match runtime {
+        Some(host) => hotsheet_extsync::open_runtime_provider(host, read.connection(), token)?,
+        None => hotsheet_extsync::live_provider(read.connection(), token)?,
+    };
     read.check()?;
     Ok(provider)
 }

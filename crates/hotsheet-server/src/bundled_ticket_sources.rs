@@ -1,25 +1,15 @@
 //! Discovers manifests staged in desktop and standalone packages (HS2-5P32MR).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use hotsheet_plugin_host::manifest::CodePluginManifest;
+pub use hotsheet_plugin_host::manifest::installed_ticket_source_root as installed_root;
 use hotsheet_plugin_host::{HostConfig, PluginHost};
 
 pub const DESKTOP_TICKET_SOURCES_ENV: &str = "HOTSHEET_DESKTOP_TICKET_SOURCES";
 
 const IDS: [&str; 3] = ["github", "gitlab", "jira"];
-
-/// Standalone packages put the resource tree beside `bin`, relative to the real executable.
-pub fn installed_root(server_executable: &Path) -> Option<PathBuf> {
-    let executable = server_executable.canonicalize().ok()?;
-    let bin = executable.parent()?;
-    if bin.file_name()? != "bin" {
-        return None;
-    }
-    let root = bin.parent()?.join("share/hotsheet2/ticket-sources");
-    (root.is_dir() && root.canonicalize().ok().as_ref() == Some(&root)).then_some(root)
-}
 
 /// Loads all three provider manifests before making the registry available.
 /// Discovery leaves the host's normal digest approval in place for every executable.
