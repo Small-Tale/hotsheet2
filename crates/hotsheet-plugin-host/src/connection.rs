@@ -73,6 +73,8 @@ pub(crate) struct Connection {
     pub(crate) transport: Transport,
     pub(crate) started_at: Instant,
     pub(crate) plugin_version: String,
+    pub(crate) ticket_source_configuration:
+        Mutex<HashMap<String, Arc<v1::TicketSourceConfigureRequest>>>,
     writer: Mutex<Option<BufWriter<ChildStdin>>>,
     pending: Mutex<Pending>,
     next_id: AtomicU64,
@@ -180,6 +182,7 @@ impl Connection {
             transport,
             started_at: Instant::now(),
             plugin_version: ack.plugin.map(|p| p.version).unwrap_or_default(),
+            ticket_source_configuration: Mutex::default(),
             writer: Mutex::new(Some(writer)),
             pending: Mutex::new(Pending {
                 calls: HashMap::new(),
@@ -357,6 +360,7 @@ impl Connection {
         for tx in waiting {
             let _ = tx.send(Event::Done(Err(error.clone()))); // receivers may be gone
         }
+        lock(&self.ticket_source_configuration).clear();
     }
 
     /// Waits up to `timeout` for the process to exit. Returns whether it did.

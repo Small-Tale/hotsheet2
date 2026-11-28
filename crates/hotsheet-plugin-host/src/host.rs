@@ -11,12 +11,13 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use hotsheet_plugin_protocol::ticket_source::{StreamMethod, UnaryMethod};
+use hotsheet_plugin_protocol::ticket_source::{self, StreamMethod, UnaryMethod};
 use hotsheet_plugin_protocol::{PROTOCOL_VERSION, Payload, PluginError, Transport, v1};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::connection::{Connection, Event, LaunchSpec, StartError, lock};
 use crate::manifest::CodePluginManifest;
+use crate::ticket_source_session::{TicketSourceSession, start_pinned_call};
 use crate::trust::{TrustError, TrustStore};
 
 /// Environment variables a plugin inherits; everything else is cleared (docs/38 §38.6).
@@ -347,22 +348,72 @@ impl PluginHost {
     {
         let deadline = deadline.unwrap_or(self.config.default_deadline);
         let (conn, call_id, rx) = self.send(id, method, request, deadline)?;
-        match rx.recv_timeout(deadline) {
-            Ok(Event::Done(outcome)) => outcome.and_then(|payload| decode(&payload)),
-            Ok(Event::Item(_)) => {
-                conn.cancel(call_id);
-                Err(PluginError::internal(format!(
-                    "{method} streamed items on a unary call"
-                )))
+        wait_for_reply(&conn, call_id, rx, method, deadline, decode)
+    }
+
+    /// Configures one connection in the running process and returns a handle pinned to it.
+    ///
+    /// An equal configuration gets the existing binding. If settings have changed, the
+    /// owner of the provider registry must retire the old process before opening the
+    /// replacement so in-flight calls cannot run against a different locator or credential.
+    pub fn configure_ticket_source(
+        self: &Arc<Self>,
+        id: &str,
+        configuration: Arc<v1::TicketSourceConfigureRequest>,
+    ) -> Result<TicketSourceSession, PluginError> {
+        if configuration.connection_id.is_empty() {
+            return Err(PluginError::invalid_argument(
+                "ticket-source connection id is empty",
+            ));
+        }
+        let slot = self.slot(id)?;
+        if !slot
+            .manifest
+            .capabilities
+            .iter()
+            .any(|capability| capability == ticket_source::CAPABILITY)
+        {
+            return Err(PluginError::unsupported(ticket_source::CAPABILITY));
+        }
+        let connection = self.connection(&slot)?;
+        let mut bindings = lock(&connection.ticket_source_configuration);
+        match bindings.get(&configuration.connection_id) {
+            Some(current) if current.as_ref() != configuration.as_ref() => {
+                return Err(PluginError::new(
+                    hotsheet_plugin_protocol::code::CONFLICT,
+                    "restart the plugin before replacing its ticket-source connection configuration",
+                ));
             }
-            Err(RecvTimeoutError::Timeout) => {
-                conn.cancel(call_id);
-                Err(PluginError::deadline_exceeded(deadline.as_millis() as u64))
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                Err(PluginError::unavailable(format!("plugin {id} stopped")))
+            Some(_) => {}
+            None => {
+                let method = ticket_source::method::CONFIGURE;
+                let deadline = self.config.default_deadline;
+                start_pinned_call(&connection, method.name(), &*configuration, deadline)
+                    .and_then(|(call_id, rx)| {
+                        wait_for_reply(
+                            &connection,
+                            call_id,
+                            rx,
+                            method.name(),
+                            deadline,
+                            |payload| method.decode_reply(payload),
+                        )
+                    })
+                    .map_err(|error| {
+                        PluginError::new(&error.code, "ticket-source configuration failed")
+                    })?;
+                bindings.insert(
+                    configuration.connection_id.clone(),
+                    Arc::clone(&configuration),
+                );
             }
         }
+        drop(bindings);
+        Ok(TicketSourceSession::new(
+            connection,
+            configuration.connection_id.clone(),
+            self.config.default_deadline,
+        ))
     }
 
     /// A streaming call. With no `deadline`, it waits as long as the plugin streams.
@@ -423,15 +474,14 @@ impl PluginHost {
         Req: prost::Message + Serialize,
     {
         let (conn, call_id, rx) = self.send(id, method, request, deadline.unwrap_or_default())?;
-        Ok(CallStream {
+        Ok(new_stream(
             conn,
-            id: call_id,
+            call_id,
             rx,
-            deadline: deadline.map(|d| (Instant::now() + d, d)),
-            outcome: None,
+            deadline,
             decode_item,
             decode_reply,
-        })
+        ))
     }
 
     fn send<Req: prost::Message + Serialize>(
@@ -695,6 +745,52 @@ fn status_of(state: &SlotState) -> PluginStatus {
         }
     }
     PluginStatus::Stopped
+}
+
+pub(crate) fn wait_for_reply<Resp>(
+    conn: &Connection,
+    call_id: u64,
+    rx: Receiver<Event>,
+    method: &str,
+    deadline: Duration,
+    decode: impl FnOnce(&Payload) -> Result<Resp, PluginError>,
+) -> Result<Resp, PluginError> {
+    match rx.recv_timeout(deadline) {
+        Ok(Event::Done(outcome)) => outcome.and_then(|payload| decode(&payload)),
+        Ok(Event::Item(_)) => {
+            conn.cancel(call_id);
+            Err(PluginError::internal(format!(
+                "{method} streamed items on a unary call"
+            )))
+        }
+        Err(RecvTimeoutError::Timeout) => {
+            conn.cancel(call_id);
+            Err(PluginError::deadline_exceeded(deadline.as_millis() as u64))
+        }
+        Err(RecvTimeoutError::Disconnected) => Err(PluginError::unavailable(format!(
+            "plugin {} stopped",
+            conn.plugin_id
+        ))),
+    }
+}
+
+pub(crate) fn new_stream<Item, Resp>(
+    conn: Arc<Connection>,
+    call_id: u64,
+    rx: Receiver<Event>,
+    deadline: Option<Duration>,
+    decode_item: Decoder<Item>,
+    decode_reply: Decoder<Resp>,
+) -> CallStream<Item, Resp> {
+    CallStream {
+        conn,
+        id: call_id,
+        rx,
+        deadline: deadline.map(|d| (Instant::now() + d, d)),
+        outcome: None,
+        decode_item,
+        decode_reply,
+    }
 }
 
 type Decoder<T> = fn(&Payload) -> Result<T, PluginError>;

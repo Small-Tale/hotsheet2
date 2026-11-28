@@ -441,3 +441,118 @@ fn hs2_xy0vtn_handshake_failures_are_reported_and_count_as_crashes() {
         );
     }
 }
+
+#[test]
+fn hs2_5p32mr_ticket_source_calls_stay_on_the_configured_process() {
+    use hotsheet_plugin_protocol::ticket_source::method as source;
+
+    for preferred in [Transport::Json, Transport::Protobuf] {
+        let f = fixture();
+        let mut config = config(&f);
+        config.transports = vec![preferred];
+        let dir = write_plugin(
+            &f.plugins,
+            ID,
+            &["--ticket-source-probe"],
+            &["ticket_source"],
+        );
+        let host = PluginHost::new(config);
+        host.register(&dir).expect("register");
+        host.trust_store().approve(ID, &dir).expect("approve");
+        let configure = Arc::new(v1::TicketSourceConfigureRequest {
+            connection_id: "synthetic-a".into(),
+            locator: "synthetic-project".into(),
+            ..Default::default()
+        });
+        let session = host
+            .configure_ticket_source(ID, configure.clone())
+            .expect("configured");
+        let describe = v1::TicketSourceDescribeRequest {
+            connection_id: session.connection_id().into(),
+        };
+        let first = session.call(&source::DESCRIBE, &describe, None).unwrap();
+        assert_eq!(first.features, ["1"]);
+        assert_eq!(first.connection_id, session.connection_id());
+
+        let same = host
+            .configure_ticket_source(ID, configure.clone())
+            .expect("idempotent configuration");
+        let description = same.call(&source::DESCRIBE, &describe, None).unwrap();
+        assert_eq!(
+            description.features,
+            ["1"],
+            "configured only once per process"
+        );
+
+        let other = host
+            .configure_ticket_source(
+                ID,
+                Arc::new(v1::TicketSourceConfigureRequest {
+                    connection_id: "synthetic-b".into(),
+                    ..(*configure).clone()
+                }),
+            )
+            .expect("distinct connection");
+        let other_request = v1::TicketSourceDescribeRequest {
+            connection_id: other.connection_id().into(),
+        };
+        assert!(other.call(&source::DESCRIBE, &other_request, None).is_ok());
+        let wrong_scope = session
+            .call(&source::DESCRIBE, &other_request, None)
+            .unwrap_err();
+        assert_eq!(wrong_scope.code, code::INVALID_ARGUMENT);
+
+        let changed = Arc::new(v1::TicketSourceConfigureRequest {
+            locator: "changed-project".into(),
+            ..(*configure).clone()
+        });
+        let Err(conflict) = host.configure_ticket_source(ID, changed.clone()) else {
+            panic!("the live connection configuration was overwritten");
+        };
+        assert_eq!(conflict.code, code::CONFLICT);
+
+        let mut stream = session
+            .stream(
+                &source::WATCH,
+                &v1::TicketSourceWatchRequest {
+                    connection_id: session.connection_id().into(),
+                    cursor: Some("previous-cursor".into()),
+                },
+                Some(WAIT),
+            )
+            .unwrap();
+        let change = stream.next().expect("change event").unwrap();
+        assert_eq!(change.cursor, "previous-cursor");
+        assert_eq!(change.ticket.unwrap().native_id, "007");
+        stream.finish().expect("completed stream");
+
+        host.stop(ID);
+        let stale = session
+            .call(&source::DESCRIBE, &describe, None)
+            .unwrap_err();
+        assert_eq!(stale.code, code::UNAVAILABLE);
+        let replacement = host
+            .configure_ticket_source(ID, changed)
+            .expect("configure replacement after stop");
+        let description = replacement
+            .call(&source::DESCRIBE, &describe, None)
+            .unwrap();
+        assert_eq!(
+            description.features,
+            ["1"],
+            "replacement needs a new Configure"
+        );
+
+        let synthetic_private = "synthetic-credential-must-not-appear";
+        let rejected = Arc::new(v1::TicketSourceConfigureRequest {
+            connection_id: "synthetic-rejected".into(),
+            credentials: [("rejected_test_value".into(), synthetic_private.into())].into(),
+            ..Default::default()
+        });
+        let Err(refusal) = host.configure_ticket_source(ID, rejected) else {
+            panic!("expected rejection");
+        };
+        assert_eq!(refusal.code, code::AUTHENTICATION);
+        assert!(!format!("{refusal:?}").contains(synthetic_private));
+    }
+}

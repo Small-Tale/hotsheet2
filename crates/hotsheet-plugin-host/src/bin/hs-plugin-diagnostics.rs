@@ -8,16 +8,21 @@
 //! * `--exit-before-hello` — exit at once, before reading the handshake
 //! * `--hang-at-hello` — read the handshake and never answer
 //! * `--stderr <text>` — write a line to stderr first
+//! * `--ticket-source-probe` — answer configured ticket-source test calls
 
 use std::sync::Arc;
 
 use hotsheet_plugin_protocol::diagnostics::{CAPABILITY, DiagnosticsHandler};
-use hotsheet_plugin_protocol::serve::{ServeOptions, serve};
+use hotsheet_plugin_protocol::serve::{Handler, ServeOptions, serve};
 use hotsheet_plugin_protocol::{Transport, v1};
+
+#[path = "hs-plugin-diagnostics/ticket_source_probe.rs"]
+mod ticket_source_probe;
 
 fn main() {
     let mut transports = vec![Transport::Protobuf, Transport::Json];
     let mut capabilities = Vec::new();
+    let mut ticket_source_probe = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -39,6 +44,7 @@ fn main() {
                     std::thread::park();
                 }
             }
+            "--ticket-source-probe" => ticket_source_probe = true,
             "--stderr" => eprintln!("{}", args.next().unwrap_or_default()),
             other => {
                 eprintln!("unknown flag {other}");
@@ -46,9 +52,17 @@ fn main() {
             }
         }
     }
-    if capabilities.is_empty() {
-        capabilities.push(CAPABILITY.to_string());
-    }
+    let handler: Arc<dyn Handler> = if ticket_source_probe {
+        if capabilities.is_empty() {
+            capabilities.push(hotsheet_plugin_protocol::ticket_source::CAPABILITY.to_string());
+        }
+        Arc::new(ticket_source_probe::TicketSourceProbe::default())
+    } else {
+        if capabilities.is_empty() {
+            capabilities.push(CAPABILITY.to_string());
+        }
+        Arc::new(DiagnosticsHandler)
+    };
     let options = ServeOptions {
         version: env!("CARGO_PKG_VERSION").to_string(),
         capabilities: capabilities
@@ -60,12 +74,7 @@ fn main() {
             .collect(),
         transports,
     };
-    if let Err(error) = serve(
-        std::io::stdin(),
-        std::io::stdout(),
-        &options,
-        Arc::new(DiagnosticsHandler),
-    ) {
+    if let Err(error) = serve(std::io::stdin(), std::io::stdout(), &options, handler) {
         eprintln!("diagnostics plugin: {error}");
         std::process::exit(1);
     }

@@ -262,8 +262,14 @@ The IDL in
 `crates/hotsheet-plugin-protocol/proto/hotsheet/plugin/v1/ticket_source.proto`
 generates the same types and method descriptors for JSON-RPC and framed protobuf.
 Rust hosts use `PluginHost::call_ticket_source` and `stream_ticket_source` with
-those descriptors. The wire contract and typed call path are implemented. The
-provider adapters and executables remain part of HS2-5P32MR.
+those descriptors. For configured operations, `configure_ticket_source` returns a
+`TicketSourceSession` tied to the process that acknowledged the connection's
+configuration and rejects requests scoped to any other connection. A closed
+process returns an unavailable error from that session.
+The caller can configure a new process and resume a read or watch from its saved
+cursor. The session does not replay writes. Replacing a connection's settings
+or credentials requires retiring its process before creating the new session.
+The provider adapters, registry wiring and executables remain part of HS2-5P32MR.
 
 A plugin returns provider-owned ticket fields. The host derives qualified ids,
 pending local writes, standing project guidance and other project-local overlay

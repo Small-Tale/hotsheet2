@@ -7,9 +7,13 @@
 mod connection;
 mod host;
 pub mod manifest;
+mod ticket_source_scope;
+mod ticket_source_session;
 mod tree;
 pub mod trust;
 
 pub use host::{ALLOWED_ENV, CallStream, HostConfig, PLUGIN_DATA_DIR, PluginHost, PluginStatus};
 pub use manifest::CodePluginManifest;
+pub use ticket_source_scope::ScopedTicketSourceRequest;
+pub use ticket_source_session::TicketSourceSession;
 pub use trust::{TrustError, TrustStore};
