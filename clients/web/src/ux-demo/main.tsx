@@ -28,6 +28,7 @@ import './style.css';
 import { wirePinnablePopover } from '@kerfjs/ui/surface-scaffold';
 import { revealCatalogEntry, wireCatalog } from '@kerfjs/ui/wire-catalog';
 import { wireChoiceChips } from '@kerfjs/ui/wire-choice-chips';
+import { wireColumnTracks } from '@kerfjs/ui/wire-column-tracks';
 import { wireForms } from '@kerfjs/ui/wire-forms';
 import { wireOverlaySheets } from '@kerfjs/ui/wire-overlay-sheets';
 import { wireScrollDividers } from '@kerfjs/ui/wire-scroll-dividers';
@@ -82,6 +83,7 @@ mount(root, withControlledOpen(root, DemoApp));
 demoListeners.add(wireToolbarVisibility(root));
 demoListeners.add(wireScrollDividers(root, { targets: [TERMINAL_VISIBILITY_SCROLL_TARGET] }));
 demoListeners.add(wireChoiceChips(root));
+demoListeners.add(wireColumnTracks(root));
 demoListeners.add(wireForms(root));
 demoListeners.add(wireOverlaySheets(root));
 for (const surface of root.querySelectorAll<HTMLElement>('[data-component="pinnable-popover-surface"]'))

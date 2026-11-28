@@ -59,7 +59,7 @@ import {
   type StepTicketChoice,
 } from '../orchestration-templates';
 import type { OrchestrationTimeline } from '../orchestration-timeline';
-import { findTimelineItem, startColumnId } from '../orchestration-timeline-board';
+import { findTimelineItem } from '../orchestration-timeline-board';
 import {
   type EventField,
   fixedInputsToSend,
@@ -463,34 +463,6 @@ export function parseOrchestrationDetails(
   };
 }
 
-/**
- * One scheduled frame serves every placement request made before it runs (HS2-PJ3SE6). A request
- * replaces the pending frame, but a forced request (the board's width changed) is kept until a
- * frame acts on it: `place` returns false when it could not act yet, and the next frame is then
- * still forced. Before this, a timeline update right after a resize replaced the resize's forced
- * frame with an ordinary one that saw the layout already placed and left the old scroll position.
- */
-export function coalescedPlacement(
-  schedule: (callback: () => void) => number,
-  cancel: (handle: number) => void,
-  place: (force: boolean) => boolean,
-): { request: (force?: boolean) => void; cancel: () => void } {
-  let handle = 0,
-    forced = false;
-  return {
-    request: (force = false) => {
-      forced ||= force;
-      cancel(handle);
-      handle = schedule(() => {
-        if (place(forced)) forced = false;
-      });
-    },
-    cancel: () => {
-      cancel(handle);
-    },
-  };
-}
-
 export function createOrchestrationViewController(dependencies: OrchestrationViewDependencies) {
   const planner = dependencies.planner;
   const clientFor =
@@ -711,7 +683,6 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
             if (selectedStep.value && !findTimelineItem(view, selectedStep.value)) selectedStep.value = undefined;
           });
           reader.fill(view);
-          placeTimeline();
           void refreshDetails();
           void refreshOverview();
           void refreshPlanning(current, run);
@@ -734,83 +705,6 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
           else planHealth.value = undefined;
         },
       });
-    }),
-  );
-
-  /**
-   * The timeline reads newest on the left and Done on the right, so it opens scrolled to its right end
-   * where current work is; a phone (paged) opens on Working Now. Kerf ColumnTrack has no start-at-end
-   * option (KF-QHJKA4), so this sets the scroll position once per board layout,
-   * and again when the board's width changes (a window resize, the inspector opening).
-   */
-  const placed = new WeakMap<Element, string>();
-  let observed: { track: HTMLElement; observer: ResizeObserver; width: number } | undefined;
-  function observe(track: HTMLElement) {
-    if (observed?.track === track || typeof ResizeObserver !== 'function') return;
-    observed?.observer.disconnect();
-    const watch = {
-      track,
-      width: track.clientWidth,
-      observer: new ResizeObserver(() => {
-        if (!track.isConnected || track.clientWidth === watch.width) return;
-        watch.width = track.clientWidth;
-        if (dependencies.viewMode.value === 'orchestration') placeTimeline(true);
-      }),
-    };
-    watch.observer.observe(track);
-    observed = watch;
-  }
-  let tries = 0;
-  const placement = coalescedPlacement(
-    (callback) => requestAnimationFrame(callback),
-    (handle) => {
-      cancelAnimationFrame(handle);
-    },
-    (force) => {
-      const view = timeline.value;
-      const board = document.querySelector<HTMLElement>(
-        '[data-orchestration-view="true"] [data-component="ticket-board"]',
-      );
-      if (!view || !board) return false;
-      // A layout switch remounts the board after this frame; wait for the new one.
-      if (board.dataset.layout !== (dependencies.mobile() ? 'paged' : 'grid')) {
-        if (tries > 0) {
-          tries -= 1;
-          placement.request();
-        }
-        return false;
-      }
-      const columns = [...board.querySelectorAll<HTMLElement>('[data-component="ticket-board-column"]')];
-      if (columns.length === 0) return false;
-      let track: HTMLElement | null = columns[0].parentElement;
-      while (track && track !== board && !/auto|scroll/.test(getComputedStyle(track).overflowX))
-        track = track.parentElement;
-      if (!track || track === board) return false;
-      observe(track);
-      const layout = `${board.dataset.layout}:${columns.map((column) => column.dataset.columnId).join(',')}`;
-      if (!force && placed.get(track) === layout) return true;
-      placed.set(track, layout);
-      const start = columns.find((column) => column.dataset.columnId === startColumnId(view));
-      if (board.dataset.layout === 'paged' && start)
-        track.scrollLeft += start.getBoundingClientRect().left - track.getBoundingClientRect().left;
-      else {
-        track.scrollLeft = track.scrollWidth;
-        const clipped = start ? start.getBoundingClientRect().left - track.getBoundingClientRect().left : 0;
-        if (clipped < 0) track.scrollLeft += clipped;
-      }
-      return true;
-    },
-  );
-  function placeTimeline(again = false) {
-    if (typeof requestAnimationFrame !== 'function') return;
-    tries = 8;
-    placement.request(again);
-  }
-  // A layout change (wide to phone and back) places the board again.
-  disposers.push(
-    effect(() => {
-      dependencies.mobile();
-      if (dependencies.viewMode.value === 'orchestration') placeTimeline();
     }),
   );
 
@@ -2198,15 +2092,12 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
     chooseProjects: () => {
       dependencies.openOrchestrationSettings();
     },
-    placeTimeline,
     dispose() {
       if (previewTimer !== undefined) clearTimeout(previewTimer);
       follows.abort();
       streamStop?.();
       eventsStop?.();
       labelReader?.reset();
-      if (typeof cancelAnimationFrame === 'function') placement.cancel();
-      observed?.observer.disconnect();
       for (const dispose of disposers.splice(0)) dispose();
     },
   };

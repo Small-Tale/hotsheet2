@@ -268,7 +268,7 @@ test('HS2-J89JC7 an orchestration project with no projects added shows the first
   }
 });
 
-test('HS2-J89JC7 the timeline reads newest to oldest, opens on current work, and drives the inspector', async ({
+test('HS2-J89JC7 the timeline opens on current work, drives the inspector, and preserves user scroll (HS2-FQCK92)', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -292,6 +292,11 @@ test('HS2-J89JC7 the timeline reads newest to oldest, opens on current work, and
     await expect(start).toBeEnabled();
     await expect(start).toHaveAttribute('title', 'Save the default policy and place sessions automatically within it');
     await capture(page, 'plan-1440');
+    await resizeTo(page, { width: 390, height: 844 });
+    await expect(view).toHaveAttribute('data-layout', 'paged');
+    await expect.poll(() => visibleShare(page, 'First · On Start Column')).toBeGreaterThan(0.85);
+    await capture(page, 'proposed-390', 'hs2-fqck92');
+    await resizeTo(page, { width: 1440, height: 900 });
 
     // A dispatch reaches the open view through the long poll: Working Now and Next.
     await plan.dispatch();
@@ -359,6 +364,16 @@ test('HS2-J89JC7 the timeline reads newest to oldest, opens on current work, and
     await page.emulateMedia({ colorScheme: 'dark' });
     await capture(page, 'running-1440-dark');
     await page.emulateMedia({ colorScheme: 'light' });
+
+    // After a sideways gesture, same-layout resizes preserve the new position.
+    const [later] = await columnTitles(page);
+    await view.locator('[data-component="column-track"]').hover();
+    await page.mouse.wheel(-2000, 0);
+    await expect.poll(() => visibleShare(page, later)).toBeGreaterThan(0.95);
+    await resizeTo(page, { width: 1370, height: 900 });
+    await expect(view).toHaveAttribute('data-layout', 'grid');
+    await expect.poll(() => visibleShare(page, later)).toBeGreaterThan(0.95);
+    await capture(page, 'user-scroll-1370', 'hs2-fqck92');
 
     // A project group collapses in this view's own scope.
     const group = view.locator('[data-ticket-group]').first();

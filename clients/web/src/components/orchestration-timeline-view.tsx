@@ -12,7 +12,13 @@ import { Sparkles, SquareTerminal, Workflow } from 'lucide';
 import { ORCHESTRATION_ACTIONS, ORCHESTRATION_TARGETS } from '../interaction-attrs/orchestration';
 import type { PlanHealth, StepName } from '../orchestration-plan-health';
 import type { OrchestrationTimeline } from '../orchestration-timeline';
-import { type ClockFormat, clockTime, plannerWorkingLabel, timelineColumns } from '../orchestration-timeline-board';
+import {
+  type ClockFormat,
+  clockTime,
+  plannerWorkingLabel,
+  startColumnId,
+  timelineColumns,
+} from '../orchestration-timeline-board';
 import { OrchestrationHomeOutage } from './orchestration-home-outage';
 import { OrchestrationPlanProblem } from './orchestration-plan-problem';
 import { OrchestrationTemplateButton } from './orchestration-template-button';
@@ -174,10 +180,14 @@ export function OrchestrationTimelineView({
           />
         </List>
       );
+    // On a wide board Kerf clamps Working Now to the end when Done also fits.
+    // A narrower grid keeps the full current column even with both rails open (HS2-FQCK92).
+    const start = layout === 'paged' || timeline.phase !== 'proposed' ? startColumnId(timeline) : undefined;
     return (
       <TicketBoard
         label={timeline.phase === 'proposed' ? 'Proposed orchestration timeline' : 'Orchestration timeline'}
         layout={layout}
+        start={start ? { column: start } : 'end'}
         columns={timelineColumns(timeline, { selectedStep, collapsedGroups, clock })}
       />
     );

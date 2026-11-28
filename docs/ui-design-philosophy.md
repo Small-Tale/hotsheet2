@@ -66,10 +66,7 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   with each column's cards grouped by project. Its cards are other projects' tickets: they
   keep the shared ticket summary, gain its orchestration line (state, placement, goal),
   and select plan steps rather than tickets of this project, so the ticket collection's
-  context menus and group menus stay out of the view. Interim decision waiting on Kerf
-  `KF-QHJKA4`: Kerf ColumnTrack cannot open at its end or at a named column, so the view's
-  wiring sets the scroll position once per board layout and on a width change (no app
-  CSS); remove it when that option ships. See
+  context menus and group menus stay out of the view. See
   [26-orchestration-projects.md](26-orchestration-projects.md) §26.26.
 
 - Browser-native `window.prompt` dialogs are unsupported in the desktop shell. Use in-app

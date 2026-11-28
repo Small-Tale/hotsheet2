@@ -47,6 +47,21 @@ describe('OrchestrationTimelineView (HS2-J89JC7)', () => {
     expect(markup).toContain('data-ticket-group="api"');
   });
 
+  it('requests the Kerf start for the layout and the active wave (HS2-FQCK92)', () => {
+    const running = demoTimeline('running');
+    const proposed = demoTimeline('proposed');
+    expect(String(OrchestrationTimelineView({ timeline: running }))).toContain(
+      'data-start-column="orchestration-working_now"',
+    );
+    expect(String(OrchestrationTimelineView({ timeline: proposed }))).toContain('data-start="end"');
+    expect(String(OrchestrationTimelineView({ timeline: running, layout: 'paged' }))).toContain(
+      'data-start-column="orchestration-working_now"',
+    );
+    expect(String(OrchestrationTimelineView({ timeline: proposed, layout: 'paged' }))).toContain(
+      'data-start-column="orchestration-planned-0"',
+    );
+  });
+
   it('HS2-F1BKQ0 replaces the failure with what is wrong with the plan, and offers the person’s fix', () => {
     const conflict = String(
       OrchestrationTimelineView({

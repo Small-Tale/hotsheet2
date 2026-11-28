@@ -6321,11 +6321,11 @@ A read on the server also starts the target followers of §26.9.
   and the view's own declaration read decides, as before.
 - **Board.** The production ticket board (`TicketBoard`, Kerf `ColumnTrack`) with the
   waves reversed: Later, Then, Next, Working Now, Done; before kick-off Fourth … First.
-  It opens scrolled to its right end with Working Now in view; on a phone (paged) it
-  opens on Working Now. In each column the cards are grouped by the site the work runs
-  on (HS2-6GE7WM), and a group collapses in the view's own scope. Kerf has no start-at-end option, so the app
-  wiring sets the scroll position once per board layout and when the board's width
-  changes (KF-QHJKA4).
+  An active timeline opens on Working Now, at the right end when Done can also fit.
+  A proposed timeline opens on its first wave. Kerf ColumnTrack owns placement and
+  holds that starting position across width changes until the person scrolls sideways
+  (HS2-FQCK92). In each column the cards are grouped by the site the work runs on
+  (HS2-6GE7WM), and a group collapses in the view's own scope.
 - **Cards** are the shared `TicketRow` with its new **orchestration line**: the state in
   words with a tone (Ready, Waits on API-12, Waits for permission, Waits for your
   decision on LCH-1, Provisional on WEB-33; running and done say it through the status

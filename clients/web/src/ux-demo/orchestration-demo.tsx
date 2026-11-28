@@ -362,7 +362,7 @@ const card = (step: string) => {
   return timelineCard(findTimelineItem(timeline, step)!.item, timeline, undefined, demoClock);
 };
 
-/** The work area: wide (grid, opened at its right end in the app) and phone (paged). */
+/** The work area opens at the right edge on wide screens and on the current wave on phones. */
 export function OrchestrationTimelineViewDemo() {
   const timeline = runningTimeline(orchestrationDemoSettings.phase.value),
     view = (layout: 'grid' | 'paged') => (
@@ -382,10 +382,16 @@ export function OrchestrationTimelineViewDemo() {
     );
   return (
     <>
-      <CatalogExample label="Wide" viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}>
+      <CatalogExample
+        label="Wide, Opens at the End"
+        viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
         {view('grid')}
       </CatalogExample>
-      <CatalogExample label="Phone" viewport={{ width: 'compact', height: 'app', frame: 'solid', overflow: 'hidden' }}>
+      <CatalogExample
+        label="Phone, Opens on the Current Wave"
+        viewport={{ width: 'compact', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
         {view('paged')}
       </CatalogExample>
       {/* The shared TicketRow's orchestration line, as a list row and as a narrow card. */}

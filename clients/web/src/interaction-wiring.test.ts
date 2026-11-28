@@ -213,7 +213,7 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
   it('keeps main.tsx as a bounded side-effect bootstrap', () => {
     // HS2-2055AY/HS2-7DBJMS: Kerf overlay wiring and remote approval remain in the bounded browser entry.
     // HS2-ZF70Y9 added the host-gated `/ux-demo` branch ahead of the app boot.
-    expect(main.split('\n')).toHaveLength(67);
+    expect(main.split('\n')).toHaveLength(69);
     // The catalog boot is not awaited: its chunk imports this entry chunk, and awaiting it from the
     // entry's top-level await deadlocks both modules (HS2-ZF70Y9).
     expect(main).toContain(
@@ -237,6 +237,9 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
     // The single page-lifetime scroll-divider instance lives at the entry (HS2-TF76Z2).
     expect(main).toContain('void wireScrollDividers(appRoot, { targets: [TERMINAL_VISIBILITY_SCROLL_TARGET] });');
     expect(runtime).not.toContain('wireScrollDividers(');
+    // HS2-FQCK92: Kerf, wired once at the browser root, owns the timeline's scroll placement.
+    expect(main.match(/wireColumnTracks\(appRoot\)/g)).toHaveLength(1);
+    expect(runtime).not.toContain('wireColumnTracks(');
     // SplitView's page-lifetime resize wiring contract lives beside it (HS2-3B8345) and routes standalone
     // region commits to their owners (HS2-BS0XFK).
     expect(main).toContain('void wireResizableRegions(appRoot, { onCommit: regionCommitRoutes.commit });');

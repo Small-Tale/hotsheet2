@@ -1,6 +1,6 @@
 import './ticket-board.css';
 
-import { ColumnTrack } from '@kerfjs/ui/column-track';
+import { ColumnTrack, type ColumnTrackStart } from '@kerfjs/ui/column-track';
 import { px } from '@kerfjs/ui/css-values';
 
 import { VIEWS_AND_SAVED_VIEWS_TARGETS } from '../interaction-attrs/views-and-saved-views';
@@ -21,9 +21,10 @@ export interface TicketBoardProps {
   label?: string;
   emptyState?: TicketEmptyStateProps;
   layout?: TicketBoardLayout;
+  start?: ColumnTrackStart;
 }
 
-export function TicketBoard({ columns, label = 'Ticket board', emptyState, layout = 'grid' }: TicketBoardProps) {
+export function TicketBoard({ columns, label = 'Ticket board', emptyState, layout = 'grid', start }: TicketBoardProps) {
   // A layout switch remounts the board so a paged scroll offset never strands the grid mid-column.
   const empty = columns.every((column) => (column.totalCount ?? column.tickets.length) === 0);
   return (
@@ -37,7 +38,7 @@ export function TicketBoard({ columns, label = 'Ticket board', emptyState, layou
       aria-multiselectable="true"
       aria-label={label}
     >
-      <ColumnTrack layout={layout === 'grid' ? 'scroll' : 'paged'} minColumnWidth={px(250)} peek={px(24)}>
+      <ColumnTrack layout={layout === 'grid' ? 'scroll' : 'paged'} start={start} minColumnWidth={px(250)} peek={px(24)}>
         {/* Each column carries its own continuation so every column paginates independently (HS2-8NBGBX). */}
         {columns.map((column) => (
           <TicketBoardColumn {...column} selectionRoot={false} />

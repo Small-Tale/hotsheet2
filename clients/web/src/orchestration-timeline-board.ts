@@ -496,7 +496,7 @@ export function timelineColumns(
     .reverse();
 }
 
-/** The id of the column a phone opens on: Working Now, or the first proposed wave. */
+/** The id of the current wave: Working Now, or the first proposed wave. */
 export function startColumnId(timeline: OrchestrationTimeline): string | undefined {
   const wave =
     timeline.waves.find((candidate) => candidate.kind === 'working_now') ??

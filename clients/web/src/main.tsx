@@ -13,6 +13,7 @@ import './style.css';
 
 import { wirePinnablePopover } from '@kerfjs/ui/surface-scaffold';
 import { wireChoiceChips } from '@kerfjs/ui/wire-choice-chips';
+import { wireColumnTracks } from '@kerfjs/ui/wire-column-tracks';
 import { wireCornerStatus } from '@kerfjs/ui/wire-corner-status';
 import { wireForms } from '@kerfjs/ui/wire-forms';
 import { wireOverlaySheets } from '@kerfjs/ui/wire-overlay-sheets';
@@ -47,6 +48,7 @@ else {
   // Kerf panes, NavStacks, TabScaffolds, and TabBar strips draw their chrome dividers only while content
   // scrolls beneath them; one page-lifetime instance at the application root (HS2-TAZJ0V, HS2-TF76Z2).
   void wireScrollDividers(appRoot, { targets: [TERMINAL_VISIBILITY_SCROLL_TARGET] });
+  void wireColumnTracks(appRoot);
   // Opens the corner loading status in the top layer whenever it renders (KF-PZCPHQ, HS2-5C4Y5Q).
   void wireCornerStatus(appRoot);
   // SplitView's wiring contract (HS2-3B8345) and every standalone ResizableRegion, one delegated root

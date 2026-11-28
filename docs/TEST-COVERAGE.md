@@ -5806,7 +5806,8 @@ ticketing, extsync, CLI, MCP and server suites, and the OpenAPI routes are regen
   first-run empty state, the proposed plan, a dispatch arriving through the long poll,
   column order with Working Now and Done in view, cards, the inspector's Pause and
   Resume, prerequisites, 1440, 1100 and 390 widths with wide-narrow-wide, and group
-  collapse. The decision state is covered by unit tests and the UX catalog
+  collapse. The Kerf track holds the chosen starting wave until a sideways scroll,
+  then preserves the person’s position through same-layout resizes (HS2-FQCK92). The decision state is covered by unit tests and the UX catalog
   (`orchestration-demo.tsx`). The permission state runs against the real server
   (HS2-DBQSWB): the run route refuses the scheduler with a real orchestrator request, the
   pass's `permission_required` decision names it, and Show Request opens Pending with

@@ -2245,9 +2245,9 @@
         },
         "state": [],
         "wiring": {
-          "required": false,
-          "helpers": [],
-          "obligations": []
+          "required": true,
+          "helpers": ["wireColumnTracks"],
+          "obligations": ["Wire the browser root once so the board opens at its declared column."]
         },
         "responsive": {
           "owner": "not-applicable",
