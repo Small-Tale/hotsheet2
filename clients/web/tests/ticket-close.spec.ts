@@ -268,6 +268,7 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
       // The web client identifies itself as the human actor on closes (HS2-XF81CJ, HS2-62G365).
       actor: { role: 'human' },
     });
+  await page.setViewportSize({ width: 1080, height: 900 });
   const inspector = page.locator('#app-right-rail'),
     outcome = inspector.locator('[data-component="ticket-duplicate-target"]');
   await expect(outcome).toContainText('Duplicate Of');
@@ -276,7 +277,6 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
   await expect(outcome).not.toContainText('git-target:canonical');
   const staleDialog = page.locator('[data-component="not-working-dialog"]');
   if (await staleDialog.isVisible()) await staleDialog.getByRole('button', { name: 'Cancel' }).click();
-  await page.setViewportSize({ width: 1080, height: 900 });
   await page.screenshot({ path: 'target/visual-captures/hs2-95jesx-duplicate-of-details-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 700 });
   await expect(outcome).toBeVisible();
