@@ -280,76 +280,173 @@ mod tests {
         }
     }
 
-    /// HS2-1639Q0: the server's own terminal path, end to end through `after_pass`: the live
-    /// terminals' claim worker ids come from the real terminal manager (a spawned terminal
-    /// launched with `HOTSHEET_WORKER_ID`), push-capable sessions from the drive registry and
-    /// its push adapter, and only the project's terminal whose worker lost the claim is told,
-    /// once. A terminal of another project with the same worker is not.
-    #[tokio::test]
-    async fn hs2_1639q0_after_pass_tells_the_losing_terminal_through_the_server_reach() {
-        use hotsheet_sync::LockExt;
+    struct ServerFixture {
+        app: AppState,
+        store: FsStore,
+        lost: ClaimConflict,
+        project: std::path::PathBuf,
+        other_project: std::path::PathBuf,
+        _dir: tempfile::TempDir,
+    }
 
-        let lost = conflict("HS-1", "claude-a", "Build agent");
-        let (dir, store) = store_with(std::slice::from_ref(&lost));
-        let project = dir.path().join("project");
-        let other_project = dir.path().join("other");
-        std::fs::create_dir_all(&project).unwrap();
-        std::fs::create_dir_all(&other_project).unwrap();
-        let app = crate::AppState::new(
-            FsStore::init(dir.path().join("app-store"), &StoreMetadata::new("HS")).unwrap(),
-            "secret".into(),
-        )
-        .unwrap()
-        .with_machine_home(dir.path().join("home"));
-        let mut terminals = Vec::new();
-        let mut sent = Vec::new();
-        for (id, root, worker) in [
-            ("t-loser", &project, "claude-a"),
-            ("t-other", &project, "claude-b"),
-            ("t-elsewhere", &other_project, "claude-a"),
-        ] {
-            let mut spec = hotsheet_terminals::TermSpec::new("cat");
-            spec.env = vec![(hotsheet_aitools::WORKER_ID_ENV.into(), worker.into())];
-            terminals.push(
-                app.terminals
-                    .get_or_spawn((root.display().to_string(), id.to_string()), spec)
-                    .unwrap(),
-            );
-            app.drive_registry
-                .lock_or_recover()
-                .register(hotsheet_aitools::Connection {
-                    id: id.into(),
-                    project: root.display().to_string(),
-                    tool: "codex".into(),
-                    role: hotsheet_aitools::Role::Worker,
-                    transport: hotsheet_aitools::Transport::AppServer,
-                    pid: None,
-                    started_at_ms: 1,
-                });
-            let record = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-            app.session_pushes.lock_or_recover().insert(
-                id.into(),
-                std::sync::Arc::new(RecordingPush {
-                    sent: record.clone(),
-                }),
-            );
-            sent.push((id, record));
-        }
-        assert_eq!(after_pass(&app, &project, store.root()).await, 1);
-        for (id, record) in &sent {
-            let got = record.lock().unwrap().clone();
-            if *id == "t-loser" {
-                assert_eq!(got, vec![message(&lost)]);
-            } else {
-                assert!(got.is_empty(), "{id} was told: {got:?}");
+    impl ServerFixture {
+        fn new() -> Self {
+            let lost = conflict("HS-1", "claude-a", "Build agent");
+            let (dir, store) = store_with(std::slice::from_ref(&lost));
+            let project = dir.path().join("project");
+            let other_project = dir.path().join("other");
+            std::fs::create_dir_all(&project).unwrap();
+            std::fs::create_dir_all(&other_project).unwrap();
+            let app = AppState::new(
+                FsStore::init(dir.path().join("app-store"), &StoreMetadata::new("HS")).unwrap(),
+                "secret".into(),
+            )
+            .unwrap()
+            .with_machine_home(dir.path().join("home"));
+            Self {
+                app,
+                store,
+                lost,
+                project,
+                other_project,
+                _dir: dir,
             }
         }
-        assert!(pending_conflicts(&store).is_empty(), "acknowledged");
-        // Told once: a second pass has nothing to deliver.
-        assert_eq!(after_pass(&app, &project, store.root()).await, 0);
-        assert_eq!(sent[0].1.lock().unwrap().len(), 1);
+
+        fn sessions(&self) -> [(&'static str, &Path, &'static str); 3] {
+            [
+                ("t-loser", &self.project, "claude-a"),
+                ("t-other", &self.project, "claude-b"),
+                ("t-elsewhere", &self.other_project, "claude-a"),
+            ]
+        }
+
+        async fn assert_push_once(&self) {
+            use hotsheet_sync::LockExt;
+
+            let sent = self.sessions().map(|(id, root, _)| {
+                self.app
+                    .drive_registry
+                    .lock_or_recover()
+                    .register(hotsheet_aitools::Connection {
+                        id: id.into(),
+                        project: root.display().to_string(),
+                        tool: "codex".into(),
+                        role: hotsheet_aitools::Role::Worker,
+                        transport: hotsheet_aitools::Transport::AppServer,
+                        pid: None,
+                        started_at_ms: 1,
+                    });
+                let record = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+                self.app.session_pushes.lock_or_recover().insert(
+                    id.into(),
+                    std::sync::Arc::new(RecordingPush {
+                        sent: record.clone(),
+                    }),
+                );
+                (id, record)
+            });
+            assert_eq!(
+                after_pass(&self.app, &self.project, self.store.root()).await,
+                1
+            );
+            assert!(pending_conflicts(&self.store).is_empty(), "acknowledged");
+            assert_eq!(
+                after_pass(&self.app, &self.project, self.store.root()).await,
+                0
+            );
+            for (id, record) in sent {
+                let got = record.lock().unwrap().clone();
+                if id == "t-loser" {
+                    assert_eq!(got, vec![message(&self.lost)]);
+                } else {
+                    assert!(got.is_empty(), "{id} was told: {got:?}");
+                }
+            }
+        }
+    }
+
+    /// HS2-1639Q0: `after_pass` reads claim worker IDs from the server's live
+    /// in-process PTYs and routes the message through the drive registry.
+    #[tokio::test]
+    async fn hs2_1639q0_after_pass_tells_the_losing_terminal_through_the_server_reach() {
+        let fixture = ServerFixture::new();
+        let terminals = fixture.sessions().map(|(id, root, worker)| {
+            let mut spec = hotsheet_terminals::TermSpec::new("cat");
+            spec.env = vec![(hotsheet_aitools::WORKER_ID_ENV.into(), worker.into())];
+            fixture
+                .app
+                .terminals
+                .get_or_spawn((root.display().to_string(), id.to_string()), spec)
+                .unwrap()
+        });
+        fixture.assert_push_once().await;
         for term in terminals {
             term.kill().unwrap();
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn hs2_fpgtys_after_pass_tells_only_the_losing_broker_terminal_once() {
+        use hotsheet_terminals::{BrokerRequest, BrokerResponse, TerminalKind, TerminalManager};
+        use std::sync::Arc;
+
+        struct BrokerFixture {
+            task: tokio::task::JoinHandle<()>,
+            manager: Arc<TerminalManager>,
+        }
+
+        impl Drop for BrokerFixture {
+            fn drop(&mut self) {
+                self.task.abort();
+                for key in self.manager.list() {
+                    let _ = self.manager.kill(&key);
+                }
+            }
+        }
+
+        let mut fixture = ServerFixture::new();
+        let socket = fixture._dir.path().join("broker.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let broker = crate::terminal_broker::TerminalBroker::at(socket, "claim-push");
+        let manager = Arc::new(TerminalManager::new());
+        let mut running = BrokerFixture {
+            task: tokio::spawn(hotsheet_terminals::serve_broker(
+                listener,
+                broker.project.clone(),
+                manager.clone(),
+            )),
+            manager,
+        };
+        fixture.app = fixture.app.with_terminal_broker_at(broker.clone());
+        for (id, root, worker) in fixture.sessions() {
+            let opened = broker
+                .call(BrokerRequest::Open {
+                    id: id.into(),
+                    kind: TerminalKind::Ai,
+                    command: "/bin/cat".into(),
+                    args: Vec::new(),
+                    cwd: Some(root.display().to_string()),
+                    env: vec![(hotsheet_aitools::WORKER_ID_ENV.into(), worker.into())],
+                    replay_bytes: None,
+                    push: None,
+                })
+                .await
+                .unwrap();
+            let BrokerResponse::Terminal { info } = opened else {
+                panic!("broker did not open {id}: {opened:?}");
+            };
+            assert!(info.alive, "{id}");
+        }
+        assert_eq!(
+            fixture.app.terminals.count(),
+            0,
+            "all PTYs live in the broker"
+        );
+        fixture.assert_push_once().await;
+        assert_eq!(broker.kill_all().await.unwrap(), 3);
+        running.task.abort();
+        assert!((&mut running.task).await.unwrap_err().is_cancelled());
     }
 }
