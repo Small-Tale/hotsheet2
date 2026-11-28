@@ -347,8 +347,6 @@ pub struct TicketSourceTicket {
     pub close_reason: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "25")]
     pub duplicate_of: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "26")]
-    pub transfer: ::core::option::Option<TicketSourceTransfer>,
     #[prost(string, repeated, tag = "27")]
     pub assignees: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(message, repeated, tag = "28")]
@@ -381,6 +379,18 @@ pub struct TicketSourceTicket {
     pub follow_ups: ::prost::alloc::vec::Vec<TicketSourceProjectRef>,
     #[prost(message, repeated, tag = "42")]
     pub orchestration_links: ::prost::alloc::vec::Vec<TicketSourceOrchestrationLink>,
+    #[prost(string, optional, tag = "43")]
+    pub transfer_operation_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "44")]
+    pub transferred_from: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "45")]
+    pub copied_from: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "46")]
+    pub claim_started_at: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "47")]
+    pub legacy_number: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(uint32, optional, tag = "48")]
+    pub source_schema: ::core::option::Option<u32>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TicketSourceProjectRef {

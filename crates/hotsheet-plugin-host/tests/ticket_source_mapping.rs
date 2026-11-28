@@ -140,3 +140,100 @@ fn hs2_5p32mr_invalid_model_values_fail_without_reflecting_raw_values() {
     .unwrap_err();
     assert_eq!(error.code, code::INVALID_ARGUMENT);
 }
+
+#[test]
+fn hs2_5p32mr_ticket_projection_preserves_external_markers_and_media() {
+    use hotsheet_plugin_host::ticket_source_ticket::{decode_ticket, encode_ticket};
+    use v1::ticket_source_annotation::Shape;
+
+    let id = v1::TicketSourceRef {
+        connection_id: "source-a".into(),
+        native_id: "007".into(),
+    };
+    let point = |x, y| v1::TicketSourcePoint { x, y };
+    let bounds = v1::TicketSourceRectangle {
+        x: 1,
+        y: 1,
+        width: 20,
+        height: 10,
+    };
+    let response = v1::TicketSourceTicket {
+        ticket: Some(id.clone()),
+        native_url: Some("https://example.invalid/issues/007".into()),
+        concurrency_token: Some("W/\"synthetic-007\"".into()),
+        slug: "SYN-7".into(),
+        title: "Synthetic ticket".into(),
+        details: "Synthetic details".into(),
+        category: "bug".into(),
+        priority: "default".into(),
+        status: "started".into(),
+        latest_confidence: Some(0),
+        transfer_operation_id: Some("opaque:operation".into()),
+        transferred_from: Some("historic unqualified provenance".into()),
+        claim_started_at: Some("2026-05-01T04:00:01Z".into()),
+        source_schema: Some(2),
+        notes: vec![v1::TicketSourceNote {
+            id: "synthetic-note".into(),
+            kind: "feedback_needed".into(),
+            confidence: Some(0),
+            kind_explicit: true,
+            text: "Synthetic note".into(),
+            actor: Some(v1::TicketSourceActor {
+                role: "ai".into(),
+                id: Some("synthetic-agent".into()),
+                display_name: None,
+            }),
+            ..Default::default()
+        }],
+        attachments: vec![v1::TicketSourceAttachment {
+            id: "synthetic-file".into(),
+            filename: "synthetic.png".into(),
+            purpose: Some("correctness_evidence".into()),
+            actor: Some(v1::TicketSourceActor {
+                role: "human".into(),
+                id: Some("synthetic-reviewer".into()),
+                display_name: Some("Synthetic reviewer".into()),
+            }),
+            annotations: vec![
+                v1::TicketSourceAnnotation {
+                    id: "synthetic-arrow".into(),
+                    bounds: Some(bounds),
+                    shape: Some(Shape::Arrow(v1::TicketSourceArrow {
+                        start_head: Some("none".into()),
+                        end_head: Some("closed".into()),
+                        points: vec![point(1, 1), point(8, 9), point(14, 2)],
+                    })),
+                    ..Default::default()
+                },
+                v1::TicketSourceAnnotation {
+                    id: "synthetic-freehand".into(),
+                    bounds: Some(bounds),
+                    shape: Some(Shape::Freehand(v1::TicketSourceFreehand {
+                        points: vec![point(5, 7), point(8, 9)],
+                        closed: Some(false),
+                    })),
+                    ..Default::default()
+                },
+            ],
+            crop: Some(bounds),
+            revision: Some("opaque:revision:5".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    for transport in TRANSPORTS {
+        let reply = Payload::encode(transport, &response);
+        let ticket =
+            decode_ticket(&id.connection_id, method::GET.decode_reply(&reply).unwrap()).unwrap();
+        assert_eq!(ticket.qualified_id, "source-a:007");
+        assert_eq!(
+            ticket.transferred_from.as_deref(),
+            Some("historic unqualified provenance")
+        );
+        assert!(ticket.pending_operation_ids.is_empty());
+        assert!(ticket.auto_context.is_empty());
+        assert_eq!(encode_ticket(ticket).unwrap(), response);
+    }
+    let error = decode_ticket("another-source", response).unwrap_err();
+    assert_eq!(error.code, code::INVALID_ARGUMENT);
+}

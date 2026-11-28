@@ -146,7 +146,8 @@ message TicketSourceTicket {
   optional string closed_at = 23;
   optional string close_reason = 24;
   optional string duplicate_of = 25;
-  TicketSourceTransfer transfer = 26;
+  reserved 26;
+  reserved "transfer";
   repeated string assignees = 27;
   repeated TicketSourceReview reviews = 28;
   repeated TicketSourceNote notes = 29;
@@ -163,6 +164,12 @@ message TicketSourceTicket {
   optional uint64 started_phase_estimate_ms = 40;
   repeated TicketSourceProjectRef follow_ups = 41;
   repeated TicketSourceOrchestrationLink orchestration_links = 42;
+  optional string transfer_operation_id = 43;
+  optional string transferred_from = 44;
+  optional string copied_from = 45;
+  optional string claim_started_at = 46;
+  optional string legacy_number = 47;
+  optional uint32 source_schema = 48;
 }
 
 message TicketSourceProjectRef {

@@ -279,7 +279,7 @@ pub fn decode_update(
     ))
 }
 
-fn encode_actor(actor: &NoteActor) -> Result<v1::TicketSourceActor, PluginError> {
+pub(crate) fn encode_actor(actor: &NoteActor) -> Result<v1::TicketSourceActor, PluginError> {
     Ok(v1::TicketSourceActor {
         role: enum_name(actor.role)?,
         id: actor.id.clone(),
@@ -287,7 +287,7 @@ fn encode_actor(actor: &NoteActor) -> Result<v1::TicketSourceActor, PluginError>
     })
 }
 
-fn decode_actor(actor: v1::TicketSourceActor) -> Result<NoteActor, PluginError> {
+pub(crate) fn decode_actor(actor: v1::TicketSourceActor) -> Result<NoteActor, PluginError> {
     Ok(NoteActor {
         role: parse_enum("actor role", actor.role)?,
         id: actor.id,
@@ -338,28 +338,31 @@ fn sort_name(sort: SortKey) -> &'static str {
     }
 }
 
-fn parse_enum<T: DeserializeOwned>(field: &str, value: String) -> Result<T, PluginError> {
+pub(crate) fn parse_enum<T: DeserializeOwned>(
+    field: &str,
+    value: String,
+) -> Result<T, PluginError> {
     T::deserialize(StringDeserializer::<serde::de::value::Error>::new(value))
         .map_err(|_| invalid(field))
 }
 
-fn parse<T: std::str::FromStr>(field: &str, value: &str) -> Result<T, PluginError> {
+pub(crate) fn parse<T: std::str::FromStr>(field: &str, value: &str) -> Result<T, PluginError> {
     value.parse().map_err(|_| invalid(field))
 }
 
-fn enum_name<T: Serialize>(value: T) -> Result<String, PluginError> {
+pub(crate) fn enum_name<T: Serialize>(value: T) -> Result<String, PluginError> {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(name)) => Ok(name),
         _ => Err(PluginError::internal("expected a ticket model enum name")),
     }
 }
 
-fn confidence(field: &str, value: u32) -> Result<u8, PluginError> {
+pub(crate) fn confidence(field: &str, value: u32) -> Result<u8, PluginError> {
     Confidence::new(u64::from(value))
         .map(Confidence::get)
         .map_err(|_| invalid(field))
 }
 
-fn invalid(field: &str) -> PluginError {
+pub(crate) fn invalid(field: &str) -> PluginError {
     PluginError::invalid_argument(format!("invalid ticket-source {field}"))
 }

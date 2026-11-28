@@ -13726,9 +13726,6 @@ impl serde::Serialize for TicketSourceTicket {
         if self.duplicate_of.is_some() {
             len += 1;
         }
-        if self.transfer.is_some() {
-            len += 1;
-        }
         if !self.assignees.is_empty() {
             len += 1;
         }
@@ -13775,6 +13772,24 @@ impl serde::Serialize for TicketSourceTicket {
             len += 1;
         }
         if !self.orchestration_links.is_empty() {
+            len += 1;
+        }
+        if self.transfer_operation_id.is_some() {
+            len += 1;
+        }
+        if self.transferred_from.is_some() {
+            len += 1;
+        }
+        if self.copied_from.is_some() {
+            len += 1;
+        }
+        if self.claim_started_at.is_some() {
+            len += 1;
+        }
+        if self.legacy_number.is_some() {
+            len += 1;
+        }
+        if self.source_schema.is_some() {
             len += 1;
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceTicket", len)?;
@@ -13853,9 +13868,6 @@ impl serde::Serialize for TicketSourceTicket {
         if let Some(v) = self.duplicate_of.as_ref() {
             struct_ser.serialize_field("duplicateOf", v)?;
         }
-        if let Some(v) = self.transfer.as_ref() {
-            struct_ser.serialize_field("transfer", v)?;
-        }
         if !self.assignees.is_empty() {
             struct_ser.serialize_field("assignees", &self.assignees)?;
         }
@@ -13905,6 +13917,24 @@ impl serde::Serialize for TicketSourceTicket {
         }
         if !self.orchestration_links.is_empty() {
             struct_ser.serialize_field("orchestrationLinks", &self.orchestration_links)?;
+        }
+        if let Some(v) = self.transfer_operation_id.as_ref() {
+            struct_ser.serialize_field("transferOperationId", v)?;
+        }
+        if let Some(v) = self.transferred_from.as_ref() {
+            struct_ser.serialize_field("transferredFrom", v)?;
+        }
+        if let Some(v) = self.copied_from.as_ref() {
+            struct_ser.serialize_field("copiedFrom", v)?;
+        }
+        if let Some(v) = self.claim_started_at.as_ref() {
+            struct_ser.serialize_field("claimStartedAt", v)?;
+        }
+        if let Some(v) = self.legacy_number.as_ref() {
+            struct_ser.serialize_field("legacyNumber", v)?;
+        }
+        if let Some(v) = self.source_schema.as_ref() {
+            struct_ser.serialize_field("sourceSchema", v)?;
         }
         struct_ser.end()
     }
@@ -13957,7 +13987,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
             "closeReason",
             "duplicate_of",
             "duplicateOf",
-            "transfer",
             "assignees",
             "reviews",
             "notes",
@@ -13985,6 +14014,18 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
             "followUps",
             "orchestration_links",
             "orchestrationLinks",
+            "transfer_operation_id",
+            "transferOperationId",
+            "transferred_from",
+            "transferredFrom",
+            "copied_from",
+            "copiedFrom",
+            "claim_started_at",
+            "claimStartedAt",
+            "legacy_number",
+            "legacyNumber",
+            "source_schema",
+            "sourceSchema",
         ];
 
         #[allow(clippy::enum_variant_names)]
@@ -14014,7 +14055,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
             ClosedAt,
             CloseReason,
             DuplicateOf,
-            Transfer,
             Assignees,
             Reviews,
             Notes,
@@ -14031,6 +14071,12 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
             StartedPhaseEstimateMs,
             FollowUps,
             OrchestrationLinks,
+            TransferOperationId,
+            TransferredFrom,
+            CopiedFrom,
+            ClaimStartedAt,
+            LegacyNumber,
+            SourceSchema,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -14077,7 +14123,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                             "closedAt" | "closed_at" => Ok(GeneratedField::ClosedAt),
                             "closeReason" | "close_reason" => Ok(GeneratedField::CloseReason),
                             "duplicateOf" | "duplicate_of" => Ok(GeneratedField::DuplicateOf),
-                            "transfer" => Ok(GeneratedField::Transfer),
                             "assignees" => Ok(GeneratedField::Assignees),
                             "reviews" => Ok(GeneratedField::Reviews),
                             "notes" => Ok(GeneratedField::Notes),
@@ -14094,6 +14139,12 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                             "startedPhaseEstimateMs" | "started_phase_estimate_ms" => Ok(GeneratedField::StartedPhaseEstimateMs),
                             "followUps" | "follow_ups" => Ok(GeneratedField::FollowUps),
                             "orchestrationLinks" | "orchestration_links" => Ok(GeneratedField::OrchestrationLinks),
+                            "transferOperationId" | "transfer_operation_id" => Ok(GeneratedField::TransferOperationId),
+                            "transferredFrom" | "transferred_from" => Ok(GeneratedField::TransferredFrom),
+                            "copiedFrom" | "copied_from" => Ok(GeneratedField::CopiedFrom),
+                            "claimStartedAt" | "claim_started_at" => Ok(GeneratedField::ClaimStartedAt),
+                            "legacyNumber" | "legacy_number" => Ok(GeneratedField::LegacyNumber),
+                            "sourceSchema" | "source_schema" => Ok(GeneratedField::SourceSchema),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -14138,7 +14189,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                 let mut closed_at__ = None;
                 let mut close_reason__ = None;
                 let mut duplicate_of__ = None;
-                let mut transfer__ = None;
                 let mut assignees__ = None;
                 let mut reviews__ = None;
                 let mut notes__ = None;
@@ -14155,6 +14205,12 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                 let mut started_phase_estimate_ms__ = None;
                 let mut follow_ups__ = None;
                 let mut orchestration_links__ = None;
+                let mut transfer_operation_id__ = None;
+                let mut transferred_from__ = None;
+                let mut copied_from__ = None;
+                let mut claim_started_at__ = None;
+                let mut legacy_number__ = None;
+                let mut source_schema__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Ticket => {
@@ -14307,12 +14363,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                             }
                             duplicate_of__ = map_.next_value()?;
                         }
-                        GeneratedField::Transfer => {
-                            if transfer__.is_some() {
-                                return Err(serde::de::Error::duplicate_field("transfer"));
-                            }
-                            transfer__ = map_.next_value()?;
-                        }
                         GeneratedField::Assignees => {
                             if assignees__.is_some() {
                                 return Err(serde::de::Error::duplicate_field("assignees"));
@@ -14415,6 +14465,44 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                             }
                             orchestration_links__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::TransferOperationId => {
+                            if transfer_operation_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("transferOperationId"));
+                            }
+                            transfer_operation_id__ = map_.next_value()?;
+                        }
+                        GeneratedField::TransferredFrom => {
+                            if transferred_from__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("transferredFrom"));
+                            }
+                            transferred_from__ = map_.next_value()?;
+                        }
+                        GeneratedField::CopiedFrom => {
+                            if copied_from__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("copiedFrom"));
+                            }
+                            copied_from__ = map_.next_value()?;
+                        }
+                        GeneratedField::ClaimStartedAt => {
+                            if claim_started_at__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("claimStartedAt"));
+                            }
+                            claim_started_at__ = map_.next_value()?;
+                        }
+                        GeneratedField::LegacyNumber => {
+                            if legacy_number__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("legacyNumber"));
+                            }
+                            legacy_number__ = map_.next_value()?;
+                        }
+                        GeneratedField::SourceSchema => {
+                            if source_schema__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("sourceSchema"));
+                            }
+                            source_schema__ =
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
                     }
                 }
                 Ok(TicketSourceTicket {
@@ -14443,7 +14531,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                     closed_at: closed_at__,
                     close_reason: close_reason__,
                     duplicate_of: duplicate_of__,
-                    transfer: transfer__,
                     assignees: assignees__.unwrap_or_default(),
                     reviews: reviews__.unwrap_or_default(),
                     notes: notes__.unwrap_or_default(),
@@ -14460,6 +14547,12 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                     started_phase_estimate_ms: started_phase_estimate_ms__,
                     follow_ups: follow_ups__.unwrap_or_default(),
                     orchestration_links: orchestration_links__.unwrap_or_default(),
+                    transfer_operation_id: transfer_operation_id__,
+                    transferred_from: transferred_from__,
+                    copied_from: copied_from__,
+                    claim_started_at: claim_started_at__,
+                    legacy_number: legacy_number__,
+                    source_schema: source_schema__,
                 })
             }
         }
