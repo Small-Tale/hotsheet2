@@ -2,7 +2,9 @@
 //! routes the CLI, server and MCP share, and one active run per ticket of a project
 //! against a real git ticket store.
 use hotsheet_model::Ticket;
-use hotsheet_ticketing::orchestration::{RunError, RunState, SiteError, TargetAction};
+use hotsheet_ticketing::orchestration::{
+    PolicyStore, RunError, RunState, SetPolicy, SiteError, TargetAction,
+};
 use hotsheet_ticketing::{NewTicket, ops};
 use serde_json::{Value, json};
 
@@ -477,4 +479,119 @@ fn hs2_naa3hv_make_home_route_moves_the_home_and_its_policy_entries() {
     assert_eq!(back["previous_home"], id(2));
     assert_eq!(back["targets"][1]["site_of"], id(1));
     assert_eq!(back["targets"][0]["site_of"], Value::Null);
+}
+
+#[test]
+fn hs2_skeaa4_make_home_restores_grouping_after_policy_conflict() {
+    struct InterleavedRng<F> {
+        update_policy: Option<F>,
+        rng: Rng,
+    }
+
+    impl<F: FnOnce()> hotsheet_ticketing::Rng for InterleavedRng<F> {
+        fn next_u128(&mut self) -> u128 {
+            if let Some(update_policy) = self.update_policy.take() {
+                update_policy();
+            }
+            hotsheet_ticketing::Rng::next_u128(&mut self.rng)
+        }
+    }
+
+    let m = machine(10, false, unsupported);
+    let mut rng = Rng(300);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let targets = format!("/checkouts/{}/orchestration/targets", m.owner.id);
+    let mut revision = Value::Null;
+    for (target, label, site_of) in [
+        (1, "Widgets", None),
+        (2, "Widgets laptop", Some(id(1))),
+        (3, "Widgets desktop", Some(id(1))),
+    ] {
+        let view = m
+            .runtime
+            .request(
+                "POST",
+                &targets,
+                &json!({
+                    "expected_revision":revision,"target_id":id(target),"label":label,"site_of":site_of,
+                }),
+                &mut tx,
+            )
+            .unwrap();
+        revision = view["revision"].clone();
+    }
+    let original = m.runtime.declarations(&m.owner.id).unwrap();
+    let person = json!({"role":"human","id":"maintainer"});
+    m.runtime
+        .request(
+            "PUT",
+            &format!("/checkouts/{}/orchestration/policy", m.owner.id),
+            &json!({"expected_revision":null,"actor":person,"policy":{
+                "targets":[{"target_id":id(1),"max_sessions":1}]
+            }}),
+            &mut tx,
+        )
+        .unwrap();
+    let policy = m.runtime.policy(&m.owner.id).unwrap();
+    let mut edited = policy.policy.unwrap();
+    edited.targets[0].max_sessions = Some(2);
+    let concurrent_policy = SetPolicy {
+        expected_revision: policy.revision,
+        policy: edited.clone(),
+    };
+    let mut saved = None;
+    let mut interleaved = InterleavedRng {
+        // Persist an independent policy change as make-home mints the new manifest
+        // revision, after it has read the old policy and before its policy write.
+        update_policy: Some(|| {
+            saved = Some(
+                PolicyStore::new(Path::new(&m.owner.root))
+                    .set(
+                        concurrent_policy,
+                        None,
+                        &mut Transaction {
+                            clock: &Clock,
+                            rng: &mut Rng(500),
+                        },
+                    )
+                    .unwrap(),
+            );
+        }),
+        rng: Rng(400),
+    };
+    let make_home = format!("{targets}/{}/make-home", id(2));
+    let conflict = m
+        .runtime
+        .request(
+            "POST",
+            &make_home,
+            &json!({"expected_revision":revision,"actor":person}),
+            &mut Transaction {
+                clock: &Clock,
+                rng: &mut interleaved,
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(conflict, OrchestrationError::Conflict));
+
+    let restored = m.runtime.declarations(&m.owner.id).unwrap();
+    assert_eq!(restored.targets, original.targets);
+    assert_ne!(restored.revision, original.revision);
+    assert_eq!(m.runtime.policy(&m.owner.id).unwrap(), saved.unwrap());
+
+    let retried = m
+        .runtime
+        .request(
+            "POST",
+            &make_home,
+            &json!({"expected_revision":restored.revision,"actor":person}),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(retried["previous_home"], id(1));
+    edited.targets[0].target_id = id(2);
+    assert_eq!(m.runtime.policy(&m.owner.id).unwrap().policy, Some(edited));
 }
