@@ -1089,6 +1089,7 @@ mod permission_tests {
         to_client: Sender<String>,
         inbound: Receiver<String>,
         from_client: Sender<Value>,
+        reader_closed: Sender<()>,
     }
     struct PeerWriter {
         to_client: Sender<String>,
@@ -1112,10 +1113,18 @@ mod permission_tests {
             Ok(())
         }
     }
-    struct PeerReader(Receiver<String>);
+    struct PeerReader {
+        inbound: Receiver<String>,
+        closed: Sender<()>,
+    }
     impl RpcReader for PeerReader {
         fn recv(&mut self) -> std::io::Result<Option<String>> {
-            Ok(self.0.recv().ok().filter(|line| line != EOF))
+            Ok(self.inbound.recv().ok().filter(|line| line != EOF))
+        }
+    }
+    impl Drop for PeerReader {
+        fn drop(&mut self) {
+            let _ = self.closed.send(());
         }
     }
     impl RpcTransport for FakePeer {
@@ -1125,8 +1134,26 @@ mod permission_tests {
                     to_client: self.to_client,
                     from_client: self.from_client,
                 }),
-                Box::new(PeerReader(self.inbound)),
+                Box::new(PeerReader {
+                    inbound: self.inbound,
+                    closed: self.reader_closed,
+                }),
             )
+        }
+    }
+
+    // The fake writer also holds an inbound sender, so EOF must be explicit.
+    struct PeerShutdown {
+        to_client: Sender<String>,
+        reader_closed: Receiver<()>,
+    }
+    impl Drop for PeerShutdown {
+        fn drop(&mut self) {
+            let _ = self.to_client.send(EOF.into());
+            let closed = self.reader_closed.recv_timeout(WAIT);
+            if !std::thread::panicking() {
+                closed.expect("synthetic ACP reader exited after EOF");
+            }
         }
     }
 
@@ -1137,16 +1164,23 @@ mod permission_tests {
         bridge: Arc<SharedPermissionBridge>,
         asked: Receiver<Request>,
         removed: Receiver<Request>,
+        _peer_shutdown: PeerShutdown,
     }
 
     fn harness(policy_timeout: Option<Duration>, turn_timeout: Duration) -> Harness {
         let (to_client, inbound) = channel();
         let (from_client_tx, from_client) = channel();
+        let (reader_closed, closed) = channel();
+        let peer_shutdown = PeerShutdown {
+            to_client: to_client.clone(),
+            reader_closed: closed,
+        };
         let session = AcpSession::connect_with_turn_timeout(
             Box::new(FakePeer {
                 to_client: to_client.clone(),
                 inbound,
                 from_client: from_client_tx,
+                reader_closed,
             }),
             turn_timeout,
         )
@@ -1181,6 +1215,7 @@ mod permission_tests {
             bridge,
             asked,
             removed,
+            _peer_shutdown: peer_shutdown,
         }
     }
 

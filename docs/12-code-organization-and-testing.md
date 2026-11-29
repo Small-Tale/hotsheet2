@@ -713,6 +713,9 @@ A single literal merged report across Rust + TS + (later) Swift is impractical, 
 
 ### 12.7.6 Fixtures & CI
 
+- **ACP permission fixtures (HS2-AW2PE0):** the synthetic peer's guard sends
+  EOF and waits for its reader to exit at fixture teardown. The peer can still
+  send requests after the session ends when a scenario needs that sequence.
 - **CLI launch fixture artifact (HS2-B14HYW):** before package-scoped CLI tests,
   build once with `cargo build -p hotsheet-server -p hotsheet-cli --bins --features
 hotsheet-aitools/test-permission-vault`, then run `cargo nextest run -p hotsheet-cli`.
