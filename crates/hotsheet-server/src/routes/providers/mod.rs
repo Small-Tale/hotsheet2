@@ -1086,12 +1086,8 @@ fn resolve_provider(
     };
     // Resolve the current credential in the host before launching an installed process.
     let kind = read.connection().provider.as_str();
-    let eligible_for_install = match route {
-        ProviderRoute::Native => false,
-        ProviderRoute::Create => kind == "gitlab",
-        _ => matches!(kind, "github" | "gitlab" | "jira"),
-    };
-    if eligible_for_install
+    if route != ProviderRoute::Native
+        && matches!(kind, "github" | "gitlab" | "jira")
         && state.injected_providers.get(connection_id).is_err()
         && let Some(host) = hotsheet_plugin_host::PluginHost::approved_installed_ticket_source(
             state.machine_home(),

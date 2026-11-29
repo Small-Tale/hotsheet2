@@ -47,9 +47,11 @@ installed keyset reads when the package advertises them. The host continues to
 merge sources and owns the outward continuation cursor. The host also owns the
 Jira outbox and pending projection. An approved Jira runtime declaring
 write-behind supplies the underlying reads, with native fallback for older
-packages. An approved GitLab package advertising Create also handles normal
-ticket creation after the host validates the request and selects the connection.
-A dispatched create error returns to the caller without a second write.
+packages. Approved GitHub, GitLab and Jira packages advertising Create also
+handle normal ticket creation after the host validates the request and selects
+the connection. GitHub App refresh completes in the host first. Jira creation
+is immediate with the outbox enabled. A dispatched error, including a Jira
+readback error after an accepted write, returns to the caller directly.
 Authenticated GitHub webhooks still use their native provider path.
 General server and orchestration routing awaits the shared lifecycle and full
 upgrade verification in HS2-5P32MR.

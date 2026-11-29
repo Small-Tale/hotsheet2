@@ -21,6 +21,8 @@ mod collection;
 mod github_app;
 #[path = "installed_ticket_source/gitlab_create.rs"]
 mod gitlab_create;
+#[path = "installed_ticket_source/jira_create.rs"]
+mod jira_create;
 #[path = "installed_ticket_source/jira_overlay.rs"]
 mod jira_overlay;
 #[path = "../../test-support/workspace_bin.rs"]

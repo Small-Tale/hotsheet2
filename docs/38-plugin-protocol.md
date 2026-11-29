@@ -311,10 +311,11 @@ checkout read path. With a Jira outbox the host supplies the pending projection
 on top of a package that declares write-behind. Packages without that capability
 use the native provider for the underlying read.
 
-The standalone GitLab Create route selects an approved package when its
-description advertises `create`. The host prepares the validated draft and
-mutation context. Older packages use the native create path. The route
-returns a dispatched runtime error directly.
+The standalone GitHub, GitLab and Jira Create route selects an approved
+package when its description advertises `create`. The host prepares the
+validated draft and mutation context. Older packages use the native create
+path. The route returns a dispatched runtime error directly, including a
+Jira detail readback error after Jira accepted the creation.
 
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the

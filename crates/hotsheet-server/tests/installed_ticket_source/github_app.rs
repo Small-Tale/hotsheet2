@@ -1,4 +1,4 @@
-//! HS2-5P32MR: refresh and source ownership stay in the host before GitHub detail RPC.
+//! HS2-5P32MR: refresh and source ownership stay in the host before GitHub RPC.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -12,13 +12,16 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::{Value, json};
 
 use super::{
-    SECRET, TITLE, check_detail, respond, serve_read, stage_server, start_server, workspace_bin,
+    SECRET, TITLE, check_detail, read_synthetic_request, respond, respond_with_status, serve_read,
+    stage_server, start_server, workspace_bin,
 };
 
 const APP_REF: &str = "synthetic-github-app";
 const CLIENT_ID: &str = "Iv1synthetic5p32mr";
 const REFRESH: &str = "synthetic-github-refresh";
 const RENEWED: &str = "synthetic-github-renewed";
+const CREATE_TOKEN: &str = "synthetic-github-create-token";
+const CREATE_BODY: &str = "Synthetic GitHub creation";
 
 #[test]
 fn hs2_5p32mr_installed_github_detail_refreshes_before_start_and_rechecks_source() {
@@ -60,6 +63,34 @@ fn hs2_5p32mr_installed_github_detail_refreshes_before_start_and_rechecks_source
     );
     // The next request opens a new process with the persisted fresh token and no refresh.
     check_detail(&url, "legacy-github", "42");
+
+    fs::remove_dir(&data).expect("clear the isolated process marker");
+    seed_expired_bundle(&home, &origin);
+    let response = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .post(&format!("{url}/providers/legacy-github/tickets"))
+        .set("x-hotsheet-secret", SECRET)
+        .set("content-type", "application/json")
+        .send_string(
+            &json!({
+                "title":TITLE,"details":CREATE_BODY,"category":"task","priority":"high",
+                "tags":["fixture"]
+            })
+            .to_string(),
+        )
+        .expect("approved creation after refresh");
+    assert_eq!(response.status(), 201);
+    let created: Value = serde_json::from_reader(response.into_reader()).unwrap();
+    assert_eq!(created["qualified_id"], "legacy-github:43");
+    assert_eq!(created["title"], TITLE);
+    assert_eq!(created["details"], CREATE_BODY);
+    assert_eq!(created["priority"], "high");
+    assert_eq!(created["tags"], json!(["fixture"]));
+    assert!(
+        data.is_dir(),
+        "the refreshed credential reached the create package"
+    );
 
     fs::remove_dir(&data).expect("clear the isolated process marker");
     seed_expired_bundle(&home, &origin);
@@ -123,6 +154,29 @@ fn serve_github(listener: TcpListener, config: ProviderConfigRegistry) {
         serve_read(&listener, ISSUE, &issue, auth);
         serve_read(&listener, &format!("{ISSUE}/comments"), "[]", auth);
     }
+    serve_refresh(&listener, || {}, CREATE_TOKEN);
+    let (mut stream, _) = listener.accept().expect("receive the GitHub create");
+    let bearer = format!("Bearer {CREATE_TOKEN}");
+    let request = read_synthetic_request(&stream, ("authorization", bearer.as_str())).unwrap();
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, "/api/v3/repos/synthetic/project/issues");
+    let draft: Value = serde_json::from_slice(&request.body).unwrap();
+    assert_eq!(draft["title"], TITLE);
+    assert_eq!(draft["body"], CREATE_BODY);
+    assert_eq!(
+        draft["labels"],
+        json!(["category:task", "fixture", "priority:high"])
+    );
+    respond_with_status(
+        &mut stream,
+        "201 Created",
+        &json!({"number":43,"title":TITLE,"body":CREATE_BODY,"state":"open",
+                "html_url":"https://github.example.invalid/synthetic/project/issues/43",
+                "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:01:00Z",
+                "labels":[{"name":"category:task"},{"name":"priority:high"},{"name":"fixture"}],
+                "assignees":[]})
+        .to_string(),
+    );
     serve_refresh(
         &listener,
         || {
