@@ -1,5 +1,4 @@
 impl serde::Serialize for Cancel {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -11,15 +10,12 @@ impl serde::Serialize for Cancel {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.Cancel", len)?;
         if self.id != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("id", ToString::to_string(&self.id).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for Cancel {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -28,7 +24,6 @@ impl<'de> serde::Deserialize<'de> for Cancel {
             "id",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Id,
         }
@@ -46,7 +41,6 @@ impl<'de> serde::Deserialize<'de> for Cancel {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -94,7 +88,6 @@ impl<'de> serde::Deserialize<'de> for Cancel {
     }
 }
 impl serde::Serialize for Capability {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -118,7 +111,6 @@ impl serde::Serialize for Capability {
     }
 }
 impl<'de> serde::Deserialize<'de> for Capability {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -128,7 +120,6 @@ impl<'de> serde::Deserialize<'de> for Capability {
             "features",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Name,
             Features,
@@ -147,7 +138,6 @@ impl<'de> serde::Deserialize<'de> for Capability {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -202,7 +192,6 @@ impl<'de> serde::Deserialize<'de> for Capability {
     }
 }
 impl serde::Serialize for CountItem {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -214,15 +203,12 @@ impl serde::Serialize for CountItem {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.CountItem", len)?;
         if self.seq != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("seq", ToString::to_string(&self.seq).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for CountItem {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -231,7 +217,6 @@ impl<'de> serde::Deserialize<'de> for CountItem {
             "seq",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Seq,
         }
@@ -249,7 +234,6 @@ impl<'de> serde::Deserialize<'de> for CountItem {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -297,7 +281,6 @@ impl<'de> serde::Deserialize<'de> for CountItem {
     }
 }
 impl serde::Serialize for CountRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -309,15 +292,12 @@ impl serde::Serialize for CountRequest {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.CountRequest", len)?;
         if self.count != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("count", ToString::to_string(&self.count).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for CountRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -326,7 +306,6 @@ impl<'de> serde::Deserialize<'de> for CountRequest {
             "count",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Count,
         }
@@ -344,7 +323,6 @@ impl<'de> serde::Deserialize<'de> for CountRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -392,7 +370,6 @@ impl<'de> serde::Deserialize<'de> for CountRequest {
     }
 }
 impl serde::Serialize for CountResponse {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -404,15 +381,12 @@ impl serde::Serialize for CountResponse {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.CountResponse", len)?;
         if self.sent != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("sent", ToString::to_string(&self.sent).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for CountResponse {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -421,7 +395,6 @@ impl<'de> serde::Deserialize<'de> for CountResponse {
             "sent",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Sent,
         }
@@ -439,7 +412,6 @@ impl<'de> serde::Deserialize<'de> for CountResponse {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -487,7 +459,6 @@ impl<'de> serde::Deserialize<'de> for CountResponse {
     }
 }
 impl serde::Serialize for EchoRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -505,15 +476,12 @@ impl serde::Serialize for EchoRequest {
             struct_ser.serialize_field("text", &self.text)?;
         }
         if !self.data.is_empty() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
-            struct_ser.serialize_field("data", pbjson::private::base64::encode(&self.data).as_str())?;
+            struct_ser.serialize_field("data", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &self.data).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for EchoRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -523,7 +491,6 @@ impl<'de> serde::Deserialize<'de> for EchoRequest {
             "data",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Text,
             Data,
@@ -542,7 +509,6 @@ impl<'de> serde::Deserialize<'de> for EchoRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -599,7 +565,6 @@ impl<'de> serde::Deserialize<'de> for EchoRequest {
     }
 }
 impl serde::Serialize for EchoResponse {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -617,15 +582,12 @@ impl serde::Serialize for EchoResponse {
             struct_ser.serialize_field("text", &self.text)?;
         }
         if !self.data.is_empty() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
-            struct_ser.serialize_field("data", pbjson::private::base64::encode(&self.data).as_str())?;
+            struct_ser.serialize_field("data", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &self.data).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for EchoResponse {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -635,7 +597,6 @@ impl<'de> serde::Deserialize<'de> for EchoResponse {
             "data",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Text,
             Data,
@@ -654,7 +615,6 @@ impl<'de> serde::Deserialize<'de> for EchoResponse {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -711,7 +671,6 @@ impl<'de> serde::Deserialize<'de> for EchoResponse {
     }
 }
 impl serde::Serialize for Empty {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -723,7 +682,6 @@ impl serde::Serialize for Empty {
     }
 }
 impl<'de> serde::Deserialize<'de> for Empty {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -731,7 +689,6 @@ impl<'de> serde::Deserialize<'de> for Empty {
         const FIELDS: &[&str] = &[
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
@@ -748,7 +705,6 @@ impl<'de> serde::Deserialize<'de> for Empty {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -782,7 +738,6 @@ impl<'de> serde::Deserialize<'de> for Empty {
     }
 }
 impl serde::Serialize for EnvironmentResponse {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -800,7 +755,6 @@ impl serde::Serialize for EnvironmentResponse {
     }
 }
 impl<'de> serde::Deserialize<'de> for EnvironmentResponse {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -809,7 +763,6 @@ impl<'de> serde::Deserialize<'de> for EnvironmentResponse {
             "names",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Names,
         }
@@ -827,7 +780,6 @@ impl<'de> serde::Deserialize<'de> for EnvironmentResponse {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -873,7 +825,6 @@ impl<'de> serde::Deserialize<'de> for EnvironmentResponse {
     }
 }
 impl serde::Serialize for ExitRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -891,7 +842,6 @@ impl serde::Serialize for ExitRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for ExitRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -900,7 +850,6 @@ impl<'de> serde::Deserialize<'de> for ExitRequest {
             "status",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Status,
         }
@@ -918,7 +867,6 @@ impl<'de> serde::Deserialize<'de> for ExitRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -966,7 +914,6 @@ impl<'de> serde::Deserialize<'de> for ExitRequest {
     }
 }
 impl serde::Serialize for FailRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -984,7 +931,6 @@ impl serde::Serialize for FailRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for FailRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -993,7 +939,6 @@ impl<'de> serde::Deserialize<'de> for FailRequest {
             "error",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Error,
         }
@@ -1011,7 +956,6 @@ impl<'de> serde::Deserialize<'de> for FailRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -1057,7 +1001,6 @@ impl<'de> serde::Deserialize<'de> for FailRequest {
     }
 }
 impl serde::Serialize for Frame {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -1091,7 +1034,6 @@ impl serde::Serialize for Frame {
     }
 }
 impl<'de> serde::Deserialize<'de> for Frame {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -1105,7 +1047,6 @@ impl<'de> serde::Deserialize<'de> for Frame {
             "log",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Request,
             Response,
@@ -1127,7 +1068,6 @@ impl<'de> serde::Deserialize<'de> for Frame {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -1206,7 +1146,6 @@ impl<'de> serde::Deserialize<'de> for Frame {
     }
 }
 impl serde::Serialize for Hello {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -1248,7 +1187,6 @@ impl serde::Serialize for Hello {
     }
 }
 impl<'de> serde::Deserialize<'de> for Hello {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -1264,7 +1202,6 @@ impl<'de> serde::Deserialize<'de> for Hello {
             "dataDir",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ProtocolVersions,
             Transports,
@@ -1286,7 +1223,6 @@ impl<'de> serde::Deserialize<'de> for Hello {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -1371,7 +1307,6 @@ impl<'de> serde::Deserialize<'de> for Hello {
     }
 }
 impl serde::Serialize for HelloAck {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -1407,7 +1342,6 @@ impl serde::Serialize for HelloAck {
     }
 }
 impl<'de> serde::Deserialize<'de> for HelloAck {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -1420,7 +1354,6 @@ impl<'de> serde::Deserialize<'de> for HelloAck {
             "capabilities",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ProtocolVersion,
             Transport,
@@ -1441,7 +1374,6 @@ impl<'de> serde::Deserialize<'de> for HelloAck {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -1516,7 +1448,6 @@ impl<'de> serde::Deserialize<'de> for HelloAck {
     }
 }
 impl serde::Serialize for HostInfo {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -1540,7 +1471,6 @@ impl serde::Serialize for HostInfo {
     }
 }
 impl<'de> serde::Deserialize<'de> for HostInfo {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -1550,7 +1480,6 @@ impl<'de> serde::Deserialize<'de> for HostInfo {
             "version",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Name,
             Version,
@@ -1569,7 +1498,6 @@ impl<'de> serde::Deserialize<'de> for HostInfo {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -1624,7 +1552,6 @@ impl<'de> serde::Deserialize<'de> for HostInfo {
     }
 }
 impl serde::Serialize for HostProgressRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -1642,25 +1569,18 @@ impl serde::Serialize for HostProgressRequest {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.HostProgressRequest", len)?;
         if self.request_id != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("requestId", ToString::to_string(&self.request_id).as_str())?;
         }
         if self.completed != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("completed", ToString::to_string(&self.completed).as_str())?;
         }
         if let Some(v) = self.total.as_ref() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("total", ToString::to_string(&v).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for HostProgressRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -1672,7 +1592,6 @@ impl<'de> serde::Deserialize<'de> for HostProgressRequest {
             "total",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             RequestId,
             Completed,
@@ -1692,7 +1611,6 @@ impl<'de> serde::Deserialize<'de> for HostProgressRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -1762,7 +1680,6 @@ impl<'de> serde::Deserialize<'de> for HostProgressRequest {
     }
 }
 impl serde::Serialize for HostStoreCredentialRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -1792,7 +1709,6 @@ impl serde::Serialize for HostStoreCredentialRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for HostStoreCredentialRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -1804,7 +1720,6 @@ impl<'de> serde::Deserialize<'de> for HostStoreCredentialRequest {
             "value",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Key,
@@ -1824,7 +1739,6 @@ impl<'de> serde::Deserialize<'de> for HostStoreCredentialRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -1888,7 +1802,6 @@ impl<'de> serde::Deserialize<'de> for HostStoreCredentialRequest {
     }
 }
 impl serde::Serialize for Log {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -1912,7 +1825,6 @@ impl serde::Serialize for Log {
     }
 }
 impl<'de> serde::Deserialize<'de> for Log {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -1922,7 +1834,6 @@ impl<'de> serde::Deserialize<'de> for Log {
             "message",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Level,
             Message,
@@ -1941,7 +1852,6 @@ impl<'de> serde::Deserialize<'de> for Log {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -1996,7 +1906,6 @@ impl<'de> serde::Deserialize<'de> for Log {
     }
 }
 impl serde::Serialize for PluginError {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -2026,8 +1935,6 @@ impl serde::Serialize for PluginError {
             struct_ser.serialize_field("message", &self.message)?;
         }
         if let Some(v) = self.retry_after_seconds.as_ref() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("retryAfterSeconds", ToString::to_string(&v).as_str())?;
         }
         if self.stale {
@@ -2040,7 +1947,6 @@ impl serde::Serialize for PluginError {
     }
 }
 impl<'de> serde::Deserialize<'de> for PluginError {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -2054,7 +1960,6 @@ impl<'de> serde::Deserialize<'de> for PluginError {
             "capability",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Code,
             Message,
@@ -2076,7 +1981,6 @@ impl<'de> serde::Deserialize<'de> for PluginError {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -2160,7 +2064,6 @@ impl<'de> serde::Deserialize<'de> for PluginError {
     }
 }
 impl serde::Serialize for PluginInfo {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -2178,7 +2081,6 @@ impl serde::Serialize for PluginInfo {
     }
 }
 impl<'de> serde::Deserialize<'de> for PluginInfo {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -2187,7 +2089,6 @@ impl<'de> serde::Deserialize<'de> for PluginInfo {
             "version",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Version,
         }
@@ -2205,7 +2106,6 @@ impl<'de> serde::Deserialize<'de> for PluginInfo {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -2251,7 +2151,6 @@ impl<'de> serde::Deserialize<'de> for PluginInfo {
     }
 }
 impl serde::Serialize for Request {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -2272,28 +2171,21 @@ impl serde::Serialize for Request {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.Request", len)?;
         if self.id != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("id", ToString::to_string(&self.id).as_str())?;
         }
         if !self.method.is_empty() {
             struct_ser.serialize_field("method", &self.method)?;
         }
         if !self.payload.is_empty() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
-            struct_ser.serialize_field("payload", pbjson::private::base64::encode(&self.payload).as_str())?;
+            struct_ser.serialize_field("payload", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &self.payload).as_str())?;
         }
         if self.deadline_ms != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("deadlineMs", ToString::to_string(&self.deadline_ms).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for Request {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -2306,7 +2198,6 @@ impl<'de> serde::Deserialize<'de> for Request {
             "deadlineMs",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Id,
             Method,
@@ -2327,7 +2218,6 @@ impl<'de> serde::Deserialize<'de> for Request {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -2406,7 +2296,6 @@ impl<'de> serde::Deserialize<'de> for Request {
     }
 }
 impl serde::Serialize for Response {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -2421,16 +2310,12 @@ impl serde::Serialize for Response {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.Response", len)?;
         if self.id != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("id", ToString::to_string(&self.id).as_str())?;
         }
         if let Some(v) = self.outcome.as_ref() {
             match v {
                 response::Outcome::Payload(v) => {
-                    #[allow(clippy::needless_borrow)]
-                    #[allow(clippy::needless_borrows_for_generic_args)]
-                    struct_ser.serialize_field("payload", pbjson::private::base64::encode(&v).as_str())?;
+                    struct_ser.serialize_field("payload", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &v).as_str())?;
                 }
                 response::Outcome::Error(v) => {
                     struct_ser.serialize_field("error", v)?;
@@ -2441,7 +2326,6 @@ impl serde::Serialize for Response {
     }
 }
 impl<'de> serde::Deserialize<'de> for Response {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -2452,7 +2336,6 @@ impl<'de> serde::Deserialize<'de> for Response {
             "error",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Id,
             Payload,
@@ -2472,7 +2355,6 @@ impl<'de> serde::Deserialize<'de> for Response {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -2537,7 +2419,6 @@ impl<'de> serde::Deserialize<'de> for Response {
     }
 }
 impl serde::Serialize for SleepRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -2549,15 +2430,12 @@ impl serde::Serialize for SleepRequest {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.SleepRequest", len)?;
         if self.millis != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("millis", ToString::to_string(&self.millis).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for SleepRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -2566,7 +2444,6 @@ impl<'de> serde::Deserialize<'de> for SleepRequest {
             "millis",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Millis,
         }
@@ -2584,7 +2461,6 @@ impl<'de> serde::Deserialize<'de> for SleepRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -2632,7 +2508,6 @@ impl<'de> serde::Deserialize<'de> for SleepRequest {
     }
 }
 impl serde::Serialize for StreamItem {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -2647,20 +2522,15 @@ impl serde::Serialize for StreamItem {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.StreamItem", len)?;
         if self.id != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("id", ToString::to_string(&self.id).as_str())?;
         }
         if !self.payload.is_empty() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
-            struct_ser.serialize_field("payload", pbjson::private::base64::encode(&self.payload).as_str())?;
+            struct_ser.serialize_field("payload", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &self.payload).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for StreamItem {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -2670,7 +2540,6 @@ impl<'de> serde::Deserialize<'de> for StreamItem {
             "payload",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Id,
             Payload,
@@ -2689,7 +2558,6 @@ impl<'de> serde::Deserialize<'de> for StreamItem {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -2748,7 +2616,6 @@ impl<'de> serde::Deserialize<'de> for StreamItem {
     }
 }
 impl serde::Serialize for TicketSourceActor {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -2778,7 +2645,6 @@ impl serde::Serialize for TicketSourceActor {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceActor {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -2790,7 +2656,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
             "displayName",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Role,
             Id,
@@ -2810,7 +2675,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -2874,7 +2738,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
     }
 }
 impl serde::Serialize for TicketSourceAddNoteRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -2952,7 +2815,6 @@ impl serde::Serialize for TicketSourceAddNoteRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAddNoteRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -2975,7 +2837,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAddNoteRequest {
             "responseTo",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Mutation,
@@ -3003,7 +2864,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAddNoteRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -3141,7 +3001,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAddNoteRequest {
     }
 }
 impl serde::Serialize for TicketSourceAdvisoryClaim {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -3165,15 +3024,12 @@ impl serde::Serialize for TicketSourceAdvisoryClaim {
             struct_ser.serialize_field("operationId", &self.operation_id)?;
         }
         if self.expires_unix_ms != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("expiresUnixMs", ToString::to_string(&self.expires_unix_ms).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaim {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -3186,7 +3042,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaim {
             "expiresUnixMs",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Worker,
             OperationId,
@@ -3206,7 +3061,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaim {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -3272,7 +3126,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaim {
     }
 }
 impl serde::Serialize for TicketSourceAdvisoryClaimsRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -3293,20 +3146,15 @@ impl serde::Serialize for TicketSourceAdvisoryClaimsRequest {
             struct_ser.serialize_field("ticket", v)?;
         }
         if self.now_unix_ms != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("nowUnixMs", ToString::to_string(&self.now_unix_ms).as_str())?;
         }
         if self.skew_allowance_ms != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("skewAllowanceMs", ToString::to_string(&self.skew_allowance_ms).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaimsRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -3319,7 +3167,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaimsRequest {
             "skewAllowanceMs",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             NowUnixMs,
@@ -3339,7 +3186,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaimsRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -3407,7 +3253,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaimsRequest {
     }
 }
 impl serde::Serialize for TicketSourceAdvisoryProjection {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -3431,15 +3276,12 @@ impl serde::Serialize for TicketSourceAdvisoryProjection {
             struct_ser.serialize_field("conflicted", &self.conflicted)?;
         }
         if self.invalid_markers != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("invalidMarkers", ToString::to_string(&self.invalid_markers).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryProjection {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -3451,7 +3293,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryProjection {
             "invalidMarkers",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Claims,
             Conflicted,
@@ -3471,7 +3312,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryProjection {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -3537,7 +3377,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryProjection {
     }
 }
 impl serde::Serialize for TicketSourceAnnotation {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -3573,13 +3412,9 @@ impl serde::Serialize for TicketSourceAnnotation {
             struct_ser.serialize_field("bounds", v)?;
         }
         if let Some(v) = self.start_ms.as_ref() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("startMs", ToString::to_string(&v).as_str())?;
         }
         if let Some(v) = self.end_ms.as_ref() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("endMs", ToString::to_string(&v).as_str())?;
         }
         if !self.text.is_empty() {
@@ -3611,7 +3446,6 @@ impl serde::Serialize for TicketSourceAnnotation {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAnnotation {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -3632,7 +3466,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAnnotation {
             "insertion",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Id,
             Bounds,
@@ -3660,7 +3493,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAnnotation {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -3797,7 +3629,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAnnotation {
     }
 }
 impl serde::Serialize for TicketSourceAppendAdvisoryClaimEventRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -3829,13 +3660,9 @@ impl serde::Serialize for TicketSourceAppendAdvisoryClaimEventRequest {
         if let Some(v) = self.event.as_ref() {
             match v {
                 ticket_source_append_advisory_claim_event_request::Event::ClaimExpiresUnixMs(v) => {
-                    #[allow(clippy::needless_borrow)]
-                    #[allow(clippy::needless_borrows_for_generic_args)]
                     struct_ser.serialize_field("claimExpiresUnixMs", ToString::to_string(&v).as_str())?;
                 }
                 ticket_source_append_advisory_claim_event_request::Event::RenewExpiresUnixMs(v) => {
-                    #[allow(clippy::needless_borrow)]
-                    #[allow(clippy::needless_borrows_for_generic_args)]
                     struct_ser.serialize_field("renewExpiresUnixMs", ToString::to_string(&v).as_str())?;
                 }
                 ticket_source_append_advisory_claim_event_request::Event::Release(v) => {
@@ -3847,7 +3674,6 @@ impl serde::Serialize for TicketSourceAppendAdvisoryClaimEventRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAppendAdvisoryClaimEventRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -3864,7 +3690,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAppendAdvisoryClaimEventReques
             "release",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Scope,
             Worker,
@@ -3887,7 +3712,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAppendAdvisoryClaimEventReques
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -3975,7 +3799,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAppendAdvisoryClaimEventReques
     }
 }
 impl serde::Serialize for TicketSourceArrow {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -4005,7 +3828,6 @@ impl serde::Serialize for TicketSourceArrow {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -4018,7 +3840,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
             "points",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             StartHead,
             EndHead,
@@ -4038,7 +3859,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -4102,7 +3922,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
     }
 }
 impl serde::Serialize for TicketSourceAssignRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -4138,7 +3957,6 @@ impl serde::Serialize for TicketSourceAssignRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAssignRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -4150,7 +3968,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAssignRequest {
             "reviews",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Now,
@@ -4171,7 +3988,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAssignRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -4244,7 +4060,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAssignRequest {
     }
 }
 impl serde::Serialize for TicketSourceAttachment {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -4316,7 +4131,6 @@ impl serde::Serialize for TicketSourceAttachment {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAttachment {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -4337,7 +4151,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAttachment {
             "revision",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Id,
             Filename,
@@ -4364,7 +4177,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAttachment {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -4491,7 +4303,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAttachment {
     }
 }
 impl serde::Serialize for TicketSourceAuthCredentials {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -4509,7 +4320,6 @@ impl serde::Serialize for TicketSourceAuthCredentials {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAuthCredentials {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -4518,7 +4328,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthCredentials {
             "values",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Values,
         }
@@ -4536,7 +4345,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthCredentials {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -4584,7 +4392,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthCredentials {
     }
 }
 impl serde::Serialize for TicketSourceAuthPending {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -4602,7 +4409,6 @@ impl serde::Serialize for TicketSourceAuthPending {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAuthPending {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -4612,7 +4418,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPending {
             "retryAfterSeconds",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             RetryAfterSeconds,
         }
@@ -4630,7 +4435,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPending {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -4678,7 +4482,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPending {
     }
 }
 impl serde::Serialize for TicketSourceAuthPrompt {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -4726,7 +4529,6 @@ impl serde::Serialize for TicketSourceAuthPrompt {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceAuthPrompt {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -4745,7 +4547,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPrompt {
             "pollAfterSeconds",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             FlowId,
             VerificationUri,
@@ -4768,7 +4569,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPrompt {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -4863,7 +4663,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPrompt {
     }
 }
 impl serde::Serialize for TicketSourceBeginAttachmentUploadRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -4887,15 +4686,12 @@ impl serde::Serialize for TicketSourceBeginAttachmentUploadRequest {
             struct_ser.serialize_field("attachment", v)?;
         }
         if self.size_bytes != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("sizeBytes", ToString::to_string(&self.size_bytes).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceBeginAttachmentUploadRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -4907,7 +4703,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAttachmentUploadRequest {
             "sizeBytes",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Attachment,
@@ -4927,7 +4722,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAttachmentUploadRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -4993,7 +4787,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAttachmentUploadRequest {
     }
 }
 impl serde::Serialize for TicketSourceBeginAuthRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -5023,7 +4816,6 @@ impl serde::Serialize for TicketSourceBeginAuthRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceBeginAuthRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -5035,7 +4827,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAuthRequest {
             "settings",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Locator,
@@ -5055,7 +4846,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAuthRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -5121,7 +4911,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAuthRequest {
     }
 }
 impl serde::Serialize for TicketSourceChange {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -5153,7 +4942,6 @@ impl serde::Serialize for TicketSourceChange {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceChange {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -5164,7 +4952,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChange {
             "cursor",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Kind,
@@ -5184,7 +4971,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChange {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -5248,7 +5034,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChange {
     }
 }
 impl serde::Serialize for TicketSourceChangeKind {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -5262,7 +5047,6 @@ impl serde::Serialize for TicketSourceChangeKind {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceChangeKind {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -5322,7 +5106,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChangeKind {
     }
 }
 impl serde::Serialize for TicketSourceChunk {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -5337,20 +5120,15 @@ impl serde::Serialize for TicketSourceChunk {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceChunk", len)?;
         if self.offset != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("offset", ToString::to_string(&self.offset).as_str())?;
         }
         if !self.data.is_empty() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
-            struct_ser.serialize_field("data", pbjson::private::base64::encode(&self.data).as_str())?;
+            struct_ser.serialize_field("data", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &self.data).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceChunk {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -5360,7 +5138,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChunk {
             "data",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Offset,
             Data,
@@ -5379,7 +5156,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChunk {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -5438,7 +5214,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChunk {
     }
 }
 impl serde::Serialize for TicketSourceClaimEvent {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -5498,7 +5273,6 @@ impl serde::Serialize for TicketSourceClaimEvent {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceClaimEvent {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -5517,7 +5291,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimEvent {
             "host",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Id,
             Kind,
@@ -5542,7 +5315,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimEvent {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -5651,7 +5423,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimEvent {
     }
 }
 impl serde::Serialize for TicketSourceClaimNextRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -5693,7 +5464,6 @@ impl serde::Serialize for TicketSourceClaimNextRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceClaimNextRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -5708,7 +5478,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimNextRequest {
             "label",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Now,
@@ -5730,7 +5499,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimNextRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -5812,7 +5580,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimNextRequest {
     }
 }
 impl serde::Serialize for TicketSourceCloseRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -5848,7 +5615,6 @@ impl serde::Serialize for TicketSourceCloseRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceCloseRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -5861,7 +5627,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCloseRequest {
             "duplicateOf",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Now,
@@ -5882,7 +5647,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCloseRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -5955,7 +5719,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCloseRequest {
     }
 }
 impl serde::Serialize for TicketSourceCompleteAuthRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -5985,7 +5748,6 @@ impl serde::Serialize for TicketSourceCompleteAuthRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -5998,7 +5760,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthRequest {
             "input",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             FlowId,
@@ -6018,7 +5779,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -6084,7 +5844,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthRequest {
     }
 }
 impl serde::Serialize for TicketSourceCompleteAuthResponse {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -6109,7 +5868,6 @@ impl serde::Serialize for TicketSourceCompleteAuthResponse {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthResponse {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -6119,7 +5877,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthResponse {
             "authorized",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Pending,
             Authorized,
@@ -6138,7 +5895,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthResponse {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -6193,7 +5949,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthResponse {
     }
 }
 impl serde::Serialize for TicketSourceConfidenceChange {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -6218,7 +5973,6 @@ impl serde::Serialize for TicketSourceConfidenceChange {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceConfidenceChange {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -6228,7 +5982,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfidenceChange {
             "clear",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Set,
             Clear,
@@ -6247,7 +6000,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfidenceChange {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -6301,7 +6053,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfidenceChange {
     }
 }
 impl serde::Serialize for TicketSourceConfigureRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -6337,7 +6088,6 @@ impl serde::Serialize for TicketSourceConfigureRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceConfigureRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -6350,7 +6100,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfigureRequest {
             "credentials",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Locator,
@@ -6371,7 +6120,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfigureRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -6448,7 +6196,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfigureRequest {
     }
 }
 impl serde::Serialize for TicketSourceCreateRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -6538,7 +6285,6 @@ impl serde::Serialize for TicketSourceCreateRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -6563,7 +6309,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
             "group",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Mutation,
@@ -6593,7 +6338,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -6747,7 +6491,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
     }
 }
 impl serde::Serialize for TicketSourceDeleteAttachmentRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -6777,7 +6520,6 @@ impl serde::Serialize for TicketSourceDeleteAttachmentRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceDeleteAttachmentRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -6789,7 +6531,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDeleteAttachmentRequest {
             "now",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             AttachmentId,
@@ -6809,7 +6550,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDeleteAttachmentRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -6873,7 +6613,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDeleteAttachmentRequest {
     }
 }
 impl serde::Serialize for TicketSourceDescribeRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -6891,7 +6630,6 @@ impl serde::Serialize for TicketSourceDescribeRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceDescribeRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -6901,7 +6639,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescribeRequest {
             "connectionId",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
         }
@@ -6919,7 +6656,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescribeRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -6965,7 +6701,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescribeRequest {
     }
 }
 impl serde::Serialize for TicketSourceDescription {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -6995,7 +6730,6 @@ impl serde::Serialize for TicketSourceDescription {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceDescription {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -7008,7 +6742,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescription {
             "queryFields",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Features,
@@ -7028,7 +6761,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescription {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -7092,7 +6824,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescription {
     }
 }
 impl serde::Serialize for TicketSourceEditNoteRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -7152,7 +6883,6 @@ impl serde::Serialize for TicketSourceEditNoteRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceEditNoteRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -7170,7 +6900,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEditNoteRequest {
             "responseTo",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Note,
             Kind,
@@ -7195,7 +6924,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEditNoteRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -7304,7 +7032,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEditNoteRequest {
     }
 }
 impl serde::Serialize for TicketSourceEvidence {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -7340,7 +7067,6 @@ impl serde::Serialize for TicketSourceEvidence {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceEvidence {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -7353,7 +7079,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEvidence {
             "upload",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Id,
             Filename,
@@ -7374,7 +7099,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEvidence {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -7447,7 +7171,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEvidence {
     }
 }
 impl serde::Serialize for TicketSourceFeedback {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -7477,7 +7200,6 @@ impl serde::Serialize for TicketSourceFeedback {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceFeedback {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -7488,7 +7210,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedback {
             "explanation",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Target,
             Rating,
@@ -7508,7 +7229,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedback {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -7572,7 +7292,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedback {
     }
 }
 impl serde::Serialize for TicketSourceFeedbackRecord {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -7632,7 +7351,6 @@ impl serde::Serialize for TicketSourceFeedbackRecord {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecord {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -7651,7 +7369,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecord {
             "legacy",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Slug,
@@ -7676,7 +7393,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecord {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -7785,7 +7501,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecord {
     }
 }
 impl serde::Serialize for TicketSourceFeedbackRecords {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -7803,7 +7518,6 @@ impl serde::Serialize for TicketSourceFeedbackRecords {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecords {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -7812,7 +7526,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecords {
             "records",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Records,
         }
@@ -7830,7 +7543,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecords {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -7876,7 +7588,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecords {
     }
 }
 impl serde::Serialize for TicketSourceFilters {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -8098,7 +7809,6 @@ impl serde::Serialize for TicketSourceFilters {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -8163,7 +7873,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
             "descending",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Status,
             Collection,
@@ -8215,7 +7924,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -8571,7 +8279,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
     }
 }
 impl serde::Serialize for TicketSourceFindTransferRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -8595,7 +8302,6 @@ impl serde::Serialize for TicketSourceFindTransferRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceFindTransferRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -8607,7 +8313,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFindTransferRequest {
             "operationId",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             OperationId,
@@ -8626,7 +8331,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFindTransferRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -8681,7 +8385,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFindTransferRequest {
     }
 }
 impl serde::Serialize for TicketSourceFreehand {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -8705,7 +8408,6 @@ impl serde::Serialize for TicketSourceFreehand {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -8715,7 +8417,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
             "closed",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Points,
             Closed,
@@ -8734,7 +8435,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -8789,7 +8489,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
     }
 }
 impl serde::Serialize for TicketSourceGetAttachmentRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -8819,7 +8518,6 @@ impl serde::Serialize for TicketSourceGetAttachmentRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceGetAttachmentRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -8831,7 +8529,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGetAttachmentRequest {
             "original",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             AttachmentId,
@@ -8851,7 +8548,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGetAttachmentRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -8915,7 +8611,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGetAttachmentRequest {
     }
 }
 impl serde::Serialize for TicketSourceGroupDirectory {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -8933,7 +8628,6 @@ impl serde::Serialize for TicketSourceGroupDirectory {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceGroupDirectory {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -8942,7 +8636,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupDirectory {
             "members",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Members,
         }
@@ -8960,7 +8653,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupDirectory {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -9006,7 +8698,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupDirectory {
     }
 }
 impl serde::Serialize for TicketSourceGroupMember {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -9036,7 +8727,6 @@ impl serde::Serialize for TicketSourceGroupMember {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceGroupMember {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -9048,7 +8738,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupMember {
             "live",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             NativeId,
             Value,
@@ -9068,7 +8757,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupMember {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -9132,7 +8820,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupMember {
     }
 }
 impl serde::Serialize for TicketSourceGroupWrite {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -9150,15 +8837,12 @@ impl serde::Serialize for TicketSourceGroupWrite {
             struct_ser.serialize_field("tickets", &self.tickets)?;
         }
         if self.updated != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("updated", ToString::to_string(&self.updated).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceGroupWrite {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -9168,7 +8852,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupWrite {
             "updated",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Tickets,
             Updated,
@@ -9187,7 +8870,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupWrite {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -9244,7 +8926,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupWrite {
     }
 }
 impl serde::Serialize for TicketSourceHeader {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -9262,15 +8943,12 @@ impl serde::Serialize for TicketSourceHeader {
             struct_ser.serialize_field("name", &self.name)?;
         }
         if !self.value.is_empty() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
-            struct_ser.serialize_field("value", pbjson::private::base64::encode(&self.value).as_str())?;
+            struct_ser.serialize_field("value", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &self.value).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceHeader {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -9280,7 +8958,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceHeader {
             "value",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Name,
             Value,
@@ -9299,7 +8976,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceHeader {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -9356,7 +9032,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceHeader {
     }
 }
 impl serde::Serialize for TicketSourceKeysetItem {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -9380,7 +9055,6 @@ impl serde::Serialize for TicketSourceKeysetItem {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceKeysetItem {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -9390,7 +9064,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetItem {
             "resume",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Resume,
@@ -9409,7 +9082,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetItem {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -9464,7 +9136,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetItem {
     }
 }
 impl serde::Serialize for TicketSourceKeysetPage {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -9488,7 +9159,6 @@ impl serde::Serialize for TicketSourceKeysetPage {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceKeysetPage {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -9498,7 +9168,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetPage {
             "exhausted",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Items,
             Exhausted,
@@ -9517,7 +9186,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetPage {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -9572,7 +9240,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetPage {
     }
 }
 impl serde::Serialize for TicketSourceMaybeTicket {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -9590,7 +9257,6 @@ impl serde::Serialize for TicketSourceMaybeTicket {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceMaybeTicket {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -9599,7 +9265,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMaybeTicket {
             "ticket",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
         }
@@ -9617,7 +9282,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMaybeTicket {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -9663,7 +9327,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMaybeTicket {
     }
 }
 impl serde::Serialize for TicketSourceMergeKey {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -9717,7 +9380,6 @@ impl serde::Serialize for TicketSourceMergeKey {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceMergeKey {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -9737,7 +9399,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMergeKey {
             "confidenceRank",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Title,
@@ -9761,7 +9422,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMergeKey {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -9867,7 +9527,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMergeKey {
     }
 }
 impl serde::Serialize for TicketSourceMutation {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -9891,7 +9550,6 @@ impl serde::Serialize for TicketSourceMutation {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceMutation {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -9902,7 +9560,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutation {
             "generatedId",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Now,
             GeneratedId,
@@ -9921,7 +9578,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutation {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -9976,7 +9632,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutation {
     }
 }
 impl serde::Serialize for TicketSourceNotWorkingRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -10024,7 +9679,6 @@ impl serde::Serialize for TicketSourceNotWorkingRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceNotWorkingRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -10041,7 +9695,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNotWorkingRequest {
             "evidence",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Now,
@@ -10064,7 +9717,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNotWorkingRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -10155,7 +9807,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNotWorkingRequest {
     }
 }
 impl serde::Serialize for TicketSourceNote {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -10257,7 +9908,6 @@ impl serde::Serialize for TicketSourceNote {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceNote {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -10289,7 +9939,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNote {
             "text",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Id,
             HotsheetNoteId,
@@ -10321,7 +9970,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNote {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -10495,7 +10143,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNote {
     }
 }
 impl serde::Serialize for TicketSourceNoteRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -10525,7 +10172,6 @@ impl serde::Serialize for TicketSourceNoteRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceNoteRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -10537,7 +10183,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNoteRequest {
             "now",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             NoteId,
@@ -10557,7 +10202,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNoteRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -10621,7 +10265,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNoteRequest {
     }
 }
 impl serde::Serialize for TicketSourceOrchestrationLink {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -10663,7 +10306,6 @@ impl serde::Serialize for TicketSourceOrchestrationLink {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceOrchestrationLink {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -10680,7 +10322,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceOrchestrationLink {
             "operationId",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             TargetId,
             ConnectionId,
@@ -10702,7 +10343,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceOrchestrationLink {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -10784,7 +10424,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceOrchestrationLink {
     }
 }
 impl serde::Serialize for TicketSourcePage {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -10808,7 +10447,6 @@ impl serde::Serialize for TicketSourcePage {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourcePage {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -10819,7 +10457,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePage {
             "nextCursor",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Tickets,
             NextCursor,
@@ -10838,7 +10475,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePage {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -10893,7 +10529,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePage {
     }
 }
 impl serde::Serialize for TicketSourceParseNativeIdRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -10917,7 +10552,6 @@ impl serde::Serialize for TicketSourceParseNativeIdRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceParseNativeIdRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -10928,7 +10562,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceParseNativeIdRequest {
             "input",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Input,
@@ -10947,7 +10580,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceParseNativeIdRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -11002,7 +10634,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceParseNativeIdRequest {
     }
 }
 impl serde::Serialize for TicketSourcePoint {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -11026,7 +10657,6 @@ impl serde::Serialize for TicketSourcePoint {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourcePoint {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -11036,7 +10666,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePoint {
             "y",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             X,
             Y,
@@ -11055,7 +10684,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePoint {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -11114,7 +10742,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePoint {
     }
 }
 impl serde::Serialize for TicketSourceProjectRef {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -11138,7 +10765,6 @@ impl serde::Serialize for TicketSourceProjectRef {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceProjectRef {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -11149,7 +10775,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceProjectRef {
             "ticket",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ProjectId,
             Ticket,
@@ -11168,7 +10793,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceProjectRef {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -11223,7 +10847,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceProjectRef {
     }
 }
 impl serde::Serialize for TicketSourcePurgeOutcome {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -11248,7 +10871,6 @@ impl serde::Serialize for TicketSourcePurgeOutcome {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourcePurgeOutcome {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -11259,7 +10881,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePurgeOutcome {
             "retainedReason",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Purged,
             RetainedReason,
@@ -11278,7 +10899,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePurgeOutcome {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -11332,7 +10952,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePurgeOutcome {
     }
 }
 impl serde::Serialize for TicketSourceQueryAfterRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -11374,7 +10993,6 @@ impl serde::Serialize for TicketSourceQueryAfterRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceQueryAfterRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -11388,7 +11006,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryAfterRequest {
             "limit",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Filters,
@@ -11410,7 +11027,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryAfterRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -11494,7 +11110,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryAfterRequest {
     }
 }
 impl serde::Serialize for TicketSourceQueryPageRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -11530,7 +11145,6 @@ impl serde::Serialize for TicketSourceQueryPageRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceQueryPageRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -11543,7 +11157,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryPageRequest {
             "limit",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Filters,
@@ -11564,7 +11177,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryPageRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -11639,7 +11251,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryPageRequest {
     }
 }
 impl serde::Serialize for TicketSourceQueryRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -11681,7 +11292,6 @@ impl serde::Serialize for TicketSourceQueryRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceQueryRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -11697,7 +11307,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryRequest {
             "afterKey",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Filters,
@@ -11719,7 +11328,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -11803,7 +11411,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryRequest {
     }
 }
 impl serde::Serialize for TicketSourceRateAiContentRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -11845,7 +11452,6 @@ impl serde::Serialize for TicketSourceRateAiContentRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceRateAiContentRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -11859,7 +11465,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRateAiContentRequest {
             "expectedToken",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Now,
@@ -11881,7 +11486,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRateAiContentRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -11963,7 +11567,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRateAiContentRequest {
     }
 }
 impl serde::Serialize for TicketSourceRectangle {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -11999,7 +11602,6 @@ impl serde::Serialize for TicketSourceRectangle {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceRectangle {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -12011,7 +11613,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRectangle {
             "height",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             X,
             Y,
@@ -12032,7 +11633,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRectangle {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -12113,7 +11713,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRectangle {
     }
 }
 impl serde::Serialize for TicketSourceRef {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -12137,7 +11736,6 @@ impl serde::Serialize for TicketSourceRef {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceRef {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -12149,7 +11747,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRef {
             "nativeId",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             NativeId,
@@ -12168,7 +11765,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRef {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -12223,7 +11819,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRef {
     }
 }
 impl serde::Serialize for TicketSourceReleaseRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -12259,7 +11854,6 @@ impl serde::Serialize for TicketSourceReleaseRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceReleaseRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -12271,7 +11865,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReleaseRequest {
             "force",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Now,
@@ -12292,7 +11885,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReleaseRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -12365,7 +11957,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReleaseRequest {
     }
 }
 impl serde::Serialize for TicketSourceRenewRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -12401,7 +11992,6 @@ impl serde::Serialize for TicketSourceRenewRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceRenewRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -12414,7 +12004,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRenewRequest {
             "worker",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Now,
@@ -12435,7 +12024,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRenewRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -12508,7 +12096,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRenewRequest {
     }
 }
 impl serde::Serialize for TicketSourceReview {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -12550,7 +12137,6 @@ impl serde::Serialize for TicketSourceReview {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceReview {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -12564,7 +12150,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReview {
             "requestedBy",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Who,
             Kind,
@@ -12586,7 +12171,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReview {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -12668,7 +12252,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReview {
     }
 }
 impl serde::Serialize for TicketSourceSetAttachmentMarkupRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -12710,7 +12293,6 @@ impl serde::Serialize for TicketSourceSetAttachmentMarkupRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceSetAttachmentMarkupRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -12725,7 +12307,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetAttachmentMarkupRequest {
             "crop",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             AttachmentId,
@@ -12747,7 +12328,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetAttachmentMarkupRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -12829,7 +12409,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetAttachmentMarkupRequest {
     }
 }
 impl serde::Serialize for TicketSourceSetGroupOfMembersRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -12871,7 +12450,6 @@ impl serde::Serialize for TicketSourceSetGroupOfMembersRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceSetGroupOfMembersRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -12886,7 +12464,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetGroupOfMembersRequest {
             "message",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Directory,
@@ -12908,7 +12485,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetGroupOfMembersRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -12990,7 +12566,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetGroupOfMembersRequest {
     }
 }
 impl serde::Serialize for TicketSourceStringChange {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -13015,7 +12590,6 @@ impl serde::Serialize for TicketSourceStringChange {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceStringChange {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -13025,7 +12599,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStringChange {
             "clear",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Set,
             Clear,
@@ -13044,7 +12617,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStringChange {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -13098,7 +12670,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStringChange {
     }
 }
 impl serde::Serialize for TicketSourceStrings {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -13116,7 +12687,6 @@ impl serde::Serialize for TicketSourceStrings {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceStrings {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -13125,7 +12695,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStrings {
             "values",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Values,
         }
@@ -13143,7 +12712,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStrings {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -13189,7 +12757,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStrings {
     }
 }
 impl serde::Serialize for TicketSourceSummary {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -13234,58 +12801,36 @@ impl serde::Serialize for TicketSourceSummary {
         }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceSummary", len)?;
         if self.total != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("total", ToString::to_string(&self.total).as_str())?;
         }
         if self.queued != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("queued", ToString::to_string(&self.queued).as_str())?;
         }
         if self.backlog != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("backlog", ToString::to_string(&self.backlog).as_str())?;
         }
         if self.archive != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("archive", ToString::to_string(&self.archive).as_str())?;
         }
         if self.trash != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("trash", ToString::to_string(&self.trash).as_str())?;
         }
         if self.open != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("open", ToString::to_string(&self.open).as_str())?;
         }
         if self.up_next != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("upNext", ToString::to_string(&self.up_next).as_str())?;
         }
         if self.active != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("active", ToString::to_string(&self.active).as_str())?;
         }
         if self.started != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("started", ToString::to_string(&self.started).as_str())?;
         }
         if self.verified != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("verified", ToString::to_string(&self.verified).as_str())?;
         }
         if self.completed_today != 0 {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("completedToday", ToString::to_string(&self.completed_today).as_str())?;
         }
         if !self.completion_trend.is_empty() {
@@ -13295,7 +12840,6 @@ impl serde::Serialize for TicketSourceSummary {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -13318,7 +12862,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
             "completionTrend",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Total,
             Queued,
@@ -13347,7 +12890,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -13517,7 +13059,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
     }
 }
 impl serde::Serialize for TicketSourceSummaryRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -13547,7 +13088,6 @@ impl serde::Serialize for TicketSourceSummaryRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceSummaryRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -13560,7 +13100,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummaryRequest {
             "dayStarts",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Now,
@@ -13580,7 +13119,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummaryRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -13644,7 +13182,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummaryRequest {
     }
 }
 impl serde::Serialize for TicketSourceTicket {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -13908,8 +13445,6 @@ impl serde::Serialize for TicketSourceTicket {
             struct_ser.serialize_field("startedPhaseSince", v)?;
         }
         if let Some(v) = self.started_phase_estimate_ms.as_ref() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("startedPhaseEstimateMs", ToString::to_string(&v).as_str())?;
         }
         if !self.follow_ups.is_empty() {
@@ -13940,7 +13475,6 @@ impl serde::Serialize for TicketSourceTicket {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -14028,7 +13562,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
             "sourceSchema",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             NativeUrl,
@@ -14092,7 +13625,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -14560,7 +14092,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
     }
 }
 impl serde::Serialize for TicketSourceTickets {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -14578,7 +14109,6 @@ impl serde::Serialize for TicketSourceTickets {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceTickets {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -14587,7 +14117,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTickets {
             "tickets",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Tickets,
         }
@@ -14605,7 +14134,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTickets {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -14651,7 +14179,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTickets {
     }
 }
 impl serde::Serialize for TicketSourceTimedTicketRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -14675,7 +14202,6 @@ impl serde::Serialize for TicketSourceTimedTicketRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceTimedTicketRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -14685,7 +14211,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTimedTicketRequest {
             "now",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Now,
@@ -14704,7 +14229,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTimedTicketRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -14759,7 +14283,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTimedTicketRequest {
     }
 }
 impl serde::Serialize for TicketSourceTransfer {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -14783,7 +14306,6 @@ impl serde::Serialize for TicketSourceTransfer {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceTransfer {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -14794,7 +14316,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTransfer {
             "source",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             OperationId,
             Source,
@@ -14813,7 +14334,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTransfer {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -14868,7 +14388,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTransfer {
     }
 }
 impl serde::Serialize for TicketSourceUpdateRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -14970,7 +14489,6 @@ impl serde::Serialize for TicketSourceUpdateRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -14998,7 +14516,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
             "actor",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Ticket,
             Now,
@@ -15030,7 +14547,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -15202,7 +14718,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
     }
 }
 impl serde::Serialize for TicketSourceUploadChunkRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -15226,7 +14741,6 @@ impl serde::Serialize for TicketSourceUploadChunkRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceUploadChunkRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -15236,7 +14750,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadChunkRequest {
             "chunk",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             Upload,
             Chunk,
@@ -15255,7 +14768,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadChunkRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -15310,7 +14822,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadChunkRequest {
     }
 }
 impl serde::Serialize for TicketSourceUploadRef {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -15334,7 +14845,6 @@ impl serde::Serialize for TicketSourceUploadRef {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceUploadRef {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -15346,7 +14856,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadRef {
             "uploadId",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             UploadId,
@@ -15365,7 +14874,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadRef {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -15420,7 +14928,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadRef {
     }
 }
 impl serde::Serialize for TicketSourceWatchRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -15444,7 +14951,6 @@ impl serde::Serialize for TicketSourceWatchRequest {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceWatchRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -15455,7 +14961,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWatchRequest {
             "cursor",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Cursor,
@@ -15474,7 +14979,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWatchRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -15529,7 +15033,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWatchRequest {
     }
 }
 impl serde::Serialize for TicketSourceWebhookRequest {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -15553,15 +15056,12 @@ impl serde::Serialize for TicketSourceWebhookRequest {
             struct_ser.serialize_field("headers", &self.headers)?;
         }
         if !self.body.is_empty() {
-            #[allow(clippy::needless_borrow)]
-            #[allow(clippy::needless_borrows_for_generic_args)]
-            struct_ser.serialize_field("body", pbjson::private::base64::encode(&self.body).as_str())?;
+            struct_ser.serialize_field("body", pbjson::private::base64::Engine::encode(&pbjson::private::base64::engine::general_purpose::STANDARD, &self.body).as_str())?;
         }
         struct_ser.end()
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceWebhookRequest {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -15573,7 +15073,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookRequest {
             "body",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             ConnectionId,
             Headers,
@@ -15593,7 +15092,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookRequest {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
@@ -15659,7 +15157,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookRequest {
     }
 }
 impl serde::Serialize for TicketSourceWebhookResponse {
-    #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -15677,7 +15174,6 @@ impl serde::Serialize for TicketSourceWebhookResponse {
     }
 }
 impl<'de> serde::Deserialize<'de> for TicketSourceWebhookResponse {
-    #[allow(deprecated)]
     fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
@@ -15687,7 +15183,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookResponse {
             "nativeIds",
         ];
 
-        #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             NativeIds,
         }
@@ -15705,7 +15200,6 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookResponse {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    #[allow(unused_variables)]
                     fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,

@@ -16,7 +16,8 @@ pub const PROTO_FILES: &[&str] = &[
 ];
 
 /// The generated files `generate` writes into `out_dir`.
-pub const GENERATED_FILES: &[&str] = &["hotsheet.plugin.v1.rs", "hotsheet.plugin.v1.serde.rs"];
+pub const GENERATED_FILES: &[&str] = &["hotsheet.plugin.v1.rs", SERDE_BINDINGS];
+const SERDE_BINDINGS: &str = "hotsheet.plugin.v1.serde.rs";
 
 /// Generates prost message types and pbjson canonical-JSON serde impls into `out_dir`.
 pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
@@ -45,13 +46,28 @@ pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
         .register_descriptors(&bytes)?
         .out_dir(out_dir)
         .build(&[".hotsheet.plugin.v1"])?;
-    // pbjson leaves trailing spaces, which the repository's pre-commit check rejects.
+    // HS2-JPZF33: pbjson emits per-method allowances that this contract does not need.
+    // Normalize those directives and trailing spaces before checking the bindings in.
     for file in GENERATED_FILES {
         let path = out_dir.join(file);
         let text = std::fs::read_to_string(&path)?;
         let mut cleaned: String = text
             .lines()
-            .map(|line| line.trim_end().to_string() + "\n")
+            .filter(|line| *file != SERDE_BINDINGS || !redundant_pbjson_allowance(line))
+            .map(|line| {
+                let line = line.trim_end();
+                if *file == SERDE_BINDINGS {
+                    line.replace(
+                        "pbjson::private::base64::encode(",
+                        concat!(
+                            "pbjson::private::base64::Engine::encode(",
+                            "&pbjson::private::base64::engine::general_purpose::STANDARD, "
+                        ),
+                    ) + "\n"
+                } else {
+                    format!("{line}\n")
+                }
+            })
             .collect();
         if cleaned.is_empty() {
             cleaned.push('\n');
@@ -59,6 +75,23 @@ pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
         std::fs::write(&path, cleaned)?;
     }
     Ok(())
+}
+
+fn redundant_pbjson_allowance(line: &str) -> bool {
+    let attribute = line
+        .trim()
+        .strip_prefix("#[")
+        .and_then(|body| body.strip_suffix(']'));
+    matches!(
+        attribute,
+        Some(
+            "allow(clippy::enum_variant_names)"
+                | "allow(clippy::needless_borrow)"
+                | "allow(clippy::needless_borrows_for_generic_args)"
+                | "allow(deprecated)"
+                | "allow(unused_variables)"
+        )
+    )
 }
 
 fn tempfile_dir(near: &Path) -> io::Result<std::path::PathBuf> {

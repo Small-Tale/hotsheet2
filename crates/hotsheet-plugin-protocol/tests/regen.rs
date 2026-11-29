@@ -20,5 +20,14 @@ fn hs2_xy0vtn_checked_in_contract_code_matches_a_fresh_generation() {
             fresh == checked_in,
             "src/gen/{file} is stale; run `cargo run -p hotsheet-plugin-protocol --features regen --bin hotsheet-plugin-protocol-regen`"
         );
+        if file.ends_with(".serde.rs") {
+            let allowance_prefix = concat!("#[", "allow(");
+            assert!(
+                !fresh
+                    .lines()
+                    .any(|line| line.trim_start().starts_with(allowance_prefix)),
+                "HS2-JPZF33: protobuf JSON bindings need no per-method lint allowances"
+            );
+        }
     }
 }

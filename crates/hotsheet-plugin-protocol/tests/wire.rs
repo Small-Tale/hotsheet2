@@ -109,15 +109,15 @@ fn hs2_xy0vtn_json_payloads_use_the_canonical_proto3_mapping() {
             "meta": { "deadlineMs": 250 },
         })
     );
-    // Bytes are base64, field names lowerCamelCase.
+    // HS2-JPZF33: bytes use the standard base64 alphabet and padding.
     let echo = Payload::encode(
         Transport::Json,
         &v1::EchoRequest {
             text: String::new(),
-            data: vec![1, 2, 3],
+            data: vec![1, 2, 3, 251, 255],
         },
     );
-    assert_eq!(echo, Payload::Json(json!({ "data": "AQID" })));
+    assert_eq!(echo, Payload::Json(json!({ "data": "AQID+/8=" })));
     let error = Payload::encode(
         Transport::Json,
         &PluginError {
