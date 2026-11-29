@@ -49,7 +49,7 @@ async function settledDialog(dialog: Locator) {
   await expect(dialog).not.toHaveAttribute('data-kui-dialog-motion', /.+/);
 }
 
-async function captureWidths(page: Page, surface: Locator, name: string) {
+async function captureWidths(page: Page, surface: Locator, name: string, check?: () => Promise<void>) {
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const [state, width] of [
@@ -77,6 +77,7 @@ async function captureWidths(page: Page, surface: Locator, name: string) {
           .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime));
         await Promise.all(motion.map((animation) => animation.finished.catch(() => undefined)));
       });
+      await check?.();
       await page.screenshot({ path: test.info().outputPath(`hs2-wmz6z5-${name}-${scheme}-${state}.png`) });
     }
   }
@@ -153,7 +154,8 @@ test.describe('production prompt replacements (HS2-WMZ6Z5)', () => {
     const { app, page } = await openedApp(context, baseURL!);
     try {
       const ticket = await app.server.request<FullTicket>(`/checkouts/${app.server.checkoutId}/tickets`, 'POST', {
-        title: 'Synthetic attachment rename',
+        title:
+          'Synthetic attachment rename while the ticket reader switches between desktop and phone and keeps the current filename selection throughout the resize',
         category: 'task',
       });
       await page.reload();
@@ -202,15 +204,29 @@ test.describe('production prompt replacements (HS2-WMZ6Z5)', () => {
       await field.fill('later-edit.txt');
       await field.press('Tab');
       await expect(row).toContainText('later-edit.txt');
+      await expect(page.getByText('Attachment renamed.', { exact: true })).toHaveCount(0);
       field = await rename();
       await field.fill('wide-and-narrow-draft.txt');
-      await captureWidths(page, reader, 'filename');
-      await expect(field).toHaveValue('wide-and-narrow-draft.txt');
+      await field.evaluate((input: HTMLInputElement) => {
+        input.setSelectionRange(5, 9);
+      });
+      await captureWidths(page, reader, 'filename', async () => {
+        await expect(field).toHaveValue('wide-and-narrow-draft.txt');
+        await expect(field).toBeFocused();
+        expect(await field.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([
+          5, 9,
+        ]);
+      });
+      const storedFilename = async () =>
+        (
+          await app.server.request<FullTicket>(
+            `/checkouts/${app.server.checkoutId}/tickets/${encodeURIComponent(ticket.qualified_id)}`,
+          )
+        ).attachments[0].filename;
+      expect(await storedFilename()).toBe('later-edit.txt');
       await field.press('Escape');
-      const stored = await app.server.request<FullTicket>(
-        `/checkouts/${app.server.checkoutId}/tickets/${encodeURIComponent(ticket.qualified_id)}`,
-      );
-      expect(stored.attachments[0].filename).toBe('later-edit.txt');
+      await expect(field).toBeHidden();
+      expect(await storedFilename()).toBe('later-edit.txt');
       // The same editor also ships through the sidebar inspector, outside the reader's modality.
       await reader.getByRole('button', { name: 'Close Ticket Reader', exact: true }).click();
       await expect(reader).toHaveCount(0);

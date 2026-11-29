@@ -3,6 +3,7 @@ import { createScope } from 'kerfjs/scope';
 
 import type { createAttachmentFilenameEditor } from './attachment-filename-editing';
 import { INPUT_DIALOG_TARGETS } from './interaction-attrs/input-dialogs';
+import { isReaderFilenameMoving } from './ticket-reader-focus';
 
 /** Ordinary text editing: no network write until blur or Enter; Escape restores (HS2-WMZ6Z5). */
 export function wireAttachmentFilenameEditor(
@@ -24,8 +25,8 @@ export function wireAttachmentFilenameEditor(
     }),
   );
   scope.add(
-    delegate(root, 'focusout', INPUT_DIALOG_TARGETS.filename.selector, () => {
-      void editor.finish();
+    delegate(root, 'focusout', INPUT_DIALOG_TARGETS.filename.selector, (_event, field) => {
+      if (!isReaderFilenameMoving(field)) void editor.finish();
     }),
   );
   scope.add(

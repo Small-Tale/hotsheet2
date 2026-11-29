@@ -1,3 +1,5 @@
+import { INPUT_DIALOG_TARGETS } from './interaction-attrs/input-dialogs';
+
 /** Set initial reader focus after its native dialog has opened (HS2-XBWGP6). */
 export function focusTopTicketReader(root: Pick<Document, 'querySelector' | 'activeElement'> = document) {
   requestAnimationFrame(() =>
@@ -43,48 +45,70 @@ export function rememberTicketReaderOpener(trigger: HTMLElement): TicketReaderFo
   };
 }
 
-/** Keep focus and selection in the same feedback draft as its reader changes presentation. */
-export function carryTicketReaderResponseFocus(root: Document = document) {
+const movingFilenames = new WeakSet<Element>();
+
+export function isReaderFilenameMoving(field: Element): boolean {
+  return movingFilenames.has(field);
+}
+
+function readerEditSelector(source: HTMLInputElement | HTMLTextAreaElement) {
+  if (source instanceof HTMLInputElement) {
+    const attachment = source.closest<HTMLElement>('[data-attachment-id]')?.dataset.attachmentId;
+    if (attachment && source.matches(INPUT_DIALOG_TARGETS.filename.selector))
+      return `[data-attachment-id="${CSS.escape(attachment)}"] input${INPUT_DIALOG_TARGETS.filename.selector}`;
+    return;
+  }
+  const { noteId, noteResponse, offset } = source.dataset;
+  if (!noteId) return;
+  const note = `[data-note-id="${CSS.escape(noteId)}"]`;
+  if (noteResponse === 'true') return `textarea[data-note-response="true"]${note}`;
+  if (source.name === 'inline-feedback-response' && offset)
+    return `textarea[name="inline-feedback-response"][data-offset="${CSS.escape(offset)}"]${note}`;
+}
+
+/** Keep focus and selection when a draft's reader changes presentation. */
+export function carryTicketReaderEditFocus(root: Document = document) {
   const source = root.activeElement;
-  if (!(source instanceof HTMLTextAreaElement)) return;
+  if (!(source instanceof HTMLTextAreaElement || source instanceof HTMLInputElement)) return;
   const frame = source.closest<HTMLElement>(READER),
     frameId = frame?.dataset.readerFrameId,
-    { noteId, noteResponse, offset } = source.dataset;
-  if (!frameId || !noteId) return;
-  const response = noteResponse === 'true' ? '[data-note-response="true"]' : undefined;
-  const inline =
-    source.name === 'inline-feedback-response' && offset
-      ? `[name="inline-feedback-response"][data-offset="${CSS.escape(offset)}"]`
-      : undefined;
-  const field = response ?? inline;
-  if (!field) return;
+    field = readerEditSelector(source);
+  if (!frameId || !field || isReaderFilenameMoving(source)) return;
+  // HS2-70JPMF: the retiring DOM input can blur when the presentation changes.
+  if (source instanceof HTMLInputElement) movingFilenames.add(source);
   const { selectionStart, selectionEnd, selectionDirection } = source;
   const pending = new AbortController();
   const cancel = () => {
     pending.abort();
+    movingFilenames.delete(source);
   };
   const options = { capture: true, signal: pending.signal };
   root.addEventListener('pointerdown', cancel, options);
   root.addEventListener('keydown', cancel, options);
   requestAnimationFrame(() => {
     if (pending.signal.aborted) return;
-    cancel();
-    const candidates = root.querySelectorAll<HTMLTextAreaElement>(
-      `${READER}[data-reader-frame-id="${CSS.escape(frameId)}"] textarea${field}[data-note-id="${CSS.escape(noteId)}"]`,
-    );
-    const replacement = [...candidates].find((candidate) => candidate !== source && !candidate.closest('[inert]'));
-    if (!replacement) return;
-    const active = root.activeElement;
-    if (
-      active &&
-      active !== root.body &&
-      active !== root.documentElement &&
-      active.closest<HTMLElement>('[data-reader-frame-id]')?.dataset.readerFrameId !== frameId &&
-      !replacement.closest('[data-nav-key]')?.isSameNode(active)
-    )
-      return;
-    replacement.focus({ preventScroll: true });
-    replacement.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    try {
+      const candidates = root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        `${READER}[data-reader-frame-id="${CSS.escape(frameId)}"] ${field}`,
+      );
+      const replacement = [...candidates].find(
+        (candidate) => candidate !== source && !candidate.disabled && !candidate.closest('[inert], [hidden]'),
+      );
+      if (!replacement) return;
+      const active = root.activeElement;
+      if (
+        active &&
+        active !== root.body &&
+        active !== root.documentElement &&
+        active.closest<HTMLElement>('[data-reader-frame-id]')?.dataset.readerFrameId !== frameId &&
+        !replacement.closest('[data-nav-key]')?.isSameNode(active)
+      )
+        return;
+      replacement.focus({ preventScroll: true });
+      replacement.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+    } finally {
+      cancel();
+    }
   });
 }
 

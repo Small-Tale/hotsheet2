@@ -3042,7 +3042,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   recovery copy; blur, Enter, or page hide finishes the edit. Escape restores the original, and
   blank/unchanged names send no mutation. Failed writes retain the draft and error for another
   finish attempt. The destination remains the captured project, qualified ticket, attachment,
-  and reader scope. The presentation remains usable at
+  and reader scope. When the reader switches between desktop and phone, the same attachment
+  keeps its open filename draft, focus, and text selection until the person finishes or
+  cancels the edit (HS2-70JPMF). The presentation remains usable at
   narrow widths without turning purpose tags into full-width fields.
 
   Notes resolve `attachment:filename` and cross-ticket

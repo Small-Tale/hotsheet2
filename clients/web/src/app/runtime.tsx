@@ -357,7 +357,7 @@ import { parseTicketLinkReference, resolveTicketLink, type TicketLinkMatch } fro
 import { waitForTicketMotionSettled } from '../ticket-motion';
 import { type ClipboardTicket, type TicketHistory, type TicketSnapshot } from '../ticket-operations';
 import {
-  carryTicketReaderResponseFocus,
+  carryTicketReaderEditFocus,
   focusTopTicketReader,
   rememberTicketReaderOpener,
   restoreTicketReaderFocus,
@@ -4094,7 +4094,7 @@ export async function startHotSheetWebClient() {
     const mobile = isMobileViewport(window.innerWidth);
     if (mobile !== viewportMobile.value) {
       carryOpenChangeEvidence(mobile);
-      carryTicketReaderResponseFocus();
+      carryTicketReaderEditFocus();
       // The new textarea needs the live draft before its saved selection can be restored.
       flushDraftInputs();
       // HS2-T25VJF: entering the phone layout removes the inspector. WebKit can remove
