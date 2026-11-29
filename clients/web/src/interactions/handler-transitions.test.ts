@@ -830,6 +830,52 @@ describe('interaction group teardown (HS2-NZT3MT)', () => {
   });
 });
 
+describe('HS2-NQ1W4Q Timeline tab ownership', () => {
+  it('refreshes the selected ticket in the inspector and workspace reader while retaining linked tabs', () => {
+    const inspectorTab = signal('info');
+    const readerTab = signal('info');
+    const linkedReaderStack = signal([{ id: 'linked-reader', activeTab: 'info' }]);
+    const refreshTicketUsage = vi.fn();
+    const refreshLinkedCodeReview = vi.fn();
+    const dispose = wireInspectorAndEditorInteractions({
+      inspectorTab,
+      readerTab,
+      linkedReaderStack,
+      refreshTicketUsage,
+      refreshLinkedCodeReview,
+      scheduleProjectSessionPersistence: vi.fn(),
+      ticketBlockers: { search() {}, close() {}, open: () => false, dispose() {} },
+    } as unknown as InspectorAndEditorInteractionsDependencies);
+    const select = (tabId: string, isReader = false, frameId?: string) =>
+      handler('click', INSPECTOR_AND_EDITOR_ACTIONS.setInspectorTab.selector)(new Event('click'), {
+        dataset: { tabId },
+        closest: (selector: string) => {
+          if (selector === '[data-reader-frame-id]') return frameId ? { dataset: { readerFrameId: frameId } } : null;
+          return isReader ? {} : null;
+        },
+      } as unknown as Element);
+    try {
+      select('timeline');
+      expect(inspectorTab.value).toBe('timeline');
+      select('info', true);
+      select('timeline', true);
+      expect(readerTab.value).toBe('timeline');
+      select('info', true, 'workspace-reader');
+      select('timeline', true, 'workspace-reader');
+      expect(readerTab.value).toBe('timeline');
+      expect(refreshTicketUsage).toHaveBeenCalledTimes(3);
+      select('timeline', true, 'linked-reader');
+      expect(linkedReaderStack.value[0].activeTab).toBe('timeline');
+      expect(refreshTicketUsage).toHaveBeenCalledTimes(3);
+      select('code-review', true, 'linked-reader');
+      expect(linkedReaderStack.value[0].activeTab).toBe('code-review');
+      expect(refreshLinkedCodeReview).toHaveBeenCalledWith('linked-reader');
+    } finally {
+      dispose();
+    }
+  });
+});
+
 describe('HS2-VBFSZJ response input lifecycle', () => {
   it('clears only the successful dismissal owner and fences later input or another project', async () => {
     const request = {

@@ -5762,8 +5762,9 @@ backlog`, `Re-enqueued`) while retaining the full durable note text and using th
   settled rollup's per-ticket cost once raw events have been pruned. A model's cost appears
   only when all of its live events are priced and no settled rollup cost exists, since the
   rollup keeps no per-model split. The client reads
-  `GET /checkouts/{checkout}/tickets/{ticket}/usage` when a ticket is selected and keeps the
-  last known usage if that read fails (HS2-ZA7W6E, HS2-J14225).
+  `GET /checkouts/{checkout}/tickets/{ticket}/usage` when a ticket is selected or when its Timeline
+  opens in the inspector or workspace reader. A failed read keeps the last known usage
+  (HS2-ZA7W6E, HS2-J14225, HS2-NQ1W4Q).
   While someone holds a live claim on a Started ticket, the final entry is the stage under way:
   a spinner replaces its rail dot and its gap label shows the time left, this project's median
   duration of the current phase minus the time already in it (`~12m left`, `Soon` once overrun;

@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { openTicketOnPhone, ticketReader } from './phone-stack';
 
 // HS2-ZA7W6E / HS2-J14225: the Timeline tab shows the AI tokens and models recorded in each
 // phase gap next to the elapsed time, and the ticket's per-model total below the rail.
@@ -305,7 +306,31 @@ for (const width of [1280, 390])
       fullPage: width === 390,
     });
     await page.reload();
+    if (width === 390) {
+      const reader = await openTicketOnPhone(page, row.slug);
+      await reader.getByRole('tab', { name: 'Timeline' }).click();
+    }
     await expect(timeline.locator('[data-component="value-table"]')).toContainText('63K tokens');
+    if (width === 1280) {
+      await page.getByRole('button', { name: 'Open Ticket Reader' }).click();
+      const reader = ticketReader(page, `Read and edit ${row.slug}`);
+      await reader.getByRole('tab', { name: 'Timeline' }).click();
+      const breakdown = reader.locator('[data-component="ticket-timeline"] [data-component="value-table"]');
+      for (const [view, size] of [
+        ['wide', 1280],
+        ['medium', 768],
+        ['narrow', 390],
+        ['wide-again', 1280],
+      ] as const) {
+        await page.setViewportSize({ width: size, height: 900 });
+        await page.emulateMedia({ colorScheme: view === 'narrow' ? 'dark' : 'light' });
+        await expect(breakdown.getByText('63K tokens').last()).toBeInViewport({ ratio: 1 });
+        await breakdown.screenshot({
+          path: `target/visual-captures/hs2-nq1w4q-${test.info().project.name}-${view}.png`,
+          animations: 'disabled',
+        });
+      }
+    }
   });
 
 /** Open the Timeline of a ticket a worker is actively on: Working for 10 minutes, a 25-minute

@@ -3586,6 +3586,7 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 
 - Behavior: exact-session CLI refresh and CLI/MCP renewal capture numeric usage before release; opening the Timeline refetches it. Response checkpoints preserve idempotence across refresh, release, and restart, while ambiguous or expired claim windows fail closed.
 - Unit: `crates/hotsheet-ticketing/src/metrics/codex_work.rs` covers active windows, renewal, overlap, repeated capture, and response identity.
+- Tab ownership (HS2-NQ1W4Q): `clients/web/src/interactions/handler-transitions.test.ts` checks the selected ticket refresh from the sidebar and desktop or phone workspace reader, and keeps linked-frame actions scoped to their own frame. `clients/web/tests/ticket-timeline-usage.spec.ts` checks 25K and 63K refresh, phone Queue-to-reader reload, and the same total through wide, medium, narrow and return-wide reader sizes.
 - End to end: `crates/hotsheet-cli/tests/cli.rs # active_codex_work_refresh_renew_release_and_restart_keep_exact_numeric_usage`; `clients/web/tests/ticket-timeline-usage.spec.ts # refreshes active usage when the timeline opens and retains it after reload`.
 - Manual: `docs/manual-test-plan.md # Active Codex Work usage`.
 

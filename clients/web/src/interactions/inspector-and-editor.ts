@@ -29,7 +29,7 @@ import { maintainContextPopupMenuAnchor } from '../context-menu-position';
 import { copyText } from '../copy-text';
 import { createCoalescedInput, type DebouncedAutosave, type FocusLossAutosave } from '../debounced-autosave';
 import { coalescedDraft, coalescedKeyedDraft, flushDraftInputs } from '../draft-input-coalescing';
-import { readerScopeOf } from '../features/linked-reader-subject';
+import { readerScopeOf, WORKSPACE_READER_SCOPE } from '../features/linked-reader-subject';
 import type { MinimizedReadersController } from '../features/minimized-readers';
 import type { TicketBlockersController } from '../features/ticket-blockers';
 import { parseFeedbackChoices, updateFeedbackChoiceDocumentSelection } from '../feedback-choices';
@@ -1644,17 +1644,18 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.setInspectorTab.selector, (_event, target) => {
       const tab = data(target).tabId as InspectorTab,
-        frameId = target.closest<HTMLElement>('[data-reader-frame-id]')?.dataset.readerFrameId;
-      if (frameId && frameId !== 'workspace-reader')
+        frameId = target.closest<HTMLElement>('[data-reader-frame-id]')?.dataset.readerFrameId,
+        linkedFrameId = frameId === WORKSPACE_READER_SCOPE ? undefined : frameId;
+      if (linkedFrameId)
         linkedReaderStack.value = linkedReaderStack.value.map((frame) =>
-          frame.id === frameId ? { ...frame, activeTab: tab } : frame,
+          frame.id === linkedFrameId ? { ...frame, activeTab: tab } : frame,
         );
       else if (isReaderSurface(target)) readerTab.value = tab;
       else inspectorTab.value = tab;
       scheduleProjectSessionPersistence();
-      if (tab === 'timeline' && !frameId && !isReaderSurface(target)) void refreshTicketUsage();
+      if (tab === 'timeline' && !linkedFrameId) void refreshTicketUsage();
       if (tab !== 'code-review') return;
-      if (frameId && frameId !== 'workspace-reader') void refreshLinkedCodeReview(frameId);
+      if (linkedFrameId) void refreshLinkedCodeReview(linkedFrameId);
       else if (!codeReviewLoading.value) void refreshCodeReview();
     }),
   );
