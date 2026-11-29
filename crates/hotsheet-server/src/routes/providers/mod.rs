@@ -1060,6 +1060,13 @@ fn provider_for_assignment(
     resolve_provider(state, connection_id, ProviderRoute::Assign)
 }
 
+fn provider_for_current_user_assignment(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AssignCurrentUser)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProviderRoute {
     Native,
@@ -1070,6 +1077,7 @@ enum ProviderRoute {
     Close,
     TimedUpdate,
     Assign,
+    AssignCurrentUser,
 }
 
 fn resolve_provider(
@@ -1136,6 +1144,7 @@ fn resolve_provider(
                 provider.reports_update_timing() && provider.descriptor().capabilities.update
             }
             ProviderRoute::Assign => provider.descriptor().capabilities.assignment,
+            ProviderRoute::AssignCurrentUser => provider.supports_current_user_assignment(),
         };
         // The host retains the outbox, but its projection needs a Jira source that
         // declares write-behind. An older package can still use the native projection.

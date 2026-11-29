@@ -332,6 +332,9 @@ use native routing for normal HTTP field edits when timing is unavailable.
 The provider-scoped assignment route selects an approved package advertising
 `assignment` and dispatches `Assign`. The native fallback applies when a
 package lacks the capability. Unsupported provider operations surface directly.
+An approved package can advertise `assign_current_user` in `Describe` for the
+separate `AssignCurrentUser` method. The feature can be present even when
+arbitrary `Assign` is unavailable. Older packages use native routing.
 
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the

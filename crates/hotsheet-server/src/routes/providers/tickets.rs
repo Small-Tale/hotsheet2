@@ -9,8 +9,8 @@ use crate::routes::checkout_tickets::resolve_project_ticket_ref;
 use crate::routes::checkouts::TRUNCATED_HEADER;
 use crate::routes::providers::{
     ProviderTransferBody, hosted_provider_registry, provider_for, provider_for_assignment,
-    provider_for_close, provider_for_create, provider_for_timed_update, provider_read_get,
-    provider_read_query, provider_transfer_error,
+    provider_for_close, provider_for_create, provider_for_current_user_assignment,
+    provider_for_timed_update, provider_read_get, provider_read_query, provider_transfer_error,
 };
 use crate::routes::ticket_writes::AssignReq;
 use crate::routes::tickets::api_ticket;
@@ -989,7 +989,7 @@ pub(crate) async fn assign_provider_current_user(
     State(state): State<AppState>,
     Path((connection_id, id)): Path<(String, String)>,
 ) -> Result<Json<ApiTicket>, ApiError> {
-    provider_for(&state, &connection_id)?
+    provider_for_current_user_assignment(&state, &connection_id)?
         .assign_current_user(&id)
         .map(Json)
         .map_err(provider_transfer_error)

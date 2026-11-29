@@ -63,6 +63,11 @@ The provider-scoped assignment route uses an approved package advertising
 assignment. Changing and clearing assignees preserve each provider's roster
 identity and response. Older packages use the native route. Unsupported
 review requests and provider-specific assignment limits remain explicit.
+The credential-user assignment route uses its own advertised support. It can
+dispatch to an approved GitLab package even though arbitrary assignee edits
+are unsupported there. The GitLab source preserves other assignees, avoids a
+write if the credential user is already assigned, and refuses an incomplete
+numeric roster. Earlier packages use the native credential-user route.
 Authenticated GitHub webhooks still use their native provider path.
 General server and orchestration routing awaits the shared lifecycle and full
 upgrade verification in HS2-5P32MR.

@@ -20,6 +20,8 @@ pub const QUERY_STREAM_FEATURE: &str = "query_stream";
 pub const QUERY_AFTER_FEATURE: &str = "query_after";
 /// The provider reports its field mutation timings through UpdateTimed.
 pub const UPDATE_TIMING_FEATURE: &str = "update_timing";
+/// The provider can assign the current credential's user through AssignCurrentUser.
+pub const ASSIGN_CURRENT_USER_FEATURE: &str = "assign_current_user";
 
 pub use crate::v1::ticket_source_methods as method;
 
