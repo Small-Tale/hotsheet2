@@ -33,6 +33,7 @@ hotsheet-terminals.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 ulid.workspace = true
+semver = "1.0"
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true

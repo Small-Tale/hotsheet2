@@ -165,6 +165,7 @@ The numbered requirements docs (source of truth for behavior; status in
 - [03-indexing-and-query.md](03-indexing-and-query.md) — Indexing & Query
 - [04-core-server-cli.md](04-core-server-cli.md) — Core, Server & CLI
 - [05-ai-tool-plugins.md](05-ai-tool-plugins.md) — AI-Tool Plugin Interface
+  - `hotsheet-cli ai-tools --compatibility --json` inventories bundled capabilities and local CLI release evidence in `crates/hotsheet-cli/src/dispatch/ai_tool_compatibility.rs` (HS2-PMWY37).
 - [06-clients.md](06-clients.md) — Clients
 - [07-migration.md](07-migration.md) — Migration — PGLite → Git Repos
 - [08-distributed-and-remote.md](08-distributed-and-remote.md) — Distributed Execution & Remote Access

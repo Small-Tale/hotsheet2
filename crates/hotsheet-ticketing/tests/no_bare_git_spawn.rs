@@ -293,6 +293,12 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         Verdict::Safe("bare `git` without a PATH change"),
     ),
     (
+        // HS2-PMWY37: resolve the program to an absolute path before changing cwd or PATH.
+        "hotsheet-cli/src/dispatch/ai_tool_compatibility.rs",
+        "cwd=1 env_clear=1 env_dynamic=1",
+        Verdict::Resolved,
+    ),
+    (
         "hotsheet-cli/src/dispatch/claim_process.rs",
         "env_dynamic=1",
         Verdict::Safe("the absolute current executable; a constant non-PATH variable"),

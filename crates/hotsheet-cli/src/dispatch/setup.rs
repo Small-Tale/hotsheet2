@@ -17,6 +17,8 @@ use crate::{
 
 use super::{Ctx, misrouted};
 
+#[path = "ai_tool_compatibility.rs"]
+mod compatibility;
 #[path = "setup_diagnose.rs"]
 mod diagnose;
 
@@ -495,7 +497,11 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             }
         }
         Cmd::Plugin { cmd } => cmd_plugin(cmd),
-        Cmd::AiTools { json } => cmd_ai_tools(json),
+        Cmd::AiTools {
+            json,
+            compatibility: true,
+        } => compatibility::report(json),
+        Cmd::AiTools { json, .. } => cmd_ai_tools(json),
         Cmd::AiSettings { cmd } => cmd_ai_settings(path, cwd, cmd),
         Cmd::Settings { cmd } => cmd_settings(path, cwd, cmd),
         Cmd::HostDisks { cmd } => cmd_host_disks(path, cwd, cmd),

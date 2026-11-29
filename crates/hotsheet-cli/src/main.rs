@@ -493,6 +493,9 @@ enum Cmd {
     AiTools {
         #[arg(long)]
         json: bool,
+        /// Report executable versions, declarations, and prior launch evidence.
+        #[arg(long)]
+        compatibility: bool,
     },
     /// Read or update the project's default AI tool/model/effort (HS2-SW5S13).
     AiSettings {

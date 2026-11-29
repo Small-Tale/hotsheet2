@@ -3927,6 +3927,32 @@ remove <id>`, and `hotsheet setup <tool|--detect>` (§5.1a).
 > yet — all current plugins are manifest-only data) and the **`hs-fake-agent`
 > conformance** half of `verify` (HS2-64).
 
+### Local CLI compatibility inventory
+
+Run `hotsheet-cli ai-tools --compatibility --json` on the maintainer machine after installing
+or upgrading a supported CLI. The report lists each bundled plugin's interactive launch and
+model arguments, drive and session-push declarations, and setup targets. The launcher and
+this inventory use the same executable resolver, so the reported observation depends on
+Hot Sheet's `PATH`. The command probes the resolved launch and drive executables for their
+version in a temporary directory with an isolated home and an allowlisted environment. It
+reports a version token or probe status and discards the CLI's raw output.
+
+A `previously_verified` status refers to the exact recorded version and the capabilities
+named in `launch_evidence`. `newer_than_verified`, `older_than_verified`, and `no_evidence`
+indicate that the installed version needs a functional check. Providers with no recorded
+launch evidence remain visible. The inventory does not launch a model turn or authenticate.
+CI tests the inventory with isolated fixture executables; follow the real launch procedure in
+HS2-W42KWS to refresh OpenCode evidence, and record the exact version, date, capabilities, and
+ticket that demonstrate the observation. Treat another CLI or release as verified only after
+exercising the declared capability in a synthetic project and dedicated test account.
+
+HS2-4PJNHM records native MCP setup evidence from synthetic projects. Claude Code 2.1.332
+selected the absolute local override with a minimal launch `PATH`. Codex 0.172.0 listed
+the portable entry and its synthetic tool from a project-scoped ephemeral thread. OpenCode
+2.4.1 normalized the direct and nested entries and reported the server connected after
+peer readiness. Antigravity 1.5.19 verified the setup writer and its documented CLI flags.
+HS2-S34DSE tracks Antigravity runtime workspace discovery.
+
 ### Provider-owned model discovery and defaults
 
 Drivable plugin manifests declare model labels, effort levels, defaults, live-session
