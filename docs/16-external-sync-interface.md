@@ -75,6 +75,11 @@ The provider-scoped and checkout-scoped Trash Restore routes use exact
 approved packages that advertise Restore. They preserve native prior status
 and provider tags. An active ticket receives the same typed refusal without
 an upstream mutation. Older packages use native Restore.
+Manual checkout Empty Trash uses an approved first-party package when it
+advertises both streamed queries and permanent Trash deletion. The host
+keeps the same purged, retained and unavailable report and the provider
+rechecks each issue’s status before deletion. Older packages use native
+deletion. The scheduled retention sweep still uses the native route.
 Authenticated GitHub webhooks still use their native provider path.
 General server and orchestration routing awaits the shared lifecycle and full
 upgrade verification in HS2-5P32MR.

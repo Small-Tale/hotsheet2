@@ -33,6 +33,8 @@ mod jira_create;
 mod jira_overlay;
 #[path = "installed_ticket_source/note_append.rs"]
 mod note_append;
+#[path = "installed_ticket_source/purge.rs"]
+mod purge;
 #[path = "installed_ticket_source/restore.rs"]
 mod restore;
 #[path = "installed_ticket_source/timed_update.rs"]

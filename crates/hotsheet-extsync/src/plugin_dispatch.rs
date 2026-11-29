@@ -12,8 +12,8 @@ use hotsheet_plugin_host::ticket_source_mapping::{decode_filters, decode_merge_k
 use hotsheet_plugin_host::ticket_source_ticket::encode_ticket;
 use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, CAPABILITY, COMPOUND_NOTE_APPEND_FEATURE, QUERY_AFTER_FEATURE,
-    QUERY_STREAM_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
+    ASSIGN_CURRENT_USER_FEATURE, CAPABILITY, COMPOUND_NOTE_APPEND_FEATURE, PURGE_TRASHED_FEATURE,
+    QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
 use hotsheet_ticketing::provider::INVALID_NOTE_RESPONSE_TARGET;
@@ -93,6 +93,7 @@ impl TicketSourceDispatcher {
         features.push(QUERY_AFTER_FEATURE.into());
         features.push(ASSIGN_CURRENT_USER_FEATURE.into());
         features.push(RESTORE_FEATURE.into());
+        features.push(PURGE_TRASHED_FEATURE.into());
         if descriptor.capabilities.update {
             features.push(UPDATE_TIMING_FEATURE.into());
             if descriptor.capabilities.notes {

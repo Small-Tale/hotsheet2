@@ -22,7 +22,8 @@ use crate::routes::groups;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
     connection_disabled, do_provider_close, do_provider_create, do_provider_update, provider_for,
-    provider_for_detail, provider_for_restore, provider_timing_headers, provider_transfer_error,
+    provider_for_detail, provider_for_purge, provider_for_restore, provider_timing_headers,
+    provider_transfer_error,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -1089,7 +1090,7 @@ pub(crate) async fn empty_checkout_trash(
             continue;
         }
         // One unreachable provider must not hide what the others already removed.
-        let report = provider_for(&state, &source.connection_id).and_then(|provider| {
+        let report = provider_for_purge(&state, &source.connection_id).and_then(|provider| {
             hotsheet_ticketing::purge_provider_trash(provider.as_ref(), &now(), None)
                 .map_err(provider_transfer_error)
         });

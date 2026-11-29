@@ -347,6 +347,14 @@ provider-scoped and checkout-scoped Restore requests. The host keeps the
 checkout qualification and decodes the typed wrong-state refusal. Older
 packages use the native route.
 
+An approved first-party package advertising `purge_trashed` and `query_stream`
+receives manual checkout Empty Trash work. The host lists Deleted tickets
+through its qualified provider and calls `PurgeTrashed` for each match. The
+provider verifies Trash membership before any deletion. The host preserves
+the retained reason and stops that source after a rate limit. It selects
+native fallback before issuing any deletion to a package missing either
+feature.
+
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the
 package and settings before resolving credential references. It confirms the link

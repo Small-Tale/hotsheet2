@@ -26,6 +26,8 @@ pub const COMPOUND_NOTE_APPEND_FEATURE: &str = "compound_note_append";
 pub const ASSIGN_CURRENT_USER_FEATURE: &str = "assign_current_user";
 /// The provider can restore a ticket from its own Trash through Restore.
 pub const RESTORE_FEATURE: &str = "restore";
+/// Permanently delete a native ticket after rechecking that it remains in Trash.
+pub const PURGE_TRASHED_FEATURE: &str = "purge_trashed";
 
 pub use crate::v1::ticket_source_methods as method;
 

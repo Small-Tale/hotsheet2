@@ -1081,6 +1081,13 @@ pub(crate) fn provider_for_restore(
     resolve_provider(state, connection_id, ProviderRoute::Restore)
 }
 
+pub(crate) fn provider_for_purge(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Purge)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProviderRoute {
     Native,
@@ -1094,6 +1101,7 @@ enum ProviderRoute {
     Assign,
     AssignCurrentUser,
     Restore,
+    Purge,
 }
 
 fn resolve_provider(
@@ -1166,6 +1174,7 @@ fn resolve_provider(
             ProviderRoute::Assign => provider.descriptor().capabilities.assignment,
             ProviderRoute::AssignCurrentUser => provider.supports_current_user_assignment(),
             ProviderRoute::Restore => provider.supports_restore(),
+            ProviderRoute::Purge => provider.supports_purge_trashed() && provider.streams_query(),
         };
         // The host retains the outbox, but its projection needs a Jira source that
         // declares write-behind. An older package can still use the native projection.
