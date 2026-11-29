@@ -73,7 +73,7 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
     let staged_gitlab = resources.join("gitlab");
     let current_gitlab = root.join("current-gitlab");
     fs::rename(&staged_gitlab, &current_gitlab).expect("save current fixture package");
-    install_unary_probe(&staged_gitlab);
+    install_unary_probe(&staged_gitlab, "gitlab");
     trust
         .approve("gitlab", &staged_gitlab)
         .expect("approve exact unary-only fixture");
@@ -201,7 +201,7 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
     assert!(!plugin_data.exists(), "unapproved package stays native");
     let current = root.join("current-gitlab");
     fs::rename(&installed, &current).expect("save current fixture package");
-    install_unary_probe(&installed);
+    install_unary_probe(&installed, "gitlab");
     let trust = TrustStore::new(&home);
     trust
         .approve("gitlab", &installed)
@@ -255,13 +255,13 @@ fn serve_gitlab_collection(listener: &TcpListener, rows: &[Value; 3]) {
     );
 }
 
-fn install_unary_probe(package: &Path) {
+pub(super) fn install_unary_probe(package: &Path, id: &str) {
     let probe = workspace_bin::path("hs-plugin-diagnostics");
     let executable = probe.file_name().unwrap();
     fs::create_dir_all(package.join("bin")).expect("create unary fixture directory");
     fs::copy(&probe, package.join("bin").join(executable)).expect("stage unary fixture executable");
     fs::write(package.join("manifest.toml"), format!(
-        "id = \"gitlab\"\ndisplay_name = \"Synthetic unary plugin\"\nversion = \"0.0.0\"\nprotocol = {{ min = 1, max = 1 }}\ncapabilities = [\"ticket_source\"]\n\n[executable]\nprogram = \"bin/{}\"\nargs = [\"--ticket-source-probe\"]\n",
+        "id = \"{id}\"\ndisplay_name = \"Synthetic unary plugin\"\nversion = \"0.0.0\"\nprotocol = {{ min = 1, max = 1 }}\ncapabilities = [\"ticket_source\"]\n\n[executable]\nprogram = \"bin/{}\"\nargs = [\"--ticket-source-probe\"]\n",
         executable.to_string_lossy(),
     )).expect("stage unary fixture manifest");
 }

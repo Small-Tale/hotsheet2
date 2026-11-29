@@ -19,6 +19,8 @@ mod attached_example;
 mod collection;
 #[path = "installed_ticket_source/github_app.rs"]
 mod github_app;
+#[path = "installed_ticket_source/jira_overlay.rs"]
+mod jira_overlay;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -204,6 +206,16 @@ fn check_detail(url: &str, connection: &str, native_id: &str) {
 }
 
 fn start_server(binary: &Path, store: &Path, home: &Path, root: &Path) -> (Server, String) {
+    start_server_with_outbox(binary, store, home, root, false)
+}
+
+fn start_server_with_outbox(
+    binary: &Path,
+    store: &Path,
+    home: &Path,
+    root: &Path,
+    jira_outbox: bool,
+) -> (Server, String) {
     let log = root.join("server.stderr");
     let mut server = Server(
         Command::new(binary)
@@ -225,7 +237,10 @@ fn start_server(binary: &Path, store: &Path, home: &Path, root: &Path) -> (Serve
             .env_remove("HOTSHEET_SERVER")
             .env_remove("HOTSHEET_SECRET")
             .env_remove("HOTSHEET_DESKTOP_TICKET_SOURCES")
-            .env_remove("HOTSHEET_JIRA_WRITE_BEHIND")
+            .env(
+                "HOTSHEET_JIRA_WRITE_BEHIND",
+                if jira_outbox { "1" } else { "" },
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(fs::File::create(&log).expect("create fixture log"))
@@ -300,18 +315,29 @@ fn serve_read(listener: &TcpListener, path: &str, body: &str, auth: (&str, &str)
 
 fn serve_request(listener: &TcpListener, method: &str, path: &str, body: &str, auth: (&str, &str)) {
     let (mut stream, _) = listener.accept().expect("receive provider request");
+    let (actual_method, actual_path) =
+        read_synthetic_request(&stream, auth).expect("read provider request");
+    assert_eq!(actual_method, method);
+    assert_eq!(actual_path, path);
+    respond(&mut stream, body);
+}
+
+fn read_synthetic_request(stream: &TcpStream, auth: (&str, &str)) -> Option<(String, String)> {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .expect("bound request read");
-    let mut request = BufReader::new(&stream);
+    let mut request = BufReader::new(stream);
     let mut line = String::new();
-    request.read_line(&mut line).expect("read request target");
+    if request.read_line(&mut line).expect("read request target") == 0 {
+        return None;
+    }
     let mut parts = line.split_whitespace();
-    assert_eq!(parts.next(), Some(method));
-    assert_eq!(
-        parts.next().and_then(|url| url.split('?').next()),
-        Some(path)
-    );
+    let method = parts.next().expect("synthetic HTTP method").to_owned();
+    let path = parts
+        .next()
+        .and_then(|url| url.split('?').next())
+        .expect("synthetic HTTP path")
+        .to_owned();
     let mut authenticated = false;
     let mut content_length = 0;
     loop {
@@ -335,7 +361,7 @@ fn serve_request(listener: &TcpListener, method: &str, path: &str, body: &str, a
     request
         .read_exact(&mut vec![0; content_length])
         .expect("consume synthetic request body");
-    respond(&mut stream, body);
+    Some((method, path))
 }
 
 fn respond(stream: &mut TcpStream, body: &str) {

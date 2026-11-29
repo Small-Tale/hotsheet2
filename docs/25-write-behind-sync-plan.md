@@ -190,6 +190,11 @@ synchronous path only on that code, never on the message, and treat every other
 409 as a refusal (HS2-DEVEYE). Phase 3 still owns dispatch, confirmation, conflict handling,
 retry/attention states, events, and the pending-state UI.
 
+The standalone server can source Jira detail and bounded list reads from its
+exact-approved installed package when that package declares write-behind
+(HS2-5P32MR). The host still owns the outbox, pending operation IDs, and projected
+ticket. Older packages use the native provider for those reads.
+
 The pending overlay's paged read now walks 100-issue native pages and retains only
 the best `limit + 1` projected candidates plus pending operations (HS2-93Y887).
 It applies pending edits before search, sort, and keyset comparison, including a

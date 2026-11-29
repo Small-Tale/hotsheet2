@@ -307,7 +307,9 @@ Providers advertising `query_after` can serve bounded checkout pages through
 `QueryAfter`. The host passes the shared ordering key, opaque provider resume
 value, and row limit. It rejects an oversized reply, then merges accepted rows
 with the other checkout sources. Packages without this feature keep the native
-checkout read path. Jira with a pending-write outbox uses the native overlay.
+checkout read path. With a Jira outbox the host supplies the pending projection
+on top of a package that declares write-behind. Packages without that capability
+use the native provider for the underlying read.
 
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the

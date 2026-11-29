@@ -26,7 +26,8 @@ use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::MergeKey;
 use hotsheet_ticketing::wire::ApiAttachment;
 use hotsheet_ticketing::{
-    ApiTicket, FsStore, GitProvider, ProviderConnection, ProviderRegistry, TicketQuery, TicketRef,
+    ApiTicket, FsStore, GitProvider, ProviderConnection, ProviderRegistry, TicketProvider,
+    TicketQuery, TicketRef,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -1024,6 +1025,13 @@ pub(crate) fn provider_for(
     resolve_provider(state, connection_id, ProviderRoute::Native)
 }
 
+pub(crate) fn provider_for_detail(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Detail)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProviderRoute {
     Native,
@@ -1068,13 +1076,9 @@ fn resolve_provider(
             .get(connection_id)
             .map_err(|_| ApiError::not_found(connection_id));
     };
-    // The host resolves the current credential before launching each read process,
-    // including GitHub App refresh. Jira's pending-write overlay uses its native path.
-    let eligible_for_installed_read = match read.connection().provider.as_str() {
-        "github" | "gitlab" => true,
-        "jira" => state.jira_outbox.is_none(),
-        _ => false,
-    };
+    // Resolve the current credential in the host before launching each read process.
+    let kind = read.connection().provider.as_str();
+    let eligible_for_installed_read = matches!(kind, "github" | "gitlab" | "jira");
     if route != ProviderRoute::Native
         && eligible_for_installed_read
         && state.injected_providers.get(connection_id).is_err()
@@ -1096,7 +1100,10 @@ fn resolve_provider(
             ProviderRoute::Collection => provider.streams_query(),
             ProviderRoute::CheckoutKeyset => provider.pages_by_keyset(),
         };
-        if supported {
+        // The host retains the outbox, but its projection needs a Jira source that
+        // declares write-behind. An older package can still use the native projection.
+        let needs_overlay = kind == "jira" && state.jira_outbox.is_some();
+        if supported && (!needs_overlay || provider.descriptor().capabilities.write_behind) {
             return Ok(provider);
         }
         drop(provider);
@@ -1181,7 +1188,7 @@ pub(crate) fn provider_read_get(
     connection_id: &str,
     id: &str,
 ) -> Result<ApiTicket, ApiError> {
-    let provider = resolve_provider(state, connection_id, ProviderRoute::Detail)?;
+    let provider = provider_for_detail(state, connection_id)?;
     if provider.descriptor().capabilities.write_behind {
         if let Some(outbox) = &state.jira_outbox {
             let guard = outbox.lock_or_recover();

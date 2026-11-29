@@ -44,10 +44,12 @@ before starting that process. Collection tickets cross the protocol as individua
 items, preserving the list filter, row bound, and truncation indicator. A package
 without streamed collections uses the native list. Bounded checkout lists use
 installed keyset reads when the package advertises them. The host continues to
-merge sources and owns the outward continuation cursor. Jira reads with a
-configured pending-write outbox and authenticated GitHub webhooks use their
-native provider paths. General server and orchestration routing awaits the shared lifecycle and
-full upgrade verification in HS2-5P32MR.
+merge sources and owns the outward continuation cursor. The host also owns the
+Jira outbox and pending projection. An approved Jira runtime declaring
+write-behind supplies the underlying reads, with native fallback for older
+packages. Authenticated GitHub webhooks still use their native provider path.
+General server and orchestration routing awaits the shared lifecycle and full
+upgrade verification in HS2-5P32MR.
 The shared first-party adapter projects saved connection metadata into the runtime
 configuration and accepts the token resolved by the host. It keeps key references
 and webhook configuration in the host and preserves the connection's qualified ID.

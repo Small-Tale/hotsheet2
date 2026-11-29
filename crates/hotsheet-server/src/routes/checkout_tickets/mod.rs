@@ -22,7 +22,7 @@ use crate::routes::groups;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
     connection_disabled, do_provider_close, do_provider_create, do_provider_update, provider_for,
-    provider_timing_headers, provider_transfer_error,
+    provider_for_detail, provider_timing_headers, provider_transfer_error,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -538,7 +538,7 @@ fn probe_provider_source(
     if connection_disabled(state, connection_id)? {
         return Ok(None);
     }
-    let provider = provider_for(state, connection_id)?;
+    let provider = provider_for_detail(state, connection_id)?;
     let result = if provider.descriptor().capabilities.write_behind {
         if let Some(outbox) = &state.jira_outbox {
             let guard = outbox.lock_or_recover();
