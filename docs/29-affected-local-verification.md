@@ -518,6 +518,9 @@ Changing the budget or analyzed set changes the receipt key. The key also hashes
 build and browser environment, including the Playwright worker count, retry allowance and
 quarantine opt-in (`HOTSHEET_PLAYWRIGHT_WORKERS`, `HOTSHEET_PLAYWRIGHT_RETRIES`,
 `HOTSHEET_RUN_QUARANTINED`), because each changes what a browser run proves (HS2-XW38CB).
+Each invocation holds the timing estimates it used to select its checks
+while it revalidates the actual inputs and records the receipt. A later
+invocation reads the latest shared estimates (HS2-JRCAGB).
 Gate code and config
 changes still force the full fallback. The executor reports actual elapsed time
 beside the budget after success or failure. Covering main CI checks the deferred

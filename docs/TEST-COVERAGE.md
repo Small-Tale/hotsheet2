@@ -1477,6 +1477,9 @@ setup command and reservation workflow. HS2-W110HQ adds deterministic real Git-o
 tests for reservation release/replacement immediately after lookup, absent refs,
 Git errors and malformed records; the existing independent-process serialization
 case retains its strict stale-writer rejection.
+HS2-JRCAGB uses the real Git gate fixture to publish new case timings during a
+check. The running gate records its original check set and the next plan uses
+the new estimates. Existing exact-input tests still reject source and lock changes.
 HS2-BYDMV4 extends the same real-Git suite with fourteen physical ref shapes,
 typed missing/present/fault handling, the directory-at-ref collision, and
 failed-CAS and owner-change interleavings through the actual push path. All

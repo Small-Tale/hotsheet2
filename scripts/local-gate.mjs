@@ -786,7 +786,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
   const budgeted = selectBudget({
     stages: [...selected.stages.filter((stage) => !stage.selected), ...affected],
     changes: state.changes,
-    history: loadTimingHistory(timingPath(repo)),
+    history: options.timingHistory ?? loadTimingHistory(timingPath(repo)),
     budgetMs,
     tier,
     analyzed: options.analyzed ?? [],
@@ -924,7 +924,18 @@ export function runGate(options = {}) {
     clock = Date.now,
   } = options;
   if (smoke && testPlan) throw new Error('--smoke cannot be combined with --test-plan.');
-  let selection = { budgetMs, tier, analyzed, proposed, ticket, profile, smoke };
+  // HS2-JRCAGB: another worktree can record estimates during this run. Revalidate the
+  // actual test inputs against the original selection, then read fresh estimates next time.
+  let selection = {
+    budgetMs,
+    tier,
+    analyzed,
+    proposed,
+    ticket,
+    profile,
+    smoke,
+    timingHistory: loadTimingHistory(timingPath(repo)),
+  };
   // HS2-RRNZYN: persist a reviewed plan outside the source tree, bound to the tree
   // it describes. Bare push hooks may reuse it only for the same exact tree.
   if (!smoke) {

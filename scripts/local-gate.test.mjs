@@ -39,6 +39,7 @@ import {
 import { bestEffortProfile, profileFromTags } from './gate-ticket-profile.mjs';
 import { BROWSER_RANK } from './gate-browser-budget.mjs';
 import { staticCheckStage } from './gate-budget.mjs';
+import { recordCompletedGate } from './gate-timings.mjs';
 import {
   changedLines,
   parentModuleFiles,
@@ -2233,6 +2234,47 @@ test('HS2-ZGS7JP best effort budgets a T2 ticket, needs no analyzed selection or
     ran,
     plan.checks.slice(started, started + 3).map((stage) => stage.command),
   );
+});
+
+test('HS2-JRCAGB a timing update changes the next plan without discarding an in-flight gate', (t) => {
+  const f = fixture(t);
+  const profile = ciFirstProfile();
+  const path = join(f.repo, '.git', 'hotsheet-gate-timings.json');
+  const contract = "npx playwright test 'tests/contracts.spec.ts'";
+  const observation = (ms) => ({
+    cwd: 'clients/web',
+    command: contract,
+    status: 0,
+    ms,
+    files: [{ key: 'playwright:contracts.spec.ts', ms }],
+  });
+  recordCompletedGate(path, [observation(5_000)]);
+
+  const plan = () => prepare(f.repo, undefined, false, f.options.versions, { profile });
+  const before = plan();
+  assert.ok(before.checks.some((stage) => stage.command === contract));
+  const ran = [];
+  const runner = (stage) => {
+    if (!ran.length) {
+      recordCompletedGate(
+        path,
+        Array.from({ length: 4 }, () => observation(200_000)),
+      );
+      const next = plan();
+      assert.equal(next.tree, before.tree);
+      assert.equal(next.base, before.base);
+      assert.ok(next.deferred.some((check) => check.command.includes('tests/contracts.spec.ts')));
+      assert.notEqual(next.key, before.key);
+    }
+    ran.push(stage.command);
+    return { status: 0 };
+  };
+
+  assert.equal(runGate({ ...f.options, profile, runner, clock: () => 0 }), 0);
+  assert.ok(ran.includes(contract));
+  const receipt = JSON.parse(readFileSync(join(before.cache, `${before.key}.json`), 'utf8'));
+  assert.equal(receipt.tree, before.tree);
+  assert.ok(receipt.bestEffort.ran.includes(`clients/web::${contract}`));
 });
 
 test('hs2_c8pwwv_web_test_change_runs_web_eslint_before_suites_and_past_the_clock', (t) => {
