@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { CORE_TARGETS, planOutputs, selectTargets, TAURI_TARGETS } from './platform-matrix.mjs';
@@ -291,6 +294,70 @@ test('HS2-WTETE8 installs Playwright browsers before the web unit tests that lau
   assert.ok(step('Prefer the Ubuntu archive for Playwright dependencies') < browsers);
   assert.ok(browsers < step('Build isolated browser fixtures'));
 });
+
+test(
+  'HS2-VK3FC7 chooses a working Ubuntu index before installing browser packages',
+  {
+    skip: process.platform === 'win32',
+  },
+  (t) => {
+    const script = readFileSync(new URL('../.github/scripts/prefer-ubuntu-archive.sh', import.meta.url), 'utf8');
+    const canonical = 'https://archive.ubuntu.com/ubuntu';
+    const azure = 'http://azure.archive.ubuntu.com/ubuntu';
+    const configure = (canonicalResponse, azureResponse, source) => {
+      const apt = mkdtempSync(join(tmpdir(), 'hotsheet-apt-'));
+      t.after(() => rmSync(apt, { recursive: true, force: true }));
+      const output = source ? join(apt, 'sources.list.d', 'ubuntu.sources') : join(apt, 'apt-mirrors.txt');
+      if (source) mkdirSync(join(apt, 'sources.list.d'));
+      writeFileSync(output, source ?? '');
+      execFileSync(
+        'bash',
+        [
+          '-c',
+          `source /dev/stdin
+          apt=$1 canonical_response=$2 azure_response=$3
+          curl() {
+            printf '%s\\n' "$*" >> "$apt/probes"
+            local response
+            case "$*" in
+              *https://archive.ubuntu.com/ubuntu/dists/resolute/InRelease) response=$canonical_response ;;
+              *http://azure.archive.ubuntu.com/ubuntu/dists/resolute/InRelease) response=$azure_response ;;
+              *) return 2 ;;
+            esac
+            case "$response" in
+              signed) printf '%s\\n' '-----BEGIN PGP SIGNED MESSAGE-----' 'Hash: SHA512' ;;
+              html) printf '%s\\n' '<html>mirror error</html>' ;;
+              *) return 28 ;;
+            esac
+          }
+          sudo() { "$@"; }
+          configure_ubuntu_archive "$apt" resolute`,
+          'fixture',
+          apt,
+          canonicalResponse,
+          azureResponse,
+        ],
+        { input: script, stdio: ['pipe', 'pipe', 'pipe'] },
+      );
+      return {
+        configuration: readFileSync(output, 'utf8'),
+        probes: readFileSync(join(apt, 'probes'), 'utf8').trim().split('\n'),
+      };
+    };
+    const order = (first, second) => `${first}/\tpriority:1\n${second}/\tpriority:2\n`;
+    const healthy = configure('signed', 'signed');
+    assert.equal(healthy.configuration, order(canonical, azure));
+    assert.equal(healthy.probes.length, 1);
+    assert.match(healthy.probes[0], /--connect-timeout 3 --max-time 8 .*\/dists\/resolute\/InRelease$/u);
+    assert.equal(configure('unavailable', 'signed').configuration, order(azure, canonical));
+    assert.equal(configure('html', 'signed').configuration, order(azure, canonical));
+    assert.equal(configure('unavailable', 'unavailable').configuration, order(canonical, azure));
+
+    const source = `Types: deb\nURIs: ${canonical}/\nSuites: resolute resolute-updates\nSigned-By: /usr/share/keyrings/ubuntu.gpg\n`;
+    assert.equal(configure('unavailable', 'signed', source).configuration, source.replace(canonical, azure));
+    assert.equal(configure('signed', 'signed', source.replace(canonical, azure)).configuration, source);
+  },
+);
 
 test('HS2-MM68CT names the MSVC linker after activating MSVC in every Windows job', () => {
   const activate = '- name: Activate the MSVC compiler for native AVIF libraries (Windows)';

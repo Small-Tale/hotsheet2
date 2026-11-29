@@ -728,6 +728,11 @@ identifies work still in flight when the runner stopped. A run end records
 whether Playwright finalized and how long the shard ran. The progress file
 is diagnostic evidence alongside the blob report.
 
+Before the Linux browser installation, a bounded InRelease probe ranks the
+Ubuntu archive mirrors for that runner (HS2-VK3FC7). Canonical remains first
+when its signed index is reachable. Azure goes first when it alone answers.
+APT verifies the indexes and packages, with the existing install deadline.
+
 The import accepts `nextest-junit.xml`, `vitest-report.json`,
 `playwright-report.json`, `manifest.json`, and optional `jobs.json`. Failed
 reports contribute outcome observations but never success-cost estimates.

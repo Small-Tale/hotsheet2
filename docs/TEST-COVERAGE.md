@@ -168,6 +168,12 @@ retry leaves a readable start record before it finishes or Playwright
 finalizes. The workflow uploads each progress artifact independently of the
 five blob reports.
 
+HS2-VK3FC7 exercises the actual Ubuntu archive configuration script with
+isolated APT files and deterministic index responses. The healthy primary,
+working fallback, invalid response and unresolved cases keep the expected
+mirror order. The direct Ubuntu source layout retains its suites and signing
+key when the selected URI changes.
+
 HS2-W4JJJE: `hotsheet-server/src/main.rs` pins explicit HTTP/HTTPS/mTLS
 selection and the legacy off-box mTLS default; `tests/remote_listener_modes.rs`
 checks accepted-peer bearer rejection on ordinary, owner, store and stream

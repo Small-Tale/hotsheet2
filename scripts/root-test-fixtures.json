@@ -11,6 +11,7 @@
     ".github/msvc/has-include-next-fallback.h": ["platform-matrix"],
     ".github/scripts/free-runner-disk.sh": ["platform-matrix"],
     ".github/scripts/free-rust-test-output.sh": ["platform-matrix"],
+    ".github/scripts/prefer-ubuntu-archive.sh": ["platform-matrix"],
     ".github/vcpkg-ports/dav1d/msvc-has-include-next.patch": ["platform-matrix"],
     ".github/vcpkg-ports/dav1d/portfile.cmake": ["platform-matrix"],
     ".github/vcpkg-ports/dav1d/vcpkg.json": ["platform-matrix"],
