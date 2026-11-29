@@ -20,6 +20,7 @@ service TicketSource {
   rpc Get(TicketSourceRef) returns (TicketSourceTicket);
   rpc Create(TicketSourceCreateRequest) returns (TicketSourceTicket);
   rpc Update(TicketSourceUpdateRequest) returns (TicketSourceTicket);
+  rpc UpdateTimed(TicketSourceUpdateRequest) returns (TicketSourceUpdateResult);
   rpc Close(TicketSourceCloseRequest) returns (TicketSourceTicket);
   rpc Assign(TicketSourceAssignRequest) returns (TicketSourceTicket);
   rpc AddNote(TicketSourceAddNoteRequest) returns (TicketSourceTicket);
@@ -468,6 +469,21 @@ message TicketSourceUpdateRequest {
   TicketSourceStringChange blocked_reason = 13;
   TicketSourceStringChange group = 14;
   TicketSourceActor actor = 15;
+}
+
+// Advertised as update_timing. An accepted update reports both its returned
+// ticket and the durations measured by the provider.
+message TicketSourceUpdateResult {
+  TicketSourceTicket ticket = 1;
+  TicketSourceMutationTiming timing = 2;
+}
+
+message TicketSourceMutationTiming {
+  uint64 remote_read_nanos = 1;
+  uint64 token_check_nanos = 2;
+  uint64 remote_write_nanos = 3;
+  uint64 acknowledgement_nanos = 4;
+  uint64 queue_wait_nanos = 5;
 }
 
 message TicketSourceCloseRequest {

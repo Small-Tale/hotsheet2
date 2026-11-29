@@ -322,6 +322,13 @@ advertises `close`. The host resolves duplicate references and applies the
 normal AI completion rules before the mutation. A package without Close uses
 the native route. Errors from a dispatched close return to the caller directly.
 
+Packages advertising `update_timing` in `Describe` can accept the same request
+through `UpdateTimed`. A successful response includes the qualified ticket and
+the provider's read, token check, write, acknowledgement, and queue durations in
+nanoseconds. The host converts them to the existing HTTP `Server-Timing` phases
+and measures total time itself. `Update` keeps its original reply. Older packages
+use native routing for normal HTTP field edits when timing is unavailable.
+
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the
 package and settings before resolving credential references. It confirms the link

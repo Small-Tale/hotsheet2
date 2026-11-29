@@ -2,7 +2,7 @@
 
 use hotsheet_model::{CloseReason, ReviewRequest, Timestamp};
 use hotsheet_plugin_host::ticket_source_mapping::{
-    decode_add_note, decode_create, decode_edit_note, decode_update,
+    decode_add_note, decode_create, decode_edit_note, decode_update, encode_mutation_timing,
 };
 use hotsheet_plugin_host::ticket_source_ticket::decode_attachment;
 use hotsheet_plugin_protocol::serve::CallContext;
@@ -64,6 +64,22 @@ impl TicketSourceDispatcher {
         let (ticket, now, patch) = decode_update(request)?;
         self.with_ticket(Some(ticket), |provider, native_id| {
             provider.update(native_id, now, patch)
+        })
+    }
+
+    pub(super) fn update_timed(
+        &self,
+        request: v1::TicketSourceUpdateRequest,
+    ) -> Result<v1::TicketSourceUpdateResult, PluginError> {
+        let (ticket, now, patch) = decode_update(request)?;
+        let ticket = reference(Some(ticket))?;
+        let provider = self.provider(&ticket.connection_id)?;
+        let (reply, timing) = provider
+            .update_timed(&ticket.native_id, now, patch)
+            .map_err(provider_error)?;
+        Ok(v1::TicketSourceUpdateResult {
+            ticket: Some(scoped_mutation_reply(&ticket, reply)?),
+            timing: Some(encode_mutation_timing(timing)),
         })
     }
 
@@ -376,13 +392,20 @@ impl TicketSourceDispatcher {
         let ticket = reference(ticket)?;
         let provider = self.provider(&ticket.connection_id)?;
         let reply = call(provider.as_ref(), &ticket.native_id).map_err(provider_error)?;
-        if reply.native_id != ticket.native_id {
-            return Err(PluginError::internal(
-                "provider returned a different native ticket",
-            ));
-        }
-        encode_scoped_ticket(&ticket.connection_id, reply)
+        scoped_mutation_reply(&ticket, reply)
     }
+}
+
+fn scoped_mutation_reply(
+    ticket: &v1::TicketSourceRef,
+    reply: ApiTicket,
+) -> Result<v1::TicketSourceTicket, PluginError> {
+    if reply.native_id != ticket.native_id {
+        return Err(PluginError::internal(
+            "provider returned a different native ticket",
+        ));
+    }
+    encode_scoped_ticket(&ticket.connection_id, reply)
 }
 
 fn reference(ticket: Option<v1::TicketSourceRef>) -> Result<v1::TicketSourceRef, PluginError> {

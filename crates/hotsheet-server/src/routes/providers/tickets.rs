@@ -9,7 +9,8 @@ use crate::routes::checkout_tickets::resolve_project_ticket_ref;
 use crate::routes::checkouts::TRUNCATED_HEADER;
 use crate::routes::providers::{
     ProviderTransferBody, hosted_provider_registry, provider_for, provider_for_close,
-    provider_for_create, provider_read_get, provider_read_query, provider_transfer_error,
+    provider_for_create, provider_for_timed_update, provider_read_get, provider_read_query,
+    provider_transfer_error,
 };
 use crate::routes::ticket_writes::AssignReq;
 use crate::routes::tickets::api_ticket;
@@ -336,7 +337,11 @@ pub(crate) fn do_provider_update(
         reindex_hosted_provider_write(state, connection_id, id);
         return Ok((ticket, ProviderMutationTiming::default()));
     }
-    let provider = provider_for(state, connection_id)?;
+    let provider = if req.note.is_none() && req.note_id.is_none() {
+        provider_for_timed_update(state, connection_id)?
+    } else {
+        provider_for(state, connection_id)?
+    };
     if req.note_id.is_some()
         && req.note_kind.is_some()
         && !provider.descriptor().capabilities.note_kind_edit

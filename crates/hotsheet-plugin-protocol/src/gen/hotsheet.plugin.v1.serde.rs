@@ -9631,6 +9631,176 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutation {
         deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceMutation", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for TicketSourceMutationTiming {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.remote_read_nanos != 0 {
+            len += 1;
+        }
+        if self.token_check_nanos != 0 {
+            len += 1;
+        }
+        if self.remote_write_nanos != 0 {
+            len += 1;
+        }
+        if self.acknowledgement_nanos != 0 {
+            len += 1;
+        }
+        if self.queue_wait_nanos != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceMutationTiming", len)?;
+        if self.remote_read_nanos != 0 {
+            struct_ser.serialize_field("remoteReadNanos", ToString::to_string(&self.remote_read_nanos).as_str())?;
+        }
+        if self.token_check_nanos != 0 {
+            struct_ser.serialize_field("tokenCheckNanos", ToString::to_string(&self.token_check_nanos).as_str())?;
+        }
+        if self.remote_write_nanos != 0 {
+            struct_ser.serialize_field("remoteWriteNanos", ToString::to_string(&self.remote_write_nanos).as_str())?;
+        }
+        if self.acknowledgement_nanos != 0 {
+            struct_ser.serialize_field("acknowledgementNanos", ToString::to_string(&self.acknowledgement_nanos).as_str())?;
+        }
+        if self.queue_wait_nanos != 0 {
+            struct_ser.serialize_field("queueWaitNanos", ToString::to_string(&self.queue_wait_nanos).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceMutationTiming {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "remote_read_nanos",
+            "remoteReadNanos",
+            "token_check_nanos",
+            "tokenCheckNanos",
+            "remote_write_nanos",
+            "remoteWriteNanos",
+            "acknowledgement_nanos",
+            "acknowledgementNanos",
+            "queue_wait_nanos",
+            "queueWaitNanos",
+        ];
+
+        enum GeneratedField {
+            RemoteReadNanos,
+            TokenCheckNanos,
+            RemoteWriteNanos,
+            AcknowledgementNanos,
+            QueueWaitNanos,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "remoteReadNanos" | "remote_read_nanos" => Ok(GeneratedField::RemoteReadNanos),
+                            "tokenCheckNanos" | "token_check_nanos" => Ok(GeneratedField::TokenCheckNanos),
+                            "remoteWriteNanos" | "remote_write_nanos" => Ok(GeneratedField::RemoteWriteNanos),
+                            "acknowledgementNanos" | "acknowledgement_nanos" => Ok(GeneratedField::AcknowledgementNanos),
+                            "queueWaitNanos" | "queue_wait_nanos" => Ok(GeneratedField::QueueWaitNanos),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceMutationTiming;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceMutationTiming")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceMutationTiming, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut remote_read_nanos__ = None;
+                let mut token_check_nanos__ = None;
+                let mut remote_write_nanos__ = None;
+                let mut acknowledgement_nanos__ = None;
+                let mut queue_wait_nanos__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::RemoteReadNanos => {
+                            if remote_read_nanos__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("remoteReadNanos"));
+                            }
+                            remote_read_nanos__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::TokenCheckNanos => {
+                            if token_check_nanos__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("tokenCheckNanos"));
+                            }
+                            token_check_nanos__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::RemoteWriteNanos => {
+                            if remote_write_nanos__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("remoteWriteNanos"));
+                            }
+                            remote_write_nanos__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::AcknowledgementNanos => {
+                            if acknowledgement_nanos__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("acknowledgementNanos"));
+                            }
+                            acknowledgement_nanos__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::QueueWaitNanos => {
+                            if queue_wait_nanos__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("queueWaitNanos"));
+                            }
+                            queue_wait_nanos__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(TicketSourceMutationTiming {
+                    remote_read_nanos: remote_read_nanos__.unwrap_or_default(),
+                    token_check_nanos: token_check_nanos__.unwrap_or_default(),
+                    remote_write_nanos: remote_write_nanos__.unwrap_or_default(),
+                    acknowledgement_nanos: acknowledgement_nanos__.unwrap_or_default(),
+                    queue_wait_nanos: queue_wait_nanos__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceMutationTiming", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for TicketSourceNotWorkingRequest {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where
@@ -14715,6 +14885,110 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
             }
         }
         deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceUpdateRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for TicketSourceUpdateResult {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if self.ticket.is_some() {
+            len += 1;
+        }
+        if self.timing.is_some() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceUpdateResult", len)?;
+        if let Some(v) = self.ticket.as_ref() {
+            struct_ser.serialize_field("ticket", v)?;
+        }
+        if let Some(v) = self.timing.as_ref() {
+            struct_ser.serialize_field("timing", v)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for TicketSourceUpdateResult {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "ticket",
+            "timing",
+        ];
+
+        enum GeneratedField {
+            Ticket,
+            Timing,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "ticket" => Ok(GeneratedField::Ticket),
+                            "timing" => Ok(GeneratedField::Timing),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = TicketSourceUpdateResult;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct hotsheet.plugin.v1.TicketSourceUpdateResult")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<TicketSourceUpdateResult, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut ticket__ = None;
+                let mut timing__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::Ticket => {
+                            if ticket__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("ticket"));
+                            }
+                            ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::Timing => {
+                            if timing__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("timing"));
+                            }
+                            timing__ = map_.next_value()?;
+                        }
+                    }
+                }
+                Ok(TicketSourceUpdateResult {
+                    ticket: ticket__,
+                    timing: timing__,
+                })
+            }
+        }
+        deserializer.deserialize_struct("hotsheet.plugin.v1.TicketSourceUpdateResult", FIELDS, GeneratedVisitor)
     }
 }
 impl serde::Serialize for TicketSourceUploadChunkRequest {

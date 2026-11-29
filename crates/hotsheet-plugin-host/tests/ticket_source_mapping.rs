@@ -1,11 +1,32 @@
+use std::time::Duration;
+
 use hotsheet_model::{AttachmentActorRole, NoteActor, Priority, StartedPhase, Status, Timestamp};
 use hotsheet_plugin_host::ticket_source_mapping::{
-    decode_query, decode_update, encode_query, encode_update,
+    decode_mutation_timing, decode_query, decode_update, encode_mutation_timing, encode_query,
+    encode_update,
 };
 use hotsheet_plugin_protocol::{Payload, Transport, code, ticket_source::method, v1};
+use hotsheet_ticketing::provider::ProviderMutationTiming;
 use hotsheet_ticketing::{ProviderPatch, SortKey, TicketCollection};
 
 const TRANSPORTS: [Transport; 2] = [Transport::Json, Transport::Protobuf];
+
+#[test]
+fn hs2_5p32mr_mutation_timing_preserves_all_provider_phases_in_both_transports() {
+    let timing = ProviderMutationTiming {
+        remote_read: Duration::from_nanos(9_007_199_254_740_993),
+        token_check: Duration::from_nanos(7),
+        remote_write: Duration::from_millis(13),
+        acknowledgement: Duration::from_micros(523),
+        queue_wait: Duration::ZERO,
+    };
+    let encoded = encode_mutation_timing(timing);
+    for transport in TRANSPORTS {
+        let payload = Payload::encode(transport, &encoded);
+        let decoded = payload.decode::<v1::TicketSourceMutationTiming>().unwrap();
+        assert_eq!(decode_mutation_timing(decoded), timing);
+    }
+}
 
 #[test]
 fn hs2_5p32mr_core_query_retains_filters_and_cross_source_ordering() {

@@ -18,6 +18,8 @@ pub const VERIFICATION_LOCATOR: &str = "hotsheet://verification";
 pub const QUERY_STREAM_FEATURE: &str = "query_stream";
 /// The provider supports checkout keyset continuation through QueryAfter.
 pub const QUERY_AFTER_FEATURE: &str = "query_after";
+/// The provider reports its field mutation timings through UpdateTimed.
+pub const UPDATE_TIMING_FEATURE: &str = "update_timing";
 
 pub use crate::v1::ticket_source_methods as method;
 

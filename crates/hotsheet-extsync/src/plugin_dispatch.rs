@@ -12,7 +12,7 @@ use hotsheet_plugin_host::ticket_source_mapping::{decode_filters, decode_merge_k
 use hotsheet_plugin_host::ticket_source_ticket::encode_ticket;
 use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve};
 use hotsheet_plugin_protocol::ticket_source::{
-    CAPABILITY, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, method,
+    CAPABILITY, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
 use hotsheet_ticketing::wire::ApiTicket;
@@ -87,6 +87,9 @@ impl TicketSourceDispatcher {
         let mut features = supported_features(&descriptor.capabilities);
         features.push(QUERY_STREAM_FEATURE.into());
         features.push(QUERY_AFTER_FEATURE.into());
+        if descriptor.capabilities.update {
+            features.push(UPDATE_TIMING_FEATURE.into());
+        }
         Ok(v1::TicketSourceDescription {
             connection_id: request.connection_id,
             features,
@@ -232,6 +235,7 @@ impl Handler for TicketSourceDispatcher {
         reply!(SUMMARY, summary);
         reply!(CREATE, create);
         reply!(UPDATE, update);
+        reply!(UPDATE_TIMED, update_timed);
         reply!(CLOSE, close);
         reply!(ASSIGN, assign);
         reply!(ADD_NOTE, add_note);

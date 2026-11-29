@@ -27,6 +27,8 @@ mod gitlab_create;
 mod jira_create;
 #[path = "installed_ticket_source/jira_overlay.rs"]
 mod jira_overlay;
+#[path = "installed_ticket_source/timed_update.rs"]
+mod timed_update;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 

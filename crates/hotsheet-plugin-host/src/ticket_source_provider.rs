@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest, Timestamp};
 use hotsheet_plugin_protocol::ticket_source::{
-    QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, UnaryMethod, method,
+    QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -13,7 +13,7 @@ use hotsheet_ticketing::advisory_claim::{
 };
 use hotsheet_ticketing::checkout_order::MergeKey;
 use hotsheet_ticketing::ops::{NoteEditInput, NoteMetadataInput};
-use hotsheet_ticketing::provider::ISSUE_CHANGED_SINCE_READ;
+use hotsheet_ticketing::provider::{ISSUE_CHANGED_SINCE_READ, ProviderMutationTiming};
 use hotsheet_ticketing::store::AttachmentMarkup;
 use hotsheet_ticketing::wire::{ApiAttachment, ApiTicket};
 use hotsheet_ticketing::{
@@ -24,9 +24,9 @@ use hotsheet_ticketing::{
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::ticket_source_mapping::{
-    capabilities, decode_actor, decode_advisory_projection, encode_actor, encode_filters,
-    encode_merge_key, encode_mutation, encode_query, encode_string_change, encode_update,
-    enum_name, unsupported_capability,
+    capabilities, decode_actor, decode_advisory_projection, decode_mutation_timing, encode_actor,
+    encode_filters, encode_merge_key, encode_mutation, encode_query, encode_string_change,
+    encode_update, enum_name, unsupported_capability,
 };
 use crate::ticket_source_ticket::{
     decode_feedback, decode_ticket, encode_annotation, encode_attachment, encode_crop,
@@ -48,6 +48,7 @@ pub struct RuntimeTicketProvider {
     descriptor: ProviderDescriptor,
     streams_query: bool,
     pages_by_keyset: bool,
+    reports_update_timing: bool,
 }
 
 impl RuntimeTicketProvider {
@@ -65,6 +66,7 @@ impl RuntimeTicketProvider {
             descriptor,
             streams_query: false,
             pages_by_keyset: false,
+            reports_update_timing: false,
         };
         if provider.descriptor.connection_id != provider.configuration.connection_id {
             return Err(provider.error(
@@ -98,6 +100,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == QUERY_AFTER_FEATURE);
+        provider.reports_update_timing = reply
+            .features
+            .iter()
+            .any(|feature| feature == UPDATE_TIMING_FEATURE);
         provider.descriptor.capabilities = capabilities(reply);
         Ok(provider)
     }
@@ -108,6 +114,10 @@ impl RuntimeTicketProvider {
 
     pub fn pages_by_keyset(&self) -> bool {
         self.pages_by_keyset
+    }
+
+    pub fn reports_update_timing(&self) -> bool {
+        self.reports_update_timing
     }
 
     fn connection_id(&self) -> &str {
@@ -235,7 +245,11 @@ impl RuntimeTicketProvider {
                 message: error.message,
             },
             code::CONFLICT => ProviderError::Conflict {
-                ticket: native_id.into(),
+                ticket: if error.stale && !native_id.is_empty() {
+                    format!("{connection_id}:{native_id}")
+                } else {
+                    native_id.into()
+                },
                 message: if error.stale {
                     ISSUE_CHANGED_SINCE_READ.into()
                 } else {
@@ -464,6 +478,36 @@ impl TicketProvider for RuntimeTicketProvider {
         let request = encode_update(self.reference(native_id), &now, &patch)
             .map_err(|error| self.error(native_id, "update", error))?;
         self.call_ticket(&method::UPDATE, &request, native_id, "update")
+    }
+
+    fn update_timed(
+        &self,
+        native_id: &str,
+        now: Timestamp,
+        patch: ProviderPatch,
+    ) -> Result<(ApiTicket, ProviderMutationTiming), ProviderError> {
+        if !self.reports_update_timing {
+            return self
+                .update(native_id, now, patch)
+                .map(|ticket| (ticket, ProviderMutationTiming::default()));
+        }
+        let map_error = |error| self.error(native_id, "update", error);
+        let request = encode_update(self.reference(native_id), &now, &patch).map_err(map_error)?;
+        let reply = self.call(&method::UPDATE_TIMED, &request, native_id, "update")?;
+        let ticket = reply.ticket.ok_or_else(|| {
+            map_error(PluginError::invalid_argument(
+                "timed update omitted its ticket",
+            ))
+        })?;
+        let timing = reply.timing.ok_or_else(|| {
+            map_error(PluginError::invalid_argument(
+                "timed update omitted its timing",
+            ))
+        })?;
+        Ok((
+            self.ticket(ticket, native_id, "update")?,
+            decode_mutation_timing(timing),
+        ))
     }
 
     fn add_note(

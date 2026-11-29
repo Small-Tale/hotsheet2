@@ -11,7 +11,7 @@ use std::time::Duration;
 use hotsheet_plugin_host::ticket_source_mapping::encode_merge_key;
 use hotsheet_plugin_host::ticket_source_ticket::decode_ticket;
 use hotsheet_plugin_host::{HostConfig, PluginHost, PluginStatus};
-use hotsheet_plugin_protocol::ticket_source::method;
+use hotsheet_plugin_protocol::ticket_source::{UPDATE_TIMING_FEATURE, method};
 use hotsheet_plugin_protocol::{Transport, code, v1};
 use hotsheet_ticketing::checkout_order::MergeKey;
 
@@ -71,6 +71,12 @@ fn read_provider_fixtures(transport: Transport) {
                 .iter()
                 .any(|feature| feature == "update"),
             "native title edits are available"
+        );
+        assert!(
+            description
+                .features
+                .iter()
+                .any(|feature| feature == UPDATE_TIMING_FEATURE)
         );
 
         let parsed = call!(
@@ -168,6 +174,30 @@ fn read_provider_fixtures(transport: Transport) {
         assert_eq!(new.title, "Edited synthetic ticket");
         assert_eq!(call!(GET, parsed).expect("persisted edit").title, new.title);
         let stale = call!(UPDATE, update).expect_err("stale provider token");
+        assert_eq!(stale.code, code::CONFLICT);
+        assert!(stale.stale);
+        let stale_token = update.expected_token.clone();
+        let timed_request = v1::TicketSourceUpdateRequest {
+            expected_token: new.concurrency_token,
+            title: Some("Timed synthetic edit".into()),
+            ..update
+        };
+        let timed = call!(UPDATE_TIMED, timed_request).expect("timed provider edit");
+        let ticket = timed.ticket.expect("qualified updated ticket");
+        assert_eq!(ticket.ticket.as_ref(), Some(&parsed));
+        assert_eq!(ticket.title, "Timed synthetic edit");
+        let timing = timed.timing.expect("provider measurements");
+        assert!(timing.remote_read_nanos > 0);
+        assert!(timing.remote_write_nanos > 0);
+        assert_eq!(timing.queue_wait_nanos, 0);
+        let stale = call!(
+            UPDATE_TIMED,
+            v1::TicketSourceUpdateRequest {
+                expected_token: stale_token,
+                ..timed_request
+            }
+        )
+        .expect_err("stale timed update");
         assert_eq!(stale.code, code::CONFLICT);
         assert!(stale.stale);
         let phase = call!(

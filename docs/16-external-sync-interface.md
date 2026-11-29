@@ -55,6 +55,10 @@ readback error after an accepted write, returns to the caller directly.
 An approved package advertising Close also handles the standalone and checkout
 close routes. The host resolves duplicate references and checks AI completion
 confidence and remote commits before dispatch. Older packages use native close.
+Approved packages reporting update timing handle ordinary field-only PATCH
+requests. The host keeps the response's existing `Server-Timing` phases and the
+qualified stale-token conflict code. Older packages and patches that include a
+note append or edit use the native update route.
 Authenticated GitHub webhooks still use their native provider path.
 General server and orchestration routing awaits the shared lifecycle and full
 upgrade verification in HS2-5P32MR.

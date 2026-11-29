@@ -899,6 +899,28 @@ pub struct TicketSourceUpdateRequest {
     #[prost(message, optional, tag = "15")]
     pub actor: ::core::option::Option<TicketSourceActor>,
 }
+/// Advertised as update_timing. An accepted update reports both its returned
+/// ticket and the durations measured by the provider.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TicketSourceUpdateResult {
+    #[prost(message, optional, tag = "1")]
+    pub ticket: ::core::option::Option<TicketSourceTicket>,
+    #[prost(message, optional, tag = "2")]
+    pub timing: ::core::option::Option<TicketSourceMutationTiming>,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct TicketSourceMutationTiming {
+    #[prost(uint64, tag = "1")]
+    pub remote_read_nanos: u64,
+    #[prost(uint64, tag = "2")]
+    pub token_check_nanos: u64,
+    #[prost(uint64, tag = "3")]
+    pub remote_write_nanos: u64,
+    #[prost(uint64, tag = "4")]
+    pub acknowledgement_nanos: u64,
+    #[prost(uint64, tag = "5")]
+    pub queue_wait_nanos: u64,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TicketSourceCloseRequest {
     #[prost(message, optional, tag = "1")]
@@ -1410,6 +1432,10 @@ pub mod ticket_source_methods {
         super::TicketSourceUpdateRequest,
         super::TicketSourceTicket,
     > = UnaryMethod::new("ticket_source.Update");
+    pub const UPDATE_TIMED: UnaryMethod<
+        super::TicketSourceUpdateRequest,
+        super::TicketSourceUpdateResult,
+    > = UnaryMethod::new("ticket_source.UpdateTimed");
     pub const CLOSE: UnaryMethod<
         super::TicketSourceCloseRequest,
         super::TicketSourceTicket,

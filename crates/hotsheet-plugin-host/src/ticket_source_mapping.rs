@@ -1,5 +1,7 @@
 //! Lossless mappings between the ticketing core and generated ticket-source requests (HS2-5P32MR).
 
+use std::time::Duration;
+
 use hotsheet_model::{Confidence, NoteActor, NoteKind, Timestamp};
 use hotsheet_plugin_protocol::{PluginError, v1};
 use hotsheet_ticketing::advisory_claim::{AdvisoryClaim, AdvisoryClaimProjection};
@@ -8,8 +10,8 @@ use hotsheet_ticketing::ops::{
     NoteEditInput, NoteMetadataInput, SortKey, TicketCollection, TicketQuery,
 };
 use hotsheet_ticketing::provider::{
-    MutationContext, ProviderCapabilities, ProviderDraft, ProviderPatch, TicketRef,
-    TransferProvenance,
+    MutationContext, ProviderCapabilities, ProviderDraft, ProviderMutationTiming, ProviderPatch,
+    TicketRef, TransferProvenance,
 };
 use serde::{Serialize, de::DeserializeOwned, de::value::StringDeserializer};
 
@@ -285,6 +287,27 @@ pub fn decode_update(
             actor: request.actor.map(decode_actor).transpose()?,
         },
     ))
+}
+
+pub fn encode_mutation_timing(timing: ProviderMutationTiming) -> v1::TicketSourceMutationTiming {
+    let nanos = |value: Duration| value.as_nanos().try_into().unwrap_or(u64::MAX);
+    v1::TicketSourceMutationTiming {
+        remote_read_nanos: nanos(timing.remote_read),
+        token_check_nanos: nanos(timing.token_check),
+        remote_write_nanos: nanos(timing.remote_write),
+        acknowledgement_nanos: nanos(timing.acknowledgement),
+        queue_wait_nanos: nanos(timing.queue_wait),
+    }
+}
+
+pub fn decode_mutation_timing(timing: v1::TicketSourceMutationTiming) -> ProviderMutationTiming {
+    ProviderMutationTiming {
+        remote_read: Duration::from_nanos(timing.remote_read_nanos),
+        token_check: Duration::from_nanos(timing.token_check_nanos),
+        remote_write: Duration::from_nanos(timing.remote_write_nanos),
+        acknowledgement: Duration::from_nanos(timing.acknowledgement_nanos),
+        queue_wait: Duration::from_nanos(timing.queue_wait_nanos),
+    }
 }
 
 pub(crate) fn encode_actor(actor: &NoteActor) -> Result<v1::TicketSourceActor, PluginError> {
