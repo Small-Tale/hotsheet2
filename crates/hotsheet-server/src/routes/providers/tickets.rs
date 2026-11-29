@@ -8,8 +8,8 @@ use crate::multistore::StoreEntry;
 use crate::routes::checkout_tickets::resolve_project_ticket_ref;
 use crate::routes::checkouts::TRUNCATED_HEADER;
 use crate::routes::providers::{
-    ProviderTransferBody, hosted_provider_registry, provider_for, provider_read_get,
-    provider_read_query, provider_transfer_error,
+    ProviderTransferBody, hosted_provider_registry, provider_for, provider_for_create,
+    provider_read_get, provider_read_query, provider_transfer_error,
 };
 use crate::routes::ticket_writes::AssignReq;
 use crate::routes::tickets::api_ticket;
@@ -126,7 +126,7 @@ pub(crate) fn do_provider_create(
     let status = initial_status(req.status.as_deref())?;
     let created_by =
         hotsheet_ticketing::actor::note_actor(parse_actor(req.actor.as_ref())?.as_ref());
-    let provider = provider_for(state, connection_id)?;
+    let provider = provider_for_create(state, connection_id)?;
     // HS2-PDSHNN, HS2-9KZSD4: an invalid name is the caller's error (400) whatever the
     // provider; a connection has no registry, so it takes a group id, not a name. A
     // checkout route has already resolved names to ids.

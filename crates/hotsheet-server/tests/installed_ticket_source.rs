@@ -19,6 +19,8 @@ mod attached_example;
 mod collection;
 #[path = "installed_ticket_source/github_app.rs"]
 mod github_app;
+#[path = "installed_ticket_source/gitlab_create.rs"]
+mod gitlab_create;
 #[path = "installed_ticket_source/jira_overlay.rs"]
 mod jira_overlay;
 #[path = "../../test-support/workspace_bin.rs"]
@@ -315,14 +317,19 @@ fn serve_read(listener: &TcpListener, path: &str, body: &str, auth: (&str, &str)
 
 fn serve_request(listener: &TcpListener, method: &str, path: &str, body: &str, auth: (&str, &str)) {
     let (mut stream, _) = listener.accept().expect("receive provider request");
-    let (actual_method, actual_path) =
-        read_synthetic_request(&stream, auth).expect("read provider request");
-    assert_eq!(actual_method, method);
-    assert_eq!(actual_path, path);
+    let request = read_synthetic_request(&stream, auth).expect("read provider request");
+    assert_eq!(request.method, method);
+    assert_eq!(request.path, path);
     respond(&mut stream, body);
 }
 
-fn read_synthetic_request(stream: &TcpStream, auth: (&str, &str)) -> Option<(String, String)> {
+struct SyntheticRequest {
+    method: String,
+    path: String,
+    body: Vec<u8>,
+}
+
+fn read_synthetic_request(stream: &TcpStream, auth: (&str, &str)) -> Option<SyntheticRequest> {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .expect("bound request read");
@@ -358,12 +365,17 @@ fn read_synthetic_request(stream: &TcpStream, auth: (&str, &str)) -> Option<(Str
         "provider request uses resolved synthetic credential"
     );
     assert!(content_length <= 16_384, "bounded synthetic request body");
+    let mut body = vec![0; content_length];
     request
-        .read_exact(&mut vec![0; content_length])
+        .read_exact(&mut body)
         .expect("consume synthetic request body");
-    Some((method, path))
+    Some(SyntheticRequest { method, path, body })
 }
 
 fn respond(stream: &mut TcpStream, body: &str) {
-    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).expect("send provider response");
+    respond_with_status(stream, "200 OK", body);
+}
+
+fn respond_with_status(stream: &mut TcpStream, status: &str, body: &str) {
+    write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).expect("send provider response");
 }

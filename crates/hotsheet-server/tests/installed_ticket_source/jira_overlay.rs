@@ -211,11 +211,10 @@ fn serve_jira(listener: TcpListener, requests: &AtomicUsize, denied: mpsc::Sende
         let (mut stream, _) = listener
             .accept()
             .expect("accept synthetic provider request");
-        let Some((method, path)) = read_synthetic_request(&stream, ("authorization", &credential))
-        else {
+        let Some(request) = read_synthetic_request(&stream, ("authorization", &credential)) else {
             break;
         };
-        let body = match (method.as_str(), path.as_str()) {
+        let body = match (request.method.as_str(), request.path.as_str()) {
             ("GET", path) if path == issue_path => &issue,
             ("GET", path) if path == comment_path => r#"{"total":0,"comments":[]}"#,
             ("POST", "/rest/api/3/search/jql") => r#"{"issues":[],"isLast":true}"#,
@@ -228,7 +227,10 @@ fn serve_jira(listener: TcpListener, requests: &AtomicUsize, denied: mpsc::Sende
                 let _ = denied.send(());
                 continue;
             }
-            _ => panic!("unexpected synthetic Jira request {method} {path}"),
+            _ => panic!(
+                "unexpected synthetic Jira request {} {}",
+                request.method, request.path
+            ),
         };
         requests.fetch_add(1, Ordering::SeqCst);
         respond(&mut stream, body);

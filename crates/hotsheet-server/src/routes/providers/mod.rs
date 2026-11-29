@@ -1032,12 +1032,20 @@ pub(crate) fn provider_for_detail(
     resolve_provider(state, connection_id, ProviderRoute::Detail)
 }
 
+fn provider_for_create(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Create)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProviderRoute {
     Native,
     Detail,
     Collection,
     CheckoutKeyset,
+    Create,
 }
 
 fn resolve_provider(
@@ -1076,11 +1084,14 @@ fn resolve_provider(
             .get(connection_id)
             .map_err(|_| ApiError::not_found(connection_id));
     };
-    // Resolve the current credential in the host before launching each read process.
+    // Resolve the current credential in the host before launching an installed process.
     let kind = read.connection().provider.as_str();
-    let eligible_for_installed_read = matches!(kind, "github" | "gitlab" | "jira");
-    if route != ProviderRoute::Native
-        && eligible_for_installed_read
+    let eligible_for_install = match route {
+        ProviderRoute::Native => false,
+        ProviderRoute::Create => kind == "gitlab",
+        _ => matches!(kind, "github" | "gitlab" | "jira"),
+    };
+    if eligible_for_install
         && state.injected_providers.get(connection_id).is_err()
         && let Some(host) = hotsheet_plugin_host::PluginHost::approved_installed_ticket_source(
             state.machine_home(),
@@ -1099,6 +1110,7 @@ fn resolve_provider(
             ProviderRoute::Detail => true,
             ProviderRoute::Collection => provider.streams_query(),
             ProviderRoute::CheckoutKeyset => provider.pages_by_keyset(),
+            ProviderRoute::Create => provider.descriptor().capabilities.create,
         };
         // The host retains the outbox, but its projection needs a Jira source that
         // declares write-behind. An older package can still use the native projection.
