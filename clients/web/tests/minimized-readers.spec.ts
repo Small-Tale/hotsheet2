@@ -1,7 +1,8 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject, projectTab } from './open-mocked-project';
+import { phoneBack, phoneTopReader } from './phone-stack';
 import { ticketsJson } from './ticket-page-fixture';
 
 /**
@@ -62,11 +63,18 @@ const request = {
   edited_at: '2026-11-01T00:00:00Z',
   text: 'FEEDBACK NEEDED: which synthetic option?',
 };
+const longReaderNotes = Array.from({ length: 32 }, (_, index) => ({
+  id: `N-${index}`,
+  kind: 'regular',
+  created_at: '2026-11-01T00:00:00Z',
+  edited_at: '2026-11-01T00:00:00Z',
+  text: `Synthetic note ${index + 1} with enough content to scroll the reader body.`,
+}));
 const projectByRoot = new Map<string, (typeof projects)[keyof typeof projects]>(
   Object.values(projects).map((project) => [project.root, project]),
 );
 
-async function mockProjects(page: Page, mutations: Record<string, unknown>[] = []) {
+async function mockProjects(page: Page, mutations: Record<string, unknown>[] = [], longNotes = false) {
   const chooser = ['/work/beta'];
   await page.route(appRequests, async (route) => {
     const call = route.request(),
@@ -166,7 +174,7 @@ async function mockProjects(page: Page, mutations: Record<string, unknown>[] = [
           ...found,
           blocked_reason: null,
           concurrency_token: `token-${found.id}-${mutations.length}`,
-          notes: found.id === 'start' ? [request] : [],
+          notes: found.id === 'start' ? [request] : found.id === 'demo' && longNotes ? longReaderNotes : [],
           attachments: [],
         },
       });
@@ -179,7 +187,7 @@ async function mockProjects(page: Page, mutations: Record<string, unknown>[] = [
               ...found,
               blocked_reason: null,
               concurrency_token: `token-${found.id}`,
-              notes: found.id === 'start' ? [request] : [],
+              notes: found.id === 'start' ? [request] : found.id === 'demo' && longNotes ? longReaderNotes : [],
               attachments: [],
             },
           })
@@ -219,6 +227,92 @@ async function writeNote(dialog: ReturnType<Page['getByRole']>, text: string) {
 
 const minimizedControl = (page: Page) => page.locator('[data-minimized-tickets-control]');
 const anyModal = (page: Page) => page.evaluate(() => Boolean(document.querySelector('dialog:modal')));
+
+async function readerFrame(dialog: Locator) {
+  return dialog.evaluate((node) => {
+    const frame = node.getBoundingClientRect();
+    const header = node
+      .querySelector<HTMLElement>('[data-component="ticket-inspector-header"]')!
+      .getBoundingClientRect();
+    const close = node.querySelector<HTMLElement>('[data-action="close-ticket-reader"]')!.getBoundingClientRect();
+    const inspector = node.querySelector<HTMLElement>('[data-component="ticket-inspector"]')!;
+    const pane = inspector.querySelector<HTMLElement>(':scope > .kui-pane')!;
+    const content = node.querySelector<HTMLElement>('.kui-pane__content')!;
+    return {
+      dialogTop: frame.top,
+      dialogBottom: frame.bottom,
+      headerTop: header.top,
+      closeTop: close.top,
+      inspectorBottom: inspector.getBoundingClientRect().bottom,
+      inspectorScrollTop: inspector.scrollTop,
+      paneBottom: pane.getBoundingClientRect().bottom,
+      dialogScrollTop: node.scrollTop,
+      dialogScrollHeight: node.scrollHeight,
+      dialogClientHeight: node.clientHeight,
+      contentScrollTop: content.scrollTop,
+    };
+  });
+}
+
+test('HS2-BF02AC opens and restores a long ticket reader with its header and bottom visible', async ({
+  page,
+}, testInfo) => {
+  await mockProjects(page, [], true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 2048, height: 1152 });
+  await openProjects(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+  let dialog = await openReader(page, 'HS2-DEMO01');
+  const assertFrame = async (state: string, width: number) => {
+    const frame = await readerFrame(dialog);
+    expect(frame.headerTop, JSON.stringify(frame)).toBeGreaterThanOrEqual(frame.dialogTop - 2);
+    expect(frame.closeTop, JSON.stringify(frame)).toBeGreaterThanOrEqual(frame.dialogTop - 2);
+    expect(Math.abs(frame.dialogBottom - frame.inspectorBottom), JSON.stringify(frame)).toBeLessThanOrEqual(2);
+    expect(Math.abs(frame.dialogBottom - frame.paneBottom), JSON.stringify(frame)).toBeLessThanOrEqual(2);
+    expect(frame.inspectorScrollTop, JSON.stringify(frame)).toBe(0);
+    expect(frame.dialogScrollTop, JSON.stringify(frame)).toBe(0);
+    expect(frame.dialogScrollHeight - frame.dialogClientHeight, JSON.stringify(frame)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath(`hs2-bf02ac-${state}-${width}.png`), animations: 'disabled' });
+  };
+  await assertFrame('open', 2048);
+  for (const [width, height] of [
+    [1280, 900],
+    [760, 800],
+    [390, 844],
+    [2048, 1152],
+  ]) {
+    await page.setViewportSize({ width, height });
+    if (width < 1024) {
+      const phone = phoneTopReader(page);
+      await expect(dialog).toHaveCount(0);
+      await expect(phone).toBeInViewport({ ratio: 1 });
+      await expect(phone.getByRole('heading', { name: 'Keep reader drafts when switching projects' })).toBeInViewport();
+      await expect(phoneBack(page)).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`hs2-bf02ac-phone-${width}.png`), animations: 'disabled' });
+    } else {
+      await expect(dialog).toBeVisible();
+      await assertFrame('resized', width);
+    }
+  }
+  await dialog.locator('.kui-pane__content').hover();
+  await page.mouse.wheel(0, 700);
+  await expect.poll(() => readerFrame(dialog).then((frame) => frame.contentScrollTop)).toBeGreaterThan(0);
+  await writeNote(dialog, 'Unsent synthetic note at the bottom of the reader');
+  await dialog.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
+  await page.getByRole('button', { name: /Restore HS2-DEMO01/ }).click();
+  dialog = page.getByRole('dialog', { name: /^Read and edit HS2-DEMO01 in / });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'New note' })).toHaveValue(
+    'Unsent synthetic note at the bottom of the reader',
+  );
+  await assertFrame('restored', 2048);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await assertFrame('restored-dark', 2048);
+  await dialog.locator('[data-action="edit-ticket-title"]').dblclick();
+  await expect(dialog.getByRole('textbox', { name: 'Ticket Title' })).toBeFocused();
+  await assertFrame('restored-title-focus', 2048);
+});
 
 test('HS2-Q8WF64 minimizes the workspace reader with its reply in progress and restores it modal again', async ({
   page,
