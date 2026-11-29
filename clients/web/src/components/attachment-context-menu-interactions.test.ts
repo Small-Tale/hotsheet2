@@ -92,8 +92,11 @@ describe('attachment context-menu open and positioning (HS2-1RQA1E)', () => {
     const rowPointer = pointerEvent(50, 790);
     contextmenu(rowPointer, element({ attachmentMenuKind: 'item' }));
     expect(rowPointer.defaultPrevented).toBe(true);
-    // A right-click opens at the raw pointer, with no trigger; Kerf flips the menu there.
+    // An interior right-click opens at the pointer, and an edge click keeps the 8 px inset.
     expect(opened.at(-1)).toMatchObject({ kind: 'item', origin: 'row', x: 50, y: 790 });
+    expect(opened.at(-1)?.trigger).toBeUndefined();
+    contextmenu(pointerEvent(1278, 794), element({ attachmentMenuKind: 'item' }));
+    expect(opened.at(-1)).toMatchObject({ kind: 'item', origin: 'row', x: 1272, y: 792 });
     expect(opened.at(-1)?.trigger).toBeUndefined();
     contextmenu(
       pointerEvent(400, 300),

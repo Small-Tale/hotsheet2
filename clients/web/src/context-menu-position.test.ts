@@ -251,6 +251,12 @@ describe('viewportSafePointerPosition', () => {
   it('only clamps coordinates which are actually outside the viewport', () => {
     expect(viewportSafePointerPosition(-20, 730, 1000, 700)).toEqual({ x: 0, y: 700 });
   });
+  it('accepts an edge inset while preserving interior points and extremely small viewports', () => {
+    expect(viewportSafePointerPosition(998, 698, 1000, 700, 8)).toEqual({ x: 992, y: 692 });
+    expect(viewportSafePointerPosition(2, 2, 1000, 700, 8)).toEqual({ x: 8, y: 8 });
+    expect(viewportSafePointerPosition(123, 456, 1000, 700, 8)).toEqual({ x: 123, y: 456 });
+    expect(viewportSafePointerPosition(2, 12, 10, 14, 8)).toEqual({ x: 5, y: 7 });
+  });
 });
 
 describe('contextMenuAnchor', () => {

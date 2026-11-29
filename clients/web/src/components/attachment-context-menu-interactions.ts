@@ -13,6 +13,8 @@ import {
 } from '../interaction-attrs/attachments-and-gallery';
 import { type AttachmentContextMenuKind } from './attachment-context-menu';
 
+const ATTACHMENT_MENU_EDGE_INSET = 8;
+
 /** Where an attachment menu was opened: an attachment row, the media gallery, or a Markdown reference. */
 export type AttachmentContextMenuOrigin = 'row' | 'gallery' | 'reference';
 
@@ -49,7 +51,8 @@ export function attachmentContextMenuPointerTarget(target: HTMLElement): {
  * Open/position wiring shared by production and the ticket-metadata UX demo (HS2-1RQA1E): the row
  * ellipsis and gallery menu buttons anchor the menu to themselves, trailing edges aligned and below
  * the button when it fits (HS2-52JZA3); a right-click on any `[data-attachment-url]` (row, gallery
- * media, Markdown reference) opens at the pointer. Kerf keeps every menu inside the viewport.
+ * media, Markdown reference) opens at the pointer within the attachment menu's viewport inset.
+ * Kerf owns the popup's measured placement and size.
  */
 export function wireAttachmentContextMenuOpeners(
   root: HTMLElement,
@@ -84,7 +87,13 @@ export function wireAttachmentContextMenuOpeners(
       event.preventDefault();
       const pointer = event as MouseEvent;
       bindings.open({
-        ...viewportSafePointerPosition(pointer.clientX, pointer.clientY, window.innerWidth, window.innerHeight),
+        ...viewportSafePointerPosition(
+          pointer.clientX,
+          pointer.clientY,
+          window.innerWidth,
+          window.innerHeight,
+          ATTACHMENT_MENU_EDGE_INSET,
+        ),
         ...attachmentContextMenuPointerTarget(element),
         target: element,
       });

@@ -30793,25 +30793,36 @@ test('renders attachment identity from a selected real ticket', async ({ page })
   await reader.getByRole('button', { name: 'Close Ticket Reader' }).click();
   await expect(reader).toHaveCount(0);
   await page.getByRole('tab', { name: /Attachments/ }).click();
-  await thumbnail.evaluate((node) =>
-    node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 1278, clientY: 718 })),
-  );
-  attachmentMenu = page.locator('[data-context-menu="attachment"]');
-  await expect(attachmentMenu.getByRole('menuitem', { name: attachmentRevealLabel })).toBeVisible();
-  // Web Awesome's popup panel is what must stay inside the viewport.
-  const menuBounds = await attachmentMenu.evaluate((node) => {
-    const rect = node.querySelector(':scope > .kui-popup-menu__menu')!.getBoundingClientRect();
-    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-  });
-  expect(menuBounds.x).toBeGreaterThanOrEqual(8);
-  expect(menuBounds.y).toBeGreaterThanOrEqual(8);
-  expect(menuBounds.x + menuBounds.width).toBeLessThanOrEqual(1272);
-  expect(menuBounds.y + menuBounds.height).toBeLessThanOrEqual(716);
-  await page.screenshot({
-    path: 'target/visual-captures/hs2-attachment-context-menu-viewport-safe.png',
-    fullPage: true,
-  });
-  await page.keyboard.press('Escape');
+  // Exercise the production pointer path near the bottom-right corner at each viewport.
+  const checkAttachmentMenuInset = async (view: string) => {
+    await thumbnail.evaluate((node) =>
+      node.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: window.innerWidth - 2,
+          clientY: window.innerHeight - 6,
+        }),
+      ),
+    );
+    const menu = attachmentMenu.getByRole('menu', { name: 'Attachment Actions' });
+    await expect(menu.getByRole('menuitem', { name: attachmentRevealLabel })).toBeVisible();
+    await expect
+      .poll(() =>
+        menu.evaluate((node) => {
+          const { left, top, right, bottom } = node.getBoundingClientRect();
+          return Math.min(left, top, window.innerWidth - right, window.innerHeight - bottom);
+        }),
+      )
+      .toBeGreaterThanOrEqual(8);
+    await page.screenshot({
+      path: test.info().outputPath(`hs2-attachment-context-menu-${view}.png`),
+      animations: 'disabled',
+    });
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  };
+  await checkAttachmentMenuInset('wide');
   await page.getByLabel('Browse and add attachments').setInputFiles({
     name: 'second.svg',
     mimeType: 'image/svg+xml',
@@ -30874,8 +30885,23 @@ test('renders attachment identity from a selected real ticket', async ({ page })
   await expect(attachmentMenu.getByRole('menuitem', { name: attachmentRevealLabel })).toBeVisible();
   await pushed.screenshot({ path: 'target/visual-captures/hs2-vqvf5b-attachment-menu-narrow.png' });
   await page.keyboard.press('Escape');
+  await checkAttachmentMenuInset('medium');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(pushed).toBeInViewport({ ratio: 1 });
+  const phoneTitle =
+    'Check the synthetic attachment name after replacing the image preview in the narrow ticket reader ' +
+    'and returning to the full project board after the revised filename is saved';
+  await pushed.getByRole('heading', { name: 'Use real project tickets' }).dblclick();
+  const phoneTitleEditor = pushed.getByRole('textbox', { name: 'Ticket Title' });
+  await phoneTitleEditor.fill(phoneTitle);
+  await phoneTitleEditor.press('Enter');
+  await expect(pushed.getByRole('heading', { name: phoneTitle })).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await checkAttachmentMenuInset('phone-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
   await backOnPhone(page);
   await page.setViewportSize({ width: 1280, height: 720 });
+  await checkAttachmentMenuInset('wide-return');
   // Narrow the inspector body inside the right rail's panel content (HS2-QQW6CT).
   await page.locator('#app-right-rail [data-component="ticket-inspector-body"]').evaluate((node: HTMLElement) => {
     node.style.width = '250px';

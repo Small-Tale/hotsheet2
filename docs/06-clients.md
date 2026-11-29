@@ -3068,8 +3068,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   so later Markdown cannot overlap an image while it loads or after it is scaled. Copying
   a reference or resolved host path reports success through the shared transient toast,
   never by inserting a persistent status label into the attachment panel. The attachment
-  context menu flips inward from every viewport edge, retains Kerf's safe margin, and
-  becomes internally scrollable when the viewport is smaller than the menu. A menu button's
+  context menu flips inward from every viewport edge and becomes internally scrollable
+  when the viewport is smaller than the menu. Its pointer anchor stays at least 8 px
+  inside the viewport when space allows. A menu button's
   menu opens below the button when it fits and above it otherwise (HS2-52JZA3).
 
   Plain uppercase ticket references such as `HS2-BD09B6` in details and notes render

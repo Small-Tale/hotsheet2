@@ -51,10 +51,15 @@ export function viewportSafePointerPosition(
   y: number,
   viewportWidth: number,
   viewportHeight: number,
+  edgeInset = 0,
 ): ContextMenuPosition {
   // A synthetic or keyboard-originated event can lack pointer coordinates; Kerf's context anchor
   // rejects non-finite points, so fall back to the viewport origin (HS2-H4JZDQ).
-  const clamp = (value: number, max: number) => (Number.isFinite(value) ? Math.max(0, Math.min(value, max)) : 0);
+  const clamp = (value: number, max: number) => {
+    if (!Number.isFinite(value)) return 0;
+    const inset = Math.min(edgeInset, max / 2);
+    return Math.max(inset, Math.min(value, max - inset));
+  };
   return { x: clamp(x, viewportWidth), y: clamp(y, viewportHeight) };
 }
 
