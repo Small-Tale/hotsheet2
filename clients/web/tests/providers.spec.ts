@@ -23450,12 +23450,12 @@ for (const viewport of [
       await sample('search-clear', () => page.getByRole('button', { name: 'Clear search' }).click());
       const ticket = page.locator('[data-ticket-slug="HS2-DEMO01"]').first();
       await sample('ticket-select', () => ticket.click());
-      await sample('ticket-up-next', () =>
-        viewport.name === 'desktop'
-          ? ticket.getByRole('button', { name: 'Remove from Up Next' }).click()
-          : page.locator('#app-right-rail').getByRole('button', { name: 'Remove from Up Next' }).click(),
-      );
-      if (viewport.name === 'narrow') await page.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
+      const upNextSurface = viewport.name === 'narrow' ? phoneStack(page) : ticket;
+      await sample('ticket-up-next', () => upNextSurface.getByRole('button', { name: 'Remove from Up Next' }).click());
+      if (viewport.name === 'narrow') {
+        await expect(upNextSurface.getByRole('button', { name: 'Add to Up Next' })).toBeVisible();
+        await backOnPhone(page);
+      }
       await sample('terminal-drawer', () => page.getByRole('button', { name: 'Show Terminal Drawer' }).click());
       const drawer = page.locator('[data-component="terminal-drawer"]');
       await sample('terminal-tab', () => drawer.locator('[data-tab-kind="terminal"]').first().click());
