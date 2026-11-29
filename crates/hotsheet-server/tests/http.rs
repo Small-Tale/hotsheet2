@@ -3858,33 +3858,25 @@ async fn hs2_jw6n67_claude_subagent_usage_is_recorded_once_and_resumes_after_res
     let before_ms = (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64;
     append(&agent("a2"), "a2-2", 4, true, Some("end_turn"));
     until(&[1, 2, 4]).await;
-    // The follower writes the metric first and notes the progress after persisting its
-    // offsets, so a loaded run can read the metric before the progress (HS2-X0ZSZ8 review).
-    let progressed = |live: &hotsheet_server::live_state::LiveStoreState| {
-        live.activity
-            .last_progress_ms
-            .is_some_and(|at| at >= before_ms)
-    };
+    // HS2-1FYNNW: the follower writes metrics before noting progress. A snapshot
+    // published between those writes can coalesce the later timestamp-only change.
+    // Refresh persists the actual tracker even when no new snapshot is published.
     let deadline = std::time::Instant::now() + WATCHER_WAIT;
     let live = loop {
-        let live = hotsheet_server::live_state::refresh_at(
-            &first_state,
-            &store_id,
-            time::OffsetDateTime::now_utc(),
-        )
-        .unwrap();
-        if progressed(&live) || std::time::Instant::now() >= deadline {
+        let live = hotsheet_server::live_state::refresh(&first_state, &store_id).unwrap();
+        let progress = hotsheet_server::live_record::LiveRecord::load(&store)
+            .and_then(|record| record.activity)
+            .and_then(|activity| activity.last_progress_ms);
+        if progress.is_some_and(|at| at >= before_ms) {
             break live;
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a background agent's response is progress: persisted {progress:?}, published {:?}",
+            live.activity.last_progress_ms
+        );
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
-    assert!(
-        live.activity
-            .last_progress_ms
-            .is_some_and(|at| at >= before_ms),
-        "a background agent's response is progress: {:?}",
-        live.activity.last_progress_ms
-    );
     assert_eq!(serde_json::to_value(live.activity.word).unwrap(), "active");
     // The old agent appends again: only its new message counts.
     append(&agent("old"), "old-2", 5, true, Some("end_turn"));
