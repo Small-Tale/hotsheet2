@@ -2,10 +2,11 @@ import { expect, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
 import { type DesktopCloseHost } from '../src/desktop-close-contract';
+import { isMobileViewport } from '../src/mobile-layout';
 import { desktopApp, dialog, openNewTicket, sessionSaved, stage } from './desktop-draft-files-fixture';
 import { expectProjectSidebarLayout } from './project-sidebar-layout';
 
-async function captureCloseState(page: Page, browser: string, state: string) {
+async function captureCloseState(page: Page, browser: string, state: string, inspectorDraft?: string) {
   for (const [label, width] of [
     ['wide', 1280],
     ['medium', 900],
@@ -13,12 +14,8 @@ async function captureCloseState(page: Page, browser: string, state: string) {
     ['wide-again', 1280],
   ] as const) {
     await page.setViewportSize({ width, height: 900 });
-    await expectProjectSidebarLayout(page, width >= 1024);
-    if (width < 1024 && (state === 'correction-inspector-quota' || state === 'correction-revert-quota')) {
-      const show = page.getByRole('button', { name: 'Show Ticket Inspector', exact: true });
-      if (await show.isVisible()) await show.click();
-      await expect(page.locator('#app-right-rail').getByRole('textbox', { name: 'Ticket details' })).toBeVisible();
-    }
+    const compact = isMobileViewport(width);
+    await expectProjectSidebarLayout(page, !compact);
     await page.waitForFunction(() =>
       document
         .getAnimations()
@@ -27,13 +24,17 @@ async function captureCloseState(page: Page, browser: string, state: string) {
             animation.playState !== 'running' || animation.effect?.getComputedTiming().endTime === Infinity,
         ),
     );
-    if (state === 'correction-inspector-quota' || state === 'correction-revert-quota') {
-      const bounds = await page
-        .locator('#app-right-rail')
-        .getByRole('textbox', { name: 'Ticket details' })
-        .boundingBox();
-      expect(bounds?.x ?? -1).toBeGreaterThanOrEqual(0);
-      expect((bounds?.x ?? -1) + (bounds?.width ?? 0)).toBeLessThanOrEqual(width + 1);
+    if (inspectorDraft !== undefined) {
+      const inspector = page.locator('#app-right-rail');
+      if (compact) {
+        await expect(inspector).toHaveCount(0);
+      } else {
+        const editor = inspector.getByRole('textbox', { name: 'Ticket details' });
+        await expect(editor).toHaveValue(inspectorDraft);
+        const bounds = await editor.boundingBox();
+        expect(bounds?.x ?? -1).toBeGreaterThanOrEqual(0);
+        expect((bounds?.x ?? -1) + (bounds?.width ?? 0)).toBeLessThanOrEqual(width + 1);
+      }
     }
     await page.screenshot({ path: `target/visual-captures/hs2-e0h7s0-${browser}-${state}-${label}.png` });
   }
@@ -122,7 +123,12 @@ for (const surface of ['inspector', 'reader', 'linked-reader', 'revert'] as cons
       await expect.poll(() => acknowledgements).toEqual([{ request: '1', success: false }]);
       await expect(page.locator('html')).toHaveJSProperty('inert', false);
       await expect(editor).toHaveValue(latest);
-      await captureCloseState(page, browserName, `correction-${surface}-quota`);
+      await captureCloseState(
+        page,
+        browserName,
+        `correction-${surface}-quota`,
+        surface === 'inspector' || surface === 'revert' ? latest : undefined,
+      );
       await page.evaluate(() => {
         (window as unknown as { restoreRecoveryStorage(): void }).restoreRecoveryStorage();
         (window as unknown as DesktopCloseHost).__HOTSHEET_DESKTOP_CLOSE__!('2');
