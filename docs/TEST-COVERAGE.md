@@ -295,7 +295,11 @@ blocked hook. The Codex case connects the terminal as a Codex session with a tem
 `CODEX_HOME`, lets a hand-run permission ask name another session, appends a synthetic
 `request_user_input_async` record in the codex-cli 0.171.0 rollout shape, and checks the
 tab's snapshot, `terminal_question` event, a same-session permission ask leaving the question
-open, and the answer queued through a stand-in `codex queue`.
+open, and the answer queued through a stand-in `codex queue`. HS2-35G9QN replies to
+FEEDBACK NEEDED through each tab's checkout API and proves delivery to the claiming
+broker session while the primary stays quiet. The fixture also remembers an answer,
+checks Settings ownership, updates the native rule slot, observes the new decision
+at the permission hook, and revokes the rule through either tab.
 `clients/web/src/remote-projects/permissions.test.ts` covers the
 permission ownership projection. `clients/web/tests/remote-question-prompt.spec.ts`
 answers a remote tab's question card in the shipped app at 1440, 900 and 390 px

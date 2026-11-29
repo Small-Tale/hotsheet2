@@ -1,3 +1,5 @@
+import { parseRemoteProjectId } from './remote-projects/identity';
+
 export type PermissionDecision = 'allow' | 'deny';
 /** `chat` remembers the answer for the asking chat only, in memory (HS2-JNHAYB). */
 export type PermissionScope = 'once' | 'chat' | 'always';
@@ -109,6 +111,13 @@ export interface PermissionPattern {
   expression: string;
 }
 
+/** Remote tabs display the host's checkout without changing the rule's native write key. */
+export function permissionRuleHasCheckoutOwner(ruleProject: string, projectId: string): boolean {
+  if (ruleProject === `checkout:${projectId}`) return true;
+  const remote = parseRemoteProjectId(projectId);
+  return remote !== undefined && ruleProject === `checkout:${remote.checkoutId}`;
+}
+
 /** The remembered rules that belong to a checkout, including visible legacy store rules. */
 export function projectPermissionRules(
   rules: readonly PermissionRule[],
@@ -116,7 +125,7 @@ export function projectPermissionRules(
 ): PermissionRule[] {
   return rules.filter(
     (rule) =>
-      rule.project === `checkout:${project.id}` ||
+      permissionRuleHasCheckoutOwner(rule.project, project.id) ||
       rule.project === project.id ||
       rule.project === project.root ||
       project.stores?.includes(rule.project),

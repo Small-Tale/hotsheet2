@@ -21,7 +21,12 @@ import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
 } from '../interaction-attrs/notifications-and-links';
-import { type PermissionProject, type PermissionRule, permissionRuleKey } from '../permission-notifications';
+import {
+  type PermissionProject,
+  type PermissionRule,
+  permissionRuleHasCheckoutOwner,
+  permissionRuleKey,
+} from '../permission-notifications';
 import type { LegacyPermissionPreview } from '../server-response-parsers';
 
 export type PermissionRuleMatchKind = 'exact' | 'template' | 'regex';
@@ -119,7 +124,10 @@ const SCOPE_LABELS: Record<PermissionRule['scope'], string> = {
 function ruleOwner(rule: PermissionRule, owner?: PermissionRulesSettingsProps['owner']) {
   // HS2-XHQ1EH: a remembered orchestrator rule names the project it acts in.
   if (rule.orchestrator) return `Target project: ${rule.orchestrator.target_label}`;
-  if (owner && rule.project === `checkout:${owner.id}`) return `Code project: ${owner.name} · ${owner.root}`;
+  if (owner && permissionRuleHasCheckoutOwner(rule.project, owner.id)) {
+    const path = owner.root === owner.id ? '' : ` · ${owner.root}`;
+    return `Code project: ${owner.name}${path}`;
+  }
   if (rule.project.startsWith('checkout:')) return `Code project identity unavailable (${rule.project})`;
   return `Legacy ticket-source answer: ${rule.project}`;
 }

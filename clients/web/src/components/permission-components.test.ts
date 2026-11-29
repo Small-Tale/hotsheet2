@@ -606,6 +606,16 @@ describe('recent remembered answers (HS2-16XPHH)', () => {
     expect(permissionRulesList(items, 'ticket-store', 100, undefined, owner).rows).toEqual([legacy]);
   });
 
+  it('names the owning remote project without displaying its composite identity (HS2-35G9QN)', () => {
+    const id = 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:one';
+    const owner = { id, name: 'Studio · Workspace', root: id };
+    const rule: PermissionRule = { ...rules[0], project: 'checkout:one' };
+    const markup = String(PermissionRulesSettings({ rules: [rule], owner }));
+    expect(markup).toContain('Code project: Studio · Workspace');
+    expect(markup).not.toContain(id);
+    expect(markup).not.toContain('Code project identity unavailable');
+  });
+
   it('renders one dedicated controlled match editor with every mode, busy state, and validation (HS2-400WZZ)', () => {
     const rule = rules[0],
       ruleKey = permissionRuleKey(rule);

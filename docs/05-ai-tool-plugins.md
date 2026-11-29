@@ -1964,7 +1964,10 @@ remembering a chat or persistent answer, the popup reviews the tool, exact actio
 AI-session reach, match type, and lifetime, then requires a separate confirmation. Settings →
 Permissions lists only the selected project's remembered answers with decrypted exact actions
 and identifies checkout-owned rules by the code project's name and path in the recent preview,
-full dialog, and match editor (HS2-7T5GPN). An older source-scoped answer is labeled as a
+full dialog, and match editor (HS2-7T5GPN). A reviewed remote tab matches the rule's
+native checkout to its composite tab identity and displays the remote project's name.
+Rule edits and revocation still send the original host slot (HS2-35G9QN).
+An older source-scoped answer is labeled as a
 legacy ticket-source answer with its original source identity; it is never presented as a
 checkout-wide approval before fresh consent. Confirmation cards use the same code-project
 identity, or explicitly identify a legacy or unknown request owner. AI-session reach and

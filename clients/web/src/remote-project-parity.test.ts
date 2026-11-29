@@ -5,8 +5,12 @@ import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { realTicketServer } from '../tests/real-ticket-server';
-import type { WirePermissionRequest } from './permission-notifications';
-import { permissionBelongsToProject } from './permission-notifications';
+import {
+  permissionBelongsToProject,
+  type PermissionRule,
+  projectPermissionRules,
+  type WirePermissionRequest,
+} from './permission-notifications';
 import { openReviewedRemoteProject, projectSessionRegistry, proxyProjectRequest } from './project-bridge';
 import { discoverRemoteProjects, privateRemoteConnection, type RemoteServerView } from './remote-projects/host';
 
@@ -77,7 +81,15 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
     fakeCodexBin = await mkdtemp(join(tmpdir(), 'hs2-remote-parity-codex-'));
     await writeFile(
       join(fakeCodexBin, 'codex'),
-      '#!/bin/sh\nprintf \'%s\\n\' "$@" > "$CODEX_HOME/queued.txt"\necho "Queued message m-1 for thread $2."\n',
+      [
+        '#!/bin/sh',
+        'case "$1" in',
+        '  queue) printf \'%s\\n\' "$@" > "$CODEX_HOME/queued.txt"; echo "Queued message m-1 for thread $2." ;;',
+        '  --version) echo "codex-cli 0.171.0" ;;',
+        '  *) exec cat ;;',
+        'esac',
+        '',
+      ].join('\n'),
     );
     await chmod(join(fakeCodexBin, 'codex'), 0o755);
     host = await realTicketServer({
@@ -432,5 +444,132 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
       });
       expect(resolved.status, await resolved.clone().text()).toBe(200);
       expect(await asked).toEqual({ decision: 'allow' });
+    });
+  for (const [index, tab] of (['local', 'remote'] as const).entries())
+    it(`delivers a FEEDBACK NEEDED reply from a ${tab} tab to the claiming session (HS2-35G9QN)`, async () => {
+      const projectId = tab === 'local' ? localId : remoteId;
+      const claimant = `feedback-claim-${tab}`;
+      const primary = `feedback-primary-${tab}`;
+      const worker = `codex-${claimant}`;
+      const homes = await mkdtemp(join(tmpdir(), 'hs2-parity-feedback-'));
+      try {
+        // The original primary must not receive a reply meant for the later claimant.
+        for (const [offset, terminal] of [primary, claimant].entries()) {
+          const home = join(homes, terminal);
+          await mkdir(home);
+          const session = `01a20000-0000-7000-8000-0000000000b${index * 2 + offset}`;
+          const launched = await browser(projectId, '/terminals', 'POST', {
+            id: terminal,
+            connect: 'codex',
+            cwd: tab === 'remote' ? projectId : host.root,
+          });
+          expect(launched.status, await launched.clone().text()).toBe(200);
+          expect(
+            (
+              await hook(`/terminals/${terminal}/ai-connection`, 'POST', {
+                agent: 'codex',
+                session_id: session,
+                codex_home: home,
+              })
+            ).status,
+          ).toBe(204);
+        }
+
+        const ticket = await host.request<{ slug: string; connection_id: string; native_id: string }>(
+          '/tickets',
+          'POST',
+          { title: `Synthetic feedback parity ${tab}`, category: 'task' },
+        );
+        const ref = encodeURIComponent(`${ticket.connection_id}:${ticket.native_id}`);
+        const hostTicketPath = `/checkouts/${encodeURIComponent(host.checkoutId)}/tickets/${ref}`;
+        const tabTicketPath = `/checkouts/${encodeURIComponent(projectId)}/tickets/${ref}`;
+        const question = 'Which synthetic option should the claimant take?';
+        const asked = await hook(hostTicketPath, 'PATCH', {
+          note: question,
+          note_kind: 'feedback_needed',
+          actor: { role: 'ai', id: `codex-${primary}` },
+        });
+        expect(asked.status).toBe(200);
+        const { notes } = (await asked.json()) as { notes: Array<{ id: string; kind: string; text: string }> };
+        const questionNote = notes.find((note) => note.kind === 'feedback_needed' && note.text === question);
+        expect(questionNote).toBeDefined();
+        // The later claim takes precedence over the AI that asked the question.
+        const claimed = await hook(`${hostTicketPath}/claim`, 'POST', { worker });
+        expect(claimed.status).toBe(200);
+        expect(await claimed.json()).toMatchObject({ claimed_by: worker });
+        const reply = 'Take synthetic option one.';
+        const response = await browser(projectId, tabTicketPath, 'PATCH', {
+          note: reply,
+          response_to: questionNote!.id,
+          actor: { role: 'human', id: 'synthetic-person' },
+        });
+        expect(response.status, await response.clone().text()).toBe(200);
+        expect(await response.json()).toMatchObject({
+          feedback_delivery: { status: 'sent', connection_id: claimant },
+        });
+        const saved = await hook(hostTicketPath);
+        expect(await saved.json()).toMatchObject({
+          notes: expect.arrayContaining([expect.objectContaining({ text: reply, response_to: questionNote!.id })]),
+        });
+        const delivered = await readFile(join(homes, claimant, 'queued.txt'), 'utf8');
+        expect(delivered).toContain('Hot Sheet notice: a person answered FEEDBACK NEEDED on');
+        expect(delivered).toContain(ticket.slug);
+        await expect(readFile(join(homes, primary, 'queued.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+      } finally {
+        for (const terminal of [claimant, primary]) await browser(projectId, `/terminals/${terminal}`, 'DELETE');
+        await rm(homes, { recursive: true, force: true, maxRetries: 5 });
+      }
+    });
+
+  for (const tab of ['local', 'remote'] as const)
+    it(`lists and edits remembered rules in their owning ${tab} tab (HS2-35G9QN)`, async () => {
+      const projectId = tab === 'local' ? localId : remoteId;
+      const checkout = `checkout:${host.checkoutId}`;
+      const action = `echo synthetic-remembered-${tab}`;
+      const ask = () =>
+        hook('/permissions/ask', 'POST', { project: checkout, connection: '', tool: 'Bash', action, agent: 'claude' });
+      const asked = ask();
+      let pending: WirePermissionRequest | undefined;
+      await expect
+        .poll(async () => {
+          pending = ((await (await hook('/permissions')).json()) as WirePermissionRequest[]).find(
+            (item) => item.action === action,
+          );
+          return pending !== undefined;
+        })
+        .toBe(true);
+      expect(
+        (await browser(projectId, `/permissions/${pending!.id}`, 'POST', { decision: 'allow', scope: 'session' }))
+          .status,
+      ).toBe(200);
+      expect(await (await asked).json()).toMatchObject({ decision: 'allow' });
+
+      const readRules = async (id: string) => {
+        const response = await browser(id, '/permissions/rules');
+        expect(response.status).toBe(200);
+        return (await response.json()) as PermissionRule[];
+      };
+      const ownProject = { id: projectId, root: tab === 'local' ? host.root : projectId };
+      const listed = projectPermissionRules(await readRules(projectId), ownProject);
+      const rule = listed.find((item) => item.exact_action === action);
+      expect(rule).toMatchObject({ project: checkout, tool: 'Bash', decision: 'allow', scope: 'session' });
+      const otherProject = { id: otherRemoteId, root: otherRemoteId };
+      expect(projectPermissionRules(await readRules(otherRemoteId), otherProject)).not.toContainEqual(
+        expect.objectContaining({ exact_action: action }),
+      );
+
+      const slot = { project: rule!.project, connection: rule!.connection, tool: rule!.tool, action: rule!.action };
+      const edited = await browser(projectId, '/permissions/rules', 'PATCH', { ...slot, decision: 'deny' });
+      expect(edited.status, await edited.clone().text()).toBe(204);
+      const updated = projectPermissionRules(await readRules(projectId), ownProject);
+      expect(updated.find((item) => item.exact_action === action)).toMatchObject({
+        project: checkout,
+        decision: 'deny',
+      });
+      expect(await (await ask()).json()).toMatchObject({ decision: 'deny' });
+      expect((await browser(projectId, '/permissions/rules', 'DELETE', slot)).status).toBe(204);
+      expect(projectPermissionRules(await readRules(projectId), ownProject)).not.toContainEqual(
+        expect.objectContaining({ exact_action: action }),
+      );
     });
 });

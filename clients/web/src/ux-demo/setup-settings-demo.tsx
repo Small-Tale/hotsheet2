@@ -29,6 +29,7 @@ import {
 } from '../interaction-attrs/notifications-and-links';
 import { type PermissionAutomationAction, type PermissionRule, permissionRuleKey } from '../permission-notifications';
 import { createPermissionRuleEditorFocus } from '../permission-rule-editor-focus';
+import { remoteProjectId } from '../remote-projects/identity';
 import { type DemoDevice, DeviceSetting } from './components/device-setting';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
@@ -435,6 +436,7 @@ function updateDemoSelection(
 
 /** Remembered permission answers: Kerf ListHeader with empty, listed, and revoke-error states. */
 export function PermissionRulesSettingsDemo() {
+  const remote = remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', 'demo');
   return (
     <>
       <CatalogExample label="No Remembered Answers">
@@ -444,7 +446,7 @@ export function PermissionRulesSettingsDemo() {
         <div data-demo-permission-rules>
           <PermissionRulesSettings
             rules={permissionRulesDemoRules.value}
-            owner={{ id: 'demo', name: 'Demo Code Project', root: '/work/demo-code' }}
+            owner={{ id: remote, name: 'Studio · Demo Code Project', root: remote }}
             editor={permissionRulesDemoEditor.value}
             preview={permissionRulesDemoPreview.value}
             dialog={permissionRulesDemoDialog.value}
