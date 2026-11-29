@@ -218,6 +218,12 @@ impl PluginHost {
         self.trust.check(&slot.id, &slot.dir)
     }
 
+    /// Starts a trusted plugin and completes the handshake without making a call.
+    pub fn start(self: &Arc<Self>, id: &str) -> Result<Transport, PluginError> {
+        let slot = self.slot(id)?;
+        Ok(self.connection(&slot)?.transport)
+    }
+
     /// The supervisor state of `id`.
     pub fn status(&self, id: &str) -> Option<PluginStatus> {
         let slot = lock(&self.slots).get(id).cloned()?;

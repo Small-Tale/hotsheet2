@@ -1440,6 +1440,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotsheet-ticket-source-sdk"
+version = "0.0.0"
+dependencies = [
+ "hotsheet-plugin-host",
+ "hotsheet-plugin-protocol",
+ "prost",
+ "serde",
+ "tempfile",
+]
+
+[[package]]
 name = "hotsheet-ticketing"
 version = "0.0.0"
 dependencies = [

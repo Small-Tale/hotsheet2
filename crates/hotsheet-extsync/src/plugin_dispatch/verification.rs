@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use hotsheet_plugin_protocol::ticket_source::VERIFICATION_CONNECTION_ID;
 use hotsheet_plugin_protocol::{PluginError, v1};
 use hotsheet_ticketing::ProviderConnection;
 use serde_json::{Value, json};
@@ -12,8 +13,7 @@ use crate::{
     JiraConfig, JiraProvider,
 };
 
-pub(super) const LOCATOR: &str = "hotsheet://verification";
-const ID: &str = "hotsheet-verify";
+pub(super) use hotsheet_plugin_protocol::ticket_source::VERIFICATION_LOCATOR as LOCATOR;
 const ENDPOINT: &str = "https://ticket-source-fixture.invalid";
 const TITLE: &str = "Synthetic ticket";
 const CREATED: &str = "2026-01-01T00:00:00Z";
@@ -23,7 +23,7 @@ pub(super) fn provider(
     kind: FirstPartySource,
     request: v1::TicketSourceConfigureRequest,
 ) -> Result<SharedProvider, PluginError> {
-    if request.connection_id != ID
+    if request.connection_id != VERIFICATION_CONNECTION_ID
         || !request.settings.is_empty()
         || !request.credentials.is_empty()
     {

@@ -1,0 +1,15 @@
+id = "example-ticket-source"
+display_name = "Synthetic ticket source"
+version = "0.0.0"
+capabilities = ["ticket_source"]
+
+[protocol]
+min = 1
+max = 1
+
+[executable]
+program = "hs-example-ticket-source"
+
+[executable.targets]
+windows-x86_64 = "hs-example-ticket-source.exe"
+windows-aarch64 = "hs-example-ticket-source.exe"

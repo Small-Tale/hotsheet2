@@ -19,6 +19,7 @@ members = [
     "crates/hotsheet-jobs",
     "crates/hotsheet-plugin-protocol",
     "crates/hotsheet-plugin-host",
+    "crates/hotsheet-ticket-source-sdk",
 ]
 
 [workspace.package]

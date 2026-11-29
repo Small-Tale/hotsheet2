@@ -165,6 +165,88 @@ fn hs2_xy0vtn_verify_reports_a_plugin_that_cannot_answer() {
 }
 
 #[test]
+fn hs2_0m14ys_installed_ticket_source_passes_read_only_conformance() {
+    let root = tempfile::tempdir().expect("isolated home");
+    let home = root.path().join("home");
+    let package = root.path().join("sample");
+    std::fs::create_dir(&package).expect("package directory");
+    let binary = workspace_bin::path("hs-example-ticket-source");
+    std::fs::copy(
+        &binary,
+        package.join(binary.file_name().expect("binary name")),
+    )
+    .expect("copy binary");
+    std::fs::write(
+        package.join("manifest.toml"),
+        include_str!("../../hotsheet-ticket-source-sdk/example/manifest.toml"),
+    )
+    .expect("sample manifest");
+    let install = cli(
+        &home,
+        &[
+            "plugin",
+            "install",
+            package.to_str().expect("path"),
+            "--yes",
+        ],
+    );
+    assert!(install.status.success(), "{:?}", text(&install));
+    let check = cli(&home, &["plugin", "verify", "example-ticket-source"]);
+    let (stdout, stderr) = text(&check);
+    assert!(check.status.success(), "{stdout}\n{stderr}");
+    assert!(
+        stdout.contains("speaks json and passed ticket-source conformance"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("speaks protobuf and passed ticket-source conformance"),
+        "{stdout}"
+    );
+    let removed = cli(&home, &["plugin", "remove", "example-ticket-source"]);
+    assert!(removed.status.success(), "{:?}", text(&removed));
+    assert!(!home.join("plugins/example-ticket-source").exists());
+}
+
+#[test]
+fn hs2_0m14ys_negotiating_protobuf_does_not_excuse_failed_ticket_source_methods() {
+    let root = tempfile::tempdir().expect("isolated home");
+    let home = root.path().join("home");
+    let package = source_plugin(root.path(), "ticket_source");
+    let manifest = package.join("manifest.toml");
+    let original = std::fs::read_to_string(&manifest).expect("manifest");
+    std::fs::write(
+        &manifest,
+        original.replace(
+            "\n[[settings]]",
+            "\nargs = [\"--ticket-source-probe\"]\n\n[[settings]]",
+        ),
+    )
+    .expect("enable the probe");
+    let install = cli(
+        &home,
+        &[
+            "plugin",
+            "install",
+            package.to_str().expect("path"),
+            "--yes",
+        ],
+    );
+    assert!(install.status.success(), "{:?}", text(&install));
+    let check = cli(&home, &["plugin", "verify", "diag"]);
+    let (stdout, stderr) = text(&check);
+    assert!(!check.status.success(), "{stdout}\n{stderr}");
+    assert!(
+        stderr.contains("over json: ticket_source.Query failed (unsupported)"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("over protobuf: ticket_source.Query failed (unsupported)"),
+        "{stderr}"
+    );
+    assert!(!stdout.contains("passed verification"), "{stdout}");
+}
+
+#[test]
 fn hs2_xy0vtn_install_refuses_unsafe_or_invalid_plugin_directories() {
     let root = tempfile::tempdir().expect("temp");
     let home = root.path().join("home");

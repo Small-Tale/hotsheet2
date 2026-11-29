@@ -274,6 +274,11 @@ cursor. The session does not replay writes. Replacing a connection's settings
 or credentials requires retiring its process before creating the new session.
 The provider adapters, registry wiring and executables remain part of HS2-5P32MR.
 
+The [ticket-source plugin kit](../crates/hotsheet-ticket-source-sdk/README.md)
+provides typed Rust dispatch, a synthetic example and the reserved account-free
+fixture for installed `plugin verify` (HS2-0M14YS). The same generated contract
+is available to plugins using either stdio transport.
+
 A plugin returns provider-owned ticket fields. The host derives qualified ids,
 pending local writes, standing project guidance and other project-local overlay
 data. Patch fields with set and clear states use a typed change object: omission

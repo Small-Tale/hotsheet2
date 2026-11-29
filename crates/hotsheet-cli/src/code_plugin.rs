@@ -15,7 +15,10 @@ use anyhow::{Context, Result, bail};
 use hotsheet_plugin_host::manifest::{MANIFEST_FILE, SettingKind};
 use hotsheet_plugin_host::{CodePluginManifest, HostConfig, PluginHost, TrustError, TrustStore};
 use hotsheet_plugin_protocol::diagnostics::{self, method};
+use hotsheet_plugin_protocol::ticket_source::CAPABILITY as TICKET_SOURCE_CAPABILITY;
 use hotsheet_plugin_protocol::{Transport, code, v1};
+
+mod ticket_source;
 
 /// A code-bearing plugin directory under the machine plugin root.
 pub struct Installed {
@@ -232,8 +235,8 @@ pub struct Verification {
 }
 
 /// Starts the trusted plugin once per transport and checks it answers. JSON is required;
-/// protobuf is optional. A plugin that implements `diagnostics` also gets an echo and a
-/// stream round trip.
+/// protobuf is optional. Supported capabilities get their own read-only conformance
+/// checks on each negotiated transport.
 pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Verification {
     let mut out = Verification::default();
     if let Err(e) = manifest.resolve_program(dir) {
@@ -244,6 +247,10 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
         .capabilities
         .iter()
         .any(|c| c == diagnostics::CAPABILITY);
+    let has_ticket_source = manifest
+        .capabilities
+        .iter()
+        .any(|c| c == TICKET_SOURCE_CAPABILITY);
     for transport in [Transport::Json, Transport::Protobuf] {
         let mut config = HostConfig::new(
             home.to_path_buf(),
@@ -257,8 +264,39 @@ pub fn verify_live(home: &Path, dir: &Path, manifest: &CodePluginManifest) -> Ve
             out.issues.push(e);
             return out;
         }
-        match check_transport(&host, &manifest.id, has_diagnostics) {
+        let result = if has_ticket_source {
+            match host.start(&manifest.id) {
+                Ok(_) => {}
+                Err(error) => {
+                    if transport == Transport::Json {
+                        out.issues.push(format!("over json (required): {error}"));
+                    } else {
+                        out.notes
+                            .push(format!("does not speak protobuf (optional): {error}"));
+                    }
+                    host.shutdown_all();
+                    continue;
+                }
+            }
+            ticket_source::check(&host, &manifest.id).and_then(|()| {
+                if has_diagnostics {
+                    check_transport(&host, &manifest.id, true)
+                } else {
+                    Ok(())
+                }
+            })
+        } else {
+            check_transport(&host, &manifest.id, has_diagnostics)
+        };
+        match result {
+            Ok(()) if has_ticket_source => out.notes.push(format!(
+                "speaks {} and passed ticket-source conformance",
+                transport.name(),
+            )),
             Ok(()) => out.notes.push(format!("speaks {}", transport.name())),
+            Err(e) if has_ticket_source => {
+                out.issues.push(format!("over {}: {e}", transport.name()))
+            }
             Err(e) if transport == Transport::Json => {
                 out.issues.push(format!("over json (required): {e}"));
             }

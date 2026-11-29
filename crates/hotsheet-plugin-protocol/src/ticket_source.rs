@@ -9,6 +9,11 @@ use crate::{Payload, PluginError, v1};
 /// Capability name in the plugin manifest and handshake.
 pub const CAPABILITY: &str = "ticket_source";
 
+/// The isolated connection id used by an installed-plugin conformance check.
+pub const VERIFICATION_CONNECTION_ID: &str = "hotsheet-verify";
+/// Locate the plugin's synthetic fixture, without an account or credentials.
+pub const VERIFICATION_LOCATOR: &str = "hotsheet://verification";
+
 pub use crate::v1::ticket_source_methods as method;
 
 /// A generated unary entry point tying its wire name to its request and reply.
