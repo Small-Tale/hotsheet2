@@ -1014,6 +1014,21 @@ available, open an AI chat in the terminal drawer and in the conversation dialog
 - Activity groups and skipped-message dividers read as ordinary rows without a selection state.
 - Their Activity toggle remains operable.
 
+## Prepare terminal text (HS2-HT9ESB)
+
+1. Select a live drawer terminal on desktop, then open **Prepare Terminal Text…**.
+   On a physical phone, open it from the focus toolbar with the keyboard hidden
+   and from **More Terminal Keys** with the keyboard up.
+2. Type several lines. Press Escape or the close button and confirm the modified
+   editor stays open. Choose **Save Draft** and confirm the terminal receives
+   no input. Reopen and reload the same tab to confirm the draft is restored.
+3. Switch to another terminal and check that its editor has its own draft.
+   Return to the original terminal, select **Discard**, and confirm it reopens
+   empty. Enter a new multiline selection and choose **Send Text**.
+4. Confirm the original terminal receives one paste and regains focus.
+   Repeat with a foreground program that uses bracketed paste. Check that the
+   editor stays readable and its actions stay reachable as the keyboard appears.
+
 ## Mobile gallery pinch (HS2-BM78ME)
 
 - On a physical iPhone in Safari, open an image in the media gallery and pinch outward over the media. Confirm that only the media enlarges while the top and bottom controls remain visible and usable.

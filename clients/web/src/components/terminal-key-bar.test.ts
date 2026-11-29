@@ -37,7 +37,8 @@ describe('TerminalKeyBar', () => {
     expect(markup.indexOf('aria-label="Clipboard"')).toBeLessThan(markup.indexOf('aria-label="Navigation keys"'));
     expect(markup).toContain('data-action="copy-terminal-text"');
     expect(markup).toContain('data-action="paste-terminal-text"');
-    expect(markup.match(/tabindex="-1"/g)).toHaveLength(24);
+    expect(markup).toContain('data-action="prepare-terminal-text"');
+    expect(markup.match(/tabindex="-1"/g)).toHaveLength(25);
   });
 
   it('HS2-RS96EJ labels the expanded group broadly and exposes sticky Shift there', () => {
@@ -46,6 +47,7 @@ describe('TerminalKeyBar', () => {
     expect(collapsed).toContain('aria-label="More Terminal Keys"');
     expect(collapsed).toContain('data-lucide="ellipsis"');
     expect(collapsed).not.toContain('data-modifier="shift"');
+    expect(collapsed).not.toContain('data-action="prepare-terminal-text"');
     expect(expanded).toContain('data-modifier="shift"');
     expect(expanded).toContain('aria-label="Shift"');
   });

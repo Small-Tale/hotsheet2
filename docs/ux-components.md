@@ -3567,6 +3567,12 @@ text-size control, and the magnified terminal toolbar adds the same two buttons.
 `TerminalPasteDialog` (the denied/unavailable fallback with an editable native field) are cataloged
 as `terminal-copy-dialog` and `terminal-paste-dialog`, with both paste reasons exposed in the demo.
 
+HS2-HT9ESB adds `TerminalBulkInputDialog`. Kerf DialogSurface owns its modal body and
+footer. The multiline TextField names the target terminal, and the footer offers
+Discard, Save Draft and Send Text. The selected desktop drawer terminal and the
+phone’s focus controls and More Terminal Keys row use the same component. On a
+handset, Kerf’s bottom-sheet presentation keeps the footer above the keyboard.
+
 HS2-7HPXCY adds `TerminalFocusSearch` (cataloged as `terminal-focus-search`, composing Kerf `toolbar`,
 `toolbar-control-group`, and `toolbar-text`): the phone full-screen terminal's two-line search bar.
 Line 1 is a compact `Toolbar` whose stretched center holds a grown, expanded search group with a

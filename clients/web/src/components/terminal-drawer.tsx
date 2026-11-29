@@ -32,6 +32,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  SquarePen,
   SquareTerminal,
   TriangleAlert,
   X,
@@ -651,6 +652,16 @@ export function TerminalDrawer({
                         <LucideIcon icon={ClipboardPaste} name="clipboard-paste" />
                       </button>
                     )}
+                    {selectedSession?.alive && !mobile && (
+                      <button
+                        type="button"
+                        {...TERMINALS_ACTIONS.prepareTerminalText.attrs}
+                        aria-label="Prepare Terminal Text…"
+                        title="Prepare terminal text…"
+                      >
+                        <LucideIcon icon={SquarePen} name="square-pen" />
+                      </button>
+                    )}
                     {selectedSession && (
                       // Clear the selected terminal's display, like Command-K in macOS Terminal (HS2-N2AG8V).
                       <button
@@ -799,6 +810,14 @@ export function TerminalDrawer({
             </button>
             <button type="button" {...TERMINALS_ACTIONS.pasteTerminalText.attrs} aria-label="Paste" title="Paste">
               <LucideIcon size="s" icon={ClipboardPaste} name="clipboard-paste" />
+            </button>
+            <button
+              type="button"
+              {...TERMINALS_ACTIONS.prepareTerminalText.attrs}
+              aria-label="Prepare Terminal Text…"
+              title="Prepare terminal text…"
+            >
+              <LucideIcon size="s" icon={SquarePen} name="square-pen" />
             </button>
           </ToolbarControlGroup>
         </FloatingToolbar>

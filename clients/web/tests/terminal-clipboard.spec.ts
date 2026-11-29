@@ -141,6 +141,57 @@ function sentInput(page: Page, terminalId = 'terminal-new') {
 
 const toast = (page: Page) => page.locator('.app-toast');
 
+test('drafts multiline terminal input under More keys and sends it once (HS2-HT9ESB)', async ({ page }, testInfo) => {
+  await installPhone(page);
+  const { drawer, textarea } = await openFocusedDrawerTerminal(page);
+  await page.evaluate(() => {
+    (window as unknown as FeedbackWindow).__setVisualViewport(420);
+  });
+  const keyBar = drawer.getByRole('toolbar', { name: 'Terminal keys' });
+  await keyBar.getByRole('button', { name: 'More Terminal Keys' }).tap();
+  const prepare = keyBar.getByRole('button', { name: 'Prepare Terminal Text…' });
+  const dialog = page.getByRole('dialog', { name: 'Prepare Terminal Text' });
+  const field = dialog.getByRole('textbox');
+  const send = dialog.getByRole('button', { name: 'Send Text' });
+  const before = await sentInput(page);
+  const text = 'printf first\nprintf second\n';
+
+  await prepare.tap();
+  await expect(field).toBeFocused();
+  await expect(send).toBeDisabled();
+  await field.fill(text);
+  await expect(dialog).toHaveAttribute('data-presentation', 'bottom-sheet');
+  await expect
+    .poll(async () => {
+      const box = await send.boundingBox();
+      return box ? box.y + box.height : Infinity;
+    })
+    .toBeLessThanOrEqual(420);
+  await page.screenshot({ path: testInfo.outputPath('bulk-input-phone-more.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveValue(text);
+  await dialog.getByRole('button', { name: 'Save Draft' }).tap();
+  await expect(dialog).toBeHidden();
+  expect(await sentInput(page)).toEqual(before);
+
+  await prepare.tap();
+  await expect(field).toHaveValue(text);
+  await field.fill('unsaved edits');
+  await dialog.getByRole('button', { name: 'Discard' }).tap();
+  await expect(dialog).toBeHidden();
+  expect(await sentInput(page)).toEqual(before);
+
+  await prepare.tap();
+  await expect(field).toHaveValue('');
+  await field.fill(text);
+  await send.tap();
+  await expect(dialog).toBeHidden();
+  await expect(textarea).toBeFocused();
+  await expect
+    .poll(async () => (await sentInput(page)).slice(before.length))
+    .toEqual(['printf first\rprintf second\r']);
+});
+
 test('copies all terminal text or a selection from the phone copy sheet', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await installPhone(page);

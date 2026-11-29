@@ -312,6 +312,7 @@ export const demoCatalog: DemoCategory[] = [
       cataloged('terminal-focus-search', ['toolbar', 'toolbar-control-group', 'toolbar-text']),
       cataloged('terminal-visibility-dialog', ['list-item']),
       cataloged('terminal-copy-dialog'),
+      cataloged('terminal-bulk-input-dialog', ['text-field', 'surface-scaffold']),
       cataloged('terminal-paste-dialog'),
       cataloged('terminal-edit-menu'),
       cataloged('terminal-rename-dialog'),

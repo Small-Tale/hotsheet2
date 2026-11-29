@@ -31,6 +31,10 @@ pairing requests on Settings and Devices with a notice (HS2-BZHMEV, shipped). Se
 because it includes Shift and clipboard actions as well as function and navigation
 keys. See [client behavior](06-clients.md) §6.
 
+**Prepare Terminal Text… (HS2-HT9ESB)** sends prepared multiline text as one
+paste. Explicitly saved drafts restore for the same terminal and checkout in the current
+tab. See [client behavior](06-clients.md) §6.
+
 **Announcer edit review (HS2-A93BHS):** edit activity retains path and operation
 metadata; the explicit viewer reads a bounded current checkout diff through an
 authenticated, non-retained route. The diff is labelled as current state, not the

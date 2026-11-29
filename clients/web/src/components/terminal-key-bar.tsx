@@ -3,7 +3,7 @@ import './terminal-key-bar.css';
 import { FloatingToolbar } from '@kerfjs/ui/floating-toolbar';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { ToolbarControlGroup, type ToolbarControlGroupProps } from '@kerfjs/ui/toolbar-control-group';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ClipboardPaste, Copy, Ellipsis, Lock } from 'lucide';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ClipboardPaste, Copy, Ellipsis, Lock, SquarePen } from 'lucide';
 
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import type { TerminalModifier, TerminalModifiers, TerminalSpecialKey } from '../terminal-keys';
@@ -147,6 +147,15 @@ export function TerminalKeyBar({ modifiers, functionRow = false }: TerminalKeyBa
               title="Paste"
             >
               <LucideIcon size="s" icon={ClipboardPaste} name="clipboard-paste" />
+            </button>
+            <button
+              type="button"
+              tabindex="-1"
+              {...TERMINALS_ACTIONS.prepareTerminalText.attrs}
+              aria-label="Prepare Terminal Text…"
+              title="Prepare terminal text…"
+            >
+              <LucideIcon size="s" icon={SquarePen} name="square-pen" />
             </button>
           </KeyGroup>
           <KeyGroup label="Navigation keys">

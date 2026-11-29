@@ -323,6 +323,7 @@ import { computeServerBusyBarCount, serverBusy, serverBusyMessage } from '../ser
 import { parseGuidanceSourceUpdates } from '../server-response-parsers';
 import { restoreSectionTabs, selectionRestorable, type SessionSectionTabs } from '../session-restore-guard';
 import { interleaveByRank } from '../tab-order';
+import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import {
   TERMINAL_GRID_DEFAULT_ACROSS,
   TERMINAL_GRID_DEFAULT_HIGH,
@@ -847,6 +848,7 @@ export async function startHotSheetWebClient() {
   const terminalNames = signal(parseTerminalNames(localStorage.getItem('hotsheet.terminals.names'))),
     terminalContextMenu = signal<{ key: string; x: number; y: number } | undefined>(undefined),
     terminalRename = signal<TerminalRenameTarget | undefined>(undefined),
+    terminalBulkInput = signal<TerminalBulkInputState | undefined>(undefined),
     // Phone terminal Copy and Paste-fallback sheets (HS2-FRB545).
     terminalCopy = signal<TerminalCopyState | undefined>(undefined),
     terminalPaste = signal<TerminalPasteState | undefined>(undefined),
@@ -7414,6 +7416,7 @@ export async function startHotSheetWebClient() {
     syncTerminalDrawerMaximum,
     syncTerminalRailNavStack,
     syncTerminalViewportMounts,
+    terminalBulkInput,
     terminalCopy,
     terminalDashboardLoading,
     terminalDashboardSizeObserver,
@@ -8003,6 +8006,7 @@ export async function startHotSheetWebClient() {
     cycleMobileTerminalColumns,
     terminalModifiers,
     terminalFunctionRow,
+    terminalBulkInput,
     terminalCopy,
     terminalPaste,
     terminalEditMenu,

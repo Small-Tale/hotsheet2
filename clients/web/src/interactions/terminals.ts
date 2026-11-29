@@ -8,6 +8,7 @@ import { browserRandomId } from '../browser-id';
 import { type ProjectCloseDialogState } from '../components/project-close-dialog';
 import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/project-restore-error';
 import { type AppTabKind, type AppTabMenuState } from '../components/project-tab-context-menu';
+import { wireTerminalBulkInput } from '../components/terminal-bulk-input-interactions';
 import {
   type TerminalCopyState,
   type TerminalEditMenuState,
@@ -32,6 +33,12 @@ import { isAppleShortcutPlatform } from '../keyboard-shortcuts';
 import { type MobileTerminalFocusState } from '../mobile-terminal-focus';
 import { closedPopupMenuRoot } from '../popup-menu-state';
 import { type DrawerAIChat } from '../project-drive';
+import {
+  loadTerminalBulkDraft,
+  storeTerminalBulkDraft,
+  terminalBulkDraftKey,
+  type TerminalBulkInputState,
+} from '../terminal-bulk-input';
 import { clearTerminalEverywhere, terminalClearKeyTarget, terminalViewportIdentity } from '../terminal-clear';
 import {
   pasteIntoTerminalViewport,
@@ -130,6 +137,7 @@ export interface TerminalInteractionsDependencies {
   readonly terminalModifiers: Signal<TerminalModifiers>;
   readonly terminalFunctionRow: Signal<boolean>;
   /** Phone terminal Copy and Paste-fallback sheets (HS2-FRB545). */
+  readonly terminalBulkInput: Signal<TerminalBulkInputState | undefined>;
   readonly terminalCopy: Signal<TerminalCopyState | undefined>;
   readonly terminalPaste: Signal<TerminalPasteState | undefined>;
   /** Long-press terminal edit menu (HS2-KKP8YJ). */
@@ -236,6 +244,7 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
     cycleMobileTerminalColumns,
     terminalModifiers,
     terminalFunctionRow,
+    terminalBulkInput,
     terminalCopy,
     terminalPaste,
     terminalEditMenu,
@@ -466,6 +475,89 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
     clipboardGeneration = 0;
   const viewportTitle = (viewport: HTMLElement) =>
     viewport.getAttribute('aria-label')?.replace(/ interactive terminal$/, '') || 'the terminal';
+  let bulkTarget: { viewport: HTMLElement; key: string } | undefined;
+  let refocusAfterBulkSend: HTMLElement | undefined;
+  const bulkStorage = (() => {
+    try {
+      return window.sessionStorage;
+    } catch {
+      return undefined;
+    }
+  })();
+  const closeBulkInput = (state: TerminalBulkInputState) => {
+    terminalBulkInput.value = { ...state, open: false };
+    bulkTarget = undefined;
+  };
+  lifetime.add(
+    wireTerminalBulkInput(document.body, {
+      open: (trigger) => {
+        const viewport = keyBarViewport(trigger);
+        const identity = viewport && terminalViewportIdentity(viewport);
+        if (!viewport || !identity) return;
+        const key = terminalBulkDraftKey(identity.projectId, identity.terminalId);
+        const savedText = loadTerminalBulkDraft(bulkStorage, key);
+        bulkTarget = { viewport, key };
+        refocusAfterBulkSend = undefined;
+        terminalBulkInput.value = { open: true, title: viewportTitle(viewport), text: savedText, savedText };
+      },
+      change: (text) => {
+        const state = terminalBulkInput.peek();
+        if (state?.open) terminalBulkInput.value = { ...state, text, error: undefined };
+      },
+      finish: (action) => {
+        const state = terminalBulkInput.peek();
+        const target = bulkTarget;
+        if (!state?.open || !target || (action !== 'discard' && !state.text)) return;
+        const { viewport, key } = target;
+        if (action === 'send') {
+          const identity = terminalViewportIdentity(viewport);
+          if (
+            !viewport.isConnected ||
+            viewport.dataset.connection !== 'connected' ||
+            !identity ||
+            terminalBulkDraftKey(identity.projectId, identity.terminalId) !== key
+          ) {
+            terminalBulkInput.value = { ...state, error: 'The terminal is unavailable. Save a draft or try again.' };
+            return;
+          }
+        }
+        if (
+          (action === 'save' || state.savedText) &&
+          !storeTerminalBulkDraft(bulkStorage, key, action === 'save' ? state.text : '')
+        ) {
+          terminalBulkInput.value = {
+            ...state,
+            error: action === 'save' ? 'Could not save the draft.' : 'Could not clear the saved draft.',
+          };
+          return;
+        }
+        if (action === 'send') {
+          pasteIntoTerminalViewport(viewport, state.text);
+          refocusAfterBulkSend = viewport;
+        }
+        closeBulkInput(state);
+      },
+      close: () => {
+        const state = terminalBulkInput.peek();
+        if (!state?.open) return true;
+        if (state.text !== state.savedText) return false;
+        closeBulkInput(state);
+        return true;
+      },
+      closed: () => {
+        if (!terminalBulkInput.peek()?.open) terminalBulkInput.value = undefined;
+        const viewport = refocusAfterBulkSend;
+        refocusAfterBulkSend = undefined;
+        if (viewport?.isConnected)
+          window.setTimeout(() => {
+            keepTerminalFocus(viewport);
+          });
+      },
+    }),
+  );
+  lifetime.add(() => {
+    terminalBulkInput.value = undefined;
+  });
   const sheetField = (name: 'terminal-copy-text' | 'terminal-paste-text') =>
     document.querySelector<HTMLTextAreaElement>(`textarea[name="${name}"]`);
   const afterSheetRender = (callback: () => void) => {

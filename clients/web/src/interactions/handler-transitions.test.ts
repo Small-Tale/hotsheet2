@@ -15,6 +15,7 @@ import type { GalleryAnnotationTool } from '../gallery-annotation-editor';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { KEYBOARD_SHORTCUT_STORAGE_KEY, type ShortcutChord } from '../keyboard-shortcuts';
+import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import { initialTerminalVisibilityState } from '../terminal-visibility';
 import {
   type AttachmentAndGalleryInteractionsDependencies,
@@ -428,6 +429,7 @@ it('closes a project from Project Settings through the same entry point as its t
     terminalSearchOpen: signal(false),
     terminalSearchResults: signal(undefined),
     terminalDrawerSelected: signal('grid'),
+    terminalBulkInput: signal<TerminalBulkInputState | undefined>(undefined),
     requestProjectClose: (ids: readonly string[]) => {
       requested.push([...ids]);
     },
@@ -474,6 +476,7 @@ it('right-click Close Tab closes an unavailable project among opened ones (HS2-1
     terminalSearchOpen: signal(false),
     terminalSearchResults: signal(undefined),
     terminalDrawerSelected: signal('grid'),
+    terminalBulkInput: signal<TerminalBulkInputState | undefined>(undefined),
     terminalGroups: signal([]),
     appTabContextMenu: menu,
     projects: signal([{ id: 'opened' }]),
@@ -534,6 +537,7 @@ it('keeps LAN visibility identities stable on rename and distinct after delete/r
     terminalSearchOpen: signal(false),
     terminalSearchResults: signal(undefined),
     terminalDrawerSelected: signal('grid'),
+    terminalBulkInput: signal<TerminalBulkInputState | undefined>(undefined),
     terminalVisibility: state,
     terminalVisibilityNamePrompt: prompt,
     terminalVisibilityContextMenu: menu,
@@ -1088,7 +1092,7 @@ describe('HS2-VBFSZJ response input lifecycle', () => {
 });
 
 describe('HS2-K7CZR2 group-owned page listeners', () => {
-  it('disconnects the top-layer overlay wiring when the terminals group is torn down', () => {
+  it('disconnects overlay wiring and clears the open terminal editor on teardown (HS2-HT9ESB)', () => {
     const observers: Array<{ observing: boolean }> = [];
     vi.stubGlobal(
       'MutationObserver',
@@ -1118,20 +1122,24 @@ describe('HS2-K7CZR2 group-owned page listeners', () => {
         attached.set(key(type, capture), (attached.get(key(type, capture)) ?? 0) - 1);
       },
     });
+    const terminalBulkInput = signal<TerminalBulkInputState | undefined>(undefined);
     const dependencies = {
       terminalSearchModel: createSearchFieldModel(),
       terminalSearchOpen: signal(false),
       terminalSearchResults: signal(undefined),
       terminalDrawerSelected: signal('grid'),
+      terminalBulkInput,
     } as unknown as TerminalInteractionsDependencies;
     // Wire, tear down, and wire again: each generation owns exactly one observer and listener set.
     for (let generation = 1; generation <= 2; generation += 1) {
+      terminalBulkInput.value = { open: true, title: 'Synthetic terminal', text: 'synthetic text', savedText: '' };
       const dispose = wireTerminalInteractions(dependencies);
       expect(observers).toHaveLength(generation);
       expect(observers.at(-1)!.observing).toBe(true);
       for (const type of ['keydown:true', 'cancel:true', 'close:true', 'focusout:true', 'wa-show:false'])
         expect(attached.get(type), type).toBe(1);
       dispose();
+      expect(terminalBulkInput.value).toBeUndefined();
       expect(observers.every((observer) => !observer.observing)).toBe(true);
       expect([...attached.values()].every((count) => count === 0)).toBe(true);
     }

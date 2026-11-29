@@ -8,6 +8,8 @@ import { createScope } from 'kerfjs/scope';
 
 import { AIConversationToolbar } from '../components/ai-conversation';
 import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
+import { TerminalBulkInputDialog } from '../components/terminal-bulk-input-dialog';
+import { wireTerminalBulkInput } from '../components/terminal-bulk-input-interactions';
 import {
   TerminalCopyDialog,
   type TerminalCopyState,
@@ -33,6 +35,7 @@ import { TerminalRenameDialog, type TerminalRenameTarget } from '../components/t
 import { viewportSafePointerPosition } from '../context-menu-position';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import { nextMobileTerminalColumns } from '../mobile-terminal-columns';
+import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import { terminalCopyMessage, terminalCopySelection } from '../terminal-clipboard';
 import {
   consumeTerminalModifiers,
@@ -55,6 +58,7 @@ export const drawerFocusDemoColumns = signal(60);
 export const keyBarDemoModifiers = signal<TerminalModifiers>(NO_TERMINAL_MODIFIERS),
   keyBarDemoFunctionRow = signal(false),
   keyBarDemoOutput = signal('');
+const bulkInputDemo = signal<TerminalBulkInputState | undefined>(undefined);
 // HS2-FRB545 clipboard sheets: deterministic snapshot text; actions report what production would do.
 export const CLIPBOARD_DEMO_TEXT = Array.from(
     { length: 40 },
@@ -565,6 +569,7 @@ export function TerminalDrawerDemo() {
       </CatalogExample>
       {focusVariant('Phone focus mode', false, 560)}
       {focusVariant('Phone focus mode, keyboard presented', true, 360)}
+      <TerminalBulkInputDialog state={bulkInputDemo.value} />
     </>
   );
 }
@@ -768,6 +773,7 @@ export function TerminalKeyBarDemo() {
       <CatalogExample label="Function Row" viewport={{ width: 'compact', overflow: 'hidden' }}>
         <TerminalKeyBar modifiers={{ ctrl: 'once', alt: 'locked', shift: 'off' }} functionRow />
       </CatalogExample>
+      <TerminalBulkInputDialog state={bulkInputDemo.value} />
     </>
   );
 }
@@ -812,6 +818,15 @@ export function FixedAspectTerminalCardDemo() {
         />
       </CatalogExample>
     </>
+  );
+}
+
+export function TerminalBulkInputDialogDemo() {
+  return (
+    <CatalogExample label="Interactive">
+      <Button action={TERMINALS_ACTIONS.prepareTerminalText.value}>Prepare Terminal Text…</Button>
+      <TerminalBulkInputDialog state={bulkInputDemo.value} />
+    </CatalogExample>
   );
 }
 
@@ -873,6 +888,34 @@ export function TerminalRenameDialogDemo() {
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
 function wireTerminalComponentsDemo(root: HTMLElement): () => void {
   const demoListeners = createScope();
+  let savedBulkDraft = 'printf "ready\\n"\nprintf "done\\n"';
+  demoListeners.add(
+    wireTerminalBulkInput(root, {
+      open: () => {
+        bulkInputDemo.value = { open: true, title: 'Development', text: savedBulkDraft, savedText: savedBulkDraft };
+      },
+      change: (text) => {
+        const state = bulkInputDemo.peek();
+        if (state) bulkInputDemo.value = { ...state, text };
+      },
+      finish: (action) => {
+        const state = bulkInputDemo.peek();
+        if (!state) return;
+        savedBulkDraft = action === 'save' ? state.text : '';
+        bulkInputDemo.value = { ...state, open: false };
+      },
+      close: () => {
+        const state = bulkInputDemo.peek();
+        if (!state) return true;
+        if (state.text !== state.savedText) return false;
+        bulkInputDemo.value = { ...state, open: false };
+        return true;
+      },
+      closed: () => {
+        if (!bulkInputDemo.peek()?.open) bulkInputDemo.value = undefined;
+      },
+    }),
+  );
   demoListeners.add(
     delegate(
       root,
@@ -920,6 +963,7 @@ function wireTerminalComponentsDemo(root: HTMLElement): () => void {
   demoListeners.add(
     onDemoSelected(() => {
       terminalDashboardContextMenu.value = undefined;
+      bulkInputDemo.value = undefined;
     }),
   );
   const terminalDemoMounts = new Map<HTMLElement, () => void>();
@@ -1141,6 +1185,7 @@ export const demoModule: DemoModule = {
     },
     'fixed-aspect-terminal-card': { catalogExamples: true, Demo: FixedAspectTerminalCardDemo },
     'terminal-edit-menu': { catalogExamples: true, Demo: TerminalEditMenuDemo },
+    'terminal-bulk-input-dialog': { catalogExamples: true, Demo: TerminalBulkInputDialogDemo },
     'terminal-copy-dialog': { catalogExamples: true, Demo: () => terminalClipboardDemo(true) },
     'terminal-paste-dialog': { catalogExamples: true, Demo: () => terminalClipboardDemo(false) },
     'terminal-rename-dialog': { catalogExamples: true, Demo: TerminalRenameDialogDemo },

@@ -179,6 +179,7 @@ describe('UX demo catalog', () => {
       'terminal-focus-search',
       'terminal-visibility-dialog',
       'terminal-copy-dialog',
+      'terminal-bulk-input-dialog',
       'terminal-paste-dialog',
       'terminal-edit-menu',
       'terminal-rename-dialog',

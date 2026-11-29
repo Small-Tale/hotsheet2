@@ -4387,6 +4387,16 @@ HS2-PD4MZ9 replaced its snapshot-only panes with xterm-backed interactive
 viewports over the existing terminal attach WebSocket. HS2-586BVQ ships the project-only
 bottom drawer over that same viewport boundary.
 
+**Prepare Terminal Text… (HS2-HT9ESB).** Use the selected live drawer terminal’s
+toolbar control or, on a phone, the focus toolbar and More Terminal Keys row.
+The editor sends its full text as one paste to the terminal that opened it,
+using the same newline and bracketed-paste behavior as clipboard paste. A
+saved draft belongs to the terminal and checkout in the current browser tab.
+It reopens after closing the editor or reloading the tab. Discard clears the
+draft. A close request with modified text keeps the editor open for a choice.
+If the opening terminal is unavailable, the editor keeps the text for another
+attempt or for Save Draft.
+
 When a launch restores remembered projects, the client holds a single project-restoration
 surface until the remembered active project is registered and its tickets, workspace session, and
 visible terminal resources have settled, then reveals it in one render boundary. The active board

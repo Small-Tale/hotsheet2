@@ -69,9 +69,12 @@ test('HS2-N2AG8V Clear Terminal in the drawer rail clears the selected terminal 
   const { drawer, viewport } = await openDrawerTerminal(page);
   const actions = drawer.locator('.terminal-drawer__actions');
   const clear = actions.getByRole('button', { name: 'Clear Terminal' });
-  // The button sits beside Hide in the rail's borderless end group.
-  await expect(actions.getByRole('button')).toHaveText(['', '']);
-  await expect(actions.locator('button').last()).toHaveAttribute('aria-label', 'Hide Terminal Drawer');
+  // Clear still sits beside Hide after the new Prepare Terminal Text control (HS2-HT9ESB).
+  const buttons = actions.getByRole('button');
+  await expect(buttons).toHaveText(['', '', '']);
+  await expect(buttons.nth(0)).toHaveAccessibleName('Prepare Terminal Text…');
+  await expect(buttons.nth(1)).toHaveAccessibleName('Clear Terminal');
+  await expect(buttons.nth(2)).toHaveAccessibleName('Hide Terminal Drawer');
   await expect(clear.locator('[data-lucide="eraser"]')).toBeVisible();
   await focusSettled(page, viewport);
   const before = await sentInput(page);

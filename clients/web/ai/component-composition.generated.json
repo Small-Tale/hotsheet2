@@ -8733,6 +8733,70 @@
       }
     },
     {
+      "key": "hotsheet-web:terminal-bulk-input-dialog",
+      "package": "hotsheet-web",
+      "id": "terminal-bulk-input-dialog",
+      "name": "TerminalBulkInputDialog",
+      "kind": "component",
+      "purpose": "Prepare multiline text for the selected terminal, with send, save-draft and discard actions.",
+      "publicExports": [
+        {
+          "name": "TerminalBulkInputDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/terminal-bulk-input-dialog.tsx"
+      ],
+      "source": "src/components/terminal-bulk-input-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/terminal-bulk-input-dialog.tsx",
+        "composition": "src/components/terminal-bulk-input-dialog.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:terminal-copy-dialog",
       "package": "hotsheet-web",
       "id": "terminal-copy-dialog",

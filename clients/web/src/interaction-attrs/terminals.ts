@@ -20,6 +20,10 @@ export const TERMINALS_ACTIONS = {
   copyTerminalText: action('copy-terminal-text'),
   copyTerminalSelection: action('copy-terminal-selection'),
   pasteTerminalText: action('paste-terminal-text'),
+  prepareTerminalText: action('prepare-terminal-text'),
+  discardTerminalBulkInput: action('discard-terminal-bulk-input'),
+  saveTerminalBulkInput: action('save-terminal-bulk-input'),
+  sendTerminalBulkInput: action('send-terminal-bulk-input'),
   clearTerminal: action('clear-terminal'),
   /** The drawer's terminal search match count, which steps to the next match (HS2-M5QPED). */
   nextTerminalSearchMatch: action('next-terminal-search-match'),
@@ -83,6 +87,8 @@ export const TERMINALS_TARGETS = {
   terminalKeyBar: attr('data-component', 'terminal-key-bar'),
   terminalCopyDialog: attr('data-dialog-component', 'terminal-copy-dialog'),
   terminalPasteDialog: attr('data-dialog-component', 'terminal-paste-dialog'),
+  terminalBulkInputDialog: attr('data-dialog-component', 'terminal-bulk-input-dialog'),
+  terminalBulkInputField: attr('name', 'terminal-bulk-input'),
   terminalEditMenu: attr('data-context-menu', 'terminal-edit'),
   terminalViewport: attr('data-component', 'terminal-viewport'),
   /** The drawer's terminal search editor (HS2-TWZSZF). */

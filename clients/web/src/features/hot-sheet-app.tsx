@@ -45,6 +45,7 @@ import {
 } from '../components/reader-overlay-surfaces';
 import { SavedViewDeleteDialog, SavedViewDialog } from '../components/saved-view-dialog';
 import { type SettingsCategory } from '../components/settings-navigation';
+import { TerminalBulkInputDialog } from '../components/terminal-bulk-input-dialog';
 import {
   TerminalCopyDialog,
   type TerminalCopyState,
@@ -90,6 +91,7 @@ import type {
   DesktopRemoteServer,
 } from '../remote-projects/client';
 import type { RenderMetrics } from '../render-metrics';
+import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import { TERMINAL_DASHBOARD_VISIBILITY_SCOPE, type TerminalVisibilityState } from '../terminal-visibility';
 import { isTicketDropTarget, NEW_TICKET_COMPOSER_DROP_KEY } from '../ticket-drop-target';
 import { ticketGroupDialog, ticketGroupMergeDialog } from '../ticket-group-state';
@@ -233,6 +235,7 @@ export interface HotSheetAppDependencies {
   syncTerminalDrawerMaximum: () => void;
   syncTerminalRailNavStack: () => void;
   syncTerminalViewportMounts: (focusedInput?: HTMLElement) => void;
+  terminalBulkInput: Signal<TerminalBulkInputState | undefined>;
   terminalCopy: Signal<TerminalCopyState | undefined>;
   terminalDashboardLoading: Signal<boolean>;
   terminalDashboardSizeObserver: TrackedSizeObserver;
@@ -386,6 +389,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     syncTerminalDrawerMaximum,
     syncTerminalRailNavStack,
     syncTerminalViewportMounts,
+    terminalBulkInput,
     terminalCopy,
     terminalDashboardLoading,
     terminalDashboardSizeObserver,
@@ -604,6 +608,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
           removingProviderId={providerRemovingId.value}
         />
         <TerminalRenameDialog target={terminalRename.value} />
+        <TerminalBulkInputDialog state={terminalBulkInput.value} />
         <TerminalCopyDialog state={terminalCopy.value} />
         <TerminalPasteDialog state={terminalPaste.value} />
         <TerminalEditMenu state={terminalEditMenu.value} />

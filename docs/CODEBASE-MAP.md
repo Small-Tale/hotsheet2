@@ -466,6 +466,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/terminal-visibility.ts # Tolerant device-local named visibility groups, per-scope selection, CRUD, persisted shell/AI/chat type visibility and scoped bulk inclusion rules
     src/browser-id.ts       #   Secure/ordinary-LAN browser identities plus time-sortable Jira outbox retry IDs (HS2-QA1VEF)
     src/terminal-viewport.ts #   Lightweight terminal protocol/geometry and guarded lazy runtime loader with visible startup errors
+    src/terminal-bulk-input.ts # Per-tab drafts for Prepare Terminal Text, keyed by checkout and terminal
     src/host-health.ts      #   Server-host health contract + parser (GET /host-health, /host-health/thresholds) and worst-first callout list (HS2-DTAVQA, docs/host-health.md)
     src/host-cpu-feed.ts    #   Live CPU long poll (GET /host-health/cpu?after=) with bounded failure backoff; started only while Stats shows on a visible page (HS2-CPFBWP)
     src/host-health-resource.ts # One server's host-health signal: reads on start, on `host_health` change events (cursor-deduped across project streams) and on resync, coalesced; never polls (HS2-DTAVQA)
