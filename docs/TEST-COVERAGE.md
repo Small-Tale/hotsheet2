@@ -986,6 +986,10 @@ drives the same retry in a link-opened reader. It checks that a focus loss write
 while the frame's conflict card owns an overlapping edit, and that the card still holds
 the user's text.
 
+HS2-N2Q5VQ uses the same-slug linked reader test in that spec to keep Details focused and
+unsaved across desktop, medium, phone, and return transitions. Each Back writes once to
+the qualified ticket in the owning project.
+
 `clients/web/tests/ticket-reader-stack.spec.ts # keeps a linked reader overlap recoverable in the conflict card beneath its field (HS2-JT2AFG)`
 walks a linked reader overlap through the shipped reader stack:
 

@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   carryTicketReaderEditFocus,
   focusTopTicketReader,
-  isReaderFilenameMoving,
+  isReaderEditMoving,
   restoreTicketReaderFocus,
 } from './ticket-reader-focus';
 
@@ -127,11 +127,11 @@ it('HS2-70JPMF guards only the old attachment field until its replacement takes 
   const f = movingFilenameFixture(),
     source = f.source as unknown as Element;
   carryTicketReaderEditFocus(f.document as unknown as Document);
-  expect(isReaderFilenameMoving(source)).toBe(true);
-  expect(isReaderFilenameMoving(f.replacement as unknown as Element)).toBe(false);
+  expect(isReaderEditMoving(source)).toBe(true);
+  expect(isReaderEditMoving(f.replacement as unknown as Element)).toBe(false);
   f.document.activeElement = f.body;
   f.replacement.focus.mockImplementation(() => {
-    expect(isReaderFilenameMoving(source)).toBe(true);
+    expect(isReaderEditMoving(source)).toBe(true);
   });
   f.frame();
   expect(f.querySelectorAll).toHaveBeenCalledWith(
@@ -139,7 +139,7 @@ it('HS2-70JPMF guards only the old attachment field until its replacement takes 
   );
   expect(f.replacement.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
   expect(f.replacement.setSelectionRange).toHaveBeenCalledExactlyOnceWith(5, 9, 'backward');
-  expect(isReaderFilenameMoving(source)).toBe(false);
+  expect(isReaderEditMoving(source)).toBe(false);
 });
 
 it('HS2-70JPMF retires the focus handoff when a newer pointer action owns focus', () => {
@@ -147,7 +147,7 @@ it('HS2-70JPMF retires the focus handoff when a newer pointer action owns focus'
     source = f.source as unknown as Element;
   carryTicketReaderEditFocus(f.document as unknown as Document);
   f.document.dispatchEvent(new Event('pointerdown'));
-  expect(isReaderFilenameMoving(source)).toBe(false);
+  expect(isReaderEditMoving(source)).toBe(false);
   f.frame();
   expect(f.replacement.focus).not.toHaveBeenCalled();
 });

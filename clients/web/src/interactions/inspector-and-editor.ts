@@ -45,6 +45,7 @@ import { isPopupMenuOpen } from '../popup-menu-state';
 import { manuallyResizedTicketEditorHeight, saveTicketEditorSize, ticketEditorKind } from '../ticket-editor-size';
 import { noteEditPatch, resolvedConflictPatch, type TicketFieldConflict } from '../ticket-field-reconciliation';
 import { type TicketPatch } from '../ticket-operations';
+import { isReaderEditMoving } from '../ticket-reader-focus';
 import {
   clearFrameFeedbackReply,
   editReaderFieldConflict,
@@ -715,6 +716,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
         autosave.schedule(value);
       },
       focusLeave: (field, next, insideEditor) => {
+        if (isReaderEditMoving(field)) return;
         flushDraftInputs();
         const frame = linkedReaderFrame(field);
         if (frame) {

@@ -1,4 +1,5 @@
 import { INPUT_DIALOG_TARGETS } from './interaction-attrs/input-dialogs';
+import { INSPECTOR_AND_EDITOR_TARGETS } from './interaction-attrs/inspector-and-editor';
 
 /** Set initial reader focus after its native dialog has opened (HS2-XBWGP6). */
 export function focusTopTicketReader(root: Pick<Document, 'querySelector' | 'activeElement'> = document) {
@@ -45,10 +46,10 @@ export function rememberTicketReaderOpener(trigger: HTMLElement): TicketReaderFo
   };
 }
 
-const movingFilenames = new WeakSet<Element>();
+const movingEdits = new WeakSet<Element>();
 
-export function isReaderFilenameMoving(field: Element): boolean {
-  return movingFilenames.has(field);
+export function isReaderEditMoving(field: Element): boolean {
+  return movingEdits.has(field);
 }
 
 function readerEditSelector(source: HTMLInputElement | HTMLTextAreaElement) {
@@ -58,6 +59,8 @@ function readerEditSelector(source: HTMLInputElement | HTMLTextAreaElement) {
       return `[data-attachment-id="${CSS.escape(attachment)}"] input${INPUT_DIALOG_TARGETS.filename.selector}`;
     return;
   }
+  const details = INSPECTOR_AND_EDITOR_TARGETS.markdownSourceField.selector;
+  if (source.matches(details)) return `textarea${details}`;
   const { noteId, noteResponse, offset } = source.dataset;
   if (!noteId) return;
   const note = `[data-note-id="${CSS.escape(noteId)}"]`;
@@ -73,14 +76,14 @@ export function carryTicketReaderEditFocus(root: Document = document) {
   const frame = source.closest<HTMLElement>(READER),
     frameId = frame?.dataset.readerFrameId,
     field = readerEditSelector(source);
-  if (!frameId || !field || isReaderFilenameMoving(source)) return;
-  // HS2-70JPMF: the retiring DOM input can blur when the presentation changes.
-  if (source instanceof HTMLInputElement) movingFilenames.add(source);
+  if (!frameId || !field || isReaderEditMoving(source)) return;
+  // The retiring field can blur when the presentation changes (HS2-70JPMF, HS2-N2Q5VQ).
+  movingEdits.add(source);
   const { selectionStart, selectionEnd, selectionDirection } = source;
   const pending = new AbortController();
   const cancel = () => {
     pending.abort();
-    movingFilenames.delete(source);
+    movingEdits.delete(source);
   };
   const options = { capture: true, signal: pending.signal };
   root.addEventListener('pointerdown', cancel, options);

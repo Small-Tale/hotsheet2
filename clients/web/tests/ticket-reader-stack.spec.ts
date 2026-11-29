@@ -201,15 +201,36 @@ test('edits same-slug linked readers through their owning project and flushes be
   await targetReader.getByRole('link', { name: '@third-project/HS2-LINK01' }).click();
   const deepReader = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Deep Work' });
   await deepReader.locator('[data-action="edit-markdown"]').click({ position: { x: 4, y: 4 } });
-  await deepReader.getByRole('textbox', { name: 'Ticket details' }).fill('Deep project draft stays with git-deep.');
+  const editor = ticketReader(page).getByRole('textbox', { name: 'Ticket details' });
+  const deepDraft = 'Deep project draft stays with git-deep.';
+  await editor.fill(deepDraft);
+  await editor.evaluate((field: HTMLTextAreaElement) => {
+    field.setSelectionRange(5, 12);
+  });
   await page.screenshot({ path: 'target/visual-captures/hs2-1xqb2k-linked-edit-wide.png', fullPage: true });
   // On a phone the readers are pushed views and Back unwinds them, flushing each one's draft
-  // (HS2-AZTESX).
-  await page.setViewportSize({ width: 720, height: 760 });
-  const pushedDeep = ticketReader(page);
-  await expect(pushedDeep.getByRole('textbox', { name: 'Ticket details' })).toHaveValue(
-    'Deep project draft stays with git-deep.',
-  );
+  // (HS2-AZTESX). A layout move itself keeps the same editor open without a write (HS2-N2Q5VQ).
+  for (const [state, width] of [
+    ['medium', 1100],
+    ['compact', 720],
+    ['phone', 390],
+    ['return-wide', 1200],
+    ['return-compact', 720],
+  ] as const) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(editor).toHaveValue(deepDraft);
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveJSProperty('selectionStart', 5);
+    await expect(editor).toHaveJSProperty('selectionEnd', 12);
+    expect(mutations).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`hs2-n2q5vq-details-${state}.png`) });
+    if (state === 'phone') {
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(editor).toBeFocused();
+      await page.screenshot({ path: test.info().outputPath('hs2-n2q5vq-details-phone-dark.png') });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+  }
   await page.screenshot({ path: 'target/visual-captures/hs2-1xqb2k-linked-edit-narrow.png', fullPage: true });
   await phoneBack(page).click();
   await expect(phoneReaderViews(page)).toHaveCount(1);
@@ -224,7 +245,7 @@ test('edits same-slug linked readers through their owning project and flushes be
   await expect
     .poll(() => mutations.map((item) => [item.projectId, item.ticketId, item.patch.details]))
     .toEqual([
-      ['third-project', 'git-deep:deep', 'Deep project draft stays with git-deep.'],
+      ['third-project', 'git-deep:deep', deepDraft],
       ['target-project', 'git-target:target', 'Target project draft stays with git-target.'],
     ]);
   await page.setViewportSize({ width: 1200, height: 900 });
