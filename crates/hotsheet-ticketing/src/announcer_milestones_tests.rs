@@ -518,10 +518,29 @@ fn hs2_g3hjzh_identity_helpers() {
     assert_eq!(tool_of("Codex:worker"), "codex");
     assert_eq!(tool_of("brian"), "agent");
     assert_eq!(tool_of(""), "agent");
-    let long = "word ".repeat(80);
-    let bounded = plain_fact(&long);
-    assert!(bounded.chars().count() <= MAX_FACT_CHARS + 1);
-    assert!(bounded.ends_with('…'));
+}
+
+#[test]
+fn hs2_bmaw2b_long_note_summary_reaches_display_and_template_speech() {
+    let mut t = ticket(Status::Started);
+    let before = MilestoneSnapshot::of(&t);
+    let fact = format!(
+        "{}The last résumé is ready",
+        "A résumé was checked. ".repeat(12)
+    );
+    t.notes.push(note(
+        NoteKind::Regular,
+        "2026-11-28T10:01:00Z",
+        "## Preliminary thoughts\n\nThis body is outside the chosen summary.",
+        Some(&fact),
+    ));
+    let milestones = ticket_milestones("s1", Some(&before), &t, since(), no_targets);
+    let [milestone] = milestones.as_slice() else {
+        panic!("expected one initial-thoughts milestone");
+    };
+    assert_eq!(milestone.summary.as_deref(), Some(fact.as_str()));
+    assert!(shown_line(milestone).ends_with(&fact));
+    assert!(spoken_line(milestone).ends_with(&format!("{fact}.")));
 }
 
 #[test]

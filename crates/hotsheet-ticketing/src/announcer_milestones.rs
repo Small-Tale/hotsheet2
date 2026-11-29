@@ -27,8 +27,6 @@ use crate::activity::{ActivityEvent, ActivityKind, Importance};
 
 /// A milestone scored at or above this is said aloud; below it is shown but not said.
 pub const SPEAK_THRESHOLD: u8 = 50;
-/// The longest note summary or reason carried into a line, in characters.
-pub const MAX_FACT_CHARS: usize = 200;
 /// The most follow-ups one line names; the rest are counted.
 const MAX_NAMED_FOLLOW_UPS: usize = 3;
 
@@ -297,7 +295,7 @@ fn transition_tool(ticket: &Ticket, new_notes: &[&Note]) -> Option<String> {
     }
 }
 
-/// A note's summary, else its first line of prose, flattened and bounded.
+/// A note's summary, else its first line of prose.
 fn note_fact(note: &Note) -> Option<String> {
     let summary = note
         .summary
@@ -596,20 +594,12 @@ pub fn plain_fact(text: &str) -> String {
             _ => out.push(c),
         }
     }
-    let collapsed = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    bound(
-        collapsed.trim_end_matches(['.', ';', ':', ',']).trim(),
-        MAX_FACT_CHARS,
-    )
-}
-
-fn bound(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        return text.to_owned();
-    }
-    let cut: String = text.chars().take(limit).collect();
-    let at = cut.rfind(' ').unwrap_or(cut.len());
-    format!("{}…", cut[..at].trim_end())
+    out.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_end_matches(['.', ';', ':', ','])
+        .trim()
+        .to_owned()
 }
 
 /// Escape text quoted into the shown Markdown line.

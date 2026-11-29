@@ -125,6 +125,10 @@
   line-height: 1.4;
 }
 
+.announcer__summary {
+  overflow-wrap: anywhere;
+}
+
 .announcer__change {
   margin-top: var(--wa-space-s);
   font-size: var(--wa-font-size-xs);

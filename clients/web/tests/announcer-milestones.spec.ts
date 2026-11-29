@@ -138,24 +138,46 @@ test('HS2-G3HJZH says ticket milestones from a real server in the first person',
     await overlay.getByRole('button', { name: 'Live' }).click();
     const spoken = () => page.evaluate(() => (window as unknown as { __announcerSpoken: string[] }).__announcerSpoken);
 
+    const longSummary =
+      'Several files are over our 1000-line limit. The workspace has a separate build cache and a small synthetic ' +
+      'fixture that exercises each phase. I will check whether the analyzer skips the older cache entries and whether ' +
+      'the clean build reports the same files. The final check runs against a fresh résumé fixture';
     await cliNote(
       server,
       ticket.slug,
       '## Preliminary thoughts\n\nA synthetic body that is never shown or said.',
-      'Several files are over our 1000-line limit',
+      longSummary,
     );
     await expect
       .poll(spoken, { timeout: 30_000 })
       .toEqual([
-        `For Launchpad, I started investigating a ticket focusing on Code organization and documentation (${short}). My initial thoughts: Several files are over our 1000-line limit.`,
+        `For Launchpad, I started investigating a ticket focusing on Code organization and documentation (${short}). My initial thoughts: ${longSummary}.`,
       ]);
     // The shown entry is the structured line, rendered as Markdown.
     await expect(overlay).toContainText(
-      `Started ${ticket.slug} Code organization and documentation. Initial thoughts: Several files are over our 1000-line limit`,
+      `Started ${ticket.slug} Code organization and documentation. Initial thoughts: ${longSummary}`,
     );
     await expect(overlay).not.toContainText('synthetic body');
     await settle(page);
     await page.screenshot({ path: join(captures, 'initial-thoughts-wide-light.png') });
+    for (const width of [768, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: width === 1280 ? 'dark' : 'light' });
+      await settle(page);
+      const screen = overlay.locator('.announcer__screen');
+      await expect(screen).toContainText(longSummary);
+      await expect.poll(() => screen.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await page.screenshot({ path: join(captures, `long-thoughts-${width}.png`) });
+      if (width === 390) {
+        await screen.hover();
+        await page.mouse.wheel(0, 700);
+        await expect
+          .poll(() => screen.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop))
+          .toBeLessThanOrEqual(1);
+        await page.screenshot({ path: join(captures, 'long-thoughts-390-tail.png') });
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
 
     // A person's note is never a first-person milestone; the agent's question is said next.
     await cliNote(server, ticket.slug, 'A person writes here.', 'A person note', { role: 'human' });

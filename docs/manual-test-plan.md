@@ -1275,7 +1275,10 @@ question, and complete it. Within about 5 to 25 seconds of each write, listen fo
 conversational first-person line that names the ticket's short slug ("For <project>,
 I started investigating …"); a bare claim or a test phase may be shown but not
 said. Turn **AI wording** off and repeat a note: the template line ("An update on
-… (SLUG): …") is said. Turn **AI importance** off: the rule decides what is said.
+… (SLUG): …") is said. Use a synthetic summary longer than 200 characters with a
+distinct final sentence. Confirm the complete line can be read in the scrollable Announcer card,
+at desktop and phone widths, and the template voice says the final sentence (HS2-BMAW2B).
+Turn **AI importance** off: the rule decides what is said.
 Sign out of `claude` (or rename it on PATH) and confirm templates and rules still
 work. Judge whether the AI's choices of what to say match "important / interesting
 milestones, tests / task completions / failures, permissions / questions".

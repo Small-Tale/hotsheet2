@@ -29,7 +29,7 @@ import {
   loadAnnouncerSettings,
   saveAnnouncerSettings,
 } from '../announcer-settings';
-import { announcerUtterance } from '../announcer-utterance';
+import { announcerUtterance, serverSpeechParts } from '../announcer-utterance';
 import { type ActivityEvent, type AnnouncerAiSettings, Api, type TtsVoice } from '../api';
 import { AnnouncerOverlay } from '../components/announcer-overlay';
 import type { Project } from '../interactions/types';
@@ -272,10 +272,14 @@ export function createAnnouncerController(projects: Signal<Project[]>): Announce
     if (currentUtterance && typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
     currentUtterance = undefined;
     currentAudio?.pause();
+    releaseServerAudio();
+    speaking.value = false;
+  }
+
+  function releaseServerAudio() {
     currentAudio = undefined;
     if (currentUrl) URL.revokeObjectURL(currentUrl);
     currentUrl = undefined;
-    speaking.value = false;
   }
 
   function clearDiff() {
@@ -317,43 +321,53 @@ export function createAnnouncerController(projects: Signal<Project[]>): Announce
       if (generation !== speechGeneration) return;
       narrating = false;
       currentUtterance = undefined;
-      currentAudio = undefined;
-      if (currentUrl) URL.revokeObjectURL(currentUrl);
-      currentUrl = undefined;
+      releaseServerAudio();
       speaking.value = false;
       pumpLive();
     };
     error.value = undefined;
     const text = announcerUtterance(item, lastSpokenProject);
     lastSpokenProject = item.projectId;
-    if (provider.peek() !== 'browser') {
-      try {
-        const project = projects.peek().find((entry) => entry.id === item.projectId);
-        if (!project) throw new Error('Project is no longer open.');
-        const blob = await new Api(project.apiPath).synthesizeSpeech(text, provider.peek(), voice.peek() || undefined);
+    const selectedProvider = provider.peek();
+    if (selectedProvider !== 'browser') {
+      const selectedVoice = voice.peek() || undefined;
+      const parts = serverSpeechParts(text);
+      speaking.value = parts.length > 0;
+      const fail = (message: string) => {
         if (generation !== speechGeneration) return;
-        currentUrl = URL.createObjectURL(blob);
-        const audio = new Audio(currentUrl);
-        audio.playbackRate = rate.peek();
-        currentAudio = audio;
-        audio.onended = onEnd;
-        audio.onerror = () => {
-          if (generation === speechGeneration) {
-            narrating = false;
-            speaking.value = false;
-            error.value = 'Narration could not be played.';
-          }
-        };
-        speaking.value = true;
-        await audio.play();
-      } catch {
-        if (generation === speechGeneration) {
-          narrating = false;
-          speaking.value = false;
-          error.value = 'Server voice is unavailable.';
+        cancelSpeech();
+        error.value = message;
+      };
+      const playPart = async (index: number): Promise<void> => {
+        if (generation !== speechGeneration) return;
+        const part = parts.at(index);
+        if (part === undefined) {
+          onEnd();
+          return;
         }
-      }
-      return;
+        try {
+          const project = projects.peek().find((entry) => entry.id === item.projectId);
+          if (!project) throw new Error('Project is no longer open.');
+          const blob = await new Api(project.apiPath).synthesizeSpeech(part, selectedProvider, selectedVoice);
+          if (generation !== speechGeneration) return;
+          currentUrl = URL.createObjectURL(blob);
+          const audio = new Audio(currentUrl);
+          audio.playbackRate = rate.peek();
+          currentAudio = audio;
+          audio.onended = () => {
+            if (currentAudio !== audio || generation !== speechGeneration) return;
+            releaseServerAudio();
+            void playPart(index + 1);
+          };
+          audio.onerror = () => {
+            if (currentAudio === audio) fail('Narration could not be played.');
+          };
+          await audio.play();
+        } catch {
+          fail('Server voice is unavailable.');
+        }
+      };
+      return playPart(0);
     }
     if (!('speechSynthesis' in window)) {
       narrating = false;

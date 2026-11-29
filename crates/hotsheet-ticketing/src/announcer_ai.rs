@@ -31,8 +31,12 @@ use crate::announcer_milestones::{
 
 /// Milestones described in one prompt at most.
 pub const MAX_BATCH: usize = 8;
+/// Characters of an individual ticket fact sent to the optional model.
+const MAX_PROMPT_FACT_CHARS: usize = 200;
 /// The longest spoken line accepted from a rewrite, in characters.
 pub const MAX_SPOKEN_CHARS: usize = 320;
+/// Characters of template speech included as a wording example.
+const MAX_PROMPT_TEMPLATE_CHARS: usize = 320;
 /// The largest reply read, in bytes.
 pub const MAX_REPLY_BYTES: usize = 256 * 1024;
 /// AI calls allowed per rolling hour; beyond it, rules and templates stand in.
@@ -104,22 +108,35 @@ impl Default for AiSettings {
     }
 }
 
+fn prompt_excerpt(text: &str, limit: usize) -> &str {
+    let Some((end, _)) = text.char_indices().nth(limit) else {
+        return text;
+    };
+    let excerpt = &text[..end];
+    excerpt.rsplit_once(' ').map_or(excerpt, |(head, _)| head)
+}
+
 /// The facts a prompt may carry about one milestone.
 fn facts(m: &Milestone) -> Value {
     let mut value = json!({
         "id": m.id,
         "kind": m.kind.as_str(),
         "ticket": short_slug(&m.slug),
-        "title": m.title,
+        "title": prompt_excerpt(&m.title, MAX_PROMPT_FACT_CHARS),
     });
     if let Some(summary) = &m.summary {
-        value["summary"] = json!(summary);
+        value["summary"] = json!(prompt_excerpt(summary, MAX_PROMPT_FACT_CHARS));
     }
     if !m.follow_ups.is_empty() {
         value["follow_ups"] = m
             .follow_ups
             .iter()
-            .map(|f| json!({ "ticket": short_slug(&f.slug), "title": f.title }))
+            .map(|f| {
+                json!({
+                    "ticket": short_slug(&f.slug),
+                    "title": prompt_excerpt(&f.title, MAX_PROMPT_FACT_CHARS),
+                })
+            })
             .collect();
     }
     value
@@ -147,7 +164,7 @@ pub fn rewrite_prompt(batch: &[(Milestone, String)]) -> String {
         .iter()
         .map(|(m, template)| {
             let mut value = facts(m);
-            value["template"] = json!(template);
+            value["template"] = json!(prompt_excerpt(template, MAX_PROMPT_TEMPLATE_CHARS));
             value
         })
         .collect();

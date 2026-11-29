@@ -94,6 +94,37 @@ fn hs2_g3hjzh_prompts_carry_facts_only() {
 }
 
 #[test]
+fn hs2_bmaw2b_model_inputs_remain_bounded() {
+    let mut m = milestone(MilestoneKind::Progress, "a");
+    m.summary = Some(format!(
+        "{} omitted summary tail",
+        "é".repeat(MAX_PROMPT_FACT_CHARS)
+    ));
+    m.title = format!("{} omitted title tail", "é".repeat(MAX_PROMPT_FACT_CHARS));
+    m.follow_ups.push(FollowUpFacts {
+        slug: "HS2-123456".into(),
+        title: format!(
+            "{} omitted follow-up tail",
+            "é".repeat(MAX_PROMPT_FACT_CHARS)
+        ),
+    });
+    let classifier = facts(&m);
+    assert_eq!(classifier["summary"], "é".repeat(MAX_PROMPT_FACT_CHARS));
+    assert_eq!(classifier["title"], "é".repeat(MAX_PROMPT_FACT_CHARS));
+    assert_eq!(
+        classifier["follow_ups"][0]["title"],
+        "é".repeat(MAX_PROMPT_FACT_CHARS)
+    );
+    let template = format!(
+        "{} omitted template tail",
+        "é".repeat(MAX_PROMPT_TEMPLATE_CHARS)
+    );
+    let rewrite = rewrite_prompt(&[(m, template)]);
+    assert!(rewrite.contains(&"é".repeat(MAX_PROMPT_TEMPLATE_CHARS)));
+    assert!(!rewrite.contains("omitted"));
+}
+
+#[test]
 fn hs2_g3hjzh_replies_parse_from_each_cli_shape() {
     let batch = [
         milestone(MilestoneKind::Progress, "a"),

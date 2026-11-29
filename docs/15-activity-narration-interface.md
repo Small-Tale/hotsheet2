@@ -184,7 +184,9 @@ The `activity` capability turns native signals → events; the host owns the str
   in local storage. Browser voices come from `speechSynthesis.getVoices()`; a server
   engine's voices come from the authenticated `/tts/voices` route, read when the
   announcer opens or the engine changes (HS2-CEZVSE). An engine that lists no voices
-  offers only its default voice. The overlay has no separate close button. While the sidebar
+  offers only its default voice. Long entries keep the same engine and voice across consecutive
+  requests of up to 10,000 UTF-8 bytes, played one at a time. Stopping narration or leaving the entry cancels
+  the sequence (HS2-3K5CDJ). The overlay has no separate close button. While the sidebar
   is collapsed the toggle follows it into the workspace toolbar. A phone keeps it,
   like Standby, in the overlay rail, leaving the one-row toolbar to search. Edit events carry
   path, operation, and optional file count;
@@ -233,7 +235,9 @@ Those milestones live in ticket writes, so the server produces them
   (at most 15 s) and coalesced per ticket: initial thoughts replace a bare start, follow-ups join the
   note written with them, and a completion takes its note's summary and replaces the test phases.
 - **Templates.** The shown line is structured Markdown ("Started **HS2-QXVHPB** Code organization.
-  Initial thoughts: …"). The spoken line is first person with the ticket's title and short slug,
+  Initial thoughts: …"). The Announcer displays the complete selected note summary or first prose
+  line, title and blocked reason. The card scrolls as needed. Template speech uses the same text
+  (HS2-BMAW2B). The spoken line is first person with the ticket's title and short slug,
   modeled on the maintainer's examples: "I started investigating a ticket focusing on Code
   organization (QXVHPB). My initial thoughts: …", "An update on … (QXVHPB): … I've created a new
   ticket (123456) for …", "I have a question about … (QXVHPB), when you have a moment: …", "I
@@ -245,7 +249,8 @@ Those milestones live in ticket writes, so the server produces them
   initial thoughts 75, follow-up 70, progress 55 (a failure word lifts it by 25), waiting on CI 45,
   started 40, testing 30; follow-ups add 10.
 - **Wording.** With AI wording on, one prompt per batch of the milestones that will be said asks for
-  one first-person line each. A line is kept only when it is plain, at most 320 characters, in the
+  one first-person line each. AI prompts use excerpts of at most 200 characters per fact and 320 of
+  the template speech. A line is kept only when it is plain, at most 320 characters, in the
   first person, and still names the ticket and each follow-up by its short slug; otherwise the
   template line is said.
 - **Recorded.** Each decided milestone is an activity event (`ticket_status`, `plan`, `decision`, or

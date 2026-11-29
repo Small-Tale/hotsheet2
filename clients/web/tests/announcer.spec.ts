@@ -706,6 +706,114 @@ test('HS2-NKE7RB speaks what a tool call does, not its raw tool id', async ({ pa
     .toEqual(['For demo, I updated a ticket.']);
 });
 
+test('HS2-3K5CDJ plays long server narration in order and cancels the remaining parts', async ({ page }) => {
+  await page.addInitScript(() => {
+    const audio: { end: () => void; paused: boolean }[] = [];
+    const released: string[] = [];
+    let urlCount = 0;
+    Object.defineProperty(window, '__serverNarration', { value: { audio, released } });
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: () => `blob:synthetic-speech-${++urlCount}`,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: (url: string) => released.push(url),
+    });
+    Object.defineProperty(window, 'Audio', {
+      configurable: true,
+      value: class {
+        onended?: () => void;
+        readonly record = { end: () => {}, paused: false };
+        play() {
+          const ended = this.onended;
+          this.record.end = () => ended?.();
+          audio.push(this.record);
+          return Promise.resolve();
+        }
+        pause() {
+          this.record.paused = true;
+        }
+      },
+    });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openDemoProject(page);
+  const spoken = 'I checked the café sample. ' + 'The café sample still works. '.repeat(420).trimEnd();
+  await page.route('**/checkouts/demo-checkout/activity**', (route) =>
+    route.fulfill({
+      json: [
+        {
+          store_id: 'synthetic-store',
+          event: {
+            id: 'long-server-voice',
+            ts: '2026-11-01T01:00:00Z',
+            tool: 'codex',
+            kind: 'note',
+            summary: 'Checked the synthetic café sample',
+            detail: { milestone: 'initial_thoughts', spoken, speak: true },
+            importance: 'high',
+          },
+        },
+      ],
+    }),
+  );
+  await page.route('**/tts/providers', (route) => route.fulfill({ json: ['fake'] }));
+  await page.route('**/tts/voices**', (route) =>
+    route.fulfill({ json: [{ name: 'Synthetic Server Alto', lang: 'en-US' }] }),
+  );
+  const requests: { text: string; provider: string; voice: string }[] = [];
+  await page.route('**/tts/synthesize', (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ contentType: 'audio/wav', body: Buffer.from('synthetic audio') });
+  });
+
+  type ServerNarration = {
+    __serverNarration: { audio: { end: () => void; paused: boolean }[]; released: string[] };
+  };
+  const nativeAudio = () =>
+    page.evaluate(() => {
+      const { audio, released } = (window as unknown as ServerNarration).__serverNarration;
+      return { paused: audio.map((entry) => entry.paused), released };
+    });
+  const finish = (index: number) =>
+    page.evaluate((part) => (window as unknown as ServerNarration).__serverNarration.audio.at(part)?.end(), index);
+
+  await page.getByRole('button', { name: 'Announcer', exact: true }).click();
+  const overlay = page.locator('[data-component="announcer-overlay"]');
+  await expect(overlay).toContainText('Checked the synthetic café sample');
+  await chooseAnnouncerSetting(page, overlay, 'Voice', 'fake');
+  await chooseAnnouncerSetting(page, overlay, 'Voice', 'Synthetic Server Alto');
+  const play = overlay.getByRole('button', { name: 'Play Narration' });
+  const stop = overlay.getByRole('button', { name: 'Stop Narration' });
+
+  await play.click();
+  await expect.poll(nativeAudio).toEqual({ paused: [false], released: [] });
+  expect(requests).toHaveLength(1);
+  await finish(0);
+  await expect.poll(nativeAudio).toEqual({ paused: [false, false], released: ['blob:synthetic-speech-1'] });
+  await expect(stop).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests.map((request) => request.text).join('')).toBe(`For demo, ${spoken}`);
+  for (const request of requests) {
+    expect(request).toMatchObject({ provider: 'fake', voice: 'Synthetic Server Alto' });
+    expect(Buffer.byteLength(request.text)).toBeLessThanOrEqual(10_000);
+  }
+  await finish(1);
+  await expect(play).toBeVisible();
+
+  await play.click();
+  await expect.poll(async () => (await nativeAudio()).paused).toEqual([false, false, false]);
+  await stop.click();
+  await finish(2);
+  await expect(play).toBeVisible();
+  expect(await nativeAudio()).toEqual({
+    paused: [false, false, true],
+    released: ['blob:synthetic-speech-1', 'blob:synthetic-speech-2', 'blob:synthetic-speech-3'],
+  });
+  expect(requests).toHaveLength(3);
+});
+
 test('HS2-MR8GA4 names the project when the announcer starts talking about it', async ({ page }) => {
   await page.addInitScript(() => {
     const spoken: string[] = [];
