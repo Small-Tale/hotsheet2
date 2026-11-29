@@ -317,6 +317,11 @@ validated draft and mutation context. Older packages use the native create
 path. The route returns a dispatched runtime error directly, including a
 Jira detail readback error after Jira accepted the creation.
 
+The standalone and checkout Close routes select an approved package that
+advertises `close`. The host resolves duplicate references and applies the
+normal AI completion rules before the mutation. A package without Close uses
+the native route. Errors from a dispatched close return to the caller directly.
+
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the
 package and settings before resolving credential references. It confirms the link

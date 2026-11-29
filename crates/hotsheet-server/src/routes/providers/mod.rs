@@ -1039,6 +1039,13 @@ fn provider_for_create(
     resolve_provider(state, connection_id, ProviderRoute::Create)
 }
 
+fn provider_for_close(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Close)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProviderRoute {
     Native,
@@ -1046,6 +1053,7 @@ enum ProviderRoute {
     Collection,
     CheckoutKeyset,
     Create,
+    Close,
 }
 
 fn resolve_provider(
@@ -1107,6 +1115,7 @@ fn resolve_provider(
             ProviderRoute::Collection => provider.streams_query(),
             ProviderRoute::CheckoutKeyset => provider.pages_by_keyset(),
             ProviderRoute::Create => provider.descriptor().capabilities.create,
+            ProviderRoute::Close => provider.descriptor().capabilities.close,
         };
         // The host retains the outbox, but its projection needs a Jira source that
         // declares write-behind. An older package can still use the native projection.

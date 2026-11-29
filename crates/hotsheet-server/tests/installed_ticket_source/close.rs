@@ -1,0 +1,229 @@
+//! HS2-5P32MR: approved close routes keep provider reasons and host completion checks.
+
+use std::fs;
+use std::io::Write;
+use std::net::TcpListener;
+use std::time::Duration;
+
+use hotsheet_plugin_host::TrustStore;
+use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, StoreMetadata};
+use serde_json::{Value, json};
+
+use super::{
+    JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::install_unary_probe, read_synthetic_request,
+    respond, serve_read, stage_server, start_server,
+};
+
+const GITHUB: &str = "legacy-github";
+const GITLAB: &str = "legacy-gitlab";
+const GITHUB_ISSUE: &str = "/api/v3/repos/synthetic/project/issues/42";
+const GITLAB_ISSUE: &str = "/projects/synthetic%2Fproject/issues/42";
+const DUPLICATE: &str = "legacy-github:41";
+const CLOSE_DRAFT: &str = r#"{"reason":"completed"}"#;
+
+#[test]
+fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
+    let fixture = tempfile::tempdir().expect("isolated close fixture");
+    let root = fixture.path();
+    let home = root.join("home");
+    let store = FsStore::init_git(root.join("store.hs2"), &StoreMetadata::new("SYN")).unwrap();
+    let (server, resources) = stage_server(root);
+    let config = ProviderConfigRegistry::for_store_in(&home, store.root()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let mut connections = [
+        (GITHUB, "github", format!("{base}/api/v3")),
+        (GITLAB, "gitlab", base.clone()),
+    ]
+    .into_iter()
+    .map(|(id, kind, endpoint)| {
+        serde_json::from_value::<ProviderConnection>(json!({
+            "id":id,"provider":kind,"locator":"synthetic/project",
+            "settings":{"api_base":endpoint,"credential":{"secret":"synthetic-server-key"}}
+        }))
+        .unwrap()
+    })
+    .collect::<Vec<_>>();
+    connections.push(serde_json::from_value(json!({
+        "id":"legacy-jira","provider":"jira","locator":"SYNTH",
+        "settings":{"base_url":base,"email":JIRA_EMAIL,"credential":{"secret":"synthetic-server-key"}}
+    })).unwrap());
+    config.save(&connections).unwrap();
+    let trust = TrustStore::new(&home);
+    trust.approve("github", &resources.join("github")).unwrap();
+    trust.approve("jira", &resources.join("jira")).unwrap();
+    let fixture_http = std::thread::spawn(move || serve_closes(&listener));
+    let (_running, url) = start_server(&server, store.root(), &home, root);
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(30))
+        .build();
+    let post = |path: &str| {
+        agent
+            .post(&format!("{url}{path}"))
+            .set("x-hotsheet-secret", SECRET)
+            .set("content-type", "application/json")
+    };
+    let project = root.join("checkout");
+    fs::create_dir(&project).unwrap();
+    let registered = post("/checkouts")
+        .send_string(
+            &json!({
+                "root":project,"alias":"close-fixture",
+                "sources":[{"connection_id":GITLAB,"provider":"gitlab","locator":"synthetic/project"}]
+            })
+            .to_string(),
+        )
+        .expect("register checkout");
+    let checkout: Value = serde_json::from_reader(registered.into_reader()).unwrap();
+    let checkout_id = checkout["id"].as_str().expect("qualified checkout");
+
+    let github = format!("/providers/{GITHUB}/tickets/42/close");
+    let refused = post(&github)
+        .send_string(r#"{"reason":"completed","actor":{"role":"ai","id":"synthetic-worker"}}"#);
+    let Err(ureq::Error::Status(_, refused)) = refused else {
+        panic!("an AI completion without confidence must fail before closing");
+    };
+    let refused: Value = serde_json::from_reader(refused.into_reader()).unwrap();
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("confidence_required"),
+        "{refused}"
+    );
+    let closed = post(&github)
+        .send_string(&json!({"reason":"duplicate","duplicate_of":DUPLICATE}).to_string())
+        .expect("approved GitHub close");
+    let ticket: Value = serde_json::from_reader(closed.into_reader()).unwrap();
+    assert_eq!(ticket["qualified_id"], format!("{GITHUB}:42"));
+    assert_eq!(ticket["status"], "completed");
+    assert_eq!(ticket["close_reason"], "duplicate");
+    assert_eq!(ticket["duplicate_of"], DUPLICATE);
+    assert_eq!(ticket["tags"], json!(["fixture"]));
+    let data = home.join(hotsheet_plugin_host::PLUGIN_DATA_DIR);
+    assert!(
+        data.join("github").is_dir(),
+        "GitHub used the approved runtime"
+    );
+
+    let Err(ureq::Error::Status(409, unsupported)) =
+        post("/providers/legacy-jira/tickets/SYNTH-42/close")
+            .send_string(r#"{"reason":"not_planned"}"#)
+    else {
+        panic!("Jira keeps its explicit unsupported close outcome");
+    };
+    let unsupported: Value = serde_json::from_reader(unsupported.into_reader()).unwrap();
+    assert!(
+        unsupported["error"]
+            .as_str()
+            .unwrap()
+            .contains("close transitions require project workflow mapping")
+    );
+
+    let gitlab = format!("/checkouts/{checkout_id}/tickets/{GITLAB}:42/close");
+    let request = || post(&gitlab);
+    let close = || {
+        let response = request()
+            .send_string(CLOSE_DRAFT)
+            .expect("GitLab checkout close");
+        let response: Value = serde_json::from_reader(response.into_reader()).unwrap();
+        assert_eq!(response["store"], GITLAB);
+        assert_eq!(response["qualified_id"], format!("{GITLAB}:42"));
+        assert_eq!(response["title"], TITLE);
+        assert_eq!(response["status"], "completed");
+        response
+    };
+    let native = close();
+    let data = data.join("gitlab");
+    assert!(!data.exists(), "unapproved GitLab remains native");
+    let installed = resources.join("gitlab");
+    let current = root.join("current-gitlab");
+    fs::rename(&installed, &current).unwrap();
+    install_unary_probe(&installed, "gitlab");
+    trust.approve("gitlab", &installed).unwrap();
+    assert_eq!(
+        close(),
+        native,
+        "a legacy package without Close stays native"
+    );
+    assert!(data.is_dir(), "legacy package reached its capability check");
+    fs::remove_dir(&data).unwrap();
+    fs::rename(&installed, root.join("old-gitlab")).unwrap();
+    fs::rename(&current, &installed).unwrap();
+    trust.approve("gitlab", &installed).unwrap();
+    assert_eq!(
+        close(),
+        native,
+        "approved checkout close preserves its result"
+    );
+    assert!(data.is_dir(), "GitLab used the approved runtime");
+
+    let Err(ureq::Error::Status(409, refused)) = request().send_string(CLOSE_DRAFT) else {
+        panic!("GitLab close rejection must return its typed error");
+    };
+    let refused: Value = serde_json::from_reader(refused.into_reader()).unwrap();
+    assert!(
+        refused["error"].as_str().unwrap().contains("17s"),
+        "{refused}"
+    );
+    fixture_http
+        .join()
+        .expect("the exact expected close exchanges");
+}
+
+fn serve_closes(listener: &TcpListener) {
+    let bearer = format!("Bearer {TOKEN}");
+    let auth = ("authorization", bearer.as_str());
+    let open = json!({"number":42,"title":TITLE,"state":"open",
+        "html_url":"https://github.example.invalid/synthetic/project/issues/42",
+        "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:01:00Z",
+        "labels":[{"name":"category:task"},{"name":"priority:high"},{"name":"fixture"}],
+        "assignees":[]});
+    serve_read(listener, GITHUB_ISSUE, &open.to_string(), auth);
+    serve_read(listener, &format!("{GITHUB_ISSUE}/comments"), "[]", auth);
+    serve_read(listener, GITHUB_ISSUE, &open.to_string(), auth);
+    let (mut stream, _) = listener.accept().unwrap();
+    let request = read_synthetic_request(&stream, auth).unwrap();
+    assert_eq!(request.method, "PATCH");
+    assert_eq!(request.path, GITHUB_ISSUE);
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    let labels = [
+        "category:task",
+        "closed:duplicate",
+        "duplicate-of:legacy-github:41",
+        "fixture",
+        "priority:high",
+    ];
+    assert_eq!(
+        body,
+        json!({"state":"closed","state_reason":"not_planned","labels":labels})
+    );
+    let mut closed = open;
+    closed["state"] = json!("closed");
+    closed["state_reason"] = json!("not_planned");
+    closed["labels"] = json!(labels.map(|label| json!({"name":label})));
+    respond(&mut stream, &closed.to_string());
+
+    for attempt in 0..4 {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_synthetic_request(&stream, ("private-token", TOKEN)).unwrap();
+        assert_eq!(request.method, "PUT");
+        assert_eq!(request.path, GITLAB_ISSUE);
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body, json!({"state_event":"close"}));
+        if attempt == 3 {
+            stream.write_all(
+                b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 17\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            ).unwrap();
+        } else {
+            respond(
+                &mut stream,
+                &json!({"iid":42,"title":TITLE,"state":"closed",
+                    "web_url":"https://gitlab.example.invalid/synthetic/project/-/issues/42",
+                    "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:01:00Z",
+                    "labels":[],"assignees":[]})
+                .to_string(),
+            );
+        }
+    }
+}

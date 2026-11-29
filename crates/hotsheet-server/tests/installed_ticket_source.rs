@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 
 #[path = "installed_ticket_source/attached_example.rs"]
 mod attached_example;
+#[path = "installed_ticket_source/close.rs"]
+mod close;
 #[path = "installed_ticket_source/collection.rs"]
 mod collection;
 #[path = "installed_ticket_source/github_app.rs"]
