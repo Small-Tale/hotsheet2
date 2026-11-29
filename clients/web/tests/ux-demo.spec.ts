@@ -7870,6 +7870,7 @@ test('catalogs the terminal drawer search states with settings and reset (HS2-17
     // A phone-width rail shows the count as a visually hidden polite status instead (HS2-HPDX81).
     status = drawer.locator('[data-terminal-search-count-status]'),
     hide = drawer.getByRole('button', { name: 'Hide Terminal Drawer' }),
+    prepare = drawer.getByRole('button', { name: 'Prepare Terminal Text…' }),
     inspector = page.getByRole('complementary', { name: 'TerminalDrawer Settings' }),
     state = inspector.locator('kui-select[name="search-state"]');
   const setState = async (next: string) => {
@@ -7919,6 +7920,7 @@ test('catalogs the terminal drawer search states with settings and reset (HS2-17
     // Collapsed: only the iconic trigger, and no count.
     await expect(field).toHaveAttribute('data-expanded', 'false');
     await expect(count).toHaveCount(0);
+    await expect(prepare).toBeVisible();
     await example.screenshot({ path: `target/visual-captures/hs2-174s6x-search-collapsed-${name}.png` });
 
     // Open, empty: the field is open and nothing is searched, so no count.
@@ -7954,6 +7956,7 @@ test('catalogs the terminal drawer search states with settings and reset (HS2-17
     await setState('none');
     await expect(editor).toHaveText('webpack');
     await expectCount(phone, 'No matches');
+    await expect(prepare).toHaveCount(phone ? 0 : 1);
     if (!phone) await expect(count).toBeDisabled();
     await expect.poll(noPageOverflow).toBeLessThanOrEqual(0);
     await expectInsideDrawer(field, hide, ...(phone ? [] : [count]));
@@ -7984,13 +7987,14 @@ test('catalogs the terminal drawer search states with settings and reset (HS2-17
     await setState('collapsed');
     await expect(field).toHaveAttribute('data-expanded', 'false');
     await expect(status).toHaveCount(0);
+    await expect(prepare).toBeVisible();
   }
 
   // Wide again after the phone width (HS2-HPDX81): the full count control returns, inside the drawer.
   await page.setViewportSize({ width: 1280, height: 900 });
   await setState('none');
   await expectCount(false, 'No matches');
-  await expectInsideDrawer(field, count, hide);
+  await expectInsideDrawer(field, count, prepare, hide);
 });
 
 test('operates the project tab bar across pointer, keyboard, and responsive states', async ({ page }) => {

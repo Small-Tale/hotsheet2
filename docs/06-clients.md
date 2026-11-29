@@ -4389,6 +4389,8 @@ bottom drawer over that same viewport boundary.
 
 **Prepare Terminal Text… (HS2-HT9ESB).** Use the selected live drawer terminal’s
 toolbar control or, on a phone, the focus toolbar and More Terminal Keys row.
+With search expanded in a compact drawer rail, close search to use Prepare
+Terminal Text.
 The editor sends its full text as one paste to the terminal that opened it,
 using the same newline and bracketed-paste behavior as clipboard paste. A
 saved draft belongs to the terminal and checkout in the current browser tab.

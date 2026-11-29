@@ -10,7 +10,9 @@ import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/termi
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
 
 export function TerminalBulkInputDialog({ state }: { state?: TerminalBulkInputState }) {
-  const text = state?.text ?? '';
+  // Only a pending or closing dialog needs to observe viewport changes (HS2-HT9ESB).
+  if (!state) return null;
+  const { open, text, title, error } = state;
   const handset = deviceClass().value.handset;
   return (
     <div data-key="terminal-bulk-input-dialog">
@@ -23,7 +25,7 @@ export function TerminalBulkInputDialog({ state }: { state?: TerminalBulkInputSt
         rootAttributes={{
           'data-key': 'terminal-bulk-input-dialog',
           ...TERMINALS_TARGETS.terminalBulkInputDialog.attrs,
-          'data-controlled-open': String(Boolean(state?.open)),
+          'data-controlled-open': String(open),
         }}
         footer={
           <Row vAlign="middle" gap="xs" flex wrap>
@@ -52,10 +54,10 @@ export function TerminalBulkInputDialog({ state }: { state?: TerminalBulkInputSt
         }
       >
         <TextField
-          label={state?.title ? `Text for ${state.title}` : 'Text for terminal'}
+          label={title ? `Text for ${title}` : 'Text for terminal'}
           name={TERMINALS_TARGETS.terminalBulkInputField.value}
           value={text}
-          error={state?.error}
+          error={error}
           multiline
           rows={8}
           autofocus

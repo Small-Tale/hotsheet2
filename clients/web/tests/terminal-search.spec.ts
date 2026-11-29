@@ -423,6 +423,14 @@ test('HS2-TDWK2Q phone terminal focus controls keep contrast on light and dark o
     exit = drawer.getByRole('toolbar', { name: 'Terminal Focus Exit', exact: true }),
     rail = drawer.getByRole('button', { name: 'Search Terminal' }),
     controls = focus.getByRole('button').or(exit.getByRole('button'));
+  const expectedControls = [
+    /^Text Size: .*\. Change Text Size$/,
+    'Search Terminal',
+    'Copy Terminal Text',
+    'Paste',
+    'Prepare Terminal Text…',
+    'Exit terminal focus',
+  ];
 
   await expect(focus.or(exit)).toHaveCount(0);
   await expect(rail).toBeInViewport({ ratio: 0.9 });
@@ -440,7 +448,11 @@ test('HS2-TDWK2Q phone terminal focus controls keep contrast on light and dark o
   await rail.focus();
   await viewport.locator('.xterm-screen').click();
   await expect(drawer).toHaveAttribute('data-focus-mode', 'true');
-  await expect(controls).toHaveCount(5);
+  await expect(controls).toHaveCount(expectedControls.length);
+  for (const name of expectedControls) {
+    const button = focus.getByRole('button', { name, exact: true }).or(exit.getByRole('button', { name, exact: true }));
+    await expect(button).toBeVisible();
+  }
   await page.mouse.move(195, 400);
 
   for (const scheme of ['light', 'dark'] as const) {

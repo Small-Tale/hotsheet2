@@ -252,6 +252,8 @@ export function TerminalDrawer({
     // HS2-7HPXCY: a phone rail has no room for the field (HS2-HPDX81), so its Search opens the terminal
     // full screen with the search bar instead; tablets and desktops keep the field in the rail.
     phoneSearch = mobile && width <= TERMINAL_GRID_PHONE_BREAKPOINT,
+    // Let the expanded search field, Clear, and Hide keep their room in a compact rail (HS2-HT9ESB).
+    showRailPrepareText = selectedSession?.alive && !mobile && !(search?.open && search.countCompact),
     searchBar = focusMode && focusSearch && Boolean(search) && Boolean(selectedSession),
     gridSize = terminalGridContentSize(width, height),
     sessionsById = new Map(sessions.map((session) => [session.id, session])),
@@ -652,7 +654,7 @@ export function TerminalDrawer({
                         <LucideIcon icon={ClipboardPaste} name="clipboard-paste" />
                       </button>
                     )}
-                    {selectedSession?.alive && !mobile && (
+                    {showRailPrepareText && (
                       <button
                         type="button"
                         {...TERMINALS_ACTIONS.prepareTerminalText.attrs}

@@ -1044,6 +1044,8 @@ available, open an AI chat in the terminal drawer and in the conversation dialog
 1. Select a live drawer terminal on desktop, then open **Prepare Terminal Text…**.
    On a physical phone, open it from the focus toolbar with the keyboard hidden
    and from **More Terminal Keys** with the keyboard up.
+   In a compact drawer rail, expand search and verify Clear and Hide stay
+   visible. Close search to show **Prepare Terminal Text…** again.
 2. Type several lines. Press Escape or the close button and confirm the modified
    editor stays open. Choose **Save Draft** and confirm the terminal receives
    no input. Reopen and reload the same tab to confirm the draft is restored.
