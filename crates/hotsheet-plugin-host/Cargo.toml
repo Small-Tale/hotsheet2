@@ -17,6 +17,7 @@ path = "src/bin/hs-plugin-diagnostics.rs"
 [dependencies]
 hotsheet-model.workspace = true
 hotsheet-plugin-protocol.workspace = true
+hotsheet-sync.workspace = true
 # HS2-XY0VTN: the directory digest shared with notifier and claim-backend approvals.
 hotsheet-ticketing.workspace = true
 prost.workspace = true

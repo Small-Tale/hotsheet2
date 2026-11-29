@@ -7,7 +7,7 @@ use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -108,7 +108,11 @@ impl Connection {
                 spec.data_dir.display()
             ))
         })?;
-        let mut command = Command::new(&spec.program);
+        // Resolve the already approved package program before changing the child cwd.
+        let program = hotsheet_sync::paths::canonicalize(&spec.program).map_err(|e| {
+            PluginError::unavailable(format!("could not resolve plugin {}: {e}", spec.plugin_id))
+        })?;
+        let mut command = hotsheet_ticketing::git::launch_resolved(program, None, None);
         command
             .args(&spec.args)
             .env_clear()

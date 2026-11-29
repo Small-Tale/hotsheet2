@@ -205,9 +205,10 @@ impl PluginHost {
     }
 
     fn trusted(&self, slot: &Slot) -> Result<(), TrustError> {
-        let dir = slot.dir.canonicalize().unwrap_or_else(|_| slot.dir.clone());
+        let dir =
+            hotsheet_sync::paths::canonicalize(&slot.dir).unwrap_or_else(|_| slot.dir.clone());
         let first_party = self.config.trusted_roots.iter().any(|root| {
-            root.canonicalize()
+            hotsheet_sync::paths::canonicalize(root)
                 .map(|root| dir.starts_with(root))
                 .unwrap_or(false)
         });

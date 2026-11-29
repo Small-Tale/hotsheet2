@@ -1275,6 +1275,7 @@ dependencies = [
  "hotsheet-model",
  "hotsheet-plugin-protocol",
  "hotsheet-process-journal",
+ "hotsheet-sync",
  "hotsheet-ticketing",
  "libc",
  "prost",

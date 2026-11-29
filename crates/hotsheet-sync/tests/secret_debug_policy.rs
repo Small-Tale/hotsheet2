@@ -54,6 +54,30 @@ const NOT_SECRET: &[(&str, &str, &str, &str)] = &[
         "optimistic-concurrency version, not a credential",
     ),
     (
+        "hotsheet-plugin-protocol/src/gen/hotsheet.plugin.v1.rs",
+        "TicketSourceTicket",
+        "concurrency_token",
+        "provider revision for optimistic concurrency (HS2-KCYTG1)",
+    ),
+    (
+        "hotsheet-plugin-protocol/src/gen/hotsheet.plugin.v1.rs",
+        "TicketSourceUpdateRequest",
+        "expected_token",
+        "expected provider revision for optimistic concurrency (HS2-KCYTG1)",
+    ),
+    (
+        "hotsheet-plugin-protocol/src/gen/hotsheet.plugin.v1.rs",
+        "TicketSourceRateAiContentRequest",
+        "expected_token",
+        "expected provider revision for optimistic concurrency (HS2-KCYTG1)",
+    ),
+    (
+        "hotsheet-plugin-protocol/src/gen/hotsheet.plugin.v1.rs",
+        "TicketSourceNotWorkingRequest",
+        "expected_token",
+        "expected provider revision for optimistic concurrency (HS2-KCYTG1)",
+    ),
+    (
         "hotsheet-server/src/dto.rs",
         "UpdateReq",
         "expected_token",

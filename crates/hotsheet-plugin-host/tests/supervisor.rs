@@ -119,6 +119,30 @@ fn wait_stopped(host: &PluginHost) {
 }
 
 #[test]
+fn hs2_kcytg1_relative_approved_package_launches_from_its_own_data_directory() {
+    let root = tempfile::tempdir_in(".").expect("test directory inside the current directory");
+    let package = write_plugin(&root.path().join("plugins"), ID, &[], &["diagnostics"]);
+    let relative_root = Path::new(root.path().file_name().expect("test directory name"));
+    let relative_package = relative_root.join("plugins").join(ID);
+    let host = PluginHost::new(HostConfig::new(
+        root.path().join("home"),
+        "hotsheet-test",
+        "1",
+    ));
+    host.register(&relative_package)
+        .expect("register relative package");
+    assert!(echo(&host, "unapproved").is_err());
+    host.trust_store()
+        .approve(ID, &package)
+        .expect("approve package");
+    assert_eq!(
+        echo(&host, "approved").expect("handshake and echo"),
+        "approved"
+    );
+    host.shutdown_all();
+}
+
+#[test]
 fn hs2_xy0vtn_calls_work_on_both_transports_and_the_host_preference_wins() {
     for (offered, expected) in [
         (

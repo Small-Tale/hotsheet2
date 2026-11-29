@@ -95,6 +95,11 @@ const SANCTIONED_RENAMES: &[(&str, &str, &str)] = &[
         "moves a CODEX_HOME directory",
     ),
     (
+        "hotsheet-cli/src/code_plugin.rs",
+        "std::fs::rename(&staging, &dest)",
+        "publishes a staged plugin directory after removing the previous directory (HS2-KCYTG1)",
+    ),
+    (
         "hotsheet-cli/src/orchestration/validation_output.rs",
         "fs::rename(&self.temporary, &target)",
         "keeps output under its digest only when no copy exists",

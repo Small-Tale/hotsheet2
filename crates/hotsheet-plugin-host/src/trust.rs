@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use hotsheet_sync::files;
 use hotsheet_ticketing::plugin_digest::plugin_digest;
 use serde::{Deserialize, Serialize};
 
@@ -114,7 +115,7 @@ impl TrustStore {
         let bytes = serde_json::to_vec_pretty(approvals)
             .map_err(|e| TrustError::Unreadable(e.to_string()))?;
         file.write_all(&bytes).map_err(unreadable)?;
-        file.persist(&self.path).map_err(|e| unreadable(e.error))?;
+        files::persist(file, &self.path).map_err(unreadable)?;
         Ok(())
     }
 

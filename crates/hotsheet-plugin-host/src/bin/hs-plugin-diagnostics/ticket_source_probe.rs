@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use hotsheet_plugin_protocol::serve::{CallContext, Handler};
 use hotsheet_plugin_protocol::ticket_source::method;
 use hotsheet_plugin_protocol::{Payload, PluginError, code, v1};
+use hotsheet_sync::LockExt;
 
 #[derive(Default)]
 pub struct TicketSourceProbe {
@@ -15,8 +16,7 @@ pub struct TicketSourceProbe {
 impl TicketSourceProbe {
     fn count(&self, connection_id: &str) -> Result<usize, PluginError> {
         self.counts
-            .lock()
-            .expect("ticket-source probe mutex")
+            .lock_or_recover()
             .get(connection_id)
             .copied()
             .ok_or_else(|| PluginError::invalid_argument("configuration missing in this process"))
@@ -38,8 +38,7 @@ impl Handler for TicketSourceProbe {
             }
             *self
                 .counts
-                .lock()
-                .expect("ticket-source probe mutex")
+                .lock_or_recover()
                 .entry(configuration.connection_id)
                 .or_default() += 1;
             return Ok(context.reply(&v1::Empty {}));

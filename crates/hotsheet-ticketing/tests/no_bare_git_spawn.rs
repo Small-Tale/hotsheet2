@@ -251,6 +251,12 @@ enum Verdict {
 /// `exec` (HS2-H1EK8R). A new trigger fails this test until its site is settled here.
 const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
     (
+        // HS2-KCYTG1: the approved package executable is made absolute before spawn.
+        "hotsheet-plugin-host/src/connection.rs",
+        "cwd=1 env_clear=1 env_dynamic=1",
+        Verdict::Resolved,
+    ),
+    (
         // HS2-BNDRYP: the version probe runs in the scan's private workspace; the
         // program is resolved to an absolute path first, so the cwd change is safe.
         "hotsheet-aitools/src/appserver.rs",
