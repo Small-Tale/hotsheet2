@@ -307,15 +307,17 @@ test(
     const configure = (canonicalResponse, azureResponse, source) => {
       const apt = mkdtempSync(join(tmpdir(), 'hotsheet-apt-'));
       t.after(() => rmSync(apt, { recursive: true, force: true }));
+      const selector = join(apt, 'prefer-ubuntu-archive.sh');
       const output = source ? join(apt, 'sources.list.d', 'ubuntu.sources') : join(apt, 'apt-mirrors.txt');
+      writeFileSync(selector, script);
       if (source) mkdirSync(join(apt, 'sources.list.d'));
       writeFileSync(output, source ?? '');
       execFileSync(
         'bash',
         [
           '-c',
-          `source /dev/stdin
-          apt=$1 canonical_response=$2 azure_response=$3
+          `source "$1"
+          apt=$2 canonical_response=$3 azure_response=$4
           curl() {
             printf '%s\\n' "$*" >> "$apt/probes"
             local response
@@ -333,11 +335,12 @@ test(
           sudo() { "$@"; }
           configure_ubuntu_archive "$apt" resolute`,
           'fixture',
+          selector,
           apt,
           canonicalResponse,
           azureResponse,
         ],
-        { input: script, stdio: ['pipe', 'pipe', 'pipe'] },
+        { stdio: ['ignore', 'pipe', 'pipe'] },
       );
       return {
         configuration: readFileSync(output, 'utf8'),
