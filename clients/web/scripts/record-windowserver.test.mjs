@@ -10,6 +10,7 @@ import {
   parseCachedMounts,
   parseRecorderArgs,
   parseSensor,
+  readUptimeSeconds,
 } from './record-windowserver.mjs';
 
 test('HS2-WQSFQ0 bounds the recording and validates structured workload labels', () => {
@@ -57,6 +58,23 @@ test('HS2-WQSFQ0 retains numeric sensor values and distinguishes unavailable dat
   assert.equal(parseSensor('IOSurface = 0\n', /^IOSurface = (\d+)\s*$/m), 0);
   assert.equal(parseSensor('', /^IOSurface = (\d+)\s*$/m), null);
   assert.equal(parseSensor('IOSurface = 9999999999999999999999', /^IOSurface = (\d+)\s*$/m), null);
+});
+
+test('HS2-MAWKMP represents unavailable host uptime without aborting the record', () => {
+  assert.equal(
+    readUptimeSeconds(() => 37.75),
+    37,
+  );
+  assert.equal(
+    readUptimeSeconds(() => 0),
+    0,
+  );
+  assert.equal(
+    readUptimeSeconds(() => {
+      throw new Error('uv_uptime returned EPERM');
+    }),
+    null,
+  );
 });
 
 test('HS2-WQSFQ0 retains exact WindowServer identity and redacted browser PID transitions', () => {

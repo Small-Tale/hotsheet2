@@ -1913,7 +1913,9 @@ node scripts/record-windowserver.mjs --output ~/hs2-incident.jsonl \
 
 1. Confirm the first rows contain a run UUID, UTC time, host uptime,
    WindowServer PID and numeric IOSurface count. Memory free percentage is a
-   separate field. An unavailable sensor reports `null`.
+   separate field. An unavailable sensor reports `null`. If sandbox policy
+   denies uptime, confirm the other readings and closing record are written
+   with a null uptime field (HS2-MAWKMP).
 2. Compare the process IDs and sample times with the Playwright launch and
    close times. For a known WebKit claim, add `--reported-slot webkit-1` using
    the actual resource name. Confirm ownership with

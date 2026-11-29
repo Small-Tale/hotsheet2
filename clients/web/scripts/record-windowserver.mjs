@@ -68,6 +68,15 @@ export function parseSensor(text, expression) {
   return Number.isSafeInteger(value) ? value : null;
 }
 
+export function readUptimeSeconds(readUptime = uptime) {
+  try {
+    return Math.floor(readUptime());
+  } catch {
+    // HS2-MAWKMP: macOS can deny the uptime query while other sensors still work.
+    return null;
+  }
+}
+
 export function parseBrowserProcesses(text) {
   const browsers = [];
   let windowServerPid = null;
@@ -195,7 +204,7 @@ async function record(options) {
       JSON.stringify({
         id,
         timestamp: new Date().toISOString(),
-        uptimeSeconds: Math.floor(uptime()),
+        uptimeSeconds: readUptimeSeconds(),
         event,
         ...values,
       }) + '\n';
