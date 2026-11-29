@@ -712,6 +712,14 @@ gh api 'repos/Small-Tale/hotsheet2/actions/runs/<run-id>/jobs?per_page=100' > ta
 scripts/check.sh --import-ci-timings target/ci-timings
 ```
 
+For a timed-out full browser shard, download `playwright-progress-<shard>`
+from that run (HS2-BQ86NN). This JSONL file is written as the shard starts and
+finishes attempts. Each record carries the test ID, relative file and line,
+worker, retry number and timing. An attempt start without a matching end
+identifies work still in flight when the runner stopped. A run end records
+whether Playwright finalized and how long the shard ran. The progress file
+is diagnostic evidence alongside the blob report.
+
 The import accepts `nextest-junit.xml`, `vitest-report.json`,
 `playwright-report.json`, `manifest.json`, and optional `jobs.json`. Failed
 reports contribute outcome observations but never success-cost estimates.

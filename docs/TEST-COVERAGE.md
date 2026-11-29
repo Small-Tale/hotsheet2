@@ -158,11 +158,15 @@ use synthetic data only.
 HS2-3FQNGT adds a narrow jsdom `dom-pilot` project for parent-composed search-help insertion and Workers Started/Completed/Started transitions, plus custom-element, shadow-DOM, focus, mutation, composed-event, and re-edit probes. Existing real-browser search/Workers flows and visual checks remain authoritative; measured coverage and limits are in [the pilot report](dom-test-pilot-2026-11-10.md).
 
 HS2-6CK09C: `scripts/verify-playwright-shards.test.mjs` checks that the CI
-merged-report job accepts exactly four separately named Playwright artifacts
-and rejects the observed odd-shard-only run before merging. The workflow
-downloads each artifact into its own directory and requires all four report
-ZIPs. A fresh main CI run must show all four shard jobs and the merged report
-before it can be used as full browser coverage.
+merged-report job rejects the observed odd-shard-only run before merging.
+HS2-BQ86NN expanded the workflow to five shards. Tests require five separately
+named report ZIPs, including the new fifth artifact, and pin the workflow's
+matrix, Playwright shard argument and verifier count. A fresh main CI run must
+show all five shard jobs and the merged report for full browser coverage.
+HS2-BQ86NN exercises the incremental shard progress report. The synthetic
+retry leaves a readable start record before it finishes or Playwright
+finalizes. The workflow uploads each progress artifact independently of the
+five blob reports.
 
 HS2-W4JJJE: `hotsheet-server/src/main.rs` pins explicit HTTP/HTTPS/mTLS
 selection and the legacy off-box mTLS default; `tests/remote_listener_modes.rs`

@@ -386,13 +386,14 @@ jobs:
   # serial or beforeAll-coupled tests). Required (HS2-6H4M85): a failing shard fails the run.
   # Bounded retries keep a rare flake from blocking while listing it for a follow-up (HS2-8YHY6V).
   browser-full:
-    name: Full Playwright suite (shard ${{ matrix.shard }}/4)
+    name: Full Playwright suite (shard ${{ matrix.shard }}/5)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # HS2-BQ86NN: the heaviest four-way shard used 33.5 of its 35 minutes even when green.
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
 
@@ -490,7 +491,11 @@ jobs:
           # Bounded retries for this job only (HS2-8YHY6V): the merged report and the job summary list
           # every test that needed one, and each gets a follow-up ticket (docs/test-quarantine.md).
           HOTSHEET_PLAYWRIGHT_RETRIES: '2'
-        run: dbus-run-session -- bash ../../.github/scripts/with-secret-service.sh npx playwright test --shard=${{ matrix.shard }}/4 --fully-parallel --workers=2 --reporter=blob
+          HOTSHEET_PLAYWRIGHT_PROGRESS_FILE: ${{ runner.temp }}/playwright-progress-${{ matrix.shard }}.jsonl
+        run: >-
+          dbus-run-session -- bash ../../.github/scripts/with-secret-service.sh npx playwright test
+          --shard=${{ matrix.shard }}/5 --fully-parallel --workers=2
+          --reporter=blob,../../scripts/playwright-shard-progress.mjs
 
       - name: Upload the shard's blob report
         if: always()
@@ -498,6 +503,15 @@ jobs:
         with:
           name: playwright-blob-${{ matrix.shard }}
           path: clients/web/blob-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload the shard's incremental progress
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-progress-${{ matrix.shard }}
+          path: ${{ runner.temp }}/playwright-progress-${{ matrix.shard }}.jsonl
           retention-days: 7
           if-no-files-found: ignore
 
@@ -528,7 +542,7 @@ jobs:
           path: clients/web/all-blob-reports
 
       - name: Require every browser shard report
-        run: node scripts/verify-playwright-shards.mjs clients/web/all-blob-reports clients/web/verified-blob-reports 4
+        run: node scripts/verify-playwright-shards.mjs clients/web/all-blob-reports clients/web/verified-blob-reports 5
 
       - name: Merge the shard reports
         working-directory: clients/web

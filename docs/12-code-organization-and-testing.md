@@ -1221,9 +1221,11 @@ fast for an idle client. Two rules follow:
   for its own failure or file a prioritized bug for an independent failure. No local
   last-green file or repeated per-ticket full-suite run is needed.
 - **Full browser suite in CI (HS2-D95TXJ).** The `browser-full` job runs all Playwright
-  specs in Chromium, plus WebKit inside the specs that launch it, in four parallel shards
+  specs in Chromium, plus WebKit inside the specs that launch it, in five parallel shards
   (browser engine matrix, HS2-HW6VED). Each shard
-  runs `--shard=<i>/4 --fully-parallel --workers=2 --reporter=blob`. Test-level sharding
+  runs `--shard=<i>/5 --fully-parallel --workers=2` and writes a blob report and
+  a separate incremental progress log. The fifth shard gives the longest group
+  more headroom within the same 35-minute test step (HS2-BQ86NN). Test-level sharding
   keeps the large `providers.spec.ts` from serializing one shard; the suite has no serial
   or `beforeAll`-coupled tests. `browser-full-report` merges the shard blobs into one HTML
   report (artifact `playwright-report-full`) and prints the slowest browser tests via

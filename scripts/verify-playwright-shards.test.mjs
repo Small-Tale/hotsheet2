@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 
+import ShardProgressReporter from './playwright-shard-progress.mjs';
 import { verifyPlaywrightShards } from './verify-playwright-shards.mjs';
 
 function fixture(shards) {
@@ -19,16 +20,19 @@ function fixture(shards) {
   return { root, artifacts, destination };
 }
 
-test('HS2-6CK09C accepts exactly four separate browser shard artifacts', (context) => {
+test('HS2-BQ86NN accepts exactly five separate browser shard artifacts', (context) => {
+  const { root, artifacts, destination } = fixture([1, 2, 3, 4, 5]);
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const reports = ['report-1.zip', 'report-2.zip', 'report-3.zip', 'report-4.zip', 'report-5.zip'];
+  assert.deepEqual(verifyPlaywrightShards(artifacts, destination, 5), reports);
+  assert.deepEqual(readdirSync(destination).sort(), reports);
+});
+
+test('HS2-BQ86NN refuses the old four-shard set before merging', (context) => {
   const { root, artifacts, destination } = fixture([1, 2, 3, 4]);
   context.after(() => rmSync(root, { recursive: true, force: true }));
-  assert.deepEqual(verifyPlaywrightShards(artifacts, destination, 4), [
-    'report-1.zip',
-    'report-2.zip',
-    'report-3.zip',
-    'report-4.zip',
-  ]);
-  assert.deepEqual(readdirSync(destination).sort(), ['report-1.zip', 'report-2.zip', 'report-3.zip', 'report-4.zip']);
+  assert.throws(() => verifyPlaywrightShards(artifacts, destination, 5), /expected.*playwright-blob-5/);
+  assert.equal(existsSync(destination), false);
 });
 
 test('HS2-6CK09C refuses the observed odd-shard-only CI run before merging', (context) => {
@@ -46,11 +50,13 @@ test('HS2-6CK09C refuses a wrong or extra report inside a named shard', (context
   assert.equal(existsSync(destination), false);
 });
 
-test('HS2-6CK09C pins the workflow preflight before the merge to the four-shard matrix', () => {
+test('HS2-BQ86NN keeps the workflow label, Playwright split and preflight on the same five shards', () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const localGate = readFileSync(new URL('./check-full.sh', import.meta.url), 'utf8');
   const gatePlan = readFileSync(new URL('./gate-plan.mjs', import.meta.url), 'utf8');
-  assert.match(workflow, /shard: \[1, 2, 3, 4\]/);
+  assert.match(workflow, /shard: \[1, 2, 3, 4, 5\]/);
+  assert.match(workflow, /name: Full Playwright suite \(shard \$\{\{ matrix\.shard \}\}\/5\)/);
+  assert.match(workflow, /--shard=\$\{\{ matrix\.shard \}\}\/5 --fully-parallel --workers=2/);
   assert.ok(
     workflow.indexOf('name: Require every browser shard report') >
       workflow.indexOf('name: Download the shard blob reports'),
@@ -60,10 +66,52 @@ test('HS2-6CK09C pins the workflow preflight before the merge to the four-shard 
   );
   assert.match(
     workflow,
-    /verify-playwright-shards\.mjs clients\/web\/all-blob-reports clients\/web\/verified-blob-reports 4/,
+    /verify-playwright-shards\.mjs clients\/web\/all-blob-reports clients\/web\/verified-blob-reports 5/,
   );
   assert.doesNotMatch(workflow, /merge-multiple: true/);
   assert.match(workflow, /run: node --test scripts\/verify-playwright-shards\.test\.mjs/);
   assert.match(localGate, /node --test scripts\/verify-playwright-shards\.test\.mjs/);
   assert.match(gatePlan, /\.::node --test scripts\/verify-playwright-shards\.test\.mjs/);
+});
+
+test('HS2-BQ86NN keeps started and completed attempts readable before Playwright finalizes', (context) => {
+  const { root } = fixture([]);
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const outputFile = resolve(root, 'shard.jsonl');
+  const reporter = new ShardProgressReporter({ outputFile });
+  const testCase = { id: 'synthetic-id', location: { file: resolve(root, 'examples/slow.spec.ts'), line: 12 } };
+  const initial = { retry: 0, workerIndex: 2, startTime: new Date('2026-01-01T00:00:01Z') };
+  const retry = { retry: 1, workerIndex: 3, startTime: new Date('2026-01-01T00:00:02Z') };
+  const records = () => readFileSync(outputFile, 'utf8').trimEnd().split('\n').map(JSON.parse);
+  const identity = { id: 'synthetic-id', file: 'examples/slow.spec.ts', line: 12 };
+
+  reporter.onBegin({ rootDir: root }, { allTests: () => [testCase] });
+  reporter.onTestBegin(testCase, initial);
+  reporter.onTestEnd(testCase, { ...initial, status: 'failed', duration: 203 });
+  reporter.onTestBegin(testCase, retry);
+  assert.deepEqual(records(), [
+    { event: 'run-start', selected: 1 },
+    { event: 'attempt-start', ...identity, retry: 0, worker: 2, startedAt: '2026-01-01T00:00:01.000Z' },
+    {
+      event: 'attempt-end',
+      ...identity,
+      retry: 0,
+      worker: 2,
+      startedAt: '2026-01-01T00:00:01.000Z',
+      status: 'failed',
+      durationMs: 203,
+    },
+    { event: 'attempt-start', ...identity, retry: 1, worker: 3, startedAt: '2026-01-01T00:00:02.000Z' },
+  ]);
+  reporter.onTestEnd(testCase, { ...retry, status: 'passed', duration: 96 });
+  reporter.onEnd({ status: 'passed', duration: 409 });
+  assert.deepEqual(records().at(-1), { event: 'run-end', status: 'passed', durationMs: 409 });
+});
+
+test('HS2-BQ86NN uploads each progress file separately from blob report merging', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /--reporter=blob,\.\.\/\.\.\/scripts\/playwright-shard-progress\.mjs/);
+  assert.match(workflow, /name: Upload the shard's incremental progress\s+if: always\(\)/);
+  assert.match(workflow, /name: playwright-progress-\$\{\{ matrix\.shard \}\}/);
+  assert.match(workflow, /pattern: playwright-blob-\*/);
 });
