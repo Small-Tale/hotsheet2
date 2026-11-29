@@ -631,6 +631,44 @@ test('HS2-WWZS75 app startup changes select the degraded WebKit boot spec', () =
   );
 });
 
+test('HS2-4CX8DH keeps terminal rail and atomic startup regressions ahead of budgeted suites', (t) => {
+  const rail = "npx playwright test 'tests/ux-demo.spec.ts' --grep 'HS2-174S6X' --retries 0";
+  const startup =
+    "npx playwright test 'tests/providers.spec.ts' --grep 'keeps remembered-project startup atomic and does not report its intentional work' --retries 0";
+  for (const [path, command] of [
+    ['components/terminal-drawer.tsx', rail],
+    ['components/terminal-drawer.css', rail],
+    ['features/terminal-drawer.ts', rail],
+    ['terminal-search.ts', rail],
+    ['components/terminal-bulk-input-dialog.tsx', startup],
+    ['components/project-close-dialog.tsx', startup],
+    ['features/hot-sheet-app.tsx', startup],
+    ['app/runtime.tsx', startup],
+  ]) {
+    const focused = browserStages([`clients/web/src/${path}`], false).filter((stage) => stage.force);
+    assert.deepEqual(
+      focused.map((stage) => stage.command),
+      [command],
+      path,
+    );
+  }
+  const f = fixture(t);
+  f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  f.put('clients/web/src/components/terminal-drawer.tsx', 'export const drawer = 1;\n');
+  f.put('clients/web/src/components/terminal-bulk-input-dialog.tsx', 'export const dialog = 1;\n');
+  f.git('add', 'clients/web/src/components');
+  f.git('commit', '--quiet', '-m', 'terminal UI change');
+  const plan = prepare(f.repo, undefined, false, f.options.versions, { profile: ciFirstProfile() });
+  const commands = plan.checks.map((stage) => stage.command);
+  const index = commands.indexOf('npm run test:fixtures');
+  assert.ok(index >= 0);
+  assert.deepEqual(commands.slice(index, index + 3), ['npm run test:fixtures', rail, startup]);
+  assert.ok(commands.indexOf('npm run test:unit') > index + 2);
+  for (const stage of plan.checks.slice(index + 1, index + 3)) assert.equal(stage.floor, true);
+  assert.ok(!plan.deferred.some((stage) => [rail, startup].includes(stage.command)));
+  assert.ok(!browserStages(['clients/web/src/terminal-bulk-input.ts'], false).some((stage) => stage.earlyBrowser));
+});
+
 test('HS2-P9A21R selects phone navigation and resize after workspace chrome changes', () => {
   const stages = browserStages(['clients/web/src/components/workspace-controls.tsx'], false);
   assert.ok(

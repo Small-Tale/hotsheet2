@@ -274,6 +274,38 @@ export function browserStages(
         ['HS2-79GJYG: shared demo state needs an early catalog and project-tab browser check'],
       ),
     );
+  // HS2-4CX8DH: these parent contracts escaped the exercise index and the CI First budget.
+  // Keep the exact cases ahead of broader suites, even when their timing history is missing.
+  const terminalRegressions = [];
+  if (
+    changes.some((path) =>
+      /^clients\/web\/src\/(?:components\/terminal-drawer\.(?:tsx|css)|features\/terminal-drawer\.ts|terminal-search\.ts)$/.test(
+        path,
+      ),
+    )
+  )
+    terminalRegressions.push(
+      grepStage('tests/ux-demo.spec.ts', ranked(['HS2-174S6X'], BROWSER_RANK.regression), [
+        'HS2-4CX8DH: the compact terminal search rail must keep its controls inside the drawer',
+      ]),
+    );
+  if (
+    changes.some((path) =>
+      /^clients\/web\/src\/(?:app\/runtime\.tsx|features\/hot-sheet-app\.tsx|components\/(?:terminal-bulk-input-dialog|project-close-dialog)\.tsx)$/.test(
+        path,
+      ),
+    )
+  )
+    terminalRegressions.push(
+      grepStage(
+        'tests/providers.spec.ts',
+        ranked(
+          ['keeps remembered-project startup atomic and does not report its intentional work'],
+          BROWSER_RANK.regression,
+        ),
+        ['HS2-4CX8DH: app-root dialogs must leave remembered-project startup quiet during viewport resizes'],
+      ),
+    );
   for (const path of changes) {
     if (/^clients\/web\/tests\/.*\.spec\.ts$/.test(path) && !path.endsWith('/providers.spec.ts')) {
       const file = path.replace('clients/web/', '');
@@ -415,7 +447,14 @@ export function browserStages(
       selected: true,
       command: 'npm run test:fixtures',
       reasons: ['build the real-server browser fixtures once before the selected flows'],
+      earlyBrowser: terminalRegressions.length > 0,
     },
+    ...terminalRegressions.map((stage) => ({
+      ...stage,
+      force: true,
+      earlyBrowser: true,
+      command: `${stage.command} --retries 0`,
+    })),
     ...priority,
     ...result,
     ...scoped.filter(
@@ -725,32 +764,34 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
     );
   }
   const highImpactBrowser = highImpactBrowserChange(state.changes);
+  const browser = browserStages(
+    state.changes,
+    selected.mode === 'full' || profile?.browser === true || highImpactBrowser,
+    testTitles['clients/web/tests/providers.spec.ts'] ?? [],
+    testTitles,
+    withSpecimenInventory(exerciseIndexForRepo(repo, state.changes), {
+      changes: state.changes,
+      readBase: (path) => (state.base ? gitText(repo, ['show', `${state.base}:${path}`]) : null),
+      readWorking: (path) => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), 'utf8') : null),
+      demoSpec: existsSync(join(repo, 'clients/web/tests/ux-demo.spec.ts'))
+        ? readFileSync(join(repo, 'clients/web/tests/ux-demo.spec.ts'), 'utf8')
+        : null,
+    }),
+    bestEffort && !highImpactBrowser && !profile?.browser,
+  ).map((stage) =>
+    highImpactBrowser
+      ? {
+          ...stage,
+          force: true,
+          reasons: [...stage.reasons, 'HS2-RRNZYN: high-impact shared state requires a shipped-flow browser check'],
+        }
+      : stage,
+  );
   let affected = [
     ...watcherStages(state.changes),
+    ...browser.filter((stage) => stage.earlyBrowser),
     ...selected.stages.filter((stage) => stage.selected),
-    ...browserStages(
-      state.changes,
-      selected.mode === 'full' || profile?.browser === true || highImpactBrowser,
-      testTitles['clients/web/tests/providers.spec.ts'] ?? [],
-      testTitles,
-      withSpecimenInventory(exerciseIndexForRepo(repo, state.changes), {
-        changes: state.changes,
-        readBase: (path) => (state.base ? gitText(repo, ['show', `${state.base}:${path}`]) : null),
-        readWorking: (path) => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), 'utf8') : null),
-        demoSpec: existsSync(join(repo, 'clients/web/tests/ux-demo.spec.ts'))
-          ? readFileSync(join(repo, 'clients/web/tests/ux-demo.spec.ts'), 'utf8')
-          : null,
-      }),
-      bestEffort && !highImpactBrowser && !profile?.browser,
-    ).map((stage) =>
-      highImpactBrowser
-        ? {
-            ...stage,
-            force: true,
-            reasons: [...stage.reasons, 'HS2-RRNZYN: high-impact shared state requires a shipped-flow browser check'],
-          }
-        : stage,
-    ),
+    ...browser.filter((stage) => !stage.earlyBrowser),
   ];
   if (profile?.browser && affected.some((stage) => stage.command.startsWith('npx playwright test '))) {
     const files = [

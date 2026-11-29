@@ -247,6 +247,13 @@ behavior. This stage runs before the broader affected browser command, so CI Fir
 can reach those state contracts within its budget even when the full suite is
 deferred. Covering CI still runs the broad browser suite.
 
+**Compact terminal search and atomic startup (HS2-4CX8DH).** Terminal drawer
+and search changes select the compact drawer catalog case. App startup,
+composition, and responsive app-root dialog changes select the remembered-project
+startup case. These two Chromium checks use exact titles or ticket IDs and run
+with retries disabled immediately after their shared fixture, ahead of broad
+suites in the affected plan. Other cases retain the normal CI First budget.
+
 ## Scoped repository-wide checks (HS2-3ZJBRM)
 
 The local stage catalog now runs repository-wide Prettier and `cargo fmt`
