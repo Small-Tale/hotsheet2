@@ -23305,20 +23305,26 @@ for (const viewport of [
         });
       });
     await page.route('**/__hotsheet/folders/choose', (route) => route.fulfill({ json: { path: '/work/other' } }));
+    const workerChanges = workerStream
+      ? await import('./worker-profile-changes').then(({ startWorkerProfileChanges }) =>
+          startWorkerProfileChanges(page, project.id),
+        )
+      : undefined;
     await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) => {
       const root = route.request().postDataJSON().root as string;
+      const opened = workerChanges ? { ...project, changeMuxPath: workerChanges.url } : project;
       return route.fulfill({
         status: 201,
         json:
           root === '/work/other'
             ? {
-                ...project,
+                ...opened,
                 id: 'other-checkout',
                 root,
                 name: 'other',
                 apiPath: '/__hotsheet/project-api/other-checkout',
               }
-            : project,
+            : opened,
       });
     });
     const largeRows = [
@@ -23359,33 +23365,15 @@ for (const viewport of [
       const match = new URL(request.url()).pathname.match(/\/drive\/connections\/([^/]+)\/turns$/);
       if (match && request.method() === 'POST') connectionId = decodeURIComponent(match[1]);
     });
-    // Worker WebSockets bypass Playwright's page WebSocket routing, so the worker profile delivers
-    // the same change events through genuine long polls held until an event arrives.
-    const changeLog: Array<{ cursor: number }> = [];
-    let releaseHeldPolls: Array<() => void> = [];
-    await page.route('**/ws/poll*', async (route) => {
-      const params = new URL(route.request().url()).searchParams,
-        since = params.get('since');
-      const pending = () => (since === null ? [] : changeLog.filter((item) => item.cursor > Number(since)));
-      if (workerStream && since !== null && params.get('timeout_ms') !== '0' && !pending().length)
-        await new Promise<void>((resolve) => {
-          releaseHeldPolls.push(resolve);
-          setTimeout(resolve, Math.min(Number(params.get('timeout_ms') ?? 0), 2_000));
-        });
-      await route.fulfill({ json: { cursor, events: pending(), overflow: false } }).catch(() => undefined);
-    });
-    await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
-      sockets.push(route);
-    });
+    if (!workerChanges) {
+      await page.route('**/ws/poll*', (route) => route.fulfill({ json: { cursor, events: [], overflow: false } }));
+      await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
+        sockets.push(route);
+      });
+    }
     const publishChange = (change: { cursor: number; [key: string]: unknown }) => {
-      if (!workerStream) {
-        sockets[0].send(JSON.stringify(change));
-        return;
-      }
-      changeLog.push(change);
-      const held = releaseHeldPolls;
-      releaseHeldPolls = [];
-      for (const release of held) release();
+      if (workerChanges) workerChanges.publish(change);
+      else sockets[0].send(JSON.stringify(change));
     };
     await page.goto('/');
     await openMockedProject(page);
@@ -23470,7 +23458,8 @@ for (const viewport of [
       await composer.fill('Profile a sustained response');
       await composer.press('Enter');
       await expect.poll(() => connectionId).toBeTruthy();
-      if (!workerStream) await expect.poll(() => sockets.length).toBeGreaterThan(0);
+      if (workerChanges) await expect.poll(() => workerChanges.hasLivePoll(project.id)).toBe(true);
+      else await expect.poll(() => sockets.length).toBeGreaterThan(0);
       await sample('ai-stream', async () => {
         for (let index = 0; index < 30; index += 1) {
           cursor += 1;

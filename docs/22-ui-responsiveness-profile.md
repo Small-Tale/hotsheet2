@@ -375,9 +375,10 @@ then reload, to use it.
   page ignores a relay of another version without falling back.
 
 `npm run profile:ui:worker` repeats the `HS2-WDTN3W` scenario with the worker
-on. Playwright cannot route WebSockets opened inside a worker, so that
-profile delivers the same events through held long polls. One run on the
-same build and machine gave:
+on. A loopback test server delivers the synthetic events to the worker via
+held change-mux polls and the test waits for the worker's live poll before
+publishing any output (HS2-Y4H9AF). An earlier run on the same build and machine
+gave:
 
 | `ai-stream` window (30 AI events) | Before | Main thread after | Worker |
 | --------------------------------- | -----: | ----------------: | -----: |
