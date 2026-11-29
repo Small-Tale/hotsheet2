@@ -13,6 +13,8 @@ use hotsheet_plugin_host::TrustStore;
 use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, StoreMetadata};
 use serde_json::{Value, json};
 
+#[path = "installed_ticket_source/assign.rs"]
+mod assign;
 #[path = "installed_ticket_source/attached_example.rs"]
 mod attached_example;
 #[path = "installed_ticket_source/close.rs"]

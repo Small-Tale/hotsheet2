@@ -59,6 +59,10 @@ Approved packages reporting update timing handle ordinary field-only PATCH
 requests. The host keeps the response's existing `Server-Timing` phases and the
 qualified stale-token conflict code. Older packages and patches that include a
 note append or edit use the native update route.
+The provider-scoped assignment route uses an approved package advertising
+assignment. Changing and clearing assignees preserve each provider's roster
+identity and response. Older packages use the native route. Unsupported
+review requests and provider-specific assignment limits remain explicit.
 Authenticated GitHub webhooks still use their native provider path.
 General server and orchestration routing awaits the shared lifecycle and full
 upgrade verification in HS2-5P32MR.

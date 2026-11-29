@@ -329,6 +329,10 @@ nanoseconds. The host converts them to the existing HTTP `Server-Timing` phases
 and measures total time itself. `Update` keeps its original reply. Older packages
 use native routing for normal HTTP field edits when timing is unavailable.
 
+The provider-scoped assignment route selects an approved package advertising
+`assignment` and dispatches `Assign`. The native fallback applies when a
+package lacks the capability. Unsupported provider operations surface directly.
+
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the
 package and settings before resolving credential references. It confirms the link
