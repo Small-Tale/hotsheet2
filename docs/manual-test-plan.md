@@ -1858,6 +1858,44 @@ tested safely, so check the real pattern by hand on macOS:
 4. Over the following days, no WindowServer `IOSurface creation failed` abort coincides with
    concurrent WebKit runs.
 
+## WindowServer incident recording (HS2-WQSFQ0)
+
+From the web package on macOS, choose a new file in a private directory on the
+local disk. Run the recorder from a configured login shell before beginning a
+browser workload. The example records one hour with a five-second interval.
+
+```sh
+node scripts/record-windowserver.mjs --output ~/hs2-incident.jsonl \
+  --seconds 3600 --interval 5 --ticket HS2-6ABXQJ --engine webkit --workers 1
+```
+
+1. Confirm the first rows contain a run UUID, UTC time, host uptime,
+   WindowServer PID and numeric IOSurface count. Memory free percentage is a
+   separate field. An unavailable sensor reports `null`.
+2. Compare the process IDs and sample times with the Playwright launch and
+   close times. For a known WebKit claim, add `--reported-slot webkit-1` using
+   the actual resource name. Confirm ownership with
+   `hotsheet-cli resource list browser-engines`. The option annotates the
+   recording with the existing slot name.
+3. Stop the foreground recorder with Ctrl+C or allow it to finish. Confirm
+   the JSON Lines file is private and ends with the stop reason. Try the
+   same filename again and confirm the recorder refuses to overwrite it.
+
+Each sample is synchronized to disk. A sample is marked when the counter
+reaches 45,000 or grows by at least 2,500 objects since the previous sample.
+The recorder stops at the requested duration or its 64 MiB sample limit.
+It records process IDs and browser families without command lines, document
+content or captures. An appearance or exit means the PID changed between
+observations. Short-lived processes can fall between samples. Use the
+IOSurface counter for host totals and process metadata for timing correlation.
+
+Run through an existing headless supervisor when recording across a GUI
+logout. Installation and real logout or reboot persistence still need
+verification. The latest flushed records remain readable if the recorder
+is interrupted before it can write its closing record. Sampling the
+WindowServer task stack requires additional privileges on the measured host.
+HS2-NP6896 tracks that verification alongside logout and restart behavior.
+
 ## macOS screen saver with the real engine (HS2-MZM988, HS2-P01KTG)
 
 The hosting check (`clients/macos-screensaver/check.sh`) renders the saver view in a normal window, so it

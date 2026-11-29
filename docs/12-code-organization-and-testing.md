@@ -1362,6 +1362,12 @@ HS2-CKHSM5 in `scripts/playwright-webkit-guard.mjs` applies once in the runner:
 
 With the pool, a repeated WebKit run is not refused: its browsers wait for slots.
 
+**WindowServer incident recording (HS2-WQSFQ0).** The opt-in macOS recorder
+samples aggregate IOSurfaces, system memory, WindowServer PID and browser
+process identities independently. Use it during local browser work to
+compare the retained timeline with test runs and WebKit slot holders. See the
+[manual procedure](manual-test-plan.md#windowserver-incident-recording-hs2-wqsfq0).
+
 **Platform `cfg` branches (HS2-A7X8F5).** The local gate compiles Rust only for its host. On
 macOS a `#[cfg(target_os = "linux")]` or `#[cfg(windows)]` branch is never type-checked, and code
 that only a macOS branch uses can become `dead_code` on Linux (CI run 42115994261). A local
