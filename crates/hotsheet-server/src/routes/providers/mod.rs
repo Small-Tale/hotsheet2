@@ -1053,6 +1053,13 @@ fn provider_for_timed_update(
     resolve_provider(state, connection_id, ProviderRoute::TimedUpdate)
 }
 
+fn provider_for_note_append(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AppendNote)
+}
+
 fn provider_for_assignment(
     state: &AppState,
     connection_id: &str,
@@ -1083,6 +1090,7 @@ enum ProviderRoute {
     Create,
     Close,
     TimedUpdate,
+    AppendNote,
     Assign,
     AssignCurrentUser,
     Restore,
@@ -1148,8 +1156,12 @@ fn resolve_provider(
             ProviderRoute::CheckoutKeyset => provider.pages_by_keyset(),
             ProviderRoute::Create => provider.descriptor().capabilities.create,
             ProviderRoute::Close => provider.descriptor().capabilities.close,
-            ProviderRoute::TimedUpdate => {
-                provider.reports_update_timing() && provider.descriptor().capabilities.update
+            ProviderRoute::TimedUpdate | ProviderRoute::AppendNote => {
+                let capabilities = provider.descriptor().capabilities;
+                provider.reports_update_timing()
+                    && capabilities.update
+                    && (route == ProviderRoute::TimedUpdate
+                        || (capabilities.notes && provider.supports_compound_note_append()))
             }
             ProviderRoute::Assign => provider.descriptor().capabilities.assignment,
             ProviderRoute::AssignCurrentUser => provider.supports_current_user_assignment(),

@@ -1122,6 +1122,10 @@ pub const TICKET_CHANGED_SINCE_READ: &str = "ticket changed since it was read";
 /// The same expected-token mismatch, worded for a remote provider's issue (HS2-9S8CV1).
 pub const ISSUE_CHANGED_SINCE_READ: &str = "issue changed since it was read";
 
+/// Safe provider diagnostic for a note response linked to the wrong feedback request.
+pub const INVALID_NOTE_RESPONSE_TARGET: &str =
+    "response_to must name a feedback request on this ticket";
+
 /// Refuse a git-provider write whose `expected_token` no longer matches `current`.
 /// Call it on the ticket read inside the ticket transaction (HS2-W3JD5K).
 fn expect_token(

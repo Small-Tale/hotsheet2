@@ -12,10 +12,11 @@ use hotsheet_plugin_host::ticket_source_mapping::{decode_filters, decode_merge_k
 use hotsheet_plugin_host::ticket_source_ticket::encode_ticket;
 use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, CAPABILITY, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE,
-    RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
+    ASSIGN_CURRENT_USER_FEATURE, CAPABILITY, COMPOUND_NOTE_APPEND_FEATURE, QUERY_AFTER_FEATURE,
+    QUERY_STREAM_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
+use hotsheet_ticketing::provider::INVALID_NOTE_RESPONSE_TARGET;
 use hotsheet_ticketing::wire::ApiTicket;
 use hotsheet_ticketing::{
     OpError, ProviderCapabilities, ProviderConnection, ProviderError, TicketProvider,
@@ -94,6 +95,9 @@ impl TicketSourceDispatcher {
         features.push(RESTORE_FEATURE.into());
         if descriptor.capabilities.update {
             features.push(UPDATE_TIMING_FEATURE.into());
+            if descriptor.capabilities.notes {
+                features.push(COMPOUND_NOTE_APPEND_FEATURE.into());
+            }
         }
         Ok(v1::TicketSourceDescription {
             connection_id: request.connection_id,
@@ -305,6 +309,9 @@ fn provider_error(error: ProviderError) -> PluginError {
             code::AUTHENTICATION,
             "provider authorization or endpoint review is required",
         ),
+        ProviderError::Conflict { message, .. } if message == INVALID_NOTE_RESPONSE_TARGET => {
+            PluginError::new(code::CONFLICT, INVALID_NOTE_RESPONSE_TARGET)
+        }
         ProviderError::Conflict { .. } => {
             let mut error = PluginError::new(code::CONFLICT, "provider rejected the operation");
             error.stale = stale;

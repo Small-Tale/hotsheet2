@@ -849,7 +849,7 @@ impl TicketProvider for GitLabProvider {
             {
                 return Err(ProviderError::Conflict {
                     ticket: native_id.into(),
-                    message: "response_to must name a feedback request on this ticket".into(),
+                    message: hotsheet_ticketing::provider::INVALID_NOTE_RESPONSE_TARGET.into(),
                 });
             }
         }

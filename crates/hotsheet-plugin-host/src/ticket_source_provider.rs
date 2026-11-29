@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest, Timestamp};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESTORE_FEATURE,
-    UPDATE_TIMING_FEATURE, UnaryMethod, method,
+    ASSIGN_CURRENT_USER_FEATURE, COMPOUND_NOTE_APPEND_FEATURE, QUERY_AFTER_FEATURE,
+    QUERY_STREAM_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -50,6 +50,7 @@ pub struct RuntimeTicketProvider {
     streams_query: bool,
     pages_by_keyset: bool,
     reports_update_timing: bool,
+    supports_compound_note_append: bool,
     supports_current_user_assignment: bool,
     supports_restore: bool,
 }
@@ -70,6 +71,7 @@ impl RuntimeTicketProvider {
             streams_query: false,
             pages_by_keyset: false,
             reports_update_timing: false,
+            supports_compound_note_append: false,
             supports_current_user_assignment: false,
             supports_restore: false,
         };
@@ -109,6 +111,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == UPDATE_TIMING_FEATURE);
+        provider.supports_compound_note_append = reply
+            .features
+            .iter()
+            .any(|feature| feature == COMPOUND_NOTE_APPEND_FEATURE);
         provider.supports_current_user_assignment = reply
             .features
             .iter()
@@ -131,6 +137,10 @@ impl RuntimeTicketProvider {
 
     pub fn reports_update_timing(&self) -> bool {
         self.reports_update_timing
+    }
+
+    pub fn supports_compound_note_append(&self) -> bool {
+        self.supports_compound_note_append
     }
 
     pub fn supports_current_user_assignment(&self) -> bool {

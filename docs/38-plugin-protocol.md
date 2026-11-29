@@ -329,6 +329,11 @@ the provider's read, token check, write, acknowledgement, and queue durations in
 nanoseconds. The host converts them to the existing HTTP `Server-Timing` phases
 and measures total time itself. `Update` keeps its original reply. Older packages
 use native routing for normal HTTP field edits when timing is unavailable.
+For a compound field update and note append, the host requires
+`compound_note_append` alongside `update_timing` and `notes`. It dispatches `UpdateTimed` followed by
+`AddNote`. Both calls use the same qualified provider and preserve native
+mutation order. The fixed invalid-feedback-target diagnostic is safe to
+return to the HTTP caller. Other provider conflict details remain redacted.
 
 The provider-scoped assignment route selects an approved package advertising
 `assignment` and dispatches `Assign`. The native fallback applies when a

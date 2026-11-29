@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use hotsheet_plugin_protocol::serve::{CallContext, Handler};
-use hotsheet_plugin_protocol::ticket_source::{QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, method};
+use hotsheet_plugin_protocol::ticket_source::{
+    QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, UPDATE_TIMING_FEATURE, method,
+};
 use hotsheet_plugin_protocol::{Payload, PluginError, code, v1};
 use hotsheet_sync::LockExt;
 
@@ -66,6 +68,10 @@ impl Handler for TicketSourceProbe {
             let request = method::DESCRIBE.decode_request(&payload)?;
             let count = self.count(&request.connection_id)?;
             let mut features = vec![count.to_string(), "update".into(), "attachments".into()];
+            if request.connection_id == "synthetic-legacy-note-timing" {
+                // HS2-5P32MR: these capabilities predate compound note error parity.
+                features.extend([UPDATE_TIMING_FEATURE.into(), "notes".into()]);
+            }
             if request.connection_id == "synthetic-stream-limit" {
                 features.extend([QUERY_STREAM_FEATURE.into(), QUERY_AFTER_FEATURE.into()]);
             }
