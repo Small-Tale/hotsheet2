@@ -593,6 +593,11 @@ by an idempotent retry, and refusals with the worktree and branch kept for a
 missing, unfetched, or diverged `origin/main`, including divergence after a
 partial cleanup.
 
+HS2-JBDXTP adds a direct Rust build link and an indirect web dependency
+link from separate registered worktrees. Both refusals preserve the retiring
+checkout and its branch, and cleanup succeeds after the web dependency is
+rewired to the independent build files.
+
 HS2-AYPN79: the cleanup suite also proves a completed reviewed handoff may be
 removed after its worker takes a later ticket, while a live claim on the original
 ticket, an unfinished handoff, dirty worktree, or open file handle still refuses

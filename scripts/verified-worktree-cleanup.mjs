@@ -2,8 +2,8 @@
 // HS2-HR3ZX4: remove only a closed ticket's verified, idle, preserved checkout.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statfsSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, statfsSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyRuns, parseTicket } from './ci-completion-proposal.mjs';
 import { isCovered } from './ci-gate.mjs';
@@ -12,6 +12,15 @@ import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.m
 const sha = /^[0-9a-f]{40}$/i;
 const operationName = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
+const dependencyRoots = [
+  ['node_modules'],
+  ['clients', 'web', 'node_modules'],
+  ['migrator', 'node_modules'],
+  ['spikes', 'kerf-webawesome', 'node_modules'],
+  ['target'],
+  ['clients', 'web', 'src-tauri', 'target'],
+];
+const pathSeparators = process.platform === 'win32' ? /[\\/]/ : /\//;
 
 export function command(binary, args, cwd, input) {
   const result = spawnSync(binary, args, {
@@ -42,20 +51,68 @@ function freeBytes(path) {
   return stat.bavail * stat.bsize;
 }
 
-function worktreeEntry(project, path, run) {
-  const entries = git(run, project, 'worktree', 'list', '--porcelain').split('\n\n');
-  const match = entries.find((entry) => {
-    const listed = /^worktree (.+)$/m.exec(entry)?.[1];
-    return listed && realpathSync(listed) === path;
-  });
+function registeredWorktrees(project, run) {
+  return git(run, project, 'worktree', 'list', '--porcelain', '-z')
+    .split('\0\0')
+    .filter(Boolean)
+    .map((entry) => {
+      const [worktree, ...fields] = entry.split('\0');
+      return { path: worktree.slice('worktree '.length), fields };
+    });
+}
+
+function worktreeEntry(entries, path) {
+  const match = entries.find((entry) => existsSync(entry.path) && realpathSync(entry.path) === path);
   requireProof(match, 'worktree is not registered; unknown ownership');
-  requireProof(!/^locked(?: |$)/m.test(match), 'worktree is locked by a worker or agent session');
-  requireProof(!/^prunable(?: |$)/m.test(match), 'worktree registration is interrupted or stale');
-  const branch = /^branch refs\/heads\/(.+)$/m.exec(match)?.[1];
+  requireProof(!match.fields.some((field) => /^locked(?: |$)/.test(field)), 'worktree is locked by a worker or agent session');
+  requireProof(!match.fields.some((field) => /^prunable(?: |$)/.test(field)), 'worktree registration is interrupted or stale');
+  const branch = match.fields.find((field) => field.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length);
   requireProof(branch && branch !== 'main', 'worktree has no removable ticket branch');
-  const head = /^HEAD ([0-9a-f]{40})$/im.exec(match)?.[1];
-  requireProof(head, 'worktree has no exact HEAD commit');
+  const head = match.fields.find((field) => field.startsWith('HEAD '))?.slice('HEAD '.length);
+  requireProof(head && sha.test(head), 'worktree has no exact HEAD commit');
   return { branch, head: head.toLowerCase() };
+}
+
+// HS2-JBDXTP: realpath alone hides intermediate links into the retiring worktree.
+function traversesDirectory(path, directory) {
+  let current = parse(path).root;
+  let remaining = path.slice(current.length).split(pathSeparators);
+  let followed = 0;
+  while (remaining.length) {
+    const segment = remaining.shift();
+    if (!segment || segment === '.') continue;
+    if (segment === '..') {
+      current = dirname(current);
+      continue;
+    }
+    const next = join(current, segment);
+    const entry = lstatSync(next, { bigint: true, throwIfNoEntry: false });
+    if (entry?.isDirectory()) {
+      if (entry.dev === directory.dev && entry.ino === directory.ino) return true;
+      current = next;
+      continue;
+    }
+    // A path with too many links cannot be used as a build root.
+    if (!entry?.isSymbolicLink() || ++followed > 40) return false;
+    let target = readlinkSync(next);
+    if (isAbsolute(target)) {
+      current = parse(target).root;
+      target = target.slice(current.length);
+    }
+    remaining = target.split(pathSeparators).concat(remaining);
+  }
+  return false;
+}
+
+function independentDependencyRoots(entries, retiring) {
+  const directory = lstatSync(retiring, { bigint: true });
+  for (const entry of entries) {
+    if (!existsSync(entry.path) || realpathSync(entry.path) === retiring) continue;
+    for (const root of dependencyRoots) {
+      const consumer = join(entry.path, ...root);
+      requireProof(!traversesDirectory(consumer, directory), `another registered worktree depends on this worktree through ${consumer}`);
+    }
+  }
 }
 
 function ticketIdentity(project, store, slug, run) {
@@ -580,7 +637,8 @@ export function cleanup(options, { run = command } = {}) {
   requireProof(existsSync(path), 'worktree is missing without a cleanup intent');
   const resolved = realpathSync(path);
   requireProof(resolved === path, 'worktree path is a symlink or changed');
-  const { branch, head } = worktreeEntry(project, path, run);
+  const registered = registeredWorktrees(project, run);
+  const { branch, head } = worktreeEntry(registered, path);
   requireProof(
     !git(run, path, 'status', '--porcelain=v1', '--untracked-files=all'),
     'worktree has tracked or non-ignored untracked edits',
@@ -615,6 +673,7 @@ export function cleanup(options, { run = command } = {}) {
     run('git', ['merge-base', '--is-ancestor', head, remote], project).status === 0 || options.operation,
     'source commit is not preserved on origin/main or an integration archive ref',
   );
+  independentDependencyRoots(registered, path);
   liveHandles(path, project, run);
   if (options.dryRun) return { state: 'verified', branch, head, shipping, ciRun: ci.id };
   if (superseded || retiredCode) {

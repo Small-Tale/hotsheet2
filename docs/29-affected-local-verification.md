@@ -454,7 +454,10 @@ and covering green `main` CI immediately before removal. It uses ordinary
 from `git ls-remote`, never the primary checkout's possibly lagging local `main`
 or a stale tracking ref; a reviewed handoff may instead be preserved by its
 archive ref. A missing, unfetched, or diverged `origin/main` refuses before any
-mutation. Ignored `target/` output leaves with the worktree. The JSON result
+mutation. Cleanup also refuses if a standard Node or Rust build directory in
+another registered worktree resolves through the retiring worktree, including
+intermediate links on the way to a dependency stored elsewhere (HS2-JBDXTP).
+Ignored `target/` output leaves with an eligible worktree. The JSON result
 reports each mutation in `mutations` (`worktree`: `removed` or `already_removed`;
 `branch`: `removed`, `preserved`, `absent`, or `verified` on a dry run). If the
 worktree was removed but the branch was preserved, `state` is `partial`, a

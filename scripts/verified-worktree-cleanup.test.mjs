@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanup, command } from './verified-worktree-cleanup.mjs';
@@ -361,6 +361,55 @@ test('HS2-HR3ZX4 removes only a clean verified direct worktree and branch', () =
   assert.equal(existsSync(f.worktree), false);
   assert.equal(command('git', ['show-ref', '--verify', '--quiet', `refs/heads/${f.branch}`], f.project).status, 1);
   assert.equal(cleanup(f.options, { run: f.run }).state, 'already_removed');
+});
+
+test('HS2-JBDXTP refuses removal when another checkout uses the retiring Rust target', () => {
+  const f = fixture();
+  f.phase(null);
+  const target = join(f.worktree, 'target');
+  mkdirSync(target);
+  const consumer = join(f.root, 'consumer with spaces');
+  git(f.project, 'worktree', 'add', '--detach', consumer);
+  symlinkSync(target, join(consumer, 'target'), 'junction');
+  for (const dryRun of [true, false]) {
+    assert.throws(() => cleanup({ ...f.options, dryRun }, { run: f.run }), /another registered worktree depends/);
+  }
+  assert.equal(existsSync(target), true);
+  assert.equal(git(f.project, 'rev-parse', f.branch), f.source);
+  assert.equal(existsSync(join(f.common, 'hotsheet-worktree-cleanup')), false);
+});
+
+test('HS2-JBDXTP finds an intermediate checkout even when the final dependency is elsewhere', () => {
+  const f = fixture();
+  f.phase(null);
+  const consumer = join(f.root, 'consumer');
+  git(f.project, 'worktree', 'add', '--detach', consumer);
+  mkdirSync(join(consumer, 'clients', 'web'), { recursive: true });
+  const outside = join(f.root, 'independent dependencies');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'package.txt'), 'synthetic dependency\n');
+
+  const bridge = join(f.root, 'dependency bridge');
+  mkdirSync(join(f.worktree, 'target'));
+  symlinkSync(join(f.worktree, 'target'), bridge, 'junction');
+  symlinkSync(outside, join(f.worktree, 'target', 'packages'), 'junction');
+  const dependency = join(consumer, 'clients', 'web', 'node_modules');
+  symlinkSync(join(bridge, 'packages'), dependency, 'junction');
+
+  assert.equal(realpathSync(dependency), realpathSync(outside));
+  assert.throws(() => cleanup(f.options, { run: f.run }), /another registered worktree depends/);
+  assert.equal(git(f.project, 'rev-parse', f.branch), f.source);
+  unlinkSync(dependency);
+  symlinkSync(outside, dependency, 'junction');
+  const spike = join(consumer, 'spikes', 'kerf-webawesome');
+  mkdirSync(spike, { recursive: true });
+  const spikeDependency = join(spike, 'node_modules');
+  symlinkSync(join(bridge, 'packages'), spikeDependency, 'junction');
+  assert.throws(() => cleanup(f.options, { run: f.run }), /kerf-webawesome/);
+  unlinkSync(spikeDependency);
+  assert.equal(cleanup(f.options, { run: f.run }).state, 'removed');
+  assert.equal(readFileSync(join(dependency, 'package.txt'), 'utf8'), 'synthetic dependency\n');
+  assert.equal(existsSync(f.worktree), false);
 });
 
 test('HS2-HR3ZX4 refuses dirty, locked, claimed, active, and unmerged worktrees', () => {
