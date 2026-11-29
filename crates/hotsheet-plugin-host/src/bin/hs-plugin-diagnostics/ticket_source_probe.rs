@@ -27,8 +27,7 @@ struct ProbeUpload {
 impl TicketSourceProbe {
     fn read_ticket(&self, reference: &v1::TicketSourceRef) -> v1::TicketSourceTicket {
         self.tickets
-            .lock()
-            .expect("ticket-source probe mutex")
+            .lock_or_recover()
             .get(&(reference.connection_id.clone(), reference.native_id.clone()))
             .cloned()
             .unwrap_or_else(|| sample_ticket(reference))
@@ -149,7 +148,7 @@ impl Handler for TicketSourceProbe {
                 .ticket
                 .ok_or_else(|| PluginError::invalid_argument("missing ticket"))?;
             self.count(&reference.connection_id)?;
-            let mut tickets = self.tickets.lock().expect("ticket-source probe mutex");
+            let mut tickets = self.tickets.lock_or_recover();
             let ticket = tickets
                 .entry((reference.connection_id.clone(), reference.native_id.clone()))
                 .or_insert_with(|| sample_ticket(&reference));
@@ -176,7 +175,7 @@ impl Handler for TicketSourceProbe {
             self.count(&ticket.connection_id)?;
             let connection_id = ticket.connection_id.clone();
             let upload_id = format!("{}:{}", connection_id, attachment.id);
-            self.uploads.lock().expect("probe upload mutex").insert(
+            self.uploads.lock_or_recover().insert(
                 upload_id.clone(),
                 ProbeUpload {
                     connection_id: connection_id.clone(),
@@ -199,7 +198,7 @@ impl Handler for TicketSourceProbe {
             let chunk = request
                 .chunk
                 .ok_or_else(|| PluginError::invalid_argument("missing chunk"))?;
-            let mut uploads = self.uploads.lock().expect("probe upload mutex");
+            let mut uploads = self.uploads.lock_or_recover();
             let pending = uploads
                 .get_mut(&upload.upload_id)
                 .ok_or_else(|| PluginError::invalid_argument("unknown upload"))?;
@@ -217,8 +216,7 @@ impl Handler for TicketSourceProbe {
             let upload = method::COMMIT_ATTACHMENT_UPLOAD.decode_request(&payload)?;
             let pending = self
                 .uploads
-                .lock()
-                .expect("probe upload mutex")
+                .lock_or_recover()
                 .remove(&upload.upload_id)
                 .ok_or_else(|| PluginError::invalid_argument("unknown upload"))?;
             if pending.connection_id != upload.connection_id
@@ -227,8 +225,7 @@ impl Handler for TicketSourceProbe {
                 return Err(PluginError::invalid_argument("incomplete upload"));
             }
             self.received
-                .lock()
-                .expect("probe received mutex")
+                .lock_or_recover()
                 .insert(upload.upload_id, pending.data);
             let mut ticket = self.read_ticket(&pending.ticket);
             ticket.attachments.push(pending.attachment);
@@ -246,12 +243,7 @@ impl Handler for TicketSourceProbe {
                     .map_err(|error| PluginError::unavailable(error.to_string()))
             };
             let upload_id = format!("{}:{}", reference.connection_id, request.attachment_id);
-            if let Some(bytes) = self
-                .received
-                .lock()
-                .expect("probe received mutex")
-                .get(&upload_id)
-            {
+            if let Some(bytes) = self.received.lock_or_recover().get(&upload_id) {
                 for (index, part) in bytes.chunks(1024 * 1024).enumerate() {
                     append((index * 1024 * 1024) as u64, part.to_vec())?;
                 }

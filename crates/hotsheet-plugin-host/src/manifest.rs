@@ -13,13 +13,14 @@ pub const MANIFEST_FILE: &str = "manifest.toml";
 
 /// Standalone packages place the ticket-source tree beside the actual CLI or server `bin`.
 pub fn installed_ticket_source_root(executable: &Path) -> Option<PathBuf> {
-    let executable = executable.canonicalize().ok()?;
+    let executable = hotsheet_sync::paths::canonicalize(executable).ok()?;
     let bin = executable.parent()?;
     if bin.file_name()? != "bin" {
         return None;
     }
     let root = bin.parent()?.join("share/hotsheet2/ticket-sources");
-    (root.is_dir() && root.canonicalize().ok().as_ref() == Some(&root)).then_some(root)
+    (root.is_dir() && hotsheet_sync::paths::canonicalize(&root).ok().as_ref() == Some(&root))
+        .then_some(root)
 }
 
 /// Capabilities a code-bearing plugin may declare.

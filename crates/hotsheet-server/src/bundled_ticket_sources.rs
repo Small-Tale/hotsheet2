@@ -6,6 +6,7 @@ use std::sync::Arc;
 use hotsheet_plugin_host::manifest::CodePluginManifest;
 pub use hotsheet_plugin_host::manifest::installed_ticket_source_root as installed_root;
 use hotsheet_plugin_host::{HostConfig, PluginHost};
+use hotsheet_sync::paths::canonicalize;
 
 pub const DESKTOP_TICKET_SOURCES_ENV: &str = "HOTSHEET_DESKTOP_TICKET_SOURCES";
 
@@ -14,9 +15,7 @@ const IDS: [&str; 3] = ["github", "gitlab", "jira"];
 /// Loads all three provider manifests before making the registry available.
 /// Discovery leaves the host's normal digest approval in place for every executable.
 pub fn discover(home: &Path, root: &Path) -> Result<Arc<PluginHost>, String> {
-    let root = root
-        .canonicalize()
-        .map_err(|_| "bundled ticket-source directory is unavailable")?;
+    let root = canonicalize(root).map_err(|_| "bundled ticket-source directory is unavailable")?;
     let host = PluginHost::new(HostConfig::new(
         home.to_path_buf(),
         "hotsheet-server",
@@ -26,8 +25,8 @@ pub fn discover(home: &Path, root: &Path) -> Result<Arc<PluginHost>, String> {
         let dir = root.join(id);
         let manifest_path = dir.join("manifest.toml");
         if !dir.is_dir()
-            || dir.canonicalize().ok().as_ref() != Some(&dir)
-            || manifest_path.canonicalize().ok().as_ref() != Some(&manifest_path)
+            || canonicalize(&dir).ok().as_ref() != Some(&dir)
+            || canonicalize(&manifest_path).ok().as_ref() != Some(&manifest_path)
         {
             return Err(format!("invalid bundled {id} manifest location"));
         }
@@ -39,7 +38,7 @@ pub fn discover(home: &Path, root: &Path) -> Result<Arc<PluginHost>, String> {
         let program = manifest
             .resolve_program(&dir)
             .map_err(|_| format!("bundled {id} executable is unavailable"))?;
-        if program.canonicalize().ok().as_ref() != Some(&program) {
+        if canonicalize(&program).ok().as_ref() != Some(&program) {
             return Err(format!("invalid bundled {id} executable location"));
         }
         host.register(&dir)
@@ -59,9 +58,7 @@ mod tests {
     #[test]
     fn hs2_5p32mr_installed_root_follows_the_relocated_executable() {
         let temp = tempfile::tempdir().expect("temporary install folder");
-        let install = temp
-            .path()
-            .canonicalize()
+        let install = canonicalize(temp.path())
             .expect("canonical path")
             .join("stage");
         let relative_server = format!("bin/hotsheet-server{}", std::env::consts::EXE_SUFFIX);

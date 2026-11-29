@@ -237,12 +237,13 @@ fn hs2_0m14ys_negotiating_protobuf_does_not_excuse_failed_ticket_source_methods(
     let check = cli(&home, &["plugin", "verify", "diag"]);
     let (stdout, stderr) = text(&check);
     assert!(!check.status.success(), "{stdout}\n{stderr}");
+    // The synthetic runtime probe implements Configure and Query, but not ParseNativeId.
     assert!(
-        stderr.contains("over json: ticket_source.Query failed (unsupported)"),
+        stderr.contains("over json: ticket_source.ParseNativeId failed (unsupported)"),
         "{stderr}"
     );
     assert!(
-        stderr.contains("over protobuf: ticket_source.Query failed (unsupported)"),
+        stderr.contains("over protobuf: ticket_source.ParseNativeId failed (unsupported)"),
         "{stderr}"
     );
     assert!(!stdout.contains("passed verification"), "{stdout}");

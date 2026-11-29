@@ -169,7 +169,7 @@ impl PluginHost {
         let dir = root.join(id);
         let manifest = CodePluginManifest::load(&dir).ok()?;
         if manifest.capabilities != [ticket_source::CAPABILITY]
-            || dir.canonicalize().ok().as_ref() != Some(&dir)
+            || hotsheet_sync::paths::canonicalize(&dir).ok().as_ref() != Some(&dir)
             || manifest.resolve_program(&dir).is_err()
         {
             return None;
