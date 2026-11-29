@@ -3,6 +3,7 @@ import { expect, test, webkit } from '@playwright/test';
 import type { FullTicket, ToolConnection } from '../src/api';
 import { slotted } from './browser-slot';
 import { insecureOriginProxy, remoteOrigin } from './insecure-origin';
+import { backOnPhone, phoneTicketView } from './phone-stack';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 for (const width of [390, 1280]) {
@@ -155,8 +156,9 @@ for (const width of [390, 1280]) {
       await expect(composer.getByRole('button', { name: 'Remove discarded.txt' })).toBeVisible();
       await composer.getByRole('button', { name: 'Cancel' }).click();
       for (const [index, filename] of filenames.entries()) {
+        const title = `LAN attachment ${index + 1}`;
         await newTicket.click();
-        await composer.getByRole('textbox', { name: 'Ticket Title' }).fill(`LAN attachment ${index + 1}`);
+        await composer.getByRole('textbox', { name: 'Ticket Title' }).fill(title);
         await expect(composer.getByRole('button', { name: 'Remove discarded.txt' })).toHaveCount(0);
         await composer.getByLabel('Drop or browse attachments for new ticket', { exact: true }).setInputFiles(
           [filename, `extra-${filename}`].map((name) => ({
@@ -169,14 +171,13 @@ for (const width of [390, 1280]) {
         if (index === 1) await composer.screenshot({ path: testInfo.outputPath(`LAN-attachment-draft-${width}.png`) });
         await composer.getByRole('button', { name: 'Create ticket' }).click();
         await expect(composer).toBeHidden();
-        // New tickets open their details editor in the mobile inspector overlay (HS2-QFW2A7).
         if (width === 390) {
-          await expect(page.getByRole('option', { name: new RegExp(`LAN attachment ${index + 1}`) })).toHaveAttribute(
-            'aria-selected',
-            'true',
-          );
-          await expect(page.getByRole('textbox', { name: 'Ticket details' })).toBeVisible();
-          await page.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
+          // Creating a ticket pushes its open Details editor onto the phone stack (HS2-QFW2A7).
+          const reader = phoneTicketView(page);
+          await expect(reader.getByRole('heading', { name: title, exact: true })).toBeVisible();
+          await expect(reader.getByRole('textbox', { name: 'Ticket details' })).toBeVisible();
+          await backOnPhone(page);
+          await expect(page.getByRole('option', { name: new RegExp(title) })).toBeVisible();
         } else await expect(page.getByRole('textbox', { name: 'Ticket details' })).toBeVisible();
         if (index === 1) {
           await expect.poll(() => uploads.length).toBe(3);
