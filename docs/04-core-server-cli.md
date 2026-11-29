@@ -1124,6 +1124,8 @@ hotsheet github-connect acme/repo --credential github-app-<id> --attachment-repo
 hotsheet provider-connect gitlab acme/app --credential gitlab-key --checkout <checkout-id> --default
 hotsheet provider-connect jira APP --credential jira-key --site https://acme.atlassian.net --email dev@example.com --checkout <checkout-id>
 hotsheet provider-connect jira OPS --account jira-key --checkout <checkout-id>  # reuse a sign-in: credential, site, email
+hotsheet provider-attach-plugin example-ticket-source memory://sample --checkout <checkout-id>
+hotsheet provider-get <plugin-connection> SAMPLE-1 --checkout <checkout-id>
 hotsheet provider-attach github-main 42 screenshot.png log.txt   # upload through the provider (one batch)
 hotsheet provider-ls github-main
 hotsheet provider-get github-main 42

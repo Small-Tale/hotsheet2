@@ -21,6 +21,8 @@ pub mod note_trailer;
 pub mod source_connect;
 
 pub use native_id::unqualified_native_id;
+mod installed_source;
+pub use installed_source::{InstalledSourceSettings, InstalledTicketSources, is_installed_source};
 pub use runtime_provider::open_runtime_provider;
 
 pub use github::{
@@ -85,6 +87,7 @@ pub fn live_provider(
 /// a transport, resolving credentials, or reading provider tickets (HS2-FG7ZMF).
 pub fn descriptor(connection: &ProviderConnection) -> Result<ProviderDescriptor, ProviderError> {
     match connection.provider.as_str() {
+        provider if is_installed_source(provider) => installed_source::descriptor(connection),
         "github" => Ok(GitHubConfig::from_connection(connection, String::new())?.descriptor()),
         "jira" => Ok(JiraConfig::from_connection(connection, String::new())?.descriptor()),
         "gitlab" => Ok(GitLabConfig::from_connection(connection, String::new())?.descriptor()),
@@ -102,6 +105,12 @@ pub fn updated_connections(
     mut connection: ProviderConnection,
     replacing: Option<&str>,
 ) -> Result<Vec<ProviderConnection>, ProviderError> {
+    if is_installed_source(&connection.provider) {
+        return Err(ProviderError::Unsupported {
+            connection_id: connection.id,
+            capability: "generic configuration of an installed ticket source",
+        });
+    }
     if connection.provider == "git" {
         return Err(ProviderError::Conflict {
             ticket: connection.id,

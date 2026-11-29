@@ -309,6 +309,13 @@ value, and row limit. It rejects an oversized reply, then merges accepted rows
 with the other checkout sources. Packages without this feature keep the native
 checkout read path. Jira with a pending-write outbox uses the native overlay.
 
+A machine-installed third-party connection records the approved package digest
+and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the
+package and settings before resolving credential references. It confirms the link
+and enabled record around the read. See
+[Machine-installed ticket sources](16-external-sync-interface.md#machine-installed-ticket-sources-hs2-wthn4k)
+for the headless lifecycle.
+
 For the first-party sources, the host projects only the provider's endpoint and
 identity settings and supported GitHub attachment settings into `Configure`.
 Setting values are JSON-encoded strings. The resolved token uses the `credential`

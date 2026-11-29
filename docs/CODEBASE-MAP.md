@@ -665,6 +665,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     test-support/workspace_bin.rs # not a crate: the only way integration tests locate workspace binaries; per-build snapshot of private copies (APFS clones) of the profile's executables, built by exactly one process under test-bin-snapshots/.lock so a concurrent Cargo command's uplift cannot remove them mid-test (HS2-4TCTEW; pinned by hotsheet-cli/tests/workspace_bin_policy.rs)
     test-support/fixture_program.rs # not a crate: the portable fixture program (`hs-fake-agent`) for tests that spawn a real process instead of /bin/sh, /bin/echo or /bin/sleep, so they run on Windows (HS2-6EW369; pinned by hotsheet-cli/tests/unix_program_policy.rs, whose baseline of older Unix-path tests only decreases)
     hotsheet-extsync/          # Direct authoritative external providers (network deps, no terminals)
+      src/installed_source.rs  # Machine-installed package digest and settings, checkout attachment, scoped CLI/HTTP read admission (HS2-WTHN4K)
       bundled/               # First-party provider manifests; desktop preparation stages each with its release executable (HS2-5P32MR)
       src/plugin_dispatch.rs # first-party runtime provider bindings, typed scoped reads and mutations, chunked upload staging, and separate GitHub/GitLab/Jira entry points (HS2-PJQ0MQ, HS2-5P32MR)
       src/runtime_provider.rs # first-party runtime adapter for existing connection records and host-resolved credentials (HS2-5P32MR)

@@ -80,7 +80,10 @@ fn hs2_0m14ys_sample_scopes_requests_and_resumes_in_both_transports() {
                 )
                 .expect("describe")
                 .features,
-            vec!["watch"]
+            vec![
+                "watch",
+                hotsheet_plugin_protocol::ticket_source::QUERY_AFTER_FEATURE
+            ]
         );
         let tickets = session
             .call(
@@ -103,6 +106,41 @@ fn hs2_0m14ys_sample_scopes_requests_and_resumes_in_both_transports() {
             session.call(&method::GET, reference, None).expect("get"),
             *ticket
         );
+        let mut page = v1::TicketSourceQueryAfterRequest {
+            connection_id: session.connection_id().to_owned(),
+            limit: 1,
+            ..Default::default()
+        };
+        let first = session
+            .call(&method::QUERY_AFTER, &page, None)
+            .expect("keyset page");
+        assert!(first.exhausted);
+        assert_eq!(first.items[0].ticket.as_ref(), Some(ticket));
+        page.after = Some(v1::TicketSourceMergeKey {
+            ticket: Some(reference.clone()),
+            ..Default::default()
+        });
+        let resumed = session
+            .call(&method::QUERY_AFTER, &page, None)
+            .expect("keyset resume");
+        assert!(resumed.exhausted);
+        assert!(
+            resumed.items.is_empty(),
+            "resuming at the only row must not repeat it"
+        );
+        let summary = session
+            .call(
+                &method::SUMMARY,
+                &v1::TicketSourceSummaryRequest {
+                    connection_id: session.connection_id().to_owned(),
+                    day_starts: vec!["2026-01-01T00:00:00Z".into(), "2026-01-02T00:00:00Z".into()],
+                    ..Default::default()
+                },
+                None,
+            )
+            .expect("summary");
+        assert_eq!(summary.total, 1);
+        assert_eq!(summary.completion_trend, vec![0]);
         let unsupported = session
             .call(
                 &method::DELETE_NOTE,

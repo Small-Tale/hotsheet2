@@ -127,6 +127,7 @@ impl Cmd {
             | GithubRecover(_)
             | GithubWebhookSetup { .. }
             | ProviderConnect(_)
+            | ProviderAttachPlugin(_)
             | ProviderAttach { .. }
             | ProviderLs { .. }
             | ProviderGet { .. }

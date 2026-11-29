@@ -46,13 +46,18 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             secret_ref,
         } => cmd_github_webhook_setup(path, &connection, &secret_ref),
         Cmd::ProviderConnect(args) => cmd_provider_connect(path, args),
+        Cmd::ProviderAttachPlugin(args) => cmd_provider_attach_plugin(path, args),
         Cmd::ProviderAttach {
             connection,
             id,
             files,
         } => cmd_provider_attach(path, &connection, &id, &files),
         Cmd::ProviderLs { connection } => cmd_provider_ls(path, &connection),
-        Cmd::ProviderGet { connection, id } => cmd_provider_get(path, &connection, &id),
+        Cmd::ProviderGet {
+            connection,
+            id,
+            checkout,
+        } => cmd_provider_get(path, &connection, &id, checkout.as_deref()),
         Cmd::FeedbackSynthesis { command } => match command {
             FeedbackSynthesisCmd::Prepare { connections } => {
                 cmd_feedback_synthesis_prepare(path, &connections)
@@ -813,10 +818,77 @@ pub(crate) fn cmd_provider_ls(path: &Path, connection: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn cmd_provider_get(path: &Path, connection: &str, id: &str) -> Result<()> {
-    let ticket = configured_provider(path, connection)?.get(id)?;
+pub(crate) fn cmd_provider_get(
+    path: &Path,
+    connection: &str,
+    id: &str,
+    checkout: Option<&str>,
+) -> Result<()> {
+    let ticket = if let Some(checkout) = checkout {
+        with_installed_sources(path, |sources| {
+            Ok(sources.read(checkout, connection, |provider| provider.get(id))?)
+        })?
+    } else {
+        configured_provider(path, connection)?.get(id)?
+    };
     println!("{}", serde_json::to_string_pretty(&ticket)?);
     Ok(())
+}
+
+#[derive(Args)]
+pub(crate) struct InstalledProviderAttachArgs {
+    /// Machine-installed code plugin id.
+    package: String,
+    /// Provider-native project locator.
+    locator: String,
+    /// An existing checkout id, alias, or root.
+    #[arg(long)]
+    checkout: String,
+    /// JSON file with manifest-declared settings and scoped credential references.
+    #[arg(long)]
+    settings: Option<PathBuf>,
+    /// Emit the resulting connection id as JSON.
+    #[arg(long)]
+    json: bool,
+}
+
+fn cmd_provider_attach_plugin(path: &Path, args: InstalledProviderAttachArgs) -> Result<()> {
+    let values = match args.settings {
+        Some(path) => serde_json::from_slice(&std::fs::read(path)?)
+            .map_err(|_| anyhow::anyhow!("invalid installed ticket-source settings JSON"))?,
+        None => hotsheet_extsync::InstalledSourceSettings::default(),
+    };
+    let row = with_installed_sources(path, |sources| {
+        Ok(sources.attach(&args.checkout, &args.package, &args.locator, values)?)
+    })?;
+    if args.json {
+        println!(
+            "{}",
+            serde_json::json!({"connection_id": row.id, "disabled": row.disabled})
+        );
+    } else {
+        println!("Attached '{}' to checkout '{}'.", row.id, args.checkout);
+    }
+    Ok(())
+}
+
+fn with_installed_sources<T>(
+    path: &Path,
+    run: impl FnOnce(&hotsheet_extsync::InstalledTicketSources<'_, OsKeychain>) -> Result<T>,
+) -> Result<T> {
+    let store = FsStore::open(path)?;
+    let home = hotsheet_plugins::hotsheet_home();
+    let providers = ProviderConfigRegistry::for_store_in(&home, store.root())?;
+    let checkouts = CheckoutRegistry::new(home.join("checkouts.json"));
+    let keys = KeyRegistry::new(&home, OsKeychain);
+    run(&hotsheet_extsync::InstalledTicketSources::new(
+        &home,
+        &providers,
+        &checkouts,
+        &keys,
+        "hotsheet-cli",
+        env!("CARGO_PKG_VERSION"),
+    ))
 }
 
 pub(crate) fn cmd_feedback_synthesis_prepare(path: &Path, connections: &[String]) -> Result<()> {
@@ -2029,6 +2101,9 @@ pub(crate) fn configured_provider(
             connection_id: connection_id.into(),
         }
         .into());
+    }
+    if hotsheet_extsync::is_installed_source(&connection.provider) {
+        bail!("installed ticket sources require a checkout; use provider-get --checkout");
     }
     let home = hotsheet_plugins::hotsheet_home();
     let keys = KeyRegistry::new(&home, OsKeychain);

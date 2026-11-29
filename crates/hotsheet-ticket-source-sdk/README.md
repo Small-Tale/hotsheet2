@@ -20,7 +20,6 @@ cp crates/hotsheet-ticket-source-sdk/example/manifest.toml ticket-source-sample/
 cp target/debug/hs-example-ticket-source ticket-source-sample/
 hotsheet-cli plugin install ./ticket-source-sample
 hotsheet-cli plugin verify example-ticket-source
-hotsheet-cli plugin remove example-ticket-source
 ```
 
 Install displays the package's executable, capabilities, declared settings and
@@ -31,9 +30,21 @@ decision. The plugin runs with the user's privileges, so inspect the executable
 and package before approval.
 
 The sample has one in-memory ticket, `SAMPLE-1`, and declares no settings or secrets.
-Its ordinary locator is `memory://sample`. The install and verification commands
-operate on the machine package. Headless project attachment and activation are
-tracked in HS2-WTHN4K.
+Its ordinary locator is `memory://sample`. After registering a disposable
+checkout, try the complete headless lifecycle (HS2-WTHN4K).
+
+```sh
+hotsheet-cli provider-attach-plugin example-ticket-source memory://sample --checkout <checkout>
+hotsheet-cli provider-enable <connection-id>
+hotsheet-cli provider-get <connection-id> SAMPLE-1 --checkout <checkout>
+hotsheet-cli provider-disable <connection-id>
+hotsheet-cli provider-remove <connection-id>
+hotsheet-cli plugin remove example-ticket-source
+```
+
+The sample supports unfiltered queries ordered by ID, creation time, or update
+time on both transports. Its checkout keyset and counts return the one synthetic
+ticket.
 
 ## Implement the source
 

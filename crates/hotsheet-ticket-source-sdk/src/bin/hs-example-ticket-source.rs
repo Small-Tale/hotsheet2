@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::io;
 use std::sync::RwLock;
 
+use hotsheet_plugin_protocol::ticket_source::QUERY_AFTER_FEATURE;
 use hotsheet_ticket_source_sdk::{
     CallContext, PluginError, Stream, TicketSource, Transport, VERIFICATION_CONNECTION_ID,
     VERIFICATION_LOCATOR, code, method, v1,
@@ -12,6 +13,7 @@ use hotsheet_ticket_source_sdk::{
 const LOCATOR: &str = "memory://sample";
 const TICKET_ID: &str = "SAMPLE-1";
 const CURSOR: &str = "sample-upsert";
+const SAMPLE_TIME: &str = "2026-01-01T00:00:00Z";
 
 #[derive(Default)]
 struct Sample {
@@ -67,7 +69,7 @@ impl Sample {
         self.confirm_scope(&request.connection_id)?;
         Ok(v1::TicketSourceDescription {
             connection_id: request.connection_id,
-            features: vec!["watch".to_owned()],
+            features: vec!["watch".to_owned(), QUERY_AFTER_FEATURE.to_owned()],
             query_fields: Vec::new(),
         })
     }
@@ -92,12 +94,8 @@ impl Sample {
         _: &CallContext,
     ) -> Result<v1::TicketSourceTickets, PluginError> {
         self.confirm_scope(&request.connection_id)?;
-        if request
-            .filters
-            .is_some_and(|filters| filters != v1::TicketSourceFilters::default())
-            || request.page_after.is_some()
-            || request.after_key.is_some()
-        {
+        unfiltered_order(request.filters)?;
+        if request.page_after.is_some() || request.after_key.is_some() {
             return Err(PluginError::unsupported(
                 "sample query filter or pagination",
             ));
@@ -108,6 +106,44 @@ impl Sample {
             vec![ticket(request.connection_id)]
         };
         Ok(v1::TicketSourceTickets { tickets })
+    }
+
+    fn query_after(
+        &self,
+        request: v1::TicketSourceQueryAfterRequest,
+        _: &CallContext,
+    ) -> Result<v1::TicketSourceKeysetPage, PluginError> {
+        self.confirm_scope(&request.connection_id)?;
+        let (sort, descending) = unfiltered_order(request.filters)?;
+        let has_candidate = request
+            .after
+            .is_none_or(|after| comes_after(&request.connection_id, &sort, descending, after));
+        let mut items = Vec::new();
+        if has_candidate && request.limit != 0 {
+            items.push(v1::TicketSourceKeysetItem {
+                ticket: Some(ticket(request.connection_id)),
+                resume: None,
+            });
+        }
+        Ok(v1::TicketSourceKeysetPage {
+            items,
+            exhausted: !has_candidate || request.limit != 0,
+        })
+    }
+
+    fn summary(
+        &self,
+        request: v1::TicketSourceSummaryRequest,
+        _: &CallContext,
+    ) -> Result<v1::TicketSourceSummary, PluginError> {
+        self.confirm_scope(&request.connection_id)?;
+        Ok(v1::TicketSourceSummary {
+            total: 1,
+            queued: 1,
+            open: 1,
+            completion_trend: vec![0; request.day_starts.len().saturating_sub(1)],
+            ..Default::default()
+        })
     }
 
     fn get(
@@ -143,6 +179,45 @@ impl Sample {
     }
 }
 
+/// The sample is unfiltered and implements the shared identity and timestamp orders.
+fn unfiltered_order(
+    filters: Option<v1::TicketSourceFilters>,
+) -> Result<(String, bool), PluginError> {
+    let mut filters = filters.unwrap_or_default();
+    let sort = filters.sort.take().unwrap_or_else(|| "id".into());
+    let descending = std::mem::take(&mut filters.descending);
+    if filters != v1::TicketSourceFilters::default()
+        || !matches!(sort.as_str(), "id" | "created" | "updated")
+    {
+        return Err(PluginError::unsupported("sample query filter or order"));
+    }
+    Ok((sort, descending))
+}
+
+fn comes_after(
+    connection_id: &str,
+    sort: &str,
+    descending: bool,
+    after: v1::TicketSourceMergeKey,
+) -> bool {
+    let prior = after.ticket.unwrap_or_default();
+    let order = match sort {
+        "created" => SAMPLE_TIME.cmp(&after.created_at),
+        "updated" => SAMPLE_TIME.cmp(&after.updated_at),
+        _ => std::cmp::Ordering::Equal,
+    }
+    .then_with(|| TICKET_ID.cmp(&prior.native_id))
+    .then_with(|| {
+        format!("{connection_id}:{TICKET_ID}")
+            .cmp(&format!("{}:{}", prior.connection_id, prior.native_id))
+    });
+    if descending {
+        order.is_lt()
+    } else {
+        order.is_gt()
+    }
+}
+
 fn ticket_ref(connection_id: String) -> v1::TicketSourceRef {
     v1::TicketSourceRef {
         connection_id,
@@ -159,8 +234,8 @@ fn ticket(connection_id: String) -> v1::TicketSourceTicket {
         category: "task".to_owned(),
         priority: "default".to_owned(),
         status: "not_started".to_owned(),
-        created_at: "2026-01-01T00:00:00Z".to_owned(),
-        updated_at: "2026-01-01T00:00:00Z".to_owned(),
+        created_at: SAMPLE_TIME.to_owned(),
+        updated_at: SAMPLE_TIME.to_owned(),
         created_by: Some(v1::TicketSourceActor {
             role: "system".to_owned(),
             ..Default::default()
@@ -175,6 +250,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unary(&method::DESCRIBE, Sample::describe)
         .unary(&method::PARSE_NATIVE_ID, Sample::parse)
         .unary(&method::QUERY, Sample::query)
+        .unary(&method::QUERY_AFTER, Sample::query_after)
+        .unary(&method::SUMMARY, Sample::summary)
         .unary(&method::GET, Sample::get)
         .stream(&method::WATCH, Sample::watch)
         .serve(

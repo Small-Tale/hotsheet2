@@ -155,7 +155,25 @@ impl TrustStore {
 
     /// Checks that `dir` still matches `id`'s approval.
     pub fn check(&self, id: &str, dir: &Path) -> Result<(), TrustError> {
+        self.check_revision(id, dir, None)
+    }
+
+    pub(crate) fn check_revision(
+        &self,
+        id: &str,
+        dir: &Path,
+        expected: Option<&str>,
+    ) -> Result<(), TrustError> {
         let current = Self::digest(dir)?;
+        if let Some(expected) = expected
+            && expected != current
+        {
+            return Err(TrustError::Changed {
+                id: id.to_string(),
+                approved: expected.to_string(),
+                current,
+            });
+        }
         match self.approval(id)? {
             None => Err(TrustError::NotApproved {
                 id: id.to_string(),

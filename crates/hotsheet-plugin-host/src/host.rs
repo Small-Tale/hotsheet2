@@ -123,6 +123,7 @@ struct Slot {
     id: String,
     dir: PathBuf,
     manifest: CodePluginManifest,
+    expected_digest: Option<String>,
     state: Mutex<SlotState>,
     changed: Condvar,
 }
@@ -193,12 +194,31 @@ impl PluginHost {
     /// Loads `dir/manifest.toml` and registers the plugin, replacing (and stopping) an
     /// earlier registration of the same id. Returns the id.
     pub fn register(&self, dir: &Path) -> Result<String, String> {
+        self.register_package(dir, None)
+    }
+
+    /// Register a machine-installed package for a connection pinned to this digest.
+    /// Every launch requires both the pinned bytes and their current approval.
+    pub fn register_bound_ticket_source(&self, dir: &Path, digest: &str) -> Result<String, String> {
+        self.register_package(dir, Some(digest))
+    }
+
+    fn register_package(&self, dir: &Path, digest: Option<&str>) -> Result<String, String> {
         let manifest = CodePluginManifest::load(dir)?;
+        if digest.is_some()
+            && !manifest
+                .capabilities
+                .iter()
+                .any(|kind| kind == ticket_source::CAPABILITY)
+        {
+            return Err("installed plugin does not implement ticket_source".into());
+        }
         let id = manifest.id.clone();
         let slot = Arc::new(Slot {
             id: id.clone(),
             dir: dir.to_path_buf(),
             manifest,
+            expected_digest: digest.map(str::to_owned),
             state: Mutex::new(SlotState {
                 conn: None,
                 starting: false,
@@ -232,6 +252,11 @@ impl PluginHost {
     }
 
     fn trusted(&self, slot: &Slot) -> Result<(), TrustError> {
+        if let Some(expected) = slot.expected_digest.as_deref() {
+            return self
+                .trust
+                .check_revision(&slot.id, &slot.dir, Some(expected));
+        }
         let dir =
             hotsheet_sync::paths::canonicalize(&slot.dir).unwrap_or_else(|_| slot.dir.clone());
         let first_party = self.config.trusted_roots.iter().any(|root| {

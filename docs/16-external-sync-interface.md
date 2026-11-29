@@ -1210,6 +1210,32 @@ project keeps the old value (HS2-RCBKA3). Git links are path-derived and never c
 through a connection edit. The headless `github-connect` refuses to retarget an existing
 connection to another repository, so the CLI cannot create a stale copy.
 
+### Machine-installed ticket sources (HS2-WTHN4K)
+
+After installing and approving a code plugin with the `ticket_source` capability,
+run `hotsheet-cli provider-attach-plugin <package-id> <locator> --checkout <checkout>`.
+The command pins the approved package digest and creates a disabled provider
+connection linked to that checkout. Repeating the same attachment preserves the
+connection ID and enable state. A failed first link leaves a disabled connection
+that the same command can attach again.
+
+For a package with settings, pass `--settings <file>` with two optional JSON
+objects, `settings` and `credential_refs`. Settings carry string or choice values
+declared by the manifest. Secret fields take a named key reference of the form
+`plugin.<package-id>.<name>`. The host resolves the exact names from the
+credential store and places the values in the plugin Configure request.
+
+Run `hotsheet-cli provider-enable <connection-id>` to include the source in
+checkout reads. The checkout server merges plugins advertising `query_after` and
+uses their summaries for counts. A qualified ticket detail also uses its checkout link. To read a single native ticket headlessly, use
+`hotsheet-cli provider-get <connection-id> <native-id> --checkout <checkout>`.
+A read needs the exact current link, an enabled connection, and the pinned package
+approval. A removed, changed, or revoked package surfaces a source error without
+starting the process. A changed package needs explicit approval and a new
+attachment. Disable or detach with the existing provider and checkout commands.
+Removing the machine package leaves project links recoverable by reinstalling
+and approving the pinned revision.
+
 ### Project-owned sources, machine-wide accounts (HS2-SM9PM8)
 
 Ticket sources are never global. A provider connection is **owned by the checkouts that

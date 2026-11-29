@@ -1123,6 +1123,12 @@ pub(crate) fn provider_from_read(
         read.check().map_err(connection_credential_error)?;
         return Ok(provider);
     }
+    if hotsheet_extsync::is_installed_source(&connection.provider) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "installed ticket sources require a checkout",
+        ));
+    }
     native_provider_from_read(state, read, connection_token(read)?)
 }
 

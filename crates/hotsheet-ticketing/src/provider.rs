@@ -448,7 +448,7 @@ fn validate_connections(connections: &[ProviderConnection]) -> Result<(), Provid
 }
 
 /// Structured feature discovery. A client must not infer support from provider id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderCapabilities {
     pub create: bool,
     pub update: bool,

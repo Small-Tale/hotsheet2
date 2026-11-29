@@ -37,7 +37,8 @@ use axum::http::{HeaderMap, StatusCode};
 use hotsheet_model::{CloseReason, Ticket, Ulid};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::{
-    ApiTicket, FsStore, ProjectTicketRef, STORE_METADATA_FILE, TicketQuery, ops,
+    ApiTicket, FsStore, ProjectTicketRef, ProviderError, STORE_METADATA_FILE, TicketProvider,
+    TicketQuery, ops,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path as FsPath;
@@ -434,8 +435,9 @@ pub(crate) fn resolve_checkout_ticket(
             .resolve_source(reference, connection_id)
         {
             Ok((checkout, source)) => {
-                let ticket = read_checkout_ticket_source(state, &source, native_id, true)?
-                    .ok_or_else(|| ApiError::not_found(id))?;
+                let ticket =
+                    read_checkout_ticket_source(state, &checkout.id, &source, native_id, true)?
+                        .ok_or_else(|| ApiError::not_found(id))?;
                 return Ok((checkout, source, ticket));
             }
             Err(hotsheet_ticketing::checkouts::CheckoutError::NotFound(_)) => {}
@@ -447,13 +449,14 @@ pub(crate) fn resolve_checkout_ticket(
     let mut unavailable = None;
     for (source, native_id) in unqualified_candidates(checkout.sources.clone(), id) {
         // A source that could not answer only matters when no other source owns the id.
-        let ticket = match read_checkout_ticket_source(state, &source, &native_id, false) {
-            Ok(ticket) => ticket,
-            Err(error) => {
-                unavailable.get_or_insert(error);
-                None
-            }
-        };
+        let ticket =
+            match read_checkout_ticket_source(state, &checkout.id, &source, &native_id, false) {
+                Ok(ticket) => ticket,
+                Err(error) => {
+                    unavailable.get_or_insert(error);
+                    None
+                }
+            };
         if let Some(ticket) = ticket {
             if found.is_some() {
                 return Err(ApiError::new(
@@ -473,6 +476,7 @@ pub(crate) fn resolve_checkout_ticket(
 
 fn read_checkout_ticket_source(
     state: &AppState,
+    checkout_id: &str,
     source: &hotsheet_ticketing::checkouts::TicketSource,
     id: &str,
     required: bool,
@@ -505,12 +509,21 @@ fn read_checkout_ticket_source(
             },
         ));
     }
-    Ok(
-        probe_provider_source(state, &source.connection_id, id)?.map(|ticket| ResolvedTicket {
-            store: source.connection_id.clone(),
-            ticket,
-        }),
-    )
+    let ticket = if hotsheet_extsync::is_installed_source(&source.provider) {
+        match state.read_installed_source(checkout_id, &source.connection_id, |provider| {
+            provider.get(id)
+        }) {
+            Ok(ticket) => Some(ticket),
+            Err(ProviderError::NotFound { .. } | ProviderError::InvalidNativeId { .. }) => None,
+            Err(error) => return Err(provider_transfer_error(error)),
+        }
+    } else {
+        probe_provider_source(state, &source.connection_id, id)?
+    };
+    Ok(ticket.map(|ticket| ResolvedTicket {
+        store: source.connection_id.clone(),
+        ticket,
+    }))
 }
 
 /// Read `id` from an external provider source. `None` when the source does not hold it,

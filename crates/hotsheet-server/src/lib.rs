@@ -1120,6 +1120,27 @@ impl AppState {
         )
     }
 
+    fn read_installed_source<T>(
+        &self,
+        checkout_id: &str,
+        connection_id: &str,
+        read: impl FnOnce(
+            &hotsheet_plugin_host::RuntimeTicketProvider,
+        ) -> Result<T, hotsheet_ticketing::ProviderError>,
+    ) -> Result<T, hotsheet_ticketing::ProviderError> {
+        let providers = self.provider_config();
+        let keys = self.key_registry();
+        hotsheet_extsync::InstalledTicketSources::new(
+            self.machine_home(),
+            &providers,
+            &self.checkout_registry,
+            &keys,
+            "hotsheet-server",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .read(checkout_id, connection_id, read)
+    }
+
     /// Override checkout-registry storage (primarily for hermetic tests).
     pub fn with_checkout_registry(mut self, path: impl Into<std::path::PathBuf>) -> Self {
         self.checkout_registry = hotsheet_ticketing::checkouts::CheckoutRegistry::new(path);

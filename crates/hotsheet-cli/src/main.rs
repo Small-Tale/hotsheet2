@@ -13,8 +13,8 @@ use dispatch::jobs::JobCmd;
 use dispatch::notify::NotifyCmd;
 use dispatch::orchestration::OrchestrationArgs;
 use dispatch::providers::{
-    AccountCmd, FeedbackSynthesisCmd, GithubConnectArgs, GithubRecoverArgs, KeyCmd,
-    ProviderConnectArgs,
+    AccountCmd, FeedbackSynthesisCmd, GithubConnectArgs, GithubRecoverArgs,
+    InstalledProviderAttachArgs, KeyCmd, ProviderConnectArgs,
 };
 use dispatch::remotes::RemoteArgs;
 use dispatch::server::{CertCmd, CiCmd, CommandsCmd, LifecycleCmd, NotificationsCmd, TerminalCmd};
@@ -187,6 +187,8 @@ enum Cmd {
     /// Create or update a GitLab or Jira ticket source, safely repeatable: the same validated
     /// workflow as the client form, optionally reusing a signed-in `--account`.
     ProviderConnect(ProviderConnectArgs),
+    /// Attach an explicitly approved machine-installed ticket source to a checkout.
+    ProviderAttachPlugin(InstalledProviderAttachArgs),
     /// Attach files to a provider-native ticket through its connection (for GitHub, its
     /// configured assets repository). Fails explicitly when the provider cannot.
     ProviderAttach {
@@ -198,7 +200,13 @@ enum Cmd {
     /// List tickets from one configured provider connection.
     ProviderLs { connection: String },
     /// Get one provider-native ticket.
-    ProviderGet { connection: String, id: String },
+    ProviderGet {
+        connection: String,
+        id: String,
+        /// The linked checkout to authorize a machine-installed ticket source.
+        #[arg(long)]
+        checkout: Option<String>,
+    },
     /// Prepare a private AI feedback draft or mark one human-reviewed; never publishes guidance.
     FeedbackSynthesis {
         #[command(subcommand)]
