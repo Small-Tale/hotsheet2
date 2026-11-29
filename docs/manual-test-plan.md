@@ -1927,8 +1927,9 @@ Each sample is synchronized to disk. A sample is marked when the counter
 reaches 45,000 or grows by at least 2,500 objects since the previous sample.
 The recorder stops at the requested duration or its 64 MiB sample limit.
 It records process IDs and browser families without command lines, document
-content or captures. An appearance or exit means the PID changed between
-observations. Short-lived processes can fall between samples. Use the
+content or captures. The Playwright WebKit browser application and its WebKit
+helpers are counted under WebKit (HS2-CQ7B7C). An appearance or exit means the
+PID changed between observations. Short-lived processes can fall between samples. Use the
 IOSurface counter for host totals and process metadata for timing correlation.
 
 Run through an existing headless supervisor when recording across a GUI

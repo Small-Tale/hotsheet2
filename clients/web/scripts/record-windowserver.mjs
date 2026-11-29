@@ -74,7 +74,8 @@ export function parseBrowserProcesses(text) {
     const name = command.split('/').at(-1);
     if (name === 'WindowServer') windowServerPid = Number(pid);
     let engine;
-    if (/webkit|minibrowser|^safari$/i.test(name)) engine = 'webkit';
+    const playwrightWebKit = /(?:^|\/)Playwright\.app\/Contents\/MacOS\/Playwright$/.test(command);
+    if (playwrightWebKit || /webkit|minibrowser|^safari$/i.test(name)) engine = 'webkit';
     else if (/firefox/i.test(name)) engine = 'firefox';
     else if (/chromium|chrome|headless_shell/i.test(name)) engine = 'chromium';
     if (engine) browsers.push({ pid: Number(pid), ppid: Number(ppid), engine });

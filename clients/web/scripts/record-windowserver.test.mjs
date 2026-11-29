@@ -84,3 +84,17 @@ test('HS2-WQSFQ0 limits recorded PID data and suppresses ambiguous transitions',
   assert.equal(many.browsers.length, 256);
   assert.equal(browserTransitions(many, parseBrowserProcesses('100 1 /synthetic/chromium')), null);
 });
+
+test('HS2-CQ7B7C tracks the Playwright WebKit application through launch and exit', () => {
+  const otherProcesses = '201 1 /synthetic/node\n202 1 /synthetic/Playwright';
+  const idle = parseBrowserProcesses(otherProcesses);
+  const launched = parseBrowserProcesses(
+    otherProcesses + '\n203 201 /synthetic/browser cache/Playwright.app/Contents/MacOS/Playwright',
+  );
+  const browser = { pid: 203, ppid: 201, engine: 'webkit' };
+  assert.equal(idle.browserCount, 0);
+  assert.deepEqual(launched.browsers, [browser]);
+  assert.deepEqual(browserTransitions(idle, launched), { appeared: [browser], exited: [] });
+  assert.deepEqual(browserTransitions(launched, idle), { appeared: [], exited: [browser] });
+  assert.doesNotMatch(JSON.stringify(launched), /synthetic|Playwright|browser cache/);
+});
