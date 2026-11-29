@@ -15,6 +15,7 @@ import type { ConversationExportPayload } from '../src/conversation-export';
 import { createConversationExportBridge } from '../src/conversation-export-bridge';
 import { isFeedbackNeeded } from '../src/feedback-needed';
 import type { PermissionDecision, PermissionScope } from '../src/permission-notifications';
+import { PHONE_NAVIGATION_STATE_KEY } from '../src/phone-navigation-history';
 import { projectScopedServerPath } from '../src/project-bridge';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
@@ -39347,6 +39348,13 @@ test('creates and reviews a durable follow-up through the real app (HS2-2Z11A5)'
       await page.waitForTimeout(300);
       await page.screenshot({ path: testInfo.outputPath(`hs2-2z11a5-raw-resize-${label}.png`) });
     }
+    const phoneHistoryDepth = () =>
+      page.evaluate(
+        (key) => (window.history.state as Record<string, unknown> | null)?.[key] ?? 0,
+        PHONE_NAVIGATION_STATE_KEY,
+      );
+    const readerName = `Read and edit ${source.slug}`;
+    const reader = ticketReader(page, readerName);
     for (const [label, width, height] of [
       ['wide', 1440, 900],
       ['medium', 900, 800],
@@ -39354,11 +39362,17 @@ test('creates and reviews a durable follow-up through the real app (HS2-2Z11A5)'
       ['wide-again', 1440, 900],
     ] as const) {
       await page.setViewportSize({ width, height });
+      if (label === 'wide-again') {
+        // The phone stack retires its entry with a native history traversal (HS2-7ENS3J).
+        // Let the restored desktop reader and traversal settle before starting a new navigation.
+        await expect(page.getByRole('dialog', { name: readerName })).toBeVisible();
+        await expect.poll(phoneHistoryDepth).toBe(0);
+      }
       await page.goto(`/?store=demo-checkout&ticket=${source.slug}`);
-      const reader = ticketReader(page, `Read and edit ${source.slug}`);
       await expect(reader).toBeVisible();
       await reader.getByRole('tab', { name: 'Code Review' }).click();
       await expect(reader.locator('[data-component="ticket-code-review"]')).toContainText('Synthetic follow-up ticket');
+      if (label === 'narrow') await expect.poll(phoneHistoryDepth).toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
       await page.screenshot({ path: testInfo.outputPath(`hs2-2z11a5-review-${label}.png`) });
     }
