@@ -129,6 +129,8 @@ pub enum AppServerError {
     Unavailable(String),
     #[error("codex app-server protocol error: {0}")]
     Protocol(String),
+    #[error("codex app-server protocol error: timeout waiting for {0} response")]
+    Timeout(String),
 }
 
 // ---- the JSON-RPC byte transport under the real client ---------------------------

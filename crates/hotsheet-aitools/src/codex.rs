@@ -122,9 +122,7 @@ impl Inner {
                 if self.closed.load(Ordering::SeqCst) {
                     Err(AppServerError::Unavailable("connection closed".into()))
                 } else {
-                    Err(AppServerError::Protocol(format!(
-                        "timeout waiting for {method} response"
-                    )))
+                    Err(AppServerError::Timeout(method.to_owned()))
                 }
             }
         }

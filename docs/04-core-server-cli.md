@@ -1874,6 +1874,11 @@ exposed by `/ai-tools` and `/ai-settings`; `ai-settings set-provider --tool <id>
 [--effort <level>]` saves one provider's own default model and effort without changing the
 default provider (HS2-EK24KF).
 
+`hotsheet-cli ai-tools --catalog-diagnostics --json` reports a fresh model
+catalog probe by stage and identifies the source selected for that probe.
+See [AI tool plugins](05-ai-tool-plugins.md) for the stages and metadata
+(HS2-YYDTGS).
+
 **Headless bootstrap (HS2-J90FXF):** `bootstrap` is the idempotent composition for a
 new or existing code project. It initializes or reuses a standalone HS2 store, links
 and registers the checkout, installs or refreshes every detected AI-tool integration

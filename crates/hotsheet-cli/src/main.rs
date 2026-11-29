@@ -496,6 +496,9 @@ enum Cmd {
         /// Report executable versions, declarations, and prior launch evidence.
         #[arg(long)]
         compatibility: bool,
+        /// Report typed outcomes and elapsed time for a fresh model catalog probe.
+        #[arg(long, requires = "json", conflicts_with = "compatibility")]
+        catalog_diagnostics: bool,
     },
     /// Read or update the project's default AI tool/model/effort (HS2-SW5S13).
     AiSettings {

@@ -12,8 +12,11 @@
 //! (HS2-115).
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use crate::catalog_diagnostics::{
+    CatalogProbeOutcome, CatalogProbeReport, CatalogProbeStage, CatalogSource,
+};
 use crate::codex::{CodexAppServer, CodexDaemonService, StdioTransport};
 use crate::drive::{
     BackingService, DoneReason, Drive, DriveCtx, DriveError, DriveInfo, Target, Transport,
@@ -21,6 +24,7 @@ use crate::drive::{
 };
 use crate::model_catalog::{RuntimeModelCatalog, RuntimeModelCatalogSource};
 use crate::ports::{AppServerError, AppServerOutcome, AppServerTurn};
+use crate::probe::{self, ProbeFailure};
 
 const MODEL_CATALOG_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -125,10 +129,11 @@ impl AppServerModelCatalog {
     fn new(program: String, env: Vec<(String, String)>) -> Self {
         Self { program, env }
     }
-}
-
-impl RuntimeModelCatalogSource for AppServerModelCatalog {
-    fn version(&self, cwd: &Path) -> Result<String, String> {
+    fn read_version(
+        &self,
+        cwd: &Path,
+        deadline: Duration,
+    ) -> Result<String, (CatalogProbeOutcome, String)> {
         // HS2-E5B0K0: resolved for the child's own PATH (posix_spawn, no fork).
         let search = hotsheet_ticketing::git::child_path(self.env.iter().map(|(k, v)| (k, v)));
         let mut command =
@@ -139,36 +144,284 @@ impl RuntimeModelCatalogSource for AppServerModelCatalog {
             command.env(key, value);
         }
         // Bounded: a hung tool is killed and the manifest catalog stands in (HS2-BH3M53).
-        let output = crate::probe::run_probe(&mut command)?;
+        let output = probe::run_probe_typed(&mut command, deadline).map_err(|error| {
+            let outcome = match error.failure {
+                ProbeFailure::Stopping => CatalogProbeOutcome::Stopping,
+                ProbeFailure::Launch(kind) => launch_outcome(kind),
+                ProbeFailure::Wait => CatalogProbeOutcome::WaitFailed,
+                ProbeFailure::TimedOut => CatalogProbeOutcome::TimedOut,
+            };
+            (outcome, error.message)
+        })?;
         if !output.status.success() {
-            return Err(format!(
-                "'{} --version' exited with {}",
-                self.program, output.status
+            return Err((
+                CatalogProbeOutcome::UnsuccessfulExit,
+                format!("'{} --version' exited with {}", self.program, output.status),
             ));
         }
         let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if version.is_empty() {
-            Err(format!("'{} --version' returned no version", self.program))
+            Err((
+                CatalogProbeOutcome::EmptyVersion,
+                format!("'{} --version' returned no version", self.program),
+            ))
         } else {
             Ok(version)
         }
     }
 
-    fn discover(&self, cwd: &Path) -> Result<RuntimeModelCatalog, String> {
+    fn discover_catalog(
+        &self,
+        cwd: &Path,
+        request_timeout: Duration,
+        mut report: Option<&mut CatalogProbeReport>,
+    ) -> Result<RuntimeModelCatalog, String> {
+        let mut record = |stage, outcome, start| {
+            if let Some(report) = report.as_deref_mut() {
+                report.record(stage, outcome, start);
+            }
+        };
         // A probe child, not a session (HS2-BJ7A59): its own process group, killed at the
-        // probe deadline, when the probe is stopped, and when this listing returns (`_guard`
-        // drops last), so a wedged app-server can never outlive it.
-        let (transport, _guard) = StdioTransport::spawn_probe(
-            &self.program,
+        // probe deadline, when the probe is stopped, and when this listing returns.
+        let start = Instant::now();
+        let launch =
+            StdioTransport::spawn_probe(&self.program, cwd, &self.env, probe::probe_timeout());
+        let (transport, guard) = launch.map_err(|error| {
+            record(
+                CatalogProbeStage::Launch,
+                launch_outcome(error.kind()),
+                start,
+            );
+            format!("starting '{} app-server': {error}", self.program)
+        })?;
+        record(
+            CatalogProbeStage::Launch,
+            CatalogProbeOutcome::Succeeded,
+            start,
+        );
+        let start = Instant::now();
+        let catalog = match CodexAppServer::connect_probe(transport, request_timeout) {
+            Ok(client) => {
+                record(
+                    CatalogProbeStage::Initialize,
+                    CatalogProbeOutcome::Succeeded,
+                    start,
+                );
+                let start = Instant::now();
+                let result = client.list_models();
+                let outcome = match &result {
+                    Ok(catalog) if catalog.models.is_empty() => CatalogProbeOutcome::EmptyCatalog,
+                    Ok(_) => CatalogProbeOutcome::Succeeded,
+                    Err(error) => rpc_outcome(error),
+                };
+                record(CatalogProbeStage::ModelList, outcome, start);
+                result
+            }
+            Err(error) => {
+                record(CatalogProbeStage::Initialize, rpc_outcome(&error), start);
+                Err(error)
+            }
+        };
+        let start = Instant::now();
+        let cleanup = if guard.cleanup() {
+            CatalogProbeOutcome::Succeeded
+        } else {
+            CatalogProbeOutcome::CleanupUnconfirmed
+        };
+        record(CatalogProbeStage::Cleanup, cleanup, start);
+        catalog.map_err(|error| error.to_string())
+    }
+
+    fn diagnostics_with_deadlines(
+        &self,
+        tool: &str,
+        cwd: &Path,
+        version_deadline: Duration,
+        request_timeout: Duration,
+    ) -> CatalogProbeReport {
+        let mut report = CatalogProbeReport::new(tool);
+        let start = Instant::now();
+        let version = self.read_version(cwd, version_deadline);
+        let outcome = match &version {
+            Ok(_) => CatalogProbeOutcome::Succeeded,
+            Err((outcome, _)) => *outcome,
+        };
+        report.record(CatalogProbeStage::ExecutableVersion, outcome, start);
+        if version.is_ok()
+            && self
+                .discover_catalog(cwd, request_timeout, Some(&mut report))
+                .is_ok_and(|value| !value.models.is_empty())
+        {
+            report.source = CatalogSource::Runtime;
+        }
+        report
+    }
+}
+
+impl RuntimeModelCatalogSource for AppServerModelCatalog {
+    fn version(&self, cwd: &Path) -> Result<String, String> {
+        self.read_version(cwd, probe::probe_timeout())
+            .map_err(|(_, message)| message)
+    }
+
+    fn discover(&self, cwd: &Path) -> Result<RuntimeModelCatalog, String> {
+        self.discover_catalog(cwd, MODEL_CATALOG_REQUEST_TIMEOUT, None)
+    }
+
+    fn diagnostics(&self, tool: &str, cwd: &Path) -> Option<CatalogProbeReport> {
+        Some(self.diagnostics_with_deadlines(
+            tool,
             cwd,
-            &self.env,
-            crate::probe::probe_timeout(),
+            probe::probe_timeout(),
+            MODEL_CATALOG_REQUEST_TIMEOUT,
+        ))
+    }
+}
+
+fn launch_outcome(kind: std::io::ErrorKind) -> CatalogProbeOutcome {
+    match kind {
+        std::io::ErrorKind::NotFound => CatalogProbeOutcome::ExecutableNotFound,
+        std::io::ErrorKind::PermissionDenied => CatalogProbeOutcome::PermissionDenied,
+        _ => CatalogProbeOutcome::LaunchFailed,
+    }
+}
+
+fn rpc_outcome(error: &AppServerError) -> CatalogProbeOutcome {
+    match error {
+        AppServerError::Unavailable(_) => CatalogProbeOutcome::ConnectionUnavailable,
+        AppServerError::Protocol(_) => CatalogProbeOutcome::ProtocolError,
+        AppServerError::Timeout(_) => CatalogProbeOutcome::TimedOut,
+    }
+}
+
+#[cfg(all(test, unix))]
+mod catalog_diagnostic_tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+    use CatalogProbeOutcome::{
+        ConnectionUnavailable, EmptyCatalog, EmptyVersion, ExecutableNotFound, NotRun,
+        PermissionDenied, ProtocolError, Succeeded, TimedOut, UnsuccessfulExit,
+    };
+
+    const VERSION: &str = r#"
+        if [ "$1" = --version ]; then
+            printf '%s\n' 'codex-cli 0.172.0 private-version-marker'
+            exit 0
+        fi
+    "#;
+    const INITIALIZE: &str = r#"
+        read -r request
+        printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{}}'
+        read -r initialized
+        read -r request
+    "#;
+    const KEEP_PIPES_OPEN: &str = "while read -r request; do :; done";
+
+    fn fixture(script: Option<&str>) -> CatalogProbeReport {
+        let workspace = tempfile::tempdir().unwrap();
+        let path = workspace.path().join("private-program-path");
+        if let Some(script) = script {
+            std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let fixture = AppServerModelCatalog::new(path.to_string_lossy().into_owned(), Vec::new());
+        fixture.diagnostics_with_deadlines(
+            "test-tool",
+            workspace.path(),
+            Duration::from_millis(500),
+            Duration::from_millis(500),
         )
-        .map_err(|error| format!("starting '{} app-server': {error}", self.program))?;
-        CodexAppServer::connect_probe(transport, MODEL_CATALOG_REQUEST_TIMEOUT)
-            .map_err(|error| error.to_string())?
-            .list_models()
-            .map_err(|error| error.to_string())
+    }
+
+    fn assert_outcomes(report: &CatalogProbeReport, expected: [CatalogProbeOutcome; 5]) {
+        assert_eq!(
+            report.stages.each_ref().map(|stage| stage.outcome),
+            expected
+        );
+        for stage in &report.stages {
+            assert_eq!(stage.elapsed_ms.is_none(), stage.outcome == NotRun);
+        }
+        let encoded = serde_json::to_string(report).unwrap();
+        for forbidden in [
+            "private-program-path",
+            "private-version-marker",
+            "private-model-marker",
+            "private-rpc-marker",
+        ] {
+            assert!(!encoded.contains(forbidden));
+        }
+    }
+
+    #[test]
+    fn hs2_yydtgs_version_and_launch_failures_stop_later_stages() {
+        for (script, outcome) in [
+            (None, ExecutableNotFound),
+            (Some("exit 9"), UnsuccessfulExit),
+            (Some("exit 0"), EmptyVersion),
+            (Some("exec /bin/sleep 20"), TimedOut),
+        ] {
+            let report = fixture(script);
+            assert_eq!(report.source, CatalogSource::Manifest);
+            assert_outcomes(&report, [outcome, NotRun, NotRun, NotRun, NotRun]);
+        }
+        let report = fixture(Some(
+            "if [ \"$1\" = --version ]; then /bin/chmod 400 \"$0\"; echo 1.0.0; fi",
+        ));
+        assert_eq!(report.source, CatalogSource::Manifest);
+        assert_outcomes(
+            &report,
+            [Succeeded, PermissionDenied, NotRun, NotRun, NotRun],
+        );
+    }
+
+    #[test]
+    fn hs2_yydtgs_rpc_failures_and_empty_results_keep_cleanup_evidence() {
+        for (body, expected) in [
+            (
+                "exit 17",
+                [
+                    Succeeded,
+                    Succeeded,
+                    ConnectionUnavailable,
+                    NotRun,
+                    Succeeded,
+                ],
+            ),
+            (
+                KEEP_PIPES_OPEN,
+                [Succeeded, Succeeded, TimedOut, NotRun, Succeeded],
+            ),
+            (
+                &format!("{INITIALIZE}\n{KEEP_PIPES_OPEN}"),
+                [Succeeded, Succeeded, Succeeded, TimedOut, Succeeded],
+            ),
+            (
+                &format!(
+                    "{INITIALIZE}\nprintf '%s\\n' '{{\"id\":2,\"result\":{{\"other\":\"private-rpc-marker\"}}}}'\n{KEEP_PIPES_OPEN}"
+                ),
+                [Succeeded, Succeeded, Succeeded, ProtocolError, Succeeded],
+            ),
+            (
+                &format!(
+                    "{INITIALIZE}\nprintf '%s\\n' '{{\"id\":2,\"result\":{{\"data\":[]}}}}'\n{KEEP_PIPES_OPEN}"
+                ),
+                [Succeeded, Succeeded, Succeeded, EmptyCatalog, Succeeded],
+            ),
+        ] {
+            let report = fixture(Some(&format!("{VERSION}\n{body}")));
+            assert_eq!(report.source, CatalogSource::Manifest);
+            assert_outcomes(&report, expected);
+        }
+    }
+
+    #[test]
+    fn hs2_yydtgs_success_records_all_stages_without_model_or_version_text() {
+        let report = fixture(Some(&format!(
+            "{VERSION}\n{INITIALIZE}\nprintf '%s\\n' '{{\"id\":2,\"result\":{{\"data\":[{{\"model\":\"private-model-marker\"}}]}}}}'\n{KEEP_PIPES_OPEN}"
+        )));
+        assert_eq!(report.source, CatalogSource::Runtime);
+        assert_outcomes(&report, [Succeeded; 5]);
     }
 }
 

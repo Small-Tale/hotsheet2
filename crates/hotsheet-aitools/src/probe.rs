@@ -170,7 +170,7 @@ pub fn probes_stopped() -> bool {
 /// passes, and kills and reaps it when dropped — on success, error, or timeout alike.
 pub struct ProbeGroup {
     pid: u32,
-    finished: Arc<Mutex<bool>>,
+    finished: Arc<Mutex<Option<bool>>>,
     record: Arc<Mutex<Option<(ProcessJournal, String)>>>,
     disarm: Option<mpsc::Sender<()>>,
 }
@@ -201,7 +201,7 @@ impl ProbeGroup {
 
     /// Arm the deadline watchdog and drop guard for an already registered probe `pid`.
     fn armed(pid: u32, deadline: Duration) -> Self {
-        let finished = Arc::new(Mutex::new(false));
+        let finished = Arc::new(Mutex::new(None));
         let record = Arc::new(Mutex::new(record_probe(pid)));
         let (disarm, disarmed) = mpsc::channel::<()>();
         let watchdog = finished.clone();
@@ -217,6 +217,12 @@ impl ProbeGroup {
             record,
             disarm: Some(disarm),
         }
+    }
+
+    /// Stops the owned probe and reports whether its leader was reaped.
+    pub(crate) fn cleanup(mut self) -> bool {
+        drop(self.disarm.take());
+        finish(self.pid, &self.finished, &self.record)
     }
 }
 
@@ -238,24 +244,27 @@ impl Drop for ProbeGroup {
 /// child. Otherwise this module is the only reaper: the `Child` handle (owned by a stream
 /// reader) is dropped without waiting, so without the reap the killed child would linger
 /// as a zombie.
-fn finish(pid: u32, finished: &Mutex<bool>, record: &Mutex<Option<(ProcessJournal, String)>>) {
+fn finish(
+    pid: u32,
+    finished: &Mutex<Option<bool>>,
+    record: &Mutex<Option<(ProcessJournal, String)>>,
+) -> bool {
     let mut finished = finished.lock_or_recover();
-    if *finished {
-        return;
+    if let Some(reaped) = *finished {
+        return reaped;
     }
-    *finished = true;
-    let (signalled, status) = {
+    let (signalled, status, reaped) = {
         let mut guard = IN_FLIGHT.lock_or_recover();
         let handle = guard.as_mut().and_then(|set| set.remove(&pid)).flatten();
         match handle {
             Some(handle) => {
                 let signalled = signal_group(pid, Some(&handle));
-                (signalled, handle.reap())
+                let status = handle.reap();
+                (signalled, status, status.is_some())
             }
             None => {
                 kill_group(pid);
-                reap(pid);
-                (true, None)
+                (true, None, reap(pid))
             }
         }
     };
@@ -268,6 +277,8 @@ fn finish(pid: u32, finished: &Mutex<bool>, record: &Mutex<Option<(ProcessJourna
         };
         let _ = journal.finish(&launch_id, reason);
     }
+    *finished = Some(reaped);
+    reaped
 }
 
 /// Block until child `pid` has exited, without reaping it.
@@ -292,19 +303,19 @@ fn wait_exited(_pid: u32) {}
 
 /// Wait for a SIGKILLed probe leader, so it cannot linger as a zombie.
 #[cfg(unix)]
-fn reap(pid: u32) {
+fn reap(pid: u32) -> bool {
     let Ok(pid) = i32::try_from(pid) else {
-        return;
+        return false;
     };
     let mut status = 0;
     // SAFETY: waits only for this probe's own, just-killed child pid.
-    unsafe {
-        libc::waitpid(pid, &mut status, 0);
-    }
+    (unsafe { libc::waitpid(pid, &mut status, 0) }) == pid
 }
 
 #[cfg(not(unix))]
-fn reap(_pid: u32) {}
+fn reap(_pid: u32) -> bool {
+    false
+}
 
 /// The number of probes currently running (diagnostics and tests).
 pub fn in_flight_probes() -> usize {
@@ -335,6 +346,27 @@ pub fn run_probe(command: &mut Command) -> Result<Output, String> {
 
 /// [`run_probe`] with an explicit deadline.
 pub fn run_probe_within(command: &mut Command, timeout: Duration) -> Result<Output, String> {
+    run_probe_typed(command, timeout).map_err(|error| error.message)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProbeFailure {
+    Stopping,
+    Launch(std::io::ErrorKind),
+    Wait,
+    TimedOut,
+}
+
+#[derive(Debug)]
+pub(crate) struct ProbeError {
+    pub(crate) failure: ProbeFailure,
+    pub(crate) message: String,
+}
+
+pub(crate) fn run_probe_typed(
+    command: &mut Command,
+    timeout: Duration,
+) -> Result<Output, ProbeError> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -383,15 +415,24 @@ pub fn run_probe_within(command: &mut Command, timeout: Duration) -> Result<Outp
         };
         let _ = journal.finish(&launch_id, reason);
     }
-    let status = status.map_err(|_| format!("'{program}' waiter panicked"))?;
-    let status = status.map_err(|error| format!("waiting for '{program}': {error}"))?;
+    let status = status.map_err(|_| ProbeError {
+        failure: ProbeFailure::Wait,
+        message: format!("'{program}' waiter panicked"),
+    })?;
+    let status = status.map_err(|error| ProbeError {
+        failure: ProbeFailure::Wait,
+        message: format!("waiting for '{program}': {error}"),
+    })?;
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
     if timed_out {
-        return Err(format!(
-            "'{program}' did not answer within {} ms and was stopped",
-            timeout.as_millis()
-        ));
+        return Err(ProbeError {
+            failure: ProbeFailure::TimedOut,
+            message: format!(
+                "'{program}' did not answer within {} ms and was stopped",
+                timeout.as_millis()
+            ),
+        });
     }
     Ok(Output {
         status,
@@ -403,11 +444,17 @@ pub fn run_probe_within(command: &mut Command, timeout: Duration) -> Result<Outp
 /// Register a spawned child before shutdown can finish signalling the probe set.
 /// Startup discovery runs on a detached thread: after spawn, even diagnostic journal
 /// writes can lose a race with process exit (HS2-3EJNYY).
-fn spawn_tracked(command: &mut Command) -> Result<Child, String> {
+fn spawn_tracked(command: &mut Command) -> Result<Child, ProbeError> {
     let program = command.get_program().to_string_lossy().into_owned();
     spawn_registered(|| command.spawn(), |child: &Child| Leader::pid(child.id()))
-        .ok_or_else(|| format!("'{program}' not probed: the process is stopping"))?
-        .map_err(|error| format!("starting '{program}': {error}"))
+        .ok_or_else(|| ProbeError {
+            failure: ProbeFailure::Stopping,
+            message: format!("'{program}' not probed: the process is stopping"),
+        })?
+        .map_err(|error| ProbeError {
+            failure: ProbeFailure::Launch(error.kind()),
+            message: format!("starting '{program}': {error}"),
+        })
 }
 
 /// Run `spawn` and register the child's `pid` while holding the in-flight registry, so
@@ -584,7 +631,7 @@ mod tests {
             .insert(pid, Some(child.clone() as Arc<dyn ProbeLeader>));
         let guard = ProbeGroup::armed(pid, Duration::from_millis(20));
         let deadline = Instant::now() + Duration::from_secs(10);
-        while !*guard.finished.lock_or_recover() {
+        while guard.finished.lock_or_recover().is_none() {
             assert!(Instant::now() < deadline, "the deadline never fired");
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -812,4 +859,32 @@ mod tests {
         );
         assert!(refused.is_err_and(|error| error.to_string().contains("stopping")));
     }
+}
+#[test]
+fn hs2_yydtgs_cleanup_does_not_report_success_without_a_leader_status() {
+    struct UnobservableLeader;
+
+    impl ProbeLeader for UnobservableLeader {
+        fn while_unreaped(&self, _signal: &mut dyn FnMut()) -> bool {
+            false
+        }
+
+        fn reap(&self) -> Option<ExitStatus> {
+            None
+        }
+    }
+
+    let pid = u32::MAX;
+    IN_FLIGHT
+        .lock_or_recover()
+        .get_or_insert_with(HashMap::new)
+        .insert(pid, Some(Arc::new(UnobservableLeader)));
+    let finished = Mutex::new(None);
+    let record = Mutex::new(None);
+    assert!(!finish(pid, &finished, &record));
+    assert_eq!(*finished.lock_or_recover(), Some(false));
+    assert!(
+        !finish(pid, &finished, &record),
+        "repeat cleanup keeps its observed result"
+    );
 }

@@ -89,3 +89,148 @@ fn hs2_pmwy37_reports_resolved_version_and_keeps_user_state_out_of_probes() {
         assert_eq!(fs::read_dir(&project).unwrap().count(), 0);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn hs2_yydtgs_reports_only_catalog_stages_and_keeps_existing_outputs() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    use serde_json::Value;
+
+    let root = tempfile::tempdir().unwrap();
+    let bin = root.path().join("synthetic-bin");
+    let home = root.path().join("synthetic-user-home");
+    fs::create_dir(&bin).unwrap();
+    fs::create_dir(&home).unwrap();
+    let program = bin.join("codex");
+    let write = |model_reply: &str| {
+        fs::write(
+            &program,
+            format!(
+                r#"#!/bin/sh
+if [ "$1" = --version ]; then
+    printf '%s\n' 'codex-cli 0.172.0 private-version-marker'
+    exit 0
+fi
+[ "$1" = app-server ] || exit 11
+read -r init
+printf '%s\n' '{{"id":1,"result":{{}}}}'
+read -r initialized
+read -r request
+printf '%s\n' '{model_reply}'
+while read -r message; do :; done
+"#
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    };
+    let run = |args: &[&str], probes: &str| {
+        Command::new(workspace_bin::path("hotsheet-cli"))
+            .env_clear()
+            .env("PATH", &bin)
+            .env("HOME", &home)
+            .env("HOTSHEET_HOME", home.join(".hotsheet2"))
+            .env("CODEX_HOME", home.join(".codex"))
+            .env("HOTSHEET_NATIVE_SECRETS", "deny")
+            .env("HOTSHEET_AI_TOOL_PROBES", probes)
+            .env("OPENAI_API_KEY", "synthetic-key-marker")
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let diagnostics = ["ai-tools", "--catalog-diagnostics", "--json"];
+    let json = |out: std::process::Output| {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+
+    write(r#"{"id":2,"result":{"data":[{"model":"private-model-marker","isDefault":true}]}}"#);
+    let report = json(run(&diagnostics, "on"));
+    assert_eq!(report["status"], "measured");
+    let stages = report["tools"][0]["stages"].as_array().unwrap();
+    assert_eq!(report["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(report["tools"][0]["tool"], "codex");
+    assert_eq!(report["tools"][0]["source"], "runtime");
+    let names = stages
+        .iter()
+        .map(|stage| stage["stage"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [
+            "executable_version",
+            "launch",
+            "initialize",
+            "model_list",
+            "cleanup"
+        ]
+    );
+    for stage in stages {
+        assert_eq!(stage.as_object().unwrap().len(), 3);
+        assert_eq!(stage["outcome"], "succeeded");
+        assert!(stage["elapsed_ms"].as_u64().is_some());
+    }
+    let report_text = report.to_string();
+    for forbidden in [
+        "synthetic-bin",
+        "synthetic-user-home",
+        "synthetic-key-marker",
+        "private-version-marker",
+        "private-model-marker",
+    ] {
+        assert!(
+            !report_text.contains(forbidden),
+            "diagnostics exposed {forbidden}"
+        );
+    }
+    let live = json(run(&["ai-tools", "--json"], "on"));
+    assert!(live.is_array());
+    assert!(live.to_string().contains("private-model-marker"));
+    let compatibility = json(run(&["ai-tools", "--compatibility", "--json"], "off"));
+    assert!(compatibility.is_array());
+    assert!(compatibility[0].get("executables").is_some());
+    assert!(
+        !run(&["ai-tools", "--catalog-diagnostics"], "on")
+            .status
+            .success()
+    );
+    assert!(
+        !run(
+            &[
+                "ai-tools",
+                "--catalog-diagnostics",
+                "--compatibility",
+                "--json"
+            ],
+            "on"
+        )
+        .status
+        .success()
+    );
+
+    write(r#"{"id":2,"result":{"other":"private-malformed-marker"}}"#);
+    let fallback = json(run(&diagnostics, "on"));
+    assert_eq!(fallback["tools"][0]["source"], "manifest");
+    assert_eq!(
+        fallback["tools"][0]["stages"][3]["outcome"],
+        "protocol_error"
+    );
+    assert_eq!(fallback["tools"][0]["stages"][4]["outcome"], "succeeded");
+    assert!(!fallback.to_string().contains("private-malformed-marker"));
+    assert_eq!(
+        json(run(&["ai-tools", "--json"], "on")),
+        json(run(&["ai-tools", "--json"], "off"))
+    );
+    assert_eq!(
+        json(run(&diagnostics, "off")),
+        serde_json::json!({"status":"probes_disabled","tools":[]})
+    );
+}

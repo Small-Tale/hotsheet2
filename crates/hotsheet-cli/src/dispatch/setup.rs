@@ -500,7 +500,18 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         Cmd::AiTools {
             json,
             compatibility: true,
+            ..
         } => compatibility::report(json),
+        Cmd::AiTools {
+            catalog_diagnostics: true,
+            ..
+        } => {
+            let report = hotsheet_aitools::catalog_diagnostics::catalog_probe_diagnostics(
+                &hotsheet_plugins::default_dirs(),
+            );
+            println!("{}", serde_json::to_string(&report)?);
+            Ok(())
+        }
         Cmd::AiTools { json, .. } => cmd_ai_tools(json),
         Cmd::AiSettings { cmd } => cmd_ai_settings(path, cwd, cmd),
         Cmd::Settings { cmd } => cmd_settings(path, cwd, cmd),

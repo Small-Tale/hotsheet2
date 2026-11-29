@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use hotsheet_plugins::{AiToolDescriptor, ModelSpec, Plugin};
 
+use crate::catalog_diagnostics::CatalogProbeReport;
 use crate::host::drive_for;
 
 /// One model reported by a live provider runtime.
@@ -36,6 +37,10 @@ pub trait RuntimeModelCatalogSource {
     fn version(&self, cwd: &Path) -> Result<String, String>;
     /// Query the installed runtime's current catalog, running in `cwd` (HS2-BNDRYP).
     fn discover(&self, cwd: &Path) -> Result<RuntimeModelCatalog, String>;
+    /// A fresh, opt-in observation for capabilities with typed probe stages.
+    fn diagnostics(&self, _tool: &str, _cwd: &Path) -> Option<CatalogProbeReport> {
+        None
+    }
 }
 
 /// A plugin-declared CLI catalog such as `opencode models` or `agy models`.

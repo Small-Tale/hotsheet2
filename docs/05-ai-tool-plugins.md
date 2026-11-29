@@ -4016,6 +4016,16 @@ saves one provider's entry without changing the default.
 
 The bundled Codex manifest therefore remains a useful offline fallback, while a reachable
 Codex app-server supplies its current paginated `model/list` catalog at runtime.
+
+Run `hotsheet-cli ai-tools --catalog-diagnostics --json` to observe one fresh
+probe of each detected capability that supports stage diagnostics (HS2-YYDTGS).
+It reports the selected catalog source and typed outcomes with elapsed
+milliseconds for the executable version, process launch, initialize exchange,
+model listing, and owned child cleanup. Skipped stages have `null` elapsed
+time. The report contains tool IDs and stage metadata only. The probe uses the
+ordinary private workspace, supervised child, and request deadlines.
+`HOTSHEET_AI_TOOL_PROBES=off` returns `probes_disabled` without launching a child.
+
 OpenCode declares its installed-runtime catalog command (`opencode models`). Antigravity
 uses the [documented `agy models` output](https://www.antigravity.google/docs/cli/headless/)
 only when the first `agy` on `PATH` is a regular native executable at the
