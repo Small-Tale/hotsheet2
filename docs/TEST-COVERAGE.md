@@ -900,6 +900,12 @@ wide/medium/phone/returned-wide and focused unsaved edits. The broader independe
 Claude/Codex, claim, handoff, CI, failure and reconnection pilot remains open on
 HS2-1Z3T0Z; this slice is not that acceptance result.
 
+HS2-T25VJF extends the real Workers parent case in
+`clients/web/tests/project-live-section.spec.ts`. A late worker update preserves
+the focused Details draft and sends no edit. Entering compact navigation sends
+one Details patch, keeps the text visible in the pushed reader through Back and
+another resize, and leaves the exact value in the real ticket store.
+
 HS2-8SZBJJ covers one card per source-qualified ticket in a worker column in
 `clients/web/src/worker-view-model.test.ts` (blocked plus handoff on a
 disconnected worker, live versus expired claim against an offered operation,

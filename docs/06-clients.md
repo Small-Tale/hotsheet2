@@ -1064,7 +1064,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   when the page hides, or when the app finishes the edit explicitly, and it merges against
   that edit-start value, so one editing session produces one write (and one git commit)
   instead of one per pause, and nothing this client typed can come back as "their"
-  version. Reopening an editor whose local copy differs from its base restores the copy on
+  version. Changing to the compact layout finishes a focused inspector Details edit
+  before removing its textarea so the same draft appears in the pushed reader (HS2-T25VJF).
+  Reopening an editor whose local copy differs from its base restores the copy on
   the same base (a toast says so); if the ticket changed meanwhile the copy is merged when
   the edits are disjoint. When the same text changed, the copy is never discarded: the
   editor opens on the current value and the field-conflict card shows both versions; the

@@ -4097,6 +4097,10 @@ export async function startHotSheetWebClient() {
       carryTicketReaderResponseFocus();
       // The new textarea needs the live draft before its saved selection can be restored.
       flushDraftInputs();
+      // HS2-T25VJF: entering the phone layout removes the inspector. WebKit can remove
+      // its focused Details textarea without delivering the delegated focusout.
+      if (mobile && document.activeElement?.matches('#app-right-rail textarea[name="markdown-source"]'))
+        void finishDetailsEdit();
       viewportMobile.value = mobile;
       if (mobile) {
         sidebarCollapsed.value = true;

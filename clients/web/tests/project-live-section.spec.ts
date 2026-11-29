@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { expect, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import { isMobileViewport } from '../src/mobile-layout';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { demoHostHealth, demoLiveState } from '../src/ux-demo/live-section-fixtures';
 import { fakeGithubActions } from './fake-github-actions';
@@ -813,7 +814,9 @@ test('Workers view choice names live workers and last progress (HS2-6B9S7P)', as
   }
 });
 
-test('HS2-HWMW0D keeps the real Workers view and edit through worker updates and resize', async ({ page }) => {
+test('HS2-HWMW0D keeps the real Workers view and edit through worker updates and resize (HS2-T25VJF)', async ({
+  page,
+}) => {
   test.setTimeout(180_000);
   let fixtureCli = '';
   let fixtureEnv: NodeJS.ProcessEnv = {};
@@ -855,7 +858,8 @@ test('HS2-HWMW0D keeps the real Workers view and edit through worker updates and
   };
   try {
     const ticket = await server.request<{ id: string }>('/tickets', 'POST', {
-      title: 'Synthetic ticket with a long but readable name for the Workers view',
+      title:
+        'Synthetic ticket with a long but readable name for the Workers view during a late worker update and a compact-layout resize',
       category: 'task',
     });
     const workerId = 'synthetic-worker-with-an-intentionally-long-label';
@@ -897,14 +901,22 @@ test('HS2-HWMW0D keeps the real Workers view and edit through worker updates and
     const columns = page.locator('.worker-columns');
     await expect(columns.locator('[data-worker-id]')).toHaveCount(8, { timeout: 30_000 });
     await expect(columns).toContainText(workerId);
-    await columns.locator('[data-ticket-qualified-id]').first().click();
+    const ticketRow = columns.locator('[data-ticket-qualified-id]').first();
+    await ticketRow.click();
     const inspector = page.getByRole('complementary', { name: 'Inspector rail' });
     await expect(inspector).toContainText('Synthetic ticket with a long but readable name');
     await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
     await expect(page.locator('[data-component="terminal-drawer"]')).toBeVisible();
     await inspector.getByRole('button', { name: 'Edit Ticket details' }).click();
     const editor = inspector.getByRole('textbox', { name: 'Ticket details' });
-    await editor.fill('Unsaved synthetic worker edit');
+    const draft = 'Unsaved synthetic worker edit';
+    const detailsWrites: unknown[] = [];
+    page.on('request', (request) => {
+      if (request.method() !== 'PATCH' || !new URL(request.url()).pathname.includes('/tickets/')) return;
+      const payload: unknown = request.postDataJSON();
+      if (payload && typeof payload === 'object' && 'details' in payload) detailsWrites.push(payload.details);
+    });
+    await editor.fill(draft);
     await expect(editor).toBeFocused();
     run(
       'register',
@@ -920,8 +932,14 @@ test('HS2-HWMW0D keeps the real Workers view and edit through worker updates and
       '3600',
     );
     await expect(columns.locator('[data-worker-id]')).toHaveCount(9, { timeout: 30_000 });
-    await expect(editor).toHaveValue('Unsaved synthetic worker edit');
+    await expect(editor).toHaveValue(draft);
     await expect(editor).toBeFocused();
+    expect(detailsWrites).toEqual([]);
+    const stack = page.locator('#app-compact-navigation');
+    const compactReader = stack.locator(
+      '[data-nav-key="reader:workspace-reader"][data-nav-active="true"]:not([data-nav-exiting]):not([data-nav-chrome-copy])',
+    );
+    const back = stack.locator('[data-nav-back]').first();
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
       for (const [name, width] of [
@@ -931,6 +949,8 @@ test('HS2-HWMW0D keeps the real Workers view and edit through worker updates and
         ['returned-wide', 1440],
       ] as const) {
         await page.setViewportSize({ width, height: 844 });
+        const compact = isMobileViewport(width);
+        await expect(page.locator('section#app[data-compact-navigation-active="true"]')).toHaveCount(compact ? 1 : 0);
         await expect(columns.locator('[data-worker-id]')).toHaveCount(9);
         await page.evaluate(
           () =>
@@ -942,31 +962,53 @@ test('HS2-HWMW0D keeps the real Workers view and edit through worker updates and
               });
             }),
         );
-        const showInspector = page.getByRole('button', { name: 'Show Ticket Inspector' });
-        if (await showInspector.isVisible()) await showInspector.click();
-        await expect(page.getByRole('button', { name: 'Hide Ticket Inspector' })).toBeVisible();
-        const detailsButton = inspector.getByRole('button', { name: 'Edit Ticket details' });
-        // Collapsing the rail at a narrower width blurs the editor, which saves the draft and swaps the
-        // textbox for the preview button. Read whichever one is present in a single bounded step: a
-        // count followed by an unbounded inputValue() hung on the removed textbox (HS2-3JPQZH, HS2-DE8BDH).
+        if (compact) {
+          await expect(inspector).toHaveCount(0);
+          await ticketRow.click();
+          await expect(compactReader).toBeVisible();
+          await expect.poll(() => detailsWrites).toEqual([draft]);
+        } else {
+          const showInspector = page.getByRole('button', { name: 'Show Ticket Inspector' });
+          if (await showInspector.isVisible()) await showInspector.click();
+          await expect(page.getByRole('button', { name: 'Hide Ticket Inspector' })).toBeVisible();
+        }
+        const ticketSurface = compact ? compactReader : inspector;
+        const detailsField = ticketSurface.getByRole('textbox', { name: 'Ticket details' });
+        const detailsButton = ticketSurface.getByRole('button', { name: 'Edit Ticket details' });
+        const details = detailsField.or(detailsButton);
+        // Saving swaps the desktop textbox for the preview button. Read whichever one is present
+        // in a single bounded step: counting first could leave inputValue() on a removed textbox
+        // (HS2-3JPQZH, HS2-DE8BDH).
         await expect
           .poll(() =>
-            editor
-              .or(detailsButton)
+            details
               .evaluate((node) => (node instanceof HTMLTextAreaElement ? node.value : node.textContent), undefined, {
                 timeout: 1_000,
               })
               .catch(() => ''),
           )
-          .toContain('Unsaved synthetic worker edit');
-        await expect(inspector.getByRole('combobox', { name: 'Category' })).toBeVisible();
-        await expect(inspector.getByRole('combobox', { name: 'Priority' })).toBeVisible();
+          .toContain(draft);
+        await expect(ticketSurface.getByRole('combobox', { name: 'Category' })).toBeVisible();
+        await expect(ticketSurface.getByRole('combobox', { name: 'Priority' })).toBeVisible();
+        if (compact) {
+          await details.scrollIntoViewIfNeeded();
+          await expect(details).toBeInViewport();
+        }
         await page.screenshot({
           path: test.info().outputPath(`hs2-hwmw0d-${scheme}-${name}.png`),
           animations: 'disabled',
         });
+        if (compact) {
+          await back.click();
+          await expect(compactReader).toHaveCount(0);
+          await expect(ticketRow).toBeVisible();
+        }
       }
     }
+    await expect
+      .poll(async () => (await server.request<{ details: string }>(`/tickets/${ticket.id}`)).details)
+      .toBe(draft);
+    expect(detailsWrites).toEqual([draft]);
     // The same save can still be removing the textbox; never wait unbounded on it (HS2-3JPQZH).
     if (await editor.count()) await editor.blur({ timeout: 1_000 }).catch(() => undefined);
     await page.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
