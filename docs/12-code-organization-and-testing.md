@@ -1520,6 +1520,10 @@ binary build, then `clients/web` Playwright), or `migrator` (migrator Vitest). A
 after `--` go to the single named runner, so targeted runs keep their filters, for
 example `node scripts/test-quiet.mjs rust -- -p hotsheet-cli -E 'test(claim)'`.
 
+- The in-process repository watcher fixture signals and joins its worker before
+  the repository directory is removed, including on test unwind (HS2-HK5PMF).
+  The live application still stops checkout monitors asynchronously.
+
 - Runners omit routine successful-test output: nextest uses live `--status-level leak`
   with final `--final-status-level fail` (there is no final `leak` level), Vitest uses
   `--reporter=dot`, and Playwright uses `--reporter=line`. The root gate also uses live

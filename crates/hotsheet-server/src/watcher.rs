@@ -2926,19 +2926,36 @@ mod watcher_tests {
         drop(handle);
     }
 
-    /// HS2-BN9MMJ: the native repository monitor for `root` on an in-process stream; it
-    /// stops when the returned sender sends or is dropped with the probe.
+    struct InProcessRepositoryMonitor {
+        stop: std::sync::mpsc::Sender<()>,
+        worker: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl Drop for InProcessRepositoryMonitor {
+        fn drop(&mut self) {
+            let _ = self.stop.send(());
+            if let Some(worker) = self.worker.take() {
+                let result = worker.join();
+                if !std::thread::panicking() {
+                    result.expect("in-process repository monitor exited cleanly");
+                }
+            }
+        }
+    }
+
+    /// HS2-BN9MMJ: the native repository monitor on an in-process stream.
+    /// HS2-HK5PMF: drop joins the worker before the temporary repository disappears.
     fn in_process_monitor(
         root: &std::path::Path,
         checkout_id: &str,
         events: tokio::sync::broadcast::Sender<super::ChangeEvent>,
         stream: &hotsheet_jobs::watch::InProcessStream,
-    ) -> std::sync::mpsc::Sender<()> {
+    ) -> InProcessRepositoryMonitor {
         let (stop_tx, stop_rx) = std::sync::mpsc::channel();
         let probe = Arc::new(super::RepositoryMonitorProbe::on_stream(stream.clone()));
         let (root, checkout_id, thread_probe) =
             (root.to_path_buf(), checkout_id.to_owned(), probe.clone());
-        std::thread::spawn(move || {
+        let worker = std::thread::spawn(move || {
             super::run_native_repository_monitor_with(
                 root,
                 checkout_id,
@@ -2949,6 +2966,10 @@ mod watcher_tests {
                 &thread_probe,
             );
         });
+        let monitor = InProcessRepositoryMonitor {
+            stop: stop_tx,
+            worker: Some(worker),
+        };
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         while probe.streams() == 0 {
             assert!(
@@ -2957,7 +2978,7 @@ mod watcher_tests {
             );
             std::thread::sleep(Duration::from_millis(20));
         }
-        stop_tx
+        monitor
     }
 
     /// The native monitor announces working-tree and commit changes, but not ignored build
@@ -2975,7 +2996,7 @@ mod watcher_tests {
         let (events, _) = tokio::sync::broadcast::channel(16);
         let mut receiver = events.subscribe();
         let stream = hotsheet_jobs::watch::InProcessStream::default();
-        let stop = in_process_monitor(root, "checkout-7", events, &stream);
+        let _monitor = in_process_monitor(root, "checkout-7", events, &stream);
         // Let the read that follows the stream's start settle.
         tokio::time::sleep(Duration::from_millis(1_000)).await;
         while receiver.try_recv().is_ok() {}
@@ -3012,7 +3033,6 @@ mod watcher_tests {
         stream.changed(&root.join(".git/HEAD"));
         expect_change(&mut receiver, "a commit").await;
         expect_quiet(&mut receiver, "an idle checkout").await;
-        let _ = stop.send(());
     }
 
     /// HS2-BN9MMJ: the repository monitor's real-stream smoke test. Once the platform's
@@ -3147,9 +3167,6 @@ mod watcher_tests {
                 quiet.is_empty(),
                 "{name}: an idle registry was announced: {quiet:?}"
             );
-            if let Some(stop) = _native {
-                let _ = stop.send(());
-            }
         }
     }
 
@@ -3242,9 +3259,6 @@ mod watcher_tests {
                 quiet.is_empty(),
                 "{name}: an idle registry was announced: {quiet:?}"
             );
-            if let Some(stop) = _native {
-                let _ = stop.send(());
-            }
         }
     }
 
