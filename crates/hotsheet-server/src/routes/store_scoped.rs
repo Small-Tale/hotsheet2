@@ -263,6 +263,8 @@ pub(crate) struct UnhostSweep {
     pub(crate) due: Mutex<Option<tokio::time::Instant>>,
     pub(crate) wake: tokio::sync::Notify,
     pub(crate) started: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pub(crate) completed: tokio::sync::Notify,
 }
 
 /// Run unhost sweeps as they come due (HS2-ARJ9J1). A local timer only: it issues no network
@@ -282,6 +284,8 @@ pub(crate) async fn run_unhost_sweeper(state: AppState) {
                     }
                 });
                 sweep_unhosted(&state).await;
+                #[cfg(test)]
+                state.unhost_sweep.completed.notify_one();
             }
             () = state.unhost_sweep.wake.notified() => {}
         }

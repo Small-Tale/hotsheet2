@@ -117,8 +117,8 @@ impl Fixture {
         .await
     }
 
-    /// The client closes the project and the unhost sweep runs to completion.
-    async fn close_and_sweep(&self, checkout: &str) {
+    /// Close the project and wait for the sweep scheduled by the close route.
+    async fn close_and_wait_for_sweep(&self, checkout: &str) {
         let closed = self
             .send(
                 "POST",
@@ -127,7 +127,14 @@ impl Fixture {
             )
             .await;
         assert_eq!(closed.status(), StatusCode::NO_CONTENT);
-        crate::routes::store_scoped::sweep_unhosted(&self.state).await;
+        // HS2-E8YH7C: running another sweep here can return while the scheduled
+        // sweep is still removing a store and its watcher.
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            self.state.unhost_sweep.completed.notified(),
+        )
+        .await
+        .expect("the close route's scheduled unhost sweep did not finish");
     }
 
     async fn ticket_titles(&self, checkout: &str) -> Vec<String> {
@@ -194,7 +201,7 @@ async fn an_added_source_is_usable_and_released_when_the_project_closes() {
     crate::routes::store_scoped::sweep_unhosted(&fixture.state).await;
     assert!(fixture.state.host.contains(&id));
 
-    fixture.close_and_sweep(&checkout).await;
+    fixture.close_and_wait_for_sweep(&checkout).await;
     assert_eq!(fixture.hosted(), hosted_before);
     assert_eq!(fixture.watchers(), watchers_before);
     assert!(!fixture.project_hosted(&id));
@@ -230,7 +237,7 @@ async fn repeated_adds_host_once_and_release_together() {
         ["ONE ticket", "TWO ticket"]
     );
 
-    fixture.close_and_sweep(&checkout).await;
+    fixture.close_and_wait_for_sweep(&checkout).await;
     assert_eq!(fixture.hosted(), hosted_before);
     assert_eq!(fixture.watchers(), watchers_before);
 }
@@ -262,7 +269,7 @@ async fn adding_a_pinned_store_keeps_it_pinned() {
     assert!(!fixture.project_hosted(&id));
     assert_eq!(fixture.ticket_titles(&checkout).await, ["PIN ticket"]);
 
-    fixture.close_and_sweep(&checkout).await;
+    fixture.close_and_wait_for_sweep(&checkout).await;
     assert!(
         fixture.state.host.contains(&id),
         "a pinned store was unhosted"
@@ -289,9 +296,9 @@ async fn adding_a_store_another_project_hosts_releases_it_after_both_close() {
     assert_eq!(fixture.watchers(), watchers_before + 1);
     assert_eq!(fixture.ticket_titles(&other).await, ["SHR ticket"]);
 
-    fixture.close_and_sweep(&other).await;
+    fixture.close_and_wait_for_sweep(&other).await;
     assert!(fixture.state.host.contains(&id), "the owner is still open");
-    fixture.close_and_sweep(&owner).await;
+    fixture.close_and_wait_for_sweep(&owner).await;
     assert_eq!(fixture.hosted(), hosted_before);
     assert_eq!(fixture.watchers(), watchers_before);
 }
