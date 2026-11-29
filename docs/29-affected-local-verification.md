@@ -582,6 +582,11 @@ only after successful verification. Push and its hook call the same executor;
 before opening the remote connection; the hook reuses valid evidence. A successful
 covering main CI run is still required before ticket completion.
 
+A qualified `--ticket` on a guarded push records phases only for a Git source
+whose canonical store path matches the selected store. The push verifies the
+returned ticket identity before editing it and uses the resolved native ID
+for both phase updates (HS2-TXBXTT).
+
 The main publishing reservation reads its Git ref once and then reads the captured
 immutable object (HS2-W110HQ). A release or replacement between those reads cannot
 turn a valid snapshot into an ambiguous-ref failure or substitute another owner's

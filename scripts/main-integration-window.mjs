@@ -543,17 +543,54 @@ async function preflight(repo, value, signal) {
   return staged;
 }
 
-async function ticketPhase(repo, options, phase, signal) {
-  const index = options.gateArgs.indexOf('--ticket');
+function ticketCli(repo, args, signal, output = false) {
+  // HS2-EBZ0CS: ticket commands never read the OS keychain or wait unbounded.
+  return child(repo, process.env.HOTSHEET_MAIN_WINDOW_CLI ?? 'hotsheet-cli', args, {
+    signal,
+    output,
+    timeoutMs: 30_000,
+    env: { ...withoutGitRepositoryEnv(process.env), HOTSHEET_NATIVE_SECRETS: 'deny' },
+  });
+}
+
+async function phaseTicketIds(repo, options, signal) {
   // HS2-9G0M3V: a batch push moves every listed ticket; a serial push its gated ticket.
-  const tickets = options.phaseTickets?.length ? options.phaseTickets : index < 0 ? [] : [options.gateArgs[index + 1]];
-  for (const ticket of tickets) await editPhase(repo, options, ticket, phase, signal);
+  if (options.phaseTickets?.length) return options.phaseTickets;
+  const index = options.gateArgs.indexOf('--ticket');
+  if (index < 0) return [];
+  const ref = options.gateArgs[index + 1];
+  const split = ref.indexOf(':');
+  if (split < 0) return [ref];
+
+  // HS2-TXBXTT: local phase edits require a native ID from this same selected store.
+  const connectionId = ref.slice(0, split);
+  const selector = ref.slice(split + 1);
+  const read = async (...args) => JSON.parse(await ticketCli(repo, ['-C', options.sourceStore, ...args], signal, true));
+  const providers = await read('providers', '--json');
+  const provider = providers.find((entry) => entry.connection_id === connectionId);
+  if (
+    provider?.provider !== 'git' ||
+    typeof provider.locator !== 'string' ||
+    !isAbsolute(provider.locator) ||
+    realpathSync(provider.locator) !== realpathSync(options.sourceStore)
+  )
+    throw new Error(`Cannot record phases for ${ref}: its Git connection does not match the selected ticket store`);
+
+  const ticket = await read('provider-get', connectionId, selector);
+  if (
+    ticket?.connection_id !== connectionId ||
+    typeof ticket.native_id !== 'string' ||
+    !ticket.native_id ||
+    ticket.qualified_id !== `${connectionId}:${ticket.native_id}` ||
+    (ticket.native_id !== selector && ticket.slug !== selector)
+  )
+    throw new Error(`Cannot record phases for ${ref}: the returned ticket identity does not match`);
+  return [ticket.native_id];
 }
 
 async function editPhase(repo, options, ticket, phase, signal) {
-  await child(
+  await ticketCli(
     repo,
-    process.env.HOTSHEET_MAIN_WINDOW_CLI ?? 'hotsheet-cli',
     [
       'edit',
       ticket,
@@ -566,8 +603,7 @@ async function editPhase(repo, options, ticket, phase, signal) {
       '--actor-id',
       process.env.HOTSHEET_WORKER_ID ?? options.identity?.id ?? 'hotsheet-main-window',
     ],
-    // HS2-EBZ0CS: a phase edit never reads the OS keychain and never waits unbounded.
-    { signal, timeoutMs: 30_000, env: { ...withoutGitRepositoryEnv(process.env), HOTSHEET_NATIVE_SECRETS: 'deny' } },
+    signal,
   );
 }
 
@@ -768,7 +804,9 @@ export async function pushMain(repo, args) {
     authority(repo, window.value);
     const oldTip = await preflight(repo, window.value, control.signal);
     check();
-    await ticketPhase(repo, options, 'integrating', control.signal);
+    const phaseTickets = await phaseTicketIds(repo, options, control.signal);
+    check();
+    for (const ticket of phaseTickets) await editPhase(repo, options, ticket, 'integrating', control.signal);
     check();
     const ready = writeWindow(repo, readWindow(repo).oid, {
       ...window.value,
@@ -809,7 +847,7 @@ export async function pushMain(repo, args) {
         throw new Error('Push returned, but remote main does not contain the reserved commit');
     }
     try {
-      await ticketPhase(repo, options, 'final_testing', control.signal);
+      for (const ticket of phaseTickets) await editPhase(repo, options, ticket, 'final_testing', control.signal);
     } catch (error) {
       console.error(
         `Remote main contains ${window.value.head}; set the ticket to final_testing manually: ${error.message}`,

@@ -974,6 +974,89 @@ test('HS2-BND42N ticket phase advances at the gate and confirmed-push boundaries
   }
 });
 
+test('HS2-TXBXTT standalone push verifies its qualified ticket before editing either phase', () => {
+  const f = fixture();
+  try {
+    const cli = resolve(f.root, 'bin/hotsheet-cli');
+    const phases = resolve(f.root, 'phases.log');
+    const store = resolve(f.root, 'ticket-store');
+    const otherStore = resolve(f.root, 'other-ticket-store');
+    mkdirSync(store);
+    mkdirSync(otherStore);
+    put(
+      cli,
+      [
+        '#!/bin/sh',
+        '[ "$HOTSHEET_NATIVE_SECRETS" = deny ] || exit 1',
+        'if [ "$1" = "-C" ] && [ "$2" = "$HS2_TEST_STORE" ]; then',
+        '  case "$3" in',
+        '    providers) printf "%s" "$HS2_TEST_PROVIDER"; exit ;;',
+        '    provider-get) [ "$4" = local ] || exit 1; printf "%s" "$HS2_TEST_TICKET"; exit ;;',
+        '  esac',
+        'fi',
+        'if [ "$1" = edit ] && [ "$2" = "$HS2_TEST_NATIVE_ID" ] && [ "$3" = "-C" ] && [ "$4" = "$HS2_TEST_STORE" ]; then',
+        '  [ "$5" = "--started-phase" ] || exit 1',
+        '  printf "%s\\n" "$6" >> "$HS2_TEST_PHASES"',
+        '  exit',
+        'fi',
+        'exit 1',
+        '',
+      ].join('\n'),
+      true,
+    );
+    const nativeId = '01M80000000000000000000000';
+    const provider = { provider: 'git', connection_id: 'local', locator: store };
+    const ticket = {
+      connection_id: 'local',
+      native_id: nativeId,
+      qualified_id: `local:${nativeId}`,
+      slug: 'HS2-TXBXTT',
+    };
+    const env = {
+      ...f.env,
+      HOTSHEET_MAIN_WINDOW_CLI: cli,
+      HS2_TEST_PHASES: phases,
+      HS2_TEST_STORE: store,
+      HS2_TEST_NATIVE_ID: nativeId,
+      HS2_TEST_PROVIDER: JSON.stringify([provider]),
+      HS2_TEST_TICKET: JSON.stringify(ticket),
+    };
+    const args = (ref) => ['--standalone', '--source-store', store, '--gate-arg', '--ticket', '--gate-arg', ref];
+    const remoteTip = () => run('git', ['for-each-ref', '--format=%(objectname)', 'refs/heads/main'], f.remote);
+    for (const wrongProvider of [
+      { ...provider, locator: otherStore },
+      { ...provider, provider: 'github' },
+    ]) {
+      assert.throws(
+        () => gated(f, args(ticket.qualified_id), { ...env, HS2_TEST_PROVIDER: JSON.stringify([wrongProvider]) }),
+        /Git connection does not match the selected ticket store/,
+      );
+    }
+    assert.throws(
+      () =>
+        gated(f, args(ticket.qualified_id), {
+          ...env,
+          HS2_TEST_TICKET: JSON.stringify({ ...ticket, qualified_id: `different:${nativeId}` }),
+        }),
+      /returned ticket identity does not match/,
+    );
+    assert.equal(existsSync(phases), false);
+    assert.equal(remoteTip(), '');
+    assert.equal(readWindow(f.repo), null);
+
+    gated(f, args(ticket.qualified_id), env);
+    assert.equal(remoteTip(), run('git', ['rev-parse', 'HEAD'], f.repo));
+    assert.equal(readFileSync(phases, 'utf8'), 'integrating\nfinal_testing\n');
+
+    commit(f.repo, 'qualified-slug', f.env);
+    gated(f, args('local:HS2-TXBXTT'), env);
+    assert.equal(remoteTip(), run('git', ['rev-parse', 'HEAD'], f.repo));
+    assert.equal(readFileSync(phases, 'utf8'), 'integrating\nfinal_testing\nintegrating\nfinal_testing\n');
+  } finally {
+    f.dispose();
+  }
+});
+
 test('HS2-BND42N full selection is verified again inside the push hook', () => {
   const f = fixture();
   try {
