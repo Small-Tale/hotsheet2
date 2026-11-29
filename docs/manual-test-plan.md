@@ -228,6 +228,31 @@ limitation notice; a GUI-launched client then connects only if `hotsheet-mcp` is
 PATH and it starts in the checkout. Record each launch's PATH, working directory, and
 result in the ticket.
 
+### Installed AI-tool MCP setup (HS2-4PJNHM)
+
+On macOS with Python 3.11 or later, invoke the opt-in checker from the checkout with
+the binaries you want to verify. Use a Python installation outside the private home
+that the checker denies to its subprocesses.
+
+```sh
+python3 scripts/verify-installed-ai-setup.py --tool codex \
+  --hotsheet-cli "$(command -v hotsheet-cli)" --native "$(command -v codex)"
+```
+
+Run the same command with `--tool claude`, `--tool opencode`, or
+`--tool antigravity` and the matching executable (`claude`, `opencode`, or
+`agy`). It creates a synthetic checkout and repeats setup in a temporary home.
+The JSON result records version, idempotence, and the native MCP observations.
+Claude Code checks the local override with a minimal launch `PATH`. Codex uses
+one read-only ephemeral thread. OpenCode checks the configured project through
+one owned loopback listener and waits for the synthetic MCP peer.
+
+Exit 0 means setup and the native MCP check passed. Exit 1 means a required check
+failed. Antigravity returns exit 3 when setup and its CLI flags passed and workspace
+MCP discovery still awaits HS2-S34DSE. The probe restricts access to temporary
+files and synthetic metadata. Live launch, provider turns and session push use the
+separate, dedicated-test-account checks in HS2-4PJNHM.
+
 ### Repository setup and paging (HS2-J4WR11)
 
 - In a project folder without Git, open Repository Status at wide and narrow widths. Initialize, enter an unavailable remote, retry with a valid remote, and confirm existing files remain untracked.

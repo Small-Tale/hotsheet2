@@ -174,6 +174,14 @@ working fallback, invalid response and unresolved cases keep the expected
 mirror order. The direct Ubuntu source layout retains its suites and signing
 key when the selected URI changes.
 
+HS2-4PJNHM adds `scripts/verify-installed-ai-setup.py` as an opt-in macOS
+check. It runs the installed setup command twice on a synthetic checkout and
+checks unrelated config entries, idempotence, and the AI actor. The native
+probes check Claude's local override, Codex's scoped metadata listing, and
+OpenCode's owned-loopback MCP connection. Antigravity workspace discovery is
+reported as unverified until HS2-S34DSE. The [manual procedure](manual-test-plan.md#installed-ai-tool-mcp-setup-hs2-4pjnhm)
+describes the supported invocation and exit statuses.
+
 HS2-W4JJJE: `hotsheet-server/src/main.rs` pins explicit HTTP/HTTPS/mTLS
 selection and the legacy off-box mTLS default; `tests/remote_listener_modes.rs`
 checks accepted-peer bearer rejection on ordinary, owner, store and stream
