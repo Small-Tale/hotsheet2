@@ -1237,6 +1237,14 @@ export function runGate(options = {}) {
   }
   const after = prepare(repo, base, full, before.tools, selection);
   if (after.dirty || after.key !== before.key) throw new Error('Inputs changed during the gate; evidence discarded.');
+  const executedStages = before.checks.filter((stage) => !runtimeDeferred.includes(stage));
+  const deferredStages = [...omittedStages, ...runtimeDeferred];
+  // HS2-NP5T0A: a passing run reports its actual browser coverage, while --plan
+  // keeps the original selection for review.
+  const browserCoverage =
+    runtimeDeferred.length || selection.testPlan
+      ? browserEvidence(repo, executedStages, deferredStages)
+      : before.browserCoverage;
   mkdirSync(before.cache, { recursive: true });
   writeFileSync(
     receiptPath,
@@ -1265,24 +1273,22 @@ export function runGate(options = {}) {
           }
         : null,
       selected: before.checks.map((stage) => stage.command),
-      deferred: [...omittedStages, ...runtimeDeferred].map((stage) => stage.command),
+      deferred: deferredStages.map((stage) => stage.command),
       ...(before.bestEffort
         ? {
             bestEffort: {
               strategy: before.profile?.developmentStrategy?.preset ?? null,
               budgetMs: before.budgetMs,
               actualMs: clock() - budgetStarted,
-              ran: before.checks
-                .filter((stage) => !runtimeDeferred.includes(stage))
-                .map((stage) => `${stage.cwd}::${stage.command}`),
+              ran: executedStages.map((stage) => `${stage.cwd}::${stage.command}`),
               plannedDeferred: omittedStages.map((stage) => `${stage.cwd}::${stage.command}`),
               runtimeDeferred: runtimeDeferred.map((stage) => `${stage.cwd}::${stage.command}`),
-              // HS2-FXY4M2: the browser cases the budget ran and the ones it left to CI.
+              // HS2-FXY4M2: the original browser budget plan for this run.
               browser: before.browserBudget,
             },
           }
         : {}),
-      browserCoverage: before.browserCoverage,
+      browserCoverage,
       platformCfg: before.platformCfg,
       linuxWatcher: before.linuxWatcher,
       results,
@@ -1303,20 +1309,19 @@ export function runGate(options = {}) {
   );
   if (before.bestEffort) {
     // HS2-ZGS7JP: list what this run left to the covering main CI run.
-    const left = [...before.deferred, ...runtimeDeferred];
     log(
-      `Best-effort gate (HS2-ZGS7JP): ${before.checks.length - runtimeDeferred.length} check(s) ran within ${budgetLabel}; deferred to CI: ${
-        left.length ? `\n${left.map((stage) => `  ${stage.cwd}: ${stage.command}`).join('\n')}` : 'none'
+      `Best-effort gate (HS2-ZGS7JP): ${executedStages.length} check(s) ran within ${budgetLabel}; deferred to CI: ${
+        deferredStages.length ? `\n${deferredStages.map((stage) => `  ${stage.cwd}: ${stage.command}`).join('\n')}` : 'none'
       }`,
     );
     const browser = before.browserBudget;
     if (browser) log(browserBudgetLine(browser));
   }
   // HS2-HW6VED: the engine facts a handoff quotes; the full CI matrix is in the receipt and --plan.
-  if (before.browserCoverage) {
-    log(`Browser engines run locally: ${before.browserCoverage.local.summary}`);
-    if (before.browserCoverage.deferred.stages.length)
-      log(`Browser engines deferred to CI: ${before.browserCoverage.deferred.summary}`);
+  if (browserCoverage) {
+    log(`Browser engines run locally: ${browserCoverage.local.summary}`);
+    if (browserCoverage.deferred.stages.length)
+      log(`Browser engines deferred to CI: ${browserCoverage.deferred.summary}`);
   }
   logPlatformCfg(before, log);
   if (flaky.length)

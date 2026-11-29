@@ -2388,6 +2388,63 @@ test('HS2-ZGS7JP a failing best-effort stage still fails the gate and records no
   assert.throws(() => runGate({ ...f.options, profile, verify: true }), /No valid/);
 });
 
+test('HS2-NP5T0A reports runtime-deferred browser evidence without changing the plan', (t) => {
+  const f = fixture(t);
+  f.put('clients/web/playwright.config.ts', "export default defineConfig({ use: { browserName: 'chromium' } });");
+  f.put('clients/web/package.json', JSON.stringify({ scripts: { 'test:fixtures': 'node build.mjs' } }));
+  for (const name of ['ci', 'platforms']) f.put(`.github/workflows/${name}.yml`, 'jobs: {}\n');
+  f.git('add', 'clients/web/playwright.config.ts', 'clients/web/package.json', '.github');
+  f.git('commit', '--quiet', '-m', 'synthetic browser configuration');
+  f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const spec = 'tests/owned-browser-flow.spec.ts';
+  f.put(`clients/web/${spec}`, "test('checks the owned browser flow', async () => {});\n");
+  f.git('add', `clients/web/${spec}`);
+  f.git('commit', '--quiet', '-m', 'synthetic browser flow');
+  const profile = ciFirstProfile();
+  const preparePlan = () => prepare(f.repo, undefined, false, f.options.versions, { profile });
+  const plan = preparePlan();
+  const browser = plan.checks.find((stage) => stage.command.includes(spec));
+  assert.ok(browser);
+  assert.ok(plan.browserCoverage.local.stages.some((stage) => stage.command === browser.command));
+
+  let time = 0;
+  const lines = [];
+  const run = (runner, clock) => runGate({ ...f.options, profile, runner, clock, log: (line) => lines.push(line) });
+  const receiptPath = (planned) => join(planned.cache, `${planned.key}.json`);
+  const readReceipt = (planned) => JSON.parse(readFileSync(receiptPath(planned), 'utf8'));
+  assert.equal(
+    run((stage) => {
+      assert.ok(!stage.command.includes(spec), 'the browser must remain unstarted');
+      if (stage.command === 'npm run test:fixtures') time = 60_001;
+      return { status: 0 };
+    }, () => time),
+    0,
+  );
+  const first = readReceipt(plan);
+  assert.deepEqual(first.browserCoverage.local, { stages: [], summary: 'no Playwright tests' });
+  assert.ok(first.browserCoverage.deferred.stages.some((stage) => stage.command === browser.command));
+  assert.ok(first.bestEffort.runtimeDeferred.includes(`clients/web::${browser.command}`));
+  assert.ok(lines.includes('Browser engines run locally: no Playwright tests'));
+  assert.match(lines.find((line) => line.startsWith('Browser engines deferred to CI:')), /owned-browser-flow/);
+
+  const nextPlan = preparePlan();
+  const restartedStages = [];
+  lines.length = 0;
+  assert.equal(
+    run((stage) => {
+      restartedStages.push(stage.command);
+      return { status: 0 };
+    }, () => 0),
+    0,
+  );
+  assert.ok(!restartedStages.includes('npm run test:fixtures'), 'the completed fixture should be reused');
+  assert.ok(restartedStages.some((command) => command.includes(spec)));
+  const next = readReceipt(nextPlan);
+  assert.ok(next.browserCoverage.local.stages.some((stage) => stage.command === browser.command));
+  assert.ok(!next.browserCoverage.deferred.stages.some((stage) => stage.command === browser.command));
+  assert.match(lines.find((line) => line.startsWith('Browser engines run locally:')), /owned-browser-flow/);
+});
+
 test('HS2-FXY4M2 browser stages rank changed specs, named regressions, exercised and heuristic cases', () => {
   const changedSpec = 'clients/web/tests/drawer-tab-order.spec.ts';
   const stages = browserStages(

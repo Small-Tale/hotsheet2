@@ -86,7 +86,10 @@ preview until those runs exist.
 Every selected and deferred Playwright stage in `--plan` output and in the receipt carries
 its actual engines, files and grep under `browserCoverage`, together with the CI browser
 matrix. A passing gate prints `Browser engines run locally: …` and, for deferred browser
-stages, `Browser engines deferred to CI: …`. The default engine is Chromium. WebKit appears
+stages, `Browser engines deferred to CI: …`. Passing receipts count completed
+stages and reused exact results as local evidence and include runtime deferrals
+with covering CI. The plan shows expected coverage before execution (HS2-NP5T0A).
+The default engine is Chromium. WebKit appears
 only for `--browser=webkit` commands and for specs that launch it themselves. A handoff
 quotes these lines rather than describing focused WebKit coverage as a full engine matrix.
 The matrix and its measurements are in
