@@ -1,6 +1,10 @@
 //! HS2-PMWY37: real CLI coverage for the bundled providers' version inventory.
 
 #[cfg(unix)]
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
+#[cfg(unix)]
 #[test]
 fn hs2_pmwy37_reports_resolved_version_and_keeps_user_state_out_of_probes() {
     use std::fs;
@@ -43,7 +47,7 @@ fn hs2_pmwy37_reports_resolved_version_and_keeps_user_state_out_of_probes() {
             &bin.join("claude"),
             "#!/bin/sh\necho 'synthetic-sensitive-output' >&2\nexit 17\n",
         );
-        let output = Command::new(env!("CARGO_BIN_EXE_hotsheet-cli"))
+        let output = Command::new(workspace_bin::path("hotsheet-cli"))
             .args(["ai-tools", "--compatibility", "--json"])
             .current_dir(&project)
             .env("PATH", &bin)
