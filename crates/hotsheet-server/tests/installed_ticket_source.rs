@@ -323,6 +323,43 @@ fn serve_jira_reads(listener: TcpListener) {
     }
 }
 
+const GITLAB_COLLECTION: &str = "/projects/synthetic%2Fproject/issues";
+const GITLAB_AUTH: (&str, &str) = ("private-token", TOKEN);
+
+fn register_gitlab_checkout(
+    home: &Path,
+    root: &Path,
+    config: &ProviderConfigRegistry,
+    connection: &str,
+) -> String {
+    use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+
+    let project = root.join("checkout");
+    fs::create_dir(&project).unwrap();
+    CheckoutRegistry::new(home.join("checkouts.json"))
+        .register_registered_sources(
+            config,
+            &project,
+            Some("gitlab-fixture"),
+            None,
+            vec![TicketSource {
+                connection_id: connection.to_owned(),
+                provider: "gitlab".into(),
+                locator: "synthetic/project".into(),
+            }],
+            Some(connection.to_owned()),
+        )
+        .expect("register linked synthetic checkout before server startup")
+        .id
+}
+
+// HS2-RZGGJ2: the startup Trash sweep can issue its collection GET before a ticket
+// request. Acknowledge it on GitLab's own listener before testing mutations.
+fn serve_startup_gitlab_trash_scan(listener: &TcpListener, ready: mpsc::Sender<()>) {
+    serve_read(listener, GITLAB_COLLECTION, "[]", GITLAB_AUTH);
+    ready.send(()).expect("acknowledge the startup Trash scan");
+}
+
 fn serve_read(listener: &TcpListener, path: &str, body: &str, auth: (&str, &str)) {
     serve_request(listener, "GET", path, body, auth);
 }

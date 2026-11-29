@@ -3,6 +3,7 @@
 use std::fs;
 use std::io::Write;
 use std::net::TcpListener;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use hotsheet_plugin_host::TrustStore;
@@ -10,8 +11,9 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::{Value, json};
 
 use super::{
-    JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::install_unary_probe, read_synthetic_request,
-    respond, serve_read, stage_server, start_server,
+    GITLAB_AUTH, JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::install_unary_probe,
+    read_synthetic_request, register_gitlab_checkout, respond, serve_read,
+    serve_startup_gitlab_trash_scan, stage_server, start_server,
 };
 
 const GITHUB: &str = "legacy-github";
@@ -29,11 +31,13 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
     let store = FsStore::init_git(root.join("store.hs2"), &StoreMetadata::new("SYN")).unwrap();
     let (server, resources) = stage_server(root);
     let config = ProviderConfigRegistry::for_store_in(&home, store.root()).unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
+    let github_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let gitlab_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let github_base = format!("http://{}", github_listener.local_addr().unwrap());
+    let gitlab_base = format!("http://{}", gitlab_listener.local_addr().unwrap());
     let mut connections = [
-        (GITHUB, "github", format!("{base}/api/v3")),
-        (GITLAB, "gitlab", base.clone()),
+        (GITHUB, "github", format!("{github_base}/api/v3")),
+        (GITLAB, "gitlab", gitlab_base),
     ]
     .into_iter()
     .map(|(id, kind, endpoint)| {
@@ -46,14 +50,23 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
     .collect::<Vec<_>>();
     connections.push(serde_json::from_value(json!({
         "id":"legacy-jira","provider":"jira","locator":"SYNTH",
-        "settings":{"base_url":base,"email":JIRA_EMAIL,"credential":{"secret":"synthetic-server-key"}}
+        "settings":{"base_url":github_base,"email":JIRA_EMAIL,"credential":{"secret":"synthetic-server-key"}}
     })).unwrap());
     config.save(&connections).unwrap();
     let trust = TrustStore::new(&home);
     trust.approve("github", &resources.join("github")).unwrap();
     trust.approve("jira", &resources.join("jira")).unwrap();
-    let fixture_http = std::thread::spawn(move || serve_closes(&listener));
+    let checkout_id = register_gitlab_checkout(&home, root, &config, GITLAB);
+    let github_http = std::thread::spawn(move || serve_github_close(&github_listener));
+    let (scan_ready, startup_scan) = mpsc::channel();
+    let gitlab_http = std::thread::spawn(move || {
+        serve_startup_gitlab_trash_scan(&gitlab_listener, scan_ready);
+        serve_gitlab_closes(&gitlab_listener);
+    });
     let (_running, url) = start_server(&server, store.root(), &home, root);
+    startup_scan
+        .recv_timeout(Duration::from_secs(60))
+        .expect("finish the background GitLab Trash query");
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(30))
         .build();
@@ -63,20 +76,6 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
             .set("x-hotsheet-secret", SECRET)
             .set("content-type", "application/json")
     };
-    let project = root.join("checkout");
-    fs::create_dir(&project).unwrap();
-    let registered = post("/checkouts")
-        .send_string(
-            &json!({
-                "root":project,"alias":"close-fixture",
-                "sources":[{"connection_id":GITLAB,"provider":"gitlab","locator":"synthetic/project"}]
-            })
-            .to_string(),
-        )
-        .expect("register checkout");
-    let checkout: Value = serde_json::from_reader(registered.into_reader()).unwrap();
-    let checkout_id = checkout["id"].as_str().expect("qualified checkout");
-
     let github = format!("/providers/{GITHUB}/tickets/42/close");
     let refused = post(&github)
         .send_string(r#"{"reason":"completed","actor":{"role":"ai","id":"synthetic-worker"}}"#);
@@ -166,12 +165,15 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
         refused["error"].as_str().unwrap().contains("17s"),
         "{refused}"
     );
-    fixture_http
+    github_http
         .join()
-        .expect("the exact expected close exchanges");
+        .expect("the exact GitHub close exchanges");
+    gitlab_http
+        .join()
+        .expect("the exact GitLab close exchanges");
 }
 
-fn serve_closes(listener: &TcpListener) {
+fn serve_github_close(listener: &TcpListener) {
     let bearer = format!("Bearer {TOKEN}");
     let auth = ("authorization", bearer.as_str());
     let open = json!({"number":42,"title":TITLE,"state":"open",
@@ -203,10 +205,12 @@ fn serve_closes(listener: &TcpListener) {
     closed["state_reason"] = json!("not_planned");
     closed["labels"] = json!(labels.map(|label| json!({"name":label})));
     respond(&mut stream, &closed.to_string());
+}
 
+fn serve_gitlab_closes(listener: &TcpListener) {
     for attempt in 0..4 {
         let (mut stream, _) = listener.accept().unwrap();
-        let request = read_synthetic_request(&stream, ("private-token", TOKEN)).unwrap();
+        let request = read_synthetic_request(&stream, GITLAB_AUTH).unwrap();
         assert_eq!(request.method, "PUT");
         assert_eq!(request.path, GITLAB_ISSUE);
         let body: Value = serde_json::from_slice(&request.body).unwrap();

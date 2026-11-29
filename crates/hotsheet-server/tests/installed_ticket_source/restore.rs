@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::net::TcpListener;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use hotsheet_plugin_host::TrustStore;
@@ -9,13 +10,13 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::{Value, json};
 
 use super::{
-    SECRET, TITLE, TOKEN, collection::install_unary_probe, read_synthetic_request, respond,
-    serve_read, stage_server, start_server,
+    GITLAB_AUTH, SECRET, TITLE, collection::install_unary_probe, read_synthetic_request,
+    register_gitlab_checkout, respond, serve_read, serve_startup_gitlab_trash_scan, stage_server,
+    start_server,
 };
 
 const CONNECTION: &str = "legacy-gitlab";
 const ISSUE: &str = "/projects/synthetic%2Fproject/issues/42";
-const AUTH: (&str, &str) = ("private-token", TOKEN);
 
 #[test]
 fn hs2_5p32mr_installed_restore_preserves_prior_status_and_refusal() {
@@ -33,12 +34,18 @@ fn hs2_5p32mr_installed_restore_preserves_prior_status_and_refusal() {
         }
     }))
     .unwrap();
-    ProviderConfigRegistry::for_store_in(&home, store.root())
-        .unwrap()
-        .save(&[connection])
-        .unwrap();
-    let fixture_http = std::thread::spawn(move || serve_restores(&listener));
+    let config = ProviderConfigRegistry::for_store_in(&home, store.root()).unwrap();
+    config.save(&[connection]).unwrap();
+    let checkout = register_gitlab_checkout(&home, root, &config, CONNECTION);
+    let (scan_ready, startup_scan) = mpsc::channel();
+    let fixture_http = std::thread::spawn(move || {
+        serve_startup_gitlab_trash_scan(&listener, scan_ready);
+        serve_restores(&listener);
+    });
     let (_running, url) = start_server(&server, store.root(), &home, root);
+    startup_scan
+        .recv_timeout(Duration::from_secs(60))
+        .expect("finish the background GitLab Trash query");
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(30))
         .build();
@@ -90,17 +97,6 @@ fn hs2_5p32mr_installed_restore_preserves_prior_status_and_refusal() {
     assert_eq!(restore(&standalone, "started"), native);
     assert!(data.is_dir(), "approved package handled Restore");
 
-    let project = root.join("checkout");
-    fs::create_dir(&project).unwrap();
-    let response = post("/checkouts")
-        .set("content-type", "application/json")
-        .send_string(&json!({
-            "root":project,"alias":"restore-fixture",
-            "sources":[{"connection_id":CONNECTION,"provider":"gitlab","locator":"synthetic/project"}]
-        }).to_string())
-        .expect("register linked checkout");
-    let checkout: Value = serde_json::from_reader(response.into_reader()).unwrap();
-    let checkout = checkout["id"].as_str().unwrap();
     let path = format!("/checkouts/{checkout}/tickets/{CONNECTION}:42/restore");
     assert_eq!(restore(&path, "completed")["store"], CONNECTION);
     assert_eq!(
@@ -122,7 +118,7 @@ fn serve_restores(listener: &TcpListener) {
         "status:started",
     ];
     let active = issue("opened", &started);
-    serve_read(listener, ISSUE, &active, AUTH);
+    serve_read(listener, ISSUE, &active, GITLAB_AUTH);
     for previous in ["started", "started", "started", "completed"] {
         let marker = format!("deleted-from:{previous}");
         let deleted = issue(
@@ -135,9 +131,9 @@ fn serve_restores(listener: &TcpListener) {
                 &marker,
             ],
         );
-        serve_read(listener, ISSUE, &deleted, AUTH);
+        serve_read(listener, ISSUE, &deleted, GITLAB_AUTH);
         let (mut stream, _) = listener.accept().unwrap();
-        let request = read_synthetic_request(&stream, AUTH).unwrap();
+        let request = read_synthetic_request(&stream, GITLAB_AUTH).unwrap();
         assert_eq!(request.method, "PUT");
         assert_eq!(request.path, ISSUE);
         let payload: Value = serde_json::from_slice(&request.body).unwrap();
@@ -152,7 +148,7 @@ fn serve_restores(listener: &TcpListener) {
             respond(&mut stream, &issue("closed", &ordinary));
         }
     }
-    serve_read(listener, ISSUE, &active, AUTH);
+    serve_read(listener, ISSUE, &active, GITLAB_AUTH);
 }
 
 fn issue(state: &str, labels: &[&str]) -> String {
