@@ -115,6 +115,146 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
         .expect("synthetic native collection exchanges");
 }
 
+#[test]
+fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
+    let fixture = tempfile::tempdir().expect("isolated package, store and home");
+    let root = fixture.path();
+    let (server, resources) = stage_server(root);
+    let home = root.join("home");
+    let store = FsStore::init_git(root.join("store.hs2"), &StoreMetadata::new("SYN"))
+        .expect("temporary store");
+    let config =
+        ProviderConfigRegistry::for_store_in(&home, store.root()).expect("fixture registry");
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind synthetic provider HTTP");
+    let base = format!("http://{}", listener.local_addr().expect("fixture address"));
+    let connection: ProviderConnection = serde_json::from_value(json!({
+        "id":"legacy-gitlab", "provider":"gitlab", "locator":"synthetic/project",
+        "settings":{"api_base":base,"credential":{"secret":"synthetic-server-key"}}
+    }))
+    .expect("saved provider connection");
+    config
+        .save(&[connection])
+        .expect("seed explicit fixture home");
+    let fixture_http = std::thread::spawn(move || {
+        let rows = gitlab_rows();
+        // Each walk fetches the first row, its lookahead, then the resumed row.
+        for _ in 0..9 {
+            serve_gitlab_collection(&listener, &rows);
+        }
+    });
+    let (_server, url) = start_server(&server, store.root(), &home, root);
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(30))
+        .build();
+    let checkout_root = root.join("checkout");
+    fs::create_dir(&checkout_root).expect("isolated checkout root");
+    let response = agent
+        .post(&format!("{url}/checkouts"))
+        .set("x-hotsheet-secret", SECRET)
+        .set("content-type", "application/json")
+        .send_string(
+            &json!({
+                "root":checkout_root, "alias":"keyset-fixture",
+                "sources":[{"connection_id":"legacy-gitlab","provider":"gitlab","locator":"synthetic/project"}]
+            })
+            .to_string(),
+        )
+        .expect("register fixture checkout");
+    let checkout: Value = serde_json::from_reader(response.into_reader()).expect("checkout JSON");
+    let reference = checkout["id"].as_str().expect("registered checkout id");
+    let get_page = |cursor: Option<&str>| -> Value {
+        let mut request = agent
+            .get(&format!("{url}/checkouts/{reference}/tickets"))
+            .set("x-hotsheet-secret", SECRET)
+            .query("text", "matched")
+            .query("sort", "updated")
+            .query("direction", "descending")
+            .query("page_size", "1")
+            .query("counts", "false");
+        if let Some(cursor) = cursor {
+            request = request.query("cursor", cursor);
+        }
+        let response = request.call().expect("authenticated checkout page");
+        serde_json::from_reader(response.into_reader()).expect("checkout page JSON")
+    };
+    let walk = |mode: &str| {
+        let first = get_page(None);
+        let cursor = first["next_cursor"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{mode} missing continuation cursor: {first}"));
+        let second = get_page(Some(cursor));
+        for (page, id) in [(&first, "42"), (&second, "43")] {
+            let rows = page["items"].as_array().expect("checkout rows");
+            assert_eq!(rows.len(), 1, "{page}");
+            assert_eq!(rows[0]["qualified_id"], format!("legacy-gitlab:{id}"));
+            assert!(page.get("source_errors").is_none(), "{page}");
+        }
+        assert!(second.get("next_cursor").is_none(), "{second}");
+        [first, second]
+    };
+
+    let installed = resources.join("gitlab");
+    let plugin_data = home
+        .join(hotsheet_plugin_host::PLUGIN_DATA_DIR)
+        .join("gitlab");
+    let native = walk("unapproved");
+    assert!(!plugin_data.exists(), "unapproved package stays native");
+    let current = root.join("current-gitlab");
+    fs::rename(&installed, &current).expect("save current fixture package");
+    install_unary_probe(&installed);
+    let trust = TrustStore::new(&home);
+    trust
+        .approve("gitlab", &installed)
+        .expect("approve unary-only package");
+    assert_eq!(
+        walk("legacy"),
+        native,
+        "legacy package falls back to native paging"
+    );
+    assert!(
+        plugin_data.is_dir(),
+        "legacy package reached capability check"
+    );
+    fs::remove_dir(&plugin_data).expect("reset isolated process marker");
+    fs::rename(&installed, root.join("unary-gitlab")).expect("retire unary fixture");
+    fs::rename(&current, &installed).expect("restore keyset package");
+    trust
+        .approve("gitlab", &installed)
+        .expect("approve keyset package");
+    assert_eq!(
+        walk("installed"),
+        native,
+        "installed paging preserves rows and cursor"
+    );
+    assert!(
+        plugin_data.is_dir(),
+        "installed checkout read starts its process"
+    );
+    fixture_http.join().expect("synthetic keyset exchanges");
+}
+
+fn gitlab_rows() -> [Value; 3] {
+    [
+        (42, "Matched newest", "04"),
+        (43, "Matched earlier", "03"),
+        (44, "Outside filter", "05"),
+    ]
+    .map(|(id, title, minute)| json!({
+        "iid":id,"title":title,"state":"opened","web_url":"https://gitlab.example.invalid/issue",
+        "created_at":"2026-01-01T00:00:00Z","updated_at":format!("2026-01-01T00:{minute}:00Z"),
+        "labels":[],"assignees":[]
+    }))
+}
+
+fn serve_gitlab_collection(listener: &TcpListener, rows: &[Value; 3]) {
+    serve_read(
+        listener,
+        "/projects/synthetic%2Fproject/issues",
+        &json!(rows).to_string(),
+        ("private-token", TOKEN),
+    );
+}
+
 fn install_unary_probe(package: &Path) {
     let probe = workspace_bin::path("hs-plugin-diagnostics");
     let executable = probe.file_name().unwrap();
@@ -133,10 +273,7 @@ fn serve_collections(listener: TcpListener) {
         (44, "Outside filter", "05"),
     ];
     let created = "2026-01-01T00:00:00Z";
-    let gitlab = sources.map(|(id, title, minute)| json!({
-        "iid":id,"title":title,"state":"opened","web_url":"https://gitlab.example.invalid/issue",
-        "created_at":created,"updated_at":format!("2026-01-01T00:{minute}:00Z"),"labels":[],"assignees":[]
-    }));
+    let gitlab = gitlab_rows();
     let github = sources.map(|(id, title, minute)| json!({
         "number":id,"title":title,"state":"open","html_url":"https://github.example.invalid/issue",
         "created_at":created,"updated_at":format!("2026-01-01T00:{minute}:00Z"),"labels":[],"assignees":[]
@@ -148,12 +285,7 @@ fn serve_collections(listener: TcpListener) {
         }})
     });
     for _ in 0..4 {
-        serve_read(
-            &listener,
-            "/projects/synthetic%2Fproject/issues",
-            &json!(gitlab).to_string(),
-            ("private-token", TOKEN),
-        );
+        serve_gitlab_collection(&listener, &gitlab);
     }
     let bearer = format!("Bearer {TOKEN}");
     for _ in 0..2 {

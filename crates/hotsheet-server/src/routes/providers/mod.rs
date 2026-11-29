@@ -1029,6 +1029,7 @@ enum ProviderRoute {
     Native,
     Detail,
     Collection,
+    CheckoutKeyset,
 }
 
 fn resolve_provider(
@@ -1089,7 +1090,13 @@ fn resolve_provider(
             hotsheet_extsync::open_runtime_provider(host, read.connection(), token.clone())
                 .map_err(provider_transfer_error)?;
         read.check().map_err(connection_credential_error)?;
-        if route != ProviderRoute::Collection || provider.streams_query() {
+        let supported = match route {
+            ProviderRoute::Native => false,
+            ProviderRoute::Detail => true,
+            ProviderRoute::Collection => provider.streams_query(),
+            ProviderRoute::CheckoutKeyset => provider.pages_by_keyset(),
+        };
+        if supported {
             return Ok(provider);
         }
         drop(provider);
@@ -1203,7 +1210,7 @@ pub(crate) fn provider_read_query_after(
     resume: Option<&str>,
     limit: usize,
 ) -> Result<hotsheet_ticketing::ProviderKeysetPage, ApiError> {
-    let provider = provider_for(state, connection_id)?;
+    let provider = resolve_provider(state, connection_id, ProviderRoute::CheckoutKeyset)?;
     if provider.descriptor().capabilities.write_behind {
         if let Some(outbox) = &state.jira_outbox {
             let guard = outbox.lock_or_recover();

@@ -42,9 +42,11 @@ own process so a subsequent request can adopt a changed endpoint or credential.
 The host refreshes GitHub App credentials and rechecks the selected connection
 before starting that process. Collection tickets cross the protocol as individual
 items, preserving the list filter, row bound, and truncation indicator. A package
-without streamed collections uses the native list. Jira reads with a configured
-pending-write outbox and authenticated GitHub webhooks use their native provider
-paths. General server and orchestration routing awaits the shared lifecycle and
+without streamed collections uses the native list. Bounded checkout lists use
+installed keyset reads when the package advertises them. The host continues to
+merge sources and owns the outward continuation cursor. Jira reads with a
+configured pending-write outbox and authenticated GitHub webhooks use their
+native provider paths. General server and orchestration routing awaits the shared lifecycle and
 full upgrade verification in HS2-5P32MR.
 The shared first-party adapter projects saved connection metadata into the runtime
 configuration and accepts the token resolved by the host. It keeps key references

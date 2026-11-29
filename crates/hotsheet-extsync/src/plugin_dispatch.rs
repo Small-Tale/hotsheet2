@@ -11,7 +11,9 @@ use std::sync::{Arc, RwLock};
 use hotsheet_plugin_host::ticket_source_mapping::{decode_filters, decode_merge_key, decode_query};
 use hotsheet_plugin_host::ticket_source_ticket::encode_ticket;
 use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve};
-use hotsheet_plugin_protocol::ticket_source::{CAPABILITY, QUERY_STREAM_FEATURE, method};
+use hotsheet_plugin_protocol::ticket_source::{
+    CAPABILITY, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, method,
+};
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
 use hotsheet_ticketing::wire::ApiTicket;
 use hotsheet_ticketing::{ProviderCapabilities, ProviderConnection, ProviderError, TicketProvider};
@@ -84,6 +86,7 @@ impl TicketSourceDispatcher {
         let descriptor = self.provider(&request.connection_id)?.descriptor();
         let mut features = supported_features(&descriptor.capabilities);
         features.push(QUERY_STREAM_FEATURE.into());
+        features.push(QUERY_AFTER_FEATURE.into());
         Ok(v1::TicketSourceDescription {
             connection_id: request.connection_id,
             features,

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use hotsheet_plugin_protocol::serve::{CallContext, Handler};
-use hotsheet_plugin_protocol::ticket_source::{QUERY_STREAM_FEATURE, method};
+use hotsheet_plugin_protocol::ticket_source::{QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, method};
 use hotsheet_plugin_protocol::{Payload, PluginError, code, v1};
 use hotsheet_sync::LockExt;
 
@@ -68,7 +68,7 @@ impl Handler for TicketSourceProbe {
             let count = self.count(&request.connection_id)?;
             let mut features = vec![count.to_string(), "update".into(), "attachments".into()];
             if request.connection_id == "synthetic-stream-limit" {
-                features.push(QUERY_STREAM_FEATURE.into());
+                features.extend([QUERY_STREAM_FEATURE.into(), QUERY_AFTER_FEATURE.into()]);
             }
             return Ok(context.reply(&v1::TicketSourceDescription {
                 connection_id: request.connection_id,
@@ -100,6 +100,24 @@ impl Handler for TicketSourceProbe {
                 }
             }
             return Ok(context.reply(&v1::Empty {}));
+        }
+        if name == method::QUERY_AFTER.name() {
+            let query = method::QUERY_AFTER.decode_request(&payload)?;
+            self.count(&query.connection_id)?;
+            let items = ["007", "008"]
+                .into_iter()
+                .map(|native_id| v1::TicketSourceKeysetItem {
+                    ticket: Some(self.read_ticket(&v1::TicketSourceRef {
+                        connection_id: query.connection_id.clone(),
+                        native_id: native_id.into(),
+                    })),
+                    resume: Some(format!("after-{native_id}")),
+                })
+                .collect();
+            return Ok(context.reply(&v1::TicketSourceKeysetPage {
+                items,
+                exhausted: true,
+            }));
         }
         if name == method::GET.name() {
             let reference = method::GET.decode_request(&payload)?;

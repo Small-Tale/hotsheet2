@@ -303,6 +303,12 @@ per frame in result order, and finishes with `Empty`. `Query` remains available
 for callers and plugins using the unary contract. The standalone HTTP list uses
 the native provider when the approved package lacks streamed query support.
 
+Providers advertising `query_after` can serve bounded checkout pages through
+`QueryAfter`. The host passes the shared ordering key, opaque provider resume
+value, and row limit. It rejects an oversized reply, then merges accepted rows
+with the other checkout sources. Packages without this feature keep the native
+checkout read path. Jira with a pending-write outbox uses the native overlay.
+
 For the first-party sources, the host projects only the provider's endpoint and
 identity settings and supported GitHub attachment settings into `Configure`.
 Setting values are JSON-encoded strings. The resolved token uses the `credential`

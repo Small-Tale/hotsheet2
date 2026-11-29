@@ -4,7 +4,9 @@ use std::io::{self, ErrorKind};
 use std::sync::Arc;
 
 use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest, Timestamp};
-use hotsheet_plugin_protocol::ticket_source::{QUERY_STREAM_FEATURE, UnaryMethod, method};
+use hotsheet_plugin_protocol::ticket_source::{
+    QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, UnaryMethod, method,
+};
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
     AdvisoryClaimEvent, AdvisoryClaimEventKind, AdvisoryClaimProjection,
@@ -45,6 +47,7 @@ pub struct RuntimeTicketProvider {
     configuration: Arc<v1::TicketSourceConfigureRequest>,
     descriptor: ProviderDescriptor,
     streams_query: bool,
+    pages_by_keyset: bool,
 }
 
 impl RuntimeTicketProvider {
@@ -61,6 +64,7 @@ impl RuntimeTicketProvider {
             configuration,
             descriptor,
             streams_query: false,
+            pages_by_keyset: false,
         };
         if provider.descriptor.connection_id != provider.configuration.connection_id {
             return Err(provider.error(
@@ -90,12 +94,20 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == QUERY_STREAM_FEATURE);
+        provider.pages_by_keyset = reply
+            .features
+            .iter()
+            .any(|feature| feature == QUERY_AFTER_FEATURE);
         provider.descriptor.capabilities = capabilities(reply);
         Ok(provider)
     }
 
     pub fn streams_query(&self) -> bool {
         self.streams_query
+    }
+
+    pub fn pages_by_keyset(&self) -> bool {
+        self.pages_by_keyset
     }
 
     fn connection_id(&self) -> &str {
@@ -329,6 +341,11 @@ impl TicketProvider for RuntimeTicketProvider {
                 .map_err(|_| map_error(PluginError::invalid_argument("invalid keyset limit")))?,
         };
         let reply = self.call(&method::QUERY_AFTER, &request, "", "query")?;
+        if reply.items.len() > limit {
+            return Err(map_error(PluginError::invalid_argument(
+                "keyset page exceeded its requested limit",
+            )));
+        }
         Ok(ProviderKeysetPage {
             exhausted: reply.exhausted,
             items: reply

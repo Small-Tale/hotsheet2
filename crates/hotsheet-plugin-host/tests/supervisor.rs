@@ -639,6 +639,7 @@ fn hs2_5p32mr_runtime_adapter_preserves_provider_errors_and_chunked_bytes() {
         let original = provider.get("007").unwrap();
         assert_eq!(original.qualified_id, "synthetic-connection:007");
         assert!(!provider.streams_query());
+        assert!(!provider.pages_by_keyset());
         assert_eq!(provider.query(&TicketQuery::default()).unwrap().len(), 1);
         let streaming_connection = "synthetic-stream-limit";
         let mut descriptor = provider.descriptor();
@@ -670,6 +671,22 @@ fn hs2_5p32mr_runtime_adapter_preserves_provider_errors_and_chunked_bytes() {
             })
             .expect_err("a late terminal error must reject the entire collection");
         assert!(late_error.to_string().contains("failed after a row"));
+        assert!(streaming.pages_by_keyset());
+        let too_many = streaming
+            .query_after(&TicketQuery::default(), None, None, 1)
+            .expect_err("a provider cannot exceed the requested page size");
+        assert!(
+            too_many
+                .to_string()
+                .contains("exceeded its requested limit")
+        );
+        let keyset = streaming
+            .query_after(&TicketQuery::default(), None, None, 2)
+            .expect("exactly bounded keyset");
+        assert!(keyset.exhausted);
+        assert_eq!(keyset.items.len(), 2);
+        assert_eq!(keyset.items[1].ticket.native_id, "008");
+        assert_eq!(keyset.items[1].resume.as_deref(), Some("after-008"));
         let timestamp = Timestamp::new("2026-06-01T00:00:00Z");
         let edit = ProviderPatch {
             expected_token: original.concurrency_token.clone(),
