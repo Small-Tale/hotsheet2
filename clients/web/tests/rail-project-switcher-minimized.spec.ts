@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { openGlobalDashboard } from './global-dashboards';
 import { capabilities } from './mobile-project-fixture';
+import { phoneTopView } from './phone-stack';
 
 // HS2-2609BW: the workspace grid ticket rail's project switcher lists open projects directly and
 // gathers minimized ones under a final Minimized Projects submenu. The shipped app restores four
@@ -190,14 +191,22 @@ test('HS2-2609BW the rail switcher gathers minimized projects under a Minimized 
   await page.emulateMedia({ colorScheme: 'light' });
   for (const [label, width] of [
     ['medium', 1100],
-    ['narrow', 900],
+    ['phone', 900],
     ['wide-return', 1440],
   ] as const) {
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.setViewportSize({ width, height: 900 });
-    // At the narrow width the Workbench collapses the rail; show it through its own toggle.
-    if (label === 'narrow') await page.getByRole('button', { name: 'Show ticket rail' }).first().click();
+    // The phone Workspace Grid omits its ticket rail (HS2-AZTESX).
+    if (label === 'phone') {
+      await expect(phoneTopView(page)).toBeVisible();
+      await expect(rail).toHaveCount(0);
+      await page.screenshot({
+        path: testInfo.outputPath('HS2-2609BW-workspace-grid-phone.png'),
+        animations: 'disabled',
+      });
+      continue;
+    }
     await expect(switcher).toBeVisible();
     await trigger.click();
     await group.hover();

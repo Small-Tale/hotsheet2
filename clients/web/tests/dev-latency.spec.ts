@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
+import { backOnPhone, phoneTopReader } from './phone-stack';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 interface Report {
@@ -139,8 +140,12 @@ for (const viewport of [
       const toast = page.locator('[data-dev-latency-toast]');
       await expect(toast).toBeVisible();
       await expect(toast).toContainText('Dev: slow interaction');
+      if (viewport.name === 'narrow') {
+        await expect(phoneTopReader(page).getByRole('heading', { name: 'Slow to open' })).toBeVisible();
+      }
       await page.screenshot({ path: `target/visual-captures/hs2-zgbq5q-dev-latency-${viewport.width}.png` });
       // The app stays usable underneath it.
+      if (viewport.name === 'narrow') await backOnPhone(page);
       await expect(row).toBeVisible();
 
       // Console warning and one debounced bridge report batch.

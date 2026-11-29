@@ -1154,8 +1154,9 @@ Project row's icon, status, and description), the checked row and group when the
 minimized project, and the all-minimized case; `rail-project-switcher-minimized.spec.ts` minimizes
 two projects through Minimize Tab in the shipped app, opens the submenu, picks a minimized project
 by pointer and another by keyboard (End, ArrowRight, ArrowDown, Enter), asserts the rail switches
-without restoring the tabs, and that restoring both removes the group, with captures at wide,
-medium, narrow, and wide again in light and dark (Chromium and WebKit). The UX demo's
+without restoring the tabs, and that restoring both removes the group. It captures the
+submenu at wide and medium widths and on return to wide, and checks that the phone Workspace
+Grid omits the rail (Chromium and WebKit, HS2-ZR6F77). The UX demo's
 TerminalTicketRail shows two minimized projects and `ux-demo.spec.ts` opens its submenu.
 
 HS2-HYGBAQ covers plain-text ticket linking in `markdown-preview-ticket-links.test.ts`,
