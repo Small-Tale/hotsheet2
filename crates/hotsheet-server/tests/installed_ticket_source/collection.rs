@@ -3,6 +3,7 @@
 use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -11,7 +12,8 @@ use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, St
 use serde_json::{Value, json};
 
 use super::{
-    JIRA_EMAIL, SECRET, TOKEN, serve_read, serve_request, stage_server, start_server, workspace_bin,
+    JIRA_EMAIL, SECRET, TOKEN, register_gitlab_checkout, serve_read, serve_request,
+    serve_startup_gitlab_trash_scan, stage_server, start_server, workspace_bin,
 };
 
 #[test]
@@ -135,33 +137,23 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
     config
         .save(&[connection])
         .expect("seed explicit fixture home");
+    let reference = register_gitlab_checkout(&home, root, &config, "legacy-gitlab");
+    let (scan_ready, startup_scan) = mpsc::channel();
     let fixture_http = std::thread::spawn(move || {
         let rows = gitlab_rows();
+        serve_startup_gitlab_trash_scan(&listener, scan_ready);
         // Each walk fetches the first row, its lookahead, then the resumed row.
         for _ in 0..9 {
             serve_gitlab_collection(&listener, &rows);
         }
     });
     let (_server, url) = start_server(&server, store.root(), &home, root);
+    startup_scan
+        .recv_timeout(Duration::from_secs(60))
+        .expect("finish the background GitLab Trash query");
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(30))
         .build();
-    let checkout_root = root.join("checkout");
-    fs::create_dir(&checkout_root).expect("isolated checkout root");
-    let response = agent
-        .post(&format!("{url}/checkouts"))
-        .set("x-hotsheet-secret", SECRET)
-        .set("content-type", "application/json")
-        .send_string(
-            &json!({
-                "root":checkout_root, "alias":"keyset-fixture",
-                "sources":[{"connection_id":"legacy-gitlab","provider":"gitlab","locator":"synthetic/project"}]
-            })
-            .to_string(),
-        )
-        .expect("register fixture checkout");
-    let checkout: Value = serde_json::from_reader(response.into_reader()).expect("checkout JSON");
-    let reference = checkout["id"].as_str().expect("registered checkout id");
     let get_page = |cursor: Option<&str>| -> Value {
         let mut request = agent
             .get(&format!("{url}/checkouts/{reference}/tickets"))
@@ -185,7 +177,7 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
         let second = get_page(Some(cursor));
         for (page, id) in [(&first, "42"), (&second, "43")] {
             let rows = page["items"].as_array().expect("checkout rows");
-            assert_eq!(rows.len(), 1, "{page}");
+            assert_eq!(rows.len(), 1, "{mode}: {page}");
             assert_eq!(rows[0]["qualified_id"], format!("legacy-gitlab:{id}"));
             assert!(page.get("source_errors").is_none(), "{page}");
         }
