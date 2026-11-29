@@ -63,6 +63,7 @@ export async function holdReaderReturnFocus(page: Page, phone = false) {
           if (control.zeroDelayCallbacks.length < 8) control.zeroDelayCallbacks.push(signature);
           if (signature.row && signature.workspace) {
             control.captures++;
+            if (phoneStack) control.restore();
             return nativeTimeout(() => {
               if (pending || control.captures !== 1) throw new Error('Ambiguous reader focus delivery');
               pending = () => {

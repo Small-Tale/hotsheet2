@@ -3660,8 +3660,10 @@ async function mockProject(
     if (path.includes('/tickets/') && request.method() === 'PATCH') {
       const id = path.split('/').pop(),
         body = request.postDataJSON();
+      const appendsRegularNote =
+        typeof body.note === 'string' && !body.note_id && (body.note_kind ?? 'regular') === 'regular';
       patches.push(body);
-      if (body.note_kind === 'regular')
+      if (appendsRegularNote)
         rows = rows.map((item) =>
           item.id === id ? { ...item, feedback_needed: false, updated_at: '2026-08-30T02:00:00Z' } : item,
         );
@@ -3712,18 +3714,17 @@ async function mockProject(
                   text: `Started phase changed from ${phaseLabel(previousPhase)} to ${phaseLabel(nextPhase)}`,
                 }
               : undefined,
-          appendedNote =
-            typeof body.note === 'string' && body.note_kind === 'regular'
-              ? {
-                  id: `N-response-${patches.length}`,
-                  kind: 'regular' as const,
-                  created_at: '2026-09-02T02:01:00Z',
-                  edited_at: '2026-09-02T02:01:00Z',
-                  feedback_for: /^AI feedback for note:([^:]+): /u.exec(body.note)?.[1],
-                  response_to: body.response_to,
-                  text: body.note,
-                }
-              : undefined;
+          appendedNote = appendsRegularNote
+            ? {
+                id: `N-response-${patches.length}`,
+                kind: 'regular' as const,
+                created_at: '2026-09-02T02:01:00Z',
+                edited_at: '2026-09-02T02:01:00Z',
+                feedback_for: /^AI feedback for note:([^:]+): /u.exec(body.note)?.[1],
+                response_to: body.response_to,
+                text: body.note,
+              }
+            : undefined;
         const rating = body.ai_feedback as
           { target: string; rating: 'helpful' | 'not_helpful' | null; explanation?: string } | undefined;
         const ratingNotes = [...selectedFull.notes] as Note[];
@@ -24160,6 +24161,7 @@ test('creates a regular note once after a typing pause', async ({ page }) => {
     )
     .toBe(1);
   await expect(inspector.locator('[data-component="note-composer"]')).toHaveCount(0);
+  await expect(inspector.getByText('Saved after quiet typing', { exact: true })).toBeVisible();
   await inspector.screenshot({ path: 'target/visual-captures/hs2-ymngrh-note-autosave-1280.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   const reader = await openTicketOnPhone(page, 'HS2-DEMO01');
@@ -24500,7 +24502,8 @@ test('wraps long titles while editing in the sidebar and reader at 1280 and 390 
 test('caps and discloses long mobile titles in the shipped phone reader (HS2-11F5F7)', async ({ page }) => {
   const patches = await mockProject(page);
   const longTitle =
-    'A long ticket title that fills more than three lines on a phone and can be expanded in the ticket reader';
+    'A long ticket title that fills more than three lines on a phone and can be expanded in the ticket reader ' +
+    'to reveal the remaining text and the end of the synthetic title';
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await openMockedProject(page);
@@ -24523,7 +24526,7 @@ test('caps and discloses long mobile titles in the shipped phone reader (HS2-11F
   await reader.screenshot({ path: test.info().outputPath('hs2-11f5f7-reader-collapsed-390.png') });
   await toggle.click();
   await expect(reader).toHaveAttribute('data-title-expanded', 'true');
-  expect(await title.evaluate(heightInLines)).toBeGreaterThan(3.1);
+  await expect.poll(() => title.evaluate(heightInLines)).toBeGreaterThan(3.1);
   await reader.screenshot({ path: test.info().outputPath('hs2-11f5f7-reader-expanded-390.png') });
   await reader.getByRole('button', { name: 'Collapse title' }).click();
   await expect(reader).toHaveAttribute('data-title-expanded', 'false');
@@ -27066,7 +27069,7 @@ test('HS2-RWA8V6 adds, promotes, and removes a backup provider in Project Settin
   const settings = page.locator('[data-component="ai-tool-settings"]');
   const shell = page.locator('[data-component="app-shell"]');
   const leftContent = page.locator('.kui-workbench__rail--left .kui-workbench__panel-content');
-  const rightContent = page.locator('.kui-workbench__rail--right .kui-workbench__panel-content');
+  const rightRail = page.locator('#app-right-rail');
   const add = settings.locator('kui-select[name="ai-add-backup-tool"]');
   await add.click();
   await add.locator('.kui-select__option[data-value="claude"]').click();
@@ -27077,9 +27080,7 @@ test('HS2-RWA8V6 adds, promotes, and removes a backup provider in Project Settin
   await page.setViewportSize({ width: 760, height: 800 });
   await expect(shell).toHaveAttribute('data-mobile', 'true');
   await expect.poll(() => leftContent.evaluate((panel) => panel.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
-  await expect
-    .poll(() => rightContent.evaluate((panel) => panel.getBoundingClientRect().left))
-    .toBeGreaterThanOrEqual(759);
+  await expect(rightRail).toHaveCount(0);
   await expect(settings.getByRole('button', { name: 'Move Claude Up' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Show Settings Sidebar' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('hs2-rwa8v6-backup-medium.png') });
@@ -27093,9 +27094,7 @@ test('HS2-RWA8V6 adds, promotes, and removes a backup provider in Project Settin
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(shell).toHaveAttribute('data-mobile', 'true');
   await expect.poll(() => leftContent.evaluate((panel) => panel.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
-  await expect
-    .poll(() => rightContent.evaluate((panel) => panel.getBoundingClientRect().left))
-    .toBeGreaterThanOrEqual(389);
+  await expect(rightRail).toHaveCount(0);
   await expect(settings.getByRole('button', { name: 'Move Claude Up' })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('hs2-rwa8v6-backup-narrow.png') });
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -27116,7 +27115,8 @@ test('HS2-B67JCN keeps Project Settings readable through the medium overlay layo
   const shell = page.locator('[data-component="app-shell"]');
   const settings = page.locator('[data-component="ai-tool-settings"]');
   const leftContent = page.locator('.kui-workbench__rail--left .kui-workbench__panel-content');
-  const rightContent = page.locator('.kui-workbench__rail--right .kui-workbench__panel-content');
+  const rightRail = page.locator('#app-right-rail');
+  const rightContent = rightRail.locator('.kui-workbench__panel-content');
   await expect(shell).toHaveAttribute('data-mobile', 'false');
   for (const width of [760, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
@@ -27126,9 +27126,7 @@ test('HS2-B67JCN keeps Project Settings readable through the medium overlay layo
       await expect
         .poll(() => leftContent.evaluate((panel) => panel.getBoundingClientRect().right))
         .toBeLessThanOrEqual(1);
-      await expect
-        .poll(() => rightContent.evaluate((panel) => panel.getBoundingClientRect().left))
-        .toBeGreaterThanOrEqual(width - 1);
+      await expect(rightRail).toHaveCount(0);
     } else {
       await expect
         .poll(() => leftContent.evaluate((panel) => panel.getBoundingClientRect().left))

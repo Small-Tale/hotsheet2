@@ -4060,13 +4060,14 @@ discard flow remains covered by its existing real-router test.
   hidden and disconnected focus; visible-row/inspector/workspace fallback, removal
   and refill. Existing initial-reader-focus cases remain separate.
 - End to end: `clients/web/tests/providers.spec.ts # HS2-FRFPA5` holds only the
-  identified production return callback during a native reader close, then uses a
-  real keyboard search or pointer-opened composer at wide/narrow sizes. New focus
+  identified production return callback during a native reader close or phone
+  history return, then uses a real keyboard search or pointer-opened composer. New focus
   survives callback release; further edits, responsive presentation and an ordinary
   close/reopen follow after the control is retired. Empty-search blur still collapses it.
   The original HS2-FW4PYZ modal shortcut regression remains unchanged.
-- The test-only delivery owner is `clients/web/tests/reader-return-focus-delivery.ts`;
-  it restores native scheduling at the dialog target phase, preserves callback
+- The test-only delivery owner is `clients/web/tests/reader-return-focus-delivery.ts`.
+  It restores native scheduling at the dialog target phase or on capture of the
+  phone return callback (HS2-ZR6F77), preserves callback
   arguments/this, requires unique ownership and removes its listener on disposal.
   It never injects application search state. `tests/ticket-reader-stack.spec.ts`
   covers ordinary/native and linked-reader focus return through the shipped parent.
@@ -5752,9 +5753,9 @@ same ordered selection and a later headless `sync` retry with synthetic conflict
 ### Project Settings resize transition (HS2-B67JCN)
 
 `clients/web/tests/providers.spec.ts` verifies the real Project Settings
-composition at 1280 → 760 → 390 → 1280, waits for the Workbench's overlay
-panel content to finish sliding before checking the AI tools region, and
-opens and closes the Settings Sidebar at 760. Chromium and WebKit captures
+composition at 1280 → 760 → 390 → 1280, waits for the Workbench's left overlay
+to finish sliding, checks the right rail is absent below 1024 px (HS2-ZR6F77),
+and opens and closes the Settings Sidebar at 760. Chromium and WebKit captures
 confirm the settled pane is readable; the original clipped capture was taken
 while the rails were transitioning.
 
