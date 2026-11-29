@@ -2,12 +2,21 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vitest';
 
-import { browserTransitions, parseBrowserProcesses, parseRecorderArgs, parseSensor } from './record-windowserver.mjs';
+import {
+  browserTransitions,
+  mountHistoryChange,
+  parseBootSession,
+  parseBrowserProcesses,
+  parseCachedMounts,
+  parseRecorderArgs,
+  parseSensor,
+} from './record-windowserver.mjs';
 
 test('HS2-WQSFQ0 bounds the recording and validates structured workload labels', () => {
   const defaults = parseRecorderArgs(['--output', 'recording.jsonl']);
   assert.equal(defaults.seconds, 3600);
   assert.equal(defaults.interval, 5);
+  assert.equal(defaults.mountHistory, false);
   assert.deepEqual(defaults.context, { ticket: null, engine: null, workers: null, reportedSlot: null });
   const options = parseRecorderArgs([
     '--output',
@@ -24,8 +33,10 @@ test('HS2-WQSFQ0 bounds the recording and validates structured workload labels',
     '1',
     '--reported-slot',
     'webkit-2',
+    '--mount-history',
   ]);
   assert.equal(options.seconds, 720);
+  assert.equal(options.mountHistory, true);
   assert.deepEqual(options.context, { ticket: 'HS2-6ABXQJ', engine: 'webkit', workers: 1, reportedSlot: 'webkit-2' });
   assert.throws(() => parseRecorderArgs([]), /--output/);
   for (const [key, value] of [
@@ -97,4 +108,59 @@ test('HS2-CQ7B7C tracks the Playwright WebKit application through launch and exi
   assert.deepEqual(browserTransitions(idle, launched), { appeared: [browser], exited: [] });
   assert.deepEqual(browserTransitions(launched, idle), { appeared: [], exited: [browser] });
   assert.doesNotMatch(JSON.stringify(launched), /synthetic|Playwright|browser cache/);
+});
+
+function mount(name, type, path) {
+  return { name, type, 'mounted-on': path };
+}
+
+function cachedMounts(...entries) {
+  return JSON.stringify({ 'storage-system-information': { filesystem: entries } });
+}
+
+test('HS2-X9FFCB retains only safe mount and boot correlation fields', () => {
+  const root = mount('/dev/disk3s1s1', 'apfs     ', '/');
+  const portable = mount('/dev/disk20s2', 'exfat', '/Volumes/Synthetic Private Name');
+  const system = mount('/dev/disk3s4', 'mystery-type', '/System/Volumes/Synthetic Private System Path');
+  const share = mount('//private-server/share', 'smbfs', '/Volumes/Synthetic Private Share');
+  const deceptive = mount('/dev/disk2s1-private-name', 'apfs', '/Private Place');
+  const current = parseCachedMounts(cachedMounts(root, portable, system, share, deceptive));
+  assert.deepEqual(current, {
+    devices: [
+      { device: 'disk20s2', filesystem: 'exfat', scope: 'volumes' },
+      { device: 'disk3s1s1', filesystem: 'apfs', scope: 'root' },
+      { device: 'disk3s4', filesystem: 'other', scope: 'system' },
+    ],
+    otherCount: 2,
+    omittedDeviceCount: 0,
+  });
+  assert.deepEqual(parseCachedMounts(cachedMounts(deceptive, share, system, portable, root)), current);
+  assert.doesNotMatch(JSON.stringify(current), /synthetic|private|smbfs|mystery-type|\/dev\//i);
+  assert.equal(parseBootSession('12345678-ABCD-4321-B000-098765432100\n'), '12345678-abcd-4321-b000-098765432100');
+  assert.equal(parseBootSession('private text'), null);
+  assert.equal(parseBootSession(''), null);
+});
+
+test('HS2-X9FFCB emits mount changes, failure and recovery with a bounded inventory', () => {
+  const portable = mount('/dev/disk20s2', 'exfat', '/Volumes/Synthetic Private Name');
+  const empty = parseCachedMounts(cachedMounts());
+  const attached = parseCachedMounts(cachedMounts(portable));
+  const unavailable = parseCachedMounts('');
+  assert.equal(unavailable, null);
+  assert.equal(parseCachedMounts('{}'), null);
+  assert.equal(parseCachedMounts(cachedMounts(portable, {})), null);
+  assert.deepEqual(mountHistoryChange(undefined, undefined), {});
+  assert.deepEqual(mountHistoryChange(undefined, unavailable), { mountHistory: null });
+  assert.deepEqual(mountHistoryChange(undefined, empty), { mountHistory: empty });
+  assert.deepEqual(mountHistoryChange(empty, attached), { mountHistory: attached });
+  assert.deepEqual(mountHistoryChange(attached, parseCachedMounts(cachedMounts(portable))), {});
+  assert.deepEqual(mountHistoryChange(attached, empty), { mountHistory: empty });
+  assert.deepEqual(mountHistoryChange(empty, unavailable), { mountHistory: null });
+  assert.deepEqual(mountHistoryChange(unavailable, unavailable), {});
+  assert.deepEqual(mountHistoryChange(unavailable, attached), { mountHistory: attached });
+  const many = parseCachedMounts(
+    cachedMounts(...Array.from({ length: 260 }, (_, index) => mount(`/dev/disk${index}s1`, 'apfs', '/'))),
+  );
+  assert.equal(many.devices.length, 256);
+  assert.equal(many.omittedDeviceCount, 4);
 });

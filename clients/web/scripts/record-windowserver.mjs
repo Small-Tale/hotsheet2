@@ -10,9 +10,11 @@ import { parseArgs, promisify } from 'node:util';
 
 const run = promisify(execFile);
 const processLimit = 256;
+const mountLimit = 256;
+const filesystemTypes = new Set(['apfs', 'cd9660', 'exfat', 'hfs', 'msdos', 'ntfs', 'udf']);
 const sampleByteLimit = 64 * 1024 * 1024;
 const usage =
-  'node scripts/record-windowserver.mjs --output FILE [--seconds 3600] [--interval 5] [--ticket HS2-SLUG] [--engine chromium|firefox|webkit|mixed] [--workers N] [--reported-slot webkit-N]';
+  'node scripts/record-windowserver.mjs --output FILE [--seconds 3600] [--interval 5] [--ticket HS2-SLUG] [--engine chromium|firefox|webkit|mixed] [--workers N] [--reported-slot webkit-N] [--mount-history]';
 
 function integer(input, minimum, maximum, option) {
   const value = /^\d+$/.test(input) ? Number(input) : NaN;
@@ -34,6 +36,7 @@ export function parseRecorderArgs(args) {
       engine: { type: 'string' },
       workers: { type: 'string' },
       'reported-slot': { type: 'string' },
+      'mount-history': { type: 'boolean', default: false },
     },
   });
   if (values.help) return { help: true };
@@ -50,6 +53,7 @@ export function parseRecorderArgs(args) {
     output: values.output,
     seconds: integer(values.seconds, 2, 86400, '--seconds'),
     interval: integer(values.interval, 1, 300, '--interval'),
+    mountHistory: values['mount-history'],
     context: {
       ticket: values.ticket ?? null,
       engine: values.engine ?? null,
@@ -94,6 +98,56 @@ export function browserTransitions(previous, current) {
   };
 }
 
+export function parseBootSession(text) {
+  const id = text.trim().toLowerCase();
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id) ? id : null;
+}
+
+export function parseCachedMounts(text) {
+  let filesystems;
+  try {
+    filesystems = JSON.parse(text)?.['storage-system-information']?.filesystem;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(filesystems)) return null;
+  const devices = [];
+  let otherCount = 0;
+  for (const row of filesystems) {
+    const source = row?.name;
+    const path = row?.['mounted-on'];
+    const type = row?.type;
+    if (typeof source !== 'string' || typeof path !== 'string' || typeof type !== 'string') return null;
+    const device = /^\/dev\/(disk[0-9]{1,10}(?:s[0-9]{1,10}){0,3})$/.exec(source)?.[1];
+    if (!device) {
+      otherCount++;
+      continue;
+    }
+    let scope = 'other';
+    if (path === '/') scope = 'root';
+    else if (path.startsWith('/Volumes/')) scope = 'volumes';
+    else if (path.startsWith('/System/')) scope = 'system';
+    const filesystem = type.trim();
+    devices.push({ device, filesystem: filesystemTypes.has(filesystem) ? filesystem : 'other', scope });
+  }
+  devices.sort(
+    (left, right) =>
+      left.device.localeCompare(right.device) ||
+      left.scope.localeCompare(right.scope) ||
+      left.filesystem.localeCompare(right.filesystem),
+  );
+  return {
+    devices: devices.slice(0, mountLimit),
+    otherCount,
+    omittedDeviceCount: Math.max(0, devices.length - mountLimit),
+  };
+}
+
+export function mountHistoryChange(previous, current) {
+  if (current === undefined || JSON.stringify(previous) === JSON.stringify(current)) return {};
+  return { mountHistory: current };
+}
+
 async function readSensor(command, args, signal) {
   try {
     const { stdout } = await run(command, args, {
@@ -108,18 +162,21 @@ async function readSensor(command, args, signal) {
   }
 }
 
-async function sampleHost(signal) {
-  const [surface, memory, processes, display] = await Promise.all([
+async function sampleHost(signal, mountHistory) {
+  const [surface, memory, processes, display, mounts] = await Promise.all([
     readSensor('/usr/sbin/ioclasscount', ['IOSurface'], signal),
     readSensor('/usr/bin/memory_pressure', ['-Q'], signal),
     readSensor('/bin/ps', ['-axo', 'pid=,ppid=,comm='], signal),
     readSensor('/usr/sbin/ioreg', ['-r', '-c', 'IODisplayWrangler', '-d', '1', '-l'], signal),
+    // HS2-X9FFCB: use cached mount data without probing mounted paths.
+    mountHistory ? readSensor('/bin/df', ['--libxo', 'json', '-anY'], signal) : undefined,
   ]);
   return {
     iosurfaces: parseSensor(surface, /^IOSurface = (\d+)\s*$/m),
     memoryFreePercent: parseSensor(memory, /System-wide memory free percentage: (\d+)%/),
     displayPowerState: parseSensor(display, /"CurrentPowerState"\s*=\s*(\d+)/),
     processes: processes.trim() ? parseBrowserProcesses(processes) : null,
+    mounts: mounts === undefined ? undefined : parseCachedMounts(mounts),
   };
 }
 
@@ -152,10 +209,17 @@ async function record(options) {
   let previous = null;
   let observedCounter = false;
   try {
-    emit('start', { ...options.context, intervalSeconds: options.interval, durationSeconds: options.seconds });
+    const boot = options.mountHistory
+      ? {
+          bootSessionId: parseBootSession(
+            await readSensor('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], controller.signal),
+          ),
+        }
+      : {};
+    emit('start', { ...options.context, ...boot, intervalSeconds: options.interval, durationSeconds: options.seconds });
     const end = performance.now() + options.seconds * 1000;
     while (!controller.signal.aborted && performance.now() < end) {
-      const current = await sampleHost(controller.signal);
+      const { mounts, ...current } = await sampleHost(controller.signal, options.mountHistory);
       if (controller.signal.aborted) break;
       const delta =
         current.iosurfaces !== null && previous?.iosurfaces != null ? current.iosurfaces - previous.iosurfaces : null;
@@ -165,12 +229,13 @@ async function record(options) {
         iosurfaceDelta: delta,
         alert: current.iosurfaces >= 45000 || delta >= 2500,
         browserTransitions: browserTransitions(previous?.processes, current.processes),
+        ...mountHistoryChange(previous?.mounts, mounts),
       });
       if (!written) {
         stop('size_limit');
         break;
       }
-      previous = current;
+      previous = { ...current, mounts };
       const remaining = Math.max(0, end - performance.now());
       await delay(Math.min(options.interval * 1000, remaining), undefined, { signal: controller.signal });
     }

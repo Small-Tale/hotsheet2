@@ -1932,6 +1932,22 @@ helpers are counted under WebKit (HS2-CQ7B7C). An appearance or exit means the
 PID changed between observations. Short-lived processes can fall between samples. Use the
 IOSurface counter for host totals and process metadata for timing correlation.
 
+For a suspected sleep or logout unmount stall, add `--mount-history`
+(HS2-X9FFCB). Compare `bootSessionId` and UTC timestamps with the retained
+Disk Arbitration diagnostics. The first sample and later inventory changes
+contain `mountHistory`. Each inventory retains up to 256 BSD disk identifiers,
+known filesystem types, coarse mount scopes and counts for other mounts
+and omitted devices. It omits volume names, full mount paths and share names.
+A null value marks sensor unavailability. BSD identifiers are specific to
+the observed boot and can be reused. The cached query takes no path operands
+and does not refresh space data on mounted filesystems. A stalled unmount can
+leave the same entry present, so correlate it with the unmount logs.
+
+Check the first mount snapshot without attaching or disconnecting any real
+volumes. Confirm stable samples omit the inventory and that the output is
+private. Use `record-windowserver.test.mjs` for the synthetic attach,
+detach, unavailability and recovery checks.
+
 Run through an existing headless supervisor when recording across a GUI
 logout. Installation and real logout or reboot persistence still need
 verification. The latest flushed records remain readable if the recorder

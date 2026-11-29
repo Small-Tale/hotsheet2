@@ -1370,6 +1370,8 @@ samples aggregate IOSurfaces, system memory, WindowServer PID and browser
 process identities independently. Use it during local browser work to
 compare the retained timeline with test runs and WebKit slot holders. See the
 [manual procedure](manual-test-plan.md#windowserver-incident-recording-hs2-wqsfq0).
+For suspected unmount stalls, the recorder can also retain a boot-session
+identifier and changes to cached, redacted mount inventory (HS2-X9FFCB).
 
 **Platform `cfg` branches (HS2-A7X8F5).** The local gate compiles Rust only for its host. On
 macOS a `#[cfg(target_os = "linux")]` or `#[cfg(windows)]` branch is never type-checked, and code
