@@ -372,7 +372,8 @@ fn read_synthetic_request(stream: &TcpStream, auth: (&str, &str)) -> Option<Synt
     }
     assert!(
         authenticated,
-        "provider request uses resolved synthetic credential"
+        "synthetic provider {method} {path} failed the expected {} header check",
+        auth.0
     );
     assert!(content_length <= 16_384, "bounded synthetic request body");
     let mut body = vec![0; content_length];
