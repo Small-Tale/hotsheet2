@@ -24558,19 +24558,28 @@ test('keeps the title editor on the surface that started the edit at 1280 and 39
           (alpha === undefined || parseFloat(alpha) > 0)
         );
       });
-  for (const width of [1280, 390]) {
-    if (width === 390) {
+  for (const [layout, width] of [
+    ['wide', 1280],
+    ['medium', 900],
+    ['phone', 390],
+    ['wide-return', 1280],
+  ] as const) {
+    if (width < 1024) {
       await page.setViewportSize({ width, height: 844 });
       const phone = await openTicketOnPhone(page, 'HS2-DEMO01');
       const title = phone.locator('[data-action="edit-ticket-title"]');
       const initial = (await title.textContent())!.trim();
-      await title.dblclick();
+      if (layout === 'medium') await title.press('Enter');
+      else await title.dblclick();
       const editor = phone.getByRole('textbox', { name: 'Ticket Title' });
       await expect(editor).toBeFocused();
       await expect(editor).toHaveJSProperty('value', initial);
       await expect(page.getByRole('textbox', { name: 'Ticket Title' })).toHaveCount(1);
       await expect.poll(() => ringVisible(editor)).toBe(true);
-      await page.screenshot({ path: test.info().outputPath('hs2-2m5bbn-reader-editing-390.png') });
+      await page.screenshot({
+        path: test.info().outputPath(`hs2-3ngsfg-reader-editing-${layout}.png`),
+        animations: 'disabled',
+      });
       await editor.fill('');
       await editor.evaluate((node) => {
         node.blur();
@@ -24607,7 +24616,11 @@ test('keeps the title editor on the surface that started the edit at 1280 and 39
     await reader.locator('[data-action="edit-ticket-title"]').dblclick();
     await expect(readerEditor).toBeFocused();
     await expect(readerEditor).toHaveJSProperty('value', initialTitle);
-    await page.screenshot({ path: test.info().outputPath(`hs2-2m5bbn-reader-editing-${width}.png`) });
+    await expect(page.getByRole('button', { name: 'Close Ticket Reader' })).toBeInViewport();
+    await page.screenshot({
+      path: test.info().outputPath(`hs2-3ngsfg-reader-editing-${layout}.png`),
+      animations: 'disabled',
+    });
     await expect(sidebarEditor).toHaveCount(0);
     await expect(inspector.locator('[data-action="edit-ticket-title"]')).toHaveCount(1);
     await expect.poll(() => ringVisible(readerEditor)).toBe(true);
@@ -24633,7 +24646,7 @@ test('keeps the title editor on the surface that started the edit at 1280 and 39
     });
     await expect(sidebarEditor).not.toBeFocused();
     await expect.poll(() => ringVisible(sidebarEditor)).toBe(false);
-    await page.screenshot({ path: test.info().outputPath(`hs2-2m5bbn-sidebar-unfocused-${width}.png`) });
+    await page.screenshot({ path: test.info().outputPath(`hs2-3ngsfg-sidebar-unfocused-${layout}.png`) });
 
     // Starting a reader edit moves the editor to the reader; the sidebar shows its heading again.
     await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();

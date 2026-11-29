@@ -1185,7 +1185,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   On phone-width inspector and reader surfaces, a static ticket title occupies at most
   three lines until the user chooses **Show full title**. The disclosure expands and
   collapses independently for each ticket and presentation across updates. Wide layouts
-  show the full title, and the title editor still grows to show its draft.
+  show the full title, and the title editor still grows to show its draft. The title edit
+  gesture keeps focus in the title field of the same header, including the pinned phone
+  reader header (HS2-3NGSFG).
 
 - **Ticket claims.** Ticket rows show a yellow Kerf `LoadingSpinner` (the live-work indicator)
   directly after status only while a worker holds a non-expired claim lease. Since Kerf beta.139

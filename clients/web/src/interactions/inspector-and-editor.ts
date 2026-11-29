@@ -565,13 +565,18 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   function beginTitleEdit(trigger: Element) {
     const ticket = editTicket();
     if (!ticket || !canUpdateEditTicket()) return;
+    const header = trigger.closest(INSPECTOR_AND_EDITOR_TARGETS.ticketInspectorHeader.selector);
     const restoredTitle = restoreTicketDraft('title', ticket.title);
     titleDraft.value = restoredTitle?.draft ?? ticket.title;
     dependencies.titleDraftBase = restoredTitle?.base ?? ticket.title;
     // Only the surface that started the edit shows the editor; the other keeps its heading (HS2-2M5BBN).
     titleEditingSurface.value = ticketTitleEditSurfaceOf(trigger);
     if (restoredTitle) titleAutosave.schedule(titleDraft.value);
-    queueMicrotask(() => activeTicketSurface().querySelector<HTMLElement>('[name="ticket-title"]')?.focus());
+    queueMicrotask(() =>
+      header
+        ?.querySelector<HTMLElement>(INSPECTOR_AND_EDITOR_TARGETS.ticketTitleField.selector)
+        ?.focus({ preventScroll: true }),
+    );
   }
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.toggleTicketTitle.selector, (_event, target) => {
