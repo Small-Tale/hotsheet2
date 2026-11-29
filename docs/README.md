@@ -27,6 +27,10 @@ page without a reload (HS2-A3TDNH, shipped), and an admin or host page counts ne
 pairing requests on Settings and Devices with a notice (HS2-BZHMEV, shipped). See [server trust](04-core-server-cli.md)
 §4.6.1 and [distributed access](08-distributed-and-remote.md) §8.2.2.
 
+Remote devices can read Hot Sheet 1 migration status and Details. Host access
+enables import, backup, cleanup, registration repair, and Git ticket repository
+setup (HS2-14RX3G). See [client behavior](06-clients.md) §6.
+
 **Phone terminal keys (HS2-RS96EJ):** the expanded key group uses an ellipsis control labelled More terminal keys
 because it includes Shift and clipboard actions as well as function and navigation
 keys. See [client behavior](06-clients.md) §6.

@@ -123,7 +123,9 @@ export function TicketSourceSetupDialog({
     defaultExists = Boolean(target?.stores.includes(defaultStore)),
     // HS2-CGXGWY: relinking names a host path, so a session without host access cannot save it.
     relinkReason = hostOnlyDisabledReason('git-source-relink', hostActionsAvailable),
-    relinkDisabled = providerBusy || !hostActionsAvailable;
+    relinkDisabled = providerBusy || !hostActionsAvailable,
+    backupReason = hostOnlyDisabledReason('git-source-backup', hostActionsAvailable),
+    backupDisabled = remoteBusy || !hostActionsAvailable;
   const rootLabel = 'Set up ticket support',
     detailLabel = created
       ? 'Ticket repository ready'
@@ -264,8 +266,10 @@ export function TicketSourceSetupDialog({
                 type="text"
                 label="Remote URL"
                 placeholder="git@github.com:you/tickets.git"
+                hint={backupReason}
                 required
-                autofocus
+                autofocus={hostActionsAvailable}
+                disabled={!hostActionsAvailable}
               />
               <Text variant="span" size="compact">
                 <a
@@ -431,7 +435,8 @@ export function TicketSourceSetupDialog({
           emphasis="primary"
           type="button"
           action={PROJECT_LIFECYCLE_ACTIONS.submitTicketStoreRemote.value}
-          disabled={remoteBusy}
+          disabled={backupDisabled}
+          title={backupReason}
         >
           {remoteBusy ? 'Connecting…' : 'Connect & push'}
         </Button>

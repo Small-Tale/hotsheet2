@@ -11,7 +11,9 @@ export type HostOnlyAction =
   | 'conversation-export'
   | 'conversation-open'
   | 'git-source-link'
-  | 'git-source-relink';
+  | 'git-source-relink'
+  | 'git-source-backup'
+  | 'hs1-migration';
 
 const ACTION_LABELS: Record<HostOnlyAction, string> = {
   'diff-tool': 'The diff tool opens',
@@ -23,6 +25,8 @@ const ACTION_LABELS: Record<HostOnlyAction, string> = {
   // HS2-CGXGWY: the server refuses these to a session without host access (HS2-S8R3PD).
   'git-source-link': 'Linking a Git ticket repository happens',
   'git-source-relink': 'Changing a Git ticket repository location happens',
+  'git-source-backup': 'Backing up a Git ticket repository happens',
+  'hs1-migration': 'Managing a Hot Sheet 1 migration happens',
 };
 
 /** The stable `code` the server answers a host-acting route with for a session without host access

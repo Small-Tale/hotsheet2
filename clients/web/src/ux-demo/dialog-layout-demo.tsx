@@ -10,6 +10,7 @@ import {
   Hs1JobDetailsDialog,
   Hs1MigrationBanner,
   Hs1MigrationDialog,
+  Hs1RegistrationRepairBanner,
 } from '../components/hs1-migration';
 import { NotificationsPausedBanner } from '../components/notifications-paused-banner';
 import { syncControlledOpen } from '../controlled-open';
@@ -37,7 +38,7 @@ export function ValueTableDemo() {
   );
 }
 export const hs1MigrationDialogDemoOpen = signal(true);
-/** Remote clients disable the host-only folder chooser (HS2-NWWF1Z). */
+/** On a remote device the import form and its folder chooser are host-only (HS2-14RX3G). */
 export const hs1MigrationDialogDemoDevice = signal<DemoDevice>('host');
 export function openHs1MigrationDialogDemo() {
   hs1MigrationDialogDemoOpen.value = true;
@@ -169,6 +170,12 @@ export function Hs1MigrationBannerDemo() {
       </CatalogExample>
       <CatalogExample label="Cleanup Offered">
         <Hs1CleanupBanner />
+      </CatalogExample>
+      <CatalogExample label="Remote Device">
+        <Hs1MigrationBanner databasePath="/work/demo/.hotsheet/db" hostActionsAvailable={false} />
+        <Hs1JobBanner job={hs1DemoJob('backup-unverified')} backupVerified={false} hostActionsAvailable={false} />
+        <Hs1CleanupBanner hostActionsAvailable={false} />
+        <Hs1RegistrationRepairBanner hostActionsAvailable={false} />
       </CatalogExample>
     </>
   );

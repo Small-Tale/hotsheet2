@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Api, type CodeReviewTarget, type ProviderConnection, revealCorruptTicketFile } from './api';
+import { resetBrowserSessionGrants, setBrowserSessionGrants } from './client-origin';
 import { assertHostAction, HostOnlyActionError, hostOnlyActionMessage } from './host-only-actions';
-import { localBridge } from './local-bridge-client';
+import { localBridge, REMOTE_MIGRATION_JOBS_PATH } from './local-bridge-client';
+import { MigrationJobClient } from './migration-job-client';
 
 const ok = () => vi.fn(async () => new Response('{"path":"/host/file"}', { status: 200 }));
 
@@ -11,6 +13,7 @@ function asDevice(hostname: string, search = '') {
 }
 
 afterEach(() => {
+  resetBrowserSessionGrants();
   vi.unstubAllGlobals();
 });
 
@@ -71,6 +74,46 @@ describe('host-only actions (HS2-F78B1S)', () => {
     asDevice('127.0.0.1');
     await new Api('/api').repositoryFileAction('c', 'a', 'open');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('host-only Git setup and Hot Sheet 1 writes (HS2-14RX3G)', () => {
+  it('guards client entry points on a paired remote device and keeps status readable', async () => {
+    asDevice('127.0.0.1');
+    vi.stubGlobal('document', { querySelector: () => ({ content: 'remote' }) });
+    setBrowserSessionGrants({ local: false });
+    const request = vi.fn<typeof fetch>(async () => Response.json({}));
+    const jobs = new MigrationJobClient(
+      vi.fn(),
+      vi.fn(async () => {}),
+      vi.fn(),
+      request,
+      REMOTE_MIGRATION_JOBS_PATH,
+    );
+    const input = { projectId: 'legacy', root: '/fixture/legacy', location: '/fixture/legacy.hs2' };
+    const writes = [
+      localBridge.setupGit(input.root, undefined, false, request),
+      localBridge.setupGit(input.root, input.location, true, request),
+      localBridge.setupGitRemote(input.location, 'https://example.invalid/backup.git', request),
+      localBridge.removeHs1Data(input.projectId, request),
+      jobs.start({ ...input, kind: 'import' }),
+      jobs.start({ ...input, kind: 'backup', remote: 'https://example.invalid/backup.git', retryAttempt: 'previous' }),
+    ];
+    for (const write of writes) await expect(write).rejects.toBeInstanceOf(HostOnlyActionError);
+    expect(request).not.toHaveBeenCalled();
+    await expect(jobs.join(input.root)).resolves.toBeUndefined();
+    expect(request).toHaveBeenCalledWith(`${REMOTE_MIGRATION_JOBS_PATH}?root=%2Ffixture%2Flegacy`);
+
+    setBrowserSessionGrants({ local: true });
+    request.mockResolvedValueOnce(Response.json({ ticketStore: input.location, connectionId: 'git-legacy' }));
+    await expect(localBridge.setupGit(input.root, undefined, false, request)).resolves.toMatchObject({
+      ticketStore: input.location,
+      connectionId: 'git-legacy',
+    });
+    expect(request).toHaveBeenLastCalledWith(
+      '/__hotsheet/projects/setup-git',
+      expect.objectContaining({ method: 'POST' }),
+    );
   });
 });
 

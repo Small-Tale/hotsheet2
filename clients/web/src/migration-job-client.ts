@@ -1,3 +1,4 @@
+import { assertHostAction } from './host-only-actions';
 import { errorMessageOf, responseJson } from './json-value';
 import { acceptMigrationJob, type MigrationJob, type MigrationStart } from './migration-progress';
 
@@ -78,6 +79,7 @@ export class MigrationJobClient {
     return value.job;
   }
   async start(input: MigrationStart): Promise<MigrationJob> {
+    assertHostAction('hs1-migration');
     const response = await this.request('/__hotsheet/projects/migration-jobs', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

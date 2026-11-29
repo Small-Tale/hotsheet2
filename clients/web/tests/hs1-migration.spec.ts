@@ -1,11 +1,16 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { hostOnlyActionMessage } from '../src/host-only-actions';
 import type { MigrationJob, MigrationProgress } from '../src/migration-progress';
 import { openMockedProject } from './open-mocked-project';
 import { ticketsJson } from './ticket-page-fixture';
 
-async function mockHs1Project(page: Page, initialState: 'hs1' | 'imported' | 'repair' = 'hs1') {
-  let job: MigrationJob | undefined;
+async function mockHs1Project(
+  page: Page,
+  initialState: 'hs1' | 'imported' | 'repair' = 'hs1',
+  initialJob?: MigrationJob,
+) {
+  let job = initialJob;
   const listeners = new Set<() => void>();
   const publish = () => {
     if (job) job.revision++;
@@ -14,11 +19,13 @@ async function mockHs1Project(page: Page, initialState: 'hs1' | 'imported' | 're
   };
   const state = {
     imported: initialState !== 'hs1',
-    remote: initialState !== 'hs1',
+    remote: initialState !== 'hs1' && initialJob?.status !== 'failed',
     deleted: initialState === 'repair',
     repair: initialState === 'repair',
     legacyRunning: false,
     providerRequests: 0,
+    remoteStatusReads: 0,
+    hostWrites: 0,
   };
   // Intercept the fixture API only: routing every Vite module adds thousands of browser/worker
   // round trips to each reload and can exhaust the scenario budget under parallel suite load.
@@ -26,6 +33,10 @@ async function mockHs1Project(page: Page, initialState: 'hs1' | 'imported' | 're
     const request = route.request(),
       url = new URL(request.url()),
       path = url.pathname;
+    if (path === '/__hotsheet/checkouts')
+      return route.fulfill({
+        json: [{ id: 'legacy', alias: 'Legacy project', root: '/work/legacy', stores: ['/work/legacy.hs2'] }],
+      });
     if (path === '/__hotsheet/folders/choose') return route.fulfill({ json: { path: '/work/other' } });
     if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path) && request.postDataJSON().root === '/work/other')
       return route.fulfill({
@@ -39,8 +50,9 @@ async function mockHs1Project(page: Page, initialState: 'hs1' | 'imported' | 're
           needsTicketSetup: false,
         },
       });
-    if (path === '/__hotsheet/projects/migration-jobs') {
+    if (path === '/__hotsheet/projects/migration-jobs' || path === '/__hotsheet/remote/projects/migration-jobs') {
       if (request.method() === 'POST') {
+        state.hostWrites++;
         const input = request.postDataJSON() as {
           kind: 'import' | 'backup';
           location: string;
@@ -71,6 +83,7 @@ async function mockHs1Project(page: Page, initialState: 'hs1' | 'imported' | 're
           };
         return route.fulfill({ status: 202, json: job });
       }
+      if (path === '/__hotsheet/remote/projects/migration-jobs') state.remoteStatusReads++;
       if (url.searchParams.get('root') !== '/work/legacy') return route.fulfill({ json: {} });
       if (job?.status === 'running' && Number(url.searchParams.get('after')) >= job.revision)
         await new Promise<void>((resolve) => listeners.add(resolve));
@@ -119,6 +132,7 @@ async function mockHs1Project(page: Page, initialState: 'hs1' | 'imported' | 're
         },
       });
     if (path === '/__hotsheet/projects/legacy/hs1-data' && request.method() === 'DELETE') {
+      state.hostWrites++;
       if (state.legacyRunning)
         return route.fulfill({
           status: 400,
@@ -219,6 +233,110 @@ async function mockHs1Project(page: Page, initialState: 'hs1' | 'imported' | 're
       publish();
     },
   };
+}
+
+test('explains and disables HS1 import at each width on a remote device (HS2-14RX3G)', async ({ page }, testInfo) => {
+  const { state } = await mockHs1Project(page);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto('/?device=remote&store=legacy');
+
+  const dialog = page.locator('[data-component="hs1-migration-dialog"]');
+  const reason = hostOnlyActionMessage('hs1-migration');
+  const submit = dialog.getByRole('button', { name: 'Import project' });
+  await expect(dialog).toHaveJSProperty('open', true);
+  await expect(dialog.getByRole('textbox', { name: 'Ticket Repository Folder' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Choose…' })).toBeDisabled();
+  for (const { width, name } of [
+    { width: 1280, name: 'wide' },
+    { width: 768, name: 'medium' },
+    { width: 390, name: 'narrow' },
+    { width: 1280, name: 'return-wide' },
+  ]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: 'Not Now' })).toBeInViewport({ ratio: 1 });
+    await expect(submit).toBeDisabled();
+    await expect(submit).toHaveAttribute('title', reason);
+    await expect(dialog.getByText(reason, { exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`hs1-remote-import-${name}.png`), animations: 'disabled' });
+  }
+  await dialog.locator('form').dispatchEvent('submit');
+  await expect(dialog.getByRole('alert')).toHaveText(reason);
+  await dialog.getByRole('button', { name: 'Not Now' }).click();
+  const banner = page.locator('[data-component="hs1-migration-banner"]');
+  const importAction = banner.getByRole('button', { name: 'Import…' });
+  await expect(importAction).toBeDisabled();
+  await expect(banner).toContainText(reason);
+  expect(state.hostWrites).toBe(0);
+});
+
+test('keeps remote HS1 job details readable while backup writes are host-only (HS2-14RX3G)', async ({
+  page,
+}, testInfo) => {
+  const failedBackup: MigrationJob = {
+    id: 'legacy-backup',
+    attempt: 'backup-attempt',
+    revision: 1,
+    projectId: 'legacy',
+    root: '/work/legacy',
+    store: '/work/legacy.hs2',
+    kind: 'backup',
+    remote: 'https://example.invalid/backup.git',
+    sourceIdentity: 'legacy-db',
+    ownerPid: 1,
+    updatedAt: '',
+    status: 'failed',
+    warnings: [],
+    error: 'Synthetic backup check failed.',
+    progress: { version: 1, phase: 'push_start' },
+  };
+  const { state } = await mockHs1Project(page, 'imported', failedBackup);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto('/?device=remote&store=legacy');
+  const reason = hostOnlyActionMessage('hs1-migration');
+  const job = page.locator('[data-component="hs1-job-banner"]');
+  await expect(job).toContainText('Synthetic backup check failed.');
+  for (const control of [
+    job.getByRole('button', { name: 'Retry' }),
+    job.getByRole('button', { name: 'Change backup…' }),
+  ]) {
+    await expect(control).toBeDisabled();
+    await expect(control).toHaveAttribute('title', reason);
+  }
+  await job.getByRole('button', { name: 'Details' }).click();
+  const details = page.getByRole('dialog', { name: 'Backup Details' });
+  await expect(details).toContainText('Synthetic backup check failed.');
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(job.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(job).toContainText(reason);
+  await page.screenshot({ path: testInfo.outputPath('hs1-remote-backup-dark.png'), animations: 'disabled' });
+  expect(state.remoteStatusReads).toBeGreaterThan(0);
+  expect(state.hostWrites).toBe(0);
+});
+
+for (const { stage, action } of [
+  { stage: 'imported', action: 'Delete Old Files…' },
+  { stage: 'repair', action: 'Repair Old App Registration…' },
+] as const) {
+  test(`disables ${action} on a remote device (HS2-14RX3G)`, async ({ page }, testInfo) => {
+    const { state } = await mockHs1Project(page, stage);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/?device=remote&store=legacy');
+    const banner = page.locator('[data-component="hs1-cleanup-banner"]');
+    const control = banner.getByRole('button', { name: action });
+    const reason = hostOnlyActionMessage('hs1-migration');
+    await expect(control).toBeDisabled();
+    await expect(control).toHaveAttribute('title', reason);
+    await expect(banner).toContainText(reason);
+    await page.screenshot({ path: testInfo.outputPath(`hs1-remote-${stage}.png`), animations: 'disabled' });
+    await banner.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(banner).toHaveCount(0);
+    expect(state.hostWrites).toBe(0);
+  });
 }
 
 async function reloadRestoredProject(page: Page) {

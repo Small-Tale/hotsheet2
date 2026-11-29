@@ -54,6 +54,7 @@ export function Hs1MigrationDialog({
   error,
   hostActionsAvailable = hostActionsAvailableHere(),
 }: Hs1MigrationDialogProps) {
+  const migrationReason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable);
   return (
     <wa-dialog
       data-key="hs1-migration"
@@ -82,26 +83,37 @@ export function Hs1MigrationDialog({
             <ValueTableRow label="Database" value={<SourcePath path={databasePath} />} />
             {postgresVersion ? <ValueTableRow label="PostgreSQL" value={postgresVersion} /> : <></>}
           </ValueTable>
-          <Row gap="xs" vAlign="bottom" wrap>
-            <List flex>
-              <TextField
-                name="hs1-ticket-store"
-                label="Ticket Repository Folder"
-                value={defaultStore}
-                required
-                disabled={busy}
-              />
-            </List>
-            <Button
-              emphasis="secondary"
-              type="button"
-              action={PROJECT_LIFECYCLE_ACTIONS.browseHs1TicketStore.value}
-              disabled={busy || !hostActionsAvailable}
-              title={hostOnlyDisabledReason('choose-folder', hostActionsAvailable)}
-            >
-              Choose…
-            </Button>
-          </Row>
+          <List gap="xs">
+            <Row gap="xs" vAlign="bottom" wrap>
+              <List flex>
+                <TextField
+                  name="hs1-ticket-store"
+                  label="Ticket Repository Folder"
+                  value={defaultStore}
+                  required
+                  disabled={busy || !hostActionsAvailable}
+                />
+              </List>
+              <Button
+                emphasis="secondary"
+                type="button"
+                action={PROJECT_LIFECYCLE_ACTIONS.browseHs1TicketStore.value}
+                disabled={busy || !hostActionsAvailable}
+                title={hostOnlyDisabledReason('choose-folder', hostActionsAvailable)}
+              >
+                Choose…
+              </Button>
+            </Row>
+            {migrationReason ? (
+              <ListInsetText sides="rl">
+                <Text size="compact" tone="quiet" flush>
+                  {migrationReason}
+                </Text>
+              </ListInsetText>
+            ) : (
+              <></>
+            )}
+          </List>
           {busy && (
             <div role="status">
               <List gap="xs">
@@ -128,7 +140,7 @@ export function Hs1MigrationDialog({
             >
               Not Now
             </Button>
-            <Button emphasis="primary" type="submit" disabled={busy}>
+            <Button emphasis="primary" type="submit" disabled={busy || !hostActionsAvailable} title={migrationReason}>
               {busy ? 'Importing…' : 'Import project'}
             </Button>
           </Row>
@@ -138,28 +150,45 @@ export function Hs1MigrationDialog({
   );
 }
 
-export function Hs1MigrationBanner({ databasePath }: { databasePath: string }) {
+export function Hs1MigrationBanner({
+  databasePath,
+  hostActionsAvailable = hostActionsAvailableHere(),
+}: {
+  databasePath: string;
+  hostActionsAvailable?: boolean;
+}) {
+  const reason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable);
   return (
     <ShellBanner
       component="hs1-migration-banner"
       title="Hot Sheet 1 data is available to import"
-      detail={databasePath}
+      detail={[databasePath, reason].filter(Boolean).join(' ')}
       tone="info"
       icon={<LucideIcon icon={Database} name="database" />}
       action={
-        <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.openHs1Migration.attrs}>
+        <button
+          type="button"
+          {...PROJECT_LIFECYCLE_ACTIONS.openHs1Migration.attrs}
+          disabled={Boolean(reason)}
+          title={reason}
+        >
           Import…
         </button>
       }
     />
   );
 }
-export function Hs1CleanupBanner() {
+export function Hs1CleanupBanner({
+  hostActionsAvailable = hostActionsAvailableHere(),
+}: {
+  hostActionsAvailable?: boolean;
+} = {}) {
+  const reason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable);
   return (
     <ShellBanner
       component="hs1-cleanup-banner"
       title="Hot Sheet 1 import is safely backed up"
-      detail="The old local Hot Sheet 1 files can now be removed."
+      detail={['The old local Hot Sheet 1 files can now be removed.', reason].filter(Boolean).join(' ')}
       tone="success"
       actionPlacement="below"
       icon={<LucideIcon icon={Trash2} name="trash-2" />}
@@ -168,7 +197,12 @@ export function Hs1CleanupBanner() {
           <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.dismissHs1Cleanup.attrs}>
             Dismiss
           </button>
-          <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.removeHs1Data.attrs}>
+          <button
+            type="button"
+            {...PROJECT_LIFECYCLE_ACTIONS.removeHs1Data.attrs}
+            disabled={Boolean(reason)}
+            title={reason}
+          >
             Delete Old Files…
           </button>
         </>
@@ -177,12 +211,19 @@ export function Hs1CleanupBanner() {
   );
 }
 
-export function Hs1RegistrationRepairBanner() {
+export function Hs1RegistrationRepairBanner({
+  hostActionsAvailable = hostActionsAvailableHere(),
+}: {
+  hostActionsAvailable?: boolean;
+} = {}) {
+  const reason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable);
   return (
     <ShellBanner
       component="hs1-cleanup-banner"
       title="Hot Sheet 1 may reopen this imported project"
-      detail="An old saved-project or channel registration remains after the local database was removed."
+      detail={['An old saved-project or channel registration remains after the local database was removed.', reason]
+        .filter(Boolean)
+        .join(' ')}
       tone="warning"
       actionPlacement="below"
       icon={<LucideIcon icon={Database} name="database" />}
@@ -191,7 +232,12 @@ export function Hs1RegistrationRepairBanner() {
           <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.dismissHs1Cleanup.attrs}>
             Dismiss
           </button>
-          <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.removeHs1Data.attrs}>
+          <button
+            type="button"
+            {...PROJECT_LIFECYCLE_ACTIONS.removeHs1Data.attrs}
+            disabled={Boolean(reason)}
+            title={reason}
+          >
             Repair Old App Registration…
           </button>
         </>
@@ -204,16 +250,30 @@ export function Hs1JobBanner({
   job,
   connectionError,
   backupVerified = true,
+  hostActionsAvailable = hostActionsAvailableHere(),
 }: {
   job: MigrationJob;
   connectionError?: string;
   backupVerified?: boolean;
+  hostActionsAvailable?: boolean;
 }) {
   const running = job.status === 'running',
     backupUnverified = job.kind === 'backup' && job.status === 'succeeded' && !backupVerified,
     failed = job.status === 'failed' || job.status === 'interrupted' || backupUnverified,
+    showRetry = failed || (!running && job.warnings.length > 0),
+    showBackup = !running && ((!failed && job.kind === 'import') || (failed && job.kind === 'backup')),
+    reason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable),
     percent = migrationPercent(job.progress),
     phase = migrationPhaseLabel(job.progress),
+    statusDetail = failed
+      ? backupUnverified
+        ? 'The saved backup no longer matches this repository. Retry verification or choose its current remote.'
+        : job.error
+      : running
+        ? migrationCounter(job.progress) || 'Working in the background. Other projects remain available.'
+        : job.kind === 'backup'
+          ? 'Backup finished. Refresh project status before removing the old files.'
+          : `${job.result?.tickets ?? 0} tickets imported. Connect a backup before removing the old files.`,
     title = failed
       ? `${job.kind === 'import' ? 'Import' : 'Backup'} needs attention`
       : running
@@ -227,17 +287,7 @@ export function Hs1JobBanner({
       <List gap="2xs" controlInsets="t">
         <StateBanner
           title={title}
-          detail={
-            failed
-              ? backupUnverified
-                ? 'The saved backup no longer matches this repository. Retry verification or choose its current remote.'
-                : job.error
-              : running
-                ? migrationCounter(job.progress) || 'Working in the background. Other projects remain available.'
-                : job.kind === 'backup'
-                  ? 'Backup finished. Refresh project status before removing the old files.'
-                  : `${job.result?.tickets ?? 0} tickets imported. Connect a backup before removing the old files.`
-          }
+          detail={[statusDetail, (showRetry || showBackup) && reason].filter(Boolean).join(' ') || undefined}
           tone={failed ? 'warning' : running ? 'info' : 'success'}
           urgency="status"
           copyLayout="stacked"
@@ -247,13 +297,23 @@ export function Hs1JobBanner({
               <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.migrationJobDetails.attrs} aria-haspopup="dialog">
                 Details
               </button>
-              {(failed || (!running && job.warnings.length > 0)) && (
-                <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.retryMigrationJob.attrs}>
+              {showRetry && (
+                <button
+                  type="button"
+                  {...PROJECT_LIFECYCLE_ACTIONS.retryMigrationJob.attrs}
+                  disabled={Boolean(reason)}
+                  title={reason}
+                >
                   Retry
                 </button>
               )}
-              {!running && ((!failed && job.kind === 'import') || (failed && job.kind === 'backup')) && (
-                <button type="button" {...PROJECT_LIFECYCLE_ACTIONS.backupMigrationJob.attrs}>
+              {showBackup && (
+                <button
+                  type="button"
+                  {...PROJECT_LIFECYCLE_ACTIONS.backupMigrationJob.attrs}
+                  disabled={Boolean(reason)}
+                  title={reason}
+                >
                   {job.kind === 'backup' ? 'Change backup…' : 'Connect backup…'}
                 </button>
               )}

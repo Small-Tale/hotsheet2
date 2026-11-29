@@ -652,7 +652,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['toolbar-text', 3],
     ['toolbar-control-group', 8],
     ['value-table', 1],
-    ['hs1-migration-banner', 8],
+    ['hs1-migration-banner', 9],
     ['notifications-paused-banner', 2],
     ['floating-toolbar', 1],
     ['tab-bar-item', 1],
@@ -1344,8 +1344,8 @@ test('renders keyboard shortcut rows edge-to-edge without a transparent left gut
 test('uses StateBanner for the responsive HS1 migration and cleanup notices (HS2-750WSY)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/ux-demo?component=hs1-migration-banner');
-  const migration = page.locator('[data-component="hs1-migration-banner"] [data-component="state-banner"]'),
-    cleanup = page.locator('[data-component="hs1-cleanup-banner"] [data-component="state-banner"]');
+  const migration = page.locator('[data-component="hs1-migration-banner"] [data-component="state-banner"]').first(),
+    cleanup = page.locator('[data-component="hs1-cleanup-banner"] [data-component="state-banner"]').first();
   for (const [banner, tone] of [
     [migration, 'info'],
     [cleanup, 'success'],

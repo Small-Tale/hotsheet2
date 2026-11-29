@@ -287,30 +287,36 @@ export const localBridge = {
       request,
     }),
   removeHs1Data: (projectId: string, request?: typeof fetch) =>
-    localBridgeRequest(`/__hotsheet/projects/${encodeURIComponent(projectId)}/hs1-data`, {
-      method: 'DELETE',
-      parse: parseRemovedHs1Data,
-      fallbackError: 'Could not remove the old Hot Sheet 1 files.',
-      request,
-    }),
+    hostOnly('hs1-migration', () =>
+      localBridgeRequest(`/__hotsheet/projects/${encodeURIComponent(projectId)}/hs1-data`, {
+        method: 'DELETE',
+        parse: parseRemovedHs1Data,
+        fallbackError: 'Could not remove the old Hot Sheet 1 files.',
+        request,
+      }),
+    ),
   setupGit: (root: string, location: string | undefined, existingOnly = false, request?: typeof fetch) =>
-    localBridgeRequest('/__hotsheet/projects/setup-git', {
-      method: 'POST',
-      body: { root, location, ...(existingOnly ? { existingOnly } : {}) },
-      parse: parseGitSetup,
-      fallbackError: existingOnly
-        ? 'Could not find the git ticket repository.'
-        : 'Could not create the git ticket store.',
-      request,
-    }),
+    hostOnly('git-source-link', () =>
+      localBridgeRequest('/__hotsheet/projects/setup-git', {
+        method: 'POST',
+        body: { root, location, ...(existingOnly ? { existingOnly } : {}) },
+        parse: parseGitSetup,
+        fallbackError: existingOnly
+          ? 'Could not find the git ticket repository.'
+          : 'Could not create the git ticket store.',
+        request,
+      }),
+    ),
   setupGitRemote: (store: string, remote: string, request?: typeof fetch) =>
-    localBridgeRequest('/__hotsheet/projects/setup-git-remote', {
-      method: 'POST',
-      body: { store, remote },
-      parse: parseGitRemoteSetup,
-      fallbackError: 'Could not connect the Git remote.',
-      request,
-    }),
+    hostOnly('git-source-backup', () =>
+      localBridgeRequest('/__hotsheet/projects/setup-git-remote', {
+        method: 'POST',
+        body: { store, remote },
+        parse: parseGitRemoteSetup,
+        fallbackError: 'Could not connect the Git remote.',
+        request,
+      }),
+    ),
   chooseConversationExportDestination: (suggestedName: string, request?: typeof fetch) =>
     hostOnly('conversation-export', () =>
       localBridgeRequest('/__hotsheet/conversation-exports/destination', {

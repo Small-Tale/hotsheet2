@@ -195,6 +195,27 @@ describe('host-only controls on remote clients', () => {
     expect(local).not.toContain(reason('git-source-relink'));
   });
 
+  it('disables the Git backup URL and submit action when host access is lost (HS2-14RX3G)', () => {
+    const render = (hostActionsAvailable: boolean) =>
+      String(
+        TicketSourceSetupDialog({
+          project: { id: 'demo', root: '/work/demo', name: 'Demo', stores: [], needsTicketSetup: true },
+          providerConnections: [],
+          navigation: 'none',
+          createdGitTicketStore: '/work/demo.hs2',
+          hostActionsAvailable,
+        }),
+      );
+    const remote = render(false);
+    expect(remote).toMatch(/<input(?=[^>]*name="ticket-store-remote")(?=[^>]*disabled)/);
+    expect(remote).toMatch(/<button(?=[^>]*data-action="submit-ticket-store-remote")(?=[^>]*disabled)/);
+    expect(remote).toContain(reason('git-source-backup'));
+    const host = render(true);
+    expect(host).not.toMatch(/<input(?=[^>]*name="ticket-store-remote")(?=[^>]*disabled)/);
+    expect(host).not.toMatch(/<button(?=[^>]*data-action="submit-ticket-store-remote")(?=[^>]*disabled)/);
+    expect(host).not.toContain(reason('git-source-backup'));
+  });
+
   it('disables conversation save and the saved-conversation opener', () => {
     const conversation = String(
       AIConversation({

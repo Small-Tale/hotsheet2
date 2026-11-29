@@ -389,6 +389,13 @@ status only for registered checkouts and keeps the local status and start routes
 the remote allowlist; `migration-job-client.test.ts` pins the configured status path;
 `remote-auth-server-integration.test.ts` reads it through the real session.
 
+HS2-14RX3G: `clients/web/src/host-only-actions.test.ts` checks paired remote
+write refusal before fetch and the same-device grant on the same origin.
+`clients/web/src/components/host-only-controls.test.ts` verifies the Git backup
+form after host access changes. `clients/web/tests/hs1-migration.spec.ts` checks
+the shipped import, backup, cleanup and registration repair controls at remote
+and local surfaces, including continued migration-status reads and Details.
+
 HS2-ZVSMTZ: `clients/web/src/remote-auth-bridge.test.ts` multiplexes a remote poll with
 only the session cookie forwarded and refuses missing, revoked, or cross-origin
 sessions; `remote-auth-server-integration.test.ts` polls the real server through the

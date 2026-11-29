@@ -319,6 +319,13 @@ migration status through `GET /__hotsheet/remote/projects/migration-jobs`, which
 answers only for registered checkouts (HS2-9FWETT); starting a migration, removing
 HS1 data, and creating a Git ticket store remain host-only.
 
+On a remote device, Hot Sheet explains and disables the controls that start or retry
+a Hot Sheet 1 import, connect or retry a backup, remove old files, or repair the old
+registration (HS2-14RX3G). Existing migration details and reconnecting to the job
+status remain available. Git ticket repository setup and its **Connect & push**
+action also require host access. The client checks host access before sending these
+mutations, and the remote bridge exposes only the existing read-only status route.
+
 **Host-only actions on remote clients (HS2-F78B1S).** Some actions launch a process or
 native dialog on the machine running the server: the configured `git difftool` (ticket
 commits/Code Review, repository status ranges and worktree files), attachment and
