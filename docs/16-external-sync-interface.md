@@ -68,6 +68,10 @@ dispatch to an approved GitLab package even though arbitrary assignee edits
 are unsupported there. The GitLab source preserves other assignees, avoids a
 write if the credential user is already assigned, and refuses an incomplete
 numeric roster. Earlier packages use the native credential-user route.
+The provider-scoped and checkout-scoped Trash Restore routes use exact
+approved packages that advertise Restore. They preserve native prior status
+and provider tags. An active ticket receives the same typed refusal without
+an upstream mutation. Older packages use native Restore.
 Authenticated GitHub webhooks still use their native provider path.
 General server and orchestration routing awaits the shared lifecycle and full
 upgrade verification in HS2-5P32MR.

@@ -13,11 +13,13 @@ use hotsheet_plugin_host::ticket_source_ticket::encode_ticket;
 use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve};
 use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, CAPABILITY, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE,
-    UPDATE_TIMING_FEATURE, method,
+    RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
 use hotsheet_ticketing::wire::ApiTicket;
-use hotsheet_ticketing::{ProviderCapabilities, ProviderConnection, ProviderError, TicketProvider};
+use hotsheet_ticketing::{
+    OpError, ProviderCapabilities, ProviderConnection, ProviderError, TicketProvider,
+};
 use serde_json::Value;
 
 type SharedProvider = Arc<dyn TicketProvider>;
@@ -89,6 +91,7 @@ impl TicketSourceDispatcher {
         features.push(QUERY_STREAM_FEATURE.into());
         features.push(QUERY_AFTER_FEATURE.into());
         features.push(ASSIGN_CURRENT_USER_FEATURE.into());
+        features.push(RESTORE_FEATURE.into());
         if descriptor.capabilities.update {
             features.push(UPDATE_TIMING_FEATURE.into());
         }
@@ -312,6 +315,12 @@ fn provider_error(error: ProviderError) -> PluginError {
             ..
         } => PluginError::rate_limited(retry_after_seconds),
         ProviderError::Disabled { .. } => PluginError::unavailable("provider is disabled"),
+        ProviderError::Operation(OpError::NotInTrash(status)) => {
+            match serde_json::to_value(status) {
+                Ok(Value::String(name)) => PluginError::new(code::NOT_IN_TRASH, name),
+                _ => PluginError::internal("ticket status could not be encoded"),
+            }
+        }
         ProviderError::Store(_) | ProviderError::Operation(_) => {
             PluginError::internal("provider operation could not be completed")
         }

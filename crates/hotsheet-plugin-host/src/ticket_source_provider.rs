@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest, Timestamp};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, UPDATE_TIMING_FEATURE,
-    UnaryMethod, method,
+    ASSIGN_CURRENT_USER_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESTORE_FEATURE,
+    UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -18,7 +18,7 @@ use hotsheet_ticketing::provider::{ISSUE_CHANGED_SINCE_READ, ProviderMutationTim
 use hotsheet_ticketing::store::AttachmentMarkup;
 use hotsheet_ticketing::wire::{ApiAttachment, ApiTicket};
 use hotsheet_ticketing::{
-    AiFeedbackRecord, MutationContext, ProviderDescriptor, ProviderDraft, ProviderError,
+    AiFeedbackRecord, MutationContext, OpError, ProviderDescriptor, ProviderDraft, ProviderError,
     ProviderKeysetItem, ProviderKeysetPage, ProviderPatch, ProviderPurgeOutcome,
     ProviderTicketPage, ProviderTicketSummary, StoreError, TicketProvider, TicketQuery,
 };
@@ -27,7 +27,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::ticket_source_mapping::{
     capabilities, decode_actor, decode_advisory_projection, decode_mutation_timing, encode_actor,
     encode_filters, encode_merge_key, encode_mutation, encode_query, encode_string_change,
-    encode_update, enum_name, unsupported_capability,
+    encode_update, enum_name, parse_enum, unsupported_capability,
 };
 use crate::ticket_source_ticket::{
     decode_feedback, decode_ticket, encode_annotation, encode_attachment, encode_crop,
@@ -51,6 +51,7 @@ pub struct RuntimeTicketProvider {
     pages_by_keyset: bool,
     reports_update_timing: bool,
     supports_current_user_assignment: bool,
+    supports_restore: bool,
 }
 
 impl RuntimeTicketProvider {
@@ -70,6 +71,7 @@ impl RuntimeTicketProvider {
             pages_by_keyset: false,
             reports_update_timing: false,
             supports_current_user_assignment: false,
+            supports_restore: false,
         };
         if provider.descriptor.connection_id != provider.configuration.connection_id {
             return Err(provider.error(
@@ -111,6 +113,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == ASSIGN_CURRENT_USER_FEATURE);
+        provider.supports_restore = reply
+            .features
+            .iter()
+            .any(|feature| feature == RESTORE_FEATURE);
         provider.descriptor.capabilities = capabilities(reply);
         Ok(provider)
     }
@@ -129,6 +135,10 @@ impl RuntimeTicketProvider {
 
     pub fn supports_current_user_assignment(&self) -> bool {
         self.supports_current_user_assignment
+    }
+
+    pub fn supports_restore(&self) -> bool {
+        self.supports_restore
     }
 
     fn connection_id(&self) -> &str {
@@ -270,6 +280,12 @@ impl RuntimeTicketProvider {
             code::RATE_LIMITED => ProviderError::RateLimited {
                 connection_id,
                 retry_after_seconds: error.retry_after_seconds,
+            },
+            code::NOT_IN_TRASH => match parse_enum("trash status", error.message) {
+                Ok(status) => OpError::NotInTrash(status).into(),
+                Err(error) => {
+                    StoreError::Io(io::Error::new(ErrorKind::InvalidData, error.message)).into()
+                }
             },
             code::DEADLINE_EXCEEDED => {
                 StoreError::Io(io::Error::new(ErrorKind::TimedOut, error.message)).into()

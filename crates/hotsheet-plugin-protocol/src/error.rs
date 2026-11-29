@@ -9,6 +9,7 @@ pub mod code {
     pub const UNSUPPORTED: &str = "unsupported";
     pub const AUTHENTICATION: &str = "authentication";
     pub const CONFLICT: &str = "conflict";
+    pub const NOT_IN_TRASH: &str = "not_in_trash";
     pub const RATE_LIMITED: &str = "rate_limited";
     pub const INVALID_ARGUMENT: &str = "invalid_argument";
     pub const UNAVAILABLE: &str = "unavailable";
@@ -22,6 +23,7 @@ pub mod code {
         UNSUPPORTED,
         AUTHENTICATION,
         CONFLICT,
+        NOT_IN_TRASH,
         RATE_LIMITED,
         INVALID_ARGUMENT,
         UNAVAILABLE,

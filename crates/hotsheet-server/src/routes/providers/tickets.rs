@@ -10,7 +10,8 @@ use crate::routes::checkouts::TRUNCATED_HEADER;
 use crate::routes::providers::{
     ProviderTransferBody, hosted_provider_registry, provider_for, provider_for_assignment,
     provider_for_close, provider_for_create, provider_for_current_user_assignment,
-    provider_for_timed_update, provider_read_get, provider_read_query, provider_transfer_error,
+    provider_for_restore, provider_for_timed_update, provider_read_get, provider_read_query,
+    provider_transfer_error,
 };
 use crate::routes::ticket_writes::AssignReq;
 use crate::routes::tickets::api_ticket;
@@ -88,7 +89,7 @@ pub(crate) async fn restore_provider_ticket(
         // An external provider restores from its own Trash (GitHub Issues GH-5, GitLab
         // HS2-DBKM89, Jira HS2-73Z1R8) or refuses by capability name; unknown connections keep
         // their not-found diagnostics.
-        return provider_for(&state, &connection_id)?
+        return provider_for_restore(&state, &connection_id)?
             .restore(&id, now())
             .map(Json)
             .map_err(provider_transfer_error);

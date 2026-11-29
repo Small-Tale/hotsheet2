@@ -22,7 +22,7 @@ use crate::routes::groups;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
     connection_disabled, do_provider_close, do_provider_create, do_provider_update, provider_for,
-    provider_for_detail, provider_timing_headers, provider_transfer_error,
+    provider_for_detail, provider_for_restore, provider_timing_headers, provider_transfer_error,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -1029,7 +1029,7 @@ pub(crate) async fn restore_checkout_ticket(
     let (_, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
     if source.provider != "git" {
-        let ticket = provider_for(&state, &source.connection_id)?
+        let ticket = provider_for_restore(&state, &source.connection_id)?
             .restore(&native_id, now())
             .map_err(provider_transfer_error)?;
         return Ok(Json(ResolvedTicket {

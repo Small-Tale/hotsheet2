@@ -95,9 +95,10 @@ message Log {
 }
 
 message PluginError {
-  // One of: not_found, unsupported, authentication, conflict, rate_limited,
+  // One of: not_found, unsupported, authentication, conflict, not_in_trash, rate_limited,
   // invalid_argument, unavailable, internal, deadline_exceeded, cancelled.
   string code = 1;
+  // With not_in_trash: the canonical ticket status name.
   string message = 2;
   // Set with rate_limited.
   optional uint64 retry_after_seconds = 3;

@@ -181,6 +181,7 @@ The codes map onto the host's error types; for ticket sources, that is `Provider
 | `unsupported`      | capability or method not implemented                                                | `Unsupported{capability}`                |
 | `authentication`   | credential missing, expired or refused                                              | `Authentication`                         |
 | `conflict`         | stale concurrency token or competing write; `stale=true` replaces the magic strings | `Conflict`                               |
+| `not_in_trash`     | the source ticket is outside Trash, with its canonical status in `message`          | `Operation(NotInTrash(status))`          |
 | `rate_limited`     | remote throttled; `retry_after_seconds` set                                         | `RateLimited`                            |
 | `invalid_argument` | bad input, including an unparseable native id                                       | `InvalidNativeId`/`Operation`            |
 | `unavailable`      | remote or plugin temporarily unreachable (retryable)                                | transport-unavailable error (HS2-2YAM7F) |
@@ -335,6 +336,11 @@ package lacks the capability. Unsupported provider operations surface directly.
 An approved package can advertise `assign_current_user` in `Describe` for the
 separate `AssignCurrentUser` method. The feature can be present even when
 arbitrary `Assign` is unavailable. Older packages use native routing.
+
+An approved package advertising `restore` in `Describe` receives the
+provider-scoped and checkout-scoped Restore requests. The host keeps the
+checkout qualification and decodes the typed wrong-state refusal. Older
+packages use the native route.
 
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the

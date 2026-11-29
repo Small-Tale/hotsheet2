@@ -130,10 +130,11 @@ pub struct Log {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PluginError {
-    /// One of: not_found, unsupported, authentication, conflict, rate_limited,
+    /// One of: not_found, unsupported, authentication, conflict, not_in_trash, rate_limited,
     /// invalid_argument, unavailable, internal, deadline_exceeded, cancelled.
     #[prost(string, tag = "1")]
     pub code: ::prost::alloc::string::String,
+    /// With not_in_trash: the canonical ticket status name.
     #[prost(string, tag = "2")]
     pub message: ::prost::alloc::string::String,
     /// Set with rate_limited.

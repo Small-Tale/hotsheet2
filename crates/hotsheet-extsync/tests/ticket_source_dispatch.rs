@@ -12,7 +12,7 @@ use hotsheet_plugin_host::ticket_source_mapping::encode_merge_key;
 use hotsheet_plugin_host::ticket_source_ticket::decode_ticket;
 use hotsheet_plugin_host::{HostConfig, PluginHost, PluginStatus};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, UPDATE_TIMING_FEATURE, method,
+    ASSIGN_CURRENT_USER_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Transport, code, v1};
 use hotsheet_ticketing::checkout_order::MergeKey;
@@ -85,6 +85,12 @@ fn read_provider_fixtures(transport: Transport) {
                 .features
                 .iter()
                 .any(|feature| feature == ASSIGN_CURRENT_USER_FEATURE)
+        );
+        assert!(
+            description
+                .features
+                .iter()
+                .any(|feature| feature == RESTORE_FEATURE)
         );
 
         let parsed = call!(

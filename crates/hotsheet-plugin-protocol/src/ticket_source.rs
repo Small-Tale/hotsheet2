@@ -22,6 +22,8 @@ pub const QUERY_AFTER_FEATURE: &str = "query_after";
 pub const UPDATE_TIMING_FEATURE: &str = "update_timing";
 /// The provider can assign the current credential's user through AssignCurrentUser.
 pub const ASSIGN_CURRENT_USER_FEATURE: &str = "assign_current_user";
+/// The provider can restore a ticket from its own Trash through Restore.
+pub const RESTORE_FEATURE: &str = "restore";
 
 pub use crate::v1::ticket_source_methods as method;
 
