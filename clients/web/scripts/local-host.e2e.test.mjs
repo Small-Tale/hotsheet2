@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { chromium } from '@playwright/test';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, it } from 'vitest';
 
 import { launchOnce } from './first-launch.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
@@ -293,7 +293,7 @@ const windowsBudget = process.platform === 'win32' ? 2 : 1;
 // Keep the large process fixture readable while changing only its scheduling (HS2-XSP0GJ).
 it.concurrent(
   'serves the production client and the local bridge without Vite',
-  async ({ signal }) => {
+  async ({ expect, signal }) => {
     const home = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-home-')),
       port = await availablePort(),
       origin = `http://127.0.0.1:${port}`;
@@ -663,7 +663,7 @@ it.concurrent(
 // Keep the large process fixture readable while changing only its scheduling (HS2-XSP0GJ).
 it.concurrent(
   'keeps the pinned host on its own machine server across dev hosts and rebuild stops',
-  async ({ signal }) => {
+  async ({ expect, signal }) => {
     const home = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-owner-')),
       runtimeTemp = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-owner-runtime-')),
       pinnedPort = await availablePort(),
