@@ -2349,6 +2349,10 @@ HS2-4DY08J exercises plain and JSON account listing from a synthetic linked
 checkout in `crates/hotsheet-cli/tests/key_metadata.rs`. Both forms report the
 configured account and source, preserve the worklist bytes, and create no index.
 
+HS2-SCMVKB covers default and linked provider discovery, list, and get by slug
+and by native ID in the same test file. Each CLI read preserves the worklist
+and creates no index. A provider mutation in the same checkout refreshes both.
+
 HS2-SVKB1V covers note mutation serialization in `crates/hotsheet-ticketing/src/store.rs`
 and `ops.rs`: a child process waits behind a held read–revise–write lock, then a
 different rater's feedback survives; concurrent same-rater writes keep one source

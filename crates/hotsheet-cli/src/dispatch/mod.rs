@@ -267,6 +267,9 @@ impl Cmd {
                 | Cmd::Serve { .. }
                 | Cmd::Ls { .. }
                 | Cmd::Show { .. }
+                | Cmd::Providers { .. }
+                | Cmd::ProviderLs { .. }
+                | Cmd::ProviderGet { .. }
                 | Cmd::Reindex { .. }
                 | Cmd::Import {
                     diagnose_attachments: true,

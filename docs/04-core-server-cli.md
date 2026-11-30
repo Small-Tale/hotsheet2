@@ -1195,6 +1195,10 @@ app reads, after merging any legacy copy of the `-C` store
 the linked store's context and leaves checkout worklists and their indexes alone
 (HS2-4DY08J). `providers` prints that file's path on its last line (`# configuration: …`).
 
+`providers`, `provider-ls`, and `provider-get` leave checkout worklists and their
+indexes alone (HS2-SCMVKB). The same applies when a gate reads its ticket profile
+through these commands.
+
 `checkout remove` takes a checkout out of the machine registry (`HOTSHEET_HOME/checkouts.json`,
 HS2-X4RZ73), for example after a test or a deleted clone left a stale entry. It and the
 server's `DELETE /checkouts/{reference}[?dry_run=true]` call one workflow,

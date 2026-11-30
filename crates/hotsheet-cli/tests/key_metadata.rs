@@ -161,6 +161,88 @@ fn hs2_4dy08j_account_listing_preserves_linked_worklists_and_indexes() {
 }
 
 #[test]
+fn hs2_scmvkb_provider_reads_preserve_checkout_worklists_and_indexes() {
+    use hotsheet_model::{Timestamp, Ulid};
+    use hotsheet_ticketing::{
+        FsStore, NewTicket, StoreMetadata, ops, provider::git_connection_id,
+        worklist::CHECKOUT_WORKLIST,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("machine");
+    let checkout = root.path().join("checkout");
+    for dir in [
+        "user", "config", "data", "state", "cache", "tmp", "checkout",
+    ] {
+        std::fs::create_dir(root.path().join(dir)).unwrap();
+    }
+    let store =
+        FsStore::init_git(root.path().join("source.hs2"), &StoreMetadata::new("SYN")).unwrap();
+    hotsheet_cli::link_store(store.root(), &checkout).unwrap();
+    let ticket = ops::create(
+        &store,
+        Ulid::new(),
+        "SYN",
+        Timestamp::new("2026-01-01T00:00:00Z"),
+        NewTicket {
+            title: "Synthetic provider read".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let connection = git_connection_id(&store);
+    let run = || {
+        let mut command = command(root.path(), &home);
+        command
+            .current_dir(&checkout)
+            .env("HOTSHEET_NATIVE_SECRETS", "deny");
+        command
+    };
+    run()
+        .args(["checkout", "register"])
+        .arg(&checkout)
+        .arg("--store")
+        .arg(store.root())
+        .assert()
+        .success();
+
+    let worklist = checkout.join(CHECKOUT_WORKLIST);
+    let sentinel = "synthetic provider reader sentinel\n";
+    std::fs::write(&worklist, sentinel).unwrap();
+    let read = |arguments: &[&str]| -> serde_json::Value {
+        let output = run().args(arguments).assert().success();
+        assert_eq!(std::fs::read_to_string(&worklist).unwrap(), sentinel);
+        assert!(!home.join("index").exists());
+        serde_json::from_slice(&output.get_output().stdout).unwrap()
+    };
+    for arguments in [
+        ["providers", "--json"].as_slice(),
+        ["providers", "--linked", "--json"].as_slice(),
+    ] {
+        let sources = read(arguments);
+        assert_eq!(sources.as_array().unwrap().len(), 1);
+        assert_eq!(sources[0]["connection_id"], connection);
+        assert_eq!(sources[0]["provider"], "git");
+    }
+    let native_id = ticket.id.to_string();
+    let listed = read(&["provider-ls", &connection]);
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["native_id"], native_id);
+    for selector in [&ticket.slug, &native_id] {
+        let found = read(&["provider-get", &connection, selector]);
+        assert_eq!(found["native_id"], native_id);
+        assert_eq!(found["title"], ticket.title);
+    }
+
+    run()
+        .args(["provider-new", &connection, "Synthetic mutation"])
+        .assert()
+        .success();
+    assert_ne!(std::fs::read_to_string(&worklist).unwrap(), sentinel);
+    assert!(home.join("index").is_dir());
+}
+
+#[test]
 fn hs2_hwc0fs_cli_key_parents_publish_merge_refuse_and_retry_in_private_home() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("private-key-home");
