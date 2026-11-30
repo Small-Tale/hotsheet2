@@ -151,13 +151,16 @@ for (const viewport of [
   { name: 'phone-webkit', width: 390, height: 844, browserName: 'webkit' },
 ] as const) {
   test(`paints a capped compressed replay, then live output, at ${viewport.name} (HS2-K93QHA)`, async ({
-    page: chromiumPage,
+    page: runnerPage,
+    browserName,
     baseURL,
   }, testInfo) => {
     test.setTimeout(90_000);
     const server = await realTicketServer();
-    const webkitBrowser = viewport.browserName === 'webkit' ? await slotted(webkit).launch() : undefined;
-    const page = webkitBrowser ? await webkitBrowser.newPage({ baseURL }) : chromiumPage;
+    // HS2-QATC88: the runner's WebKit page already uses this worker's slot.
+    const webkitBrowser =
+      viewport.browserName === 'webkit' && browserName !== 'webkit' ? await slotted(webkit).launch() : undefined;
+    const page = webkitBrowser ? await webkitBrowser.newPage({ baseURL }) : runnerPage;
     try {
       const terminal = await server.request<{ id: string }>('/terminals', 'POST', {
         command: 'python3',

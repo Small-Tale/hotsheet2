@@ -1350,6 +1350,8 @@ by every project and worktree on the machine (`clients/web/scripts/browser-slots
   `--workers`, `-j`, and percentage values the same way as Playwright, using the final option and
   the machine's logical CPU count for percentages (HS2-BTHP7J). Its workers inherit
   `HOTSHEET_BROWSER_SLOTS_HELD=webkit` and do not take a second slot for their own launches.
+  A spec that already receives a WebKit page reuses it for the WebKit case, as in the phone
+  terminal replay check (HS2-QATC88).
 - CI and `HOTSHEET_BROWSER_SLOTS=off` take no slots. The token passes through
   `HOTSHEET_RESOURCE_CLAIM_TOKEN`, never on a command line. `hotsheet-cli resource list
 browser-engines` shows the holders.
