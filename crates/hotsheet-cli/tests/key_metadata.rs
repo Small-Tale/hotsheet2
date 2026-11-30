@@ -103,6 +103,64 @@ fn hs2_c3st2s_machine_key_commands_leave_linked_worklists_untouched() {
 }
 
 #[test]
+fn hs2_4dy08j_account_listing_preserves_linked_worklists_and_indexes() {
+    use hotsheet_ticketing::{
+        FsStore, ProviderConfigRegistry, StoreMetadata, worklist::CHECKOUT_WORKLIST,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("machine");
+    let checkout = root.path().join("checkout");
+    for dir in [
+        "user", "config", "data", "state", "cache", "tmp", "checkout", "machine",
+    ] {
+        std::fs::create_dir(root.path().join(dir)).unwrap();
+    }
+    let store =
+        FsStore::init_git(root.path().join("source.hs2"), &StoreMetadata::new("SYN")).unwrap();
+    hotsheet_cli::link_store(store.root(), &checkout).unwrap();
+    let worklist = checkout.join(CHECKOUT_WORKLIST);
+    let sentinel = "synthetic account worklist sentinel\n";
+    std::fs::write(&worklist, sentinel).unwrap();
+    std::fs::write(
+        ProviderConfigRegistry::for_machine(&home).path(),
+        r#"{"connections":[
+            {"id":"fixture-github","provider":"github","locator":"example/synthetic",
+             "name":"Synthetic","settings":{"credential":{"secret":"fixture-account"}}}
+        ]}"#,
+    )
+    .unwrap();
+
+    let run = || {
+        let mut command = command(root.path(), &home);
+        command
+            .current_dir(&checkout)
+            .env("HOTSHEET_NATIVE_SECRETS", "deny")
+            .args(["account", "list"]);
+        command
+    };
+    let assert_no_refresh = || {
+        assert_eq!(std::fs::read_to_string(&worklist).unwrap(), sentinel);
+        assert!(!home.join("index").exists());
+    };
+
+    run()
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("fixture-account"))
+        .stdout(predicates::str::contains("example/synthetic"));
+    assert_no_refresh();
+
+    let output = run().arg("--json").assert().success();
+    let accounts: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    assert_eq!(accounts.as_array().unwrap().len(), 1);
+    assert_eq!(accounts[0]["id"], "fixture-account");
+    assert_eq!(accounts[0]["sources"][0]["connection_id"], "fixture-github");
+    assert_eq!(accounts[0]["sources"][0]["locator"], "example/synthetic");
+    assert_no_refresh();
+}
+
+#[test]
 fn hs2_hwc0fs_cli_key_parents_publish_merge_refuse_and_retry_in_private_home() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("private-key-home");

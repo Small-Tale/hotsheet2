@@ -1191,8 +1191,9 @@ and hyphens; unique names; a non-empty query). Notification rules name views by 
 Project Settings → Ticket sources and App Settings → Accounts; like the other provider
 commands they read this machine's one provider configuration, the same file the desktop
 app reads, after merging any legacy copy of the `-C` store
-([02](02-ticket-storage.md) §2.11.1, HS2-1M8E9D, HS2-7QPJ05). `providers` prints that file's path on its
-last line (`# configuration: …`).
+([02](02-ticket-storage.md) §2.11.1, HS2-1M8E9D, HS2-7QPJ05). Listing accounts uses
+the linked store's context and leaves checkout worklists and their indexes alone
+(HS2-4DY08J). `providers` prints that file's path on its last line (`# configuration: …`).
 
 `checkout remove` takes a checkout out of the machine registry (`HOTSHEET_HOME/checkouts.json`,
 HS2-X4RZ73), for example after a test or a deleted clone left a stale entry. It and the

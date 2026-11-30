@@ -2345,6 +2345,10 @@ traffic, a successful lookup persists only the public login, a repeated run skip
 and expired or offline credentials fail without writing identity metadata. The
 `GitHubDeviceClient` transport tests cover the isolated `/user` response contract.
 
+HS2-4DY08J exercises plain and JSON account listing from a synthetic linked
+checkout in `crates/hotsheet-cli/tests/key_metadata.rs`. Both forms report the
+configured account and source, preserve the worklist bytes, and create no index.
+
 HS2-SVKB1V covers note mutation serialization in `crates/hotsheet-ticketing/src/store.rs`
 and `ops.rs`: a child process waits behind a held read–revise–write lock, then a
 different rater's feedback survives; concurrent same-rater writes keep one source

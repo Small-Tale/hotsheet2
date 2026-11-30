@@ -253,6 +253,9 @@ impl Cmd {
                 | Cmd::PermissionHook { .. }
                 | Cmd::PermissionDiscard { .. }
                 | Cmd::Key { .. }
+                | Cmd::Account {
+                    cmd: providers::AccountCmd::List { .. },
+                }
                 | Cmd::Plugin { .. }
                 | Cmd::AiTools { .. }
                 | Cmd::Processes
