@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
+use hotsheet_model::timestamp::TimestampSortKey;
 use hotsheet_model::{Ticket, Timestamp, Ulid, parse_file};
 use hotsheet_ticketing::store_git::StoreGitBaseline;
 use hotsheet_ticketing::{FsStore, SortKey, TicketCollection, TicketQuery};
@@ -24,9 +25,33 @@ use sha2::{Digest, Sha256};
 /// creator column, HS2-9FPHWY; 23: group columns, HS2-PDSHNN; 24: `group_key` holds a group
 /// id or a legacy name key, HS2-9KZSD4; 25: the claim host column, HS2-DQJPW0; 26: notes
 /// infer feedback only from a line-start marker, HS2-RG6Z9H; 27: the milestone link and own
-/// due date columns, HS2-A820C1).
-const SCHEMA_VERSION: i64 = 27;
+/// due date columns, HS2-A820C1; 28: timestamp sort keys, HS2-6G4M4D).
+const SCHEMA_VERSION: i64 = 28;
 const COMPARE_TIMESTAMP_BOUND: &str = "hotsheet_compare_timestamp_bound";
+const CREATED_ORDER_SQL: &str = "t.created_sort_key";
+const UPDATED_ORDER_SQL: &str = "t.updated_sort_key";
+
+/// Encode the Rust sort key into SQLite's bytewise BLOB order. The leading byte
+/// separates legacy text from instants; the sign-bit flip puts signed instants
+/// in chronological big-endian order, including dates before the Unix epoch.
+fn timestamp_sort_blob(key: TimestampSortKey<'_>) -> Vec<u8> {
+    match key {
+        TimestampSortKey::Legacy(text) => {
+            let mut bytes = Vec::with_capacity(1 + text.len());
+            bytes.push(0);
+            bytes.extend_from_slice(text.as_bytes());
+            bytes
+        }
+        TimestampSortKey::Instant(nanos) => {
+            let mut bytes = Vec::with_capacity(17);
+            let mut instant = nanos.to_be_bytes();
+            instant[0] ^= 0x80;
+            bytes.push(1);
+            bytes.extend_from_slice(&instant);
+            bytes
+        }
+    }
+}
 
 /// `index_meta` key naming the repository that recorded `head` (HS2-ABV2J3).
 const GIT_OWNER_META: &str = "git_owner";
@@ -103,6 +128,7 @@ CREATE TABLE tickets (
   attachment_names_json TEXT NOT NULL DEFAULT '[]',
   has_media_annotation INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT, updated_at TEXT, completed_at TEXT, verified_at TEXT,
+  created_sort_key BLOB NOT NULL, updated_sort_key BLOB NOT NULL,
   claimed_by      TEXT, claim_lease_expires_at TEXT, claim_eta_at TEXT, claim_started_at TEXT, worker_label TEXT, claim_host TEXT, claim_count INTEGER DEFAULT 0,
   latest_confidence INTEGER,
   file_path       TEXT NOT NULL,
@@ -575,8 +601,8 @@ impl Index {
             "INSERT INTO tickets(store_id,id,slug,title,details,category,priority,priority_rank,\
              status,status_rank,close_reason,duplicate_of,closed_at,up_next,tags_json,blocked_by_json,blocked_reason,\
              attachment_names_json,created_at,updated_at,completed_at,verified_at,claimed_by,claim_lease_expires_at,\
-             worker_label,claim_count,file_path,content_hash,feedback_needed,has_media_annotation,legacy_number,claim_eta_at,claim_started_at,latest_confidence,started_phase,started_phase_since,created_by_json,group_name,group_key,claim_host,milestone_id,due_on) \
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42) \
+             worker_label,claim_count,file_path,content_hash,feedback_needed,has_media_annotation,legacy_number,claim_eta_at,claim_started_at,latest_confidence,started_phase,started_phase_since,created_by_json,group_name,group_key,claim_host,milestone_id,due_on,created_sort_key,updated_sort_key) \
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44) \
              ON CONFLICT(store_id,id) DO UPDATE SET \
              slug=excluded.slug,title=excluded.title,details=excluded.details,category=excluded.category,\
              priority=excluded.priority,priority_rank=excluded.priority_rank,status=excluded.status,\
@@ -591,7 +617,8 @@ impl Index {
              latest_confidence=excluded.latest_confidence,started_phase=excluded.started_phase,\
              started_phase_since=excluded.started_phase_since,created_by_json=excluded.created_by_json,\
              group_name=excluded.group_name,group_key=excluded.group_key,claim_host=excluded.claim_host,\
-             milestone_id=excluded.milestone_id,due_on=excluded.due_on",
+             milestone_id=excluded.milestone_id,due_on=excluded.due_on,\
+             created_sort_key=excluded.created_sort_key,updated_sort_key=excluded.updated_sort_key",
             params![
                 self.store_id, id, t.slug, t.title, t.details, t.category,
                 enum_str(&t.priority), priority_rank(t.priority) as i64,
@@ -611,6 +638,8 @@ impl Index {
                 t.group, t.group.as_deref().map(hotsheet_model::group_value_key),
                 t.claim_host,
                 t.milestone, t.due_on,
+                timestamp_sort_blob(t.created_at.sort_key()),
+                timestamp_sort_blob(t.updated_at.sort_key()),
             ],
         )?;
 
@@ -1388,8 +1417,8 @@ impl Index {
 
         let order = match q.sort {
             SortKey::Id => "t.id",
-            SortKey::Created => "t.created_at",
-            SortKey::Updated => "t.updated_at",
+            SortKey::Created => CREATED_ORDER_SQL,
+            SortKey::Updated => UPDATED_ORDER_SQL,
             SortKey::Priority => "t.priority_rank",
             SortKey::Status => "t.status_rank",
             SortKey::Title => "lower(t.title)",
@@ -1408,13 +1437,14 @@ impl Index {
                 let primary_comparison = if q.descending { "<" } else { ">" };
                 let cursor_primary =
                     format!("SELECT {order} FROM tickets t WHERE t.id = ? AND t.store_id = ?");
-                let cursor_updated =
-                    "SELECT t.updated_at FROM tickets t WHERE t.id = ? AND t.store_id = ?";
+                let cursor_updated = format!(
+                    "SELECT {UPDATED_ORDER_SQL} FROM tickets t WHERE t.id = ? AND t.store_id = ?"
+                );
                 let cursor_id = "SELECT t.id FROM tickets t WHERE t.id = ? AND t.store_id = ?";
                 wheres.push(format!(
                     "(({order} {primary_comparison} ({cursor_primary})) OR \
-                     ({order} = ({cursor_primary}) AND t.updated_at < ({cursor_updated})) OR \
-                     ({order} = ({cursor_primary}) AND t.updated_at = ({cursor_updated}) \
+                     ({order} = ({cursor_primary}) AND {UPDATED_ORDER_SQL} < ({cursor_updated})) OR \
+                     ({order} = ({cursor_primary}) AND {UPDATED_ORDER_SQL} = ({cursor_updated}) \
                       AND t.id > ({cursor_id})))"
                 ));
                 for _ in 0..6 {
@@ -1452,21 +1482,17 @@ impl Index {
                     args.push(Box::new(key.qualified_id.clone()));
                 }
                 SortKey::Created | SortKey::Updated => {
-                    let (column, value) = if q.sort == SortKey::Created {
-                        ("coalesce(t.created_at,'')", &key.created_at)
+                    let value = if q.sort == SortKey::Created {
+                        &key.created_at
                     } else {
-                        ("coalesce(t.updated_at,'')", &key.updated_at)
+                        &key.updated_at
                     };
-                    wheres.push(format!(
-                        "({column} {c} ? OR ({column} = ? AND t.id {c} ?) OR \
-                         ({column} = ? AND t.id = ? AND {qualified} {c} ?))"
-                    ));
-                    args.push(Box::new(value.clone()));
-                    args.push(Box::new(value.clone()));
-                    args.push(Box::new(key.native_id.clone()));
-                    args.push(Box::new(value.clone()));
-                    args.push(Box::new(key.native_id.clone()));
+                    wheres.push(format!("({order}, t.id, {qualified}) {c} (?, ?, ?)"));
                     args.push(Box::new(prefix));
+                    args.push(Box::new(timestamp_sort_blob(TimestampSortKey::from_text(
+                        value,
+                    ))));
+                    args.push(Box::new(key.native_id.clone()));
                     args.push(Box::new(key.qualified_id.clone()));
                 }
                 SortKey::Priority | SortKey::Status | SortKey::Title | SortKey::Confidence => {
@@ -1481,10 +1507,9 @@ impl Index {
                     } else {
                         "?"
                     };
-                    let updated = "coalesce(t.updated_at,'')";
                     wheres.push(format!(
-                        "({primary} {c} {bound} OR ({primary} = {bound} AND {updated} < ?) OR \
-                         ({primary} = {bound} AND {updated} = ? AND {qualified} > ?))"
+                        "({primary} {c} {bound} OR ({primary} = {bound} AND {UPDATED_ORDER_SQL} < ?) OR \
+                         ({primary} = {bound} AND {UPDATED_ORDER_SQL} = ? AND {qualified} > ?))"
                     ));
                     let primary_value = || -> Box<dyn rusqlite::ToSql> {
                         match q.sort {
@@ -1494,11 +1519,12 @@ impl Index {
                             _ => Box::new(key.title.clone()),
                         }
                     };
+                    let updated = timestamp_sort_blob(TimestampSortKey::from_text(&key.updated_at));
                     args.push(primary_value());
                     args.push(primary_value());
-                    args.push(Box::new(key.updated_at.clone()));
+                    args.push(Box::new(updated.clone()));
                     args.push(primary_value());
-                    args.push(Box::new(key.updated_at.clone()));
+                    args.push(Box::new(updated));
                     args.push(Box::new(prefix));
                     args.push(Box::new(key.qualified_id.clone()));
                 }
@@ -1514,7 +1540,7 @@ impl Index {
             q.sort,
             SortKey::Priority | SortKey::Status | SortKey::Title | SortKey::Confidence
         ) {
-            format!("{order}{direction}, t.updated_at DESC, t.id")
+            format!("{order}{direction}, {UPDATED_ORDER_SQL} DESC, t.id")
         } else {
             format!("{order}{direction}, t.id{direction}")
         };

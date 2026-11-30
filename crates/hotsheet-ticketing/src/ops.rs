@@ -563,16 +563,16 @@ fn sort_tickets(tickets: &mut [Ticket], key: SortKey, descending: bool) {
         SortKey::Created => tickets.sort_by(|a, b| {
             let order = a
                 .created_at
-                .as_str()
-                .cmp(b.created_at.as_str())
+                .sort_key()
+                .cmp(&b.created_at.sort_key())
                 .then(a.id.cmp(&b.id));
             if descending { order.reverse() } else { order }
         }),
         SortKey::Updated => tickets.sort_by(|a, b| {
             let order = a
                 .updated_at
-                .as_str()
-                .cmp(b.updated_at.as_str())
+                .sort_key()
+                .cmp(&b.updated_at.sort_key())
                 .then(a.id.cmp(&b.id));
             if descending { order.reverse() } else { order }
         }),
@@ -581,12 +581,12 @@ fn sort_tickets(tickets: &mut [Ticket], key: SortKey, descending: bool) {
                 priority_rank(a.priority).cmp(&priority_rank(b.priority)),
                 descending,
             )
-            .then_with(|| b.updated_at.as_str().cmp(a.updated_at.as_str()))
+            .then_with(|| b.updated_at.sort_key().cmp(&a.updated_at.sort_key()))
             .then(a.id.cmp(&b.id))
         }),
         SortKey::Status => tickets.sort_by(|a, b| {
             directed_order((a.status as u8).cmp(&(b.status as u8)), descending)
-                .then_with(|| b.updated_at.as_str().cmp(a.updated_at.as_str()))
+                .then_with(|| b.updated_at.sort_key().cmp(&a.updated_at.sort_key()))
                 .then(a.id.cmp(&b.id))
         }),
         SortKey::Title => tickets.sort_by(|a, b| {
@@ -594,7 +594,7 @@ fn sort_tickets(tickets: &mut [Ticket], key: SortKey, descending: bool) {
                 a.title.to_lowercase().cmp(&b.title.to_lowercase()),
                 descending,
             )
-            .then_with(|| b.updated_at.as_str().cmp(a.updated_at.as_str()))
+            .then_with(|| b.updated_at.sort_key().cmp(&a.updated_at.sort_key()))
             .then(a.id.cmp(&b.id))
         }),
         SortKey::Confidence => {
@@ -603,7 +603,7 @@ fn sort_tickets(tickets: &mut [Ticket], key: SortKey, descending: bool) {
             };
             tickets.sort_by(|a, b| {
                 directed_order(rank(a).cmp(&rank(b)), descending)
-                    .then_with(|| b.updated_at.as_str().cmp(a.updated_at.as_str()))
+                    .then_with(|| b.updated_at.sort_key().cmp(&a.updated_at.sort_key()))
                     .then(a.id.cmp(&b.id))
             });
         }

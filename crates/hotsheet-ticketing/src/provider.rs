@@ -1051,35 +1051,44 @@ pub fn compare_provider_tickets(
     sort: crate::SortKey,
     descending: bool,
 ) -> std::cmp::Ordering {
+    use checkout_order::compare_timestamp_text;
+
     let directed = |order: std::cmp::Ordering| {
         if descending { order.reverse() } else { order }
     };
+    let by_id = || {
+        directed(left.native_id.cmp(&right.native_id))
+            .then_with(|| directed(left.qualified_id.cmp(&right.qualified_id)))
+    };
+    let by_recency = || {
+        compare_timestamp_text(&right.updated_at, &left.updated_at)
+            .then_with(|| left.qualified_id.cmp(&right.qualified_id))
+    };
     match sort {
-        crate::SortKey::Id => directed(left.native_id.cmp(&right.native_id))
-            .then_with(|| directed(left.qualified_id.cmp(&right.qualified_id))),
-        crate::SortKey::Created => directed(left.created_at.cmp(&right.created_at))
-            .then_with(|| directed(left.qualified_id.cmp(&right.qualified_id))),
-        crate::SortKey::Updated => directed(left.updated_at.cmp(&right.updated_at))
-            .then_with(|| directed(left.qualified_id.cmp(&right.qualified_id))),
-        crate::SortKey::Priority => directed((left.priority as u8).cmp(&(right.priority as u8)))
-            .then_with(|| right.updated_at.cmp(&left.updated_at))
-            .then_with(|| left.qualified_id.cmp(&right.qualified_id)),
-        crate::SortKey::Status => directed((left.status as u8).cmp(&(right.status as u8)))
-            .then_with(|| right.updated_at.cmp(&left.updated_at))
-            .then_with(|| left.qualified_id.cmp(&right.qualified_id)),
+        crate::SortKey::Id => by_id(),
+        crate::SortKey::Created => {
+            directed(compare_timestamp_text(&left.created_at, &right.created_at)).then_with(by_id)
+        }
+        crate::SortKey::Updated => {
+            directed(compare_timestamp_text(&left.updated_at, &right.updated_at)).then_with(by_id)
+        }
+        crate::SortKey::Priority => {
+            directed((left.priority as u8).cmp(&(right.priority as u8))).then_with(by_recency)
+        }
+        crate::SortKey::Status => {
+            directed((left.status as u8).cmp(&(right.status as u8))).then_with(by_recency)
+        }
         crate::SortKey::Title => directed(
             crate::checkout_order::title_fold(&left.title)
                 .cmp(&crate::checkout_order::title_fold(&right.title)),
         )
-        .then_with(|| right.updated_at.cmp(&left.updated_at))
-        .then_with(|| left.qualified_id.cmp(&right.qualified_id)),
+        .then_with(by_recency),
         crate::SortKey::Confidence => directed(
             crate::checkout_order::confidence_rank(left.latest_confidence).cmp(
                 &crate::checkout_order::confidence_rank(right.latest_confidence),
             ),
         )
-        .then_with(|| right.updated_at.cmp(&left.updated_at))
-        .then_with(|| left.qualified_id.cmp(&right.qualified_id)),
+        .then_with(by_recency),
     }
 }
 
@@ -3248,6 +3257,58 @@ mod tests {
             exact.exhausted,
             "exactly `limit` remaining rows exhausts the source"
         );
+    }
+
+    #[test]
+    fn hs2_6g4m4d_provider_fallback_resumes_in_timestamp_order() {
+        let mut rows = created_rows();
+        for (index, (row, timestamp)) in rows
+            .iter_mut()
+            .zip([
+                "2026-08-19T12:35:53.788058-0800",
+                "2026-08-19T20:35:53.7880581Z",
+                "2026-08-19T20:35:53.788058Z",
+                "2026-08-19T20:35:53.788Z",
+                "z-legacy",
+                "a-legacy",
+                "1969-12-31T23:59:59.999999999Z",
+            ])
+            .enumerate()
+        {
+            row.native_id = index.to_string();
+            row.qualified_id = format!("local:{index}");
+            row.created_at = timestamp.into();
+            row.updated_at = timestamp.into();
+        }
+
+        for (sort, descending, expected) in [
+            (crate::SortKey::Created, false, [5, 4, 6, 3, 0, 2, 1]),
+            (crate::SortKey::Updated, true, [1, 2, 0, 3, 6, 4, 5]),
+            (crate::SortKey::Priority, false, [1, 0, 2, 3, 6, 4, 5]),
+        ] {
+            let query = TicketQuery {
+                sort,
+                descending,
+                ..Default::default()
+            };
+            let direct = filter_provider_ticket_page(rows.clone(), &query);
+            assert_eq!(
+                direct
+                    .iter()
+                    .map(|row| row.native_id.as_str())
+                    .collect::<Vec<_>>(),
+                expected.map(|index| index.to_string())
+            );
+            let mut after = None;
+            for (position, expected) in expected.iter().enumerate() {
+                let page = keyset_page_from_rows(rows.clone(), &query, after.as_ref(), 1);
+                assert_eq!(page.items.len(), 1);
+                let ticket = &page.items[0].ticket;
+                assert_eq!(ticket.native_id, expected.to_string());
+                assert_eq!(page.exhausted, position + 1 == rows.len());
+                after = Some(MergeKey::from_ticket(ticket));
+            }
+        }
     }
 
     #[test]

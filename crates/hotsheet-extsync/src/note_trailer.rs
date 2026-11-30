@@ -18,7 +18,8 @@
 //! be the final non-empty line before the marker, and it must match exactly
 //! `Confidence: <integer 0-100>%`.
 
-use hotsheet_model::{Confidence, NoteKind, Status, Timestamp};
+use hotsheet_model::timestamp::parse_tracker_instant;
+use hotsheet_model::{Confidence, NoteKind, Status};
 use hotsheet_ticketing::wire::ApiNote;
 
 /// Prefix of the HTML comment that identifies a Hot Sheet-authored comment.
@@ -272,25 +273,10 @@ pub fn last_reopen<'a>(reopens: impl IntoIterator<Item = &'a str>) -> Option<&'a
 /// Chronological order of two tracker timestamps, falling back to text order when either
 /// is unparseable. Jira's `+0000` offsets are normalised to RFC3339 `+00:00` first.
 pub fn chronological_cmp(left: &str, right: &str) -> std::cmp::Ordering {
-    timestamp(left)
-        .chronological_cmp(&timestamp(right))
+    parse_tracker_instant(left)
+        .zip(parse_tracker_instant(right))
+        .map(|(left, right)| left.cmp(&right))
         .unwrap_or_else(|| left.cmp(right))
-}
-
-fn timestamp(raw: &str) -> Timestamp {
-    let parsed = Timestamp::new(raw);
-    if parsed.is_valid() {
-        return parsed;
-    }
-    let bytes = raw.as_bytes();
-    let offset = bytes.len().checked_sub(5).map(|start| &bytes[start..]);
-    match offset {
-        Some([b'+' | b'-', rest @ ..]) if rest.iter().all(u8::is_ascii_digit) => {
-            let split = raw.len() - 2;
-            Timestamp::new(format!("{}:{}", &raw[..split], &raw[split..]))
-        }
-        _ => parsed,
-    }
 }
 
 #[cfg(test)]

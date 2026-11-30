@@ -236,6 +236,7 @@ fn base_tools_list() -> Value {
                 "min_confidence": { "type": "integer", "minimum": 0, "maximum": 100, "description": "only completed/verified tickets whose derived completion confidence is at least this" },
                 "max_confidence": { "type": "integer", "minimum": 0, "maximum": 100, "description": "only completed/verified tickets whose derived completion confidence is at most this (find low-confidence completions to review)" },
                 "sort": str_prop("id|created|updated|priority|status|title|confidence (confidence: least confident first, unscored last)"),
+                "direction": { "type": "string", "enum": ["ascending", "descending"], "description": "sort direction; defaults to ascending" },
                 "limit": { "type": "integer", "description": "cap the number of rows returned (after sort); at most 500" },
                 "page_size": { "type": "integer", "description": "checkout queries only: return a bounded page envelope {items, next_cursor, counts} of 1-500 rows" },
                 "cursor": str_prop("checkout queries only: the previous page's next_cursor, with the same filters, sort, and page_size"),
@@ -1422,6 +1423,7 @@ fn query_pairs(args: &Value) -> Vec<(String, String)> {
         "min_confidence",
         "max_confidence",
         "sort",
+        "direction",
         "limit",
         "page_size",
         "cursor",
@@ -2642,7 +2644,7 @@ mod core_backend {
         }
 
         /// One bounded checkout page over file scans (HS2-JVF20F): the same shared value-
-        /// keyset merge, v2 cursor, and `{items, next_cursor, counts}` envelope the server
+        /// keyset merge, cursor codec, and `{items, next_cursor, counts}` envelope the server
         /// returns, so a serverless agent can page a whole checkout. The source set
         /// includes the checkout's hosted providers under their `provider:{connection id}`
         /// keys, exactly as on the server, so cursors interchange; each hosted source is
@@ -4661,6 +4663,11 @@ mod core_backend {
             Some(s) => s.parse::<SortKey>().map_err(bad_request)?,
             None => SortKey::default(),
         };
+        let descending = match get("direction") {
+            None | Some("ascending") => false,
+            Some("descending") => true,
+            Some(other) => return Err(bad_request(format!("invalid direction '{other}'"))),
+        };
         // `me` → the store's git user.email; an unresolvable `me` is an error, not a silent
         // match-everyone (HS2-TCDTCH, docs/10 §10.3).
         let resolve_person = |v: Option<&str>| -> Result<Option<String>, BackendError> {
@@ -4732,6 +4739,7 @@ mod core_backend {
             verified_after: get("verified_after").map(str::to_string),
             verified_before: get("verified_before").map(str::to_string),
             sort,
+            descending,
             limit: match get("limit") {
                 Some(s) => Some(
                     s.parse::<usize>()
@@ -5822,7 +5830,8 @@ mod tests {
             &req(
                 "tools/call",
                 json!({ "name": "hotsheet_query", "arguments": {
-                    "checkout": "web", "page_size": 50, "cursor": "v2.abc"
+                    "checkout": "web", "page_size": 50, "cursor": "v3.abc",
+                    "sort": "updated", "direction": "descending"
                 } }),
             ),
             &backend,
@@ -5830,7 +5839,11 @@ mod tests {
         let call = backend.calls.borrow()[0].clone();
         assert!(call.starts_with("GET /checkouts/web/tickets"), "{call}");
         assert!(call.contains("page_size") && call.contains("50"), "{call}");
-        assert!(call.contains("cursor") && call.contains("v2.abc"), "{call}");
+        assert!(call.contains("cursor") && call.contains("v3.abc"), "{call}");
+        assert!(
+            call.contains("direction") && call.contains("descending"),
+            "{call}"
+        );
     }
 
     // HS2-Z1NY93: list reads need canonical ticket files, not the per-ticket
@@ -6094,7 +6107,7 @@ mod tests {
         assert_eq!(first["counts"]["total"], 3);
         // The cursor carries the server's source set, with the hosted source exhausted.
         let cursor = first["next_cursor"].as_str().unwrap().to_owned();
-        let hex = cursor.strip_prefix("v2.").unwrap();
+        let hex = cursor.strip_prefix("v3.").unwrap();
         let bytes = (0..hex.len())
             .step_by(2)
             .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())

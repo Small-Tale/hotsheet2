@@ -2053,6 +2053,161 @@ fn hs2_n9jzeb_default_index_uses_the_canonical_store_path_and_schema() {
 }
 
 #[test]
+fn hs2_6g4m4d_timestamp_order_and_both_keysets_match_the_file_scan() {
+    use hotsheet_ticketing::checkout_order::{AfterKey, MergeKey};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let seeds = [
+        "2026-08-19T12:35:53.788058-08:00",
+        "2026-08-19T20:35:53.7880581Z",
+        "z-legacy",
+        "2026-08-19T20:35:53.788058Z",
+        "2026-08-19T20:35:53.788Z",
+        "a-legacy",
+        "1969-12-31T23:59:59.999999999Z",
+    ];
+    let ids = (0..seeds.len())
+        .map(|index| ulid(&format!("01ARZ3NDEKTSV4RRFFQ69G5FB{index}")))
+        .collect::<Vec<_>>();
+    for (&id, timestamp) in ids.iter().zip(seeds) {
+        ops::create(
+            &store,
+            id,
+            "HS",
+            Timestamp::new(timestamp),
+            NewTicket {
+                title: "Same title".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let index = Index::open_in_memory("s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+
+    for sort in [
+        SortKey::Created,
+        SortKey::Updated,
+        SortKey::Priority,
+        SortKey::Status,
+        SortKey::Title,
+        SortKey::Confidence,
+    ] {
+        for descending in [false, true] {
+            let date_sort = matches!(sort, SortKey::Created | SortKey::Updated);
+            let mut order = if date_sort {
+                [5, 2, 6, 4, 0, 3, 1]
+            } else {
+                [1, 0, 3, 4, 6, 2, 5]
+            };
+            if date_sort && descending {
+                order.reverse();
+            }
+            let expected = order.map(|index| ids[index].to_string());
+            let base = TicketQuery {
+                sort,
+                descending,
+                ..Default::default()
+            };
+            let indexed = |query: &TicketQuery| index.query(query).unwrap();
+            let scanned = |query: &TicketQuery| {
+                ops::query(&store, query)
+                    .unwrap()
+                    .iter()
+                    .map(|row| row.id.to_string())
+                    .collect::<Vec<_>>()
+            };
+            let row_ids =
+                |rows: &[TicketRow]| rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
+            let all = indexed(&base);
+            assert_eq!(row_ids(&all), expected, "{sort:?} {descending}");
+            assert_eq!(scanned(&base), expected, "{sort:?} {descending}");
+
+            for (position, mut boundary) in all.into_iter().enumerate() {
+                boundary.set_connection("local");
+                let value_query = TicketQuery {
+                    after_key: Some(AfterKey {
+                        key: MergeKey::from_row(&boundary),
+                        connection_id: "local".into(),
+                    }),
+                    limit: Some(1),
+                    ..base.clone()
+                };
+                let anchor_query = TicketQuery {
+                    page_after: Some(ulid(&boundary.id)),
+                    after_key: None,
+                    ..value_query.clone()
+                };
+                let next = &expected[(position + 1)..(position + 2).min(expected.len())];
+                for query in [&value_query, &anchor_query] {
+                    assert_eq!(row_ids(&indexed(query)), next, "{sort:?} {descending}");
+                    assert_eq!(scanned(query), next, "{sort:?} {descending}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn hs2_6g4m4d_timestamp_keys_survive_reopen_and_follow_a_reconciled_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let edited_id = ulid("01ARZ3NDEKTSV4RRFFQ69G5FB0");
+    let other_id = ulid("01ARZ3NDEKTSV4RRFFQ69G5FB1");
+    for (id, timestamp) in [
+        (edited_id, "2026-08-19T20:35:53.788Z"),
+        (other_id, "2026-08-19T20:35:53.788058Z"),
+    ] {
+        ops::create(
+            &store,
+            id,
+            "HS",
+            Timestamp::new(timestamp),
+            NewTicket {
+                title: id.to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+
+    let db = dir.path().join(index_file_name("timestamp-order"));
+    let index = Index::open_reconciled(&db, &store).unwrap();
+    let rows = |index: &Index, sort| {
+        index
+            .query(&TicketQuery {
+                sort,
+                ..Default::default()
+            })
+            .unwrap()
+    };
+    for sort in [SortKey::Created, SortKey::Updated] {
+        assert_eq!(rows(&index, sort)[0].id, edited_id.to_string());
+    }
+
+    let changed = "2026-08-19T12:35:53.7880581-0800";
+    let mut ticket = store.read_ticket(&edited_id).unwrap();
+    ticket.created_at = Timestamp::new(changed);
+    ticket.updated_at = Timestamp::new(changed);
+    store.write_ticket(&ticket).unwrap();
+    index.reconcile(&store).unwrap();
+    for sort in [SortKey::Created, SortKey::Updated] {
+        assert_eq!(rows(&index, sort)[0].id, other_id.to_string());
+    }
+    drop(index);
+
+    let reopened = Index::open_reconciled(&db, &store).unwrap();
+    for sort in [SortKey::Created, SortKey::Updated] {
+        let rows = rows(&reopened, sort);
+        assert_eq!(rows[0].id, other_id.to_string());
+        assert_eq!(rows[1].id, edited_id.to_string());
+        assert_eq!(rows[1].created_at.as_deref(), Some(changed));
+        assert_eq!(rows[1].updated_at.as_deref(), Some(changed));
+    }
+}
+
+#[test]
 fn index_file_name_is_scoped_by_schema_version_so_builds_never_share_a_file() {
     // HS2-8ZM4PT: an older build rebuilding the shared file at its own schema dropped
     // columns under a newer running process. Each schema generation owns its own file.
@@ -2574,8 +2729,8 @@ fn derived_feedback_projection_is_pinned_to_index_schema_version_hs2_4zfb8k() {
         // 23: the group columns (HS2-PDSHNN); 24: group ids (HS2-9KZSD4); 25: the claim host
         // column (HS2-DQJPW0); 26: notes infer feedback only from a line-start marker, so the
         // mid-line note no longer needs feedback (HS2-RG6Z9H); 27: the milestone and due
-        // date columns, projection unchanged (HS2-A820C1).
-        (27, vec![true, false, true, false, true, false]),
+        // date columns (HS2-A820C1); 28: cached timestamp sort keys (HS2-6G4M4D).
+        (28, vec![true, false, true, false, true, false]),
         "feedback_needed derivation changed: bump the index SCHEMA_VERSION (HS2-4ZFB8K)"
     );
 }

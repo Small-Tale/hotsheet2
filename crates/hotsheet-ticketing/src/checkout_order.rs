@@ -7,6 +7,7 @@
 
 use crate::SortKey;
 use crate::wire::{ApiTicket, TicketRow};
+use hotsheet_model::timestamp::TimestampSortKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
@@ -144,6 +145,10 @@ pub fn confidence_rank(value: Option<u8>) -> u8 {
     value.unwrap_or(u8::MAX)
 }
 
+pub(crate) fn compare_timestamp_text(left: &str, right: &str) -> Ordering {
+    TimestampSortKey::from_text(left).cmp(&TimestampSortKey::from_text(right))
+}
+
 /// Compare two rows in the requested checkout order. Chronological and id sorts fall
 /// back to native then qualified identity in the same direction; categorical sorts
 /// break ties recent-first, then by qualified identity, regardless of direction.
@@ -155,23 +160,23 @@ pub fn compare(left: &MergeKey, right: &MergeKey, sort: SortKey, descending: boo
     match sort {
         SortKey::Id => directed(left.native_id.cmp(&right.native_id))
             .then_with(|| directed(left.qualified_id.cmp(&right.qualified_id))),
-        SortKey::Created => directed(left.created_at.cmp(&right.created_at))
+        SortKey::Created => directed(compare_timestamp_text(&left.created_at, &right.created_at))
             .then_with(|| directed(left.native_id.cmp(&right.native_id)))
             .then_with(|| directed(left.qualified_id.cmp(&right.qualified_id))),
-        SortKey::Updated => directed(left.updated_at.cmp(&right.updated_at))
+        SortKey::Updated => directed(compare_timestamp_text(&left.updated_at, &right.updated_at))
             .then_with(|| directed(left.native_id.cmp(&right.native_id)))
             .then_with(|| directed(left.qualified_id.cmp(&right.qualified_id))),
         SortKey::Priority => directed(left.priority_rank.cmp(&right.priority_rank))
-            .then_with(|| right.updated_at.cmp(&left.updated_at))
+            .then_with(|| compare_timestamp_text(&right.updated_at, &left.updated_at))
             .then_with(|| left.qualified_id.cmp(&right.qualified_id)),
         SortKey::Status => directed(left.status_rank.cmp(&right.status_rank))
-            .then_with(|| right.updated_at.cmp(&left.updated_at))
+            .then_with(|| compare_timestamp_text(&right.updated_at, &left.updated_at))
             .then_with(|| left.qualified_id.cmp(&right.qualified_id)),
         SortKey::Title => directed(title_fold(&left.title).cmp(&title_fold(&right.title)))
-            .then_with(|| right.updated_at.cmp(&left.updated_at))
+            .then_with(|| compare_timestamp_text(&right.updated_at, &left.updated_at))
             .then_with(|| left.qualified_id.cmp(&right.qualified_id)),
         SortKey::Confidence => directed(left.confidence_rank.cmp(&right.confidence_rank))
-            .then_with(|| right.updated_at.cmp(&left.updated_at))
+            .then_with(|| compare_timestamp_text(&right.updated_at, &left.updated_at))
             .then_with(|| left.qualified_id.cmp(&right.qualified_id)),
     }
 }

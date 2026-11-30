@@ -1,7 +1,7 @@
 //! Source-agnostic bounded paging across every source of one checkout (HS2-JVF20F).
 //!
 //! A checkout can span several git stores and hosted-provider connections. This module
-//! owns the batched value-keyset k-way merge, the v2 continuation-cursor codec, and the
+//! owns the batched value-keyset k-way merge, the continuation-cursor codec, and the
 //! filter fingerprint that binds a cursor to its effective filter set, so the server
 //! (over its SQLite indexes and provider adapters) and the serverless MCP backend (over
 //! file scans) return the same `{items, next_cursor, counts}` page and accept each other's
@@ -16,13 +16,21 @@ use crate::provider::ProviderTicketSummary;
 use crate::{SortKey, TicketQuery};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// The current checkout cursor format. Row-identity `v1` cursors predate value keysets and
-/// are rejected as stale.
-pub const CURSOR_VERSION: u8 = 2;
+/// The current checkout cursor version for sorts that depend on timestamps.
+pub const CURSOR_VERSION: u8 = 3;
+/// The prior value-keyset order still applies to ID-only sorts.
+const ORIGINAL_KEYSET_VERSION: u8 = 2;
+
+fn cursor_version(sort: SortKey) -> u8 {
+    match sort {
+        SortKey::Id => ORIGINAL_KEYSET_VERSION,
+        _ => CURSOR_VERSION,
+    }
+}
 
 /// Default page size when a caller asks for a page without naming one.
 pub const DEFAULT_PAGE_SIZE: usize = 200;
@@ -124,7 +132,7 @@ pub fn filter_fingerprint(query: &TicketQuery, has_commit: Option<bool>) -> Stri
     format!("{:x}", Sha256::digest(text.as_bytes()))[..32].to_string()
 }
 
-/// Encode a continuation cursor as `v2.<hex JSON>`.
+/// Encode a continuation cursor as `v<version>.<hex JSON>`.
 ///
 /// # Errors
 /// [`CheckoutPageError::Internal`] only if JSON serialization fails.
@@ -135,8 +143,9 @@ pub fn encode_cursor(
     filters: &str,
     last: Option<&MergeKey>,
 ) -> Result<String, CheckoutPageError> {
+    let version = cursor_version(sort);
     let bytes = serde_json::to_vec(&MergeCursor {
-        version: CURSOR_VERSION,
+        version,
         sort: sort_name(sort).into(),
         descending,
         filters: filters.into(),
@@ -145,7 +154,7 @@ pub fn encode_cursor(
     })
     .map_err(|error| CheckoutPageError::Internal(error.to_string()))?;
     Ok(format!(
-        "v{CURSOR_VERSION}.{}",
+        "v{version}.{}",
         bytes
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -178,12 +187,12 @@ pub fn decode_cursor(
                 .collect(),
         ));
     };
-    if value.starts_with("v1.") {
-        return Err(CheckoutPageError::StaleCursor);
-    }
-    let hex = value
-        .strip_prefix(&format!("v{CURSOR_VERSION}."))
-        .ok_or(CheckoutPageError::InvalidCursor)?;
+    let (version, hex) = match value.split_once('.') {
+        Some(("v1", _)) => return Err(CheckoutPageError::StaleCursor),
+        Some(("v2", hex)) => (ORIGINAL_KEYSET_VERSION, hex),
+        Some(("v3", hex)) => (CURSOR_VERSION, hex),
+        _ => return Err(CheckoutPageError::InvalidCursor),
+    };
     if hex.len() % 2 != 0 || !hex.is_ascii() {
         return Err(CheckoutPageError::InvalidCursor);
     }
@@ -194,20 +203,27 @@ pub fn decode_cursor(
         .map_err(|_| CheckoutPageError::InvalidCursor)?;
     let cursor = serde_json::from_slice::<MergeCursor>(&bytes)
         .map_err(|_| CheckoutPageError::InvalidCursor)?;
-    if cursor.version != CURSOR_VERSION
+    if cursor.version != version
+        || version != cursor_version(sort)
         || cursor.sort != sort_name(sort)
         || cursor.descending != descending
         || cursor.filters != filters
         || cursor.sources.len() != source_keys.len()
-        || cursor
-            .sources
-            .iter()
-            .zip(source_keys)
-            .any(|(source, key)| &source.key != key)
     {
         return Err(CheckoutPageError::StaleCursor);
     }
-    Ok((cursor.last, cursor.sources))
+    // The HTTP and file-scan backends can enumerate the same stores in different
+    // orders. Restore each provider hint and exhaustion flag by source identity.
+    let mut positions = cursor
+        .sources
+        .into_iter()
+        .map(|state| (state.key.clone(), state))
+        .collect::<BTreeMap<_, _>>();
+    let sources = source_keys
+        .iter()
+        .map(|key| positions.remove(key).ok_or(CheckoutPageError::StaleCursor))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((cursor.last, sources))
 }
 
 /// One fetched source row. `value` is `None` when a post-filter removed the row: it still
@@ -691,17 +707,39 @@ mod tests {
         let keys = ["git:local".to_string(), "provider:remote".to_string()];
         let encoded =
             encode_cursor(&sources, SortKey::Priority, true, "filters-a", Some(&last)).unwrap();
-        assert!(encoded.starts_with("v2."));
+        assert!(encoded.starts_with("v3."));
         let (decoded_last, decoded) =
             decode_cursor(Some(&encoded), &keys, SortKey::Priority, true, "filters-a").unwrap();
-        assert_eq!(decoded_last, Some(last), "the value keyset round-trips");
+        assert_eq!(
+            decoded_last.as_ref(),
+            Some(&last),
+            "the value keyset round-trips"
+        );
         assert_eq!(decoded, sources);
+        let reversed_keys = [keys[1].clone(), keys[0].clone()];
+        let (reversed_last, reversed) = decode_cursor(
+            Some(&encoded),
+            &reversed_keys,
+            SortKey::Priority,
+            true,
+            "filters-a",
+        )
+        .unwrap();
+        assert_eq!(reversed_last, decoded_last);
+        assert_eq!(reversed, [sources[1].clone(), sources[0].clone()]);
         let stale = |result: Result<_, CheckoutPageError>| {
             assert_eq!(result.unwrap_err(), CheckoutPageError::StaleCursor);
         };
         stale(decode_cursor(
             Some(&encoded),
             &["git:local".into(), "provider:renamed".into()],
+            SortKey::Priority,
+            true,
+            "filters-a",
+        ));
+        stale(decode_cursor(
+            Some(&encoded),
+            &[keys[0].clone(), keys[0].clone()],
             SortKey::Priority,
             true,
             "filters-a",
@@ -735,7 +773,34 @@ mod tests {
             true,
             "filters-a",
         ));
-        for garbage in ["v2.zz", "v2.abc", "v2.7b7d", "v2.é0", "nonsense"] {
+        let old_order = serde_json::to_vec(&MergeCursor {
+            version: ORIGINAL_KEYSET_VERSION,
+            sort: "priority".into(),
+            descending: true,
+            filters: "filters-a".into(),
+            last: Some(last),
+            sources: sources.clone(),
+        })
+        .unwrap();
+        let old_order = format!(
+            "v2.{}",
+            old_order
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+        // Even structurally valid value keys from the lexical order must restart.
+        stale(decode_cursor(
+            Some(&old_order),
+            &keys,
+            SortKey::Priority,
+            true,
+            "filters-a",
+        ));
+        let id_cursor = encode_cursor(&sources, SortKey::Id, false, "", None).unwrap();
+        assert!(id_cursor.starts_with("v2."));
+        assert!(decode_cursor(Some(&id_cursor), &keys, SortKey::Id, false, "").is_ok());
+        for garbage in ["v3.zz", "v3.abc", "v3.7b7d", "v3.é0", "nonsense"] {
             assert_eq!(
                 decode_cursor(Some(garbage), &keys, SortKey::Priority, true, "filters-a")
                     .unwrap_err(),

@@ -15,6 +15,50 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+/// A timestamp's total ticket-list sort key. Unparseable legacy values sort before
+/// valid instants and compare as raw text to one another. Equivalent instants share
+/// a key even when their on-disk spelling differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TimestampSortKey<'a> {
+    Legacy(&'a str),
+    Instant(i128),
+}
+
+impl<'a> TimestampSortKey<'a> {
+    /// Build a key from wire or index text.
+    #[must_use]
+    pub fn from_text(raw: &'a str) -> Self {
+        Self::new(raw, parse_tracker_instant(raw))
+    }
+
+    fn new(raw: &'a str, parsed: Option<OffsetDateTime>) -> Self {
+        parsed.map_or(Self::Legacy(raw), |instant| {
+            Self::Instant(instant.unix_timestamp_nanos())
+        })
+    }
+}
+
+fn parse_rfc3339(raw: &str) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(raw, &Rfc3339).ok()
+}
+
+/// Parse API tracker timestamps, including Jira's compact offsets such as `-0800`.
+#[must_use]
+pub fn parse_tracker_instant(raw: &str) -> Option<OffsetDateTime> {
+    parse_rfc3339(raw).or_else(|| parse_basic_offset(raw))
+}
+
+fn parse_basic_offset(raw: &str) -> Option<OffsetDateTime> {
+    let start = raw.len().checked_sub(5)?;
+    match &raw.as_bytes()[start..] {
+        [b'+' | b'-', digits @ ..] if digits.iter().all(u8::is_ascii_digit) => {
+            let (date, minutes) = raw.split_at(start + 3);
+            parse_rfc3339(&format!("{date}:{minutes}"))
+        }
+        _ => None,
+    }
+}
+
 /// An RFC3339 timestamp that preserves its exact on-disk text and, when valid, a
 /// parsed instant. Equality is textual (so parse→serialize round-trips); use
 /// [`Timestamp::instant`] / [`Timestamp::is_after`] for chronological order.
@@ -29,7 +73,7 @@ impl Timestamp {
     /// verbatim with no instant). Never fails.
     pub fn new(raw: impl Into<String>) -> Self {
         let raw = raw.into();
-        let parsed = OffsetDateTime::parse(&raw, &Rfc3339).ok();
+        let parsed = parse_rfc3339(&raw);
         Self { raw, parsed }
     }
 
@@ -50,6 +94,19 @@ impl Timestamp {
     /// The parsed instant, or `None` if the text isn't valid RFC3339.
     pub fn instant(&self) -> Option<OffsetDateTime> {
         self.parsed
+    }
+
+    /// Reuse the parsed value when sorting stored tickets.
+    #[must_use]
+    pub fn sort_key(&self) -> TimestampSortKey<'_> {
+        // A parsed datetime outside RFC 3339's wire format can render as empty.
+        if self.raw.is_empty() {
+            return TimestampSortKey::Legacy(&self.raw);
+        }
+        TimestampSortKey::new(
+            &self.raw,
+            self.parsed.or_else(|| parse_basic_offset(&self.raw)),
+        )
     }
 
     /// This timestamp plus `minutes` (used to compute a claim-lease expiry). If the text
@@ -166,6 +223,55 @@ mod tests {
         assert!(!earlier.is_after(&later));
         // An unparseable side yields no ordering.
         assert_eq!(later.chronological_cmp(&Timestamp::new("x")), None);
+    }
+
+    #[test]
+    fn hs2_6g4m4d_total_sort_key_matches_instants_and_groups_legacy_text() {
+        let cases = [
+            ("", "legacy"),
+            ("legacy", "1969-12-31T23:59:59.999999999Z"),
+            ("1969-12-31T23:59:59.999999999Z", "1970-01-01T00:00:00Z"),
+            (
+                "2026-08-19T20:35:53.788Z",
+                "2026-08-19T12:35:53.788058-08:00",
+            ),
+            (
+                "2026-08-19T20:35:53.788058Z",
+                "2026-08-19T20:35:53.7880581Z",
+            ),
+        ];
+        for (earlier, later) in cases {
+            assert!(TimestampSortKey::from_text(earlier) < TimestampSortKey::from_text(later));
+            assert_eq!(
+                Timestamp::new(later).sort_key(),
+                TimestampSortKey::from_text(later)
+            );
+        }
+        assert_eq!(
+            TimestampSortKey::from_text("2026-08-19T12:35:53.788058-08:00"),
+            TimestampSortKey::from_text("2026-08-19T20:35:53.788058Z")
+        );
+        let basic_offset = Timestamp::new("2026-08-19T12:35:53.788058-0800");
+        assert_eq!(
+            basic_offset.sort_key(),
+            TimestampSortKey::from_text("2026-08-19T20:35:53.788058Z")
+        );
+        assert_eq!(
+            basic_offset.sort_key(),
+            TimestampSortKey::from_text(basic_offset.as_str())
+        );
+        assert_eq!(basic_offset.instant(), None, "legacy parsing stays lenient");
+
+        let outside_rfc3339 = time::Date::from_calendar_date(-1, time::Month::January, 1)
+            .unwrap()
+            .midnight()
+            .assume_utc();
+        let empty_wire = Timestamp::from_datetime(outside_rfc3339);
+        assert!(empty_wire.is_empty());
+        assert_eq!(
+            empty_wire.sort_key(),
+            TimestampSortKey::from_text(empty_wire.as_str())
+        );
     }
 
     #[test]

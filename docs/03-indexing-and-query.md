@@ -141,6 +141,7 @@ CREATE TABLE tickets (
   up_next       INTEGER NOT NULL DEFAULT 0,
   tags_json     TEXT NOT NULL DEFAULT '[]',
   created_at    TEXT, updated_at TEXT, completed_at TEXT, verified_at TEXT,
+  created_sort_key BLOB NOT NULL, updated_sort_key BLOB NOT NULL,  -- derived timestamp keys (schema 28, HS2-6G4M4D)
   claimed_by    TEXT, claim_lease_expires_at TEXT, claim_eta_at TEXT, claim_started_at TEXT, worker_label TEXT, claim_host TEXT, claim_count INTEGER DEFAULT 0,  -- claim_host: HS2-DQJPW0; rows report claim_origin relative to the reader
   latest_confidence INTEGER,          -- derived ops::latest_confidence (0-100) of a completed/verified ticket; NULL otherwise (HS2-RD4M29)
   -- provenance for incremental reindex:
@@ -609,7 +610,16 @@ query(filter, sort, text?, paging) -> TicketRow[]
   confidence (least confident first, unscored last; `checkout_order::confidence_rank`
   in memory and `coalesce(latest_confidence,255)` in SQL, so keyset pages agree);
   ULID gives a free chronological default. Queries accept ascending or descending order;
-  priority/status/title retain recent-first then stable-id tie breakers in either direction.
+  priority/status/title/confidence retain recent-first then stable-id tie breakers in
+  either direction. Created and updated sorts, including those recency ties, compare
+  instants at nanosecond precision (HS2-6G4M4D), accepting RFC 3339 and Jira's
+  compact offset spelling. Offset spellings of the
+  same instant share a sort position before the identity tiebreaker. Empty or malformed
+  legacy values sort before valid instants ascending, using bytewise order among them.
+  SQLite derives the sort key when it indexes a changed ticket file, so list reads
+  and cursor comparisons reuse it. Schema 28 rebuilds the disposable cache to
+  populate these keys. The row carries its original timestamp string. HTTP and MCP
+  checkout reads both accept `direction=ascending|descending` and default to ascending.
 - **text:** an FTS5 `MATCH` over slug/title/tags/details/notes, joined with the structured
   filter in one SQL statement.
 - **projection:** a query returns compact `TicketRow`s. The Markdown `details` body
@@ -675,8 +685,10 @@ query(filter, sort, text?, paging) -> TicketRow[]
   so the client restarts from the top. To page, pass the last row's ULID as the next
   `page_after`. The CLI (`ls --page-after <slug|ULID>`) accepts a slug for convenience.
   `page_after` is a **row-identity** keyset for one store: it re-reads the boundary row's
-  _current_ sort values, so editing that row's sort key under a traversal can skip or repeat
-  rows, and purging it ends the traversal (empty page). That hazard is accepted for this
+  _current_ sort values, so editing that row's sort key or changing the sort semantics
+  across an upgrade can skip or repeat rows, and purging it ends the traversal (empty page).
+  Start a fresh traversal after upgrading if the old traversal used timestamp sorting.
+  That hazard is accepted for this
   single-store convenience surface (decided HS2-74H84S); callers that need mutation-safe
   continuation use the checkout `cursor` below, whose value keysets never depend on the
   boundary row. `TicketQuery::after_key` exposes the same value keyset to the index and the
@@ -685,7 +697,7 @@ query(filter, sort, text?, paging) -> TicketRow[]
   contract. Each response is capped at 500 compact rows and includes constant-memory SQL
   aggregates for navigation counts; callers must explicitly request another page, so a
   100K or 1M checkout is never serialized into one response or eagerly retained by the UI.
-  A versioned checkout cursor (`v2.`) records the last emitted row's sort-key values plus
+  A versioned checkout cursor records the last emitted row's sort-key values plus
   each source's exhaustion flag and optional provider resume hint. The server reads each
   source in bounded batches (about `page_size` rows: one index query or one provider keyset
   read per refill, with `has_commit` evaluated once per batch, HS2-BGZ0NY) and performs a
@@ -744,7 +756,7 @@ query(filter, sort, text?, paging) -> TicketRow[]
   `/tickets` reads without a checkout keep `limit` + `page_after`.
 
   **Shared merge, with or without a server (HS2-JVF20F).** The batched k-way merge, the
-  `v2.` cursor codec, the filter fingerprint, and the `{items, next_cursor, counts}` envelope
+  cursor codec, the filter fingerprint, and the `{items, next_cursor, counts}` envelope
   live in `hotsheet_ticketing::checkout_page`; each caller supplies only a per-source fetch
   (a bounded batch strictly after a `MergeKey`). The server fetches from its SQLite indexes
   and provider adapters; the serverless MCP backend (`CoreBackend`) fetches by file scan
@@ -755,7 +767,9 @@ query(filter, sort, text?, paging) -> TicketRow[]
   `provider:{connection id}`, so a cursor started on one side continues on the other
   whenever the checkout's source set matches. Both sides choose that set with the shared
   `checkout_page::merged_external_sources` rule (enabled non-git links, none for
-  `source=git`). The serverless backend cannot read hosted providers (they need the
+  `source=git`). Continuation positions are matched by source identity even when the
+  backends enumerate those sources in different orders. The serverless backend cannot
+  read hosted providers (they need the
   trusted credential broker of `docs/16-external-sync-interface.md` §16.8.1, HS2-C1E8Q4),
   so it keeps each hosted source's `provider:{connection id}` key, reads it as exhausted,
   names it in `source_errors` as `{connection id}: <reason>` with a fixed reason that a
@@ -803,7 +817,10 @@ query(filter, sort, text?, paging) -> TicketRow[]
     after the key (earlier deletions shifted rows back). Their `id` order is numeric
     natively but string-ordered in the checkout comparator, so `id` and every other sort
     use the full-scan keyset.
-  - A pre-value-keyset `v1.` cursor is rejected as stale; the client restarts from the top.
+  - A pre-value-keyset `v1.` cursor is rejected as stale. Timestamp-dependent sorts
+    use `v3.` and reject the old `v2.` text order as stale. An ID-only `v2.` cursor
+    still resumes, since its order does not use timestamps. The client restarts from
+    the top after a stale cursor.
 
   The `needs_review=true|false` query filter uses the normalized review state before
   a page is cut: any unresolved independently linked `feedback_needed` request or

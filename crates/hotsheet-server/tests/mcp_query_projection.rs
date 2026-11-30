@@ -194,8 +194,8 @@ async fn hs2_dxd7dz_connection_query_honors_compact_and_fields_through_the_mcp_s
     .unwrap();
 }
 
-/// One `hotsheet_query` through any MCP backend; returns the slugs in the order received.
-fn slugs(backend: &dyn hotsheet_mcp::Backend, arguments: &Value) -> Vec<String> {
+/// One `hotsheet_query` through any MCP backend.
+fn query_result(backend: &dyn hotsheet_mcp::Backend, arguments: &Value) -> Value {
     let reply = handle_message(
         &json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
                 "params":{"name":"hotsheet_query","arguments": arguments}}),
@@ -204,13 +204,113 @@ fn slugs(backend: &dyn hotsheet_mcp::Backend, arguments: &Value) -> Vec<String> 
     .unwrap();
     assert_eq!(reply["result"]["isError"], false, "{arguments}: {reply}");
     let text = reply["result"]["content"][0]["text"].as_str().unwrap();
-    serde_json::from_str::<Value>(text)
-        .unwrap()
+    serde_json::from_str(text).unwrap()
+}
+
+fn slugs(backend: &dyn hotsheet_mcp::Backend, arguments: &Value) -> Vec<String> {
+    query_result(backend, arguments)
         .as_array()
         .unwrap()
         .iter()
         .map(|row| row["slug"].as_str().unwrap().to_owned())
         .collect()
+}
+
+#[tokio::test]
+async fn hs2_6g4m4d_checkout_timestamp_pages_can_alternate_http_and_serverless() {
+    use hotsheet_model::{Timestamp, Ulid};
+    use hotsheet_ticketing::{NewTicket, checkouts::CheckoutRegistry, ops};
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let checkout_root = root.join("project");
+    std::fs::create_dir(&checkout_root).unwrap();
+    let main_root = root.join("first.hs2");
+    let other_root = root.join("second.hs2");
+    let first = FsStore::init_git(&main_root, &StoreMetadata::new("FIRST")).unwrap();
+    let second = FsStore::init_git(&other_root, &StoreMetadata::new("SECOND")).unwrap();
+    for (index, (store, prefix, title, stamp)) in [
+        (
+            &first,
+            "FIRST",
+            "Equivalent",
+            "2026-11-30T12:35:53.788058-08:00",
+        ),
+        (&second, "SECOND", "Later", "2026-11-30T20:35:53.7880581Z"),
+        (&second, "SECOND", "Legacy", "malformed"),
+        (&second, "SECOND", "Boundary", "2026-11-30T20:35:53.788058Z"),
+        (&first, "FIRST", "Earlier", "2026-11-30T20:35:53.788Z"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ops::create(
+            store,
+            Ulid::from_string(&format!("01ARZ3NDEKTSV4RRFFQ69G5FB{index}")).unwrap(),
+            prefix,
+            Timestamp::new(stamp),
+            NewTicket {
+                title: title.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let registry_path = root.join("isolated-home/checkouts.json");
+    let checkout = CheckoutRegistry::new(registry_path.clone())
+        .register(
+            &checkout_root,
+            Some("project"),
+            None,
+            vec![main_root, other_root],
+        )
+        .unwrap();
+    let file_store = first.clone();
+    let state = AppState::new(first, SECRET.into())
+        .unwrap()
+        .with_checkout_registry(registry_path.clone())
+        .with_default_codex_home(root.join("no-codex-home"));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app(state)).await.unwrap() });
+
+    tokio::task::spawn_blocking(move || {
+        let http = HttpBackend::new(&base, SECRET);
+        let serverless = hotsheet_mcp::CoreBackend::new(file_store)
+            .with_checkout_registry(CheckoutRegistry::new(registry_path));
+        let clients: [&dyn hotsheet_mcp::Backend; 2] = [&http, &serverless];
+        for (start, sort) in ["created", "updated"].into_iter().enumerate() {
+            for direction in ["ascending", "descending"] {
+                let mut expected = ["Legacy", "Earlier", "Equivalent", "Boundary", "Later"];
+                if direction == "descending" {
+                    expected.reverse();
+                }
+                let mut args = json!({
+                    "checkout": checkout.id,
+                    "sort": sort,
+                    "direction": direction,
+                    "page_size": 1,
+                    "counts": false,
+                    "fields": "title"
+                });
+                for (index, title) in expected.into_iter().enumerate() {
+                    let backend = clients[(start + index) % clients.len()];
+                    let page = query_result(backend, &args);
+                    assert_eq!(page["items"].as_array().unwrap().len(), 1, "{args}");
+                    assert_eq!(page["items"][0]["title"], title, "{args}");
+                    if index + 1 == expected.len() {
+                        assert!(page["next_cursor"].is_null(), "{page}");
+                    } else {
+                        let next = page["next_cursor"].as_str().unwrap();
+                        assert!(next.starts_with("v3."), "{next}");
+                        args["cursor"] = json!(next);
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
 }
 
 /// HS2-DXD7DZ review return: the serverless backend's local-connection list applies the

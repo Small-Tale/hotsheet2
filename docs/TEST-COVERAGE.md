@@ -2482,6 +2482,17 @@ precision and offset values cover projection and pagination. The index test chec
 all four fields, nullable lifecycle timestamps, and compatibility for text bounds
 after reopening a durable SQLite cache.
 
+HS2-6G4M4D exercises timestamp order for direct and value-keyset SQLite and
+file-scan queries in `crates/hotsheet-index/src/tests.rs` and the fallback provider
+pager in `crates/hotsheet-ticketing/src/provider.rs`. Explicit results cover
+mixed precision, offset ties, malformed values, either direction, and recency
+ties. `crates/hotsheet-server/tests/mcp_query_projection.rs` alternates real
+HTTP and serverless MCP on one-row pages spanning two local stores. Cursor unit
+tests pin invalidation of the old timestamp order, preservation of ID-only cursors, and
+resumption with the same sources enumerated in a different order.
+The durable index fixture verifies that stored timestamp sort keys reflect a reconciled
+edit after reopening and the row still carries the original compact-offset spelling.
+
 HS2-SVKB1V covers note mutation serialization in `crates/hotsheet-ticketing/src/store.rs`
 and `ops.rs`: a child process waits behind a held read–revise–write lock, then a
 different rater's feedback survives; concurrent same-rater writes keep one source
