@@ -64,7 +64,7 @@ describe('Playwright bridge home release (HS2-B0WP94)', () => {
     expect(removed).toEqual(['/tmp/home']);
   });
 
-  it('reports a failed or unlaunchable stop and still removes every directory', () => {
+  it('HS2-X22F1Q retains the bridge home after any failed stop and removes independent directories', () => {
     for (const result of [
       { status: 1, stdout: '', stderr: 'no server answered\n' },
       { status: null, stdout: '', stderr: '', error: new Error('ENOENT: no such file or directory') },
@@ -74,7 +74,7 @@ describe('Playwright bridge home release (HS2-B0WP94)', () => {
       const removed = [];
       const outcome = releaseBridgeHome({
         home: '/tmp/home',
-        directories: ['/tmp/a', '/tmp/home'],
+        directories: ['/tmp/a', '/tmp/home/.'],
         cli: '/missing/hotsheet-cli',
         exists: () => true,
         run: () => result,
@@ -85,7 +85,7 @@ describe('Playwright bridge home release (HS2-B0WP94)', () => {
       expect(outcome.error).toBe(result.error?.message ?? (result.stderr.trim() || 'exit 2'));
       expect(warnings).toHaveLength(1);
       expect(warnings[0]).toContain(outcome.error);
-      expect(removed).toEqual(['/tmp/a', '/tmp/home']);
+      expect(removed).toEqual(['/tmp/a']);
     }
   });
 

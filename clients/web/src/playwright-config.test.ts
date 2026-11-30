@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import config from '../playwright.config';
+import { BRIDGE_OWNER_FILE } from '../scripts/playwright-bridge-home.mjs';
 import { projectTab } from '../tests/open-mocked-project';
 
 describe('Playwright output isolation (HS2-ZJJ4K6)', () => {
@@ -61,6 +62,17 @@ describe('Playwright bridge home isolation (HS2-9NB1KA)', () => {
     expect(home).not.toBe(legacy);
     expect(home).not.toBe(resolve(homedir(), '.hotsheet2'));
     expect(legacy).not.toBe(resolve(homedir(), '.hotsheet'));
+  });
+
+  it('HS2-X22F1Q records the bridge home owner before exposing the web server config', () => {
+    const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
+    const home = server?.env?.HOTSHEET_HOME;
+    expect(home).toBeTruthy();
+    const marker: unknown = JSON.parse(readFileSync(resolve(home!, BRIDGE_OWNER_FILE), 'utf8'));
+    expect(marker).toEqual({
+      pid: process.pid,
+      directories: [server!.env!.HOTSHEET_VITE_CACHE_DIR, home, server!.env!.HOTSHEET_LEGACY_HOME],
+    });
   });
 });
 

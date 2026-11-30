@@ -29,5 +29,5 @@ export declare function sweepAbandonedBridgeHomes(input: {
   list?: (path: string) => string[];
   read?: (path: string) => string;
   alive?: (pid: number) => boolean;
-  release?: (input: { home: string; directories: string[] }) => unknown;
+  release?: (input: { home: string; directories: string[] }) => ReturnType<typeof releaseBridgeHome> | undefined;
 }): string[];

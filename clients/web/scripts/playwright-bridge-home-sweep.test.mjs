@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +10,7 @@ import {
   BRIDGE_OWNER_FILE,
   processAlive,
   recordBridgeOwner,
+  releaseBridgeHome,
   sweepAbandonedBridgeHomes,
 } from './playwright-bridge-home.mjs';
 
@@ -72,7 +74,9 @@ describe('abandoned Playwright bridge homes (HS2-P69XHN)', () => {
         return records[path];
       },
       alive: (pid) => pid === 8,
-      release: (input) => released.push(input),
+      release: (input) => {
+        released.push(input);
+      },
     });
     expect(swept).toEqual([join(root, 'hotsheet-playwright-home-dead')]);
     expect(released).toEqual([
@@ -101,7 +105,9 @@ describe('abandoned Playwright bridge homes (HS2-P69XHN)', () => {
             ],
           }),
         alive: () => false,
-        release: (input) => released.push(input),
+        release: (input) => {
+          released.push(input);
+        },
       });
       expect(swept).toEqual([join(root, 'hotsheet-playwright-home-dead')]);
       expect(released).toEqual([
@@ -130,15 +136,13 @@ describe('abandoned Playwright bridge homes (HS2-P69XHN)', () => {
       if (root) rmSync(root, { recursive: true, force: true });
     });
 
-    it('releases the run directories a killed runner left behind and keeps a live run', async () => {
-      root = mkdtempSync(join(tmpdir(), 'hs2-p69xhn-'));
-      const owner = (name) => {
-        const child = spawn(
-          process.execPath,
-          [
-            '--input-type=module',
-            '-e',
-            `import { mkdirSync } from 'node:fs';
+    function startOwner(name) {
+      const child = spawn(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import { mkdirSync } from 'node:fs';
              import { join } from 'node:path';
              import { recordBridgeOwner } from ${JSON.stringify(new URL('./playwright-bridge-home.mjs', import.meta.url).href)};
              const root = ${JSON.stringify(root)};
@@ -148,16 +152,21 @@ describe('abandoned Playwright bridge homes (HS2-P69XHN)', () => {
              recordBridgeOwner({ home, directories: [vite, home] });
              process.stdout.write('ready\\n');
              setInterval(() => {}, 1000);`,
-          ],
-          { stdio: ['ignore', 'pipe', 'inherit'] },
-        );
-        return new Promise((resolve, reject) => {
-          child.once('error', reject);
-          child.stdout.once('data', () => resolve(child));
-        });
-      };
-      const killed = await owner('killed');
-      const live = await owner('live');
+        ],
+        { stdio: ['ignore', 'pipe', 'inherit'] },
+      );
+      return Promise.race([
+        once(child.stdout, 'data').then(() => child),
+        once(child, 'exit').then(([code, signal]) => {
+          throw new Error(`Owner exited before recording its home (${code ?? signal}).`);
+        }),
+      ]);
+    }
+
+    it('releases the run directories a killed runner left behind and keeps a live run', async () => {
+      root = mkdtempSync(join(tmpdir(), 'hs2-p69xhn-'));
+      const killed = await startOwner('killed');
+      const live = await startOwner('live');
       try {
         const exited = new Promise((resolve) => killed.once('exit', resolve));
         killed.kill('SIGKILL');
@@ -170,6 +179,77 @@ describe('abandoned Playwright bridge homes (HS2-P69XHN)', () => {
         expect(existsSync(join(root, 'hotsheet-playwright-vite-live'))).toBe(true);
       } finally {
         live.kill('SIGKILL');
+      }
+    });
+
+    it('HS2-X22F1Q keeps a failed stop recorded until a later sweep stops the owned child', async () => {
+      root = mkdtempSync(join(tmpdir(), 'hs2-x22f1q-'));
+      const owner = await startOwner('retry');
+      const ownerExit = once(owner, 'exit');
+      const home = join(root, 'hotsheet-playwright-home-retry');
+      const cache = join(root, 'hotsheet-playwright-vite-retry');
+      const record = join(home, BRIDGE_OWNER_FILE);
+      const store = join(home, 'server-bootstrap.hs2');
+      let server;
+      let serverExit;
+      try {
+        mkdirSync(store);
+        server = spawn(
+          process.execPath,
+          [
+            '-e',
+            `if (!require('node:fs').existsSync(process.argv[1])) process.exit(1);
+             process.stdin.resume(); process.stdout.write('ready\\n');`,
+            record,
+          ],
+          { stdio: ['pipe', 'pipe', 'ignore'] },
+        );
+        serverExit = once(server, 'exit');
+        await Promise.race([
+          once(server.stdout, 'data'),
+          serverExit.then(() => {
+            throw new Error('The fixture server started without an owner record.');
+          }),
+        ]);
+
+        let stopBlocked = true;
+        const attempts = [];
+        const release = (input) =>
+          releaseBridgeHome({
+            ...input,
+            cli: 'fixture-cli',
+            run: (_cli, args) => {
+              attempts.push(args);
+              if (stopBlocked) return { status: 1, stderr: 'fixture stop blocked' };
+              server.stdin.end();
+              return { status: 0 };
+            },
+            warn: () => {},
+          });
+
+        expect(sweepAbandonedBridgeHomes({ root, release })).toEqual([]);
+        expect(attempts).toEqual([]);
+        owner.kill('SIGKILL');
+        await ownerExit;
+        expect(release({ home, directories: [home, cache] })).toMatchObject({
+          stopped: false,
+          error: 'fixture stop blocked',
+        });
+        expect(existsSync(cache)).toBe(false);
+        expect(sweepAbandonedBridgeHomes({ root, release })).toEqual([]);
+        expect(existsSync(record)).toBe(true);
+        expect(existsSync(store)).toBe(true);
+        expect(server.exitCode).toBeNull();
+
+        stopBlocked = false;
+        expect(sweepAbandonedBridgeHomes({ root, release })).toEqual([home]);
+        expect(await serverExit).toEqual([0, null]);
+        expect(attempts).toEqual(Array(3).fill(['serve', '-C', store, '--stop', '--force']));
+        expect(existsSync(home)).toBe(false);
+      } finally {
+        if (owner.exitCode === null && owner.signalCode === null) owner.kill('SIGKILL');
+        if (server?.exitCode === null && server.signalCode === null) server.kill('SIGKILL');
+        await Promise.allSettled([ownerExit, serverExit]);
       }
     });
   });

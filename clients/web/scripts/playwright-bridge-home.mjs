@@ -27,10 +27,9 @@ export function bridgeCliBinary(env, cwd = process.cwd(), platform = process.pla
  * then remove the run's temporary directories (HS2-B0WP94).
  *
  * The bridge auto-starts a detached `hotsheet-server` for `<home>/server-bootstrap.hs2` the first
- * time a spec opens a project through it. Removing the home alone leaves that server running with
- * its directory deleted, so every local run that opened a project leaked one. A home whose bootstrap
- * store was never created has no server to stop. A failed stop is reported, never thrown, so the
- * runner still exits and removes its directories.
+ * time a spec opens a project through it. A home whose bootstrap store was never created has no
+ * server to stop. After a failed stop, keep the home and its owner record available for a later
+ * sweep (HS2-X22F1Q). Independent run directories can still be removed.
  *
  * @param {{
  *   home: string;
@@ -68,12 +67,16 @@ export function releaseBridgeHome({
     if (result.error || result.status !== 0) {
       const error = result.error?.message ?? (String(result.stderr ?? '').trim() || `exit ${String(result.status)}`);
       outcome = { stopped: false, error };
-      warn(`Could not stop the Playwright bridge's bootstrap Hot Sheet server (${store}): ${error}`);
+      warn(
+        `Could not stop the Playwright bridge's bootstrap Hot Sheet server (${store}): ${error}. Keeping its home for a later retry.`,
+      );
     } else outcome = { stopped: true };
   }
   // A directory that still cannot be removed is reported, never thrown: this runs in the runner's exit
   // handler, and the next run's sweep releases a home whose owner record remains (HS2-XFFBA7, HS2-P69XHN).
-  for (const directory of directories)
+  const retainedHome = outcome.error === undefined ? undefined : resolve(home);
+  for (const directory of directories) {
+    if (resolve(directory) === retainedHome) continue;
     try {
       remove(directory);
     } catch (error) {
@@ -81,6 +84,7 @@ export function releaseBridgeHome({
         `Could not remove the Playwright run directory ${directory}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+  }
   return outcome;
 }
 
@@ -127,7 +131,7 @@ export function processAlive(pid, kill = (target, signal) => process.kill(target
  *   list?: (path: string) => string[];
  *   read?: (path: string) => string;
  *   alive?: (pid: number) => boolean;
- *   release?: (input: { home: string; directories: string[] }) => unknown;
+ *   release?: (input: { home: string; directories: string[] }) => { stopped: boolean; error?: string } | undefined;
  * }} input
  * @returns {string[]} the released homes
  */
@@ -167,8 +171,8 @@ export function sweepAbandonedBridgeHomes({
         basename(directory).startsWith(RUN_DIRECTORY_PREFIX),
     );
     if (!directories.includes(home)) directories.push(home);
-    release({ home, directories });
-    released.push(home);
+    const outcome = release({ home, directories });
+    if (outcome?.error === undefined) released.push(home);
   }
   return released;
 }
