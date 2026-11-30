@@ -3,6 +3,7 @@ import { closeSync, mkdirSync, openSync, renameSync, statSync } from 'node:fs';
 import { access, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
 
+import { cargoDebugBinary } from '../scripts/cargo-debug-binary.mjs';
 import type { Checkout } from './api';
 import { CHANGE_MUX_PATH } from './change-mux-bridge';
 import { spawn } from './child-process';
@@ -301,26 +302,22 @@ export async function executableExists(
   return platform === 'win32' && extname(path) === '' && present(`${path}.exe`);
 }
 
-export function developmentBinaryPath(root: string, name: string, platform = process.platform): string {
-  return resolve(root, 'target/debug', `${name}${platform === 'win32' ? '.exe' : ''}`);
-}
-
 /*
- * The bridge's binaries and migrator script: an explicit override wins, else the checkout's debug
- * build. An unset, empty, or whitespace-only override counts as unset (HS2-GVSJ5Y), so a failed
+ * The bridge's binaries and migrator script: an explicit override wins, else each resolves from the
+ * checkout. An unset, empty, or whitespace-only override counts as unset (HS2-GVSJ5Y), so a failed
  * `$(…)` substitution never names a binary of spaces in the working directory.
  */
 export function toolBinary(environment: MachineHomeEnvironment = process.env): string {
   return (
     nonBlank(environment.HOTSHEET_CLI_BIN) ??
-    developmentBinaryPath(developmentRepositoryRoot(process.cwd(), environment), 'hotsheet-cli')
+    cargoDebugBinary(developmentRepositoryRoot(process.cwd(), environment), 'hotsheet-cli', environment)
   );
 }
 
 export function migrateBinary(environment: MachineHomeEnvironment = process.env): string {
   return (
     nonBlank(environment.HOTSHEET_MIGRATE_BIN) ??
-    developmentBinaryPath(developmentRepositoryRoot(process.cwd(), environment), 'hotsheet-migrate')
+    cargoDebugBinary(developmentRepositoryRoot(process.cwd(), environment), 'hotsheet-migrate', environment)
   );
 }
 
@@ -334,7 +331,7 @@ export function migratorScript(environment: MachineHomeEnvironment = process.env
 export function serverBinary(environment: MachineHomeEnvironment = process.env): string {
   return (
     nonBlank(environment.HOTSHEET_SERVER_BIN) ??
-    developmentBinaryPath(developmentRepositoryRoot(process.cwd(), environment), 'hotsheet-server')
+    cargoDebugBinary(developmentRepositoryRoot(process.cwd(), environment), 'hotsheet-server', environment)
   );
 }
 

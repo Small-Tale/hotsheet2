@@ -744,9 +744,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   to `localStorage`, and a navigation-type `reload` with no session-log trace is surfaced as that
   connection-loss cause — which points at a dev-server restart/crash (for example under memory
   pressure) rather than an HMR update (HS2-8JV12R). The launcher
-  passes the original repository root into the snapshot so the
-  project bridge still resolves the real `target/debug/hotsheet-server` rather than a
-  nonexistent temporary `target` directory. The stable launcher serves no Vite websocket/reconnect
+  passes the original repository root into the snapshot. The bridge resolves native debug
+  binaries from that root using `CARGO_TARGET_DIR` or the default `target` directory, and
+  explicit binary overrides take precedence (HS2-0XGJ5K). The stable launcher serves no Vite websocket/reconnect
   client (including on the root index route); Vite's transformed CSS modules use a local style-only
   runtime so startup CSS still renders without an HMR connection. A transient dev-server connection
   loss therefore cannot reload the application; reload manually after restarting the snapshot. Use `npm run dev:hot` only

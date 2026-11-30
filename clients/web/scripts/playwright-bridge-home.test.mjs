@@ -15,6 +15,9 @@ describe('Playwright bridge home release (HS2-B0WP94)', () => {
     expect(bridgeCliBinary({ HOTSHEET_CLI_BIN: '  ', HOTSHEET_REPO_ROOT: ' ' }, '/repo/clients/web', 'win32')).toBe(
       resolve('/repo', 'target/debug/hotsheet-cli.exe'),
     );
+    expect(
+      bridgeCliBinary({ HOTSHEET_REPO_ROOT: '/repo', CARGO_TARGET_DIR: 'isolated build' }, '/snapshot', 'win32'),
+    ).toBe(resolve('/repo', 'isolated build/debug/hotsheet-cli.exe'));
   });
 
   it('stops the bootstrap server under the run home before removing the directories', () => {

@@ -314,9 +314,11 @@ describe('stable dev snapshot', () => {
 
     const overridden = stableDevEnvironment('/snapshot/web', '/tmp/other-snapshot', {
       HOTSHEET_REPO_ROOT: '/real/repository',
+      CARGO_TARGET_DIR: 'isolated build',
       HOTSHEET_VITE_CACHE_DIR: '/shared/cache-that-must-not-be-used',
     });
     expect(overridden.HOTSHEET_REPO_ROOT).toBe('/real/repository');
+    expect(overridden.CARGO_TARGET_DIR).toBe('isolated build');
     expect(overridden.HOTSHEET_VITE_CACHE_DIR).toBe(resolve('/tmp/other-snapshot/.vite-cache'));
   });
 

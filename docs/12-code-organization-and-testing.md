@@ -1616,7 +1616,7 @@ which uses real captured runner output and spawns real processes; CI runs it in 
 
 - **Binary builds only when needed.** `clients/web/vitest.config.ts` splits the suite into
   `eslint-policy`, `unit`, and `binaries` projects. The `binaries` project holds the files that
-  launch real `target/debug` binaries, listed in `clients/web/scripts/vitest-binary-suites.mjs`.
+  launch real debug binaries, listed in `clients/web/scripts/vitest-binary-suites.mjs`.
   Only `binaries` carries the cargo-build `globalSetup`, and Vitest runs a project's global
   setup only when that project has files in the run. A targeted run such as
   `npx vitest run src/foo.test.ts`, or `npm run test:unit:fast` (`--project eslint-policy --project unit`), never
@@ -1625,6 +1625,9 @@ which uses real captured runner output and spawns real processes; CI runs it in 
   skill files. `HOTSHEET_VITEST_BUILD=always|skip` overrides that check. The build still
   happens once, before any worker starts, so HS2-A0M8CM's no-relink-mid-run guarantee
   holds. A guard test fails when a test file launches a binary but is not in the list.
+  The builder, web bridge, and stable dev snapshot resolve a nonblank `CARGO_TARGET_DIR`
+  against the original checkout root, with absolute paths used as given (HS2-0XGJ5K).
+  The debug directory defaults to `target/debug`, and explicit launcher binary paths still win.
 - **Measured (2026-10-16, loaded 10-core machine).**
 
   | Run                                                    | Before               | After  |

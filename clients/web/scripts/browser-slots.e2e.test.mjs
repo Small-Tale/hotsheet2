@@ -1,16 +1,18 @@
-// HS2-M6TZB5: the browser slot pool across separate processes, through the real target/debug
+// HS2-M6TZB5: the browser slot pool across separate processes, through the real debug
 // hotsheet-cli and its local resource-claim backend in an isolated machine home. Each holder is a
 // disposable Node process that stands in for a browser; no browser starts. Synthetic data only.
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-const cli = resolve(fileURLToPath(new URL('../../../target/debug/hotsheet-cli', import.meta.url)));
+import { cargoDebugBinary } from './cargo-debug-binary.mjs';
+
+const cli = cargoDebugBinary(fileURLToPath(new URL('../../../', import.meta.url)), 'hotsheet-cli');
 const module = new URL('./browser-slots.mjs', import.meta.url).href;
 const home = mkdtempSync(join(tmpdir(), 'hotsheet-browser-slots-'));
 const children = [];

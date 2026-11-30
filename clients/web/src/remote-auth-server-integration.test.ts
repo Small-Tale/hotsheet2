@@ -10,6 +10,7 @@ import { chromium, type Page, type WebSocketRoute } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
+import { cargoDebugBinary } from '../scripts/cargo-debug-binary.mjs';
 import { proxyFetch } from '../tests/proxy-fetch';
 import { execFileAsync } from './child-process';
 import { createDevApp } from './dev-server';
@@ -20,7 +21,7 @@ import { beginRemotePairing } from './remote-projects/host';
 // Built CLI/server binaries run against a private, synthetic machine home and store.
 // Run with HOTSHEET_LIVE_SERVER=1 after building both binaries from this checkout.
 const live = process.env.HOTSHEET_LIVE_SERVER === '1';
-const cli = fileURLToPath(new URL('../../../target/debug/hotsheet-cli', import.meta.url));
+const cli = cargoDebugBinary(fileURLToPath(new URL('../../../', import.meta.url)), 'hotsheet-cli');
 
 async function waitForExit(pid: number): Promise<void> {
   for (let n = 0; n < 300; n += 1) {

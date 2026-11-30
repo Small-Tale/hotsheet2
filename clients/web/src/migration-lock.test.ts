@@ -36,6 +36,14 @@ describe('migrationLockBinary (HS2-KFKE8W)', () => {
       '/snapshot/migrate.exe',
     );
   });
+
+  it('HS2-0XGJ5K resolves a relative Cargo target from the checkout under a stable snapshot', () => {
+    const root = resolve('synthetic-repo');
+    const environment = { HOTSHEET_REPO_ROOT: root, CARGO_TARGET_DIR: 'isolated build' };
+    expect(migrationLockBinary(environment, '/tmp/snapshot', 'win32')).toBe(
+      resolve(root, 'isolated build/debug/hotsheet-migrate.exe'),
+    );
+  });
 });
 
 describe('migrationLockBinary blank override (HS2-GVSJ5Y)', () => {

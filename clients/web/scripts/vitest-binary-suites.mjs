@@ -1,4 +1,4 @@
-// HS2-3PX1E4: the Vitest files that launch the real target/debug hotsheet-cli, hotsheet-server,
+// HS2-3PX1E4: the Vitest files that launch the real debug hotsheet-cli, hotsheet-server,
 // or hotsheet-migrate binaries. They form the `binaries` Vitest project, the only one whose
 // globalSetup runs the cargo build (HS2-A0M8CM), so runs that select none of them skip it.
 // `scripts/vitest-binary-suites.test.mjs` fails when a test file launches a binary but is not
@@ -23,9 +23,9 @@ export const NOT_BINARY_SUITES = {
   'scripts/vitest-build-binaries.test.mjs': 'holds detector fixtures; its nested Vitest runs use a fake cargo',
 };
 
-/** A binary reference: a target/debug path, the real ticket-server harness, or the live-server gate. */
+/** A binary reference: a debug binary path, the real ticket-server harness, or the live-server gate. */
 const BINARY_REFERENCE =
-  /target\/debug\/hotsheet-|'target', 'debug'|realTicketServer|HOTSHEET_LIVE_SERVER|HOTSHEET_LIVE_REMOTE/;
+  /target\/debug\/hotsheet-|'target', 'debug'|cargoDebugBinary\(|migrateBinary\(|realTicketServer|HOTSHEET_LIVE_SERVER|HOTSHEET_LIVE_REMOTE/;
 /** A process launch; pure tests that only compute binary paths do not need the binaries. */
 const PROCESS_LAUNCH = /\b(spawn|spawnSync|execFile|execFileAsync|execFileSync|runGitCommand)\b/;
 

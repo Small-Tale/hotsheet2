@@ -20,14 +20,13 @@ import {
   connectGitTicketStoreRemote,
   developmentSetupAssetsFingerprint,
   hs1BackupPreparationArgs,
+  migrateBinary,
   migrateHs1Project,
   projectSessionRegistry,
   runGitCommand,
 } from './project-bridge';
 
-const migrateBin =
-  process.env.HOTSHEET_MIGRATE_BIN ||
-  resolve(process.cwd(), '../../target/debug', `hotsheet-migrate${process.platform === 'win32' ? '.exe' : ''}`);
+const migrateBin = migrateBinary();
 
 const revision = 'a'.repeat(40),
   olderRevision = 'b'.repeat(40);

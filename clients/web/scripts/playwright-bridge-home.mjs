@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
+import { cargoDebugBinary } from './cargo-debug-binary.mjs';
 import { nonBlank } from './non-blank.mjs';
 
 /**
@@ -18,7 +19,7 @@ export function bridgeCliBinary(env, cwd = process.cwd(), platform = process.pla
   if (explicit !== undefined) return explicit;
   const repoRoot = nonBlank(env.HOTSHEET_REPO_ROOT);
   const root = repoRoot === undefined ? resolve(cwd, '../..') : resolve(repoRoot);
-  return resolve(root, 'target/debug', `hotsheet-cli${platform === 'win32' ? '.exe' : ''}`);
+  return cargoDebugBinary(root, 'hotsheet-cli', env, platform);
 }
 
 /**

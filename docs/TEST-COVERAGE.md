@@ -2194,6 +2194,10 @@ HS2-NRYAXT checks native Windows `.exe` selection and current-checkout identity 
 `clients/web/tests/compatibility.spec.ts` requires a matching server, CLI, and migrator on
 each host platform; native Windows Platforms remains the shipping proof.
 
+HS2-0XGJ5K covers separate Cargo target paths in `vitest-build-binaries.test.mjs`,
+`project-bridge.test.ts`, and `migration-lock.test.ts`. The real HS1 backup and
+stable dev import fixtures exercise the same paths with a separate `CARGO_TARGET_DIR`.
+
 HS2-6VQ5RV also runs that flow against a private checkout whose `plugins/` templates are
 edited after the host starts, then asserts no `setupWarning` on reopen and no setup banner
 after a reload, on a phone page, or in a fresh context; `project-bridge.test.ts` covers the

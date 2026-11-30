@@ -25,6 +25,7 @@ import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { afterAll, beforeAll, it } from 'vitest';
 
+import { cargoDebugBinary } from './cargo-debug-binary.mjs';
 import { launchOnce } from './first-launch.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
 import { windowsProcessTable } from './windows-process-table.mjs';
@@ -175,13 +176,12 @@ const productionEnvironment = Object.fromEntries(
 productionEnvironment.HOTSHEET_TEST_SERVER_OWNER_PID = 'host';
 
 // Exercise the working tree's server, not a possibly stale release build the host would prefer.
-const target = resolve(repoRoot, process.env.CARGO_TARGET_DIR ?? 'target');
 // HS2-XP3Y4D: Cargo writes `.exe` images on Windows, and a copy must keep that suffix to run.
 const exe = process.platform === 'win32' ? '.exe' : '';
 const workingTreeBinaries = {
-  HOTSHEET_SERVER_BIN: resolve(target, `debug/hotsheet-server${exe}`),
-  HOTSHEET_CLI_BIN: resolve(target, `debug/hotsheet-cli${exe}`),
-  HOTSHEET_MIGRATE_BIN: resolve(target, `debug/hotsheet-migrate${exe}`),
+  HOTSHEET_SERVER_BIN: cargoDebugBinary(repoRoot, 'hotsheet-server'),
+  HOTSHEET_CLI_BIN: cargoDebugBinary(repoRoot, 'hotsheet-cli'),
+  HOTSHEET_MIGRATE_BIN: cargoDebugBinary(repoRoot, 'hotsheet-migrate'),
 };
 
 /** The bootstrap machine server's registration under `home` (pid, launcher, build), or undefined. */

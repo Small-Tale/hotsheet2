@@ -3,9 +3,10 @@ import { readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { cargoDebugBinary, cargoTargetDirectory } from './cargo-debug-binary.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
 
-// HS2-A0M8CM: several suites spawn the real target/debug hotsheet-cli, hotsheet-server, and
+// HS2-A0M8CM: several suites spawn the real debug hotsheet-cli, hotsheet-server, and
 // hotsheet-migrate binaries. Building them inside one test file raced every other file that
 // was already running: cargo relinked (or first created) the binaries mid-run and those files
 // saw ENOENT / "not built at". Vitest runs this once, before any worker starts, so the
@@ -17,7 +18,6 @@ import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabiliti
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 export const TEST_BINARIES = ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate'];
-export const fixtureBinaryName = (name, platform = process.platform) => `${name}${platform === 'win32' ? '.exe' : ''}`;
 
 /** Everything whose change can change the binaries: sources, manifests, and embedded assets. */
 export const BUILD_INPUTS = [
@@ -58,15 +58,12 @@ export function newestInputMtime(root, inputs = BUILD_INPUTS, fs = { statSync, r
 /** The binaries are fresh when each exists and is newer than every build input. */
 export function binariesAreFresh(
   root,
-  { targetDir = join(root, 'target'), fs = { statSync, readdirSync }, platform = process.platform } = {},
+  { environment = process.env, fs = { statSync, readdirSync }, platform = process.platform } = {},
 ) {
   let oldestBinary = Infinity;
   for (const name of TEST_BINARIES) {
     try {
-      oldestBinary = Math.min(
-        oldestBinary,
-        fs.statSync(join(targetDir, 'debug', fixtureBinaryName(name, platform))).mtimeMs,
-      );
+      oldestBinary = Math.min(oldestBinary, fs.statSync(cargoDebugBinary(root, name, environment, platform)).mtimeMs);
     } catch {
       return false;
     }
@@ -87,11 +84,10 @@ export function buildDecision(env, fresh) {
 }
 
 export default function buildTestBinaries() {
-  const targetDir = process.env.CARGO_TARGET_DIR ? resolve(repoRoot, process.env.CARGO_TARGET_DIR) : undefined;
-  const binary = join(targetDir ?? join(repoRoot, 'target'), 'debug', fixtureBinaryName('hotsheet-server'));
-  const cli = join(targetDir ?? join(repoRoot, 'target'), 'debug', fixtureBinaryName('hotsheet-cli'));
+  const binary = cargoDebugBinary(repoRoot, 'hotsheet-server');
+  const cli = cargoDebugBinary(repoRoot, 'hotsheet-cli');
   const fresh = () => {
-    if (!binariesAreFresh(repoRoot, { targetDir })) return false;
+    if (!binariesAreFresh(repoRoot)) return false;
     try {
       assertFixtureServer(binary);
       assertFixtureCli(cli);
@@ -119,7 +115,11 @@ export default function buildTestBinaries() {
       '--features',
       'hotsheet-aitools/test-permission-vault',
     ],
-    { cwd: repoRoot, stdio: 'inherit' },
+    {
+      cwd: repoRoot,
+      env: { ...process.env, CARGO_TARGET_DIR: cargoTargetDirectory(repoRoot) },
+      stdio: 'inherit',
+    },
   );
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`cargo build of the test binaries exited with status ${result.status}.`);

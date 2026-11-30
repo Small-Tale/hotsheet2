@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 
+import { cargoDebugBinary } from '../scripts/cargo-debug-binary.mjs';
 import { spawn } from './child-process';
 import { nonBlank } from './machine-home';
 import { developmentRepositoryRoot } from './repository-root';
@@ -9,7 +9,7 @@ export type MigrationLock = (paths: string[]) => Promise<() => Promise<void>>;
 
 /**
  * The migrator that holds a migration job's native lock. An explicit `HOTSHEET_MIGRATE_BIN` wins
- * (the production host pins its snapshot copy); otherwise it is the checkout's debug build. The
+ * (the production host pins its snapshot copy); otherwise it is the checkout's Cargo debug build. The
  * checkout comes from `HOTSHEET_REPO_ROOT` or the working directory, never from this module's own
  * location: the stable dev host serves a snapshot under the user cache directory, where a
  * module-relative path resolved to `…/Library/Caches/target/debug/hotsheet-migrate` and every HS1
@@ -22,11 +22,7 @@ export function migrationLockBinary(
 ): string {
   return (
     nonBlank(environment.HOTSHEET_MIGRATE_BIN) ??
-    resolve(
-      developmentRepositoryRoot(cwd, environment),
-      'target/debug',
-      `hotsheet-migrate${platform === 'win32' ? '.exe' : ''}`,
-    )
+    cargoDebugBinary(developmentRepositoryRoot(cwd, environment), 'hotsheet-migrate', environment, platform)
   );
 }
 

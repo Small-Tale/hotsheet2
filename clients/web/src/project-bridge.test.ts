@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { cargoExecutableName } from '../scripts/cargo-debug-binary.mjs';
 import { createDevApp } from './dev-server';
 import { migrationJobsDirectory } from './migration-job-bridge';
 import {
@@ -18,7 +19,6 @@ import {
   createServerHealthProbe,
   deliverProjectSetupNotice,
   describeGitRemoteFailure,
-  developmentBinaryPath,
   developmentRepositoryRoot,
   developmentSetupAssetsFingerprint,
   executableExists,
@@ -72,6 +72,17 @@ import {
 
 // HS2-R4XTCB: Windows has no POSIX modes; Node reports 0o666 for a writable private entry.
 const privateMode = (posix: number): number => (process.platform === 'win32' ? 0o666 : posix);
+
+/** These tests inject a runner; only the bootstrap's executable-presence check needs a file. */
+async function placeMockCheckoutCli(directory: string): Promise<string> {
+  const target = resolve(directory, 'native-output');
+  const binary = resolve(target, 'debug', cargoExecutableName('hotsheet-cli'));
+  await mkdir(resolve(target, 'debug'), { recursive: true });
+  await writeFile(binary, '');
+  vi.stubEnv('HOTSHEET_CLI_BIN', undefined);
+  vi.stubEnv('CARGO_TARGET_DIR', target);
+  return binary;
+}
 
 describe('linked migration destination', () => {
   it('prefers the current durable link, supports legacy links, and fails closed for a broken selected store', async () => {
@@ -226,22 +237,39 @@ describe('developmentRepositoryRoot', () => {
 describe('bridge binary overrides (HS2-GVSJ5Y)', () => {
   const root = resolve('/work/hotsheet2');
   const resolvers = [
-    ['HOTSHEET_CLI_BIN', toolBinary, developmentBinaryPath(root, 'hotsheet-cli')],
-    ['HOTSHEET_MIGRATE_BIN', migrateBinary, developmentBinaryPath(root, 'hotsheet-migrate')],
-    ['HOTSHEET_SERVER_BIN', serverBinary, developmentBinaryPath(root, 'hotsheet-server')],
-    ['HOTSHEET_MIGRATOR', migratorScript, resolve(root, 'migrator/src/export.mjs')],
+    ['HOTSHEET_CLI_BIN', toolBinary, 'hotsheet-cli'],
+    ['HOTSHEET_MIGRATE_BIN', migrateBinary, 'hotsheet-migrate'],
+    ['HOTSHEET_SERVER_BIN', serverBinary, 'hotsheet-server'],
   ] as const;
 
   it('falls back to the checkout for an unset, empty, or whitespace-only override', () => {
-    for (const [variable, resolver, fallback] of resolvers)
-      for (const blank of [undefined, '', ' ', '\t\n '])
-        expect(resolver({ [variable]: blank, HOTSHEET_REPO_ROOT: root }), variable).toBe(fallback);
+    for (const blank of [undefined, '', ' ', '\t\n ']) {
+      const environment = { HOTSHEET_REPO_ROOT: root, CARGO_TARGET_DIR: blank };
+      for (const [variable, resolver, name] of resolvers)
+        expect(resolver({ ...environment, [variable]: blank }), variable).toBe(
+          resolve(root, 'target/debug', cargoExecutableName(name)),
+        );
+      expect(migratorScript({ ...environment, HOTSHEET_MIGRATOR: blank })).toBe(
+        resolve(root, 'migrator/src/export.mjs'),
+      );
+    }
   });
 
-  it('uses a relative or absolute override as given', () => {
-    for (const [variable, resolver] of resolvers)
+  it('uses a relative or absolute binary override ahead of the Cargo target', () => {
+    for (const [variable, resolver] of [...resolvers, ['HOTSHEET_MIGRATOR', migratorScript] as const])
       for (const explicit of ['relative/override', '/pinned/override'])
-        expect(resolver({ [variable]: explicit, HOTSHEET_REPO_ROOT: root }), variable).toBe(explicit);
+        expect(
+          resolver({ [variable]: explicit, HOTSHEET_REPO_ROOT: root, CARGO_TARGET_DIR: 'isolated build' }),
+          variable,
+        ).toBe(explicit);
+  });
+
+  it('HS2-0XGJ5K follows the absolute or checkout-relative Cargo target', () => {
+    for (const target of ['isolated build', resolve('/separate build')])
+      for (const [variable, resolver, name] of resolvers)
+        expect(resolver({ HOTSHEET_REPO_ROOT: root, CARGO_TARGET_DIR: target }), variable).toBe(
+          resolve(root, target, 'debug', cargoExecutableName(name)),
+        );
   });
 
   it('reports no hook CLI for a blank value and keeps any other', () => {
@@ -276,16 +304,6 @@ describe('executable overrides without a suffix (HS2-C4AK2J)', () => {
     expect(await executableExists(cli, 'linux', present([`${cli}.exe`]))).toBe(false);
     expect(await executableExists(cli, 'darwin', present([cli]))).toBe(true);
     expect(await executableExists(`${cli}.cmd`, 'win32', present([`${cli}.cmd.exe`]))).toBe(false);
-  });
-});
-
-describe('development binary paths (HS2-NRYAXT)', () => {
-  it('selects current checkout executables on Windows without changing Unix names', () => {
-    const root = resolve('synthetic-repo');
-    for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate']) {
-      expect(developmentBinaryPath(root, name, 'win32')).toBe(resolve(root, 'target/debug', `${name}.exe`));
-      expect(developmentBinaryPath(root, name, 'linux')).toBe(resolve(root, 'target/debug', name));
-    }
   });
 });
 
@@ -753,17 +771,20 @@ describe('native folder chooser', () => {
       return '';
     };
     try {
+      const binary = await placeMockCheckoutCli(directory);
       const canonicalProject = await realpath(project);
       const first = await createLocalGitTicketStore(project, store, runner),
         canonicalStore = await realpath(store);
       expect(first).toBe(canonicalStore);
       await expect(createLocalGitTicketStore(project, store, runner)).resolves.toBe(canonicalStore);
       expect(calls).toHaveLength(4);
+      expect(calls.map(({ command }) => command)).toEqual(Array(4).fill(binary));
       const bootstraps = calls.filter((call) => call.args.includes('bootstrap'));
       expect(bootstraps).toHaveLength(2);
       expect(bootstraps[0].args).toEqual(projectBootstrapArgs(canonicalProject, store));
       expect(bootstraps[1]).toEqual(bootstraps[0]);
     } finally {
+      vi.unstubAllEnvs();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -795,14 +816,16 @@ describe('native folder chooser', () => {
         ),
     );
     try {
+      const binary = await placeMockCheckoutCli(directory);
       await expect(createLocalGitTicketStore(project, store, runner)).rejects.toThrow(
         /No ticket repository was created.*schema through 2/i,
       );
       expect(runner).toHaveBeenCalledOnce();
-      expect(runner.mock.calls[0]?.[1]).toEqual(['compatibility', '--json']);
+      expect(runner.mock.calls[0]?.slice(0, 2)).toEqual([binary, ['compatibility', '--json']]);
       await expect(realpath(store)).rejects.toThrow();
     } finally {
       sessions.delete('schema-preflight');
+      vi.unstubAllEnvs();
       vi.unstubAllGlobals();
       await rm(directory, { recursive: true, force: true });
     }

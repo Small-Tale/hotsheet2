@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { expect, it } from 'vitest';
 
+import { cargoDebugBinary } from './cargo-debug-binary.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
 
 // HS2-AGGWG2: the real compiled host, browser restore, and project API share one
@@ -16,11 +17,9 @@ import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabiliti
 // a later ticket read; it never sends a request to the user's running host.
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(webRoot, '../..');
-const target = resolve(repoRoot, process.env.CARGO_TARGET_DIR ?? 'target');
-const executable = (name) => resolve(target, 'debug', `${name}${process.platform === 'win32' ? '.exe' : ''}`);
-const cli = executable('hotsheet-cli');
-const server = executable('hotsheet-server');
-const migrate = executable('hotsheet-migrate');
+const cli = cargoDebugBinary(repoRoot, 'hotsheet-cli');
+const server = cargoDebugBinary(repoRoot, 'hotsheet-server');
+const migrate = cargoDebugBinary(repoRoot, 'hotsheet-migrate');
 const vite = resolve(webRoot, 'node_modules/vite/bin/vite.js');
 const run = promisify(execFile);
 const environment = Object.fromEntries(

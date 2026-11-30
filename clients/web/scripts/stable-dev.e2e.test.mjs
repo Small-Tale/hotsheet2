@@ -9,17 +9,17 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { cargoDebugBinary } from './cargo-debug-binary.mjs';
 import { pruneStaleSnapshots } from './stable-dev.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const target = resolve(webRoot, '../..', process.env.CARGO_TARGET_DIR ?? 'target');
+const repoRoot = resolve(webRoot, '../..');
 // Name the built executables exactly, `.exe` included on Windows: the bridge checks an override
 // path before it spawns it (HS2-C4AK2J).
-const exe = process.platform === 'win32' ? '.exe' : '';
 const fixtureBinaries = {
-  HOTSHEET_SERVER_BIN: resolve(target, `debug/hotsheet-server${exe}`),
-  HOTSHEET_CLI_BIN: resolve(target, `debug/hotsheet-cli${exe}`),
+  HOTSHEET_SERVER_BIN: cargoDebugBinary(repoRoot, 'hotsheet-server'),
+  HOTSHEET_CLI_BIN: cargoDebugBinary(repoRoot, 'hotsheet-cli'),
 };
 const fixtureEnvironment = { ...fixtureBinaries, HOTSHEET_STABLE_DEV_TRACE_STARTUP: '1' };
 let fixtureHome;
