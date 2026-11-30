@@ -8,7 +8,7 @@ use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_ID_FIELD,
     ATTACHMENT_MARKUP_FEATURE, ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE,
     COMPOUND_NOTE_APPEND_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE,
-    RESTORE_FEATURE, TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, UnaryMethod, method,
+    RESTORE_FEATURE, SUMMARY_FEATURE, TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -51,6 +51,7 @@ pub struct RuntimeTicketProvider {
     descriptor: ProviderDescriptor,
     streams_query: bool,
     pages_by_keyset: bool,
+    supports_summary: bool,
     reports_update_timing: bool,
     supports_compound_note_append: bool,
     supports_current_user_assignment: bool,
@@ -77,6 +78,7 @@ impl RuntimeTicketProvider {
             descriptor,
             streams_query: false,
             pages_by_keyset: false,
+            supports_summary: false,
             reports_update_timing: false,
             supports_compound_note_append: false,
             supports_current_user_assignment: false,
@@ -119,6 +121,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == QUERY_AFTER_FEATURE);
+        provider.supports_summary = reply
+            .features
+            .iter()
+            .any(|feature| feature == SUMMARY_FEATURE);
         provider.reports_update_timing = reply
             .features
             .iter()
@@ -165,6 +171,10 @@ impl RuntimeTicketProvider {
 
     pub fn pages_by_keyset(&self) -> bool {
         self.pages_by_keyset
+    }
+
+    pub fn supports_summary(&self) -> bool {
+        self.supports_summary
     }
 
     pub fn reports_update_timing(&self) -> bool {

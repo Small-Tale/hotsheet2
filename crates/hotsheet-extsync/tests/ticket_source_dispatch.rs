@@ -14,7 +14,7 @@ use hotsheet_plugin_host::{HostConfig, PluginHost, PluginStatus};
 use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_MARKUP_FEATURE,
     ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE, COMPOUND_NOTE_APPEND_FEATURE,
-    PURGE_TRASHED_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
+    PURGE_TRASHED_FEATURE, RESTORE_FEATURE, SUMMARY_FEATURE, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Transport, code, v1};
 use hotsheet_ticketing::checkout_order::MergeKey;
@@ -143,6 +143,25 @@ fn read_provider_fixtures(transport: Transport) {
                 .any(|feature| feature == "attachment_crop"),
             "{name} advertises markup revision diagnostics only when it can crop"
         );
+
+        assert!(
+            description
+                .features
+                .iter()
+                .any(|feature| feature == SUMMARY_FEATURE),
+            "{name} advertises source-wide summary"
+        );
+        let summary = call!(
+            SUMMARY,
+            v1::TicketSourceSummaryRequest {
+                connection_id: VERIFY_ID.into(),
+                now: "2026-01-02T00:00:00Z".into(),
+                day_starts: vec!["2026-01-01T00:00:00Z".into(), "2026-01-02T00:00:00Z".into(),],
+            }
+        )
+        .expect("summarize synthetic source");
+        assert_eq!(summary.total, 1, "{name}");
+        assert_eq!(summary.open, 1, "{name}");
 
         let parsed = call!(
             PARSE_NATIVE_ID,

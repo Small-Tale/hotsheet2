@@ -142,8 +142,9 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
     let fixture_http = std::thread::spawn(move || {
         let rows = gitlab_rows();
         serve_startup_gitlab_trash_scan(&listener, scan_ready);
-        // Each walk fetches the first row, its lookahead, then the resumed row.
-        for _ in 0..9 {
+        // Each walk reads source-wide counts, the first row and its lookahead,
+        // then the resumed row without rereading counts.
+        for _ in 0..12 {
             serve_gitlab_collection(&listener, &rows);
         }
     });
@@ -154,6 +155,10 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(30))
         .build();
+    let summary_days = (1..=8)
+        .map(|day| format!("2026-01-{day:02}T00:00:00Z"))
+        .collect::<Vec<_>>()
+        .join(",");
     let get_page = |cursor: Option<&str>| -> Value {
         let mut request = agent
             .get(&format!("{url}/checkouts/{reference}/tickets"))
@@ -162,7 +167,8 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
             .query("sort", "updated")
             .query("direction", "descending")
             .query("page_size", "1")
-            .query("counts", "false");
+            .query("counts", if cursor.is_none() { "true" } else { "false" })
+            .query("summary_days", &summary_days);
         if let Some(cursor) = cursor {
             request = request.query("cursor", cursor);
         }
@@ -182,6 +188,14 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
             assert!(page.get("source_errors").is_none(), "{page}");
         }
         assert!(second.get("next_cursor").is_none(), "{second}");
+        assert_eq!(first["counts"]["total"], 3);
+        assert_eq!(first["counts"]["open"], 3);
+        assert_eq!(first["counts"]["trash"], 0);
+        assert_eq!(
+            first["counts"]["completion_trend"],
+            json!([0, 0, 0, 0, 0, 0, 0])
+        );
+        assert!(second["counts"].is_null(), "{second}");
         [first, second]
     };
 

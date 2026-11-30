@@ -537,9 +537,13 @@ commands select the bundled executable only when its digest matches that approva
 Without a matching approval or runnable package, they use the native provider.
 The standalone server applies the same approval to GitHub, GitLab, and Jira
 ticket-detail and collection reads and owns their plugin process for one request.
+Checkout navigation totals and completion-day counts use the approved package
+when it advertises `summary`. Older packages use the native summary routine.
+Counts are source-wide, independent of the ticket-page filter, and omitted when
+the caller disables them (HS2-5P32MR).
 GitHub App renewal and its selected-source rechecks happen in the host before that
-process receives the access token. Jira's configured pending-write outbox, checkout
-keysets, and authenticated GitHub webhook delivery use their native provider paths.
+process receives the access token. Jira's configured pending-write outbox and
+authenticated GitHub webhook delivery use their native provider paths.
 General routing requires shared process lifecycle and connection replacement.
 
 `hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,

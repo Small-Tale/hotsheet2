@@ -1032,6 +1032,13 @@ pub(crate) fn provider_for_detail(
     resolve_provider(state, connection_id, ProviderRoute::Detail)
 }
 
+pub(crate) fn provider_for_summary(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Summary)
+}
+
 fn provider_for_create(
     state: &AppState,
     connection_id: &str,
@@ -1121,6 +1128,7 @@ enum ProviderRoute {
     Native,
     Detail,
     Collection,
+    Summary,
     CheckoutKeyset,
     Create,
     Close,
@@ -1193,6 +1201,7 @@ fn resolve_provider(
             ProviderRoute::Native => false,
             ProviderRoute::Detail => true,
             ProviderRoute::Collection => provider.streams_query(),
+            ProviderRoute::Summary => provider.supports_summary(),
             ProviderRoute::CheckoutKeyset => provider.pages_by_keyset(),
             ProviderRoute::Create => provider.descriptor().capabilities.create,
             ProviderRoute::Close => provider.descriptor().capabilities.close,

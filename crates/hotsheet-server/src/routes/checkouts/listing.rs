@@ -6,7 +6,7 @@ use crate::multistore::StoreEntry;
 use crate::routes::checkouts::{checkout_entries, checkout_lookup_error, code_review_api_error};
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
-    connection_disabled, provider_for, provider_read_query_after, provider_transfer_error,
+    connection_disabled, provider_for_summary, provider_read_query_after, provider_transfer_error,
 };
 use crate::routes::ticket_writes::do_create;
 use crate::routes::tickets::{api_ticket_with_settings, contextualize_api_ticket};
@@ -244,7 +244,7 @@ fn merge_checkout_page(
                 })
                 .map_err(provider_transfer_error)
         } else {
-            provider_for(state, &source.connection_id).and_then(|provider| {
+            provider_for_summary(state, &source.connection_id).and_then(|provider| {
                 provider
                     .summary(&now_text, &day_starts)
                     .map_err(provider_transfer_error)
