@@ -394,6 +394,15 @@ uploads only a complete stage. The checkout route selects the native fallback
 before starting an upload when an older package lacks the feature. Errors
 after dispatch return through the selected route.
 
+The standalone attachment copy route selects each connection independently
+(HS2-ZGKCGK). The source package needs `get_resolved` and `attachment_read`.
+The destination package needs `resolve_native_id` and `attachment_upload`.
+The host uses the verified canonical references on the same configured providers
+for reading and staging. It refuses cropped input before streaming bytes or
+staging a write and creates the copied file without the source batch, actor,
+or evidence purpose. Each older package can fall back to its native provider
+before dispatch.
+
 Packages with `attachment_delete` can advertise `attachment_delete_ids` for
 checkout deletion. `DeleteAttachment` reports `invalid_native_id` with only
 the affected `native_id` or `attachment_id` field when validation fails. The

@@ -22,12 +22,13 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use hotsheet_model::Ulid;
+use hotsheet_plugin_host::RuntimeTicketProvider;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::MergeKey;
 use hotsheet_ticketing::wire::ApiAttachment;
 use hotsheet_ticketing::{
-    ApiTicket, FsStore, GitProvider, ProviderConnection, ProviderRegistry, TicketProvider,
-    TicketQuery, TicketRef,
+    ApiTicket, FsStore, GitProvider, ProviderConnection, ProviderError, ProviderRegistry,
+    TicketProvider, TicketQuery, TicketRef,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -1155,19 +1156,43 @@ enum ProviderRoute {
     Purge,
     AttachmentRead,
     AttachmentUpload,
+    AttachmentCopyRead,
+    AttachmentCopyUpload,
     AttachmentDelete,
     AttachmentMarkup,
+}
+
+enum ProviderSelection {
+    Native(Arc<dyn TicketProvider>),
+    Installed(Arc<RuntimeTicketProvider>),
+}
+
+impl ProviderSelection {
+    fn into_provider(self) -> Arc<dyn TicketProvider> {
+        match self {
+            Self::Native(provider) => provider,
+            Self::Installed(provider) => provider,
+        }
+    }
 }
 
 fn resolve_provider(
     state: &AppState,
     connection_id: &str,
     route: ProviderRoute,
-) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider_selection(state, connection_id, route).map(ProviderSelection::into_provider)
+}
+
+fn resolve_provider_selection(
+    state: &AppState,
+    connection_id: &str,
+    route: ProviderRoute,
+) -> Result<ProviderSelection, ApiError> {
     if let Some(entry) = state.host.get(connection_id) {
-        return Ok(Arc::new(
+        return Ok(ProviderSelection::Native(Arc::new(
             GitProvider::new(connection_id, entry.store.clone()).with_resolver(entry.resolver()),
-        ));
+        )));
     }
     // Refuse before building a client, so a disabled source is never contacted (HS2-SF6W34).
     if connection_disabled(state, connection_id)? {
@@ -1193,6 +1218,7 @@ fn resolve_provider(
         return state
             .injected_providers
             .get(connection_id)
+            .map(ProviderSelection::Native)
             .map_err(|_| ApiError::not_found(connection_id));
     };
     // Resolve the current credential in the host before launching an installed process.
@@ -1232,13 +1258,16 @@ fn resolve_provider(
             ProviderRoute::AssignCurrentUser => provider.supports_current_user_assignment(),
             ProviderRoute::Restore => provider.supports_restore(),
             ProviderRoute::Purge => provider.supports_purge_trashed() && provider.streams_query(),
-            ProviderRoute::AttachmentRead => {
+            ProviderRoute::AttachmentRead | ProviderRoute::AttachmentCopyRead => {
                 provider.supports_attachment_read()
                     && provider.descriptor().capabilities.attachments
+                    && (route == ProviderRoute::AttachmentRead || provider.supports_resolved_get())
             }
-            ProviderRoute::AttachmentUpload => {
+            ProviderRoute::AttachmentUpload | ProviderRoute::AttachmentCopyUpload => {
                 provider.supports_attachment_upload()
                     && provider.descriptor().capabilities.attachments
+                    && (route == ProviderRoute::AttachmentUpload
+                        || provider.supports_native_id_resolution())
             }
             ProviderRoute::AttachmentDelete => {
                 provider.supports_attachment_delete_ids()
@@ -1253,12 +1282,12 @@ fn resolve_provider(
         // declares write-behind. An older package can still use the native projection.
         let needs_overlay = kind == "jira" && state.jira_outbox.is_some();
         if supported && (!needs_overlay || provider.descriptor().capabilities.write_behind) {
-            return Ok(provider);
+            return Ok(ProviderSelection::Installed(provider));
         }
         drop(provider);
-        return native_provider_from_read(state, &read, token);
+        return native_provider_from_read(state, &read, token).map(ProviderSelection::Native);
     }
-    provider_from_read(state, &read)
+    provider_from_read(state, &read).map(ProviderSelection::Native)
 }
 
 /// HS2-6H8ZY6: resolve using the caller's original source proof, including on
@@ -1357,17 +1386,30 @@ pub(crate) fn read_provider_detail(
     } else {
         provider.get_detail(id)?
     };
+    validate_resolved_detail(connection_id, &descriptor.provider, id, &ticket)?;
+    Ok(ticket)
+}
+
+fn validate_resolved_detail(
+    connection_id: &str,
+    provider: &str,
+    id: &str,
+    ticket: &ApiTicket,
+) -> Result<(), ProviderError> {
     if ticket.connection_id != connection_id
         || ticket.native_id.trim().is_empty()
-        || !canonical_native_id_matches(&descriptor.provider, id, &ticket.native_id)
+        || !canonical_native_id_matches(provider, id, &ticket.native_id)
     {
-        return Err(hotsheet_ticketing::ProviderError::Conflict {
-            ticket: id.into(),
-            message: "provider returned an unrelated native id".into(),
-        }
-        .into());
+        return Err(unrelated_native_id(id));
     }
-    Ok(ticket)
+    Ok(())
+}
+
+fn unrelated_native_id(id: &str) -> ProviderError {
+    ProviderError::Conflict {
+        ticket: id.into(),
+        message: "provider returned an unrelated native id".into(),
+    }
 }
 
 pub(crate) fn canonical_native_id_matches(provider: &str, requested: &str, returned: &str) -> bool {
@@ -1453,11 +1495,17 @@ pub(crate) async fn copy_provider_attachment(
     State(state): State<AppState>,
     Json(req): Json<CopyAttachmentReq>,
 ) -> Result<(StatusCode, Json<ApiTicket>), ApiError> {
-    let source = provider_for(&state, &req.source.connection_id)?;
-    let destination = provider_for(&state, &req.destination.connection_id)?;
-    let source_ticket = source
-        .get(&req.source.native_id)
-        .map_err(provider_transfer_error)?;
+    let source = resolve_provider_selection(
+        &state,
+        &req.source.connection_id,
+        ProviderRoute::AttachmentCopyRead,
+    )?;
+    let destination = resolve_provider_selection(
+        &state,
+        &req.destination.connection_id,
+        ProviderRoute::AttachmentCopyUpload,
+    )?;
+    let (source, source_ticket, source_id) = attachment_copy_source(source, &req.source)?;
     let metadata = source_ticket
         .attachments
         .into_iter()
@@ -1469,12 +1517,29 @@ pub(crate) async fn copy_provider_attachment(
             "cropped attachments cannot be transferred until the destination preserves the crop",
         ));
     }
+    let destination_id = match &destination {
+        ProviderSelection::Native(_) => req.destination.native_id,
+        ProviderSelection::Installed(provider) => {
+            // Resolve before staging any bytes. Upload replies validate the addressed
+            // ID exactly, so sending an alias can report failure after a valid write.
+            let requested = &req.destination.native_id;
+            let canonical = provider
+                .resolve_native_id(requested)
+                .map_err(provider_transfer_error)?;
+            if !canonical_native_id_matches(&provider.descriptor().provider, requested, &canonical)
+            {
+                return Err(provider_transfer_error(unrelated_native_id(requested)));
+            }
+            canonical
+        }
+    };
     let bytes = source
-        .attachment_bytes(&req.source.native_id, &req.source.attachment_id)
+        .attachment_bytes(&source_id, &req.source.attachment_id)
         .map_err(provider_transfer_error)?;
     let copied = destination
+        .into_provider()
         .add_attachment(
-            &req.destination.native_id,
+            &destination_id,
             ApiAttachment {
                 id: Ulid::new().to_string(),
                 filename: metadata.filename,
@@ -1493,6 +1558,34 @@ pub(crate) async fn copy_provider_attachment(
         )
         .map_err(provider_transfer_error)?;
     Ok((StatusCode::CREATED, Json(copied)))
+}
+
+fn attachment_copy_source(
+    source: ProviderSelection,
+    reference: &AttachmentCopyRef,
+) -> Result<(Arc<dyn TicketProvider>, ApiTicket, String), ApiError> {
+    match source {
+        ProviderSelection::Native(provider) => {
+            let ticket = provider
+                .get(&reference.native_id)
+                .map_err(provider_transfer_error)?;
+            Ok((provider, ticket, reference.native_id.clone()))
+        }
+        ProviderSelection::Installed(provider) => {
+            let ticket = provider
+                .get_detail(&reference.native_id)
+                .map_err(provider_transfer_error)?;
+            validate_resolved_detail(
+                &reference.connection_id,
+                &provider.descriptor().provider,
+                &reference.native_id,
+                &ticket,
+            )
+            .map_err(provider_transfer_error)?;
+            let canonical = ticket.native_id.clone();
+            Ok((provider, ticket, canonical))
+        }
+    }
 }
 
 pub(crate) fn provider_transfer_error(error: impl std::fmt::Display + 'static) -> ApiError {

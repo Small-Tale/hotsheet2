@@ -18,6 +18,8 @@ use super::{
     serve_read, serve_request, stage_server, start_server,
 };
 
+#[path = "attachment_copy.rs"]
+mod copy;
 #[path = "attachment_delete.rs"]
 mod deletion;
 #[path = "attachment_markup.rs"]
@@ -200,7 +202,11 @@ fn serve_attachment_reads(listener: &TcpListener, auth: (&str, &str)) {
 }
 
 fn attachment_issue(attachments: &Value) -> String {
-    json!({"key":"SYNTH-42","fields":{
+    attachment_issue_for("SYNTH-42", attachments)
+}
+
+fn attachment_issue_for(key: &str, attachments: &Value) -> String {
+    json!({"key":key,"fields":{
         "summary":TITLE,"status":{"statusCategory":{"key":"new"}},"issuetype":{"name":"Task"},
         "labels":[],"created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:01:00Z",
         "attachment":attachments
@@ -279,7 +285,14 @@ fn serve_attachment_uploads(listener: &TcpListener, auth: (&str, &str)) {
     let files = json!([attachment]);
     let mut payload = vec![b'x'; FIRST_CHUNK];
     payload.extend_from_slice(TAIL.as_bytes());
-    let upload_id = receive_multipart(listener, auth, &payload, "200 OK", &files.to_string());
+    let upload_id = receive_multipart(
+        listener,
+        auth,
+        ISSUE,
+        &payload,
+        "200 OK",
+        &files.to_string(),
+    );
 
     let (mut stream, _) = listener.accept().unwrap();
     let property = read_synthetic_request(&stream, auth).unwrap();
@@ -311,12 +324,13 @@ fn serve_attachment_uploads(listener: &TcpListener, auth: (&str, &str)) {
     serve_read(listener, ISSUE, &snapshot, auth);
 
     serve_read(listener, ISSUE, &snapshot, auth);
-    receive_multipart(listener, auth, &[], "429 Too Many Requests", "{}");
+    receive_multipart(listener, auth, ISSUE, &[], "429 Too Many Requests", "{}");
 }
 
 fn receive_multipart(
     listener: &TcpListener,
     auth: (&str, &str),
+    issue: &str,
     expected: &[u8],
     status: &str,
     body: &str,
@@ -324,7 +338,7 @@ fn receive_multipart(
     let (mut stream, _) = listener.accept().unwrap();
     let request = read_bounded_synthetic_request(&stream, auth, expected.len() + 512).unwrap();
     assert_eq!(request.method, "POST");
-    assert_eq!(request.path, format!("{ISSUE}/attachments"));
+    assert_eq!(request.path, format!("{issue}/attachments"));
     let fields_end = request
         .body
         .windows(4)
