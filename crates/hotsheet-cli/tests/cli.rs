@@ -2993,7 +2993,8 @@ fn capture_one_request_replying(
     use std::io::{BufRead, BufReader, Read, Write};
     listener.set_nonblocking(true).unwrap();
     // HS2-T4TQK0: a parallel root gate can delay the client process past five seconds.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let timeout = std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + timeout;
     let stream = loop {
         match listener.accept() {
             Ok((stream, _)) => break stream,
@@ -3008,13 +3009,24 @@ fn capture_one_request_replying(
         }
     };
     stream.set_nonblocking(false).unwrap();
+    stream.set_read_timeout(Some(timeout)).unwrap();
+    stream.set_write_timeout(Some(timeout)).unwrap();
     let mut reader = BufReader::new(stream);
     let mut request = String::new();
-    reader.read_line(&mut request).unwrap();
+    assert!(
+        reader
+            .read_line(&mut request)
+            .expect("read hook request line")
+            > 0,
+        "hook peer closed before the request line"
+    );
     let (mut length, mut secret, mut line) = (0, String::new(), String::new());
     loop {
         line.clear();
-        reader.read_line(&mut line).unwrap();
+        assert!(
+            reader.read_line(&mut line).expect("read hook header line") > 0,
+            "hook peer closed before the end of its headers"
+        );
         if line == "\r\n" {
             break;
         }
@@ -3078,6 +3090,33 @@ fn hs2_qkwsj7_permission_hook_uses_its_route_without_refreshing_the_linked_store
         "synthetic worklist sentinel\n"
     );
     assert!(!home.join("index").exists());
+}
+
+#[test]
+fn hs2_93hxxn_hook_relay_reports_truncated_request_and_headers() {
+    use std::io::Write;
+    use std::net::{Shutdown, TcpListener, TcpStream};
+
+    for (wire, expected) in [
+        ("", "hook peer closed before the request line"),
+        (
+            "POST /synthetic HTTP/1.1\r\nContent-Length: 0\r\n",
+            "hook peer closed before the end of its headers",
+        ),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        peer.write_all(wire.as_bytes()).unwrap();
+        peer.shutdown(Shutdown::Write).unwrap();
+        let failure = std::panic::catch_unwind(|| capture_one_request(listener))
+            .expect_err("a truncated fixture request must fail");
+        let message = failure
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| failure.downcast_ref::<String>().map(String::as_str))
+            .expect("fixture error message");
+        assert!(message.contains(expected), "{message}");
+    }
 }
 
 #[test]
