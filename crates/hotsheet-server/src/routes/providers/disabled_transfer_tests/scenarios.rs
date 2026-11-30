@@ -430,7 +430,7 @@ async fn hs2_djwtb0_routing_and_missing(
         .with_ticket_provider(source.clone())
         .with_ticket_provider(target.clone());
     let registry =
-        hosted_provider_registry(&injected, "external-source", "external-source").unwrap();
+        hosted_provider_registry(&injected, "external-source", "external-source", false).unwrap();
     let descriptor = registry.get("external-source").unwrap().descriptor();
     assert_eq!(descriptor.provider, "gitlab");
     assert!(descriptor.default);
@@ -454,7 +454,7 @@ async fn hs2_djwtb0_routing_and_missing(
         vec![connection(local, "git", true, MISSING_ACCOUNT)],
     );
     assert_eq!(
-        hosted_provider_registry(state, local, destination)
+        hosted_provider_registry(state, local, destination, false)
             .unwrap()
             .get(local)
             .unwrap()
@@ -474,7 +474,7 @@ async fn hs2_djwtb0_routing_and_missing(
     assert_eq!(collision.counts(), [0; 3]);
     config.set_disabled(local, false).unwrap();
     assert_eq!(
-        hosted_provider_registry(&overridden, local, destination)
+        hosted_provider_registry(&overridden, local, destination, false)
             .unwrap()
             .get(local)
             .unwrap()
@@ -504,7 +504,7 @@ async fn hs2_djwtb0_routing_and_missing(
         config,
         vec![connection(local, "git", true, MISSING_ACCOUNT)],
     );
-    let winner = hosted_provider_registry(&git_state, local, destination)
+    let winner = hosted_provider_registry(&git_state, local, destination, false)
         .unwrap()
         .get(local)
         .unwrap();
@@ -549,7 +549,7 @@ async fn hs2_djwtb0_routing_and_missing(
             config,
             vec![connection(SKIPPED, "git", flag, MISSING_ACCOUNT)],
         );
-        let registry = hosted_provider_registry(&git_state, SKIPPED, destination).unwrap();
+        let registry = hosted_provider_registry(&git_state, SKIPPED, destination, false).unwrap();
         assert!(
             matches!(registry.get(SKIPPED), Err(ProviderError::UnknownConnection(id)) if id == SKIPPED)
         );

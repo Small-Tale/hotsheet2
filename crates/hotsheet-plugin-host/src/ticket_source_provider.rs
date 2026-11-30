@@ -17,7 +17,9 @@ use hotsheet_ticketing::advisory_claim::{
 };
 use hotsheet_ticketing::checkout_order::MergeKey;
 use hotsheet_ticketing::ops::{NoteEditInput, NoteMetadataInput};
-use hotsheet_ticketing::provider::{ISSUE_CHANGED_SINCE_READ, ProviderMutationTiming};
+use hotsheet_ticketing::provider::{
+    ISSUE_CHANGED_SINCE_READ, ProviderMutationTiming, canonical_native_id_matches,
+};
 use hotsheet_ticketing::store::AttachmentMarkup;
 use hotsheet_ticketing::wire::{ApiAttachment, ApiTicket};
 use hotsheet_ticketing::{
@@ -610,6 +612,20 @@ impl TicketProvider for RuntimeTicketProvider {
         )?;
         decode_ticket(self.connection_id(), reply)
             .map_err(|error| self.error(native_id, capability, error))
+    }
+
+    fn get_transfer_source(&self, native_id: &str) -> Result<(ApiTicket, String), ProviderError> {
+        let ticket = self.get_detail(native_id)?;
+        if ticket.native_id.trim().is_empty()
+            || !canonical_native_id_matches(&self.descriptor.provider, native_id, &ticket.native_id)
+        {
+            return Err(ProviderError::Conflict {
+                ticket: native_id.into(),
+                message: "provider returned an unrelated native id".into(),
+            });
+        }
+        let canonical_id = ticket.native_id.clone();
+        Ok((ticket, canonical_id))
     }
 
     fn resolve_native_id(&self, native_id: &str) -> Result<String, ProviderError> {

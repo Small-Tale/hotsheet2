@@ -49,6 +49,15 @@ impl TicketRef {
     }
 }
 
+/// Check identity when a provider accepts more than one spelling of a native id.
+pub fn canonical_native_id_matches(provider: &str, requested: &str, returned: &str) -> bool {
+    // For numeric providers the issue number defines identity in its repository.
+    !matches!(provider, "github" | "gitlab")
+        || requested
+            .parse::<u64>()
+            .is_ok_and(|id| returned.parse::<u64>().ok() == Some(id))
+}
+
 /// Stable connection id for a git store, shared by CLI/MCP/server surfaces.
 pub fn git_connection_id(store: &FsStore) -> String {
     let root = hotsheet_sync::paths::canonicalize(store.root())
@@ -1269,6 +1278,11 @@ pub trait TicketProvider: Send + Sync {
     /// Read detail through an input spelling accepted by the provider.
     fn get_detail(&self, native_id: &str) -> Result<ApiTicket, ProviderError> {
         self.get(native_id)
+    }
+
+    /// Return the source detail and the id to use for subsequent transfer operations.
+    fn get_transfer_source(&self, native_id: &str) -> Result<(ApiTicket, String), ProviderError> {
+        self.get(native_id).map(|ticket| (ticket, native_id.into()))
     }
 
     /// Resolve an input spelling through the provider before storing a qualified reference.
@@ -2603,6 +2617,7 @@ pub fn copy_between(
     }
     registry.with_transfer_operation(operation_id, || {
         copy_locked(registry, source, destination_connection, operation_id, now)
+            .map(|(outcome, _)| outcome)
     })
 }
 
@@ -2613,10 +2628,10 @@ fn copy_locked(
     destination_connection: &str,
     operation_id: &str,
     now: Timestamp,
-) -> Result<TransferOutcome, TransferError> {
+) -> Result<(TransferOutcome, String), TransferError> {
     let source_provider = registry.get(&source.connection_id)?;
     let destination = registry.get(destination_connection)?;
-    let ticket = source_provider.get(&source.native_id)?;
+    let (ticket, source_native_id) = source_provider.get_transfer_source(&source.native_id)?;
     let capabilities = destination.descriptor().capabilities;
     let attachments = ticket.attachments.clone();
     if attachments
@@ -2821,7 +2836,7 @@ fn copy_locked(
         }
     }
     for attachment in attachments {
-        let bytes = source_provider.attachment_bytes(&source.native_id, &attachment.id)?;
+        let bytes = source_provider.attachment_bytes(&source_native_id, &attachment.id)?;
         destination.add_attachment(&created.native_id, attachment, bytes)?;
     }
     if !ticket.assignees.is_empty() || !ticket.review_requests.is_empty() {
@@ -2832,15 +2847,18 @@ fn copy_locked(
             ticket.review_requests,
         )?;
     }
-    Ok(TransferOutcome {
-        operation_id: operation_id.into(),
-        source,
-        destination: TicketRef {
-            connection_id: destination_connection.into(),
-            native_id: created.native_id,
+    Ok((
+        TransferOutcome {
+            operation_id: operation_id.into(),
+            source,
+            destination: TicketRef {
+                connection_id: destination_connection.into(),
+                native_id: created.native_id,
+            },
+            moved: false,
         },
-        moved: false,
-    })
+        source_native_id,
+    ))
 }
 
 pub fn move_between(
@@ -2865,15 +2883,15 @@ pub fn move_between(
     // One lock spans the copy and the source step, so a concurrent retry of the same
     // operation waits for the first attempt instead of interleaving with it.
     registry.with_transfer_operation(operation_id, || {
-        let mut outcome = copy_locked(
+        let (mut outcome, source_native_id) = copy_locked(
             registry,
-            source.clone(),
+            source,
             destination_connection,
             operation_id,
             now.clone(),
         )?;
         removal
-            .apply(source_provider.as_ref(), &source.native_id, now)
+            .apply(source_provider.as_ref(), &source_native_id, now)
             .map_err(|error| TransferError::SourceCloseFailed {
                 destination: outcome.destination.qualified(),
                 message: error.to_string(),

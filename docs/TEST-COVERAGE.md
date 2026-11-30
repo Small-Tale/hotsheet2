@@ -3102,6 +3102,14 @@ that the retry waits and sees a disabled source, a different operation finishes
 independently, and replay after re-enabling reuses the destination. The registry
 unit case also checks server isolation and retired lock cleanup.
 
+The relocated-server test `hs2_w5zbnh_hosted_copy_and_move_select_approved_providers`
+checks native, older approved, and current approved connections. It tests an
+attachment copy through separate synthetic endpoints, retains the entered alias
+in destination provenance, refuses unconfirmed moves, and resumes one partial
+move per package mode without creating another destination. The synthetic Jira
+endpoint checks the selected ID spelling and label-only retirement. A native Git
+source also exercises an independently selected approved destination.
+
 The fixture owns real Git ticket stores and synthetic credentials only after compiled
 capability checks. Exact disabled 409 responses, provider ticket-method counters and
 unchanged bytes/counts support the intended refusal. Native credential reads are not

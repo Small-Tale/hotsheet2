@@ -403,6 +403,17 @@ staging a write and creates the copied file without the source batch, actor,
 or evidence purpose. Each older package can fall back to its native provider
 before dispatch.
 
+Hosted ticket copy and move choose an approved source and destination while the
+operation lock is held (HS2-W5ZBNH). The source package provides resolved detail
+and attachment reads where the connection supports attachments. A move also uses
+the connection's existing retirement operation, including Jira's label-only
+Trash. The destination package provides create and staged attachment uploads
+where applicable. The host uses the canonical source ID for these provider
+operations and preserves the source spelling supplied in the original transfer
+provenance. An older package without the required capabilities falls back to the
+native route before dispatch. A failed retirement returns the destination so the
+caller can retry with the same operation ID.
+
 Packages with `attachment_delete` can advertise `attachment_delete_ids` for
 checkout deletion. `DeleteAttachment` reports `invalid_native_id` with only
 the affected `native_id` or `attachment_id` field when validation fails. The

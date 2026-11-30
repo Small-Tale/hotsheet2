@@ -176,6 +176,14 @@ The numbered requirements docs (source of truth for behavior; status in
 - [14-metrics-interface.md](14-metrics-interface.md) — Usage/Cost Metrics Interface
 - [15-activity-narration-interface.md](15-activity-narration-interface.md) — Cross-Tool Activity / Narration Interface
 - [16-external-sync-interface.md](16-external-sync-interface.md) — Pluggable Ticket-Provider Interface
+
+  Hosted transfer selection is in `crates/hotsheet-server/src/routes/providers/mod.rs`.
+  `TicketProvider::get_transfer_source` in `crates/hotsheet-ticketing/src/provider.rs`
+  supplies details and the provider dispatch ID. The runtime implementation in
+  `crates/hotsheet-plugin-host/src/ticket_source_provider.rs` resolves and validates
+  the canonical ID while the transfer retains the entered source in provenance
+  (HS2-W5ZBNH).
+
 - [17-ticket-file-format.md](17-ticket-file-format.md) — Ticket File Format — canonical field schema
 - [19-format-compatibility.md](19-format-compatibility.md) — Format and rollout compatibility
 - [20-monorepo-work-scopes.md](20-monorepo-work-scopes.md) — Monorepo work scopes

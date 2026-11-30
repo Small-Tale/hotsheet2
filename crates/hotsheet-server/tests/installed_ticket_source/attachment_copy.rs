@@ -228,11 +228,19 @@ fn serve_copy(listener: &TcpListener, ready: mpsc::Sender<()>) {
             (SOURCE_ALIAS, DESTINATION_ALIAS)
         };
         source_bytes(source);
-        serve_destination(listener, auth, destination, payload.as_bytes());
+        let upload_id =
+            serve_destination(listener, auth, destination, "DEST-43", payload.as_bytes());
+        assert!(upload_id.parse::<hotsheet_model::Ulid>().is_ok());
     }
 }
 
-fn serve_destination(listener: &TcpListener, auth: (&str, &str), path: &str, payload: &[u8]) {
+pub(super) fn serve_destination(
+    listener: &TcpListener,
+    auth: (&str, &str),
+    path: &str,
+    native_id: &str,
+    payload: &[u8],
+) -> String {
     serve_read(
         listener,
         path,
@@ -257,7 +265,7 @@ fn serve_destination(listener: &TcpListener, auth: (&str, &str), path: &str, pay
     serve_read(
         listener,
         path,
-        &attachment_issue_for("DEST-43", &files),
+        &attachment_issue_for(native_id, &files),
         auth,
     );
     serve_read(listener, &format!("{path}/comment"), COMMENTS, auth);
@@ -267,4 +275,5 @@ fn serve_destination(listener: &TcpListener, auth: (&str, &str), path: &str, pay
     })
     .to_string();
     serve_read(listener, path, &snapshot, auth);
+    upload_id
 }

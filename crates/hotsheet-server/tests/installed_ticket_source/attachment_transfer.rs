@@ -22,6 +22,8 @@ use super::{
 mod copy;
 #[path = "attachment_delete.rs"]
 mod deletion;
+#[path = "hosted_transfer.rs"]
+mod hosted;
 #[path = "attachment_markup.rs"]
 mod markup;
 
@@ -293,6 +295,7 @@ fn serve_attachment_uploads(listener: &TcpListener, auth: (&str, &str)) {
         "200 OK",
         &files.to_string(),
     );
+    assert!(upload_id.parse::<hotsheet_model::Ulid>().is_ok());
 
     let (mut stream, _) = listener.accept().unwrap();
     let property = read_synthetic_request(&stream, auth).unwrap();
@@ -324,7 +327,8 @@ fn serve_attachment_uploads(listener: &TcpListener, auth: (&str, &str)) {
     serve_read(listener, ISSUE, &snapshot, auth);
 
     serve_read(listener, ISSUE, &snapshot, auth);
-    receive_multipart(listener, auth, ISSUE, &[], "429 Too Many Requests", "{}");
+    let refused = receive_multipart(listener, auth, ISSUE, &[], "429 Too Many Requests", "{}");
+    assert!(refused.parse::<hotsheet_model::Ulid>().is_ok());
 }
 
 fn receive_multipart(
@@ -348,7 +352,6 @@ fn receive_multipart(
     let mut fields = fields.split("\r\n");
     let boundary = fields.next().unwrap();
     let id = boundary.strip_prefix("------hotsheet-").unwrap();
-    assert!(id.parse::<hotsheet_model::Ulid>().is_ok());
     assert_eq!(
         fields.next().unwrap(),
         format!("Content-Disposition: form-data; name=\"file\"; filename=\"{UPLOAD_FILENAME}\"")

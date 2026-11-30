@@ -21,10 +21,9 @@ use crate::routes::feedback_session::{self, Delivery};
 use crate::routes::groups;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
-    canonical_native_id_matches, connection_disabled, do_provider_close, do_provider_create,
-    do_provider_update, provider_for_collection, provider_for_detail, provider_for_native_id,
-    provider_for_purge, provider_for_restore, provider_timing_headers, provider_transfer_error,
-    read_provider_detail,
+    connection_disabled, do_provider_close, do_provider_create, do_provider_update,
+    provider_for_collection, provider_for_detail, provider_for_native_id, provider_for_purge,
+    provider_for_restore, provider_timing_headers, provider_transfer_error, read_provider_detail,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -38,6 +37,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use hotsheet_model::{CloseReason, Ticket, Ulid};
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::provider::canonical_native_id_matches;
 use hotsheet_ticketing::{
     ApiTicket, FsStore, ProjectTicketRef, ProviderError, STORE_METADATA_FILE, TicketProvider,
     TicketQuery, ops,

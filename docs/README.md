@@ -79,6 +79,10 @@ controlled-close flush for large pending draft strings (HS2-E0H7S0). See the
 
 **GitHub pagination boundary (HS2-TAG2ZP):** selected API origins and explicit ports constrain authenticated next-page requests; Enterprise cursor path scope remains enforced, with explicit cycle and request-budget errors. See [external provider requirements](16-external-sync-interface.md).
 
+The provider review branch routes hosted ticket copy and move through approved
+packages while retaining the entered source reference on replay (HS2-W5ZBNH).
+See [the plugin protocol](38-plugin-protocol.md).
+
 **Advisory external claims (HS2-BPKM76):** Jira issue properties support backend
 process-claim reconciliation and a durable provisional headless/server path. GitHub,
 GitLab, and Jira can assign the current credential user. Exclusive external leases remain

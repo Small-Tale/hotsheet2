@@ -22,9 +22,10 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use hotsheet_model::Ulid;
-use hotsheet_plugin_host::RuntimeTicketProvider;
+use hotsheet_plugin_host::{PluginHost, RuntimeTicketProvider};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::MergeKey;
+use hotsheet_ticketing::provider::canonical_native_id_matches;
 use hotsheet_ticketing::wire::ApiAttachment;
 use hotsheet_ticketing::{
     ApiTicket, FsStore, GitProvider, ProviderConnection, ProviderError, ProviderRegistry,
@@ -944,6 +945,7 @@ pub(crate) fn hosted_provider_registry(
     state: &AppState,
     source: &str,
     destination: &str,
+    retire_source: bool,
 ) -> Result<ProviderRegistry, ApiError> {
     // HS2-6H8ZY6: unrelated source authority cannot veto an explicitly selected transfer.
     let selected = |id: &str| id == source || id == destination;
@@ -981,11 +983,17 @@ pub(crate) fn hosted_provider_registry(
             .map_err(connection_credential_error)?;
         let token = connection_token(&read)?;
         read.check().map_err(connection_credential_error)?;
+        let provider = hosted_transfer_provider(
+            state,
+            &connection,
+            token,
+            connection.id == source,
+            connection.id == destination,
+            retire_source,
+        )?;
+        read.check().map_err(connection_credential_error)?;
         registry
-            .register(
-                hotsheet_extsync::live_provider(&connection, token)
-                    .map_err(provider_transfer_error)?,
-            )
+            .register(provider)
             .map_err(provider_transfer_error)?;
         reads.push(read);
     }
@@ -1017,6 +1025,42 @@ pub(crate) fn hosted_provider_registry(
     let current = config.load().map_err(provider_transfer_error)?;
     admit_selected_transfers(&current, &winners, source, destination)?;
     Ok(registry)
+}
+
+fn hosted_transfer_provider(
+    state: &AppState,
+    connection: &ProviderConnection,
+    token: String,
+    source: bool,
+    destination: bool,
+    retire_source: bool,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    if let Some(host) = approved_provider_host(state, connection) {
+        let provider = hotsheet_extsync::open_runtime_provider(host, connection, token.clone())
+            .map_err(provider_transfer_error)?;
+        let capabilities = provider.descriptor().capabilities;
+        let native = hotsheet_extsync::descriptor(connection)
+            .map_err(provider_transfer_error)?
+            .capabilities;
+        let can_retire = if native.close {
+            capabilities.close
+        } else {
+            !capabilities.close && native.update && capabilities.update
+        };
+        let supported_source = !source
+            || (provider.supports_resolved_get()
+                && (!native.attachments
+                    || (capabilities.attachments && provider.supports_attachment_read()))
+                && (!retire_source || can_retire));
+        let supported_destination = !destination
+            || (capabilities.create
+                && (!native.attachments
+                    || (capabilities.attachments && provider.supports_attachment_upload())));
+        if supported_source && supported_destination {
+            return Ok(provider);
+        }
+    }
+    hotsheet_extsync::live_provider(connection, token).map_err(provider_transfer_error)
 }
 
 pub(crate) fn provider_for(
@@ -1224,14 +1268,7 @@ fn resolve_provider_selection(
     // Resolve the current credential in the host before launching an installed process.
     let kind = read.connection().provider.as_str();
     if route != ProviderRoute::Native
-        && matches!(kind, "github" | "gitlab" | "jira")
-        && state.injected_providers.get(connection_id).is_err()
-        && let Some(host) = hotsheet_plugin_host::PluginHost::approved_installed_ticket_source(
-            state.machine_home(),
-            "hotsheet-server",
-            env!("CARGO_PKG_VERSION"),
-            &read.connection().provider,
-        )
+        && let Some(host) = approved_provider_host(state, read.connection())
     {
         let token = connection_token(&read)?;
         let provider =
@@ -1288,6 +1325,23 @@ fn resolve_provider_selection(
         return native_provider_from_read(state, &read, token).map(ProviderSelection::Native);
     }
     provider_from_read(state, &read).map(ProviderSelection::Native)
+}
+
+fn approved_provider_host(
+    state: &AppState,
+    connection: &ProviderConnection,
+) -> Option<Arc<PluginHost>> {
+    if !matches!(connection.provider.as_str(), "github" | "gitlab" | "jira")
+        || state.injected_providers.get(&connection.id).is_ok()
+    {
+        return None;
+    }
+    PluginHost::approved_installed_ticket_source(
+        state.machine_home(),
+        "hotsheet-server",
+        env!("CARGO_PKG_VERSION"),
+        &connection.provider,
+    )
 }
 
 /// HS2-6H8ZY6: resolve using the caller's original source proof, including on
@@ -1410,14 +1464,6 @@ fn unrelated_native_id(id: &str) -> ProviderError {
         ticket: id.into(),
         message: "provider returned an unrelated native id".into(),
     }
-}
-
-pub(crate) fn canonical_native_id_matches(provider: &str, requested: &str, returned: &str) -> bool {
-    // For numeric providers the issue number defines identity in its repository.
-    !matches!(provider, "github" | "gitlab")
-        || requested
-            .parse::<u64>()
-            .is_ok_and(|id| returned.parse::<u64>().ok() == Some(id))
 }
 
 pub(crate) fn provider_read_query(
@@ -1564,28 +1610,11 @@ fn attachment_copy_source(
     source: ProviderSelection,
     reference: &AttachmentCopyRef,
 ) -> Result<(Arc<dyn TicketProvider>, ApiTicket, String), ApiError> {
-    match source {
-        ProviderSelection::Native(provider) => {
-            let ticket = provider
-                .get(&reference.native_id)
-                .map_err(provider_transfer_error)?;
-            Ok((provider, ticket, reference.native_id.clone()))
-        }
-        ProviderSelection::Installed(provider) => {
-            let ticket = provider
-                .get_detail(&reference.native_id)
-                .map_err(provider_transfer_error)?;
-            validate_resolved_detail(
-                &reference.connection_id,
-                &provider.descriptor().provider,
-                &reference.native_id,
-                &ticket,
-            )
-            .map_err(provider_transfer_error)?;
-            let canonical = ticket.native_id.clone();
-            Ok((provider, ticket, canonical))
-        }
-    }
+    let provider = source.into_provider();
+    let (ticket, canonical) = provider
+        .get_transfer_source(&reference.native_id)
+        .map_err(provider_transfer_error)?;
+    Ok((provider, ticket, canonical))
 }
 
 pub(crate) fn provider_transfer_error(error: impl std::fmt::Display + 'static) -> ApiError {
