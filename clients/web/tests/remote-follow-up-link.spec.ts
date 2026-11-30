@@ -72,7 +72,12 @@ const row = (native: string, slug: string, title: string) => ({
   updated_at: '2026-11-01T00:00:00Z',
 });
 const source = {
-    ...row('remote-source', 'HS2-RMTSRC', 'Synthetic remote follow-up source'),
+    ...row(
+      'remote-source',
+      'HS2-RMTSRC',
+      'Check that the synthetic follow-up from the remote reader opens the paired project ' +
+        'and keeps its confirmation available after switching from a phone back to the desktop layout',
+    ),
     follow_ups: [
       { project_id: checkout, connection_id: 'git-local', native_id: 'remote-target' },
       { project_id: 'elsewhere-d4e5f6', connection_id: 'git-local', native_id: 'remote-other' },
@@ -265,8 +270,13 @@ async function remoteFixture(page: Page) {
   return { ticketReads };
 }
 
-test('a remote tab opens a follow-up recorded with the host checkout id (HS2-4SPTA4)', async ({ page }) => {
+test('a remote tab opens a follow-up recorded with the host checkout id (HS2-4SPTA4)', async ({
+  page,
+  browserName,
+}) => {
   const { ticketReads } = await remoteFixture(page);
+  const colorScheme = browserName === 'webkit' ? 'dark' : 'light';
+  await page.emulateMedia({ colorScheme });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await expect(page.getByRole('tab', { name: /^alpha/ })).toBeVisible();
@@ -302,6 +312,8 @@ test('a remote tab opens a follow-up recorded with the host checkout id (HS2-4SP
   const offer = page.getByRole('alertdialog').or(page.getByRole('dialog', { name: /from studio\?/ }));
   await rows.filter({ hasText: 'HS2-RMTOTH' }).click();
   await expect(offer).toContainText('Open Elsewhere from studio?');
+  const request = await offer.getAttribute('data-confirmation-id');
+  expect(request).toBeTruthy();
   for (const [name, width, height] of [
     ['wide', 1440, 900],
     ['medium', 1024, 768],
@@ -309,12 +321,34 @@ test('a remote tab opens a follow-up recorded with the host checkout id (HS2-4SP
     ['wide-again', 1440, 900],
   ] as const) {
     await page.setViewportSize({ width, height });
-    await expect(offer.getByRole('button', { name: 'Open Project' })).toBeInViewport();
-    await page.screenshot({ path: `target/visual-captures/hs2-4jtetr-offer-${name}.png`, animations: 'disabled' });
+    await page.emulateMedia({
+      colorScheme: name === 'narrow' ? (colorScheme === 'light' ? 'dark' : 'light') : colorScheme,
+    });
+    await expect(offer).toHaveAttribute('data-confirmation-id', request ?? '');
+    for (const label of ['Cancel', 'Open Project']) {
+      const button = offer.getByRole('button', { name: label, exact: true });
+      await expect(button).toBeInViewport();
+      await expect
+        .poll(
+          () =>
+            button.evaluate((node) => {
+              const { x, y, width, height } = node.getBoundingClientRect();
+              return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+            }),
+          { message: `${label} is the foreground hit target at ${name} (${width}px)` },
+        )
+        .toBe(true);
+    }
+    await expect.poll(() => offer.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+    await page.screenshot({
+      path: `target/visual-captures/hs2-s9qn5b-reader-${test.info().project.name}-${name}.png`,
+      animations: 'disabled',
+    });
   }
   // Cancel opens nothing.
   await offer.getByRole('button', { name: 'Cancel' }).click();
   await expect(offer).toHaveCount(0);
+  await expect.poll(() => reader.evaluate((node) => node.contains(document.activeElement))).toBe(true);
   await expect(page.getByRole('tab', { name: /studio · Elsewhere/ })).toHaveCount(0);
   // Opening it adds the host's project as a tab and opens the ticket there.
   await rows.filter({ hasText: 'HS2-RMTOTH' }).click();

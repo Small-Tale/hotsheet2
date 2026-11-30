@@ -1,8 +1,11 @@
 import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Checkbox } from '@kerfjs/ui/checkbox';
+import { ListInsetText } from '@kerfjs/ui/list-inset-text';
 import { Row } from '@kerfjs/ui/row';
 import { Select } from '@kerfjs/ui/select';
+import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
+import { Text } from '@kerfjs/ui/text';
 import { delegate, signal } from 'kerfjs';
 import { action } from 'kerfjs/actions';
 import { createScope } from 'kerfjs/scope';
@@ -18,6 +21,9 @@ import { syncSettingsControls } from './settings-controls';
 
 const ask = action('demo-open-confirmation');
 const askTwice = action('demo-open-two-confirmations');
+const openReader = action('demo-open-confirmation-reader');
+const askFromReader = action('demo-ask-from-confirmation-reader');
+const readerId = 'demo-confirmation-reader';
 
 /** The production workflow, its dialog, and its wiring over demo-only questions (HS2-6S1346). */
 const confirmation = createConfirmation();
@@ -26,6 +32,7 @@ export const confirmationDialogSettings = {
   tone: signal<'danger' | 'brand'>('danger'),
   message: signal(true),
   cancelLabel: signal(false),
+  readerOpen: signal(false),
   event: signal(''),
 };
 
@@ -55,6 +62,7 @@ export function resetConfirmationDialogDemo(root: ParentNode): void {
   confirmationDialogSettings.tone.value = 'danger';
   confirmationDialogSettings.message.value = true;
   confirmationDialogSettings.cancelLabel.value = false;
+  confirmationDialogSettings.readerOpen.value = false;
   confirmationDialogSettings.event.value = '';
   syncSettingsControls(root, 'confirmation-dialog', {
     values: { tone: 'danger' },
@@ -63,6 +71,7 @@ export function resetConfirmationDialogDemo(root: ParentNode): void {
 }
 
 export function ConfirmationDialogDemo() {
+  const activeReaderId = confirmationDialogSettings.readerOpen.value ? readerId : undefined;
   return (
     <>
       <CatalogExample label="Interactive">
@@ -71,8 +80,27 @@ export function ConfirmationDialogDemo() {
           <Button emphasis="secondary" action={askTwice.value}>
             Ask Twice…
           </Button>
+          <Button emphasis="secondary" action={openReader.value}>
+            Open Ticket Reader…
+          </Button>
         </Row>
-        <ConfirmationDialog request={confirmation.current.value} />
+        {activeReaderId ? (
+          <DialogSurface
+            label="Ticket Reader"
+            bodyInset="none"
+            rootAttributes={{
+              'data-key': activeReaderId,
+              'data-demo-confirmation-reader': '',
+              'data-controlled-open': 'true',
+            }}
+            footer={<Button action={askFromReader.value}>Open Linked Project…</Button>}
+          >
+            <ListInsetText>
+              <Text flush>Follow-Up Tickets</Text>
+            </ListInsetText>
+          </DialogSurface>
+        ) : null}
+        <ConfirmationDialog request={confirmation.current.value} activeReaderId={activeReaderId} />
       </CatalogExample>
       <DemoEvent>{confirmationDialogSettings.event.value}</DemoEvent>
     </>
@@ -115,6 +143,25 @@ function wireConfirmationDialogDemo(root: HTMLElement): () => void {
       });
     }),
   );
+  scope.add(
+    delegate(root, 'click', openReader.selector, () => {
+      confirmationDialogSettings.readerOpen.value = true;
+    }),
+  );
+  scope.add(
+    delegate(root, 'click', askFromReader.selector, () => {
+      void confirmation
+        .request({ title: 'Open Elsewhere from studio?', confirmLabel: 'Open Project' })
+        .then((confirmed) => {
+          report('Follow-up', confirmed);
+        });
+    }),
+  );
+  scope.add(
+    delegate(root, 'kui-request-close', '[data-demo-confirmation-reader]', () => {
+      confirmationDialogSettings.readerOpen.value = false;
+    }),
+  );
   // Two concurrent requests show one after the other and settle independently.
   scope.add(
     delegate(root, 'click', askTwice.selector, () => {
@@ -137,6 +184,7 @@ function wireConfirmationDialogDemo(root: HTMLElement): () => void {
   );
   return () => {
     confirmation.cancelAll();
+    confirmationDialogSettings.readerOpen.value = false;
     scope.dispose();
   };
 }

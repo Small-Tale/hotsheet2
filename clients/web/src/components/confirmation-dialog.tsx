@@ -17,68 +17,75 @@ const MESSAGE_ID = 'confirmation-dialog-message';
  * "Actions, feedback, and dialogs". `createConfirmation` owns the request; `wireConfirmation`
  * answers it from the buttons, Escape, or the close button.
  */
-export function ConfirmationDialog({ request }: { request?: ConfirmationRequest }) {
+export function ConfirmationDialog({
+  request,
+  activeReaderId,
+}: {
+  request?: ConfirmationRequest;
+  activeReaderId?: string;
+}) {
   if (!request) return null;
-  const key = `confirmation-dialog-${String(request.id)}`;
+  // HS2-S9QN5B: when a native reader enters or leaves the stack, present the
+  // pending confirmation again above it. Its request ID still answers the same question.
+  const readerKey = activeReaderId ? `-${activeReaderId}` : '';
+  const key = `confirmation-dialog-${String(request.id)}${readerKey}`;
   return (
-    <div data-key={key}>
-      <DialogSurface
-        label={request.title}
-        alert
-        describedBy={request.message ? MESSAGE_ID : undefined}
-        // HS2-E9VVQF: three actions need the default width; a phone wraps them.
-        size={request.alternateLabel ? 'medium' : 'small'}
-        bodyInset="none"
-        viewportGutter={remify(16)}
-        rootAttributes={{
-          'data-key': key,
-          ...CONFIRMATION_TARGETS.dialog.attrs,
-          'data-confirmation-id': String(request.id),
-          'data-controlled-open': 'true',
-        }}
-        footer={
-          // The footer row fills the footer so the Spacer separates Cancel from the trailing action.
-          <Row vAlign="middle" gap="xs" flex wrap={Boolean(request.alternateLabel)}>
+    <DialogSurface
+      label={request.title}
+      alert
+      describedBy={request.message ? MESSAGE_ID : undefined}
+      // HS2-E9VVQF: three actions need the default width; a phone wraps them.
+      size={request.alternateLabel ? 'medium' : 'small'}
+      bodyInset="none"
+      viewportGutter={remify(16)}
+      rootAttributes={{
+        'data-key': key,
+        ...CONFIRMATION_TARGETS.dialog.attrs,
+        'data-confirmation-id': String(request.id),
+        'data-controlled-open': 'true',
+      }}
+      footer={
+        // The footer row fills the footer so the Spacer separates Cancel from the trailing action.
+        <Row vAlign="middle" gap="xs" flex wrap={Boolean(request.alternateLabel)}>
+          <Button
+            type="button"
+            emphasis="secondary"
+            action={CONFIRMATION_ACTIONS.cancel.value}
+            rootAttributes={{ 'data-confirmation-id': String(request.id) }}
+          >
+            {request.cancelLabel ?? 'Cancel'}
+          </Button>
+          <Spacer flex />
+          {/* HS2-E9VVQF: a negative way ahead precedes the positive one. */}
+          {request.alternateLabel ? (
             <Button
               type="button"
               emphasis="secondary"
-              action={CONFIRMATION_ACTIONS.cancel.value}
+              action={CONFIRMATION_ACTIONS.alternate.value}
               rootAttributes={{ 'data-confirmation-id': String(request.id) }}
             >
-              {request.cancelLabel ?? 'Cancel'}
+              {request.alternateLabel}
             </Button>
-            <Spacer flex />
-            {/* HS2-E9VVQF: a negative way ahead precedes the positive one. */}
-            {request.alternateLabel ? (
-              <Button
-                type="button"
-                emphasis="secondary"
-                action={CONFIRMATION_ACTIONS.alternate.value}
-                rootAttributes={{ 'data-confirmation-id': String(request.id) }}
-              >
-                {request.alternateLabel}
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              tone={request.tone ?? 'brand'}
-              action={CONFIRMATION_ACTIONS.confirm.value}
-              rootAttributes={{ 'data-confirmation-id': String(request.id) }}
-            >
-              {request.confirmLabel}
-            </Button>
-          </Row>
-        }
-      >
-        {/* ListInsetText puts the message on the title's 17px text edge. */}
-        {request.message ? (
-          <ListInsetText>
-            <Text flush id={MESSAGE_ID}>
-              {request.message}
-            </Text>
-          </ListInsetText>
-        ) : null}
-      </DialogSurface>
-    </div>
+          ) : null}
+          <Button
+            type="button"
+            tone={request.tone ?? 'brand'}
+            action={CONFIRMATION_ACTIONS.confirm.value}
+            rootAttributes={{ 'data-confirmation-id': String(request.id) }}
+          >
+            {request.confirmLabel}
+          </Button>
+        </Row>
+      }
+    >
+      {/* ListInsetText puts the message on the title's 17px text edge. */}
+      {request.message ? (
+        <ListInsetText>
+          <Text flush id={MESSAGE_ID}>
+            {request.message}
+          </Text>
+        </ListInsetText>
+      ) : null}
+    </DialogSurface>
   );
 }

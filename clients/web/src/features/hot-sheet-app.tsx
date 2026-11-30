@@ -643,7 +643,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         <TicketBlockerDialog
           state={ticketBlockerDialog.value?.readerScope === undefined ? ticketBlockerDialog.value : undefined}
         />
-        <ConfirmationDialog request={confirmation.current.value} />
+        <ConfirmationDialog request={confirmation.current.value} activeReaderId={activeReaderId} />
         <QuickTicketComposer
           expanded={composerExpanded.value}
           title={composerTitle.value}

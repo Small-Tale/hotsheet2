@@ -208,6 +208,18 @@ describe('shared in-app confirmation (HS2-6S1346)', () => {
     expect(plain).not.toContain('alternate-confirmation');
   });
 
+  it('HS2-S9QN5B renews presentation for the active reader while preserving the same request', () => {
+    const request = { id: 10, title: 'Open the linked project?', confirmLabel: 'Open Project' };
+    for (const activeReaderId of [undefined, 'workspace-reader', 'linked-reader', undefined]) {
+      const markup = String(ConfirmationDialog({ request, activeReaderId }));
+      const key = activeReaderId ? `confirmation-dialog-10-${activeReaderId}` : 'confirmation-dialog-10';
+      expect(markup).toMatch(/^<dialog\b/);
+      expect(markup.slice(0, markup.indexOf('>'))).toContain(`data-key="${key}"`);
+      expect(markup).toContain('data-confirmation-id="10"');
+      expect(markup).toContain('Open the linked project?');
+    }
+  });
+
   it('HS2-E9VVQF: choose answers confirm, alternate or cancel; a plain request never shows the alternate', async () => {
     registrations.length = 0;
     const confirmation = createConfirmation({ focused: () => undefined });

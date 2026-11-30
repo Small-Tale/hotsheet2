@@ -11418,7 +11418,7 @@ test('answers the shared ConfirmationDialog demo through production wiring, one 
   const ask = page.getByRole('button', { name: 'Ask…' }),
     dialog = page.getByRole('alertdialog', { name: 'Delete the old Hot Sheet 1 files?' }),
     event = page.locator('[data-demo-event]');
-  await ask.click();
+  await ask.press('Enter');
   await expect(dialog).toHaveAccessibleDescription(
     'This deletes the old Hot Sheet 1 files from this project. Backups are kept.',
   );
@@ -11450,4 +11450,18 @@ test('answers the shared ConfirmationDialog demo through production wiring, one 
   await ask.click();
   await expect(dialog).toContainText('Backups are kept.');
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await page.getByRole('button', { name: 'Open Ticket Reader…' }).click();
+  const reader = page.getByRole('dialog', { name: 'Ticket Reader' });
+  const openLinkedProject = reader.getByRole('button', { name: 'Open Linked Project…' });
+  const followUp = page.getByRole('alertdialog', { name: 'Open Elsewhere from studio?' });
+  await openLinkedProject.press('Enter');
+  await followUp.getByRole('button', { name: 'Cancel' }).click();
+  await expect(followUp).toHaveCount(0);
+  await expect(reader).toBeVisible();
+  await expect(openLinkedProject).toBeFocused();
+  await expect(event).toHaveText('Follow-up: cancelled');
+  await page.keyboard.press('Escape');
+  await expect(reader).toHaveCount(0);
 });
