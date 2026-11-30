@@ -1,4 +1,4 @@
-import { type Browser, type BrowserType, type LaunchOptions, test } from '@playwright/test';
+import { type Browser, type BrowserType, type LaunchOptions, test, webkit } from '@playwright/test';
 
 import { acquireBrowserSlot, DEFAULT_WAIT_MS } from '../scripts/browser-slots.mjs';
 
@@ -34,3 +34,13 @@ export function slotted(engine: BrowserType) {
     },
   };
 }
+
+/**
+ * HS2-FBHPYH: a worker that opens spec-owned WebKit contexts must not inherit
+ * Playwright's already-launched default browser from an earlier file. A worker
+ * fixture gives these specs a separate worker group while each test still owns
+ * its launch, contexts, and close.
+ */
+export const manualWebKitTest = test.extend<object, { manualWebKit: ReturnType<typeof slotted> }>({
+  manualWebKit: [slotted(webkit), { scope: 'worker' }],
+});

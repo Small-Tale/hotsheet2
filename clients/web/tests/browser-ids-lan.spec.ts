@@ -1,7 +1,7 @@
-import { expect, test, webkit } from '@playwright/test';
+import { expect } from '@playwright/test';
 
 import type { FullTicket, ToolConnection } from '../src/api';
-import { slotted } from './browser-slot';
+import { manualWebKitTest as test } from './browser-slot';
 import { insecureOriginProxy, remoteOrigin } from './insecure-origin';
 import { backOnPhone, phoneTicketView } from './phone-stack';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -9,6 +9,7 @@ import { proxyFetch, realTicketServer } from './real-ticket-server';
 for (const width of [390, 1280]) {
   test(`WebKit LAN identities survive draft, attachment, group and chat transitions at ${width}px (HS2-76ZR5P)`, async ({
     baseURL,
+    manualWebKit,
   }, testInfo) => {
     test.setTimeout(120_000);
     const cleanups: Array<() => Promise<unknown>> = [];
@@ -17,7 +18,7 @@ for (const width of [390, 1280]) {
       cleanups.push(server.stop);
       const proxy = await insecureOriginProxy(baseURL!, server);
       cleanups.push(proxy.close);
-      const browser = await slotted(webkit).launch();
+      const browser = await manualWebKit.launch();
       cleanups.push(() => browser.close());
       const context = await browser.newContext({
         proxy: { server: proxy.url },

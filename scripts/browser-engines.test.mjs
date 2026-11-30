@@ -61,6 +61,15 @@ test('HS2-HW6VED specs report launched engines, browserName overrides and whole-
   assert.deepEqual(specEngines("test.skip(browserName !== 'chromium', 'x');\ntest('a', () => {});").optIn, []);
 });
 
+test('HS2-FBHPYH recognizes manual WebKit fixture launches without a raw engine import', () => {
+  const fixture = "import { manualWebKitTest as test } from './browser-slot';";
+  assert.deepEqual(specEngines(fixture).launched, []);
+  assert.deepEqual(
+    specEngines(`${fixture}\ntest('lan', async ({ manualWebKit }) => { await manualWebKit.launch(); });`).launched,
+    ['webkit'],
+  );
+});
+
 test('HS2-HW6VED a command resolves npm scripts and ignores non-test Playwright commands', () => {
   const scripts = { 'test:e2e': 'npm run test:fixtures && playwright test', 'test:fixtures': 'node build.mjs' };
   assert.equal(playwrightInvocation('npm run test:e2e', scripts), 'playwright test');

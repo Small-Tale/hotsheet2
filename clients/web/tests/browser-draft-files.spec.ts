@@ -1,17 +1,15 @@
-import { chromium, expect, test, webkit } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 
-import { slotted } from './browser-slot';
+import { manualWebKitTest as test, slotted } from './browser-slot';
 import { insecureOriginProxy, remoteOrigin } from './insecure-origin';
 
-for (const [browserName, engine] of [
-  ['WebKit', webkit],
-  ['Chromium', chromium],
-] as const) {
+for (const browserName of ['WebKit', 'Chromium'] as const) {
   test(`${browserName} LAN draft mutation order survives held byte preparation and cancel (HS2-2HF3H4)`, async ({
     baseURL,
+    manualWebKit,
   }) => {
     const proxy = await insecureOriginProxy(baseURL!),
-      browser = await slotted(engine).launch();
+      browser = browserName === 'WebKit' ? await manualWebKit.launch() : await slotted(chromium).launch();
     try {
       const page = await browser.newPage({ proxy: { server: proxy.url } });
       await page.route(remoteOrigin, (route) =>
@@ -90,9 +88,10 @@ for (const [browserName, engine] of [
 
   test(`${browserName} LAN draft bytes survive reload, invalid records, removal and a further edit (HS2-2HF3H4)`, async ({
     baseURL,
+    manualWebKit,
   }) => {
     const proxy = await insecureOriginProxy(baseURL!),
-      browser = await slotted(engine).launch();
+      browser = browserName === 'WebKit' ? await manualWebKit.launch() : await slotted(chromium).launch();
     try {
       const page = await browser.newPage({ proxy: { server: proxy.url } });
       // Keep the genuine insecure origin and shipped persistence module, without booting another app.

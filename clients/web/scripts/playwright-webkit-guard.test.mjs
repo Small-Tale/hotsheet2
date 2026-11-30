@@ -66,7 +66,18 @@ describe('local WebKit repeat guard (HS2-CKHSM5)', () => {
   it('finds the real spec-launched WebKit files in this package', () => {
     const real = specIndex(fileURLToPath(new URL('..', import.meta.url)));
     const webkit = localWebkitUse({ args: [], env: {}, specs: real }).webkit;
-    expect(webkit).toContain('tests/terminal-safari.spec.ts');
+    expect(webkit).toEqual(
+      expect.arrayContaining([
+        'tests/browser-draft-files.spec.ts',
+        'tests/browser-ids-lan.spec.ts',
+        'tests/terminal-replay.spec.ts',
+        'tests/terminal-safari.spec.ts',
+      ]),
+    );
+    expect(webkit).not.toContain('tests/webkit-memory.spec.ts');
+    expect(
+      localWebkitUse({ args: ['webkit-memory'], env: { HOTSHEET_WEBKIT_MEMORY_PROFILE: '1' }, specs: real }).webkit,
+    ).toEqual(['tests/webkit-memory.spec.ts']);
     expect(webkit).not.toContain('tests/providers.spec.ts');
     expect(webkitRepeatGuard({ argv: runner('--repeat-each=2'), env: {}, specs: real }).refuse).not.toBeNull();
     expect(

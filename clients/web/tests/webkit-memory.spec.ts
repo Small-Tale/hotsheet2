@@ -2,9 +2,9 @@ import { execFile } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
-import { expect, test, webkit } from '@playwright/test';
+import { expect } from '@playwright/test';
 
-import { slotted } from './browser-slot';
+import { manualWebKitTest as test } from './browser-slot';
 import { insecureOriginProxy, remoteOrigin } from './insecure-origin';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -24,7 +24,10 @@ async function webContentRss() {
   );
 }
 
-test('profile WebKit memory through a real ticket and terminal session (HS2-2G23X9)', async ({ baseURL }, testInfo) => {
+test('profile WebKit memory through a real ticket and terminal session (HS2-2G23X9)', async ({
+  baseURL,
+  manualWebKit,
+}, testInfo) => {
   test.skip(
     process.platform !== 'darwin' || process.env.HOTSHEET_WEBKIT_MEMORY_PROFILE !== '1',
     'Run explicitly on macOS to sample local WebKit processes.',
@@ -34,7 +37,7 @@ test('profile WebKit memory through a real ticket and terminal session (HS2-2G23
   const server = await realTicketServer({
     seed: (fixture) => seedLocalGitTickets(fixture, [{ status: 'started', count: 120 }]).then(() => undefined),
   });
-  const browser = await slotted(webkit).launch();
+  const browser = await manualWebKit.launch();
   const proxy = await insecureOriginProxy(baseURL!, server);
   const context = await browser.newContext({
     proxy: { server: proxy.url },

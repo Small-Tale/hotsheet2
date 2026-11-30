@@ -1,11 +1,12 @@
 // HS2-M6TZB5: the browser slot pool across separate processes, through the real target/debug
 // hotsheet-cli and its local resource-claim backend in an isolated machine home. Each holder is a
 // disposable Node process that stands in for a browser; no browser starts. Synthetic data only.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -98,3 +99,38 @@ describe.skipIf(!existsSync(cli) || process.platform === 'win32')('browser slots
     await next.line('released');
   }, 60_000);
 });
+
+it('isolates default and manual WebKit groups in the same one-worker run (HS2-FBHPYH)', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hotsheet-browser-worker-groups-'));
+  const source = (relative) => JSON.stringify(fileURLToPath(new URL(relative, import.meta.url)));
+  try {
+    writeFileSync(
+      join(directory, '01-default.spec.ts'),
+      `import { test } from ${source('../node_modules/@playwright/test/index.mjs')};
+         test('default group', ({ browserName }, { workerIndex }) => {
+           console.log('DEFAULT_WORKER=' + workerIndex + ':' + browserName);
+         });`,
+    );
+    writeFileSync(
+      join(directory, '02-manual.spec.ts'),
+      `import { manualWebKitTest } from ${source('../tests/browser-slot.ts')};
+         manualWebKitTest('manual group', ({ manualWebKit, browserName }, { workerIndex }) => {
+           if (typeof manualWebKit.launch !== 'function') throw new Error('missing manual launch');
+           console.log('MANUAL_WORKER=' + workerIndex + ':' + browserName);
+         });`,
+    );
+    const runner = fileURLToPath(new URL('../node_modules/playwright/cli.js', import.meta.url));
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [runner, 'test', '--browser=webkit', '--workers=1', '--retries=0', '--reporter=line'],
+      { cwd: directory, timeout: 30_000 },
+    );
+    const defaultWorker = stdout.match(/DEFAULT_WORKER=(\d+):webkit/)?.[1];
+    const manualWorker = stdout.match(/MANUAL_WORKER=(\d+):webkit/)?.[1];
+    expect(defaultWorker).toBeDefined();
+    expect(manualWorker).toBeDefined();
+    expect(manualWorker).not.toBe(defaultWorker);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 40_000);

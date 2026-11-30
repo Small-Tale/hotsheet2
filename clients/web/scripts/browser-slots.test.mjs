@@ -356,18 +356,25 @@ describe('WebKit guard with the slot pool (HS2-M6TZB5)', () => {
 });
 
 describe('spec launches go through the slot pool (HS2-M6TZB5)', () => {
-  it('never calls a Playwright BrowserType launch directly in a spec that imports webkit', () => {
+  it('requires an isolated fixture or runner reuse for explicit WebKit launches (HS2-FBHPYH)', () => {
     const directory = fileURLToPath(new URL('../tests/', import.meta.url));
     const offenders = [];
-    let slotted = 0;
+    let manual = 0;
     for (const file of readdirSync(directory).filter((name) => name.endsWith('.spec.ts'))) {
       const text = readFileSync(`${directory}${file}`, 'utf8');
-      if (!/import\s*\{[^}]*\bwebkit\b[^}]*\}\s*from\s*'@playwright\/test'/.test(text)) continue;
-      for (const match of text.matchAll(/\b(?!app\b)([A-Za-z_$][\w$]*)\.launch\(/g))
-        offenders.push(`${file}: ${match[0]}`);
-      slotted += [...text.matchAll(/slotted\(\w+\)\.launch\(/g)].length;
+      if (/import\s*\{[^}]*\bwebkit\b[^}]*\}\s*from\s*'@playwright\/test'/.test(text)) {
+        for (const match of text.matchAll(/\b(?!app\b)([A-Za-z_$][\w$]*)\.launch\(/g))
+          offenders.push(`${file}: ${match[0]}`);
+      }
+      const slotLaunches = text.matchAll(/\bslotted\((\w+)\)\.launch\(/g);
+      if ([...slotLaunches].some(([, engine]) => engine !== 'chromium'))
+        expect(text, file).toMatch(/browserName !== 'webkit'\s*\?\s*await slotted\(webkit\)\.launch\(/);
+      if (text.includes('manualWebKit.launch(')) {
+        expect(text, file).toContain('manualWebKitTest as test');
+        manual += [...text.matchAll(/manualWebKit\.launch\(/g)].length;
+      }
     }
     expect(offenders).toEqual([]);
-    expect(slotted).toBeGreaterThanOrEqual(5);
+    expect(manual).toBeGreaterThanOrEqual(6);
   });
 });

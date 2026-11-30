@@ -1341,9 +1341,13 @@ by every project and worktree on the machine (`clients/web/scripts/browser-slots
   (`HOTSHEET_BROWSER_SLOT_WAIT_MS`); a timeout names each holder's claim, process id, and expiry.
 - A held slot has a 2-minute lease that the holder renews every 40 seconds and releases when its
   browser closes. A crashed holder stops renewing, so its slot frees itself within the lease.
-- A spec that starts WebKit itself calls `slotted(webkit).launch()` from `tests/browser-slot.ts`,
-  never `webkit.launch()`; the wait extends that test's timeout by the time waited.
-  `scripts/browser-slots.test.mjs` fails on a direct launch in any spec that imports `webkit`.
+- A spec that always starts its own WebKit uses `manualWebKitTest` from
+  `tests/browser-slot.ts` and calls its `manualWebKit.launch()` fixture. The worker
+  fixture keeps it in a separate Playwright worker group from default browser
+  fixtures (HS2-FBHPYH). Each test still closes its own browser and contexts. The
+  slot wait extends the active test's timeout by the time waited.
+  `scripts/browser-slots.test.mjs` checks fixture use and rejects a direct launch
+  in any spec that imports `webkit`.
 - `--browser webkit|all` starts one WebKit per worker, so the runner holds one slot per worker
   before any worker starts. It waits for the first, takes any others that are free, and runs that
   many workers. The runner refuses an explicit request above its acquired slots. It resolves

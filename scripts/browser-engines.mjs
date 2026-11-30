@@ -3,7 +3,7 @@
 //
 // `clients/web/playwright.config.ts` declares no `projects` and no `use.browserName`, so a
 // command without `--browser` runs every selected test in Chromium. WebKit runs only where a
-// spec launches it itself (`webkit.launch()`), or where a command passes `--browser=webkit`.
+// spec launches it itself, or where a command passes `--browser=webkit`.
 // Gate plans, receipts and CI evidence report these facts so a handoff cannot describe a
 // focused WebKit group as a full engine matrix. The CI matrix below is pinned to the table in
 // docs/12-code-organization-and-testing.md by scripts/browser-engines.test.mjs.
@@ -37,13 +37,17 @@ export function defaultEngine(configText) {
  */
 export function specEngines(text) {
   const used = /^test\.use\(\{\s*browserName:\s*'(\w+)'/m.exec(text)?.[1] ?? null;
-  const launched = [];
   const imports = /import\s*\{([^}]*)\}\s*from\s*'@playwright\/test'/.exec(text)?.[1] ?? '';
   const names = imports
     .split(',')
     .map((name) => name.trim())
     .filter((name) => !name.startsWith('type '));
-  if (/\.launch\(/.test(text)) for (const engine of ENGINES) if (names.includes(engine)) launched.push(engine);
+  const launchesBrowser = /\.launch\(/.test(text);
+  // HS2-FBHPYH: the worker fixture conceals the raw WebKit import from the selected spec.
+  const launchesFixtureWebKit = /\bmanualWebKit\.launch\(/.test(text);
+  const launched = ENGINES.filter(
+    (engine) => (launchesBrowser && names.includes(engine)) || (engine === 'webkit' && launchesFixtureWebKit),
+  );
   // A spec is opt-in when a file-level skip gates it on an environment flag, or when every
   // test it declares carries such a skip. One gated test inside a larger spec does not count.
   const fileLevel = [];

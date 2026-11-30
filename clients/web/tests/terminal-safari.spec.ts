@@ -1,8 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 
-import { expect, type Locator, type Page, test, webkit } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
-import { slotted } from './browser-slot';
+import { manualWebKitTest as test } from './browser-slot';
 import { insecureOriginProxy, remoteOrigin } from './insecure-origin';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { installTerminalFixture, project } from './terminal-feedback-fixture';
@@ -56,10 +56,11 @@ async function expectPaintedText(page: Page, row: Locator) {
 for (const width of [390, 1280]) {
   test(`WebKit LAN terminal paints replay and live glyphs across lifecycle at ${width}px (HS2-3ZBQDG)`, async ({
     baseURL,
+    manualWebKit,
   }, testInfo) => {
     test.setTimeout(90_000);
     const server = await realTicketServer(),
-      browser = await slotted(webkit).launch(),
+      browser = await manualWebKit.launch(),
       proxy = await insecureOriginProxy(baseURL!, server),
       context = await browser.newContext({
         proxy: { server: proxy.url },
@@ -245,9 +246,10 @@ for (const width of [390, 1280]) {
 
 test('WebKit shows terminal initialization failures instead of an empty black surface (HS2-3ZBQDG)', async ({
   baseURL,
+  manualWebKit,
 }, testInfo) => {
   test.setTimeout(90_000);
-  const browser = await slotted(webkit).launch(),
+  const browser = await manualWebKit.launch(),
     proxy = await insecureOriginProxy(baseURL!),
     context = await browser.newContext({
       proxy: { server: proxy.url },
