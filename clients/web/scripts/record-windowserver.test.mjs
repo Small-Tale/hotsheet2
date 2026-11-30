@@ -9,6 +9,7 @@ import {
   parseBrowserProcesses,
   parseCachedMounts,
   parseDisplayState,
+  parseGpuAllocation,
   parseRecorderArgs,
   parseSensor,
   readUptimeSeconds,
@@ -20,6 +21,7 @@ test('HS2-WQSFQ0 bounds the recording and validates structured workload labels',
   assert.equal(defaults.interval, 5);
   assert.equal(defaults.mountHistory, false);
   assert.equal(defaults.displayProbe, null);
+  assert.equal(defaults.gpuAllocationProbe, null);
   assert.deepEqual(defaults.context, { ticket: null, engine: null, workers: null, reportedSlot: null });
   const options = parseRecorderArgs([
     '--output',
@@ -39,10 +41,13 @@ test('HS2-WQSFQ0 bounds the recording and validates structured workload labels',
     '--mount-history',
     '--display-probe',
     './synthetic-display-probe',
+    '--gpu-allocation-probe',
+    './synthetic-gpu-probe',
   ]);
   assert.equal(options.seconds, 720);
   assert.equal(options.mountHistory, true);
   assert.match(options.displayProbe, /[/\\]synthetic-display-probe$/);
+  assert.match(options.gpuAllocationProbe, /[/\\]synthetic-gpu-probe$/);
   assert.deepEqual(options.context, { ticket: 'HS2-6ABXQJ', engine: 'webkit', workers: 1, reportedSlot: 'webkit-2' });
   assert.throws(() => parseRecorderArgs([]), /--output/);
   for (const [key, value] of [
@@ -54,8 +59,18 @@ test('HS2-WQSFQ0 bounds the recording and validates structured workload labels',
     ['engine', 'private data'],
     ['reported-slot', 'webkit-17'],
     ['display-probe', ' '],
+    ['gpu-allocation-probe', ' '],
   ]) {
     assert.throws(() => parseRecorderArgs(['--output', 'recording.jsonl', '--' + key, value]));
+  }
+});
+
+test('HS2-93325Y retains only one nonnegative safe byte count from the GPU allocation probe', () => {
+  assert.equal(parseGpuAllocation('6250000000\n'), 6250000000);
+  assert.equal(parseGpuAllocation('0\n'), 0);
+  assert.equal(parseGpuAllocation('9007199254740991\n'), Number.MAX_SAFE_INTEGER);
+  for (const input of ['', '-1\n', '1.5\n', '4\n5\n', '123 bytes\n', '9007199254740992\n']) {
+    assert.equal(parseGpuAllocation(input), null, input);
   }
 });
 

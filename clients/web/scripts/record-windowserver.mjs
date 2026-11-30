@@ -14,7 +14,7 @@ const mountLimit = 256;
 const filesystemTypes = new Set(['apfs', 'cd9660', 'exfat', 'hfs', 'msdos', 'ntfs', 'udf']);
 const sampleByteLimit = 64 * 1024 * 1024;
 const usage =
-  'node scripts/record-windowserver.mjs --output FILE [--seconds 3600] [--interval 5] [--ticket HS2-SLUG] [--engine chromium|firefox|webkit|mixed] [--workers N] [--reported-slot webkit-N] [--mount-history] [--display-probe FILE]';
+  'node scripts/record-windowserver.mjs --output FILE [--seconds 3600] [--interval 5] [--ticket HS2-SLUG] [--engine chromium|firefox|webkit|mixed] [--workers N] [--reported-slot webkit-N] [--mount-history] [--display-probe FILE] [--gpu-allocation-probe FILE]';
 
 function integer(input, minimum, maximum, option) {
   const value = /^\d+$/.test(input) ? Number(input) : NaN;
@@ -38,12 +38,15 @@ export function parseRecorderArgs(args) {
       'reported-slot': { type: 'string' },
       'mount-history': { type: 'boolean', default: false },
       'display-probe': { type: 'string' },
+      'gpu-allocation-probe': { type: 'string' },
     },
   });
   if (values.help) return { help: true };
   if (!values.output?.trim()) throw new Error('--output must name a new file.');
   if (values['display-probe'] !== undefined && !values['display-probe'].trim())
     throw new Error('--display-probe must name an executable.');
+  if (values['gpu-allocation-probe'] !== undefined && !values['gpu-allocation-probe'].trim())
+    throw new Error('--gpu-allocation-probe must name an executable.');
   if (values.ticket && !/^HS2-[A-Z0-9]{6}$/.test(values.ticket))
     throw new Error('--ticket must be a Hot Sheet 2 slug.');
   if (values.engine && !['chromium', 'firefox', 'webkit', 'mixed'].includes(values.engine)) {
@@ -58,6 +61,7 @@ export function parseRecorderArgs(args) {
     interval: integer(values.interval, 1, 300, '--interval'),
     mountHistory: values['mount-history'],
     displayProbe: values['display-probe'] ? resolve(values['display-probe']) : null,
+    gpuAllocationProbe: values['gpu-allocation-probe'] ? resolve(values['gpu-allocation-probe']) : null,
     context: {
       ticket: values.ticket ?? null,
       engine: values.engine ?? null,
@@ -126,6 +130,10 @@ export function parseDisplayState(text) {
   }
 }
 
+export function parseGpuAllocation(text) {
+  return parseSensor(text, /^(\d+)\n?$/);
+}
+
 export function parseBootSession(text) {
   const id = text.trim().toLowerCase();
   return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id) ? id : null;
@@ -190,8 +198,8 @@ async function readSensor(command, args, signal) {
   }
 }
 
-async function sampleHost(signal, { mountHistory, displayProbe }) {
-  const [surface, memory, processes, display, mounts, displayState] = await Promise.all([
+async function sampleHost(signal, { mountHistory, displayProbe, gpuAllocationProbe }) {
+  const [surface, memory, processes, display, mounts, displayState, gpuAllocation] = await Promise.all([
     readSensor('/usr/sbin/ioclasscount', ['IOSurface'], signal),
     readSensor('/usr/bin/memory_pressure', ['-Q'], signal),
     readSensor('/bin/ps', ['-axo', 'pid=,ppid=,comm='], signal),
@@ -199,6 +207,7 @@ async function sampleHost(signal, { mountHistory, displayProbe }) {
     // HS2-X9FFCB: use cached mount data without probing mounted paths.
     mountHistory ? readSensor('/bin/df', ['--libxo', 'json', '-anY'], signal) : undefined,
     displayProbe ? readSensor(displayProbe, [], signal) : undefined,
+    gpuAllocationProbe ? readSensor(gpuAllocationProbe, [], signal) : undefined,
   ]);
   return {
     iosurfaces: parseSensor(surface, /^IOSurface = (\d+)\s*$/m),
@@ -206,6 +215,7 @@ async function sampleHost(signal, { mountHistory, displayProbe }) {
     displayPowerState: parseSensor(display, /"CurrentPowerState"\s*=\s*(\d+)/),
     processes: processes.trim() ? parseBrowserProcesses(processes) : null,
     ...(displayProbe ? { displayState: parseDisplayState(displayState) } : {}),
+    ...(gpuAllocationProbe ? { gpuAllocatedSystemBytes: parseGpuAllocation(gpuAllocation) } : {}),
     mounts: mounts === undefined ? undefined : parseCachedMounts(mounts),
   };
 }

@@ -90,6 +90,9 @@ function describeSample(row, time) {
     browserCount: nonnegativeInteger(processes?.browserCount),
     browsersByEngine,
     ...(Object.hasOwn(row, 'displayState') ? { displayState: normalizeDisplayState(row.displayState) } : {}),
+    ...(Object.hasOwn(row, 'gpuAllocatedSystemBytes')
+      ? { gpuAllocatedSystemBytes: nonnegativeInteger(row.gpuAllocatedSystemBytes) }
+      : {}),
   };
 }
 

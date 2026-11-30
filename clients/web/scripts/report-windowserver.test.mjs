@@ -128,6 +128,22 @@ it('HS2-HTSFNF preserves display counts on both sides of the same-PID release', 
   expect(JSON.stringify(events)).not.toContain('synthetic-private-display');
 });
 
+it('HS2-93325Y preserves only numeric GPU allocation bytes at incident boundaries', () => {
+  const recording = lines(
+    sample(0, 6000),
+    { ...sample(5, 3500), gpuAllocatedSystemBytes: 6250000000 },
+    { ...sample(10, 1000), gpuAllocatedSystemBytes: 0 },
+    { ...sample(15, 1000, { pid: 200 }), gpuAllocatedSystemBytes: 'synthetic-private' },
+  );
+  const { events } = reportWindowServer(recording);
+  expect(events).toHaveLength(3);
+  expect(events[0].before).not.toHaveProperty('gpuAllocatedSystemBytes');
+  expect(events[0].after.gpuAllocatedSystemBytes).toBe(6250000000);
+  expect(events[1].after.gpuAllocatedSystemBytes).toBe(0);
+  expect(events[2].after.gpuAllocatedSystemBytes).toBeNull();
+  expect(JSON.stringify(events)).not.toContain('synthetic-private');
+});
+
 it('HS2-V5AJV9 keeps missing counter and PID data distinct from a recorded zero', () => {
   const recording = lines(sample(0, null, { pid: null }), sample(5, 0, { alert: true }), sample(10, 0), {
     event: 'end',

@@ -1981,6 +1981,31 @@ sampling. The offline report carries available display counts into each
 incident's before and after samples. A headless execution context may report
 zero online displays.
 
+To compare GPU allocation with IOSurface usage on supported Apple silicon
+hardware, build the read-only AGX helper and pass its path explicitly
+(HS2-93325Y).
+
+```sh
+capture_dir="$(mktemp -d)"
+xcrun clang -Wall -Wextra -Werror -framework IOKit -framework CoreFoundation \
+  scripts/windowserver-gpu-allocation.c -o "$capture_dir/gpu-allocation"
+node scripts/record-windowserver.mjs --output "$capture_dir/incident.jsonl" \
+  --gpu-allocation-probe "$capture_dir/gpu-allocation" --interval 5 --seconds 3600
+```
+
+The helper reads the private AGX `Alloc system memory` statistic when exactly
+one matching accelerator exposes a numeric value. The recorder keeps only
+`gpuAllocatedSystemBytes`. Unknown hardware, denied or failed reads and malformed
+values produce null. Older and opted-out recordings omit the field. The offline
+report carries the value into each before and after incident sample when present.
+The count represents aggregate allocated system-memory bytes. GPU capacity, memory
+pressure and process ownership require separate evidence.
+
+On each capture host or execution context, confirm that holding a small, known
+Metal buffer increases the reading and releasing it returns to baseline. Check
+that the IOSurface count is independently available. Retry the recorder with a
+missing helper, and confirm it continues sampling with a null allocation value.
+
 For a suspected sleep or logout unmount stall, add `--mount-history`
 (HS2-X9FFCB). Compare `bootSessionId` and UTC timestamps with the retained
 Disk Arbitration diagnostics. The first sample and later inventory changes

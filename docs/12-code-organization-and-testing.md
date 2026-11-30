@@ -1394,6 +1394,10 @@ For suspected unmount stalls, the recorder can also retain a boot-session
 identifier and changes to cached, redacted mount inventory (HS2-X9FFCB).
 For display power transitions, the optional CoreGraphics helper records numeric
 online and asleep display counts (HS2-HTSFNF).
+For GPU allocation correlation, the optional AGX helper records the driver’s
+aggregate allocated system-memory bytes beside the IOSurface count (HS2-93325Y).
+Calibration covers one Apple silicon Mac. GPU memory capacity and process
+ownership require separate evidence.
 The offline reporter aligns recorder alerts, PID changes, and IOSurface drops
 of at least 2,500 objects between samples with Playwright attempt timings when
 progress files are available (HS2-V5AJV9, HS2-GFRQ7B).
