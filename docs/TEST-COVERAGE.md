@@ -69,6 +69,11 @@ and worker view suites cover the migrated callers through the built CLI. Only
 macOS was measured; see
 [file-watcher-start-cost-2026-11-12.md](file-watcher-start-cost-2026-11-12.md).
 
+The multi-directory monitor and waiter fixtures allow native setup replay after
+the first drain. `tests/monitor.rs` checks creation of the missing paths, write
+wakes in both directories, and lock-file filtering. `tests/waiter.rs` also checks
+the platform start count and writes at a new nested path (HS2-CQ2B6R).
+
 Windows Platforms fixes from run 44690376755: `hotsheet-cli/src/process_liveness.rs`
 unit tests pin the shared process probe (this process alive, an exited child dead, a
 running child alive until stopped, out-of-range pids; HS2-W7E2MJ), and the

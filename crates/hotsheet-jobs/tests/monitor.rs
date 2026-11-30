@@ -776,8 +776,8 @@ fn hs2_ecwg50_a_waiter_over_several_directories_wakes_on_each() {
         first.is_dir() && second.is_dir(),
         "missing directories are created"
     );
+    // HS2-CQ2B6R: native setup notifications can still arrive after this drain.
     settle(&waiter);
-    assert!(!waiter.wait(Duration::from_millis(300)), "nothing changed");
     for (directory, name) in [(&first, "a"), (&second, "b"), (&first, "c")] {
         std::fs::write(directory.join(name), b"x").unwrap();
         let mut woke = false;
