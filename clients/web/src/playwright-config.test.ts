@@ -41,6 +41,11 @@ describe('Playwright web server lifetime (HS2-F6F8MA)', () => {
     );
     expect(server?.command.startsWith('exec ')).toBe(process.platform !== 'win32');
   });
+
+  it('HS2-KKB66R gives the detached bootstrap the Unix Vite owner sentinel', () => {
+    const server = Array.isArray(config.webServer) ? config.webServer[0] : config.webServer;
+    expect(server?.env?.HOTSHEET_TEST_SERVER_OWNER_PID).toBe(process.platform === 'win32' ? undefined : 'host');
+  });
 });
 
 describe('Playwright bridge home isolation (HS2-9NB1KA)', () => {

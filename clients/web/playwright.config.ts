@@ -113,6 +113,9 @@ export default defineConfig({
       HOTSHEET_WEB_TEST_SERVER_ID: serverId,
       HOTSHEET_HOME: bridgeHome,
       HOTSHEET_LEGACY_HOME: bridgeLegacyHome,
+      // The native bootstrap leaves the owned Vite group. The Unix test-server watcher follows
+      // the exact Vite process so the bootstrap also stops when the runner is killed (HS2-KKB66R).
+      ...(process.platform === 'win32' ? {} : { HOTSHEET_TEST_SERVER_OWNER_PID: 'host' }),
     },
   },
   use: { baseURL: `http://127.0.0.1:${port}` },

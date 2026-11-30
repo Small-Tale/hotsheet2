@@ -1746,6 +1746,12 @@ when the run exits (HS2-9NB1KA). The dev bridge therefore never reads the develo
 registry, machine secrets, bootstrap server or HS1 data. A fixture server that needs a home names
 its own.
 
+On Unix the Playwright Vite child sets the bootstrap's existing test-owner sentinel. The bridge
+resolves it to Vite's PID when it starts the detached native server. When the runner dies, the
+owned launcher closes Vite and the native watcher stops the bootstrap even when the runner's
+exit handler never executes (HS2-KKB66R). Windows uses the existing runner cleanup and recorded
+home sweep.
+
 The bridge starts a detached bootstrap `hotsheet-server` for `<home>/server-bootstrap.hs2` the first
 time a spec opens a project through it. Removing the home does not stop that server, so the exit
 handler first runs `hotsheet-cli serve -C <home>/server-bootstrap.hs2 --stop --force` through

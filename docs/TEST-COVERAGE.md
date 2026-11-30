@@ -1331,6 +1331,12 @@ investigation compares an unresolved record's supervisor PID and session ID with
 the machine-server instance registration; an unended record alone does not prove
 that its child remains alive.
 
+HS2-KKB66R pins the shared Playwright Vite process's bootstrap owner sentinel in
+`clients/web/src/playwright-config.test.ts`. Headless verification uses the actual
+runner config, owned launcher, Vite and native bootstrap to show the bootstrap process
+and its listener exit after the runner is killed. The existing native owner lifecycle
+tests cover the watcher and broker behavior used by this wiring.
+
 HS2-3EZ1GR covers transition gaps from a behavioral audit. `hotsheet-process-journal`
 unit tests release a `Completed` and a `Killed` finish through a `Barrier` and assert
 both report the first reason; finish after prune, and finish racing prune, never
