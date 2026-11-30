@@ -1346,7 +1346,9 @@ by every project and worktree on the machine (`clients/web/scripts/browser-slots
   `scripts/browser-slots.test.mjs` fails on a direct launch in any spec that imports `webkit`.
 - `--browser webkit|all` starts one WebKit per worker, so the runner holds one slot per worker
   before any worker starts. It waits for the first, takes any others that are free, and runs that
-  many workers; an explicit `--workers` above the slots it got is refused. Its workers inherit
+  many workers. The runner refuses an explicit request above its acquired slots. It resolves
+  `--workers`, `-j`, and percentage values the same way as Playwright, using the final option and
+  the machine's logical CPU count for percentages (HS2-BTHP7J). Its workers inherit
   `HOTSHEET_BROWSER_SLOTS_HELD=webkit` and do not take a second slot for their own launches.
 - CI and `HOTSHEET_BROWSER_SLOTS=off` take no slots. The token passes through
   `HOTSHEET_RESOURCE_CLAIM_TOKEN`, never on a command line. `hotsheet-cli resource list

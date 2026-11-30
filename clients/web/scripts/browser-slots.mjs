@@ -20,6 +20,7 @@
  */
 
 import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from 'node:child_process';
+import { cpus } from 'node:os';
 
 import { nonBlank } from './non-blank.mjs';
 
@@ -275,17 +276,28 @@ export async function acquireBrowserSlot({
  */
 
 /**
- * The `--workers` value a Playwright command passes, or null.
+ * The effective explicit worker count, or null when Playwright supplies its default.
  *
  * @param {string[]} args
+ * @param {number | undefined} cpuCount
  */
-function workersArg(args) {
+function workersArg(args, cpuCount) {
+  let value;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    const value = arg === '--workers' || arg === '-j' ? args[index + 1] : /^(?:--workers|-j)=(.*)$/.exec(arg)?.[1];
-    if (value !== undefined) return /^\d+$/.test(value) ? Number(value) : null;
+    if (arg === '--') break;
+    if (arg === '--workers' || arg === '-j') {
+      value = args[++index];
+      continue;
+    }
+    const option = /^(?:--workers=|-j=?)(.*)$/.exec(arg);
+    if (option) value = option[1];
   }
-  return null;
+  if (value === undefined) return null;
+  // HS2-BTHP7J: match the Playwright CLI's final option and logical CPU percentage.
+  const count = Number.parseInt(value, 10);
+  if (!(count >= 1)) return null;
+  return value.endsWith('%') ? Math.max(1, Math.floor((cpuCount ?? cpus().length) * (count / 100))) : count;
 }
 
 /**
@@ -296,7 +308,7 @@ function workersArg(args) {
  * launches do not take a second slot. Returns null when the run needs no slots (another engine,
  * `--list`, a worker process, CI, disabled, or no claim service).
  *
- * @param {{ args: string[] | null, env: Record<string, string | undefined>, workers?: number,
+ * @param {{ args: string[] | null, env: Record<string, string | undefined>, workers?: number, cpuCount?: number,
  *   acquire?: typeof acquireBrowserSlot, onExit?: (release: () => void) => void }} input
  * @returns {Promise<{ workers: number, slots: BrowserSlot[] } | null>}
  */
@@ -304,6 +316,7 @@ export async function holdRunnerWebkitSlots({
   args,
   env,
   workers,
+  cpuCount,
   acquire = acquireBrowserSlot,
   onExit = (release) => process.once('exit', release),
 }) {
@@ -315,7 +328,7 @@ export async function holdRunnerWebkitSlots({
   }
   if (browser !== 'webkit' && browser !== 'all') return null;
   if (slotPolicy('webkit', env) !== 'on') return null;
-  const requested = workersArg(args);
+  const requested = workersArg(args, cpuCount);
   const wanted = Math.max(1, Math.min(requested ?? workers ?? Infinity, slotNames('webkit', env).length));
   const first = await acquire({ engine: 'webkit', env, purpose: 'playwright-runner' });
   if (!first.resource) return null;
@@ -329,9 +342,6 @@ export async function holdRunnerWebkitSlots({
       break;
     }
   }
-  onExit(() => {
-    for (const slot of slots) slot.releaseSync();
-  });
   if (requested !== null && requested > slots.length) {
     for (const slot of slots) slot.releaseSync();
     throw new Error(
@@ -339,6 +349,9 @@ export async function holdRunnerWebkitSlots({
         `were free (HS2-M6TZB5). Pass --workers ${slots.length} or fewer, or omit --workers.`,
     );
   }
+  onExit(() => {
+    for (const slot of slots) slot.releaseSync();
+  });
   env[SLOTS_HELD_ENV] = [...new Set([...(env[SLOTS_HELD_ENV] ?? '').split(',').filter(Boolean), 'webkit'])].join(',');
   return { workers: slots.length, slots };
 }

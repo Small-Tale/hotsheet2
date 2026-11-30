@@ -300,6 +300,43 @@ describe('runner slots for --browser webkit (HS2-M6TZB5)', () => {
     refused.fake.hold('webkit-2');
     await expect(refused.result).rejects.toThrow(/--workers 2 with local WebKit needs 2 .* Pass --workers 1 or fewer/);
   });
+
+  it.each([
+    [['--workers=100%'], 10],
+    [['--workers', '1', '--workers', '100%'], 10],
+    [['-j2'], 2],
+    [['--workers', '1', '-j2'], 2],
+  ])('HS2-BTHP7J refuses the effective worker count for %j and releases the partial grant', async (args, count) => {
+    const releaseSync = vi.fn();
+    const acquire = vi.fn(async () => ({ resource: 'webkit-1', releaseSync }));
+    const onExit = vi.fn();
+    await expect(
+      holdRunnerWebkitSlots({
+        args: ['--browser=webkit', ...args],
+        env: env({ HOTSHEET_WEBKIT_SLOTS: '1' }),
+        cpuCount: 10,
+        acquire,
+        onExit,
+      }),
+    ).rejects.toThrow(`--workers ${count} with local WebKit needs ${count} machine-wide WebKit slots`);
+    expect(releaseSync).toHaveBeenCalledOnce();
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['percentage', ['--workers', '20%']],
+    ['final short option', ['--workers', '100%', '-j2']],
+    ['end of options', ['-j2', '--', '--workers=100%']],
+  ])('HS2-BTHP7J admits a final two-worker request that fits the pool (%s)', async (_, args) => {
+    const held = [
+      { resource: 'webkit-1', releaseSync: vi.fn() },
+      { resource: 'webkit-2', releaseSync: vi.fn() },
+    ];
+    const acquire = vi.fn().mockResolvedValueOnce(held[0]).mockResolvedValueOnce(held[1]);
+    await expect(
+      holdRunnerWebkitSlots({ args: ['--browser=all', ...args], env: env(), cpuCount: 10, acquire, onExit: vi.fn() }),
+    ).resolves.toEqual({ workers: 2, slots: held });
+  });
 });
 
 describe('WebKit guard with the slot pool (HS2-M6TZB5)', () => {
