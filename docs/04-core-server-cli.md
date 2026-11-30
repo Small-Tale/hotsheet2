@@ -1826,7 +1826,9 @@ tool's instruction file (e.g. `CLAUDE.md`), the worklist skill, and an `.mcp.jso
 entry registering `hotsheet-mcp --project <code project>` (an **absolute**
 `hotsheet-mcp` path when one sits next to the CLI, so it works without PATH munging —
 HS2-117); re-running refreshes the managed pieces in place. The permission-bridge
-install + the `hotsheet plugin` management commands are still to come.
+install is still to come.
+The `plugin` and `ai-tools` commands use machine-local state from any directory
+and leave a linked checkout's ticket index and worklist untouched (HS2-APV5X0).
 
 `hotsheet setup --refresh --project <code-repo>` is the explicit headless freshness
 check (HS2-40HZMB). It migrates existing readable settings, then refreshes enabled

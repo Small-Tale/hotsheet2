@@ -1,8 +1,80 @@
 //! HS2-PMWY37: real CLI coverage for the bundled providers' version inventory.
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
+#[path = "../../test-support/first_launch.rs"]
+mod first_launch;
+
+#[cfg(any(unix, windows))]
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
+
+#[cfg(any(unix, windows))]
+#[test]
+fn hs2_apv5x0_machine_inventory_leaves_linked_worklists_untouched() {
+    use std::{fs, time::Duration};
+
+    use assert_cmd::Command;
+    use hotsheet_ticketing::{FsStore, StoreMetadata, worklist::CHECKOUT_WORKLIST};
+    use serde_json::Value;
+
+    let root = tempfile::tempdir().unwrap();
+    let checkout = root.path().join("checkout");
+    let home = root.path().join("machine");
+    for directory in [
+        "checkout", "user", "tmp", "cache", "config", "data", "state",
+    ] {
+        fs::create_dir(root.path().join(directory)).unwrap();
+    }
+    let store =
+        FsStore::init_git(root.path().join("source.hs2"), &StoreMetadata::new("SYN")).unwrap();
+    hotsheet_cli::link_store(store.root(), &checkout).unwrap();
+    let worklist = checkout.join(CHECKOUT_WORKLIST);
+    let sentinel = "synthetic inventory worklist sentinel\n";
+    fs::write(&worklist, sentinel).unwrap();
+
+    let executable = first_launch::launched(workspace_bin::path("hotsheet-cli"), &["--version"]);
+    let run = |args: &[&str]| {
+        let mut command = Command::new(&executable);
+        command.env_clear();
+        if let Some(system_root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", system_root);
+        }
+        let output = command
+            .current_dir(&checkout)
+            .env("HOME", root.path().join("user"))
+            .env("USERPROFILE", root.path().join("user"))
+            .env("HOTSHEET_HOME", &home)
+            .env("CODEX_HOME", root.path().join("codex"))
+            .env("XDG_CACHE_HOME", root.path().join("cache"))
+            .env("XDG_CONFIG_HOME", root.path().join("config"))
+            .env("XDG_DATA_HOME", root.path().join("data"))
+            .env("XDG_STATE_HOME", root.path().join("state"))
+            .env("HOTSHEET_CACHE_DIR", root.path().join("cache"))
+            .env("TMPDIR", root.path().join("tmp"))
+            .env("TMP", root.path().join("tmp"))
+            .env("TEMP", root.path().join("tmp"))
+            .env("HOTSHEET_AI_TOOL_PROBES", "off")
+            .env("HOTSHEET_NATIVE_SECRETS", "deny")
+            .args(args)
+            .timeout(Duration::from_secs(20))
+            .assert()
+            .success();
+        assert_eq!(fs::read_to_string(&worklist).unwrap(), sentinel, "{args:?}");
+        assert!(!home.join("index").exists(), "{args:?}");
+        output.get_output().stdout.clone()
+    };
+
+    for args in [["plugin", "list"].as_slice(), &["plugin", "info", "codex"]] {
+        assert!(String::from_utf8(run(args)).unwrap().contains("codex"));
+    }
+    let json = |args: &[&str]| serde_json::from_slice::<Value>(&run(args)).unwrap();
+    assert!(json(&["ai-tools", "--json"]).is_array());
+    assert!(json(&["ai-tools", "--compatibility", "--json"])[0]["executables"].is_array());
+    assert_eq!(
+        json(&["ai-tools", "--catalog-diagnostics", "--json"])["status"],
+        "probes_disabled"
+    );
+}
 
 #[cfg(unix)]
 #[test]

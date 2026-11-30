@@ -206,6 +206,8 @@ impl Cmd {
                 | Cmd::PermissionHook { .. }
                 | Cmd::PermissionDiscard { .. }
                 | Cmd::Key { .. }
+                | Cmd::Plugin { .. }
+                | Cmd::AiTools { .. }
                 | Cmd::Processes
                 | Cmd::Job { .. }
                 | Cmd::Guidance { .. }
@@ -251,6 +253,8 @@ impl Cmd {
                 | Cmd::PermissionHook { .. }
                 | Cmd::PermissionDiscard { .. }
                 | Cmd::Key { .. }
+                | Cmd::Plugin { .. }
+                | Cmd::AiTools { .. }
                 | Cmd::Processes
                 | Cmd::Job { .. }
                 | Cmd::Guidance { .. }
