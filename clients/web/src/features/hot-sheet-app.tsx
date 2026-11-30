@@ -106,6 +106,7 @@ import { type TicketView } from '../ticket-views';
 import type { TrackedSizeObserver } from '../tracked-size-observer';
 import { syncVideoPosters } from '../video-posters';
 import type { StoredPendingAttachment } from '../workspace-session';
+import type { createReaderLayersSurface } from './reader-layers-surface';
 
 /** Live application bindings createHotSheetApp reads (HS2-K0VC2C). */
 export interface HotSheetAppDependencies {
@@ -207,7 +208,7 @@ export interface HotSheetAppDependencies {
   providerSettingsBusy: Signal<boolean>;
   providerSettingsError: Signal<string>;
   providerSetupKind: Signal<ExternalProviderKind | undefined>;
-  readerLayersSurfaceProps: () => Parameters<typeof ReaderLayersSurface>[0];
+  readerLayersSurfaceProps: ReturnType<typeof createReaderLayersSurface>['readerLayersSurfaceProps'];
   remoteProjectCheckouts: Signal<Checkout[]>;
   remoteProjectDialogOpen: Signal<boolean>;
   remoteProjectError: Signal<string>;
@@ -508,6 +509,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         notWorkingFiles.value,
         notWorkingUnrestoredFiles.value,
       );
+    const { layers, activeReaderId } = readerLayersSurfaceProps();
     return (
       <>
         <HotSheetShell />
@@ -560,7 +562,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         <ManualModelDialog state={manualModelDialog.value} />
         <AiLaunchDialog state={aiLaunchDialog.value} />
         <AiFeedbackDialog state={aiFeedbackDialog.value} />
-        <NoteMetadataDialog state={noteMetadataDialog.value} />
+        <NoteMetadataDialog state={noteMetadataDialog.value} activeReaderId={activeReaderId} />
         {migration && (
           <Hs1MigrationDialog
             projectName={migration.name}
@@ -682,7 +684,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
             )}
           />
         )}
-        <ReaderLayersSurface {...readerLayersSurfaceProps()} />
+        <ReaderLayersSurface layers={layers} />
         {gallerySurface()}
         <AttachmentContextMenuSurface menu={attachmentMenuSurfaceProps()} />
         <AppTabMenuSurface menu={appTabContextMenu.value} />

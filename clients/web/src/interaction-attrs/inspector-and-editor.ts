@@ -82,7 +82,7 @@ export const INSPECTOR_AND_EDITOR_TARGETS = {
   ticketReaderDialog: attr('data-reader-dialog', ''),
   ticketInspectorHeader: attr('data-component', 'ticket-inspector-header'),
   ticketInspectorBody: attr('data-component', 'ticket-inspector-body'),
-  noteMetadataDialog: attr('data-key', 'note-metadata-dialog'),
+  noteMetadataDialog: attr('data-dialog-component', 'note-metadata-dialog'),
   /** The Add Blocker dialog's search field and root (HS2-CHH28E). */
   blockerSearchField: attr('name', 'blocker-target-search'),
   blockerDialog: attr('data-dialog-component', 'ticket-blocker-dialog'),

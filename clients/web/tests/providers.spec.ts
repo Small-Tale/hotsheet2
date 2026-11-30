@@ -42146,22 +42146,36 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
     await kindSelect.locator('.kui-select__trigger').click();
     await kindSelect.locator('.kui-select__option[data-value="feedback_needed"]').click();
     await expect(kindSelect.locator('.kui-select__trigger')).toHaveAttribute('aria-expanded', 'false');
+    // HS2-SC6TP0: dismiss the prior edit's real toast from inside the type dialog.
+    const toast = kind.locator('wa-toast-item').filter({ hasText: 'Note details updated.' });
+    await toast.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(toast).toHaveCount(0);
+    await expect(kindSelect).toHaveJSProperty('value', 'feedback_needed');
     await page.screenshot({ path: test.info().outputPath('hs2-q0gwxt-narrow-kind.png') });
     // HS2-6T8C1D: an unsaved type choice survives re-renders of the open dialog.
     for (const [label, width] of [
       ['medium', 1100],
       ['wide', 1440],
       ['returned-narrow', 390],
+      ['returned-wide', 1440],
     ] as const) {
       await page.setViewportSize({ width, height: 800 });
       await expect(kind).toBeVisible();
       await expect(kindSelect).toHaveJSProperty('value', 'feedback_needed');
+      await kind.getByRole('button', { name: 'Save' }).click({ trial: true });
       await page.screenshot({ path: test.info().outputPath(`hs2-6t8c1d-${label}.png`) });
     }
     await kind.getByRole('button', { name: 'Save' }).click();
     await expect(kind).toHaveCount(0);
     await expect.poll(() => noteOf(regular.id)).toMatchObject({ kind: 'feedback_needed', feedback_request: true });
     await expect(readerCard.getByRole('grid', { name: 'Feedback Choices' })).toBeVisible();
+    await readerCard.focus();
+    await page.keyboard.press('ContextMenu');
+    await page.getByRole('menuitem', { name: /Change Type/ }).click();
+    await expect(kind).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(kind).toHaveCount(0);
+    await expect(readerCard).toBeVisible();
   } finally {
     await server.stop(page);
   }

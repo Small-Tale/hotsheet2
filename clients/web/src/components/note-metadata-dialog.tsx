@@ -43,8 +43,18 @@ const kinds = [
   { value: 'feedback_needed', label: 'Feedback Needed' },
 ];
 
-export function NoteMetadataDialog({ state }: { state?: NoteMetadataDialogState }) {
+export function NoteMetadataDialog({
+  state,
+  activeReaderId,
+}: {
+  state?: NoteMetadataDialogState;
+  activeReaderId?: string;
+}) {
   if (!state) return <></>;
+  // HS2-SC6TP0: the controlled type draft can follow the presentation when
+  // a native reader re-enters the top layer from the phone stack.
+  const presentationKey =
+    state.mode === 'kind' && activeReaderId ? `note-metadata-dialog-${activeReaderId}` : 'note-metadata-dialog';
   const title =
     state.mode === 'kind'
       ? 'Change note type'
@@ -54,12 +64,16 @@ export function NoteMetadataDialog({ state }: { state?: NoteMetadataDialogState 
           ? 'Link as feedback response'
           : 'Correct confidence';
   return (
-    <div data-component="note-metadata-dialog" {...INSPECTOR_AND_EDITOR_TARGETS.noteMetadataDialog.attrs}>
+    <div data-component="note-metadata-dialog">
       <DialogSurface
         label={title}
         preferredWidth={remify(480)}
         viewportGutter={remify(16)}
-        rootAttributes={{ 'data-controlled-open': 'true' }}
+        rootAttributes={{
+          ...INSPECTOR_AND_EDITOR_TARGETS.noteMetadataDialog.attrs,
+          'data-key': presentationKey,
+          'data-controlled-open': 'true',
+        }}
       >
         <form {...INSPECTOR_AND_EDITOR_ACTIONS.saveNoteMetadata.attrs}>
           <List gap="m">

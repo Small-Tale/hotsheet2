@@ -1403,9 +1403,15 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     }),
   );
   lifetime.add(
-    delegate(document.body, 'wa-hide', INSPECTOR_AND_EDITOR_TARGETS.noteMetadataDialog.selector, () => {
-      dismissNoteMetadata();
-    }),
+    delegate(
+      document.body,
+      'kui-request-close',
+      INSPECTOR_AND_EDITOR_TARGETS.noteMetadataDialog.selector,
+      (event, target) => {
+        // HS2-SC6TP0: a toast hosted inside the dialog can emit its own hide event.
+        if (event.composedPath()[0] === target) dismissNoteMetadata();
+      },
+    ),
   );
   lifetime.add(
     delegate(document.body, 'contextmenu', '[data-component="note-card"][data-repairable="true"]', (event, target) => {

@@ -5605,6 +5605,9 @@ already holds it, so the dialog never reports a correction it did not write; the
 confirmed value wins over a concurrent change to the same note field (HS2-WZSFHK).
 The dialog keeps an unsaved type choice in its
 state, so a re-render such as a window resize does not reset it (HS2-6T8C1D).
+The type editor stays in front as its reader moves between the phone stack and
+the desktop modal. Dismissing a notification inside a note editor leaves the
+editor open. Escape and the editor's own Close control dismiss it (HS2-SC6TP0).
 
 **Link as feedback response** (HS2-J4G9GB) opens the same dialog with a picker of the
 ticket's feedback requests created before the note, plus **Not a response** to remove

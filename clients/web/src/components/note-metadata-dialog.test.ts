@@ -64,4 +64,14 @@ describe('NoteMetadataDialog', () => {
       /name="note-metadata-kind"[^>]*value="status"|value="status"[^>]*name="note-metadata-kind"/u,
     );
   });
+
+  it('HS2-SC6TP0 keeps the native close target across type presentations', () => {
+    const phone = String(NoteMetadataDialog({ state }));
+    const desktop = String(NoteMetadataDialog({ state, activeReaderId: 'synthetic-reader' }));
+    for (const markup of [phone, desktop]) {
+      expect(markup).toMatch(/<dialog[^>]*data-dialog-component="note-metadata-dialog"/u);
+    }
+    expect(phone).toContain('data-key="note-metadata-dialog"');
+    expect(desktop).toContain('data-key="note-metadata-dialog-synthetic-reader"');
+  });
 });

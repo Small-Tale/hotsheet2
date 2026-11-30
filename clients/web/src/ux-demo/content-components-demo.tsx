@@ -256,20 +256,37 @@ export function NoteRepairReviewDemo() {
 
 export function NoteMetadataDialogDemo() {
   return (
-    <CatalogExample label="Timeline Summary Correction">
-      <NoteMetadataDialog
-        state={{
-          noteId: 'synthetic-note',
-          ticketId: 'synthetic-ticket',
-          projectId: 'synthetic-project',
-          token: 'synthetic-token',
-          mode: 'summary',
-          kind: 'activity',
-          summary: 'Verified the synthetic result',
-          hasResponses: false,
-        }}
-      />
-    </CatalogExample>
+    <>
+      <CatalogExample label="Timeline Summary Correction">
+        <NoteMetadataDialog
+          state={{
+            noteId: 'synthetic-note',
+            ticketId: 'synthetic-ticket',
+            projectId: 'synthetic-project',
+            token: 'synthetic-token',
+            mode: 'summary',
+            kind: 'activity',
+            summary: 'Verified the synthetic result',
+            hasResponses: false,
+          }}
+        />
+      </CatalogExample>
+      <CatalogExample label="Pending Type Change">
+        <NoteMetadataDialog
+          activeReaderId="synthetic-reader"
+          state={{
+            noteId: 'synthetic-note',
+            ticketId: 'synthetic-ticket',
+            projectId: 'synthetic-project',
+            token: 'synthetic-token',
+            mode: 'kind',
+            kind: 'regular',
+            kindChoice: 'feedback_needed',
+            hasResponses: false,
+          }}
+        />
+      </CatalogExample>
+    </>
   );
 }
 

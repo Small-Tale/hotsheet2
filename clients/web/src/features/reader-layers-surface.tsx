@@ -440,10 +440,13 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
       stackSize: Math.max(1, openLayers.length),
     });
   }
-  function readerLayersSurfaceProps(): Parameters<typeof ReaderLayersSurface>[0] {
+  function readerLayersSurfaceProps(): Parameters<typeof ReaderLayersSurface>[0] & { activeReaderId?: string } {
     if (phone?.()) return { layers: [] };
     const { layers, openLayers } = openReaderLayers();
-    return { layers: layers.map((layer) => <ReaderLayerSurface {...layerProps(layer, openLayers)} />) };
+    return {
+      layers: layers.map((layer) => <ReaderLayerSurface {...layerProps(layer, openLayers)} />),
+      activeReaderId: openLayers.at(-1)?.id,
+    };
   }
   /**
    * The open reader layers as pushed views of the phone navigation stack (HS2-AZTESX), keyed by frame
