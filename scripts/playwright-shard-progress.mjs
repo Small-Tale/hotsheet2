@@ -1,5 +1,15 @@
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { relative, sep } from 'node:path';
+import { isAbsolute, relative, sep } from 'node:path';
+
+function firstFailureLocation(root, errors) {
+  for (const { location } of errors ?? []) {
+    if (!location || typeof location.file !== 'string' || !isAbsolute(location.file)) continue;
+    if (!Number.isSafeInteger(location.line) || location.line <= 0) continue;
+    const file = relative(root, location.file);
+    if (!file || file === '..' || file.startsWith(`..${sep}`) || isAbsolute(file)) continue;
+    return { file: file.split(sep).join('/'), line: location.line };
+  }
+}
 
 /** Record the attempts that reached the runner even if it never finalizes its blob (HS2-BQ86NN). */
 export default class ShardProgressReporter {
@@ -25,7 +35,12 @@ export default class ShardProgressReporter {
   }
 
   onTestEnd(test, result) {
-    this.#attempt('attempt-end', test, result, { durationMs: result.duration, status: result.status });
+    const failed = result.status === 'failed' || result.status === 'timedOut';
+    this.#attempt('attempt-end', test, result, {
+      durationMs: result.duration,
+      status: result.status,
+      failureLocation: failed ? firstFailureLocation(this.#root, result.errors) : undefined,
+    });
   }
 
   onEnd(result) {

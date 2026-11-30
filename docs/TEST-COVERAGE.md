@@ -166,7 +166,9 @@ show all five shard jobs and the merged report for full browser coverage.
 HS2-BQ86NN exercises the incremental shard progress report. The synthetic
 retry leaves a readable start record before it finishes or Playwright
 finalizes. The workflow uploads each progress artifact independently of the
-five blob reports.
+five blob reports. HS2-H9TT1R verifies that failed attempts retain only the first
+valid test-root-relative failure file and line. External locations, error contents
+and successful retries leave no failure location in the progress record.
 
 HS2-VK3FC7 exercises the actual Ubuntu archive configuration script with
 isolated APT files and deterministic index responses. The healthy primary,

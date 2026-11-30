@@ -108,6 +108,38 @@ test('HS2-BQ86NN keeps started and completed attempts readable before Playwright
   assert.deepEqual(records().at(-1), { event: 'run-end', status: 'passed', durationMs: 409 });
 });
 
+test('HS2-H9TT1R records only the first usable in-root failure location', (context) => {
+  const { root } = fixture([]);
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const outputFile = resolve(root, 'shard.jsonl');
+  const reporter = new ShardProgressReporter({ outputFile });
+  const file = resolve(root, 'nested/assertions.spec.ts');
+  const testCase = { id: 'synthetic-id', location: { file, line: 4 } };
+  const attempt = { retry: 0, workerIndex: 1, startTime: new Date('2026-01-01T00:00:00Z'), duration: 11 };
+  const errors = [
+    { location: { file: resolve(root, '../outside.ts'), line: 2 }, message: 'synthetic-private-marker' },
+    { location: { file, line: 0 } },
+    { location: { file: 'relative.ts', line: 2 } },
+    {
+      location: { file, line: 23, column: 8 },
+      message: 'synthetic-private-marker',
+      snippet: 'synthetic-private-marker',
+      stack: 'synthetic-private-marker',
+    },
+    { location: { file, line: 26 } },
+  ];
+
+  reporter.onBegin({ rootDir: root }, { allTests: () => [testCase] });
+  reporter.onTestEnd(testCase, { ...attempt, status: 'timedOut', errors });
+  reporter.onTestEnd(testCase, { ...attempt, retry: 1, status: 'passed', errors });
+  const output = readFileSync(outputFile, 'utf8');
+  const [, failed, passed] = output.trimEnd().split('\n').map(JSON.parse);
+  assert.deepEqual(failed.failureLocation, { file: 'nested/assertions.spec.ts', line: 23 });
+  assert.equal(failed.line, 4);
+  assert.equal(passed.failureLocation, undefined);
+  assert.doesNotMatch(output, /synthetic-private-marker|outside\.ts|relative\.ts/);
+});
+
 test('HS2-BQ86NN uploads each progress file separately from blob report merging', () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   assert.match(workflow, /--reporter=blob,\.\.\/\.\.\/scripts\/playwright-shard-progress\.mjs/);
