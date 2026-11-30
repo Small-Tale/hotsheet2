@@ -175,17 +175,18 @@ The host refuses the plugin, and reports the reason, if:
 Errors carry one structured `PluginError{code, message, retry_after_seconds?, stale, capability}`.
 The codes map onto the host's error types; for ticket sources, that is `ProviderError`:
 
-| Code               | Meaning                                                                             | Host mapping                             |
-| ------------------ | ----------------------------------------------------------------------------------- | ---------------------------------------- |
-| `not_found`        | object does not exist                                                               | `NotFound`                               |
-| `unsupported`      | capability or method not implemented                                                | `Unsupported{capability}`                |
-| `authentication`   | credential missing, expired or refused                                              | `Authentication`                         |
-| `conflict`         | stale concurrency token or competing write; `stale=true` replaces the magic strings | `Conflict`                               |
-| `not_in_trash`     | the source ticket is outside Trash, with its canonical status in `message`          | `Operation(NotInTrash(status))`          |
-| `rate_limited`     | remote throttled; `retry_after_seconds` set                                         | `RateLimited`                            |
-| `invalid_argument` | bad input, including an unparseable native id                                       | `InvalidNativeId`/`Operation`            |
-| `unavailable`      | remote or plugin temporarily unreachable (retryable)                                | transport-unavailable error (HS2-2YAM7F) |
-| `internal`         | plugin bug                                                                          | `Operation`                              |
+| Code                | Meaning                                                                             | Host mapping                                |
+| ------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------- |
+| `not_found`         | object does not exist                                                               | `NotFound`                                  |
+| `unsupported`       | capability or method not implemented                                                | `Unsupported{capability}`                   |
+| `authentication`    | credential missing, expired or refused                                              | `Authentication`                            |
+| `conflict`          | stale concurrency token or competing write; `stale=true` replaces the magic strings | `Conflict`                                  |
+| `not_in_trash`      | the source ticket is outside Trash, with its canonical status in `message`          | `Operation(NotInTrash(status))`             |
+| `rate_limited`      | remote throttled; `retry_after_seconds` set                                         | `RateLimited`                               |
+| `invalid_argument`  | bad input, including an unparseable native id                                       | `InvalidNativeId`/`Operation`               |
+| `invalid_native_id` | recognized DeleteAttachment input field, with the value omitted                     | `InvalidNativeId` from the original request |
+| `unavailable`       | remote or plugin temporarily unreachable (retryable)                                | transport-unavailable error (HS2-2YAM7F)    |
+| `internal`          | plugin bug                                                                          | `Operation`                                 |
 
 On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
 `-32000`, and `data` holds the `PluginError`.
@@ -370,6 +371,13 @@ provider. `BeginAttachmentUpload`, contiguous one-MiB-or-smaller chunks and
 uploads only a complete stage. The checkout route selects the native fallback
 before starting an upload when an older package lacks the feature. Errors
 after dispatch return through the selected route.
+
+Packages with `attachment_delete` can advertise `attachment_delete_ids` for
+checkout deletion. `DeleteAttachment` reports `invalid_native_id` with only
+the affected `native_id` or `attachment_id` field when validation fails. The
+host constructs the public error from the original caller input. The native
+provider remains the fallback before deletion for packages without that
+feature. Missing or hidden attachments keep the existing not-found response.
 
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the

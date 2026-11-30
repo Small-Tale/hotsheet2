@@ -12,6 +12,7 @@ pub mod code {
     pub const NOT_IN_TRASH: &str = "not_in_trash";
     pub const RATE_LIMITED: &str = "rate_limited";
     pub const INVALID_ARGUMENT: &str = "invalid_argument";
+    pub const INVALID_NATIVE_ID: &str = "invalid_native_id";
     pub const UNAVAILABLE: &str = "unavailable";
     pub const INTERNAL: &str = "internal";
     pub const DEADLINE_EXCEEDED: &str = "deadline_exceeded";
@@ -26,6 +27,7 @@ pub mod code {
         NOT_IN_TRASH,
         RATE_LIMITED,
         INVALID_ARGUMENT,
+        INVALID_NATIVE_ID,
         UNAVAILABLE,
         INTERNAL,
         DEADLINE_EXCEEDED,

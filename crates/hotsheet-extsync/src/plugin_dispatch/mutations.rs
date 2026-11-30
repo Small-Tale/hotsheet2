@@ -6,7 +6,8 @@ use hotsheet_plugin_host::ticket_source_mapping::{
 };
 use hotsheet_plugin_host::ticket_source_ticket::decode_attachment;
 use hotsheet_plugin_protocol::serve::CallContext;
-use hotsheet_plugin_protocol::{PluginError, v1};
+use hotsheet_plugin_protocol::ticket_source::{ATTACHMENT_ID_FIELD, TICKET_ID_FIELD};
+use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
     AdvisoryClaimEvent, AdvisoryClaimEventKind, AdvisoryClaimProjection,
 };
@@ -348,13 +349,26 @@ impl TicketSourceDispatcher {
         &self,
         request: v1::TicketSourceDeleteAttachmentRequest,
     ) -> Result<v1::TicketSourceTicket, PluginError> {
-        self.with_ticket(request.ticket, |provider, native_id| {
-            provider.delete_attachment(
-                native_id,
+        let ticket = reference(request.ticket)?;
+        let provider = self.provider(&ticket.connection_id)?;
+        let updated = provider
+            .delete_attachment(
+                &ticket.native_id,
                 &request.attachment_id,
                 Timestamp::new(request.now),
             )
-        })
+            .map_err(|error| match error {
+                ProviderError::InvalidNativeId { id, .. } => {
+                    let field = if id == request.attachment_id {
+                        ATTACHMENT_ID_FIELD
+                    } else {
+                        TICKET_ID_FIELD
+                    };
+                    PluginError::new(code::INVALID_NATIVE_ID, field)
+                }
+                error => provider_error(error),
+            })?;
+        scoped_mutation_reply(&ticket, updated)
     }
 
     pub(super) fn get_attachment(

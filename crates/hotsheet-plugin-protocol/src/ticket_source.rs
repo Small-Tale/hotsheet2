@@ -32,6 +32,11 @@ pub const PURGE_TRASHED_FEATURE: &str = "purge_trashed";
 pub const ATTACHMENT_READ_FEATURE: &str = "attachment_read";
 /// Stage and commit contiguous chunks for a qualified attachment upload.
 pub const ATTACHMENT_UPLOAD_FEATURE: &str = "attachment_upload";
+/// DeleteAttachment reports which caller-supplied native ID failed validation.
+pub const ATTACHMENT_DELETE_IDS_FEATURE: &str = "attachment_delete_ids";
+/// The field names used in DeleteAttachment's typed invalid-ID response.
+pub const ATTACHMENT_ID_FIELD: &str = "attachment_id";
+pub const TICKET_ID_FIELD: &str = "native_id";
 
 pub use crate::v1::ticket_source_methods as method;
 

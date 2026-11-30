@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest, Timestamp};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE,
-    COMPOUND_NOTE_APPEND_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE,
-    RESTORE_FEATURE, UPDATE_TIMING_FEATURE, UnaryMethod, method,
+    ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_ID_FIELD,
+    ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE, COMPOUND_NOTE_APPEND_FEATURE,
+    PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESTORE_FEATURE,
+    TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -57,6 +58,7 @@ pub struct RuntimeTicketProvider {
     supports_purge_trashed: bool,
     supports_attachment_read: bool,
     supports_attachment_upload: bool,
+    supports_attachment_delete_ids: bool,
 }
 
 impl RuntimeTicketProvider {
@@ -81,6 +83,7 @@ impl RuntimeTicketProvider {
             supports_purge_trashed: false,
             supports_attachment_read: false,
             supports_attachment_upload: false,
+            supports_attachment_delete_ids: false,
         };
         if provider.descriptor.connection_id != provider.configuration.connection_id {
             return Err(provider.error(
@@ -142,6 +145,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == ATTACHMENT_UPLOAD_FEATURE);
+        provider.supports_attachment_delete_ids = reply
+            .features
+            .iter()
+            .any(|feature| feature == ATTACHMENT_DELETE_IDS_FEATURE);
         provider.descriptor.capabilities = capabilities(reply);
         Ok(provider)
     }
@@ -180,6 +187,10 @@ impl RuntimeTicketProvider {
 
     pub fn supports_attachment_upload(&self) -> bool {
         self.supports_attachment_upload
+    }
+
+    pub fn supports_attachment_delete_ids(&self) -> bool {
+        self.supports_attachment_delete_ids
     }
 
     fn connection_id(&self) -> &str {
@@ -809,16 +820,41 @@ impl TicketProvider for RuntimeTicketProvider {
         attachment_id: &str,
         now: Timestamp,
     ) -> Result<ApiTicket, ProviderError> {
-        self.call_ticket(
-            &method::DELETE_ATTACHMENT,
-            &v1::TicketSourceDeleteAttachmentRequest {
-                ticket: Some(self.reference(native_id)),
-                attachment_id: attachment_id.into(),
-                now: now.to_string(),
-            },
-            native_id,
-            "attachment_delete",
-        )
+        let request = v1::TicketSourceDeleteAttachmentRequest {
+            ticket: Some(self.reference(native_id)),
+            attachment_id: attachment_id.into(),
+            now: now.to_string(),
+        };
+        let reply = self
+            .session()?
+            .call(&method::DELETE_ATTACHMENT, &request, None)
+            .map_err(|error| {
+                if error.code != code::INVALID_NATIVE_ID {
+                    return self.error(native_id, "attachment_delete", error);
+                }
+                let id = match error.message.as_str() {
+                    ATTACHMENT_ID_FIELD => attachment_id,
+                    TICKET_ID_FIELD => native_id,
+                    _ => {
+                        return self.error(
+                            native_id,
+                            "attachment_delete",
+                            PluginError::invalid_argument("invalid native ID error reply"),
+                        );
+                    }
+                };
+                let provider = match self.descriptor.provider.as_str() {
+                    "github" => "github",
+                    "gitlab" => "gitlab",
+                    "jira" => "jira",
+                    _ => "ticket source",
+                };
+                ProviderError::InvalidNativeId {
+                    provider,
+                    id: id.into(),
+                }
+            })?;
+        self.ticket(reply, native_id, "attachment_delete")
     }
 
     fn close(

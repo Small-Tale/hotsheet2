@@ -18,7 +18,10 @@ use super::{
     serve_read, serve_request, stage_server, start_server,
 };
 
-const CONNECTION: &str = "legacy-jira";
+#[path = "attachment_delete.rs"]
+mod deletion;
+
+const CONNECTION: &str = "synthetic-attachment-transfer";
 const ISSUE: &str = "/rest/api/3/issue/SYNTH-42";
 const RENDITION: &str = "synthetic";
 const FIRST_CHUNK: usize = 1024 * 1024;

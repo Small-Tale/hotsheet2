@@ -72,6 +72,9 @@ impl Handler for TicketSourceProbe {
                 // HS2-5P32MR: these capabilities predate compound note error parity.
                 features.extend([UPDATE_TIMING_FEATURE.into(), "notes".into()]);
             }
+            if request.connection_id == "synthetic-attachment-transfer" {
+                features.push("attachment_delete".into());
+            }
             if request.connection_id == "synthetic-stream-limit" {
                 features.extend([QUERY_STREAM_FEATURE.into(), QUERY_AFTER_FEATURE.into()]);
             }

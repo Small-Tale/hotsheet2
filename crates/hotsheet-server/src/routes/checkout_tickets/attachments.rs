@@ -8,8 +8,8 @@ use crate::routes::checkout_tickets::checkout_ticket_owner;
 use crate::routes::checkouts::repository_browser_api_error;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
-    provider_for, provider_for_attachment_read, provider_for_attachment_upload,
-    provider_transfer_error,
+    provider_for, provider_for_attachment_delete, provider_for_attachment_read,
+    provider_for_attachment_upload, provider_transfer_error,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -501,7 +501,7 @@ pub(crate) async fn delete_checkout_ticket_attachment(
     let (_, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
     if source.provider != "git" {
-        let provider = provider_for(&state, &source.connection_id)?;
+        let provider = provider_for_attachment_delete(&state, &source.connection_id)?;
         // Route a delete to a provider that declares it (Jira, HS2-51ADSG); any other
         // provider keeps the named store-only refusal below.
         if provider.descriptor().capabilities.attachment_delete {
