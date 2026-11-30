@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { normalizeDisplayState } from './record-windowserver.mjs';
+import { browserProcessLimit, normalizeDisplayState, normalizeWebKitRole } from './record-windowserver.mjs';
 
 const usage = 'node scripts/report-windowserver.mjs --recording FILE [--progress FILE ...]';
 const significantRelease = 2_500;
@@ -105,6 +105,15 @@ function describeAttempt({ startedAt, endedAt, status, ...source }) {
   };
 }
 
+function describeWebKitExits(transitions) {
+  if (!Array.isArray(transitions?.exited)) return null;
+  return transitions.exited.slice(0, browserProcessLimit).flatMap((process) => {
+    const pid = nonnegativeInteger(process?.pid);
+    if (process?.engine !== 'webkit' || !pid) return [];
+    return [{ pid, role: normalizeWebKitRole(process.webkitRole) }];
+  });
+}
+
 export function reportWindowServer(recording, progress = []) {
   const { records, skippedLines } = readLines(recording);
   const timelines = progress.map(timeline);
@@ -135,6 +144,9 @@ export function reportWindowServer(recording, progress = []) {
         after,
         iosurfaceDelta,
         iosurfaceReleased,
+        ...(Object.hasOwn(row, 'browserTransitions')
+          ? { webkitExits: describeWebKitExits(row.browserTransitions) }
+          : {}),
         overlappingAttempts: attempts
           .filter((attempt) => attempt.startedAt <= time && (attempt.endedAt === null || attempt.endedAt >= start))
           .map(describeAttempt),

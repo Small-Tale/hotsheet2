@@ -9,7 +9,13 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 
 const run = promisify(execFile);
-const processLimit = 256;
+export const browserProcessLimit = 256;
+const webkitHelperRoles = new Map([
+  ['com.apple.WebKit.GPU', 'gpu'],
+  ['com.apple.WebKit.Networking', 'networking'],
+  ['com.apple.WebKit.WebContent', 'web-content'],
+]);
+const webkitRoles = new Set(webkitHelperRoles.values());
 const mountLimit = 256;
 const filesystemTypes = new Set(['apfs', 'cd9660', 'exfat', 'hfs', 'msdos', 'ntfs', 'udf']);
 const sampleByteLimit = 64 * 1024 * 1024;
@@ -99,14 +105,27 @@ export function parseBrowserProcesses(text) {
     if (playwrightWebKit || /webkit|minibrowser|^safari$/i.test(name)) engine = 'webkit';
     else if (/firefox/i.test(name)) engine = 'firefox';
     else if (/chromium|chrome|headless_shell/i.test(name)) engine = 'chromium';
-    if (engine) browsers.push({ pid: Number(pid), ppid: Number(ppid), engine });
+    if (engine) {
+      const webkitRole = webkitHelperRoles.get(name);
+      browsers.push({ pid: Number(pid), ppid: Number(ppid), engine, ...(webkitRole ? { webkitRole } : {}) });
+    }
   }
   browsers.sort((a, b) => a.pid - b.pid);
-  return { windowServerPid, browserCount: browsers.length, browsers: browsers.slice(0, processLimit) };
+  return { windowServerPid, browserCount: browsers.length, browsers: browsers.slice(0, browserProcessLimit) };
+}
+
+export function normalizeWebKitRole(role) {
+  return webkitRoles.has(role) ? role : null;
 }
 
 export function browserTransitions(previous, current) {
-  if (!previous || !current || previous.browserCount > processLimit || current.browserCount > processLimit) return null;
+  if (
+    !previous ||
+    !current ||
+    previous.browserCount > browserProcessLimit ||
+    current.browserCount > browserProcessLimit
+  )
+    return null;
   const prior = new Set(previous.browsers.map((process) => process.pid));
   const live = new Set(current.browsers.map((process) => process.pid));
   return {

@@ -169,6 +169,25 @@ test('HS2-CQ7B7C tracks the Playwright WebKit application through launch and exi
   assert.doesNotMatch(JSON.stringify(launched), /synthetic|Playwright|browser cache/);
 });
 
+test('HS2-XSYJAC carries stable WebKit helper roles across launch and exit', () => {
+  const others = [
+    '205 1 /synthetic/com.apple.WebKit.Networking',
+    '208 1 /synthetic/com.apple.WebKit.WebContent',
+    '210 1 /synthetic/com.apple.WebKit.Unknown',
+  ].join('\n');
+  const before = parseBrowserProcesses(others);
+  const after = parseBrowserProcesses(others + '\n203 1 /synthetic/private app/com.apple.WebKit.GPU');
+  assert.deepEqual(
+    after.browsers.map(({ webkitRole }) => webkitRole),
+    ['gpu', 'networking', 'web-content', undefined],
+  );
+  assert.deepEqual(browserTransitions(before, after).appeared, [
+    { pid: 203, ppid: 1, engine: 'webkit', webkitRole: 'gpu' },
+  ]);
+  assert.deepEqual(browserTransitions(after, before).exited, browserTransitions(before, after).appeared);
+  assert.doesNotMatch(JSON.stringify(after), /synthetic|private app|com\.apple/);
+});
+
 function mount(name, type, path) {
   return { name, type, 'mounted-on': path };
 }

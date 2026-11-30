@@ -1933,6 +1933,10 @@ content or captures. The Playwright WebKit browser application and its WebKit
 helpers are counted under WebKit (HS2-CQ7B7C). An appearance or exit means the
 PID changed between observations. Short-lived processes can fall between samples. Use the
 IOSurface counter for host totals and process metadata for timing correlation.
+Recognized WebKit GPU, networking and web-content helpers carry a role derived
+from their executable basename (HS2-XSYJAC). A fixture can check those three
+roles with synthetic process rows. On macOS, compare the recorded role counts
+against the recognized basenames in a contemporaneous process listing.
 
 To collect Playwright attempt times with tracing off, use the progress reporter
 from the web package (HS2-V5AJV9, HS2-SZ9NE2). The output contains UTC times and
@@ -1959,6 +1963,10 @@ Compare its IOSurface counts and browser matches with the listed attempt
 times. A missing attempt end remains explicit. A recording with no closing
 row can still be inspected. Overlap narrows when to look for corroborating
 evidence, while IOSurface ownership remains a separate observation.
+Each incident's `webkitExits` lists WebKit PIDs that disappeared across that
+interval, with a null role for unrecognized helpers or legacy process entries.
+An empty list means no WebKit exit was sampled. A null list means transitions
+were unavailable. Recordings without the transition field omit the exit list.
 
 For display sleep or wake evidence, build the read-only helper once using
 Xcode Command Line Tools (HS2-HTSFNF). Give the recorder its explicit path.

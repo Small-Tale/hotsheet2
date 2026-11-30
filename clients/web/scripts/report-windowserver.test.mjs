@@ -144,6 +144,51 @@ it('HS2-93325Y preserves only numeric GPU allocation bytes at incident boundarie
   expect(JSON.stringify(events)).not.toContain('synthetic-private');
 });
 
+it('HS2-XSYJAC reports bounded WebKit exits in their own incident interval', () => {
+  const recording = lines(
+    { ...sample(0, 6500), browserTransitions: { exited: [{ pid: 201, engine: 'webkit', webkitRole: 'gpu' }] } },
+    {
+      ...sample(5, 4000),
+      browserTransitions: {
+        exited: [
+          { pid: 203, engine: 'webkit', webkitRole: 'gpu', path: '/synthetic/private app' },
+          { pid: 204, engine: 'webkit', webkitRole: 'synthetic-private' },
+          { pid: 205, engine: 'webkit' },
+          { pid: 208, engine: 'webkit', webkitRole: 'web-content' },
+          { pid: 209, engine: 'chromium', webkitRole: 'gpu' },
+          { pid: -1, engine: 'webkit', webkitRole: 'gpu' },
+        ],
+      },
+    },
+    { ...sample(10, 4000, { pid: 110 }), browserTransitions: null },
+    sample(15, 4000, { pid: 120 }),
+    {
+      ...sample(20, 4000, { pid: 130 }),
+      browserTransitions: {
+        exited: Array.from({ length: 280 }, (_, index) => ({
+          pid: 300 + index,
+          engine: 'webkit',
+          webkitRole: 'networking',
+        })),
+      },
+    },
+  );
+  const { events } = reportWindowServer(recording);
+  expect(events).toHaveLength(4);
+  expect(events[0].webkitExits).toEqual([
+    { pid: 203, role: 'gpu' },
+    { pid: 204, role: null },
+    { pid: 205, role: null },
+    { pid: 208, role: 'web-content' },
+  ]);
+  expect(events[1].webkitExits).toBeNull();
+  expect(events[2]).not.toHaveProperty('webkitExits');
+  expect(events[3].webkitExits).toHaveLength(256);
+  expect(events[3].webkitExits[255]).toEqual({ pid: 555, role: 'networking' });
+  expect(JSON.stringify(events)).not.toContain('synthetic-private');
+  expect(JSON.stringify(events)).not.toContain('private app');
+});
+
 it('HS2-V5AJV9 keeps missing counter and PID data distinct from a recorded zero', () => {
   const recording = lines(sample(0, null, { pid: null }), sample(5, 0, { alert: true }), sample(10, 0), {
     event: 'end',
