@@ -1,4 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -7,12 +11,69 @@ import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabiliti
 
 const noWarm = () => {};
 
+describe('Playwright Cargo fixture target (HS2-9GT7AQ)', () => {
+  it.each(['default', 'absolute', 'relative'])(
+    'builds the %s target from the checkout root',
+    (mode) => {
+      const root = realpathSync(fileURLToPath(new URL('../../../', import.meta.url)));
+      const scratch = mkdtempSync(join(tmpdir(), 'hs2-fixture-cargo-'));
+      try {
+        const probe = join(scratch, 'cargo-probe.cjs');
+        const resultFile = join(scratch, 'cargo-result.json');
+        writeFileSync(
+          probe,
+          `const { writeFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+writeFileSync(process.env.HS2_CARGO_RESULT, JSON.stringify({
+  cwd: process.cwd(),
+  target: resolve(process.env.CARGO_TARGET_DIR ?? resolve(process.env.HS2_CARGO_WORKSPACE, 'target')),
+}));`,
+        );
+        const windows = process.platform === 'win32';
+        writeFileSync(
+          join(scratch, windows ? 'cargo.cmd' : 'cargo'),
+          windows
+            ? '@"%HS2_CARGO_NODE%" "%HS2_CARGO_PROBE%"\r\n'
+            : '#!/bin/sh\nexec "$HS2_CARGO_NODE" "$HS2_CARGO_PROBE"\n',
+          { mode: 0o755 },
+        );
+        const environment = {
+          ...process.env,
+          PATH: `${scratch}${delimiter}${process.env.PATH}`,
+          HS2_CARGO_NODE: process.execPath,
+          HS2_CARGO_PROBE: probe,
+          HS2_CARGO_RESULT: resultFile,
+          HS2_CARGO_WORKSPACE: root,
+        };
+        const target = mode === 'absolute' ? join(scratch, 'native output') : 'native output';
+        if (mode === 'default') delete environment.CARGO_TARGET_DIR;
+        else environment.CARGO_TARGET_DIR = target;
+        const run = spawnSync('npm run --silent test:fixtures', {
+          cwd: resolve(root, 'clients/web'),
+          env: environment,
+          shell: true,
+          encoding: 'utf8',
+          timeout: 15_000,
+        });
+        expect(run.status, run.error?.message ?? run.stderr).toBe(0);
+        expect(JSON.parse(readFileSync(resultFile, 'utf8'))).toEqual({
+          cwd: root,
+          target: resolve(root, mode === 'default' ? 'target' : target),
+        });
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    },
+    20_000,
+  );
+});
+
 describe('HS2-SFVWN5 unattended credential boundary', () => {
   it('HS2-63ZK8W builds the canonical isolated fixtures before the required WebKit cases', () => {
     const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
     const scripts = JSON.parse(read('../package.json')).scripts;
     const build = scripts['test:fixtures'];
-    expect(build).toContain('cargo build --manifest-path ../../Cargo.toml');
+    expect(build).toMatch(/^cd \.\.\/\.\. && cargo build /);
     for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-terminals']) expect(build).toContain(`-p ${name}`);
     expect(build).toContain('--bins --features hotsheet-aitools/test-permission-vault');
     expect(scripts['test:e2e']).toBe('npm run test:fixtures && playwright test');

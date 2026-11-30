@@ -1854,6 +1854,8 @@ five minutes, so a hard-killed run that skips `afterEach` still ends them.
 
 `npm run test:e2e` in `clients/web` calls the shared `npm run test:fixtures` prerequisite
 to build isolated CLI, server and terminal fixture binaries before Playwright (HS2-63ZK8W).
+The prerequisite runs Cargo from the repository root, which is also where the Playwright
+real-server harness resolves a relative `CARGO_TARGET_DIR` (HS2-9GT7AQ).
 The required WebKit job installs pinned Rust/native build dependencies and runs that same
 prerequisite in a separate step before the unchanged `npm run test:ci:webkit` command.
 Focused `npx playwright test` runs can reuse those binaries after this build at the repository root:

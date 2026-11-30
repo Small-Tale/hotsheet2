@@ -1262,6 +1262,8 @@ HS2-63ZK8W pins the shared isolated fixture build and required WebKit job's Rust
 prerequisites/build-before-test ordering in `scripts/test-fixture-capabilities.test.mjs`.
 The unchanged `npm run test:ci:webkit` route covers all five selected cases, including
 the three real-server prompt replacements and both existing popup flows.
+HS2-9GT7AQ exercises the real npm prerequisite with a recording Cargo command,
+verifying the working directory and default, absolute, and relative artifact paths.
 
 HS2-35R7M3 covers full-precision assignment, acceptance and recovery authority in private
 `dispatch/coordination_claims.rs` guard tests (same-second live/equality/expired, nanosecond
