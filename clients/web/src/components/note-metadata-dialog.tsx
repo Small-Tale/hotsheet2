@@ -32,6 +32,8 @@ export interface NoteMetadataDialogState {
   responseChoice?: string;
   /** The Change Type picker's current, unsaved choice (HS2-6T8C1D). */
   kindChoice?: NoteKind;
+  /** Raw summary or confidence input until the user saves or dismisses. */
+  textDraft?: string;
   submitting?: boolean;
   error?: string;
 }
@@ -51,10 +53,9 @@ export function NoteMetadataDialog({
   activeReaderId?: string;
 }) {
   if (!state) return <></>;
-  // HS2-SC6TP0: the controlled type draft can follow the presentation when
-  // a native reader re-enters the top layer from the phone stack.
-  const presentationKey =
-    state.mode === 'kind' && activeReaderId ? `note-metadata-dialog-${activeReaderId}` : 'note-metadata-dialog';
+  // HS2-XDEJ8N: the controlled draft follows the presentation when a native
+  // reader re-enters the top layer from the phone stack.
+  const presentationKey = activeReaderId ? `note-metadata-dialog-${activeReaderId}` : 'note-metadata-dialog';
   const title =
     state.mode === 'kind'
       ? 'Change note type'
@@ -92,7 +93,7 @@ export function NoteMetadataDialog({
                 <TextField
                   name="note-metadata-summary"
                   label="Timeline Summary"
-                  value={state.summary ?? ''}
+                  value={state.textDraft ?? state.summary ?? ''}
                   maxLength={120}
                   autofocus
                 />
@@ -123,7 +124,7 @@ export function NoteMetadataDialog({
                   min={0}
                   max={100}
                   step={1}
-                  value={state.confidence === undefined ? '' : String(state.confidence)}
+                  value={state.textDraft ?? (state.confidence === undefined ? '' : String(state.confidence))}
                   autofocus
                 />
                 <Text size="compact" tone="quiet">

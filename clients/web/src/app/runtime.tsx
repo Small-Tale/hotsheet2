@@ -8185,6 +8185,12 @@ export async function startHotSheetWebClient() {
         kindChoice = (['regular', 'activity', 'status', 'feedback_needed'] as const).find((kind) => kind === value);
       if (state?.mode === 'kind' && kindChoice) noteMetadataDialog.value = { ...state, kindChoice };
     },
+    changeNoteMetadataDraft: (mode, value) => {
+      const state = noteMetadataDialog.peek();
+      if (state?.mode === mode && state.textDraft !== value) {
+        noteMetadataDialog.value = { ...state, textDraft: value };
+      }
+    },
     dismissFeedbackRequest,
     runCommand,
     commandDialogId,

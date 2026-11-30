@@ -485,6 +485,8 @@ inspector-and-editor	delegate	document.body	'click'	'[data-action="edit-note-met
 inspector-and-editor	delegate	document.body	'submit'	'[data-action="save-note-metadata"]'
 inspector-and-editor	delegate	document.body	'change'	'[name="note-metadata-response"]'
 inspector-and-editor	delegate	document.body	'change'	'[name="note-metadata-kind"]'
+inspector-and-editor	delegate	document.body	'input'	'[name="note-metadata-summary"]'
+inspector-and-editor	delegate	document.body	'input'	'[name="note-metadata-confidence"]'
 inspector-and-editor	delegate	document.body	'click'	'[data-action="cancel-note-metadata"]'
 inspector-and-editor	delegate	document.body	'kui-request-close'	'[data-dialog-component="note-metadata-dialog"]'
 inspector-and-editor	delegate	document.body	'contextmenu'	'[data-component="note-card"][data-repairable="true"]'

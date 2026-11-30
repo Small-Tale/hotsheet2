@@ -74,4 +74,25 @@ describe('NoteMetadataDialog', () => {
     expect(phone).toContain('data-key="note-metadata-dialog"');
     expect(desktop).toContain('data-key="note-metadata-dialog-synthetic-reader"');
   });
+
+  it('HS2-XDEJ8N renders summary and confidence drafts in the desktop reader presentation', () => {
+    const summary = String(
+      NoteMetadataDialog({
+        state: { ...state, mode: 'summary', summary: 'Earlier summary', textDraft: '' },
+        activeReaderId: 'synthetic-reader',
+      }),
+    );
+    expect(summary).toContain('data-key="note-metadata-dialog-synthetic-reader"');
+    expect(summary).toMatch(/name="note-metadata-summary"[^>]*value=""/u);
+    expect(summary).not.toContain('Earlier summary');
+
+    const confidence = String(
+      NoteMetadataDialog({
+        state: { ...state, mode: 'confidence', confidence: 80, textDraft: '73' },
+        activeReaderId: 'synthetic-reader',
+      }),
+    );
+    expect(confidence).toContain('data-key="note-metadata-dialog-synthetic-reader"');
+    expect(confidence).toMatch(/name="note-metadata-confidence"[^>]*value="73"/u);
+  });
 });

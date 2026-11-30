@@ -42176,10 +42176,62 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
     await page.keyboard.press('Escape');
     await expect(kind).toHaveCount(0);
     await expect(readerCard).toBeVisible();
+
+    const readerActivityCard = ticketReader(page, `Read and edit ${created.slug}`).locator(
+      `article[data-note-id="${activity.id}"]`,
+    );
+    await page.setViewportSize({ width: 390, height: 800 });
+    await readerActivityCard.focus();
+    await page.keyboard.press('ContextMenu');
+    await page.getByRole('menuitem', { name: 'Edit Timeline Summary' }).click();
+    const summaryDraft = 'Summary kept over the reader resize';
+    const summaryInput = summary.getByRole('textbox', { name: 'Timeline Summary' });
+    await summaryInput.fill(summaryDraft);
+    await verifyNoteEditorHandoff(page, summary, summaryInput, summaryDraft, 'summary');
+    expect((await noteOf(activity.id))?.summary).toBeUndefined();
+    await summary.getByRole('button', { name: 'Save' }).click();
+    await expect(summary).toHaveCount(0);
+    await expect.poll(async () => (await noteOf(activity.id))?.summary).toBe(summaryDraft);
+
+    await page.setViewportSize({ width: 390, height: 800 });
+    await readerActivityCard.focus();
+    await page.keyboard.press('ContextMenu');
+    await page.getByRole('menuitem', { name: 'Correct Confidence' }).click();
+    const confidenceInput = confidence.getByRole('spinbutton', { name: 'Confidence' });
+    await confidenceInput.fill('73');
+    await verifyNoteEditorHandoff(page, confidence, confidenceInput, '73', 'confidence');
+    expect((await noteOf(activity.id))?.confidence).toBeUndefined();
+    await confidence.getByRole('button', { name: 'Save' }).click();
+    await expect(confidence).toHaveCount(0);
+    await expect.poll(async () => (await noteOf(activity.id))?.confidence).toBe(73);
+    await readerActivityCard.focus();
+    await page.keyboard.press('ContextMenu');
+    await page.getByRole('menuitem', { name: 'Correct Confidence' }).click();
+    await expect(confidenceInput).toHaveValue('73');
+    await confidenceInput.fill('42');
+    await page.keyboard.press('Escape');
+    await expect(confidence).toHaveCount(0);
+    expect((await noteOf(activity.id))?.confidence).toBe(73);
   } finally {
     await server.stop(page);
   }
 });
+
+/** HS2-XDEJ8N: a visible modal is insufficient when a re-entering reader intercepts its actions. */
+async function verifyNoteEditorHandoff(page: Page, dialog: Locator, field: Locator, draft: string, mode: string) {
+  for (const [label, width] of [
+    ['phone', 390],
+    ['medium', 1100],
+    ['wide', 1440],
+    ['returned-phone', 390],
+    ['returned-wide', 1440],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(field).toHaveJSProperty('value', draft);
+    await dialog.getByRole('button', { name: 'Save' }).click({ trial: true });
+    await page.screenshot({ path: test.info().outputPath(`hs2-xdej8n-${mode}-${label}.png`) });
+  }
+}
 
 test('HS2-WZSFHK resends a note metadata edit after the ticket changed underneath it', async ({ page }) => {
   test.setTimeout(120_000);
@@ -42340,16 +42392,24 @@ test('HS2-J4G9GB links, relinks, and unlinks an existing note as a feedback resp
     await expect(rail.locator(`article[data-note-id="${second.id}"]`)).toHaveAttribute('data-kind', 'feedback_needed');
     await page.screenshot({ path: test.info().outputPath('hs2-j4g9gb-linked-wide.png') });
 
-    // Relink through the keyboard path to the second request.
-    await card.focus();
+    // Relink through the reader's keyboard path after moving it onto the phone stack.
+    await rail.getByRole('button', { name: 'Open Ticket Reader' }).click();
+    await page.setViewportSize({ width: 390, height: 800 });
+    const reader = ticketReader(page, `Read and edit ${created.slug}`);
+    await reader.locator(`article[data-note-id="${decision.id}"]`).focus();
     await page.keyboard.press('ContextMenu');
     await linkItem(decision.id).click();
     await select.locator('.kui-select__trigger').click();
     await select.locator(`.kui-select__option[data-value="${second.id}"]`).click();
+    await verifyNoteEditorHandoff(page, dialog, select, second.id, 'response');
+    const beforeSaving = await server.request<FullTicket>(`/tickets/${created.id}`);
+    expect(beforeSaving.notes.find((note) => note.id === decision.id)?.response_to).toBe(first.id);
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);
     updated = await server.request<FullTicket>(`/tickets/${created.id}`);
     expect(updated.notes.find((note) => note.id === decision.id)?.response_to).toBe(second.id);
+    await page.keyboard.press('Escape');
+    await expect(reader).toHaveCount(0);
     await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'feedback_needed');
 
     // Already linked: saving the same request closes without another write.

@@ -136,6 +136,7 @@ export interface InspectorAndEditorInteractionsDependencies {
   readonly dismissNoteMetadata: () => void;
   readonly chooseNoteResponseLink: (value: string) => void;
   readonly chooseNoteKind: (value: string) => void;
+  readonly changeNoteMetadataDraft: (mode: 'summary' | 'confidence', value: string) => void;
   readonly feedbackResponseDrafts: FeedbackResponseDrafts;
   readonly dismissFeedbackRequest: (requestId: string, frameId?: string) => Promise<boolean>;
   readonly readerNoteAutosave: FocusLossAutosave<{ id: string; value: string }>;
@@ -236,6 +237,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     dismissNoteMetadata,
     chooseNoteResponseLink,
     chooseNoteKind,
+    changeNoteMetadataDraft,
     dismissFeedbackRequest,
     feedbackResponseDrafts,
     readerNoteAutosave,
@@ -1396,6 +1398,26 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     delegate(document.body, 'change', INSPECTOR_AND_EDITOR_TARGETS.noteKindField.selector, (_event, target) => {
       chooseNoteKind((target as HTMLSelectElement).value);
     }),
+  );
+  lifetime.add(
+    delegate(
+      document.body,
+      'input',
+      INSPECTOR_AND_EDITOR_TARGETS.noteMetadataSummaryField.selector,
+      (_event, target) => {
+        changeNoteMetadataDraft('summary', (target as HTMLInputElement).value);
+      },
+    ),
+  );
+  lifetime.add(
+    delegate(
+      document.body,
+      'input',
+      INSPECTOR_AND_EDITOR_TARGETS.noteMetadataConfidenceField.selector,
+      (_event, target) => {
+        changeNoteMetadataDraft('confidence', (target as HTMLInputElement).value);
+      },
+    ),
   );
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.cancelNoteMetadata.selector, () => {

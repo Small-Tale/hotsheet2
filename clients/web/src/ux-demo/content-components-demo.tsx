@@ -255,19 +255,24 @@ export function NoteRepairReviewDemo() {
 }
 
 export function NoteMetadataDialogDemo() {
+  const note = {
+    noteId: 'synthetic-note',
+    ticketId: 'synthetic-ticket',
+    projectId: 'synthetic-project',
+    token: 'synthetic-token',
+    hasResponses: false,
+  };
   return (
     <>
       <CatalogExample label="Timeline Summary Correction">
         <NoteMetadataDialog
+          activeReaderId="synthetic-reader"
           state={{
-            noteId: 'synthetic-note',
-            ticketId: 'synthetic-ticket',
-            projectId: 'synthetic-project',
-            token: 'synthetic-token',
+            ...note,
             mode: 'summary',
             kind: 'activity',
             summary: 'Verified the synthetic result',
-            hasResponses: false,
+            textDraft: 'Verified the result after restarting',
           }}
         />
       </CatalogExample>
@@ -275,14 +280,32 @@ export function NoteMetadataDialogDemo() {
         <NoteMetadataDialog
           activeReaderId="synthetic-reader"
           state={{
-            noteId: 'synthetic-note',
-            ticketId: 'synthetic-ticket',
-            projectId: 'synthetic-project',
-            token: 'synthetic-token',
+            ...note,
             mode: 'kind',
             kind: 'regular',
             kindChoice: 'feedback_needed',
-            hasResponses: false,
+          }}
+        />
+      </CatalogExample>
+      <CatalogExample label="Confidence Correction">
+        <NoteMetadataDialog
+          activeReaderId="synthetic-reader"
+          state={{ ...note, mode: 'confidence', kind: 'activity', confidence: 80, textDraft: '73' }}
+        />
+      </CatalogExample>
+      <CatalogExample label="Pending Feedback Response Link">
+        <NoteMetadataDialog
+          activeReaderId="synthetic-reader"
+          state={{
+            ...note,
+            mode: 'response',
+            kind: 'regular',
+            responseTo: 'synthetic-request-a',
+            responseChoice: 'synthetic-request-b',
+            responseTargets: [
+              { value: 'synthetic-request-a', label: 'Which layout works?' },
+              { value: 'synthetic-request-b', label: 'Which color works?' },
+            ],
           }}
         />
       </CatalogExample>

@@ -72,6 +72,8 @@ export const INSPECTOR_AND_EDITOR_TARGETS = {
   newNoteBodyField: attr('name', 'new-note-body'),
   noteResponseLinkField: attr('name', 'note-metadata-response'),
   noteKindField: attr('name', 'note-metadata-kind'),
+  noteMetadataSummaryField: attr('name', 'note-metadata-summary'),
+  noteMetadataConfidenceField: attr('name', 'note-metadata-confidence'),
   editOnClick: attr('data-edit-on-click', 'true'),
   feedbackPromptBody: attr('data-feedback-prompt-body', 'true'),
   noteBodyField: attr('name', 'note-body'),
