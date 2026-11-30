@@ -1935,17 +1935,18 @@ PID changed between observations. Short-lived processes can fall between samples
 IOSurface counter for host totals and process metadata for timing correlation.
 
 To collect Playwright attempt times with tracing off, use the progress reporter
-from the web package (HS2-V5AJV9). The output contains UTC times and relative
-spec locations. Each run gets a new progress file.
+from the web package (HS2-V5AJV9, HS2-SZ9NE2). The output contains UTC times and
+relative spec locations. Set `HOTSHEET_PLAYWRIGHT_PROGRESS_DIR` to keep each
+local invocation in its own private subdirectory. Each explicit `--reporter`
+override still selects the reporters for that invocation.
 
 ```sh
 event_dir="$(mktemp -d)"
-umask 077
-HOTSHEET_PLAYWRIGHT_PROGRESS_FILE="$event_dir/playwright.jsonl" \
+HOTSHEET_PLAYWRIGHT_PROGRESS_DIR="$event_dir" \
   npx playwright test tests/contracts.spec.ts --grep "client contracts accept real ticket and replay responses" \
-  --workers=1 --retries=0 --trace off --reporter=line,../../scripts/playwright-shard-progress.mjs
+  --workers=1 --retries=0 --trace off
 node scripts/report-windowserver.mjs --recording ~/hs2-incident.jsonl \
-  --progress "$event_dir/playwright.jsonl"
+  --progress "$event_dir"/playwright-*/progress.jsonl
 ```
 
 Select the intended spec for a real browser run. A spec’s explicit screenshot

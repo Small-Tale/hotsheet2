@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -138,6 +147,42 @@ test('HS2-H9TT1R records only the first usable in-root failure location', (conte
   assert.equal(failed.line, 4);
   assert.equal(passed.failureLocation, undefined);
   assert.doesNotMatch(output, /synthetic-private-marker|outside\.ts|relative\.ts/);
+});
+
+test('HS2-SZ9NE2 gives each local reporter a separate private append-only timeline', (context) => {
+  const { root } = fixture([]);
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const directory = resolve(root, 'new-output');
+  const fixedFile = resolve(root, 'fixed-shard.jsonl');
+  const suite = { allTests: () => [] };
+  const config = { rootDir: root };
+  const first = new ShardProgressReporter({ outputDirectory: directory, outputFile: fixedFile });
+  const second = new ShardProgressReporter({ outputDirectory: directory });
+  assert.equal(existsSync(directory), false);
+  first.onBegin(config, suite);
+  const [firstRun] = readdirSync(directory);
+  const firstFile = resolve(directory, firstRun, 'progress.jsonl');
+  const initial = readFileSync(firstFile, 'utf8');
+  second.onBegin(config, suite);
+  second.onEnd({ status: 'failed', duration: 102 });
+  assert.equal(readFileSync(firstFile, 'utf8'), initial);
+  first.onEnd({ status: 'passed', duration: 201 });
+
+  const runs = readdirSync(directory);
+  assert.equal(runs.length, 2);
+  assert.equal(existsSync(fixedFile), false);
+  const statuses = runs.map((run) => {
+    const path = resolve(directory, run);
+    const file = resolve(path, 'progress.jsonl');
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(path).mode & 0o777, 0o700);
+      assert.equal(statSync(file).mode & 0o777, 0o600);
+    }
+    const [start, end] = readFileSync(file, 'utf8').trimEnd().split('\n').map(JSON.parse);
+    assert.deepEqual(start, { event: 'run-start', selected: 0 });
+    return end.status;
+  });
+  assert.deepEqual(statuses.sort(), ['failed', 'passed']);
 });
 
 test('HS2-BQ86NN uploads each progress file separately from blob report merging', () => {

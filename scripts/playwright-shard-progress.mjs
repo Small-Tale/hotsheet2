@@ -1,5 +1,5 @@
-import { appendFileSync, writeFileSync } from 'node:fs';
-import { isAbsolute, relative, sep } from 'node:path';
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
 function firstFailureLocation(root, errors) {
   for (const { location } of errors ?? []) {
@@ -14,11 +14,14 @@ function firstFailureLocation(root, errors) {
 /** Record the attempts that reached the runner even if it never finalizes its blob (HS2-BQ86NN). */
 export default class ShardProgressReporter {
   #file;
+  #directory;
   #root;
 
-  constructor({ outputFile = process.env.HOTSHEET_PLAYWRIGHT_PROGRESS_FILE } = {}) {
-    if (!outputFile) throw new Error('HOTSHEET_PLAYWRIGHT_PROGRESS_FILE is required for shard progress');
+  constructor({ outputFile = process.env.HOTSHEET_PLAYWRIGHT_PROGRESS_FILE, outputDirectory } = {}) {
+    if (!outputDirectory && !outputFile)
+      throw new Error('HOTSHEET_PLAYWRIGHT_PROGRESS_FILE is required for shard progress');
     this.#file = outputFile;
+    this.#directory = outputDirectory;
   }
 
   printsToStdio() {
@@ -27,7 +30,14 @@ export default class ShardProgressReporter {
 
   onBegin(config, suite) {
     this.#root = config.rootDir;
-    writeFileSync(this.#file, `${JSON.stringify({ event: 'run-start', selected: suite.allTests().length })}\n`);
+    if (this.#directory) {
+      mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
+      const run = mkdtempSync(join(this.#directory, 'playwright-'));
+      this.#file = join(run, 'progress.jsonl');
+    }
+    writeFileSync(this.#file, `${JSON.stringify({ event: 'run-start', selected: suite.allTests().length })}\n`, {
+      mode: 0o600,
+    });
   }
 
   onTestBegin(test, result) {

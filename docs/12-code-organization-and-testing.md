@@ -1387,6 +1387,10 @@ The offline reporter aligns recorder alerts, PID changes, and IOSurface drops
 of at least 2,500 objects between samples with Playwright attempt timings when
 progress files are available (HS2-V5AJV9, HS2-GFRQ7B).
 
+The local Playwright config adds one private progress file per run when
+`HOTSHEET_PLAYWRIGHT_PROGRESS_DIR` is set, including when a gate runs several
+Playwright stages (HS2-SZ9NE2).
+
 **Platform `cfg` branches (HS2-A7X8F5).** The local gate compiles Rust only for its host. On
 macOS a `#[cfg(target_os = "linux")]` or `#[cfg(windows)]` branch is never type-checked, and code
 that only a macOS branch uses can become `dead_code` on Linux (CI run 42115994261). A local

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { availableParallelism, getPriority, loadavg, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from '@playwright/test';
 
@@ -41,8 +42,9 @@ const localWorkers = localPlaywrightWorkers({
 });
 // `--browser webkit|all` launches a WebKit browser per worker: the runner holds one slot per worker
 // before any worker starts, and runs only as many workers as it holds slots (HS2-M6TZB5).
+const runnerArgs = playwrightTestArgs(process.argv);
 const runnerSlots = await holdRunnerWebkitSlots({
-  args: playwrightTestArgs(process.argv),
+  args: runnerArgs,
   env: process.env,
   workers: localWorkers,
 });
@@ -71,8 +73,14 @@ process.once('exit', () => {
 recordBridgeOwner({ home: bridgeHome, directories: [viteCacheDir, bridgeHome, bridgeLegacyHome] });
 if (process.env.TEST_WORKER_INDEX === undefined) sweepAbandonedBridgeHomes({ root: tmpdir() });
 
+// HS2-SZ9NE2: keep local incident timelines across sequential or concurrent runners.
+const progressDirectory =
+  !process.env.CI && !runnerArgs?.includes('--list') ? process.env.HOTSHEET_PLAYWRIGHT_PROGRESS_DIR : undefined;
+const progressReporter = fileURLToPath(new URL('../../scripts/playwright-shard-progress.mjs', import.meta.url));
+
 export default defineConfig({
   testDir: 'tests',
+  ...(progressDirectory ? { reporter: [['list'], [progressReporter, { outputDirectory: progressDirectory }]] } : {}),
   // Kerf doctor scans this package while browser tests run. Keep Playwright's rotated output
   // under a generated directory that Kerf, ESLint, stable-dev, and Git all exclude (HS2-ZJJ4K6).
   outputDir: 'target/playwright-test-results',
