@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -20,6 +21,7 @@ const fixtureBinaries = {
   HOTSHEET_SERVER_BIN: resolve(target, `debug/hotsheet-server${exe}`),
   HOTSHEET_CLI_BIN: resolve(target, `debug/hotsheet-cli${exe}`),
 };
+const fixtureEnvironment = { ...fixtureBinaries, HOTSHEET_STABLE_DEV_TRACE_STARTUP: '1' };
 let fixtureHome;
 beforeAll(async () => {
   assertFixtureServer(fixtureBinaries.HOTSHEET_SERVER_BIN);
@@ -89,27 +91,55 @@ function processAlive(pid) {
 }
 
 async function waitForSource(url, { child, output = () => '', timeoutMs = 30_000 } = {}) {
-  const deadline = Date.now() + timeoutMs;
+  const started = performance.now();
+  const outcomes = new Map();
+  const recordProbe = (outcome) => outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
+  const describeProbes = () => {
+    const elapsed = Math.round(performance.now() - started);
+    const counts = [...outcomes].map(([outcome, count]) => `${outcome} (${count})`).join(', ');
+    return `Readiness probes over ${elapsed}ms: ${counts || 'none'}`;
+  };
   let lastError;
-  while (Date.now() < deadline) {
+  while (performance.now() - started < timeoutMs) {
     try {
       const response = await fetch(url);
       if (response.ok) return response.text();
+      recordProbe(`HTTP ${response.status}`);
     } catch (error) {
       lastError = error;
+      recordProbe(error?.cause?.code ?? 'transport error');
     }
     if (child && (child.exitCode !== null || child.signalCode !== null)) {
       throw new Error(
-        `Stable dev exited before serving ${url} (code ${String(child.exitCode)}, signal ${String(child.signalCode)}).\n${output()}`,
+        `Stable dev exited before serving ${url} (code ${String(child.exitCode)}, signal ${String(child.signalCode)}).\n${describeProbes()}\n${output()}`,
         { cause: lastError },
       );
     }
     await new Promise((resolveWait) => setTimeout(resolveWait, 100));
   }
-  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${url}.\nStable dev output:\n${output()}`, {
-    cause: lastError,
-  });
+  throw new Error(
+    `Timed out after ${timeoutMs}ms waiting for ${url}.\n${describeProbes()}\nStable dev output:\n${output()}`,
+    {
+      cause: lastError,
+    },
+  );
 }
+
+it('HS2-XB6R9V distinguishes a live but unready listener from connection refusal', async () => {
+  const server = createHttpServer((_request, response) => {
+    response.writeHead(503).end();
+  });
+  await new Promise((resolveListen, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolveListen));
+  const address = server.address();
+  const url = `http://127.0.0.1:${address.port}/`;
+  try {
+    await expect(waitForSource(url, { timeoutMs: 1_000 })).rejects.toThrow(/Readiness probes over \d+ms: HTTP 503/);
+  } finally {
+    await new Promise((resolveClose) => server.close(resolveClose));
+  }
+
+  await expect(waitForSource(url, { timeoutMs: 1_000 })).rejects.toThrow(/Readiness probes over \d+ms: ECONNREFUSED/);
+});
 
 /** Same-origin static imports in a Vite-served module: `from "/…"` and bare `import "/…"`. */
 function staticModuleImports(source) {
@@ -193,7 +223,7 @@ it('serves the startup snapshot until the stable dev process restarts', async ()
     {
       env: {
         ...process.env,
-        ...fixtureBinaries,
+        ...fixtureEnvironment,
         HOTSHEET_HOME: fixtureHome,
         HOTSHEET_WEB_STABLE_SOURCE_ROOT: fixture,
         HOTSHEET_WEB_STABLE_TEMP_ROOT: runtimeTemp,
@@ -243,7 +273,7 @@ it.concurrent(
     const port = await availablePort();
     const environment = {
       ...process.env,
-      ...fixtureBinaries,
+      ...fixtureEnvironment,
       HOTSHEET_WEB_STABLE_TEMP_ROOT: runtimeTemp,
       HOTSHEET_HOME: home,
       HOTSHEET_TEST_SERVER_OWNER_PID: 'host',
@@ -325,7 +355,7 @@ it.concurrent(
       const cli = fixtureBinaries.HOTSHEET_CLI_BIN;
       await new Promise((resolveStop) =>
         spawn(cli, ['serve', '-C', resolve(home, 'server-bootstrap.hs2'), '--stop'], {
-          env: { ...process.env, ...fixtureBinaries, HOTSHEET_HOME: home },
+          env: { ...process.env, ...fixtureEnvironment, HOTSHEET_HOME: home },
           stdio: 'ignore',
         }).once('exit', resolveStop),
       );
@@ -356,8 +386,9 @@ it.concurrent(
       [
         '-e',
         `const { spawn } = require('node:child_process');
-       const child = spawn(process.execPath, process.argv.slice(1), { stdio: 'ignore' });
+       const child = spawn(process.execPath, process.argv.slice(1), { stdio: ['ignore', 2, 2] });
        console.log(child.pid);
+       child.once('exit', (code, signal) => console.error('Stable dev child exited', code, signal));
        setInterval(() => {}, 1000);`,
         resolve(webRoot, 'scripts/stable-dev.mjs'),
         '--port',
@@ -367,7 +398,7 @@ it.concurrent(
       {
         env: {
           ...process.env,
-          ...fixtureBinaries,
+          ...fixtureEnvironment,
           HOTSHEET_HOME: fixtureHome,
           HOTSHEET_WEB_STABLE_SOURCE_ROOT: fixture,
           HOTSHEET_WEB_STABLE_TEMP_ROOT: runtimeTemp,
@@ -375,13 +406,16 @@ it.concurrent(
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );
+    const output = captureChildOutput(runner);
     let stablePid;
     try {
       stablePid = await new Promise((resolvePid, reject) => {
         runner.stdout.once('data', (chunk) => resolvePid(Number(String(chunk).trim())));
         runner.once('exit', () => reject(new Error('runner exited before starting stable-dev')));
       });
-      expect(await waitForSource(`http://127.0.0.1:${port}/src/main.js`)).toContain('orphan');
+      expect(await waitForSource(`http://127.0.0.1:${port}/src/main.js`, { child: runner, output })).toContain(
+        'orphan',
+      );
       runner.kill('SIGKILL');
       const deadline = Date.now() + 20_000;
       while (processAlive(stablePid) && Date.now() < deadline) await new Promise((wait) => setTimeout(wait, 100));
@@ -465,7 +499,7 @@ describe('the real app served by stable dev', () => {
       {
         env: {
           ...process.env,
-          ...fixtureBinaries,
+          ...fixtureEnvironment,
           HOTSHEET_HOME: fixtureHome,
           HOTSHEET_WEB_STABLE_SOURCE_ROOT: webRoot,
           HOTSHEET_WEB_STABLE_TEMP_ROOT: runtimeTemp,

@@ -148,7 +148,7 @@ describe('stable dev snapshot', () => {
   });
 
   /** Deterministic timers plus a fake Vite child for the shutdown paths (HS2-4SSWV5). */
-  function shutdownHarness({ ppid = 500, ownedStdin = false } = {}) {
+  function shutdownHarness({ ppid = 500, ownedStdin = false, traceStartup = false } = {}) {
     const intervals = new Map(),
       timeouts = new Map();
     let next = 0;
@@ -178,13 +178,17 @@ describe('stable dev snapshot', () => {
     };
     let started;
     const spawnOptions = [];
+    const logs = [];
     const childStarted = new Promise((resolveStarted) => {
       started = resolveStarted;
     });
     const running = runStableDev({
       sourceRoot: '/work/web',
       temporaryRoot: '/tmp/runtime',
-      environment: ownedStdin ? { HOTSHEET_STABLE_DEV_OWNED_STDIN: '1' } : {},
+      environment: {
+        ...(ownedStdin ? { HOTSHEET_STABLE_DEV_OWNED_STDIN: '1' } : {}),
+        ...(traceStartup ? { HOTSHEET_STABLE_DEV_TRACE_STARTUP: '1' } : {}),
+      },
       processHost,
       stdin,
       parentIsAlive: () => parentAlive,
@@ -197,11 +201,12 @@ describe('stable dev snapshot', () => {
         started();
         return child;
       },
-      log: () => undefined,
+      log: (line) => logs.push(line),
     });
     return {
       running,
       childStarted,
+      logs,
       spawnOptions,
       child,
       processHost,
@@ -211,6 +216,30 @@ describe('stable dev snapshot', () => {
       parentDies: () => (parentAlive = false),
     };
   }
+
+  it('HS2-XB6R9V traces startup phase timing only when opted in', async () => {
+    for (const traceStartup of [false, true]) {
+      const harness = shutdownHarness({ traceStartup });
+      await harness.childStarted;
+      harness.child.emit('spawn');
+      harness.child.emit('close', 0, null);
+      await expect(harness.running).resolves.toBe(0);
+
+      const trace = harness.logs.filter((line) => line.startsWith('Stable dev startup '));
+      const milestones = [
+        'pruning snapshots',
+        'copying snapshot',
+        'snapshot ready',
+        'requesting Vite process',
+        'Vite process started',
+      ];
+      expect(trace.map((line) => line.replace(/ at \+\d+ms$/, ''))).toEqual(
+        traceStartup ? milestones.map((milestone) => `Stable dev startup ${milestone}`) : [],
+      );
+      const elapsed = trace.map((line) => Number(/ at \+(\d+)ms$/.exec(line)[1]));
+      expect(elapsed).toEqual(elapsed.toSorted((left, right) => left - right));
+    }
+  });
 
   it('shuts Vite down when its parent disappears and force-kills a child that ignores SIGTERM', async () => {
     const harness = shutdownHarness();

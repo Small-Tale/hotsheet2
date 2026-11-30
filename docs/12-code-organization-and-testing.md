@@ -1703,6 +1703,11 @@ than `'**/*'`, so those module requests never round-trip through the test worker
 fixture does so, and a policy test in `src/eslint-policy.test.ts` rejects a new `'**/*'` or `'**'`
 route unless an allowlist entry gives the reason its handler must see every request (HS2-7YN9VV).
 
+Stable-dev fixtures set `HOTSHEET_STABLE_DEV_TRACE_STARTUP=1` when invoking the snapshot
+launcher (HS2-XB6R9V). Its output records elapsed milestones for pruning, snapshot copy, and Vite
+process launch. Failed fixture reads include the observed HTTP statuses or transport error codes
+and the child output. This identifies whether a run had an answering listener before it failed.
+
 The Vite child also gets its own temporary `HOTSHEET_HOME` and `HOTSHEET_LEGACY_HOME`, removed
 when the run exits (HS2-9NB1KA). The dev bridge therefore never reads the developer's real remote
 registry, machine secrets, bootstrap server or HS1 data. A fixture server that needs a home names

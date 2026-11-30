@@ -132,6 +132,11 @@ export async function runStableDev({
   parentCheckMs = 1000,
   forceKillAfterMs = 5000,
 } = {}) {
+  const traceStartup = environment.HOTSHEET_STABLE_DEV_TRACE_STARTUP === '1';
+  const started = traceStartup ? performance.now() : 0;
+  const startupStage = (stage) => {
+    if (traceStartup) log(`Stable dev startup ${stage} at +${Math.round(performance.now() - started)}ms`);
+  };
   let stoppingSignal;
   let snapshotRoot;
   let child;
@@ -171,11 +176,15 @@ export async function runStableDev({
   }
 
   try {
+    startupStage('pruning snapshots');
     await pruneSnapshots(temporaryRoot).catch(() => []);
+    startupStage('copying snapshot');
     snapshotRoot = await createSnapshot(sourceRoot, temporaryRoot);
+    startupStage('snapshot ready');
     if (stoppingSignal) return stoppingSignal === 'SIGINT' ? 130 : 143;
 
     const viteEntry = resolve(sourceRoot, 'node_modules/vite/bin/vite.js');
+    startupStage('requesting Vite process');
     child = spawnChild(processHost.execPath, [viteEntry, '--host', '127.0.0.1', ...viteArguments], {
       cwd: snapshotRoot,
       env: stableDevEnvironment(sourceRoot, snapshotRoot, environment),
@@ -184,6 +193,7 @@ export async function runStableDev({
       // (HS2-C4AK2J), so Vite gets no stdin then. A terminal's stdin still reaches Vite's shortcuts.
       stdio: ownedStdin ? ['ignore', 'inherit', 'inherit'] : 'inherit',
     });
+    if (traceStartup) child.once('spawn', () => startupStage('Vite process started'));
 
     log(`Stable dev snapshot: ${snapshotRoot}`);
     log('Workspace edits will be visible after this command is restarted.');
