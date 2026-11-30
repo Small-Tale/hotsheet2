@@ -21,9 +21,10 @@ use crate::routes::feedback_session::{self, Delivery};
 use crate::routes::groups;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
-    connection_disabled, do_provider_close, do_provider_create, do_provider_update,
-    provider_for_collection, provider_for_detail, provider_for_native_id, provider_for_purge,
-    provider_for_restore, provider_timing_headers, provider_transfer_error,
+    canonical_native_id_matches, connection_disabled, do_provider_close, do_provider_create,
+    do_provider_update, provider_for_collection, provider_for_detail, provider_for_native_id,
+    provider_for_purge, provider_for_restore, provider_timing_headers, provider_transfer_error,
+    read_provider_detail,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -260,15 +261,7 @@ pub(crate) fn resolve_project_ticket_ref(
         let canonical = provider_for_native_id(state, &source.connection_id)?
             .resolve_native_id(&reference.native_id)
             .map_err(provider_transfer_error)?;
-        // GitHub and GitLab issue numbers can vary in spelling. The number itself
-        // identifies the issue inside the configured repository.
-        if matches!(source.provider.as_str(), "github" | "gitlab")
-            && reference
-                .native_id
-                .parse::<u64>()
-                .ok()
-                .is_none_or(|requested| canonical.parse::<u64>().ok() != Some(requested))
-        {
+        if !canonical_native_id_matches(&source.provider, &reference.native_id, &canonical) {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "provider returned an unrelated native id",
@@ -554,20 +547,7 @@ fn probe_provider_source(
         return Ok(None);
     }
     let provider = provider_for_detail(state, connection_id)?;
-    let result = if provider.descriptor().capabilities.write_behind {
-        if let Some(outbox) = &state.jira_outbox {
-            let guard = outbox.lock_or_recover();
-            provider_overlay::get(provider.as_ref(), &guard, connection_id, id)
-        } else {
-            provider
-                .get(id)
-                .map_err(provider_overlay::OverlayReadError::from)
-        }
-    } else {
-        provider
-            .get(id)
-            .map_err(provider_overlay::OverlayReadError::from)
-    };
+    let result = read_provider_detail(state, provider.as_ref(), connection_id, id);
     match result {
         Ok(ticket) => Ok(Some(ticket)),
         Err(provider_overlay::OverlayReadError::Provider(

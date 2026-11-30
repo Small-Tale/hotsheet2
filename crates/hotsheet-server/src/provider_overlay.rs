@@ -40,13 +40,21 @@ pub fn get(
     connection_id: &str,
     native_id: &str,
 ) -> Result<ApiTicket, OverlayReadError> {
-    let pending = outbox.pending_for_ticket(connection_id, native_id)?;
-    if pending.is_empty() {
-        return Ok(provider.get(native_id)?);
-    }
-    let remote = match provider.get(native_id) {
-        Ok(ticket) => serde_json::to_value(ticket)?,
-        Err(_) => pending[0].base_ticket.clone(),
+    let (remote, pending) = match provider.get_detail(native_id) {
+        Ok(ticket) => {
+            let pending = outbox.pending_for_ticket(connection_id, &ticket.native_id)?;
+            if pending.is_empty() {
+                return Ok(ticket);
+            }
+            (serde_json::to_value(ticket)?, pending)
+        }
+        Err(error) => {
+            let pending = outbox.pending_for_ticket(connection_id, native_id)?;
+            let Some(first) = pending.first() else {
+                return Err(error.into());
+            };
+            (first.base_ticket.clone(), pending)
+        }
     };
     Ok(serde_json::from_value(project_pending_ticket(
         &remote, &pending,

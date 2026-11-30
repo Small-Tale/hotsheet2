@@ -1425,6 +1425,10 @@ pub mod ticket_source_methods {
     pub const GET: UnaryMethod<super::TicketSourceRef, super::TicketSourceTicket> = UnaryMethod::new(
         "ticket_source.Get",
     );
+    pub const GET_RESOLVED: UnaryMethod<
+        super::TicketSourceRef,
+        super::TicketSourceTicket,
+    > = UnaryMethod::new("ticket_source.GetResolved");
     pub const RESOLVE_NATIVE_ID: UnaryMethod<
         super::TicketSourceRef,
         super::TicketSourceRef,

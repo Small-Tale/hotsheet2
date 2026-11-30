@@ -27,6 +27,8 @@ mod backlinks;
 mod close;
 #[path = "installed_ticket_source/collection.rs"]
 mod collection;
+#[path = "installed_ticket_source/detail_alias.rs"]
+mod detail_alias;
 #[path = "installed_ticket_source/github_app.rs"]
 mod github_app;
 #[path = "installed_ticket_source/gitlab_create.rs"]

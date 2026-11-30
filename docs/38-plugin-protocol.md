@@ -334,6 +334,16 @@ feature, the host selects the native read before dispatch. Missing, invalid
 and unrelated targets are refused before the duplicate write. Ordinary
 `Get` and mutation replies retain exact identity validation.
 
+Standalone and checkout ticket details use `GetResolved` on approved packages
+advertising `get_resolved` (HS2-9MMH5N). It returns the full ticket under its
+canonical native ID in the requested connection. The host applies the same
+numeric identity checks as duplicate-target resolution and accepts canonical
+Jira keys supplied by the configured provider. Checkout probing retains the
+typed invalid-ID and missing-ticket behavior. Older packages use the native
+detail path. The host applies queued Jira edits to the canonical issue returned
+by a successful read. When the provider is unavailable, a pending issue can
+still be read by its canonical key using the durable base snapshot.
+
 Packages advertising `update_timing` in `Describe` can accept the same request
 through `UpdateTimed`. A successful response includes the qualified ticket and
 the provider's read, token check, write, acknowledgement, and queue durations in

@@ -14,8 +14,9 @@ use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve}
 use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_MARKUP_FEATURE,
     ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE, CAPABILITY, COMPOUND_NOTE_APPEND_FEATURE,
-    PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESOLVE_NATIVE_ID_FEATURE,
-    RESTORE_FEATURE, SUMMARY_FEATURE, TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, method,
+    GET_RESOLVED_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE,
+    RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE, SUMMARY_FEATURE, TICKET_ID_FIELD,
+    UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
 use hotsheet_ticketing::provider::INVALID_NOTE_RESPONSE_TARGET;
@@ -95,6 +96,7 @@ impl TicketSourceDispatcher {
         features.push(QUERY_AFTER_FEATURE.into());
         features.push(SUMMARY_FEATURE.into());
         features.push(RESOLVE_NATIVE_ID_FEATURE.into());
+        features.push(GET_RESOLVED_FEATURE.into());
         features.push(ASSIGN_CURRENT_USER_FEATURE.into());
         features.push(RESTORE_FEATURE.into());
         features.push(PURGE_TRASHED_FEATURE.into());
@@ -213,11 +215,29 @@ impl TicketSourceDispatcher {
                 "native ticket ID is required",
             ));
         }
+        self.read_ticket(request, provider_error)
+    }
+
+    fn get_resolved(
+        &self,
+        request: v1::TicketSourceRef,
+    ) -> Result<v1::TicketSourceTicket, PluginError> {
+        if request.native_id.trim().is_empty() {
+            return Err(PluginError::new(code::INVALID_NATIVE_ID, TICKET_ID_FIELD));
+        }
+        self.read_ticket(request, resolution_error)
+    }
+
+    fn read_ticket(
+        &self,
+        request: v1::TicketSourceRef,
+        map_error: fn(ProviderError) -> PluginError,
+    ) -> Result<v1::TicketSourceTicket, PluginError> {
         let id = &request.connection_id;
         let ticket = self
             .provider(id)?
             .get(&request.native_id)
-            .map_err(provider_error)?;
+            .map_err(map_error)?;
         encode_scoped_ticket(id, ticket)
     }
 
@@ -231,12 +251,7 @@ impl TicketSourceDispatcher {
         let native_id = self
             .provider(&request.connection_id)?
             .resolve_native_id(&request.native_id)
-            .map_err(|error| match error {
-                ProviderError::InvalidNativeId { .. } => {
-                    PluginError::new(code::INVALID_NATIVE_ID, TICKET_ID_FIELD)
-                }
-                other => provider_error(other),
-            })?;
+            .map_err(resolution_error)?;
         Ok(v1::TicketSourceRef {
             connection_id: request.connection_id,
             native_id,
@@ -278,6 +293,7 @@ impl Handler for TicketSourceDispatcher {
         reply!(QUERY_PAGE, query_page);
         reply!(QUERY_AFTER, query_after);
         reply!(GET, get);
+        reply!(GET_RESOLVED, get_resolved);
         reply!(RESOLVE_NATIVE_ID, resolve_native_id);
         reply!(SUMMARY, summary);
         reply!(CREATE, create);
@@ -372,6 +388,15 @@ fn provider_error(error: ProviderError) -> PluginError {
         ProviderError::InvalidNativeId { .. } => {
             PluginError::invalid_argument("invalid native ticket ID")
         }
+    }
+}
+
+fn resolution_error(error: ProviderError) -> PluginError {
+    match error {
+        ProviderError::InvalidNativeId { .. } => {
+            PluginError::new(code::INVALID_NATIVE_ID, TICKET_ID_FIELD)
+        }
+        other => provider_error(other),
     }
 }
 

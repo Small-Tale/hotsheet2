@@ -143,6 +143,15 @@ fn check_routes(
         value
     };
     let detail = read(&format!("/providers/{CONNECTION}/tickets/{NATIVE_ID}"), &[]);
+    for alias in [NATIVE_ID.to_ascii_lowercase(), "FORMER-7".to_owned()] {
+        let aliased_detail = read(&format!("/providers/{CONNECTION}/tickets/{alias}"), &[]);
+        assert_eq!(
+            aliased_detail["qualified_id"], qualified,
+            "{aliased_detail}"
+        );
+        assert_eq!(aliased_detail["title"], PENDING_TITLE);
+        assert_eq!(aliased_detail["pending_operation_ids"], json!([OPERATION]));
+    }
     let list = read(
         &format!("/providers/{CONNECTION}/tickets"),
         &[("limit", "1"), ("text", PENDING_TITLE), ("sort", "title")],
@@ -215,8 +224,12 @@ fn serve_jira(listener: TcpListener, requests: &AtomicUsize, denied: mpsc::Sende
             break;
         };
         let body = match (request.method.as_str(), request.path.as_str()) {
-            ("GET", path) if path == issue_path => &issue,
-            ("GET", path) if path == comment_path => r#"{"total":0,"comments":[]}"#,
+            ("GET", path) if path.eq_ignore_ascii_case(&issue_path) => &issue,
+            ("GET", "/rest/api/3/issue/FORMER-7") => &issue,
+            ("GET", path) if path.eq_ignore_ascii_case(&comment_path) => {
+                r#"{"total":0,"comments":[]}"#
+            }
+            ("GET", "/rest/api/3/issue/FORMER-7/comment") => r#"{"total":0,"comments":[]}"#,
             ("POST", "/rest/api/3/search/jql") => r#"{"issues":[],"isLast":true}"#,
             ("PUT", path) if path == issue_path => {
                 // The host's ordinary dispatcher retries later. Keep the real

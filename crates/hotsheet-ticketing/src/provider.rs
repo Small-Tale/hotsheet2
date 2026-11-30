@@ -1266,6 +1266,11 @@ pub trait TicketProvider: Send + Sync {
     }
     fn find_transfer(&self, operation_id: &str) -> Result<Option<ApiTicket>, ProviderError>;
     fn get(&self, native_id: &str) -> Result<ApiTicket, ProviderError>;
+    /// Read detail through an input spelling accepted by the provider.
+    fn get_detail(&self, native_id: &str) -> Result<ApiTicket, ProviderError> {
+        self.get(native_id)
+    }
+
     /// Resolve an input spelling through the provider before storing a qualified reference.
     fn resolve_native_id(&self, native_id: &str) -> Result<String, ProviderError> {
         let ticket = self.get(native_id)?;

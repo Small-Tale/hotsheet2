@@ -1214,7 +1214,7 @@ fn resolve_provider(
         read.check().map_err(connection_credential_error)?;
         let supported = match route {
             ProviderRoute::Native => false,
-            ProviderRoute::Detail => true,
+            ProviderRoute::Detail => provider.supports_resolved_get(),
             ProviderRoute::ResolveNativeId => provider.supports_native_id_resolution(),
             ProviderRoute::Collection => provider.streams_query(),
             ProviderRoute::Summary => provider.supports_summary(),
@@ -1338,14 +1338,44 @@ pub(crate) fn provider_read_get(
     id: &str,
 ) -> Result<ApiTicket, ApiError> {
     let provider = provider_for_detail(state, connection_id)?;
-    if provider.descriptor().capabilities.write_behind {
-        if let Some(outbox) = &state.jira_outbox {
-            let guard = outbox.lock_or_recover();
-            return provider_overlay::get(provider.as_ref(), &guard, connection_id, id)
-                .map_err(provider_transfer_error);
+    read_provider_detail(state, provider.as_ref(), connection_id, id)
+        .map_err(provider_transfer_error)
+}
+
+pub(crate) fn read_provider_detail(
+    state: &AppState,
+    provider: &dyn TicketProvider,
+    connection_id: &str,
+    id: &str,
+) -> Result<ApiTicket, provider_overlay::OverlayReadError> {
+    let descriptor = provider.descriptor();
+    let ticket = if descriptor.capabilities.write_behind
+        && let Some(outbox) = &state.jira_outbox
+    {
+        let guard = outbox.lock_or_recover();
+        provider_overlay::get(provider, &guard, connection_id, id)?
+    } else {
+        provider.get_detail(id)?
+    };
+    if ticket.connection_id != connection_id
+        || ticket.native_id.trim().is_empty()
+        || !canonical_native_id_matches(&descriptor.provider, id, &ticket.native_id)
+    {
+        return Err(hotsheet_ticketing::ProviderError::Conflict {
+            ticket: id.into(),
+            message: "provider returned an unrelated native id".into(),
         }
+        .into());
     }
-    provider.get(id).map_err(provider_transfer_error)
+    Ok(ticket)
+}
+
+pub(crate) fn canonical_native_id_matches(provider: &str, requested: &str, returned: &str) -> bool {
+    // For numeric providers the issue number defines identity in its repository.
+    !matches!(provider, "github" | "gitlab")
+        || requested
+            .parse::<u64>()
+            .is_ok_and(|id| returned.parse::<u64>().ok() == Some(id))
 }
 
 pub(crate) fn provider_read_query(

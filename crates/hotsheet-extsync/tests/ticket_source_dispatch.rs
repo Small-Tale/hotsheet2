@@ -14,8 +14,8 @@ use hotsheet_plugin_host::{HostConfig, PluginHost, PluginStatus};
 use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_MARKUP_FEATURE,
     ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE, COMPOUND_NOTE_APPEND_FEATURE,
-    PURGE_TRASHED_FEATURE, RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE, SUMMARY_FEATURE,
-    UPDATE_TIMING_FEATURE, method,
+    GET_RESOLVED_FEATURE, PURGE_TRASHED_FEATURE, RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE,
+    SUMMARY_FEATURE, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Transport, code, v1};
 use hotsheet_ticketing::checkout_order::MergeKey;
@@ -176,6 +176,22 @@ fn read_provider_fixtures(transport: Transport) {
         let got = call!(GET, parsed).expect("read fixture ticket");
         assert_eq!(got.ticket.as_ref(), Some(&parsed));
         assert_eq!(got.title, "Synthetic ticket");
+        assert!(
+            description
+                .features
+                .iter()
+                .any(|feature| feature == GET_RESOLVED_FEATURE)
+        );
+        assert_eq!(
+            call!(GET_RESOLVED, parsed).expect("read resolved fixture detail"),
+            got,
+        );
+        assert_eq!(
+            call!(GET_RESOLVED, reference("unconfigured"))
+                .unwrap_err()
+                .code,
+            code::NOT_FOUND,
+        );
         assert!(
             description
                 .features
