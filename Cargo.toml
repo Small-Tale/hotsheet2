@@ -114,3 +114,8 @@ hotsheet-resource-claims = { path = "crates/hotsheet-resource-claims" }
 hotsheet-jobs = { path = "crates/hotsheet-jobs" }
 hotsheet-plugin-protocol = { path = "crates/hotsheet-plugin-protocol" }
 hotsheet-plugin-host = { path = "crates/hotsheet-plugin-host" }
+
+# HS2-ST2AT9: exact package approval hashes entire installed binaries during
+# development and tests. Optimize SHA-256 compression in those builds.
+[profile.dev.package.sha2]
+opt-level = 3
