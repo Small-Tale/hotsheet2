@@ -6686,6 +6686,13 @@ test('keeps workspace visibility controls fixed with equal type widths and a scr
   const tabs = dialog.getByRole('tablist', { name: 'Terminal Visibility Groups' });
   const types = dialog.getByRole('group', { name: 'Item Types' }).getByRole('button');
   await expect(types).toHaveCount(3);
+  // The dialog scales during entry, so measure its fixed controls after the opening motion.
+  await dialog.evaluate(async (surface) => {
+    const finiteAnimations = surface
+      .getAnimations()
+      .filter((animation) => Number.isFinite(animation.effect?.getTiming().iterations));
+    await Promise.allSettled(finiteAnimations.map((animation) => animation.finished));
+  });
   const widths = await types.evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().width));
   expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(2);
   const topBefore = (await tabs.boundingBox())!.y;
