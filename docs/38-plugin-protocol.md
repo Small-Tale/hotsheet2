@@ -354,7 +354,9 @@ through its qualified provider and calls `PurgeTrashed` for each match. The
 provider verifies Trash membership before any deletion. The host preserves
 the retained reason and stops that source after a rate limit. It selects
 native fallback before issuing any deletion to a package missing either
-feature.
+feature. The startup and periodic retention sweeps use the same selection.
+The host considers linked, enabled sources and applies the longest retention
+period from their registered checkouts.
 
 A first-party package can advertise `attachment_read` with its attachment
 capability. Checkout downloads read metadata and use `GetAttachment` against

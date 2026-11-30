@@ -407,7 +407,8 @@ pub fn purge_all_provider_trash(state: &AppState) -> Vec<(String, usize, usize)>
         if crate::routes::providers::connection_disabled(state, &connection_id).unwrap_or(true) {
             continue;
         }
-        let Ok(provider) = crate::routes::providers::provider_for(state, &connection_id) else {
+        let Ok(provider) = crate::routes::providers::provider_for_purge(state, &connection_id)
+        else {
             continue;
         };
         match hotsheet_ticketing::purge_provider_trash(

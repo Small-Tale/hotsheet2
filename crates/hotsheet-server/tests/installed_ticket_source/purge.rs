@@ -15,6 +15,9 @@ use super::{
     serve_startup_gitlab_trash_scan, stage_server, start_server,
 };
 
+#[path = "retention.rs"]
+mod retention;
+
 const CONNECTION: &str = "legacy-gitlab";
 
 #[test]
