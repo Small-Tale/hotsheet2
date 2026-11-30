@@ -111,6 +111,23 @@ it('HS2-GFRQ7B reports only significant same-PID releases and their overlapping 
   });
 });
 
+it('HS2-HTSFNF preserves display counts on both sides of the same-PID release', () => {
+  const recording = lines(
+    { ...sample(0, 34838), displayState: { online: 2, asleep: 2, name: 'synthetic-private-display' } },
+    { ...sample(5, 8706), displayState: { online: 2, asleep: 0 } },
+    { ...sample(10, 8704, { pid: 103 }), displayState: { online: 2, asleep: 9 } },
+  );
+  const { events } = reportWindowServer(recording);
+  expect(events).toHaveLength(2);
+  expect(events[0]).toMatchObject({
+    before: { displayState: { online: 2, asleep: 2 } },
+    after: { displayState: { online: 2, asleep: 0 } },
+    iosurfaceReleased: true,
+  });
+  expect(events[1].after.displayState).toBeNull();
+  expect(JSON.stringify(events)).not.toContain('synthetic-private-display');
+});
+
 it('HS2-V5AJV9 keeps missing counter and PID data distinct from a recorded zero', () => {
   const recording = lines(sample(0, null, { pid: null }), sample(5, 0, { alert: true }), sample(10, 0), {
     event: 'end',

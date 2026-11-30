@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { normalizeDisplayState } from './record-windowserver.mjs';
+
 const usage = 'node scripts/report-windowserver.mjs --recording FILE [--progress FILE ...]';
 const significantRelease = 2_500;
 const engines = ['chromium', 'firefox', 'webkit'];
@@ -87,6 +89,7 @@ function describeSample(row, time) {
     windowServerPid: nonnegativeInteger(processes?.windowServerPid),
     browserCount: nonnegativeInteger(processes?.browserCount),
     browsersByEngine,
+    ...(Object.hasOwn(row, 'displayState') ? { displayState: normalizeDisplayState(row.displayState) } : {}),
   };
 }
 

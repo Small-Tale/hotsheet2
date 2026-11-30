@@ -1960,6 +1960,27 @@ times. A missing attempt end remains explicit. A recording with no closing
 row can still be inspected. Overlap narrows when to look for corroborating
 evidence, while IOSurface ownership remains a separate observation.
 
+For display sleep or wake evidence, build the read-only helper once using
+Xcode Command Line Tools (HS2-HTSFNF). Give the recorder its explicit path.
+The helper reads [CoreGraphics display state](<https://developer.apple.com/documentation/coregraphics/cgdisplayisasleep(_:)>)
+and emits only online and asleep display counts.
+
+```sh
+capture_dir="$(mktemp -d)"
+xcrun clang -Wall -Wextra -Werror -framework CoreGraphics \
+  scripts/windowserver-display-state.c -o "$capture_dir/display-state"
+node scripts/record-windowserver.mjs --output "$capture_dir/incident.jsonl" \
+  --display-probe "$capture_dir/display-state" --interval 5 --seconds 3600
+```
+
+Use the trusted helper built above. In a disposable macOS session, observe an
+asleep sample, wake a display, and check that its asleep count decreases in
+the next sample. Compare the interval with the host power log. If the helper
+does not return a count, the recorder writes `displayState: null` and keeps
+sampling. The offline report carries available display counts into each
+incident's before and after samples. A headless execution context may report
+zero online displays.
+
 For a suspected sleep or logout unmount stall, add `--mount-history`
 (HS2-X9FFCB). Compare `bootSessionId` and UTC timestamps with the retained
 Disk Arbitration diagnostics. The first sample and later inventory changes

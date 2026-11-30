@@ -8,6 +8,7 @@ import {
   parseBootSession,
   parseBrowserProcesses,
   parseCachedMounts,
+  parseDisplayState,
   parseRecorderArgs,
   parseSensor,
   readUptimeSeconds,
@@ -18,6 +19,7 @@ test('HS2-WQSFQ0 bounds the recording and validates structured workload labels',
   assert.equal(defaults.seconds, 3600);
   assert.equal(defaults.interval, 5);
   assert.equal(defaults.mountHistory, false);
+  assert.equal(defaults.displayProbe, null);
   assert.deepEqual(defaults.context, { ticket: null, engine: null, workers: null, reportedSlot: null });
   const options = parseRecorderArgs([
     '--output',
@@ -35,9 +37,12 @@ test('HS2-WQSFQ0 bounds the recording and validates structured workload labels',
     '--reported-slot',
     'webkit-2',
     '--mount-history',
+    '--display-probe',
+    './synthetic-display-probe',
   ]);
   assert.equal(options.seconds, 720);
   assert.equal(options.mountHistory, true);
+  assert.match(options.displayProbe, /[/\\]synthetic-display-probe$/);
   assert.deepEqual(options.context, { ticket: 'HS2-6ABXQJ', engine: 'webkit', workers: 1, reportedSlot: 'webkit-2' });
   assert.throws(() => parseRecorderArgs([]), /--output/);
   for (const [key, value] of [
@@ -48,6 +53,7 @@ test('HS2-WQSFQ0 bounds the recording and validates structured workload labels',
     ['ticket', 'unstructured label'],
     ['engine', 'private data'],
     ['reported-slot', 'webkit-17'],
+    ['display-probe', ' '],
   ]) {
     assert.throws(() => parseRecorderArgs(['--output', 'recording.jsonl', '--' + key, value]));
   }
@@ -58,6 +64,26 @@ test('HS2-WQSFQ0 retains numeric sensor values and distinguishes unavailable dat
   assert.equal(parseSensor('IOSurface = 0\n', /^IOSurface = (\d+)\s*$/m), 0);
   assert.equal(parseSensor('', /^IOSurface = (\d+)\s*$/m), null);
   assert.equal(parseSensor('IOSurface = 9999999999999999999999', /^IOSurface = (\d+)\s*$/m), null);
+});
+
+test('HS2-HTSFNF keeps only bounded display counts and preserves explicit unavailability', () => {
+  assert.deepEqual(parseDisplayState('{"online":2,"asleep":1,"id":"synthetic-private-display"}'), {
+    online: 2,
+    asleep: 1,
+  });
+  assert.deepEqual(parseDisplayState('{"online":0,"asleep":0}'), { online: 0, asleep: 0 });
+  for (const invalid of [
+    '',
+    'null',
+    '{"online":32,"asleep":1}',
+    '{"online":1,"asleep":2}',
+    '{"online":1,"asleep":-1}',
+    '{"online":"1","asleep":0}',
+    '{"online":1}',
+    '{"online":1,"asleep":0.5}',
+  ]) {
+    assert.equal(parseDisplayState(invalid), null, invalid);
+  }
 });
 
 test('HS2-MAWKMP represents unavailable host uptime without aborting the record', () => {

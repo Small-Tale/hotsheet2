@@ -14,7 +14,7 @@ const mountLimit = 256;
 const filesystemTypes = new Set(['apfs', 'cd9660', 'exfat', 'hfs', 'msdos', 'ntfs', 'udf']);
 const sampleByteLimit = 64 * 1024 * 1024;
 const usage =
-  'node scripts/record-windowserver.mjs --output FILE [--seconds 3600] [--interval 5] [--ticket HS2-SLUG] [--engine chromium|firefox|webkit|mixed] [--workers N] [--reported-slot webkit-N] [--mount-history]';
+  'node scripts/record-windowserver.mjs --output FILE [--seconds 3600] [--interval 5] [--ticket HS2-SLUG] [--engine chromium|firefox|webkit|mixed] [--workers N] [--reported-slot webkit-N] [--mount-history] [--display-probe FILE]';
 
 function integer(input, minimum, maximum, option) {
   const value = /^\d+$/.test(input) ? Number(input) : NaN;
@@ -37,10 +37,13 @@ export function parseRecorderArgs(args) {
       workers: { type: 'string' },
       'reported-slot': { type: 'string' },
       'mount-history': { type: 'boolean', default: false },
+      'display-probe': { type: 'string' },
     },
   });
   if (values.help) return { help: true };
   if (!values.output?.trim()) throw new Error('--output must name a new file.');
+  if (values['display-probe'] !== undefined && !values['display-probe'].trim())
+    throw new Error('--display-probe must name an executable.');
   if (values.ticket && !/^HS2-[A-Z0-9]{6}$/.test(values.ticket))
     throw new Error('--ticket must be a Hot Sheet 2 slug.');
   if (values.engine && !['chromium', 'firefox', 'webkit', 'mixed'].includes(values.engine)) {
@@ -54,6 +57,7 @@ export function parseRecorderArgs(args) {
     seconds: integer(values.seconds, 2, 86400, '--seconds'),
     interval: integer(values.interval, 1, 300, '--interval'),
     mountHistory: values['mount-history'],
+    displayProbe: values['display-probe'] ? resolve(values['display-probe']) : null,
     context: {
       ticket: values.ticket ?? null,
       engine: values.engine ?? null,
@@ -105,6 +109,21 @@ export function browserTransitions(previous, current) {
     appeared: current.browsers.filter((process) => !prior.has(process.pid)),
     exited: previous.browsers.filter((process) => !live.has(process.pid)),
   };
+}
+
+export function normalizeDisplayState(state) {
+  const { online, asleep } = state ?? {};
+  if (!Number.isSafeInteger(online) || online < 0 || online >= 32) return null;
+  if (!Number.isSafeInteger(asleep) || asleep < 0 || asleep > online) return null;
+  return { online, asleep };
+}
+
+export function parseDisplayState(text) {
+  try {
+    return normalizeDisplayState(JSON.parse(text));
+  } catch {
+    return null;
+  }
 }
 
 export function parseBootSession(text) {
@@ -171,20 +190,22 @@ async function readSensor(command, args, signal) {
   }
 }
 
-async function sampleHost(signal, mountHistory) {
-  const [surface, memory, processes, display, mounts] = await Promise.all([
+async function sampleHost(signal, { mountHistory, displayProbe }) {
+  const [surface, memory, processes, display, mounts, displayState] = await Promise.all([
     readSensor('/usr/sbin/ioclasscount', ['IOSurface'], signal),
     readSensor('/usr/bin/memory_pressure', ['-Q'], signal),
     readSensor('/bin/ps', ['-axo', 'pid=,ppid=,comm='], signal),
     readSensor('/usr/sbin/ioreg', ['-r', '-c', 'IODisplayWrangler', '-d', '1', '-l'], signal),
     // HS2-X9FFCB: use cached mount data without probing mounted paths.
     mountHistory ? readSensor('/bin/df', ['--libxo', 'json', '-anY'], signal) : undefined,
+    displayProbe ? readSensor(displayProbe, [], signal) : undefined,
   ]);
   return {
     iosurfaces: parseSensor(surface, /^IOSurface = (\d+)\s*$/m),
     memoryFreePercent: parseSensor(memory, /System-wide memory free percentage: (\d+)%/),
     displayPowerState: parseSensor(display, /"CurrentPowerState"\s*=\s*(\d+)/),
     processes: processes.trim() ? parseBrowserProcesses(processes) : null,
+    ...(displayProbe ? { displayState: parseDisplayState(displayState) } : {}),
     mounts: mounts === undefined ? undefined : parseCachedMounts(mounts),
   };
 }
@@ -228,7 +249,7 @@ async function record(options) {
     emit('start', { ...options.context, ...boot, intervalSeconds: options.interval, durationSeconds: options.seconds });
     const end = performance.now() + options.seconds * 1000;
     while (!controller.signal.aborted && performance.now() < end) {
-      const { mounts, ...current } = await sampleHost(controller.signal, options.mountHistory);
+      const { mounts, ...current } = await sampleHost(controller.signal, options);
       if (controller.signal.aborted) break;
       const delta =
         current.iosurfaces !== null && previous?.iosurfaces != null ? current.iosurfaces - previous.iosurfaces : null;
