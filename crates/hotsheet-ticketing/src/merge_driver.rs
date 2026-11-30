@@ -62,8 +62,7 @@ pub enum MergeDriverStatus {
     Registered,
     /// This call added the attribute or (re)wrote the driver command.
     Repaired,
-    /// No runnable driver command is configured and none was available to register; Git
-    /// falls back to its text merge for ticket files.
+    /// The semantic driver needs registration or repair.
     Missing,
 }
 
@@ -139,17 +138,27 @@ fn configured_driver(store: &Path) -> Option<String> {
     (out.status.success() && !value.is_empty()).then_some(value)
 }
 
-/// Whether a configured driver command can still run: a quoted or absolute program must
-/// exist; a bare name is left to `PATH`.
+/// Check the configured program by name and path. Resolve bare names at merge time.
 fn runnable(command: &str) -> bool {
+    let command = command.trim_start();
     let program = command
-        .strip_prefix('"')
-        .and_then(|rest| rest.split_once('"').map(|(program, _)| program))
+        .chars()
+        .next()
+        .filter(|quote| matches!(*quote, '"' | '\''))
+        .and_then(|quote| command.strip_prefix(quote)?.split_once(quote))
+        .map(|(program, _)| program)
         .unwrap_or_else(|| command.split_whitespace().next().unwrap_or(""));
     if program.is_empty() {
         return false;
     }
     let path = Path::new(program);
+    // HS2-TGPE3J: the separate migration tool rejects the merge-driver invocation.
+    if path.file_name().is_some_and(|name| {
+        name.eq_ignore_ascii_case("hotsheet-migrate")
+            || name.eq_ignore_ascii_case("hotsheet-migrate.exe")
+    }) {
+        return false;
+    }
     !path.is_absolute() || path.is_file()
 }
 
@@ -167,9 +176,9 @@ pub fn status(store: &Path) -> MergeDriverStatus {
     }
 }
 
-/// Register the driver locally when it is missing: the attribute in `info/attributes`,
-/// and the driver command when none is configured or the configured program no longer
-/// exists. `program` defaults to [`program`]. Idempotent; never commits anything.
+/// Register the local attribute in `info/attributes` and replace a missing, vanished,
+/// or known unsupported driver command. `program` defaults to [`program`]. This is
+/// idempotent and leaves the repository history alone.
 pub fn ensure_registered(store: &Path, program_override: Option<&Path>) -> MergeDriverStatus {
     let Some(layout) = layout(store) else {
         return MergeDriverStatus::Missing;
@@ -301,6 +310,30 @@ mod tests {
         // A bare program name is left to PATH.
         assert!(runnable("hotsheet-cli merge-driver %O %A %B"));
         assert!(!runnable(""));
+    }
+
+    #[test]
+    fn hs2_tgpe3j_recognizes_migrator_executable_and_preserves_custom_drivers() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = dir.path().join("installed tools");
+        std::fs::create_dir(&tools).unwrap();
+        for name in ["hotsheet-migrate", "hotsheet-migrate.EXE"] {
+            let migrator = tools.join(name);
+            std::fs::write(&migrator, "synthetic executable").unwrap();
+            assert!(!runnable(&driver_command(&migrator)));
+            assert!(!runnable(&format!(
+                "'{}' merge-driver %O %A %B",
+                migrator.display()
+            )));
+            assert!(!runnable(&format!("{name} merge-driver %O %A %B")));
+        }
+
+        let custom = fake_program(&tools);
+        assert!(runnable(&driver_command(&custom)));
+        assert!(runnable(&format!("'{}' %O %A %B", custom.display())));
+        assert!(runnable(
+            "custom-driver --adapter hotsheet-migrate %O %A %B"
+        ));
     }
 
     #[test]

@@ -758,6 +758,12 @@ driver command naming a removed install) instead of only reporting it. When no
 runnable `hotsheet-cli` can be found, health reports `merge_driver: missing` and a
 conflict's next step names the registration.
 
+`sync --status` reads the local attributes, configuration and executable name.
+A command invoking `hotsheet-migrate` reports `merge_driver: missing` in text
+and JSON. A sync or `doctor` repairs that registration with `hotsheet-cli`
+(HS2-TGPE3J). A store can configure another valid merge command, and Git invokes
+it when a merge needs it.
+
 **Line endings are byte-exact (HS2-WNPX98).** Hot Sheet writes every store file with LF.
 Git must carry those bytes unchanged, whatever the user's `core.autocrlf` or `core.eol`
 say. Git for Windows sets `core.autocrlf=true` system-wide, and without a pin every

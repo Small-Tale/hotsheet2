@@ -12074,6 +12074,17 @@ fn hs2_qr1k8r_sync_adopt_takes_a_resolved_history_and_refuses_a_lossy_one() {
 /// because `sync` registers the driver in the checkout's local Git state first.
 #[test]
 fn hs2_9tv6a2_sync_registers_the_driver_and_publishes_concurrent_frontmatter_edits() {
+    sync_repairs_the_merge_driver_before_replaying(false);
+}
+
+#[test]
+fn hs2_tgpe3j_sync_reports_and_repairs_the_unsupported_migrator_command() {
+    sync_repairs_the_merge_driver_before_replaying(true);
+}
+
+fn sync_repairs_the_merge_driver_before_replaying(configure_migrator: bool) {
+    use hotsheet_ticketing::merge_driver::{ATTRIBUTE_LINE, driver_command};
+
     fn git(dir: &Path, args: &[&str]) -> bool {
         hotsheet_ticketing::git::command()
             .current_dir(dir)
@@ -12082,6 +12093,7 @@ fn hs2_9tv6a2_sync_registers_the_driver_and_publishes_concurrent_frontmatter_edi
             .unwrap()
             .success()
     }
+    const DRIVER_KEY: &str = "merge.hotsheet-ticket.driver";
     let bare = tempfile::tempdir().unwrap();
     assert!(git(bare.path(), &["init", "--bare", "--quiet"]));
     let bare_url = bare.path().to_str().unwrap();
@@ -12111,6 +12123,38 @@ fn hs2_9tv6a2_sync_registers_the_driver_and_publishes_concurrent_frontmatter_edi
     git(&b, &["config", "user.name", "B"]);
     assert!(!b.join(".gitattributes").exists());
     assert!(!hotsheet_cli::merge_driver_registered(&b));
+
+    if configure_migrator {
+        let info = b.join(".git/info");
+        std::fs::create_dir_all(&info).unwrap();
+        std::fs::write(info.join("attributes"), format!("{ATTRIBUTE_LINE}\n")).unwrap();
+        let migrator = driver_command(&workspace_bin::path("hotsheet-migrate"));
+        assert!(git(&b, &["config", DRIVER_KEY, &migrator]));
+        let config_before = std::fs::read(b.join(".git/config")).unwrap();
+        let text = hs(&b)
+            .args(["sync", "--status"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let json = hs(&b)
+            .args(["sync", "--status", "--json"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let text = String::from_utf8(text).unwrap();
+        let health: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert!(
+            text.lines().any(|line| line == "Merge driver: missing")
+                && health["merge_driver"] == "missing",
+            "text health: {text:?}, JSON merge driver: {}",
+            health["merge_driver"]
+        );
+        assert_eq!(std::fs::read(b.join(".git/config")).unwrap(), config_before);
+    }
 
     // Two machines edit different frontmatter fields of the same ticket.
     hs(a)
@@ -12154,6 +12198,33 @@ fn hs2_9tv6a2_sync_registers_the_driver_and_publishes_concurrent_frontmatter_edi
             .stdout(predicate::str::contains("alpha"))
             .stdout(predicate::str::contains("priority: high"))
             .stdout(predicate::str::contains("<<<<<<<").not());
+    }
+
+    if configure_migrator {
+        // A custom command remains registered and is never invoked merely to check health.
+        let marker = b_dir.path().join("custom-driver-invoked");
+        let command = format!(
+            "echo invoked > \"{}\" && git merge-file --union %A %O %B",
+            marker.display()
+        );
+        assert!(git(&b, &["config", DRIVER_KEY, &command]));
+        let config_before = std::fs::read(b.join(".git/config")).unwrap();
+        hs(&b)
+            .args(["sync", "--status"])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("Merge driver: registered"));
+        assert!(!marker.exists());
+        assert_eq!(std::fs::read(b.join(".git/config")).unwrap(), config_before);
+        hs(&b).arg("sync").assert().success();
+        let config = hotsheet_ticketing::git::command()
+            .current_dir(&b)
+            .args(["config", "--get", DRIVER_KEY])
+            .output()
+            .unwrap();
+        assert!(config.status.success());
+        assert_eq!(String::from_utf8(config.stdout).unwrap().trim(), command);
+        assert!(!marker.exists());
     }
 }
 

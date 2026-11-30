@@ -214,6 +214,9 @@ Local test dependency and timing baseline: [30-test-dependency-baseline-2026-11-
 | [17-ticket-file-format.md](17-ticket-file-format.md)         | Canonical frontmatter plus bounded notes with created/edited timestamps (parser SSOT; legacy reader retained); write-once `created_by` creator shown as quiet AI-created summaries (HS2-9FPHWY); headless `doctor --repair-attachment-names` for names HS2-SY15VS refuses (HS2-Z8X4XP)                                                                                                                                                                                    | Shipped                                                 |
 | [ticket-repository-remotes.md](ticket-repository-remotes.md) | User guide: back up a ticket repository to a private Git remote, linked from ticket source setup                                                                                                                                                                                                                                                                                                                                                                          | Guide                                                   |
 
+Sync health flags a configured migrator and the next sync repairs the semantic
+merge driver before replay (HS2-TGPE3J).
+
 Store instance identity and moved-path relink verification in
 [02](02-ticket-storage.md) and [04](04-core-server-cli.md) are shipped
 (`HS2-EFBAPC`). Recovery for a legacy store already moved before identity
