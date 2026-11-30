@@ -5,6 +5,7 @@
 
 use super::super::{HttpResponse, HttpTransport, JiraConfig, JiraProvider, text_to_adf};
 use super::*;
+use crate::github::{BinaryResponse, RawBody};
 use hotsheet_model::{CloseReason, Status, Timestamp};
 use hotsheet_ticketing::{
     ProviderPatch, ProviderTrashPurge, TicketCollection, TicketQuery, purge_provider_trash,
@@ -35,6 +36,7 @@ enum DeleteAccess {
 /// with Jira's `errorMessages`.
 struct FakeJira {
     issues: Mutex<BTreeMap<String, Value>>,
+    attachment_bytes: Mutex<HashMap<String, Vec<u8>>>,
     access: Mutex<DeleteAccess>,
     clock: Mutex<u64>,
     requests: Mutex<Vec<(String, String, Option<Value>)>>,
@@ -48,6 +50,7 @@ impl FakeJira {
     fn new(access: DeleteAccess) -> Arc<Self> {
         Arc::new(Self {
             issues: Mutex::default(),
+            attachment_bytes: Mutex::default(),
             access: Mutex::new(access),
             clock: Mutex::new(0),
             requests: Mutex::default(),
@@ -102,6 +105,25 @@ impl FakeJira {
 
     fn set_updated(&self, key: &str, at: &str) {
         self.issues.lock().unwrap().get_mut(key).unwrap()["fields"]["updated"] = json!(at);
+    }
+
+    fn attach(&self, key: &str, id: &str, filename: &str, bytes: &[u8]) {
+        let mut issues = self.issues.lock().unwrap();
+        let issue = issues.get_mut(key).unwrap();
+        issue["fields"]["attachment"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({
+                "id":id, "filename":filename, "created":"2026-11-01T00:00:00.000+0000"
+            }));
+        issue["properties"][format!("hotsheet.attachment.{id}")] = json!({
+            "batch_id":"fixture-attachments", "batch_label":"Synthetic files",
+            "actor":{"role":"human"}, "purpose":"problem_evidence"
+        });
+        self.attachment_bytes
+            .lock()
+            .unwrap()
+            .insert(id.into(), bytes.to_vec());
     }
 
     fn labels(&self, key: &str) -> Vec<String> {
@@ -306,6 +328,30 @@ impl HttpTransport for FakeJira {
             "PUT" => self.put(issue_path, body.unwrap()),
             "DELETE" => self.delete(issue_path),
             _ => Self::reply(405, json!({"errorMessages": ["Method not allowed"]})),
+        })
+    }
+
+    fn request_raw(
+        &self,
+        method: &str,
+        url: &str,
+        _: &[(&str, String)],
+        body: Option<RawBody<'_>>,
+    ) -> Result<BinaryResponse, String> {
+        assert_eq!(method, "GET");
+        assert!(body.is_none());
+        let id = url
+            .strip_prefix("https://jira.test/rest/api/3/attachment/content/")
+            .and_then(|path| path.strip_suffix("?redirect=false"))
+            .ok_or_else(|| format!("unexpected binary request: {url}"))?;
+        let files = self.attachment_bytes.lock().unwrap();
+        let bytes = files
+            .get(id)
+            .ok_or_else(|| format!("unexpected attachment ID: {id}"))?;
+        Ok(BinaryResponse {
+            status: 200,
+            headers: HashMap::new(),
+            body: bytes.clone(),
         })
     }
 }
@@ -919,4 +965,96 @@ fn hs2_dag8p8_a_failed_jira_trash_reports_the_destination_and_a_retry_finishes_t
     assert_eq!(store.list_tickets().unwrap().len(), 1);
     assert_eq!(fake.labels("ENG-7"), [TRASH_LABEL]);
     assert_eq!(jira_source_status(&registry), Status::Deleted);
+}
+
+#[test]
+fn hs2_qxaj94_git_transfer_keeps_jira_attachment_bytes_across_replays() {
+    use hotsheet_ticketing::{TransferError, copy_between, move_between};
+
+    let fake = FakeJira::new(DeleteAccess::Allowed);
+    fake.seed("ENG-7", "new", &[]);
+    let files: [(&str, &str, &[u8]); 2] = [
+        ("51", "first.bin", b"first synthetic attachment\0"),
+        ("52", "second.bin", b"second synthetic attachment\xff"),
+    ];
+    for (id, filename, bytes) in files {
+        fake.attach("ENG-7", id, filename, bytes);
+    }
+    let (_dir, store, registry) = move_registry(&fake);
+    let source = registry.get("jira-eng").unwrap();
+    let original = source.get("ENG-7").unwrap();
+    let destination = registry.get("local").unwrap();
+    let check_files = |native_id: &str| {
+        let saved = destination.get(native_id).unwrap();
+        assert_eq!(saved.transferred_from.as_deref(), Some("jira-eng:ENG-7"));
+        assert_eq!(saved.attachments.len(), files.len());
+        files.map(|(source_id, filename, bytes)| {
+            let source_file = original
+                .attachments
+                .iter()
+                .find(|attachment| attachment.id == source_id)
+                .unwrap();
+            let added = saved
+                .attachments
+                .iter()
+                .find(|attachment| attachment.filename == filename)
+                .unwrap();
+            assert!(added.id.parse::<hotsheet_model::Ulid>().is_ok());
+            assert_eq!(added.created_at, source_file.created_at);
+            assert_eq!(added.batch_id.as_deref(), Some("fixture-attachments"));
+            assert_eq!(added.batch_label, source_file.batch_label);
+            assert_eq!(added.actor, source_file.actor);
+            assert_eq!(added.purpose, source_file.purpose);
+            assert_eq!(
+                destination.attachment_bytes(native_id, &added.id).unwrap(),
+                bytes
+            );
+            added.id.clone()
+        })
+    };
+
+    let copy = || {
+        copy_between(
+            &registry,
+            jira_source("ENG-7"),
+            "local",
+            "copy-files",
+            now(),
+        )
+    };
+    let first = copy().unwrap();
+    let copied_ids = check_files(&first.destination.native_id);
+    assert_ne!(copied_ids[0], copied_ids[1]);
+    let replay = copy().unwrap();
+    assert_eq!(first.destination, replay.destination);
+    assert_eq!(check_files(&replay.destination.native_id), copied_ids);
+    assert_eq!(store.list_tickets().unwrap().len(), 1);
+    assert_eq!(jira_source_status(&registry), Status::NotStarted);
+
+    let move_ticket = || {
+        move_between(
+            &registry,
+            jira_source("ENG-7"),
+            "local",
+            "move-files",
+            now(),
+        )
+    };
+    *fake.failing_puts.lock().unwrap() = 1;
+    let Err(TransferError::SourceCloseFailed { destination, .. }) = move_ticket() else {
+        panic!("first move must stop after copying the files");
+    };
+    let (_, partial_id) = destination.split_once(':').unwrap();
+    let moved_ids = check_files(partial_id);
+    assert_ne!(moved_ids, copied_ids);
+    assert_eq!(jira_source_status(&registry), Status::NotStarted);
+
+    let resumed = move_ticket().unwrap();
+    assert_eq!(resumed.destination.qualified(), destination);
+    assert_eq!(check_files(&resumed.destination.native_id), moved_ids);
+    assert_eq!(store.list_tickets().unwrap().len(), 2);
+    assert_eq!(jira_source_status(&registry), Status::Deleted);
+    for (id, _, bytes) in files {
+        assert_eq!(source.attachment_bytes("ENG-7", id).unwrap(), bytes);
+    }
 }

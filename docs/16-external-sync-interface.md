@@ -612,6 +612,10 @@ the source fails and tells the caller to retry with the same operation id, which
 that destination and repeats only the idempotent close or Trash step.
 Every copied or moved destination starts as Not Started and outside Up Next; workflow
 state belongs to the destination project and is never inherited from the source.
+When the destination is Git, each source attachment ID that is already a valid ULID
+is preserved. For an incompatible ID, such as a Jira numeric ID, the transfer derives
+a stable destination ULID so replay returns the same attachment (HS2-QXAJ94). Reads
+still address the source attachment under its original provider ID.
 The provider-neutral routes are `POST /provider-transfers/copy|move`; CLI and MCP expose
 `provider-copy|move` equivalents. The older git-store copy/move surfaces retain their
 same-ULID/tombstone compatibility semantics.

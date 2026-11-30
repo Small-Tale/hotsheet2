@@ -2632,7 +2632,8 @@ fn copy_locked(
     let source_provider = registry.get(&source.connection_id)?;
     let destination = registry.get(destination_connection)?;
     let (ticket, source_native_id) = source_provider.get_transfer_source(&source.native_id)?;
-    let capabilities = destination.descriptor().capabilities;
+    let destination_descriptor = destination.descriptor();
+    let capabilities = destination_descriptor.capabilities;
     let attachments = ticket.attachments.clone();
     if attachments
         .iter()
@@ -2835,8 +2836,17 @@ fn copy_locked(
             )?;
         }
     }
-    for attachment in attachments {
+    for mut attachment in attachments {
         let bytes = source_provider.attachment_bytes(&source_native_id, &attachment.id)?;
+        // Git can replay an existing ULID, but providers such as Jira expose
+        // numeric attachment IDs. Keep the source lookup under its original ID.
+        if destination_descriptor.provider == "git" && Ulid::from_string(&attachment.id).is_err() {
+            attachment.id = transfer_ulid(
+                operation_id,
+                &format!("attachment:{destination_connection}:{}", attachment.id),
+            )
+            .to_string();
+        }
         destination.add_attachment(&created.native_id, attachment, bytes)?;
     }
     if !ticket.assignees.is_empty() || !ticket.review_requests.is_empty() {

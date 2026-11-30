@@ -3116,6 +3116,11 @@ unchanged bytes/counts support the intended refusal. Native credential reads are
 instrumented: missing-peer-credential precedence is an additional behavioral control,
 not a measured secret-get count. No UI or manual/live-provider validation is claimed.
 
+The Jira-to-Git transfer regression (HS2-QXAJ94) uses a synthetic Jira byte
+transport and a real Git store. Two provider-native numeric attachment IDs
+become distinct, stable destination ULIDs. The test checks the original bytes,
+metadata, copy replay and move recovery after a failed Jira retirement.
+
 - Rust line coverage: `cargo llvm-cov`; CI uploads `rust-coverage-lcov` and enforces
   the current line floor.
 - Migrator line/branch/function coverage: `npm run test:coverage` in `migrator/`; CI
