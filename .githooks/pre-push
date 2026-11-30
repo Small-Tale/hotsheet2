@@ -57,6 +57,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     main_remote_sha="$remote_sha"
   fi
 done
+if [[ "$total_updates" -eq 0 && -z "${HOTSHEET_MAIN_WINDOW_TOKEN:-}" ]]; then
+  exit 0
+fi
 if [[ "$total_updates" -gt 0 && "$registry_only" -eq 1 && -z "${HOTSHEET_MAIN_WINDOW_TOKEN:-}" ]]; then
   exit 0
 fi

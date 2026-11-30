@@ -382,6 +382,37 @@ test('HS2-0BP0G8 pre-push lets a merge-pending-only push skip the gate but nothi
   }
 });
 
+test('HS2-JEC9P8 skips the gate when an unreserved push updates no refs', () => {
+  const f = fixture();
+  try {
+    const remote = resolve(f.root, 'remote.git');
+    run('git', ['init', '-q', '--bare', remote], f.root);
+    run('git', ['remote', 'add', 'origin', remote], f.repo);
+    const push = ['push', '-q', 'origin', 'HEAD:refs/heads/merge-pending/HS-ONE'];
+    run('git', push, f.repo);
+    run('git', ['config', 'core.hooksPath', '.githooks'], f.repo);
+
+    const log = resolve(f.root, 'gate.log');
+    executable(
+      resolve(f.repo, 'scripts/check.sh'),
+      '#!/bin/sh\nprintf "check\\n" >> "$HOTSHEET_HOOK_TEST_LOG"\nexit 1\n',
+    );
+    const env = withoutGitRepositoryEnv(process.env);
+    delete env.HOTSHEET_MAIN_WINDOW_TOKEN;
+    env.HOTSHEET_HOOK_TEST_LOG = log;
+
+    run('git', push, f.repo, env);
+    assert.equal(existsSync(log), false);
+    assert.throws(
+      () => run('git', push, f.repo, { ...env, HOTSHEET_MAIN_WINDOW_TOKEN: 'test-window' }),
+      /Main integration permits exactly one ref update/,
+    );
+    assert.equal(existsSync(log), false);
+  } finally {
+    f.dispose();
+  }
+});
+
 test('HS2-12K3FN pre-push lets a delete-only push of non-main branches skip the gate', () => {
   const f = fixture();
   try {

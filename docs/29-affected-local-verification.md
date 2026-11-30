@@ -42,6 +42,10 @@ integrated `merge-pending/<SLUG>` branches with `coordination merge-pending-prun
 --apply` is the main use. A push that also sends commits, and any update to `main`,
 keeps the normal path.
 
+HS2-JEC9P8 lets an unreserved push with no ref updates exit before the gate.
+A push carrying a main-integration window token still requires exactly one ref
+update.
+
 HS2-0BP0G8 lets a push whose every update creates, advances or deletes a
 `merge-pending/<SLUG>` parking branch skip the gate too, even though it sends commits.
 Parking branches never ship: their commits reach `main` only through the
