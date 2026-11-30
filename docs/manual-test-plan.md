@@ -1934,6 +1934,29 @@ helpers are counted under WebKit (HS2-CQ7B7C). An appearance or exit means the
 PID changed between observations. Short-lived processes can fall between samples. Use the
 IOSurface counter for host totals and process metadata for timing correlation.
 
+To collect Playwright attempt times with tracing off, use the progress reporter
+from the web package (HS2-V5AJV9). The output contains UTC times and relative
+spec locations. Each run gets a new progress file.
+
+```sh
+event_dir="$(mktemp -d)"
+umask 077
+HOTSHEET_PLAYWRIGHT_PROGRESS_FILE="$event_dir/playwright.jsonl" \
+  npx playwright test tests/contracts.spec.ts --grep "client contracts accept real ticket and replay responses" \
+  --workers=1 --retries=0 --trace off --reporter=line,../../scripts/playwright-shard-progress.mjs
+node scripts/report-windowserver.mjs --recording ~/hs2-incident.jsonl \
+  --progress "$event_dir/playwright.jsonl"
+```
+
+Select the intended spec for a real browser run. A spec’s explicit screenshot
+steps still run with tracing off. Pass `--progress` once per timeline when
+several runners overlap. Confirm each
+alert or PID change shows the interval between adjacent recorded samples.
+Compare its IOSurface counts and browser matches with the listed attempt
+times. A missing attempt end remains explicit. A recording with no closing
+row can still be inspected. Overlap narrows when to look for corroborating
+evidence, while IOSurface ownership remains a separate observation.
+
 For a suspected sleep or logout unmount stall, add `--mount-history`
 (HS2-X9FFCB). Compare `bootSessionId` and UTC timestamps with the retained
 Disk Arbitration diagnostics. The first sample and later inventory changes

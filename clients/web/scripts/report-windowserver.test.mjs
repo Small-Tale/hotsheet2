@@ -1,0 +1,121 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { expect, it } from 'vitest';
+
+import { reportWindowServer } from './report-windowserver.mjs';
+
+const time = (seconds) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
+const lines = (...rows) => rows.map((row) => JSON.stringify(row)).join('\n') + '\n';
+const sample = (seconds, iosurfaces, { pid = 100, alert = false } = {}) => ({
+  event: 'sample',
+  timestamp: time(seconds),
+  iosurfaces,
+  alert,
+  processes: {
+    windowServerPid: pid,
+    browserCount: 2,
+    browsers: [
+      { engine: 'chromium', pid: 102 },
+      { engine: 'webkit', pid: 103 },
+    ],
+  },
+});
+const start = (seconds, file = 'tests/synthetic.spec.ts', id = 'synthetic-attempt') => ({
+  event: 'attempt-start',
+  id,
+  file,
+  line: 12,
+  retry: 0,
+  startedAt: time(seconds),
+});
+const end = (attempt, durationMs, status) => ({ ...attempt, event: 'attempt-end', durationMs, status });
+
+it('HS2-V5AJV9 reports sampled alert and restart intervals with independently scoped timelines', () => {
+  const recording = lines(sample(0, 31758), sample(5, 34776, { alert: true }), sample(10, 32000, { pid: 200 }));
+  const first = start(0);
+  const later = start(6, 'tests/later.spec.ts', 'later-attempt');
+  const separate = start(1, 'tests/separate.spec.ts');
+  const report = reportWindowServer(recording + '{"event":', [
+    lines({ event: 'run-start' }, first, end(first, 8_000, 'failed'), later) + '{"event":',
+    lines(separate, end(separate, 2_000.5, 'passed'), { event: 'run-end' }),
+  ]);
+
+  expect(report).toMatchObject({
+    samples: 3,
+    recordingHasEnd: false,
+    skippedRecordingLines: 1,
+    timelines: [
+      { timeline: 1, attempts: 2, skippedLines: 1 },
+      { timeline: 2, attempts: 1, skippedLines: 0 },
+    ],
+  });
+  expect(report.events).toHaveLength(2);
+  expect(report.events[0]).toMatchObject({
+    alert: true,
+    windowServerPidChanged: false,
+    before: { timestamp: time(0), iosurfaces: 31758, browserCount: 2 },
+    after: { timestamp: time(5), iosurfaces: 34776, browsersByEngine: { chromium: 1, webkit: 1, firefox: 0 } },
+    iosurfaceDelta: 3018,
+    overlappingAttempts: [
+      { timeline: 1, file: first.file, line: first.line, startedAt: time(0), endedAt: time(8), status: 'failed' },
+      { timeline: 2, file: separate.file, line: separate.line, startedAt: time(1), endedAt: time(3), status: 'passed' },
+    ],
+  });
+  expect(report.events[1]).toMatchObject({
+    alert: false,
+    windowServerPidChanged: true,
+    before: { timestamp: time(5), windowServerPid: 100 },
+    after: { timestamp: time(10), windowServerPid: 200 },
+    overlappingAttempts: [
+      { timeline: 1, file: first.file, status: 'failed' },
+      { timeline: 1, file: later.file, endedAt: null, status: 'no end record' },
+    ],
+  });
+  expect(JSON.stringify(report)).not.toContain(first.id);
+});
+
+it('HS2-V5AJV9 keeps missing counter and PID data distinct from a recorded zero', () => {
+  const recording = lines(sample(0, null, { pid: null }), sample(5, 0, { alert: true }), sample(10, 0), {
+    event: 'end',
+  });
+  const report = reportWindowServer(recording, [
+    lines(
+      start(1, 'C:/synthetic/private.spec.ts'),
+      start(2, '/synthetic/private.spec.ts'),
+      start(3, '../synthetic/private.spec.ts'),
+    ),
+  ]);
+  expect(report.recordingHasEnd).toBe(true);
+  expect(report.events).toHaveLength(1);
+  expect(report.events[0]).toMatchObject({
+    before: { iosurfaces: null, windowServerPid: null },
+    after: { iosurfaces: 0, windowServerPid: 100 },
+    windowServerPidChanged: false,
+    iosurfaceDelta: null,
+    overlappingAttempts: [],
+  });
+});
+
+it('HS2-V5AJV9 runs the offline CLI with optional progress files and a clean recording', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hotsheet-offline-incident-report-'));
+  try {
+    const fixture = join(directory, 'synthetic.jsonl');
+    writeFileSync(fixture, lines(sample(0, 60), sample(5, 61), { event: 'end' }));
+    const cli = fileURLToPath(new URL('./report-windowserver.mjs', import.meta.url));
+    const args = [cli, '--recording', fixture];
+    const report = JSON.parse(execFileSync(process.execPath, args, { encoding: 'utf8' }));
+    expect(report).toEqual({
+      samples: 2,
+      recordingHasEnd: true,
+      skippedRecordingLines: 0,
+      timelines: [],
+      events: [],
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
