@@ -205,6 +205,7 @@ impl Cmd {
                 | Cmd::HookDiagnose { .. }
                 | Cmd::PermissionHook { .. }
                 | Cmd::PermissionDiscard { .. }
+                | Cmd::Key { .. }
                 | Cmd::Processes
                 | Cmd::Job { .. }
                 | Cmd::Guidance { .. }
@@ -249,6 +250,7 @@ impl Cmd {
                 | Cmd::HookDiagnose { .. }
                 | Cmd::PermissionHook { .. }
                 | Cmd::PermissionDiscard { .. }
+                | Cmd::Key { .. }
                 | Cmd::Processes
                 | Cmd::Job { .. }
                 | Cmd::Guidance { .. }

@@ -40,6 +40,69 @@ fn command(root: &Path, home: &Path) -> Command {
 }
 
 #[test]
+fn hs2_c3st2s_machine_key_commands_leave_linked_worklists_untouched() {
+    use hotsheet_ticketing::{FsStore, StoreMetadata, worklist::CHECKOUT_WORKLIST};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("machine");
+    let checkout = root.path().join("checkout");
+    for dir in [
+        "user", "config", "data", "state", "cache", "tmp", "checkout",
+    ] {
+        std::fs::create_dir(root.path().join(dir)).unwrap();
+    }
+    let store =
+        FsStore::init_git(root.path().join("source.hs2"), &StoreMetadata::new("SYN")).unwrap();
+    hotsheet_cli::link_store(store.root(), &checkout).unwrap();
+    let worklist = checkout.join(CHECKOUT_WORKLIST);
+    let sentinel = "synthetic key worklist sentinel\n";
+    std::fs::write(&worklist, sentinel).unwrap();
+
+    let run = || {
+        let mut command = command(root.path(), &home);
+        command
+            .current_dir(&checkout)
+            .arg("--test-fixture-credentials");
+        command
+    };
+    let assert_store_untouched = || {
+        assert!(
+            std::fs::read_to_string(&worklist).unwrap() == sentinel,
+            "key commands must leave the linked worklist intact"
+        );
+        assert!(!home.join("index").exists());
+    };
+    run()
+        .args(["key", "list"])
+        .assert()
+        .success()
+        .stdout("(no registered keys)\n");
+    assert_store_untouched();
+
+    let account = "synthetic-linked-checkout-key";
+    run()
+        .args(["key", "set", account])
+        .write_stdin("synthetic-test-key\n")
+        .assert()
+        .success();
+    assert_store_untouched();
+    run()
+        .args(["key", "get", account])
+        .assert()
+        .success()
+        .stdout("synthetic-test-key\n");
+    assert_store_untouched();
+    run().args(["key", "delete", account]).assert().success();
+    assert_store_untouched();
+    run()
+        .args(["key", "list"])
+        .assert()
+        .success()
+        .stdout("(no registered keys)\n");
+    assert_store_untouched();
+}
+
+#[test]
 fn hs2_hwc0fs_cli_key_parents_publish_merge_refuse_and_retry_in_private_home() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("private-key-home");

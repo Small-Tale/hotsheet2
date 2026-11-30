@@ -2530,6 +2530,10 @@ set|get|list|delete` is the headless CLI surface; `set` uses a hidden prompt whe
 > and, when available, its authenticated login as `identity`; both survive token refreshes
 > (HS2-16MYXN, HS2-1D350D).
 
+Machine key commands use `${HOTSHEET_HOME}` independently of the checkout's
+ticket store. Their successful operations leave its ticket index and worklist
+untouched (HS2-C3ST2S).
+
 **Serialized metadata updates (HS2-HWC0FS):** the metadata mutators use one
 stable per-account operation lock followed by short metadata transactions. Native
 set/delete run outside the metadata lock; each successful native result is followed

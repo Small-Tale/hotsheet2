@@ -1696,6 +1696,10 @@ has 47 named HWC test functions (including three ignored owned children); cfg me
 they are not all runnable on one OS. The Unix and shared groups compile and pass on macOS;
 Windows-specific cases run in the daily `Platforms` workflow's Windows targets.
 
+The linked checkout regression in `hotsheet-cli/tests/key_metadata.rs` verifies
+that actual key list, set, get and delete commands leave the disposable ticket
+store's worklist sentinel and machine index untouched (HS2-C3ST2S).
+
 The daily `Platforms` Windows targets run the HWC ticketing owner/generation, external
 credential-error conversion and CLI parent tests in their full nextest run, alongside the
 explicit disposable native adapter round trip (HS2-WSE3FJ). Server cache/account tests pass on macOS but cannot compile on Windows
