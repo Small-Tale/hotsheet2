@@ -1955,16 +1955,21 @@ node scripts/report-windowserver.mjs --recording ~/hs2-incident.jsonl \
 
 Select the intended spec for a real browser run. A spec’s explicit screenshot
 steps still run with tracing off. Pass `--progress` once per timeline when
-several runners overlap. Confirm each
-alert, PID change, or IOSurface release of at least 2,500 objects shows the
-interval between adjacent recorded samples. Releases carry a negative
-`iosurfaceDelta` and set `iosurfaceReleased` (HS2-GFRQ7B).
+several runners overlap. Confirm each alert or IOSurface release of at least
+2,500 objects shows the interval between adjacent recorded samples. Releases
+carry a negative `iosurfaceDelta` and set `iosurfaceReleased` (HS2-GFRQ7B).
+For a PID change across missing process samples, compare
+`windowServerPidGap.previousObservedAt` and `after.timestamp` for the
+observation window and check the missing sample count (HS2-Z1R5GP). These
+bounds also cover the Playwright attempt lookup. The IOSurface delta still
+uses the adjacent samples under `before` and `after`.
 Compare its IOSurface counts and browser matches with the listed attempt
 times. A missing attempt end remains explicit. A recording with no closing
 row can still be inspected. Overlap narrows when to look for corroborating
 evidence, while IOSurface ownership remains a separate observation.
-Each incident's `webkitExits` lists WebKit PIDs that disappeared across that
-interval, with a null role for unrecognized helpers or legacy process entries.
+Each incident's `webkitExits` lists WebKit PIDs sampled disappearing between
+the adjacent observations, with a null role for unrecognized helpers or
+legacy process entries.
 An empty list means no WebKit exit was sampled. A null list means transitions
 were unavailable. Recordings without the transition field omit the exit list.
 

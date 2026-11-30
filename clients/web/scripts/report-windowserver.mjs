@@ -86,7 +86,7 @@ function describeSample(row, time) {
   return {
     timestamp: new Date(time).toISOString(),
     iosurfaces: nonnegativeInteger(row.iosurfaces),
-    windowServerPid: nonnegativeInteger(processes?.windowServerPid),
+    windowServerPid: nonnegativeInteger(processes?.windowServerPid) || null,
     browserCount: nonnegativeInteger(processes?.browserCount),
     browsersByEngine,
     ...(Object.hasOwn(row, 'displayState') ? { displayState: normalizeDisplayState(row.displayState) } : {}),
@@ -121,7 +121,12 @@ export function reportWindowServer(recording, progress = []) {
   const events = [];
   let samples = 0;
   let previous;
+  let lastWindowServer;
   for (const row of records) {
+    if (row.event === 'start' || row.event === 'end') {
+      previous = undefined;
+      lastWindowServer = undefined;
+    }
     if (row.event !== 'sample') continue;
     const time = timestamp(row.timestamp);
     if (time === null || (previous && time < previous.time)) continue;
@@ -129,14 +134,15 @@ export function reportWindowServer(recording, progress = []) {
     const after = describeSample(row, time);
     const before = previous?.sample ?? null;
     const restarted =
-      before?.windowServerPid != null &&
+      lastWindowServer !== undefined &&
       after.windowServerPid !== null &&
-      before.windowServerPid !== after.windowServerPid;
+      lastWindowServer.pid !== after.windowServerPid;
     const iosurfaceDelta =
       before?.iosurfaces != null && after.iosurfaces !== null ? after.iosurfaces - before.iosurfaces : null;
     const iosurfaceReleased = iosurfaceDelta !== null && iosurfaceDelta <= -significantRelease;
     if (row.alert === true || restarted || iosurfaceReleased) {
-      const start = previous?.time ?? time;
+      const missingSamples = restarted ? samples - lastWindowServer.sampleNumber - 1 : 0;
+      const start = restarted ? lastWindowServer.time : (previous?.time ?? time);
       events.push({
         alert: row.alert === true,
         windowServerPidChanged: restarted,
@@ -144,6 +150,15 @@ export function reportWindowServer(recording, progress = []) {
         after,
         iosurfaceDelta,
         iosurfaceReleased,
+        ...(missingSamples > 0
+          ? {
+              windowServerPidGap: {
+                previousPid: lastWindowServer.pid,
+                previousObservedAt: new Date(lastWindowServer.time).toISOString(),
+                missingSamples,
+              },
+            }
+          : {}),
         ...(Object.hasOwn(row, 'browserTransitions')
           ? { webkitExits: describeWebKitExits(row.browserTransitions) }
           : {}),
@@ -153,6 +168,9 @@ export function reportWindowServer(recording, progress = []) {
       });
     }
     previous = { time, sample: after };
+    if (after.windowServerPid !== null) {
+      lastWindowServer = { pid: after.windowServerPid, time, sampleNumber: samples };
+    }
   }
   return {
     samples,

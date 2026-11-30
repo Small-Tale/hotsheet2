@@ -1401,8 +1401,11 @@ ownership require separate evidence.
 The offline reporter aligns recorder alerts, PID changes, and IOSurface drops
 of at least 2,500 objects between samples with Playwright attempt timings when
 progress files are available (HS2-V5AJV9, HS2-GFRQ7B).
-It also lists sampled WebKit exits within those intervals, with the role for
-known GPU, networking and web-content helpers (HS2-XSYJAC).
+When process samples are missing, a confirmed PID change keeps both
+observation bounds and the missing sample count (HS2-Z1R5GP). Attempts are
+matched across those bounds. The precise restart time remains unknown.
+It also lists WebKit exits observed between adjacent samples, with the role
+for known GPU, networking and web-content helpers (HS2-XSYJAC).
 
 The local Playwright config adds one private progress file per run when
 `HOTSHEET_PLAYWRIGHT_PROGRESS_DIR` is set. Local gate and quiet browser wrappers

@@ -211,6 +211,54 @@ it('HS2-V5AJV9 keeps missing counter and PID data distinct from a recorded zero'
   });
 });
 
+it('HS2-Z1R5GP reports a PID change across missing samples with the full observation window', () => {
+  const recording = lines(
+    sample(0, 6_015, { pid: null }),
+    sample(5, 6_020, { pid: 441 }),
+    { ...sample(10, 6_030), processes: null },
+    sample(15, 6_040, { pid: 0 }),
+    sample(20, 6_050, { pid: 552 }),
+    sample(25, 6_058, { pid: 552 }),
+  );
+  const older = start(2, 'tests/older.spec.ts', 'older');
+  const duringGap = start(7, 'tests/during-gap.spec.ts');
+  const later = start(22, 'tests/later.spec.ts', 'later');
+  const { samples, events } = reportWindowServer(recording, [
+    lines(older, end(older, 2_000, 'passed'), duringGap, end(duringGap, 2_000, 'passed'), later),
+  ]);
+
+  expect(samples).toBe(6);
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({
+    before: { timestamp: time(15), windowServerPid: null },
+    after: { timestamp: time(20), windowServerPid: 552 },
+    iosurfaceDelta: 10,
+    iosurfaceReleased: false,
+    windowServerPidChanged: true,
+    windowServerPidGap: { previousPid: 441, previousObservedAt: time(5), missingSamples: 2 },
+    overlappingAttempts: [{ file: duringGap.file, startedAt: time(7), endedAt: time(9) }],
+  });
+});
+
+it('HS2-Z1R5GP keeps unchanged PIDs and separate captures out of restart results', () => {
+  const recording = lines(
+    sample(0, 6_000, { pid: 441 }),
+    sample(5, 6_000, { pid: null }),
+    sample(10, 6_000, { pid: 441, alert: true }),
+    { event: 'end' },
+    sample(15, 6_000, { pid: 552 }),
+    { event: 'start' },
+    sample(20, 6_000, { pid: null }),
+    sample(25, 6_000, { pid: 663 }),
+  );
+  const older = start(1);
+  const { events } = reportWindowServer(recording, [lines(older, end(older, 2_000, 'passed'))]);
+
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({ windowServerPidChanged: false, overlappingAttempts: [] });
+  expect(events[0]).not.toHaveProperty('windowServerPidGap');
+});
+
 it('HS2-V5AJV9 runs the offline CLI with optional progress files and a clean recording', () => {
   const directory = mkdtempSync(join(tmpdir(), 'hotsheet-offline-incident-report-'));
   try {
