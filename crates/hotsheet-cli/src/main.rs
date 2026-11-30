@@ -920,9 +920,10 @@ enum Cmd {
         #[arg(last = true)]
         args: Vec<String>,
     },
-    /// Regenerate the derived `worklist.md` at the store root from the current tickets
-    /// (the file-based worklist any AI tool can read without the API; docs/03 §3.6). The
-    /// server does this automatically on change — this is the headless "regenerate now".
+    /// Regenerate the checkout's `.hotsheet2/worklist.md` from its linked ticket sources.
+    ///
+    /// An unregistered checkout uses the selected store. AI tools can read the worklist
+    /// without the API. The server also regenerates it when tickets change.
     Worklist,
     /// Run the Hot Sheet server for this store in the foreground (execs the sibling
     /// `hotsheet-server` binary). Detached/supervised start is client-owned (HS2-4072GM).

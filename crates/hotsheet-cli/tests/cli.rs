@@ -12653,6 +12653,18 @@ fn reindex_prunes_index_files_from_older_schema_generations() {
 }
 
 #[test]
+fn hs2_65x1kg_worklist_help_names_the_checkout_output_path() {
+    let dir = tempfile::tempdir().unwrap();
+    hs(dir.path())
+        .args(["worklist", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "Regenerate the checkout's `.hotsheet2/worklist.md` from its linked ticket sources.",
+        ));
+}
+
+#[test]
 fn mutations_keep_worklist_current_and_inactive_tickets_off_up_next() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
