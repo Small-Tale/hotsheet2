@@ -324,6 +324,16 @@ advertises `close`. The host resolves duplicate references and applies the
 normal AI completion rules before the mutation. A package without Close uses
 the native route. Errors from a dispatched close return to the caller directly.
 
+Qualified duplicate targets use `ResolveNativeId` on an approved package
+advertising `resolve_native_id` (HS2-42343N). The provider reads the supplied
+spelling and returns the canonical reference in that connection. The host
+checks the connection and requires GitHub or GitLab issue numbers to match
+after parsing, so `0042` can resolve to `42` in the same repository. Jira can
+return its canonical issue key for a provider-recognized alias. Without the
+feature, the host selects the native read before dispatch. Missing, invalid
+and unrelated targets are refused before the duplicate write. Ordinary
+`Get` and mutation replies retain exact identity validation.
+
 Packages advertising `update_timing` in `Describe` can accept the same request
 through `UpdateTimed`. A successful response includes the qualified ticket and
 the provider's read, token check, write, acknowledgement, and queue durations in

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::{
     GITLAB_AUTH, JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::install_unary_probe,
-    read_synthetic_request, register_gitlab_checkout, respond, serve_read,
+    read_synthetic_request, register_gitlab_checkout, respond, respond_with_status, serve_read,
     serve_startup_gitlab_trash_scan, stage_server, start_server,
 };
 
@@ -171,6 +171,139 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
     gitlab_http
         .join()
         .expect("the exact GitLab close exchanges");
+}
+
+#[test]
+fn hs2_42343n_duplicate_targets_keep_the_canonical_id_across_package_modes() {
+    let fixture = tempfile::tempdir().expect("isolated reference fixture");
+    let root = fixture.path();
+    let home = root.join("home");
+    let store = FsStore::init_git(root.join("store.hs2"), &StoreMetadata::new("SYN")).unwrap();
+    let (server, resources) = stage_server(root);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = ProviderConfigRegistry::for_store_in(&home, store.root()).unwrap();
+    config
+        .save(&[serde_json::from_value(json!({
+            "id": GITLAB, "provider": "gitlab", "locator": "synthetic/project",
+            "settings": {
+                "api_base": format!("http://{}", listener.local_addr().unwrap()),
+                "credential": {"secret": "synthetic-server-key"}
+            },
+        }))
+        .unwrap()])
+        .unwrap();
+    let project = register_gitlab_checkout(&home, root, &config, GITLAB);
+    let (scan_ready, startup_scan) = mpsc::channel();
+    let backend = std::thread::spawn(move || {
+        serve_startup_gitlab_trash_scan(&listener, scan_ready);
+        let canonical = json!({
+            "iid": 42, "title": TITLE, "state": "opened",
+            "web_url": "https://gitlab.example.invalid/synthetic/project/-/issues/42",
+            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:01:00Z",
+            "labels": [], "assignees": [],
+        })
+        .to_string();
+        let alias = "/projects/synthetic%2Fproject/issues/0042";
+        let unrelated = "/projects/synthetic%2Fproject/issues/0087";
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_synthetic_request(&stream, GITLAB_AUTH).unwrap();
+            assert_eq!(request.method, "GET");
+            assert_eq!(request.path, "/projects/synthetic%2Fproject/issues/9999");
+            respond_with_status(&mut stream, "404 Not Found", r#"{"message":"missing"}"#);
+            serve_read(&listener, unrelated, &canonical, GITLAB_AUTH);
+            serve_read(&listener, &format!("{unrelated}/notes"), "[]", GITLAB_AUTH);
+            serve_read(&listener, alias, &canonical, GITLAB_AUTH);
+            serve_read(&listener, &format!("{alias}/notes"), "[]", GITLAB_AUTH);
+        }
+    });
+    let (_running, url) = start_server(&server, store.root(), &home, root);
+    startup_scan.recv_timeout(Duration::from_secs(60)).unwrap();
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(25))
+        .build();
+    let post = |path: &str| {
+        agent
+            .post(&format!("{url}{path}"))
+            .set("x-hotsheet-secret", SECRET)
+            .set("content-type", "application/json")
+    };
+    let exercise = || {
+        let created = post("/tickets")
+            .send_string(r#"{"title":"Synthetic duplicate candidate","category":"issue"}"#)
+            .expect("create a local ticket to close");
+        let created: Value = serde_json::from_reader(created.into_reader()).unwrap();
+        let local = created["id"].as_str().unwrap();
+        let close = |connection_id: &str, native_id: &str| {
+            let draft = json!({
+                "reason": "duplicate",
+                "duplicate_of": {"project_id": project, "connection_id": connection_id, "native_id": native_id}
+            });
+            let response =
+                match post(&format!("/tickets/{local}/close")).send_string(&draft.to_string()) {
+                    Ok(response) | Err(ureq::Error::Status(_, response)) => response,
+                    Err(error) => panic!("close transport failed: {error}"),
+                };
+            let status = response.status();
+            let body: Value = serde_json::from_reader(response.into_reader()).unwrap();
+            (status, body)
+        };
+        let refusals = [
+            ("unlinked", "0042", 404, "ticket source"),
+            (GITLAB, "invalid", 409, "invalid native id"),
+            (GITLAB, "9999", 409, "not found"),
+            (GITLAB, "0087", 409, "unrelated native id"),
+        ]
+        .map(|(connection_id, id, status, diagnostic)| {
+            let (actual, response) = close(connection_id, id);
+            assert_eq!(actual, status, "target {connection_id}:{id}");
+            assert!(
+                response["error"].as_str().unwrap().contains(diagnostic),
+                "{response}"
+            );
+            response
+        });
+        let (status, closed) = close(GITLAB, "0042");
+        assert_eq!(status, 200, "the provider accepts the alias");
+        assert_eq!(closed["duplicate_of"], format!("@{project}/{GITLAB}:42"));
+        assert_eq!(closed["close_reason"], "duplicate");
+        refusals
+    };
+
+    let data = home
+        .join(hotsheet_plugin_host::PLUGIN_DATA_DIR)
+        .join("gitlab");
+    let installed = resources.join("gitlab");
+    let current = root.join("current-gitlab");
+    let trust = TrustStore::new(&home);
+    let native = exercise();
+    assert!(!data.exists(), "unapproved package stays native");
+    fs::rename(&installed, &current).unwrap();
+    install_unary_probe(&installed, "gitlab");
+    trust.approve("gitlab", &installed).unwrap();
+    assert_eq!(
+        exercise(),
+        native,
+        "legacy capability preserves native lookup"
+    );
+    assert!(
+        data.is_dir(),
+        "legacy installed package reached capability negotiation"
+    );
+    fs::remove_dir(&data).unwrap();
+    fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
+    fs::rename(&current, &installed).unwrap();
+    trust.approve("gitlab", &installed).unwrap();
+    assert_eq!(
+        exercise(),
+        native,
+        "current package retains the same typed refusals"
+    );
+    assert!(
+        data.is_dir(),
+        "current installed package handled the qualified lookup"
+    );
+    backend.join().unwrap();
 }
 
 fn serve_github_close(listener: &TcpListener) {

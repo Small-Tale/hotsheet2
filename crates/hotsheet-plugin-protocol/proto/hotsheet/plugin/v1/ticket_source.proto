@@ -18,6 +18,8 @@ service TicketSource {
   rpc QueryAfter(TicketSourceQueryAfterRequest) returns (TicketSourceKeysetPage);
   rpc Summary(TicketSourceSummaryRequest) returns (TicketSourceSummary);
   rpc Get(TicketSourceRef) returns (TicketSourceTicket);
+  // Resolves a spelling accepted by the provider to its canonical id in the same connection.
+  rpc ResolveNativeId(TicketSourceRef) returns (TicketSourceRef);
   rpc Create(TicketSourceCreateRequest) returns (TicketSourceTicket);
   rpc Update(TicketSourceUpdateRequest) returns (TicketSourceTicket);
   rpc UpdateTimed(TicketSourceUpdateRequest) returns (TicketSourceUpdateResult);

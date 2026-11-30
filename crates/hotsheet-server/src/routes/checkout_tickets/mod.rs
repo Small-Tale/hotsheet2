@@ -21,9 +21,9 @@ use crate::routes::feedback_session::{self, Delivery};
 use crate::routes::groups;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
-    connection_disabled, do_provider_close, do_provider_create, do_provider_update, provider_for,
-    provider_for_collection, provider_for_detail, provider_for_purge, provider_for_restore,
-    provider_timing_headers, provider_transfer_error,
+    connection_disabled, do_provider_close, do_provider_create, do_provider_update,
+    provider_for_collection, provider_for_detail, provider_for_native_id, provider_for_purge,
+    provider_for_restore, provider_timing_headers, provider_transfer_error,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -257,10 +257,24 @@ pub(crate) fn resolve_project_ticket_ref(
             .id
             .to_string()
     } else {
-        provider_for(state, &source.connection_id)?
-            .get(&reference.native_id)
-            .map_err(provider_transfer_error)?
-            .native_id
+        let canonical = provider_for_native_id(state, &source.connection_id)?
+            .resolve_native_id(&reference.native_id)
+            .map_err(provider_transfer_error)?;
+        // GitHub and GitLab issue numbers can vary in spelling. The number itself
+        // identifies the issue inside the configured repository.
+        if matches!(source.provider.as_str(), "github" | "gitlab")
+            && reference
+                .native_id
+                .parse::<u64>()
+                .ok()
+                .is_none_or(|requested| canonical.parse::<u64>().ok() != Some(requested))
+        {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "provider returned an unrelated native id",
+            ));
+        }
+        canonical
     };
     Ok(ProjectTicketRef {
         project_id: checkout.id,

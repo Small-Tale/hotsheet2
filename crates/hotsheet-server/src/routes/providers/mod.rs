@@ -1032,6 +1032,13 @@ pub(crate) fn provider_for_detail(
     resolve_provider(state, connection_id, ProviderRoute::Detail)
 }
 
+pub(crate) fn provider_for_native_id(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::ResolveNativeId)
+}
+
 pub(crate) fn provider_for_collection(
     state: &AppState,
     connection_id: &str,
@@ -1134,6 +1141,7 @@ pub(crate) fn provider_for_attachment_markup(
 enum ProviderRoute {
     Native,
     Detail,
+    ResolveNativeId,
     Collection,
     Summary,
     CheckoutKeyset,
@@ -1207,6 +1215,7 @@ fn resolve_provider(
         let supported = match route {
             ProviderRoute::Native => false,
             ProviderRoute::Detail => true,
+            ProviderRoute::ResolveNativeId => provider.supports_native_id_resolution(),
             ProviderRoute::Collection => provider.streams_query(),
             ProviderRoute::Summary => provider.supports_summary(),
             ProviderRoute::CheckoutKeyset => provider.pages_by_keyset(),

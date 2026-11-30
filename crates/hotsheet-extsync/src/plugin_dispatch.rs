@@ -14,8 +14,8 @@ use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve}
 use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_MARKUP_FEATURE,
     ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE, CAPABILITY, COMPOUND_NOTE_APPEND_FEATURE,
-    PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESTORE_FEATURE,
-    SUMMARY_FEATURE, UPDATE_TIMING_FEATURE, method,
+    PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESOLVE_NATIVE_ID_FEATURE,
+    RESTORE_FEATURE, SUMMARY_FEATURE, TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
 use hotsheet_ticketing::provider::INVALID_NOTE_RESPONSE_TARGET;
@@ -94,6 +94,7 @@ impl TicketSourceDispatcher {
         features.push(QUERY_STREAM_FEATURE.into());
         features.push(QUERY_AFTER_FEATURE.into());
         features.push(SUMMARY_FEATURE.into());
+        features.push(RESOLVE_NATIVE_ID_FEATURE.into());
         features.push(ASSIGN_CURRENT_USER_FEATURE.into());
         features.push(RESTORE_FEATURE.into());
         features.push(PURGE_TRASHED_FEATURE.into());
@@ -219,6 +220,28 @@ impl TicketSourceDispatcher {
             .map_err(provider_error)?;
         encode_scoped_ticket(id, ticket)
     }
+
+    fn resolve_native_id(
+        &self,
+        request: v1::TicketSourceRef,
+    ) -> Result<v1::TicketSourceRef, PluginError> {
+        if request.native_id.trim().is_empty() {
+            return Err(PluginError::new(code::INVALID_NATIVE_ID, TICKET_ID_FIELD));
+        }
+        let native_id = self
+            .provider(&request.connection_id)?
+            .resolve_native_id(&request.native_id)
+            .map_err(|error| match error {
+                ProviderError::InvalidNativeId { .. } => {
+                    PluginError::new(code::INVALID_NATIVE_ID, TICKET_ID_FIELD)
+                }
+                other => provider_error(other),
+            })?;
+        Ok(v1::TicketSourceRef {
+            connection_id: request.connection_id,
+            native_id,
+        })
+    }
 }
 
 impl Handler for TicketSourceDispatcher {
@@ -255,6 +278,7 @@ impl Handler for TicketSourceDispatcher {
         reply!(QUERY_PAGE, query_page);
         reply!(QUERY_AFTER, query_after);
         reply!(GET, get);
+        reply!(RESOLVE_NATIVE_ID, resolve_native_id);
         reply!(SUMMARY, summary);
         reply!(CREATE, create);
         reply!(UPDATE, update);

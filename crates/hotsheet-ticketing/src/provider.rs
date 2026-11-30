@@ -1266,6 +1266,21 @@ pub trait TicketProvider: Send + Sync {
     }
     fn find_transfer(&self, operation_id: &str) -> Result<Option<ApiTicket>, ProviderError>;
     fn get(&self, native_id: &str) -> Result<ApiTicket, ProviderError>;
+    /// Resolve an input spelling through the provider before storing a qualified reference.
+    fn resolve_native_id(&self, native_id: &str) -> Result<String, ProviderError> {
+        let ticket = self.get(native_id)?;
+        if ticket.connection_id != self.descriptor().connection_id
+            || ticket.native_id.trim().is_empty()
+        {
+            return Err(ProviderError::Conflict {
+                ticket: native_id.into(),
+                message: "provider returned an unrelated ticket while resolving its native id"
+                    .into(),
+            });
+        }
+        Ok(ticket.native_id)
+    }
+
     fn create(
         &self,
         ctx: MutationContext,

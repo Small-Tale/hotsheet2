@@ -8,7 +8,8 @@ use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_ID_FIELD,
     ATTACHMENT_MARKUP_FEATURE, ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE,
     COMPOUND_NOTE_APPEND_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE,
-    RESTORE_FEATURE, SUMMARY_FEATURE, TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, UnaryMethod, method,
+    RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE, SUMMARY_FEATURE, TICKET_ID_FIELD,
+    UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -52,6 +53,7 @@ pub struct RuntimeTicketProvider {
     streams_query: bool,
     pages_by_keyset: bool,
     supports_summary: bool,
+    supports_native_id_resolution: bool,
     reports_update_timing: bool,
     supports_compound_note_append: bool,
     supports_current_user_assignment: bool,
@@ -79,6 +81,7 @@ impl RuntimeTicketProvider {
             streams_query: false,
             pages_by_keyset: false,
             supports_summary: false,
+            supports_native_id_resolution: false,
             reports_update_timing: false,
             supports_compound_note_append: false,
             supports_current_user_assignment: false,
@@ -125,6 +128,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == SUMMARY_FEATURE);
+        provider.supports_native_id_resolution = reply
+            .features
+            .iter()
+            .any(|feature| feature == RESOLVE_NATIVE_ID_FEATURE);
         provider.reports_update_timing = reply
             .features
             .iter()
@@ -175,6 +182,10 @@ impl RuntimeTicketProvider {
 
     pub fn supports_summary(&self) -> bool {
         self.supports_summary
+    }
+
+    pub fn supports_native_id_resolution(&self) -> bool {
+        self.supports_native_id_resolution
     }
 
     pub fn reports_update_timing(&self) -> bool {
@@ -332,6 +343,10 @@ impl RuntimeTicketProvider {
                 );
             }
         };
+        self.invalid_native_id(id)
+    }
+
+    fn invalid_native_id(&self, id: &str) -> ProviderError {
         let provider = match self.descriptor.provider.as_str() {
             "github" => "github",
             "gitlab" => "gitlab",
@@ -400,6 +415,11 @@ impl RuntimeTicketProvider {
             }
             code::INVALID_ARGUMENT => {
                 StoreError::Io(io::Error::new(ErrorKind::InvalidInput, error.message)).into()
+            }
+            code::INVALID_NATIVE_ID
+                if capability == RESOLVE_NATIVE_ID_FEATURE && error.message == TICKET_ID_FIELD =>
+            {
+                self.invalid_native_id(native_id)
             }
             _ => StoreError::Io(io::Error::other(error.message)).into(),
         }
@@ -564,6 +584,29 @@ impl TicketProvider for RuntimeTicketProvider {
 
     fn get(&self, native_id: &str) -> Result<ApiTicket, ProviderError> {
         self.call_ticket(&method::GET, &self.reference(native_id), native_id, "get")
+    }
+
+    fn resolve_native_id(&self, native_id: &str) -> Result<String, ProviderError> {
+        let capability = RESOLVE_NATIVE_ID_FEATURE;
+        if !self.supports_native_id_resolution() {
+            return Err(self.error(native_id, capability, PluginError::unsupported(capability)));
+        }
+        let reply = self.call(
+            &method::RESOLVE_NATIVE_ID,
+            &self.reference(native_id),
+            native_id,
+            capability,
+        )?;
+        if reply.connection_id != self.connection_id() || reply.native_id.trim().is_empty() {
+            return Err(self.error(
+                native_id,
+                capability,
+                PluginError::invalid_argument(
+                    "ticket source replied with an invalid canonical ticket reference",
+                ),
+            ));
+        }
+        Ok(reply.native_id)
     }
 
     fn create(
