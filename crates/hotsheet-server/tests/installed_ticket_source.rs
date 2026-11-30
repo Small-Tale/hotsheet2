@@ -21,6 +21,8 @@ mod assign_current;
 mod attached_example;
 #[path = "installed_ticket_source/attachment_transfer.rs"]
 mod attachment_transfer;
+#[path = "installed_ticket_source/backlinks.rs"]
+mod backlinks;
 #[path = "installed_ticket_source/close.rs"]
 mod close;
 #[path = "installed_ticket_source/collection.rs"]

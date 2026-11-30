@@ -540,7 +540,9 @@ ticket-detail and collection reads and owns their plugin process for one request
 Checkout navigation totals and completion-day counts use the approved package
 when it advertises `summary`. Older packages use the native summary routine.
 Counts are source-wide, independent of the ticket-page filter, and omitted when
-the caller disables them (HS2-5P32MR).
+the caller disables them (HS2-5P32MR). Duplicate backlinks scan approved
+provider ticket collections when streamed reads are available. The host
+resolves the target and qualifies the returned links.
 GitHub App renewal and its selected-source rechecks happen in the host before that
 process receives the access token. Jira's configured pending-write outbox and
 authenticated GitHub webhook delivery use their native provider paths.

@@ -22,8 +22,8 @@ use crate::routes::groups;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
     connection_disabled, do_provider_close, do_provider_create, do_provider_update, provider_for,
-    provider_for_detail, provider_for_purge, provider_for_restore, provider_timing_headers,
-    provider_transfer_error,
+    provider_for_collection, provider_for_detail, provider_for_purge, provider_for_restore,
+    provider_timing_headers, provider_transfer_error,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -774,11 +774,13 @@ pub(crate) async fn get_checkout_ticket_duplicate_backlinks(
                     // Disabled sources are not read; they are not "inaccessible" (HS2-SF6W34).
                     continue;
                 } else {
-                    match provider_for(&state, &source.connection_id).and_then(|provider| {
-                        provider
-                            .query(&TicketQuery::default())
-                            .map_err(provider_transfer_error)
-                    }) {
+                    match provider_for_collection(&state, &source.connection_id).and_then(
+                        |provider| {
+                            provider
+                                .query(&TicketQuery::default())
+                                .map_err(provider_transfer_error)
+                        },
+                    ) {
                         Ok(tickets) => tickets,
                         Err(_) => {
                             inaccessible = true;

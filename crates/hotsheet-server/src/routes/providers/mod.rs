@@ -1032,6 +1032,13 @@ pub(crate) fn provider_for_detail(
     resolve_provider(state, connection_id, ProviderRoute::Detail)
 }
 
+pub(crate) fn provider_for_collection(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Collection)
+}
+
 pub(crate) fn provider_for_summary(
     state: &AppState,
     connection_id: &str,
@@ -1337,7 +1344,7 @@ pub(crate) fn provider_read_query(
     connection_id: &str,
     query: &TicketQuery,
 ) -> Result<Vec<ApiTicket>, ApiError> {
-    let provider = resolve_provider(state, connection_id, ProviderRoute::Collection)?;
+    let provider = provider_for_collection(state, connection_id)?;
     if provider.descriptor().capabilities.write_behind {
         if let Some(outbox) = &state.jira_outbox {
             let guard = outbox.lock_or_recover();
