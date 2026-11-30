@@ -1403,8 +1403,9 @@ of at least 2,500 objects between samples with Playwright attempt timings when
 progress files are available (HS2-V5AJV9, HS2-GFRQ7B).
 
 The local Playwright config adds one private progress file per run when
-`HOTSHEET_PLAYWRIGHT_PROGRESS_DIR` is set, including when a gate runs several
-Playwright stages (HS2-SZ9NE2).
+`HOTSHEET_PLAYWRIGHT_PROGRESS_DIR` is set. Local gate and quiet browser wrappers
+preserve this opt-in when they execute a Playwright stage with their own
+reporters (HS2-SZ9NE2, HS2-JJ0V2F).
 
 **Platform `cfg` branches (HS2-A7X8F5).** The local gate compiles Rust only for its host. On
 macOS a `#[cfg(target_os = "linux")]` or `#[cfg(windows)]` branch is never type-checked, and code

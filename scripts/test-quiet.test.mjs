@@ -57,6 +57,17 @@ test("playwright line output yields numbered failures, with or without a project
   assert.match(failureExcerpts("web-e2e", withProject).excerpts[0], /\[chromium\].*\n\n {4}Error: boom$/);
 });
 
+test("HS2-JJ0V2F quiet browser runs add opt-in progress alongside line output", () => {
+  const local = { HOTSHEET_PLAYWRIGHT_PROGRESS_DIR: "/private/synthetic/run" };
+  const args = (passed, env) => TIERS["web-e2e"].steps(passed, env).at(-1).args.slice(2);
+  assert.deepEqual(args([], local), ["--reporter=line,../../scripts/playwright-shard-progress.mjs"]);
+  assert.deepEqual(args([], {}), ["--reporter=line"]);
+  assert.deepEqual(args([], { ...local, CI: "1" }), ["--reporter=line"]);
+  assert.deepEqual(args(["--reporter=dot"], local), ["--reporter=line", "--reporter=dot"]);
+  assert.deepEqual(args(["--reporter", "dot"], local), ["--reporter=line", "--reporter", "dot"]);
+  assert.deepEqual(args(["--list"], local), ["--reporter=line", "--list"]);
+});
+
 test("excerpt count is capped and the remainder is counted", () => {
   const text = Array.from({ length: 5 }, (_, i) => ` FAIL  f${i}.test.ts > t\nError ${i}\n⎯⎯⎯`).join("\n");
   const { excerpts, omitted } = failureExcerpts("migrator", text, { maxFailures: 2 });

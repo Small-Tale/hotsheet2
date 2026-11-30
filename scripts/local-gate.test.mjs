@@ -2146,7 +2146,7 @@ test('HS2-RS0SYH runs every nextest stage without fail-fast so its report lists 
   );
   // Other runners keep their reporter instrumentation; an unreported stage is untouched.
   assert.equal(
-    instrumentedCommand('npx playwright test a.spec.ts', { kind: 'playwright' }),
+    instrumentedCommand('npx playwright test a.spec.ts', { kind: 'playwright' }, {}),
     'npx playwright test a.spec.ts --reporter=line,json',
   );
   assert.equal(
@@ -2154,6 +2154,18 @@ test('HS2-RS0SYH runs every nextest stage without fail-fast so its report lists 
     "npm run test:unit -- --reporter=default --reporter=json --outputFile.json='/r/v.json'",
   );
   assert.equal(instrumentedCommand('cargo fmt --all --check', null), 'cargo fmt --all --check');
+});
+
+test('HS2-JJ0V2F gate keeps JSON and line output with opt-in local attempt progress', () => {
+  const command = 'npx playwright test a.spec.ts';
+  const report = { kind: 'playwright' };
+  const local = { HOTSHEET_PLAYWRIGHT_PROGRESS_DIR: '/private/synthetic/run' };
+  assert.equal(
+    instrumentedCommand(command, report, local),
+    `${command} --reporter=line,json,../../scripts/playwright-shard-progress.mjs`,
+  );
+  assert.equal(instrumentedCommand(command, report, { ...local, CI: '1' }), `${command} --reporter=line,json`);
+  assert.equal(instrumentedCommand(`${command} --list`, report, local), `${command} --list --reporter=line,json`);
 });
 
 /** HS2-ZGS7JP: a CI First profile for a T2 ticket, with the smallest configurable budget. */

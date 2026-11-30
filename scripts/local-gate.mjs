@@ -30,6 +30,7 @@ import {
 } from './gate-test-plan.mjs';
 import { judgeNarrowedRun, partialFromRun, readPartial, writePartial } from './gate-case-rerun.mjs';
 import { sandboxFailureNotice } from './sandbox-notice.mjs';
+import { withLocalPlaywrightProgress } from './playwright-shard-progress.mjs';
 import {
   importCiReports,
   importCiJobs,
@@ -129,11 +130,15 @@ function reportFor(stage, repo) {
  * ran, so a fail-fast cancellation left most of the stage out of the report, and a later targeted
  * rerun of the failed cases recorded a receipt for cases that never ran. CI already runs this way.
  */
-export function instrumentedCommand(command, report) {
+export function instrumentedCommand(command, report, env = {}) {
   // A narrowed Vitest rerun already passes its own arguments after `--` (HS2-5340N1).
   if (report?.kind === 'vitest')
     return `${command}${/\s--\s/.test(` ${command} `) ? '' : ' --'} --reporter=default --reporter=json --outputFile.json=${quote(report.path)}`;
-  if (report?.kind === 'playwright') return `${command} --reporter=line,json`;
+  if (report?.kind === 'playwright') {
+    const explicit = /\s--(?:list|reporter)(?=[=\s]|$)/.test(command);
+    const reporters = explicit ? 'line,json' : withLocalPlaywrightProgress('line,json', env);
+    return `${command} --reporter=${reporters}`;
+  }
   if (report?.kind === 'nextest' && !/\s--no-fail-fast(?=\s|$)/.test(command)) {
     // Options must precede a trailing `-- <test args>` passthrough.
     const passthrough = command.search(/\s--(?=\s|$)/);
@@ -147,7 +152,7 @@ export function instrumentedCommand(command, report) {
 function instrumentedRunner(stage, repo, report) {
   const env = withoutGitRepositoryEnv(process.env);
   if (report?.kind === 'playwright') env.PLAYWRIGHT_JSON_OUTPUT_NAME = report.path;
-  let command = instrumentedCommand(stage.command, report);
+  let command = instrumentedCommand(stage.command, report, env);
   if (report?.kind === 'nextest') {
     // HS2-664XN4: require nextest's selected and executed counts before reusing failed-case evidence.
     env.CARGO_TERM_COLOR = 'never';

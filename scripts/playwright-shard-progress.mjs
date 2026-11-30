@@ -1,6 +1,12 @@
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
+const localProgressDirectory = (env) => (env.CI ? undefined : env.HOTSHEET_PLAYWRIGHT_PROGRESS_DIR);
+
+export function withLocalPlaywrightProgress(reporters, env) {
+  return localProgressDirectory(env) ? `${reporters},../../scripts/playwright-shard-progress.mjs` : reporters;
+}
+
 function firstFailureLocation(root, errors) {
   for (const { location } of errors ?? []) {
     if (!location || typeof location.file !== 'string' || !isAbsolute(location.file)) continue;
@@ -17,11 +23,11 @@ export default class ShardProgressReporter {
   #directory;
   #root;
 
-  constructor({ outputFile = process.env.HOTSHEET_PLAYWRIGHT_PROGRESS_FILE, outputDirectory } = {}) {
-    if (!outputDirectory && !outputFile)
+  constructor({ outputFile, outputDirectory } = {}) {
+    this.#file = outputFile ?? process.env.HOTSHEET_PLAYWRIGHT_PROGRESS_FILE;
+    this.#directory = outputDirectory ?? (outputFile ? undefined : localProgressDirectory(process.env));
+    if (!this.#directory && !this.#file)
       throw new Error('HOTSHEET_PLAYWRIGHT_PROGRESS_FILE is required for shard progress');
-    this.#file = outputFile;
-    this.#directory = outputDirectory;
   }
 
   printsToStdio() {

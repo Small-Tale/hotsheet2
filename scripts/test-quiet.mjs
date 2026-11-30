@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { sandboxFailureNotice } from "./sandbox-notice.mjs";
+import { withLocalPlaywrightProgress } from "./playwright-shard-progress.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -73,14 +74,18 @@ export const TIERS = {
     summary: [/^\s*Test Files\s.*$/, /^\s*Tests\s+\d.*$/],
   },
   "web-e2e": {
-    steps: (args) => [
-      {
-        cwd: REPO,
-        command: "cargo",
-        args: ["build", "--quiet", "-p", "hotsheet-cli", "-p", "hotsheet-server", "--bins", "--features", "hotsheet-aitools/test-permission-vault"],
-      },
-      { cwd: path.join(REPO, "clients/web"), command: "npx", args: ["playwright", "test", "--reporter=line", ...args] },
-    ],
+    steps: (args, env = process.env) => {
+      const explicit = args.some((arg) => arg === "--list" || arg === "--reporter" || arg.startsWith("--reporter="));
+      const reporters = explicit ? "line" : withLocalPlaywrightProgress("line", env);
+      return [
+        {
+          cwd: REPO,
+          command: "cargo",
+          args: ["build", "--quiet", "-p", "hotsheet-cli", "-p", "hotsheet-server", "--bins", "--features", "hotsheet-aitools/test-permission-vault"],
+        },
+        { cwd: path.join(REPO, "clients/web"), command: "npx", args: ["playwright", "test", `--reporter=${reporters}`, ...args] },
+      ];
+    },
     failureStart: /^\s+\d+\) \S/,
     failureEnd: /^\s+\d+ (failed|flaky|passed|skipped|interrupted|did not run)\b/,
     summary: [/^\s+\d+ (failed|flaky|passed|skipped|interrupted|did not run)\b.*$/],
