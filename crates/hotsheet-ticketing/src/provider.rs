@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 
 use crate::advisory_claim::{AdvisoryClaimEvent, AdvisoryClaimProjection};
 use crate::checkout_order::{self, MergeKey};
-use crate::ops::{self, NewTicket, NoteMetadataInput, TicketPatch, TicketQuery};
+use crate::ops::{self, NewTicket, NoteMetadataInput, TicketPatch, TicketQuery, TimestampRange};
 use crate::wire::{ApiAttachment, ApiTicket};
 use crate::{FsStore, OpError, StoreError};
 
@@ -931,6 +931,14 @@ pub fn filter_provider_ticket_page(
     mut tickets: Vec<ApiTicket>,
     query: &TicketQuery,
 ) -> Vec<ApiTicket> {
+    let created = TimestampRange::new(
+        query.created_after.as_deref(),
+        query.created_before.as_deref(),
+    );
+    let updated = TimestampRange::new(
+        query.updated_after.as_deref(),
+        query.updated_before.as_deref(),
+    );
     for ticket in &mut tickets {
         // One projection for every source (HS2-NVD36W): the notes as they stand now, which
         // may include overlaid pending appends, decide; the details marker only without an
@@ -982,22 +990,8 @@ pub fn filter_provider_ticket_page(
                     .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai)
                     == want
             })
-            && query
-                .created_after
-                .as_deref()
-                .is_none_or(|value| ticket.created_at.as_str() >= value)
-            && query
-                .created_before
-                .as_deref()
-                .is_none_or(|value| ticket.created_at.as_str() <= value)
-            && query
-                .updated_after
-                .as_deref()
-                .is_none_or(|value| ticket.updated_at.as_str() >= value)
-            && query
-                .updated_before
-                .as_deref()
-                .is_none_or(|value| ticket.updated_at.as_str() <= value)
+            && created.contains_text(&ticket.created_at)
+            && updated.contains_text(&ticket.updated_at)
             && crate::ops::confidence_in_range(
                 ticket
                     .latest_confidence

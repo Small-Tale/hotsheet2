@@ -81,6 +81,13 @@ impl Timestamp {
         }
     }
 
+    /// Compare against a query bound. Date-only and malformed values retain
+    /// the text comparison used by legacy filters.
+    pub fn compare_bound(&self, bound: &Self) -> Ordering {
+        self.chronological_cmp(bound)
+            .unwrap_or_else(|| self.as_str().cmp(bound.as_str()))
+    }
+
     /// True when `self` is strictly later than `other` (both must be valid).
     pub fn is_after(&self, other: &Self) -> bool {
         self.chronological_cmp(other) == Some(Ordering::Greater)

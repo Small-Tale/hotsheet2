@@ -214,8 +214,8 @@ fn slugs(backend: &dyn hotsheet_mcp::Backend, arguments: &Value) -> Vec<String> 
 }
 
 /// HS2-DXD7DZ review return: the serverless backend's local-connection list applies the
-/// `created_*`/`updated_*` ranges exactly as the server does (inclusive lexical bounds, a
-/// malformed value compared as text), in compact, projected and full shapes and with paging.
+/// `created_*`/`updated_*` ranges exactly as the server does (inclusive bounds and text
+/// comparison for a malformed value), in compact, projected and full shapes and with paging.
 #[tokio::test]
 async fn hs2_dxd7dz_serverless_connection_date_ranges_match_the_server() {
     let directory = tempfile::tempdir().unwrap();
@@ -349,6 +349,110 @@ async fn hs2_dxd7dz_serverless_connection_date_ranges_match_the_server() {
                 .collect();
             expected.sort();
             assert_eq!(seen, expected);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn hs2_7t5yt7_date_ranges_use_the_instant_across_http_and_serverless_queries() {
+    use hotsheet_model::{Timestamp, Ulid};
+    use hotsheet_ticketing::{NewTicket, ops};
+
+    let directory = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(directory.path(), &StoreMetadata::new("HS")).unwrap();
+    let bound = "2026-11-30T20:35:53.788058Z";
+    let stamps = [
+        "2026-11-30T20:35:53.788Z",
+        bound,
+        "2026-11-30T12:35:53.788058-08:00",
+        "2026-11-30T20:35:53.7880581Z",
+    ];
+    let tickets: Vec<_> = stamps
+        .into_iter()
+        .enumerate()
+        .map(|(index, stamp)| {
+            ops::create(
+                &store,
+                Ulid::new(),
+                "HS",
+                Timestamp::new(stamp),
+                NewTicket {
+                    title: format!("Synthetic instant {index}"),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        })
+        .collect();
+    let fallback = hotsheet_ticketing::provider::filter_provider_ticket_page(
+        tickets
+            .iter()
+            .map(|ticket| {
+                hotsheet_ticketing::wire::ApiTicket::from_provider(ticket, "fixture", None)
+            })
+            .collect(),
+        &hotsheet_ticketing::TicketQuery {
+            created_after: Some(bound.into()),
+            updated_before: Some(bound.into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        fallback
+            .into_iter()
+            .map(|ticket| ticket.slug)
+            .collect::<BTreeSet<_>>(),
+        tickets[1..3]
+            .iter()
+            .map(|ticket| ticket.slug.clone())
+            .collect()
+    );
+    let root = store.root().to_owned();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_default_codex_home(directory.path().join("no-codex-home"));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app(state)).await.unwrap() });
+
+    tokio::task::spawn_blocking(move || {
+        let connection =
+            request("GET", &format!("{base}/providers"), None, None)[0]["connection_id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+        let http = HttpBackend::new(&base, SECRET);
+        let serverless = hotsheet_mcp::CoreBackend::open(&root).unwrap();
+        for backend in [&http as &dyn hotsheet_mcp::Backend, &serverless] {
+            for source in [None, Some(&connection)] {
+                for field in ["created", "updated"] {
+                    let mut arguments = json!({"fields": "slug", "sort": "id"});
+                    if let Some(source) = source {
+                        arguments["connection"] = json!(source);
+                    }
+                    let after = format!("{field}_after");
+                    let before = format!("{field}_before");
+                    arguments[&after] = json!(bound);
+                    let mut expected = tickets[1..].iter().collect::<Vec<_>>();
+                    expected.sort_by_key(|ticket| &ticket.id);
+                    let labels = |rows: &[&hotsheet_model::Ticket]| {
+                        rows.iter()
+                            .map(|ticket| ticket.slug.clone())
+                            .collect::<Vec<_>>()
+                    };
+                    assert_eq!(slugs(backend, &arguments), labels(&expected));
+
+                    arguments[&before] = json!(bound);
+                    expected.retain(|ticket| ticket.id != tickets[3].id);
+                    assert_eq!(slugs(backend, &arguments), labels(&expected));
+                    arguments["limit"] = json!(1);
+                    assert_eq!(slugs(backend, &arguments), labels(&expected[..1]));
+                    arguments["page_after"] = json!(expected[0].id.to_string());
+                    assert_eq!(slugs(backend, &arguments), labels(&expected[1..]));
+                }
+            }
         }
     })
     .await

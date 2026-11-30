@@ -2353,6 +2353,12 @@ HS2-SCMVKB covers default and linked provider discovery, list, and get by slug
 and by native ID in the same test file. Each CLI read preserves the worklist
 and creates no index. A provider mutation in the same checkout refreshes both.
 
+HS2-7T5YT7 exercises inclusive timestamp ranges through the real HTTP and serverless
+MCP backends in `crates/hotsheet-server/tests/mcp_query_projection.rs`. Fixed mixed
+precision and offset values cover projection and pagination. The index test checks
+all four fields, nullable lifecycle timestamps, and compatibility for text bounds
+after reopening a durable SQLite cache.
+
 HS2-SVKB1V covers note mutation serialization in `crates/hotsheet-ticketing/src/store.rs`
 and `ops.rs`: a child process waits behind a held read–revise–write lock, then a
 different rater's feedback survives; concurrent same-rater writes keep one source

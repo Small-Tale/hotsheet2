@@ -180,8 +180,8 @@ pub struct TicketQuery {
     pub due_before: Option<String>,
     /// With `due_before`: the open milestones whose own date is on or before it.
     pub due_milestone_ids: Vec<String>,
-    /// Half-open `created_at` / `updated_at` range filters (ISO-8601 strings; inclusive
-    /// lower, inclusive upper — lexical compare works on RFC3339). Custom-view dimensions.
+    /// Inclusive ticket timestamp range filters. RFC3339 values compare by instant,
+    /// with text comparison for date-only and malformed values (HS2-7T5YT7).
     pub created_after: Option<String>,
     pub created_before: Option<String>,
     pub updated_after: Option<String>,
@@ -280,10 +280,48 @@ impl StoreReadBound {
     }
 }
 
+/// Parsed bounds shared by the file scan and provider fallback queries.
+pub(crate) struct TimestampRange {
+    after: Option<Timestamp>,
+    before: Option<Timestamp>,
+}
+
+impl TimestampRange {
+    pub(crate) fn new(after: Option<&str>, before: Option<&str>) -> Self {
+        Self {
+            after: after.map(Timestamp::new),
+            before: before.map(Timestamp::new),
+        }
+    }
+
+    fn contains(&self, value: Option<&Timestamp>) -> bool {
+        let Some(value) = value else {
+            return self.after.is_none() && self.before.is_none();
+        };
+        self.after
+            .as_ref()
+            .is_none_or(|bound| !value.compare_bound(bound).is_lt())
+            && self
+                .before
+                .as_ref()
+                .is_none_or(|bound| !value.compare_bound(bound).is_gt())
+    }
+
+    pub(crate) fn contains_text(&self, value: &str) -> bool {
+        (self.after.is_none() && self.before.is_none())
+            || self.contains(Some(&Timestamp::new(value)))
+    }
+}
+
 /// Run a query: read the store, filter, sort, and (if set) cap to `limit`.
 pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError> {
     let mut tickets = store.list_tickets()?;
     let text = q.text.as_deref().map(str::to_lowercase);
+    let created = TimestampRange::new(q.created_after.as_deref(), q.created_before.as_deref());
+    let updated = TimestampRange::new(q.updated_after.as_deref(), q.updated_before.as_deref());
+    let completed =
+        TimestampRange::new(q.completed_after.as_deref(), q.completed_before.as_deref());
+    let verified = TimestampRange::new(q.verified_after.as_deref(), q.verified_before.as_deref());
     let group_keys = q.group.as_deref().map(|input| {
         let mut keys = hotsheet_model::group_filter_keys(input);
         keys.extend(q.group_ids.iter().cloned());
@@ -364,30 +402,10 @@ pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError
                         .as_ref()
                         .is_some_and(|milestone| q.due_milestone_ids.contains(milestone))
             })
-            && q.created_after
-                .as_deref()
-                .is_none_or(|a| t.created_at.as_str() >= a)
-            && q.created_before
-                .as_deref()
-                .is_none_or(|b| t.created_at.as_str() <= b)
-            && q.updated_after
-                .as_deref()
-                .is_none_or(|a| t.updated_at.as_str() >= a)
-            && q.updated_before
-                .as_deref()
-                .is_none_or(|b| t.updated_at.as_str() <= b)
-            && q.completed_after.as_deref().is_none_or(|a| {
-                t.completed_at.as_ref().is_some_and(|value| value.as_str() >= a)
-            })
-            && q.completed_before.as_deref().is_none_or(|b| {
-                t.completed_at.as_ref().is_some_and(|value| value.as_str() <= b)
-            })
-            && q.verified_after.as_deref().is_none_or(|a| {
-                t.verified_at.as_ref().is_some_and(|value| value.as_str() >= a)
-            })
-            && q.verified_before.as_deref().is_none_or(|b| {
-                t.verified_at.as_ref().is_some_and(|value| value.as_str() <= b)
-            })
+            && created.contains(Some(&t.created_at))
+            && updated.contains(Some(&t.updated_at))
+            && completed.contains(t.completed_at.as_ref())
+            && verified.contains(t.verified_at.as_ref())
             && confidence_in_range(latest_confidence(t), q.min_confidence, q.max_confidence)
             && q.has_attachment.is_none_or(|want| t.attachments.is_empty() != want)
             && q.has_media_annotation.is_none_or(|want| {

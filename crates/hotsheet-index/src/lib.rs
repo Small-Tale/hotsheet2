@@ -10,9 +10,10 @@
 
 use std::path::{Path, PathBuf};
 
-use hotsheet_model::{Ticket, Ulid, parse_file};
+use hotsheet_model::{Ticket, Timestamp, Ulid, parse_file};
 use hotsheet_ticketing::store_git::StoreGitBaseline;
 use hotsheet_ticketing::{FsStore, SortKey, TicketCollection, TicketQuery};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use sha2::{Digest, Sha256};
 
@@ -25,6 +26,7 @@ use sha2::{Digest, Sha256};
 /// infer feedback only from a line-start marker, HS2-RG6Z9H; 27: the milestone link and own
 /// due date columns, HS2-A820C1).
 const SCHEMA_VERSION: i64 = 27;
+const COMPARE_TIMESTAMP_BOUND: &str = "hotsheet_compare_timestamp_bound";
 
 /// `index_meta` key naming the repository that recorded `head` (HS2-ABV2J3).
 const GIT_OWNER_META: &str = "git_owner";
@@ -355,6 +357,18 @@ impl Index {
     }
 
     fn init(conn: Connection, store_id: String) -> Result<Self, IndexError> {
+        // HS2-7T5YT7: SQLite's built-in date conversion loses precision for
+        // sub-millisecond comparisons. This uses the same parser as file queries.
+        conn.create_scalar_function(
+            COMPARE_TIMESTAMP_BOUND,
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let value = context.get::<Option<String>>(0)?;
+                let bound = context.get_or_create_aux(1, |raw| raw.as_str().map(Timestamp::new))?;
+                Ok(value.map(|raw| Timestamp::new(raw).compare_bound(&bound) as i64))
+            },
+        )?;
         // Check and (re)create the schema in one write transaction: a concurrent opener of
         // the same fresh file waits here, then re-reads the version the winner committed
         // instead of dropping its tables or duplicating `schema_version` (HS2-SY8T90).
@@ -1287,7 +1301,8 @@ impl Index {
             }
             wheres.push(clause);
         }
-        // Date-range filters (HS2-T84F9F) — lexical compare on RFC3339 timestamps.
+        // Inclusive ranges are evaluated before paging. Legacy text bounds keep
+        // the fast SQL text comparison (HS2-T84F9F, HS2-7T5YT7).
         for (col, val, op) in [
             ("created_at", &q.created_after, ">="),
             ("created_at", &q.created_before, "<="),
@@ -1299,7 +1314,11 @@ impl Index {
             ("verified_at", &q.verified_before, "<="),
         ] {
             if let Some(v) = val {
-                wheres.push(format!("t.{col} {op} ?"));
+                if Timestamp::new(v.as_str()).is_valid() {
+                    wheres.push(format!("{COMPARE_TIMESTAMP_BOUND}(t.{col}, ?) {op} 0"));
+                } else {
+                    wheres.push(format!("t.{col} {op} ?"));
+                }
                 args.push(Box::new(v.clone()));
             }
         }

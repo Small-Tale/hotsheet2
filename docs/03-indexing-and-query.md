@@ -539,6 +539,12 @@ query(filter, sort, text?, paging) -> TicketRow[]
   review-requested (by person, incl. "me")** (§10.2), date ranges. These are the
   same dimensions the **custom-view query builder** exposes (HS2-29) — so views can
   filter on the new fields (store / close_reason / assignment).
+  **Timestamp ranges (HS2-7T5YT7).** Git-backed created, updated, completed and
+  verified bounds include the boundary and compare valid RFC3339 values by instant, including
+  fractional seconds and equivalent UTC offsets. Date-only and malformed values
+  retain their text comparison. A missing lifecycle timestamp fails a range on
+  that field. The shared provider fallback uses the same comparison for creation
+  and update times.
   **Completion confidence (HS2-RD4M29):** `min_confidence` / `max_confidence` are
   inclusive 0-100 bounds on the indexed, derived `latest_confidence`. Either bound
   matches only scored (completed/verified) tickets, so `max_confidence=69` lists the

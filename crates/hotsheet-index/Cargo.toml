@@ -13,7 +13,7 @@ rust-version.workspace = true
 hotsheet-sync.workspace = true
 hotsheet-model.workspace = true
 hotsheet-ticketing.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["functions"] }
 serde = { workspace = true }
 serde_json.workspace = true
 sha2 = { workspace = true }

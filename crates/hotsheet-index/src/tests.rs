@@ -987,6 +987,90 @@ fn fts_matches_attachment_filenames() {
 }
 
 #[test]
+fn hs2_7t5yt7_all_date_ranges_keep_precision_and_legacy_text_bounds() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = FsStore::init(directory.path(), &StoreMetadata::new("HS")).unwrap();
+    let stamps = [
+        "2026-11-30T20:35:53.788Z",
+        "2026-11-30T12:35:53.788058-08:00",
+        "2026-11-30T20:35:53.7880581Z",
+        "zz-legacy",
+    ];
+    let tickets: Vec<_> = stamps
+        .into_iter()
+        .enumerate()
+        .map(|(index, stamp)| {
+            let date = Timestamp::new(stamp);
+            let mut ticket = ops::create(
+                &store,
+                Ulid::new(),
+                "HS",
+                date.clone(),
+                NewTicket {
+                    title: format!("Synthetic date {index}"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            if date.is_valid() {
+                ticket.completed_at = Some(date.clone());
+                ticket.verified_at = Some(date);
+                store.write_ticket(&ticket).unwrap();
+            }
+            ticket
+        })
+        .collect();
+    let database = directory.path().join("dates.sqlite");
+    let index = Index::open(&database, "s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+    drop(index);
+    let index = Index::open(&database, "s1").unwrap();
+    let bound = || Some("2026-11-30T20:35:53.788058Z".into());
+
+    for query in [
+        TicketQuery {
+            created_after: bound(),
+            created_before: bound(),
+            ..Default::default()
+        },
+        TicketQuery {
+            updated_after: bound(),
+            updated_before: bound(),
+            ..Default::default()
+        },
+        TicketQuery {
+            completed_after: bound(),
+            completed_before: bound(),
+            ..Default::default()
+        },
+        TicketQuery {
+            verified_after: bound(),
+            verified_before: bound(),
+            ..Default::default()
+        },
+    ] {
+        let expected = HashSet::from([tickets[1].id.to_string()]);
+        assert_eq!(index_ids(&index.query(&query).unwrap()), expected);
+        assert_eq!(ops_ids(&store, &query), expected);
+    }
+
+    let older_than_legacy = TicketQuery {
+        updated_after: Some("2026-11-30".into()),
+        updated_before: Some("not-a-date".into()),
+        ..Default::default()
+    };
+    let expected = tickets[..3]
+        .iter()
+        .map(|ticket| ticket.id.to_string())
+        .collect();
+    assert_eq!(
+        index_ids(&index.query(&older_than_legacy).unwrap()),
+        expected
+    );
+    assert_eq!(ops_ids(&store, &older_than_legacy), expected);
+}
+
+#[test]
 fn content_hashes_lists_every_indexed_hash_in_one_read() {
     let (_d, store, ix) = seeded();
     let hashes = ix.content_hashes().unwrap();
