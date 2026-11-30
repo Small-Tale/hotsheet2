@@ -550,9 +550,11 @@ fn point_box(points: &[AnnotationPoint]) -> Option<(u32, u32, u32, u32)> {
     Some((x, y, max_x.max(x + 1) - x, max_y.max(y + 1) - y))
 }
 
+/// Public validation diagnostic for invalid replacement annotation metadata.
+pub const INVALID_MEDIA_ANNOTATIONS: &str = "annotations require unique ids, valid shape geometry and bounding boxes, nonempty unique intents, and complete ordered time ranges";
+
 /// Shared validation for a complete replacement batch of media annotations.
 pub fn validate_media_annotations(annotations: &[MediaAnnotation]) -> Result<(), &'static str> {
-    const ERROR: &str = "annotations require unique ids, valid shape geometry and bounding boxes, nonempty unique intents, and complete ordered time ranges";
     let mut seen = std::collections::HashSet::new();
     for annotation in annotations {
         let valid_rectangle = annotation.width > 0
@@ -610,7 +612,7 @@ pub fn validate_media_annotations(annotations: &[MediaAnnotation]) -> Result<(),
             || !valid_shape
             || !valid_intents
         {
-            return Err(ERROR);
+            return Err(INVALID_MEDIA_ANNOTATIONS);
         }
     }
     Ok(())

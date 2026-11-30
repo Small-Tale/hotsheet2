@@ -12,9 +12,9 @@ use hotsheet_plugin_host::ticket_source_mapping::encode_merge_key;
 use hotsheet_plugin_host::ticket_source_ticket::decode_ticket;
 use hotsheet_plugin_host::{HostConfig, PluginHost, PluginStatus};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_READ_FEATURE,
-    ATTACHMENT_UPLOAD_FEATURE, COMPOUND_NOTE_APPEND_FEATURE, PURGE_TRASHED_FEATURE,
-    RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
+    ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_MARKUP_FEATURE,
+    ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE, COMPOUND_NOTE_APPEND_FEATURE,
+    PURGE_TRASHED_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Transport, code, v1};
 use hotsheet_ticketing::checkout_order::MergeKey;
@@ -130,6 +130,18 @@ fn read_provider_fixtures(transport: Transport) {
                 .iter()
                 .any(|feature| feature == "attachment_delete"),
             "{name} advertises typed deletion validation only when it can delete attachments"
+        );
+
+        assert_eq!(
+            description
+                .features
+                .iter()
+                .any(|feature| feature == ATTACHMENT_MARKUP_FEATURE),
+            description
+                .features
+                .iter()
+                .any(|feature| feature == "attachment_crop"),
+            "{name} advertises markup revision diagnostics only when it can crop"
         );
 
         let parsed = call!(

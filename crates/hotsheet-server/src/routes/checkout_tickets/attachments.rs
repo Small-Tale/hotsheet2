@@ -8,7 +8,7 @@ use crate::routes::checkout_tickets::checkout_ticket_owner;
 use crate::routes::checkouts::repository_browser_api_error;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
-    provider_for, provider_for_attachment_delete, provider_for_attachment_read,
+    provider_for_attachment_delete, provider_for_attachment_markup, provider_for_attachment_read,
     provider_for_attachment_upload, provider_transfer_error,
 };
 use crate::routes::store_scoped::ResolvedTicket;
@@ -662,7 +662,7 @@ pub(crate) async fn update_checkout_ticket_attachment_markup(
     let (_, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
     if source.provider != "git" {
-        let provider = provider_for(&state, &source.connection_id)?;
+        let provider = provider_for_attachment_markup(&state, &source.connection_id)?;
         let updated = provider
             .set_attachment_markup(
                 &native_id,

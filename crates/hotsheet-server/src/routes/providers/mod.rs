@@ -1109,6 +1109,13 @@ pub(crate) fn provider_for_attachment_delete(
     resolve_provider(state, connection_id, ProviderRoute::AttachmentDelete)
 }
 
+pub(crate) fn provider_for_attachment_markup(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AttachmentMarkup)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProviderRoute {
     Native,
@@ -1126,6 +1133,7 @@ enum ProviderRoute {
     AttachmentRead,
     AttachmentUpload,
     AttachmentDelete,
+    AttachmentMarkup,
 }
 
 fn resolve_provider(
@@ -1210,6 +1218,10 @@ fn resolve_provider(
             ProviderRoute::AttachmentDelete => {
                 provider.supports_attachment_delete_ids()
                     && provider.descriptor().capabilities.attachment_delete
+            }
+            ProviderRoute::AttachmentMarkup => {
+                provider.supports_attachment_markup()
+                    && provider.descriptor().capabilities.attachment_crop
             }
         };
         // The host retains the outbox, but its projection needs a Jira source that

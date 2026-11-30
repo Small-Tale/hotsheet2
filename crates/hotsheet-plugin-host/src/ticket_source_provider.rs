@@ -6,9 +6,9 @@ use std::sync::Arc;
 use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest, Timestamp};
 use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_ID_FIELD,
-    ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE, COMPOUND_NOTE_APPEND_FEATURE,
-    PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESTORE_FEATURE,
-    TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, UnaryMethod, method,
+    ATTACHMENT_MARKUP_FEATURE, ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE,
+    COMPOUND_NOTE_APPEND_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE,
+    RESTORE_FEATURE, TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -59,6 +59,7 @@ pub struct RuntimeTicketProvider {
     supports_attachment_read: bool,
     supports_attachment_upload: bool,
     supports_attachment_delete_ids: bool,
+    supports_attachment_markup: bool,
 }
 
 impl RuntimeTicketProvider {
@@ -84,6 +85,7 @@ impl RuntimeTicketProvider {
             supports_attachment_read: false,
             supports_attachment_upload: false,
             supports_attachment_delete_ids: false,
+            supports_attachment_markup: false,
         };
         if provider.descriptor.connection_id != provider.configuration.connection_id {
             return Err(provider.error(
@@ -149,6 +151,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == ATTACHMENT_DELETE_IDS_FEATURE);
+        provider.supports_attachment_markup = reply
+            .features
+            .iter()
+            .any(|feature| feature == ATTACHMENT_MARKUP_FEATURE);
         provider.descriptor.capabilities = capabilities(reply);
         Ok(provider)
     }
@@ -191,6 +197,10 @@ impl RuntimeTicketProvider {
 
     pub fn supports_attachment_delete_ids(&self) -> bool {
         self.supports_attachment_delete_ids
+    }
+
+    pub fn supports_attachment_markup(&self) -> bool {
+        self.supports_attachment_markup
     }
 
     fn connection_id(&self) -> &str {
@@ -289,6 +299,39 @@ impl RuntimeTicketProvider {
         }
         stream.finish().map_err(map_error)?;
         Ok(bytes)
+    }
+
+    fn attachment_mutation_error(
+        &self,
+        native_id: &str,
+        attachment_id: &str,
+        capability: &'static str,
+        error: PluginError,
+    ) -> ProviderError {
+        if error.code != code::INVALID_NATIVE_ID {
+            return self.error(native_id, capability, error);
+        }
+        let id = match error.message.as_str() {
+            ATTACHMENT_ID_FIELD => attachment_id,
+            TICKET_ID_FIELD => native_id,
+            _ => {
+                return self.error(
+                    native_id,
+                    capability,
+                    PluginError::invalid_argument("invalid native ID error reply"),
+                );
+            }
+        };
+        let provider = match self.descriptor.provider.as_str() {
+            "github" => "github",
+            "gitlab" => "gitlab",
+            "jira" => "jira",
+            _ => "ticket source",
+        };
+        ProviderError::InvalidNativeId {
+            provider,
+            id: id.into(),
+        }
     }
 
     fn error(
@@ -800,18 +843,32 @@ impl TicketProvider for RuntimeTicketProvider {
             .map(encode_annotation)
             .collect::<Result<_, _>>()
             .map_err(|error| self.error(native_id, "attachment_crop", error))?;
-        self.call_ticket(
-            &method::SET_ATTACHMENT_MARKUP,
-            &v1::TicketSourceSetAttachmentMarkupRequest {
-                ticket: Some(self.reference(native_id)),
-                attachment_id: attachment_id.into(),
-                expected_revision: expected_revision.map(Into::into),
-                annotations,
-                crop: markup.crop.map(encode_crop),
-            },
-            native_id,
-            "attachment_crop",
-        )
+        let request = v1::TicketSourceSetAttachmentMarkupRequest {
+            ticket: Some(self.reference(native_id)),
+            attachment_id: attachment_id.into(),
+            expected_revision: expected_revision.map(Into::into),
+            annotations,
+            crop: markup.crop.map(encode_crop),
+        };
+        let reply = self
+            .session()?
+            .call(&method::SET_ATTACHMENT_MARKUP, &request, None)
+            .map_err(|error| match error.code.as_str() {
+                code::NOT_FOUND if error.message == ATTACHMENT_ID_FIELD => {
+                    self.error(attachment_id, "attachment_crop", error)
+                }
+                code::CONFLICT if !error.stale => ProviderError::Conflict {
+                    ticket: format!("{}:{native_id}", self.connection_id()),
+                    message: error.message,
+                },
+                _ => self.attachment_mutation_error(
+                    native_id,
+                    attachment_id,
+                    "attachment_crop",
+                    error,
+                ),
+            })?;
+        self.ticket(reply, native_id, "attachment_crop")
     }
 
     fn delete_attachment(
@@ -829,30 +886,7 @@ impl TicketProvider for RuntimeTicketProvider {
             .session()?
             .call(&method::DELETE_ATTACHMENT, &request, None)
             .map_err(|error| {
-                if error.code != code::INVALID_NATIVE_ID {
-                    return self.error(native_id, "attachment_delete", error);
-                }
-                let id = match error.message.as_str() {
-                    ATTACHMENT_ID_FIELD => attachment_id,
-                    TICKET_ID_FIELD => native_id,
-                    _ => {
-                        return self.error(
-                            native_id,
-                            "attachment_delete",
-                            PluginError::invalid_argument("invalid native ID error reply"),
-                        );
-                    }
-                };
-                let provider = match self.descriptor.provider.as_str() {
-                    "github" => "github",
-                    "gitlab" => "gitlab",
-                    "jira" => "jira",
-                    _ => "ticket source",
-                };
-                ProviderError::InvalidNativeId {
-                    provider,
-                    id: id.into(),
-                }
+                self.attachment_mutation_error(native_id, attachment_id, "attachment_delete", error)
             })?;
         self.ticket(reply, native_id, "attachment_delete")
     }

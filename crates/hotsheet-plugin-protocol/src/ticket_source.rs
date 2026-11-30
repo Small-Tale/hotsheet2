@@ -34,7 +34,9 @@ pub const ATTACHMENT_READ_FEATURE: &str = "attachment_read";
 pub const ATTACHMENT_UPLOAD_FEATURE: &str = "attachment_upload";
 /// DeleteAttachment reports which caller-supplied native ID failed validation.
 pub const ATTACHMENT_DELETE_IDS_FEATURE: &str = "attachment_delete_ids";
-/// The field names used in DeleteAttachment's typed invalid-ID response.
+/// SetAttachmentMarkup preserves qualified revision and validation diagnostics.
+pub const ATTACHMENT_MARKUP_FEATURE: &str = "attachment_markup";
+/// The field names used in typed attachment mutation errors.
 pub const ATTACHMENT_ID_FIELD: &str = "attachment_id";
 pub const TICKET_ID_FIELD: &str = "native_id";
 

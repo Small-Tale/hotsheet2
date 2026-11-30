@@ -332,9 +332,11 @@ impl TicketSourceDispatcher {
             crop: request.crop,
             ..Default::default()
         })?;
-        self.with_ticket(request.ticket, |provider, native_id| {
-            provider.set_attachment_markup(
-                native_id,
+        let ticket = reference(request.ticket)?;
+        let provider = self.provider(&ticket.connection_id)?;
+        let updated = provider
+            .set_attachment_markup(
+                &ticket.native_id,
                 &request.attachment_id,
                 request.expected_revision.as_deref(),
                 AttachmentMarkup {
@@ -342,7 +344,18 @@ impl TicketSourceDispatcher {
                     crop: metadata.crop,
                 },
             )
-        })
+            .map_err(|error| match error {
+                ProviderError::Conflict { message, .. }
+                    if crate::attachment_crop::public_markup_conflict(&message) =>
+                {
+                    PluginError::new(code::CONFLICT, message)
+                }
+                ProviderError::NotFound { native_id, .. } if native_id == request.attachment_id => {
+                    PluginError::new(code::NOT_FOUND, ATTACHMENT_ID_FIELD)
+                }
+                error => attachment_mutation_error(error, &request.attachment_id),
+            })?;
+        scoped_mutation_reply(&ticket, updated)
     }
 
     pub(super) fn delete_attachment(
@@ -357,17 +370,7 @@ impl TicketSourceDispatcher {
                 &request.attachment_id,
                 Timestamp::new(request.now),
             )
-            .map_err(|error| match error {
-                ProviderError::InvalidNativeId { id, .. } => {
-                    let field = if id == request.attachment_id {
-                        ATTACHMENT_ID_FIELD
-                    } else {
-                        TICKET_ID_FIELD
-                    };
-                    PluginError::new(code::INVALID_NATIVE_ID, field)
-                }
-                error => provider_error(error),
-            })?;
+            .map_err(|error| attachment_mutation_error(error, &request.attachment_id))?;
         scoped_mutation_reply(&ticket, updated)
     }
 
@@ -407,6 +410,20 @@ impl TicketSourceDispatcher {
         let provider = self.provider(&ticket.connection_id)?;
         let reply = call(provider.as_ref(), &ticket.native_id).map_err(provider_error)?;
         scoped_mutation_reply(&ticket, reply)
+    }
+}
+
+fn attachment_mutation_error(error: ProviderError, attachment_id: &str) -> PluginError {
+    match error {
+        ProviderError::InvalidNativeId { id, .. } => {
+            let field = if id == attachment_id {
+                ATTACHMENT_ID_FIELD
+            } else {
+                TICKET_ID_FIELD
+            };
+            PluginError::new(code::INVALID_NATIVE_ID, field)
+        }
+        error => provider_error(error),
     }
 }
 

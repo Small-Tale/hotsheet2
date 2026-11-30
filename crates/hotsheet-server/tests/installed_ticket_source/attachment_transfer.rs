@@ -20,6 +20,8 @@ use super::{
 
 #[path = "attachment_delete.rs"]
 mod deletion;
+#[path = "attachment_markup.rs"]
+mod markup;
 
 const CONNECTION: &str = "synthetic-attachment-transfer";
 const ISSUE: &str = "/rest/api/3/issue/SYNTH-42";

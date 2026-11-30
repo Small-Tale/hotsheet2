@@ -379,6 +379,14 @@ host constructs the public error from the original caller input. The native
 provider remains the fallback before deletion for packages without that
 feature. Missing or hidden attachments keep the existing not-found response.
 
+Packages with `attachment_crop` can advertise `attachment_markup` for
+checkout markup writes. `SetAttachmentMarkup` sends the expected attachment
+revision, the replacement annotation batch, and the optional crop. The
+provider checks the current revision and returns the qualified ticket with
+the resulting attachment revision. Fixed revision and validation diagnostics
+cross the process boundary. The native provider handles older packages
+before any write. A conflict or failure after dispatch returns to the caller.
+
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the
 package and settings before resolving credential references. It confirms the link
