@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { phoneTopView } from './phone-stack';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 /**
@@ -2235,7 +2236,8 @@ test('HS2-Y737GM HS2-25KT42 HS2-NGP2AK HS2-1X1TXC HS2-NPAZQW the project detail 
     await openOrchestrationProject(page);
     await showProjectSettings(page, 'Orchestration');
     const settings = page.locator('[data-component="orchestration-settings"]');
-    await settings.locator('[data-orchestration-project-group]').filter({ hasText: '2 sites' }).click();
+    const projectRow = settings.locator('[data-orchestration-project-group]').filter({ hasText: '2 sites' });
+    await projectRow.click();
     const detail = page.locator('[data-component="orchestration-project-detail"]');
     const binding = detail.getByRole('region', { name: 'Binding' });
     // HS2-NGP2AK: one row per site, the home site marked.
@@ -2257,11 +2259,18 @@ test('HS2-Y737GM HS2-25KT42 HS2-NGP2AK HS2-1X1TXC HS2-NPAZQW the project detail 
     const showDetail = async (size: { width: number; height: number }) => {
       await page.setViewportSize(size);
       if (size.width === narrow.width) {
+        await expect(page.locator('section#app')).toHaveAttribute('data-compact-navigation-active', 'true');
         const hide = page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true });
         await hideIfShown(hide);
-        const show = page.getByRole('button', { name: 'Show Project Detail', exact: true });
-        if (await show.isVisible()) await show.click();
+        // HS2-QPQ5D7: entering the phone layout closes the inspector. The same project
+        // row pushes its detail onto the compact stack.
+        await projectRow.click();
+        await expect(phoneTopView(page)).toHaveAttribute('data-nav-key', 'inspector');
+      } else {
+        const desktopBinding = page.locator('#app-right-rail').getByRole('region', { name: 'Binding' });
+        await expect(desktopBinding).toBeVisible();
       }
+      await expect(binding).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     };
     for (const scheme of ['light', 'dark'] as const) {
