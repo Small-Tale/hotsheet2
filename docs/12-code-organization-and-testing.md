@@ -662,6 +662,15 @@ same targeted rerun rule.
 - **CLI + MCP E2E:** drive the CLI against a temp store (assert disk state +
   idempotence); drive the `hotsheet_*` MCP tools via a test MCP client.
 
+For a local macOS `LEAK` marker, record `cargo nextest --version` and repeat the
+affected test with retries off. Versions before 0.9.145 can let a concurrently
+spawned sibling inherit the target test's capture pipe. Nextest then attributes
+the still-open pipe to the exiting test, even when that test starts no child.
+Recheck with 0.9.145 or newer and inspect any remaining marker for a process
+holding the test's stdout or stderr. The configured 500 ms wait starts after
+the test process exits. Use the same wait when comparing versions (HS2-9NYMFS).
+[Nextest 0.9.145 capture-pipe fix](https://github.com/nextest-rs/nextest/pull/3553)
+
 ### 12.7.2 High-risk surfaces get more than examples
 
 - **Merge driver** → **`proptest`** (random two-branch edits: never lose a note,
