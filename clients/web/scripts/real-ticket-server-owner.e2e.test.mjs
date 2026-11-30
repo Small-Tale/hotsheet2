@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readdir, readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { expect, it } from 'vitest';
+
+import { openUpstreamSocket, realTicketServer } from '../tests/real-ticket-server';
 
 // HS2-VQ8ZWT: a browser-test runner killed before its teardown must not orphan the real ticket
 // server it started. The harness holds the server's stdin pipe; SIGKILL closes it.
@@ -91,3 +93,69 @@ it('stops the real ticket server when its runner is SIGKILLed before teardown', 
     }
   }
 }, 60_000);
+
+it.each(['open', 'closed', 'unexpected error', 'multiple unexpected errors'])(
+  'HS2-65YBWK cleans the real fixture when its route owner is %s',
+  async (mode) => {
+    const fixture = await realTicketServer({ features: 'defaults' });
+    const error =
+      mode === 'closed'
+        ? new Error('page.unrouteAll: Target page, context or browser has been closed')
+        : new Error('fixture route cleanup failed');
+    const secondError = new Error('second fixture route cleanup failed');
+    try {
+      expect(alive(fixture.pid)).toBe(true);
+      const url = new URL('/ws/sync', fixture.url);
+      url.protocol = 'ws:';
+      url.searchParams.set('secret', fixture.secret);
+      url.searchParams.set('checkout', fixture.checkoutId);
+      const socket = openUpstreamSocket({ close: async () => {}, onClose: () => {} }, url);
+      expect(socket).toBeDefined();
+      await once(socket, 'open');
+      const socketClosed = new Promise((resolveClose) => socket.once('close', resolveClose));
+      const removals = [];
+      const stopped = fixture.stop(
+        {
+          unrouteAll: async ({ behavior }) => {
+            removals.push(['first', behavior]);
+            if (mode !== 'open') throw error;
+          },
+        },
+        {
+          unrouteAll: async ({ behavior }) => {
+            removals.push(['second', behavior]);
+            if (mode === 'multiple unexpected errors') throw secondError;
+          },
+        },
+      );
+      if (mode === 'unexpected error') await expect(stopped).rejects.toBe(error);
+      else if (mode === 'multiple unexpected errors') {
+        await expect(stopped).rejects.toBeInstanceOf(AggregateError);
+        await expect(stopped).rejects.toMatchObject({ errors: [error, secondError] });
+      } else await expect(stopped).resolves.toBeUndefined();
+
+      expect(removals).toEqual([
+        ['first', 'ignoreErrors'],
+        ['second', 'ignoreErrors'],
+      ]);
+      await socketClosed;
+      let refused = false;
+      expect(
+        openUpstreamSocket(
+          {
+            close: async () => {
+              refused = true;
+            },
+          },
+          url,
+        ),
+      ).toBeUndefined();
+      expect(refused).toBe(true);
+      expect(alive(fixture.pid)).toBe(false);
+      await expect(stat(dirname(fixture.store))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await fixture.stop();
+    }
+  },
+  60_000,
+);

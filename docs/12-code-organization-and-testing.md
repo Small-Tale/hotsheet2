@@ -1871,7 +1871,9 @@ fallback, so under parallel load live events such as a terminal halt arrived lat
 test removes its routes before stopping the server, so the fallback poll that follows the
 socket's close does not fail the test. `realTicketServer().stop(page)` does that: it calls
 `unrouteAll({ behavior: 'ignoreErrors' })` on each page or context it is given, then stops
-the server. The first `HS2-QY232J` case in `src/eslint-policy.test.ts` rejects a bare
+the server. A closed target's unroute error counts as disposed. Unexpected errors are surfaced
+after the remaining routes, sockets, owned process, and private directory have been handled
+(HS2-65YBWK). The first `HS2-QY232J` case in `src/eslint-policy.test.ts` rejects a bare
 `await server.stop()` in a proxying spec unless the routes are already removed or the
 page's context or browser is already closed.
 Playwright cannot remove a `routeWebSocket` route (`unrouteAll` clears only HTTP routes), so

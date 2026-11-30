@@ -58,6 +58,16 @@ export function openUpstreamSocket(route: WebSocketRoute, target: string | URL):
 /** A page or browser context whose routes proxy to a real ticket server. */
 export type RouteOwner = Pick<Page, 'unrouteAll'>;
 
+function isClosedRouteOwner(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === 'TargetClosedError' ||
+      /^(?:(?:page|browserContext)\.unrouteAll: )?Target page, context or browser has been closed(?::|$)/u.test(
+        error.message,
+      ))
+  );
+}
+
 export interface RealTicketFixtureContext {
   store: string;
   root: string;
@@ -183,17 +193,37 @@ export async function realTicketServer(
   /**
    * Stop the server. Pass every page or context that proxies to it: its routes are removed first
    * (`unrouteAll({ behavior: 'ignoreErrors' })`), so a poll the page sends while the server goes
-   * down is not proxied to a closed port and does not fail the test (HS2-QY232J). WebSocket routes
-   * cannot be removed, so their upstreams are closed and refused from here on (HS2-N8FTCK).
+   * down is not proxied to a closed port (HS2-QY232J). WebSocket routes cannot be removed, so their
+   * upstreams are closed and refused from here on (HS2-N8FTCK). An already-closed target has no
+   * routes to remove. Other failures are reported after cleanup (HS2-65YBWK).
    */
   const stop = async (...proxies: RouteOwner[]) => {
-    for (const proxy of proxies) await proxy.unrouteAll({ behavior: 'ignoreErrors' });
+    const errors: unknown[] = [];
+    const attempt = async (action: () => void | Promise<void>) => {
+      try {
+        await action();
+      } catch (error) {
+        errors.push(error);
+      }
+    };
+    for (const proxy of proxies) {
+      try {
+        await proxy.unrouteAll({ behavior: 'ignoreErrors' });
+      } catch (error) {
+        if (!isClosedRouteOwner(error)) errors.push(error);
+      }
+    }
     if (host) {
       stoppedHosts.add(host);
-      for (const upstream of upstreamSockets.get(host) ?? []) upstream.close();
+      const sockets = upstreamSockets.get(host);
       upstreamSockets.delete(host);
+      for (const upstream of sockets ?? [])
+        await attempt(() => {
+          upstream.close();
+        });
     }
-    if (child.pid && child.exitCode === null && child.signalCode === null) {
+    await attempt(async () => {
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
       const exited = once(child, 'exit');
       child.kill('SIGTERM');
       const forced = setTimeout(() => {
@@ -204,8 +234,10 @@ export async function realTicketServer(
       } finally {
         clearTimeout(forced);
       }
-    }
-    await rm(directory, fixtureCleanup);
+    });
+    await attempt(() => rm(directory, fixtureCleanup));
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, 'Real ticket server fixture cleanup failed.');
   };
   try {
     const url = await new Promise<string>((resolveReady, reject) => {

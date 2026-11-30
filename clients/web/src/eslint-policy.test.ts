@@ -67,14 +67,19 @@ describe('web ESLint policy', () => {
     );
   });
 
-  it('HS2-QY232J removes proxy routes before stopping the real server they target', () => {
+  it('HS2-QY232J and HS2-65YBWK remove proxy routes before stopping the real server they target', () => {
     // A page still routing to a stopped server proxies its next poll to a closed port, and the
     // route handler's rejection fails the test. `stop(page)` unroutes first.
     const tests = join(import.meta.dirname, '../tests');
     const fixture = readFileSync(join(tests, 'real-ticket-server.ts'), 'utf8');
-    expect(fixture).toMatch(
-      /const stop = async \(\.\.\.proxies: RouteOwner\[\]\) => \{\n\s+for \(const proxy of proxies\) await proxy\.unrouteAll\(\{ behavior: 'ignoreErrors' \}\);/,
-    );
+    const stop = fixture.indexOf('const stop = async (...proxies: RouteOwner[])');
+    const unroute = fixture.indexOf("await proxy.unrouteAll({ behavior: 'ignoreErrors' })", stop);
+    const closeUpstreams = fixture.indexOf('stoppedHosts.add(host)', stop);
+    const stopChild = fixture.indexOf("child.kill('SIGTERM')", stop);
+    expect(stop).toBeGreaterThanOrEqual(0);
+    expect(unroute).toBeGreaterThan(stop);
+    expect(closeUpstreams).toBeGreaterThan(unroute);
+    expect(stopChild).toBeGreaterThan(closeUpstreams);
     const offenders: string[] = [];
     for (const name of readdirSync(tests).filter((entry) => entry.endsWith('.ts'))) {
       const source = readFileSync(join(tests, name), 'utf8');
