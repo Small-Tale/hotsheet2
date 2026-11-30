@@ -31,8 +31,16 @@ export function rustConsumersFromMetadata(metadata, crate) {
   const members = new Set(metadata.workspace_members);
   const packages = metadata.packages.filter((item) => members.has(item.id));
   const names = new Set(packages.map((item) => item.name));
-  // 16 workspace crates since hotsheet-resource-claims (HS2-H3WPPY) and hotsheet-jobs (HS2-GCHX8V).
-  if (!names.has(crate) || names.size !== 16) return null;
+  const resolvedMembers = new Set(packages.map((item) => item.id));
+  // HS2-DNNM6M: Cargo declares the expected workspace inventory.
+  if (
+    members.size !== metadata.workspace_members.length ||
+    packages.length !== members.size ||
+    resolvedMembers.size !== members.size ||
+    names.size !== members.size ||
+    !names.has(crate)
+  )
+    return null;
   const reverse = new Map([...names].map((name) => [name, new Set()]));
   for (const pkg of packages) {
     for (const dep of pkg.dependencies) {

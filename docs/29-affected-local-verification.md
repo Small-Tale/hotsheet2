@@ -58,7 +58,9 @@ carries this hook.
 selection for two exact private paths from HS2-D461XW: the Rust CLI broken-pipe
 parser body and the web trailing-task timer module created by HS2-K5E2KF. The
 Rust preview reads `cargo metadata --no-deps`, walks reverse regular dependencies,
-and names direct parser/CLI tests plus compilation of every reached crate. It
+and names direct parser/CLI tests plus compilation of every reached crate.
+HS2-DNNM6M validates a unique package for each Cargo-declared workspace member
+and keeps the broad gate when an internal dependency cannot be resolved. It
 checks that every byte outside the private parser body is unchanged against the
 Git base. The web preview requires the public-import lint boundary, public
 contract tests, and shipped provider composition case, then names the focused
