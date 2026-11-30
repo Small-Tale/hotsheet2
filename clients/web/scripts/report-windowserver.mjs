@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const usage = 'node scripts/report-windowserver.mjs --recording FILE [--progress FILE ...]';
+const significantRelease = 2_500;
 const engines = ['chromium', 'firefox', 'webkit'];
 const statuses = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
 
@@ -116,15 +117,18 @@ export function reportWindowServer(recording, progress = []) {
       before?.windowServerPid != null &&
       after.windowServerPid !== null &&
       before.windowServerPid !== after.windowServerPid;
-    if (row.alert === true || restarted) {
+    const iosurfaceDelta =
+      before?.iosurfaces != null && after.iosurfaces !== null ? after.iosurfaces - before.iosurfaces : null;
+    const iosurfaceReleased = iosurfaceDelta !== null && iosurfaceDelta <= -significantRelease;
+    if (row.alert === true || restarted || iosurfaceReleased) {
       const start = previous?.time ?? time;
       events.push({
         alert: row.alert === true,
         windowServerPidChanged: restarted,
         before,
         after,
-        iosurfaceDelta:
-          before?.iosurfaces != null && after.iosurfaces !== null ? after.iosurfaces - before.iosurfaces : null,
+        iosurfaceDelta,
+        iosurfaceReleased,
         overlappingAttempts: attempts
           .filter((attempt) => attempt.startedAt <= time && (attempt.endedAt === null || attempt.endedAt >= start))
           .map(describeAttempt),

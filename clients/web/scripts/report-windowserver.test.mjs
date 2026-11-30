@@ -60,6 +60,7 @@ it('HS2-V5AJV9 reports sampled alert and restart intervals with independently sc
     before: { timestamp: time(0), iosurfaces: 31758, browserCount: 2 },
     after: { timestamp: time(5), iosurfaces: 34776, browsersByEngine: { chromium: 1, webkit: 1, firefox: 0 } },
     iosurfaceDelta: 3018,
+    iosurfaceReleased: false,
     overlappingAttempts: [
       { timeline: 1, file: first.file, line: first.line, startedAt: time(0), endedAt: time(8), status: 'failed' },
       { timeline: 2, file: separate.file, line: separate.line, startedAt: time(1), endedAt: time(3), status: 'passed' },
@@ -68,6 +69,7 @@ it('HS2-V5AJV9 reports sampled alert and restart intervals with independently sc
   expect(report.events[1]).toMatchObject({
     alert: false,
     windowServerPidChanged: true,
+    iosurfaceReleased: true,
     before: { timestamp: time(5), windowServerPid: 100 },
     after: { timestamp: time(10), windowServerPid: 200 },
     overlappingAttempts: [
@@ -76,6 +78,37 @@ it('HS2-V5AJV9 reports sampled alert and restart intervals with independently sc
     ],
   });
   expect(JSON.stringify(report)).not.toContain(first.id);
+});
+
+it('HS2-GFRQ7B reports only significant same-PID releases and their overlapping attempts', () => {
+  const recording = lines(
+    sample(0, 34838),
+    sample(5, 8706),
+    sample(10, 6207),
+    sample(15, null),
+    sample(20, 5000),
+    sample(25, 2500),
+    sample(30, 2499),
+  );
+  const during = start(4);
+  const later = start(6, 'tests/later.spec.ts', 'later-attempt');
+  const report = reportWindowServer(recording, [lines(during, end(during, 1000, 'passed'), later)]);
+
+  expect(report.events).toHaveLength(2);
+  expect(report.events[0]).toMatchObject({
+    alert: false,
+    windowServerPidChanged: false,
+    before: { timestamp: time(0), iosurfaces: 34838 },
+    after: { timestamp: time(5), iosurfaces: 8706 },
+    iosurfaceDelta: -26132,
+    iosurfaceReleased: true,
+    overlappingAttempts: [{ file: during.file, status: 'passed' }],
+  });
+  expect(report.events[1]).toMatchObject({
+    iosurfaceDelta: -2500,
+    iosurfaceReleased: true,
+    overlappingAttempts: [{ file: later.file, status: 'no end record' }],
+  });
 });
 
 it('HS2-V5AJV9 keeps missing counter and PID data distinct from a recorded zero', () => {
