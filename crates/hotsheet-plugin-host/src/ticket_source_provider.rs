@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest, Timestamp};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, COMPOUND_NOTE_APPEND_FEATURE, PURGE_TRASHED_FEATURE,
-    QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE, UnaryMethod,
-    method,
+    ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_READ_FEATURE, COMPOUND_NOTE_APPEND_FEATURE,
+    PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESTORE_FEATURE,
+    UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -55,6 +55,7 @@ pub struct RuntimeTicketProvider {
     supports_current_user_assignment: bool,
     supports_restore: bool,
     supports_purge_trashed: bool,
+    supports_attachment_read: bool,
 }
 
 impl RuntimeTicketProvider {
@@ -77,6 +78,7 @@ impl RuntimeTicketProvider {
             supports_current_user_assignment: false,
             supports_restore: false,
             supports_purge_trashed: false,
+            supports_attachment_read: false,
         };
         if provider.descriptor.connection_id != provider.configuration.connection_id {
             return Err(provider.error(
@@ -130,6 +132,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == PURGE_TRASHED_FEATURE);
+        provider.supports_attachment_read = reply
+            .features
+            .iter()
+            .any(|feature| feature == ATTACHMENT_READ_FEATURE);
         provider.descriptor.capabilities = capabilities(reply);
         Ok(provider)
     }
@@ -160,6 +166,10 @@ impl RuntimeTicketProvider {
 
     pub fn supports_purge_trashed(&self) -> bool {
         self.supports_purge_trashed
+    }
+
+    pub fn supports_attachment_read(&self) -> bool {
+        self.supports_attachment_read
     }
 
     fn connection_id(&self) -> &str {

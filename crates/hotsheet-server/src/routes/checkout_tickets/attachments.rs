@@ -7,7 +7,9 @@ use crate::routes::auth::HostAccess;
 use crate::routes::checkout_tickets::checkout_ticket_owner;
 use crate::routes::checkouts::repository_browser_api_error;
 use crate::routes::project_tools::checkout_settings;
-use crate::routes::providers::{provider_for, provider_transfer_error};
+use crate::routes::providers::{
+    provider_for, provider_for_attachment_read, provider_transfer_error,
+};
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
     attachment_filename, attachment_metadata, validate_attachment_metadata,
@@ -132,7 +134,7 @@ fn provider_attachment_response(
     if source.provider == "git" {
         return Ok(None);
     }
-    let provider = provider_for(state, &source.connection_id)?;
+    let provider = provider_for_attachment_read(state, &source.connection_id)?;
     let ticket = provider.get(&native_id).map_err(provider_transfer_error)?;
     let attachment = ticket
         .attachments

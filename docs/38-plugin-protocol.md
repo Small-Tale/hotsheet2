@@ -355,6 +355,14 @@ the retained reason and stops that source after a rate limit. It selects
 native fallback before issuing any deletion to a package missing either
 feature.
 
+A first-party package can advertise `attachment_read` with its attachment
+capability. Checkout downloads read metadata and use `GetAttachment` against
+the same qualified source for a visible attachment. The original selector
+distinguishes original bytes from the provider's current rendition. The host
+validates contiguous chunks up to one MiB and serves the existing HTTP Range
+response. Packages without the feature use the native route before any
+attachment bytes are requested.
+
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the
 package and settings before resolving credential references. It confirms the link

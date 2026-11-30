@@ -19,6 +19,8 @@ mod assign;
 mod assign_current;
 #[path = "installed_ticket_source/attached_example.rs"]
 mod attached_example;
+#[path = "installed_ticket_source/attachment_read.rs"]
+mod attachment_read;
 #[path = "installed_ticket_source/close.rs"]
 mod close;
 #[path = "installed_ticket_source/collection.rs"]

@@ -80,6 +80,11 @@ advertises both streamed queries and permanent Trash deletion. The host
 keeps the same purged, retained and unavailable report and the provider
 rechecks each issue’s status before deletion. Older packages use native
 deletion. The scheduled retention sweep still uses the native route.
+Checkout attachment downloads by ID or filename and original-media reads can
+use an approved first-party package advertising attachment streaming. The
+same qualified source supplies metadata and bytes, with the host retaining
+visibility checks and HTTP Range handling. Earlier packages use the native
+read path.
 Authenticated GitHub webhooks still use their native provider path.
 General server and orchestration routing awaits the shared lifecycle and full
 upgrade verification in HS2-5P32MR.

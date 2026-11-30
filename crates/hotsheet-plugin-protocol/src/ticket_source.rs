@@ -28,6 +28,8 @@ pub const ASSIGN_CURRENT_USER_FEATURE: &str = "assign_current_user";
 pub const RESTORE_FEATURE: &str = "restore";
 /// Permanently delete a native ticket after rechecking that it remains in Trash.
 pub const PURGE_TRASHED_FEATURE: &str = "purge_trashed";
+/// Stream the visible rendition or original bytes of a qualified ticket attachment.
+pub const ATTACHMENT_READ_FEATURE: &str = "attachment_read";
 
 pub use crate::v1::ticket_source_methods as method;
 
