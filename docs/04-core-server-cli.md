@@ -673,7 +673,10 @@ Responsibilities:
   same replay ring as API mutations. Replayable events carry their monotonic cursor on
   both transports. A caught-up long poll blocks; after wake it snapshots the whole
   available span and its exact cursor atomically, so a burst cannot be skipped and an
-  idle client cannot form a tight request loop.
+  idle client cannot form a tight request loop. When a caught-up wait times out or
+  is interrupted without receiving an event, the empty page returns the cursor
+  from its initial ring read. The next poll can replay changes published after
+  that read (HS2-7N9VWN).
   Every authenticated HTTP response carries `X-Hotsheet-Change-Cursor`, the replay
   cursor read before its handler ran (HS2-SQKJYG). A change after that cursor may be
   missing from the response, so a client whose read was stamped below its stream's

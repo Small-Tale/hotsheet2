@@ -1,5 +1,13 @@
 # Feature Coverage Matrix
 
+The long-poll regression (HS2-7N9VWN) in
+`crates/hotsheet-server/src/routes/store_scoped.rs # hs2_7n9vwn_poll_replays_a_change_published_after_its_wait`
+publishes a synthetic event after a zero or positive timeout and after shutdown
+interrupts a subscribed request. The real router returns an empty page at its
+snapshot cursor, then replays the retained change once at the next poll.
+`hs2_7n9vwn_poll_preserves_overflow_recovery` covers a lagged receiver and a
+request whose cursor is older than the retained ring.
+
 HS2-DJ4BX5: `scripts/instruction-policy.test.mjs` requires every tracked ESLint disable
 directive to carry a `-- reason` with an HS2 slug, caps disables per file at the current
 maximum, and rejects `prettier-ignore` directives in every tracked text file. Run-time

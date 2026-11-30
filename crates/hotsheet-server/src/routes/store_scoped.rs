@@ -471,8 +471,9 @@ struct PollResponse {
 /// `GET /ws/poll?secret=…&since=<seq>&timeout_ms=<n>` — the long-poll fallback to `/ws/sync`
 /// (HS2-P3P3CC). Authentication accepts either the legacy query secret or the standard
 /// `X-Hotsheet-Secret` header. Returns immediately with any events after `since`; otherwise
-/// subscribes and waits up to `timeout_ms` for the next one, returning an empty list (with
-/// the current cursor) on timeout. The client re-polls with the returned `cursor`.
+/// subscribes and waits up to `timeout_ms` for the next one. If the wait ends without an
+/// event, the empty list carries the cursor from the initial snapshot. The client re-polls
+/// with the returned `cursor`.
 pub(crate) async fn poll_events(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
@@ -538,6 +539,10 @@ pub(crate) async fn poll_events(
         received = tokio::time::timeout(wait, rx.recv()) => received.map_err(|_| ()),
         () = state.stopping() => Err(()),
     };
+    #[cfg(test)]
+    if matches!(next, Err(()) | Ok(Err(broadcast::error::RecvError::Closed))) {
+        let _ = poll_tests::EVENT_AFTER_WAIT.try_with(|event| state.emit(event.clone()));
+    }
     if !local && crate::routes::remote_auth::session(&state, &headers, false, false).is_err() {
         return (StatusCode::UNAUTHORIZED, "remote session revoked").into_response();
     }
@@ -559,7 +564,9 @@ pub(crate) async fn poll_events(
             .into_response();
         }
         Ok(Err(broadcast::error::RecvError::Closed)) | Err(_) => {
-            (Vec::new(), state.event_cursor(), false)
+            // The empty page only covers the initial snapshot. The next poll must be able
+            // to replay any event published after it (HS2-7N9VWN).
+            (Vec::new(), snapshot_cursor, false)
         }
     };
     crate::routes::remote_auth::retain_visible_events(&state, &headers, local, &mut events);
@@ -569,6 +576,143 @@ pub(crate) async fn poll_events(
         overflow,
     })
     .into_response()
+}
+
+#[cfg(test)]
+mod poll_tests {
+    use super::ChangeEvent;
+    use crate::{AppState, app};
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use hotsheet_ticketing::{FsStore, StoreMetadata};
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+    use std::time::Duration;
+    use tower::ServiceExt;
+
+    const SECRET: &str = "synthetic-poll-secret";
+
+    tokio::task_local! {
+        // Inject a publication at the exact wait/response boundary for one request.
+        pub(super) static EVENT_AFTER_WAIT: ChangeEvent;
+    }
+
+    fn fixture() -> (tempfile::TempDir, AppState, Router) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FsStore::init(dir.path().join("store"), &StoreMetadata::new("HS")).unwrap();
+        let state = AppState::new(store, SECRET.into())
+            .unwrap()
+            .with_machine_home(dir.path().join("machine-home"));
+        let router = app(state.clone());
+        (dir, state, router)
+    }
+
+    fn change_event() -> ChangeEvent {
+        ChangeEvent {
+            cursor: None,
+            store: String::new(),
+            kind: "created".into(),
+            id: "synthetic-change".into(),
+            slug: "HS-1".into(),
+            message: None,
+            activity: None,
+            assignment: None,
+            turn: None,
+            live: None,
+            milestone: None,
+        }
+    }
+
+    async fn poll(router: &Router, cursor: u64, timeout_ms: u64) -> Value {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/ws/poll?since={cursor}&timeout_ms={timeout_ms}"))
+                    .header("x-hotsheet-secret", SECRET)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn hs2_7n9vwn_poll_replays_a_change_published_after_its_wait() {
+        for (timeout_ms, stop) in [(0, false), (5, false), (55_000, true)] {
+            let (_dir, state, router) = fixture();
+            let cursor = state.event_cursor();
+
+            let request = EVENT_AFTER_WAIT.scope(change_event(), poll(&router, cursor, timeout_ms));
+            tokio::pin!(request);
+            if stop {
+                let receivers = state.events.receiver_count();
+                assert!(futures_util::poll!(&mut request).is_pending());
+                assert_eq!(state.events.receiver_count(), receivers + 1);
+                state.begin_stopping();
+            }
+            let empty = tokio::time::timeout(Duration::from_secs(2), &mut request)
+                .await
+                .expect("poll should finish within its timeout or promptly on shutdown");
+            assert_eq!(
+                state.event_cursor(),
+                cursor + 1,
+                "injected event was retained"
+            );
+            assert_eq!(
+                empty,
+                json!({ "cursor": cursor, "events": [], "overflow": false }),
+                "timeout_ms={timeout_ms}, stop={stop}"
+            );
+
+            let replay = poll(&router, empty["cursor"].as_u64().unwrap(), 0).await;
+            assert_eq!(replay["cursor"], cursor + 1);
+            assert_eq!(replay["overflow"], false);
+            let events = replay["events"].as_array().unwrap();
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0]["id"], "synthetic-change");
+            assert_eq!(events[0]["cursor"], cursor + 1);
+            assert_eq!(
+                poll(&router, replay["cursor"].as_u64().unwrap(), 0).await,
+                json!({ "cursor": cursor + 1, "events": [], "overflow": false })
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn hs2_7n9vwn_poll_preserves_overflow_recovery() {
+        let (_dir, state, router) = fixture();
+        let cursor = state.event_cursor();
+        let receivers = state.events.receiver_count();
+        let waiting = poll(&router, cursor, 55_000);
+        tokio::pin!(waiting);
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        assert_eq!(state.events.receiver_count(), receivers + 1);
+
+        // Publish beyond both buffers while this receiver is suspended.
+        for _ in 0..1_024 {
+            state.emit(change_event());
+        }
+        let latest = state.event_cursor();
+        let lagged = tokio::time::timeout(Duration::from_secs(2), waiting)
+            .await
+            .unwrap();
+        assert_eq!(
+            lagged,
+            json!({ "cursor": latest, "events": [], "overflow": true })
+        );
+
+        let backlog = poll(&router, cursor, 0).await;
+        let events = backlog["events"].as_array().unwrap();
+        assert_eq!(backlog["cursor"], latest);
+        assert_eq!(backlog["overflow"], true);
+        assert!(events[0]["cursor"].as_u64().unwrap() > cursor + 1);
+        assert_eq!(events.last().unwrap()["cursor"], latest);
+    }
 }
 
 #[cfg(test)]
