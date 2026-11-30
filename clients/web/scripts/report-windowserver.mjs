@@ -6,8 +6,8 @@ import { parseArgs } from 'node:util';
 
 import { browserProcessLimit, normalizeDisplayState, normalizeWebKitRole } from './record-windowserver.mjs';
 
-const usage = 'node scripts/report-windowserver.mjs --recording FILE [--progress FILE ...]';
-const significantRelease = 2_500;
+const usage = 'node scripts/report-windowserver.mjs --recording FILE [--progress FILE ...] [--min-release COUNT]';
+const defaultMinRelease = 2_500;
 const engines = ['chromium', 'firefox', 'webkit'];
 const statuses = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
 
@@ -114,7 +114,7 @@ function describeWebKitExits(transitions) {
   });
 }
 
-export function reportWindowServer(recording, progress = []) {
+export function reportWindowServer(recording, progress = [], minRelease = defaultMinRelease) {
   const { records, skippedLines } = readLines(recording);
   const timelines = progress.map(timeline);
   const attempts = timelines.flatMap((entry) => entry.attempts).sort((a, b) => a.startedAt - b.startedAt);
@@ -139,7 +139,7 @@ export function reportWindowServer(recording, progress = []) {
       lastWindowServer.pid !== after.windowServerPid;
     const iosurfaceDelta =
       before?.iosurfaces != null && after.iosurfaces !== null ? after.iosurfaces - before.iosurfaces : null;
-    const iosurfaceReleased = iosurfaceDelta !== null && iosurfaceDelta <= -significantRelease;
+    const iosurfaceReleased = iosurfaceDelta !== null && iosurfaceDelta <= -minRelease;
     if (row.alert === true || restarted || iosurfaceReleased) {
       const missingSamples = restarted ? samples - lastWindowServer.sampleNumber - 1 : 0;
       const start = restarted ? lastWindowServer.time : (previous?.time ?? time);
@@ -187,6 +187,7 @@ export function reportWindowServer(recording, progress = []) {
 
 async function main(args) {
   let values;
+  let minRelease;
   try {
     ({ values } = parseArgs({
       args,
@@ -194,9 +195,14 @@ async function main(args) {
         help: { type: 'boolean' },
         recording: { type: 'string' },
         progress: { type: 'string', multiple: true, default: [] },
+        'min-release': { type: 'string', default: String(defaultMinRelease) },
       },
     }));
     if (!values.help && !values.recording?.trim()) throw new Error('--recording must name a JSON Lines file.');
+    minRelease = Number(values['min-release']);
+    if (!/^\d+$/.test(values['min-release']) || !Number.isSafeInteger(minRelease) || minRelease < 1) {
+      throw new Error('--min-release must be a positive integer.');
+    }
   } catch (error) {
     console.error(error.message);
     return 2;
@@ -209,7 +215,7 @@ async function main(args) {
     const [recording, ...progress] = await Promise.all(
       [values.recording, ...values.progress].map((path) => readFile(path, 'utf8')),
     );
-    console.log(JSON.stringify(reportWindowServer(recording, progress), null, 2));
+    console.log(JSON.stringify(reportWindowServer(recording, progress, minRelease), null, 2));
     return 0;
   } catch (error) {
     console.error(`Unable to read incident metadata (${error.code ?? error.name}).`);

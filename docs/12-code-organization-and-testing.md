@@ -1399,8 +1399,10 @@ aggregate allocated system-memory bytes beside the IOSurface count (HS2-93325Y).
 Calibration covers one Apple silicon Mac. GPU memory capacity and process
 ownership require separate evidence.
 The offline reporter aligns recorder alerts, PID changes, and IOSurface drops
-of at least 2,500 objects between samples with Playwright attempt timings when
-progress files are available (HS2-V5AJV9, HS2-GFRQ7B).
+between samples with Playwright attempt timings when progress files are
+available (HS2-V5AJV9, HS2-GFRQ7B). Its default release threshold is 2,500 objects.
+Pass `--min-release` with a positive integer to select a different threshold
+while inspecting a recording (HS2-N8XBY7).
 When process samples are missing, a confirmed PID change keeps both
 observation bounds and the missing sample count (HS2-Z1R5GP). Attempts are
 matched across those bounds. The precise restart time remains unknown.

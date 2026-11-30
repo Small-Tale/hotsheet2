@@ -1958,6 +1958,8 @@ steps still run with tracing off. Pass `--progress` once per timeline when
 several runners overlap. Confirm each alert or IOSurface release of at least
 2,500 objects shows the interval between adjacent recorded samples. Releases
 carry a negative `iosurfaceDelta` and set `iosurfaceReleased` (HS2-GFRQ7B).
+Repeat the report with `--min-release 500` to include drops of at least 500
+objects. Confirm alerts and PID changes appear in both reports (HS2-N8XBY7).
 For a PID change across missing process samples, compare
 `windowServerPidGap.previousObservedAt` and `after.timestamp` for the
 observation window and check the missing sample count (HS2-Z1R5GP). These
