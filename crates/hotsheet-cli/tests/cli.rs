@@ -2716,6 +2716,7 @@ fn hs2_m8hhea_ci_report_posts_the_run_to_the_local_server() {
 /// HS2-ZWBSH1: a Hot Sheet-launched terminal exports its session identity and the agent
 /// harness exports its own; a permission-hook child must see only what its fixture sets.
 const INHERITED_HOOK_SESSION_ENV: &[&str] = &[
+    "HOTSHEET_STORE",
     "HOTSHEET_PERMISSION_PROJECT",
     "HOTSHEET_PROJECT",
     "HOTSHEET_SERVER",
@@ -2750,6 +2751,7 @@ const HOOK_TESTS: &[&str] = &[
     "headless_claude_auto_denies_an_unanswered_native_permission_request",
     "retained_permission_hook_uses_restarted_server_route",
     "permission_hook_reports_interactive_question_lifecycle_to_terminal",
+    "hs2_qkwsj7_permission_hook_uses_its_route_without_refreshing_the_linked_store",
     "permission_hook_returns_all_browser_answers_to_claude",
     "permission_hook_reports_halted_and_resumed_sessions_to_its_terminal",
     "permission_hook_reports_claude_turn_boundaries_without_prompt_content",
@@ -3033,6 +3035,49 @@ fn capture_one_request_replying(
         secret,
         String::from_utf8(body).unwrap(),
     )
+}
+
+#[test]
+fn hs2_qkwsj7_permission_hook_uses_its_route_without_refreshing_the_linked_store() {
+    let root = tempfile::tempdir().unwrap();
+    let checkout = root.path().join("checkout");
+    let home = root.path().join("machine");
+    std::fs::create_dir(&checkout).unwrap();
+    std::fs::create_dir(&home).unwrap();
+    let store = hotsheet_ticketing::FsStore::init_git(
+        root.path().join("source.hs2"),
+        &hotsheet_ticketing::StoreMetadata::new("SYN"),
+    )
+    .unwrap();
+    hotsheet_cli::link_store(store.root(), &checkout).unwrap();
+    let worklist = checkout.join(hotsheet_ticketing::worklist::CHECKOUT_WORKLIST);
+    std::fs::write(&worklist, "synthetic worklist sentinel\n").unwrap();
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let server_url = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || capture_one_request(listener));
+    hook_cli()
+        .current_dir(&checkout)
+        .env("HOTSHEET_HOME", &home)
+        .env("HOTSHEET_SERVER", server_url)
+        .env("HOTSHEET_SECRET", "synthetic-hook-secret")
+        .env("HOTSHEET_TERMINAL_ID", "synthetic-terminal")
+        .args(["permission-hook", "--agent", "claude"])
+        .write_stdin(r#"{"hook_event_name":"PermissionRequest","session_id":"synthetic-session","tool_name":"Bash","tool_input":{"command":"fixture-action"}}"#)
+        .assert()
+        .success();
+
+    let (route, secret, body) = server.join().unwrap();
+    assert_eq!(route, "POST /permissions/ask HTTP/1.1");
+    assert_eq!(secret, "synthetic-hook-secret");
+    let request: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(request["terminal_id"], "synthetic-terminal");
+    assert_eq!(request["action"], "fixture-action");
+    assert_eq!(
+        std::fs::read_to_string(worklist).unwrap(),
+        "synthetic worklist sentinel\n"
+    );
+    assert!(!home.join("index").exists());
 }
 
 #[test]
@@ -3540,6 +3585,7 @@ fn run_codex_hook(codex_args: &[&str], url: &str, input: &str) -> std::process::
         command.env_remove(name);
     }
     let mut child = command
+        .current_dir(home.path())
         .args(codex_args)
         .env("HOOK", workspace_bin::path("hotsheet-cli"))
         .env("HOTSHEET_HOME", home.path())

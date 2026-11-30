@@ -203,6 +203,7 @@ impl Cmd {
                 | Cmd::Checkout { .. }
                 | Cmd::Launch { .. }
                 | Cmd::HookDiagnose { .. }
+                | Cmd::PermissionHook { .. }
                 | Cmd::PermissionDiscard { .. }
                 | Cmd::Processes
                 | Cmd::Job { .. }
@@ -246,6 +247,7 @@ impl Cmd {
                 | Cmd::RemoteChange { .. }
                 | Cmd::Launch { .. }
                 | Cmd::HookDiagnose { .. }
+                | Cmd::PermissionHook { .. }
                 | Cmd::PermissionDiscard { .. }
                 | Cmd::Processes
                 | Cmd::Job { .. }

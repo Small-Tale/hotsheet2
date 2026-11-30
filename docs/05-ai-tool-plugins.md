@@ -2160,7 +2160,8 @@ so a Codex request for `Bash` appears as Codex rather than being inferred as Cla
 Running `claude` or `codex` by hand in an app shell therefore raises its permission
 prompts in the app, as long as the project's setup has installed the tool's
 `PermissionRequest` hook. Without the hook, the variables go unused and the tool's
-native prompt stays in charge.
+native prompt stays in charge. The hook uses its server route directly
+and skips standalone store resolution and worklist refresh (HS2-QKWSJ7).
 
 **Connected sessions (HS2-EV1XK3).** Both the Claude and Codex manifests also route
 `SessionStart` and `SessionEnd` through the same adapter. In a Hot Sheet terminal
