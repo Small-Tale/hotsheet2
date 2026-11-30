@@ -8,7 +8,8 @@ use crate::routes::checkout_tickets::checkout_ticket_owner;
 use crate::routes::checkouts::repository_browser_api_error;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
-    provider_for, provider_for_attachment_read, provider_transfer_error,
+    provider_for, provider_for_attachment_read, provider_for_attachment_upload,
+    provider_transfer_error,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -40,7 +41,7 @@ pub(crate) async fn add_checkout_ticket_attachment(
         // (GitHub through its assets repository, HS2-HSA64D); otherwise it refuses explicitly.
         let filename = attachment_filename(&headers)?;
         let metadata = attachment_metadata(&headers)?;
-        let ticket = provider_for(&state, &source.connection_id)?
+        let ticket = provider_for_attachment_upload(&state, &source.connection_id)?
             .add_attachment(
                 &native_id,
                 ApiAttachment {

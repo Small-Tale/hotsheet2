@@ -12,8 +12,9 @@ use hotsheet_plugin_host::ticket_source_mapping::encode_merge_key;
 use hotsheet_plugin_host::ticket_source_ticket::decode_ticket;
 use hotsheet_plugin_host::{HostConfig, PluginHost, PluginStatus};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_READ_FEATURE, COMPOUND_NOTE_APPEND_FEATURE,
-    PURGE_TRASHED_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE, method,
+    ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE,
+    COMPOUND_NOTE_APPEND_FEATURE, PURGE_TRASHED_FEATURE, RESTORE_FEATURE, UPDATE_TIMING_FEATURE,
+    method,
 };
 use hotsheet_plugin_protocol::{Transport, code, v1};
 use hotsheet_ticketing::checkout_order::MergeKey;
@@ -105,17 +106,19 @@ fn read_provider_fixtures(transport: Transport) {
                 .iter()
                 .any(|feature| feature == PURGE_TRASHED_FEATURE)
         );
-        assert_eq!(
-            description
-                .features
-                .iter()
-                .any(|feature| feature == ATTACHMENT_READ_FEATURE),
-            description
-                .features
-                .iter()
-                .any(|feature| feature == "attachments"),
-            "{name} advertises streaming for attachment-capable sources"
-        );
+        for expected in [ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE] {
+            assert_eq!(
+                description
+                    .features
+                    .iter()
+                    .any(|feature| feature == expected),
+                description
+                    .features
+                    .iter()
+                    .any(|feature| feature == "attachments"),
+                "{name} advertises {expected} for attachment-capable sources"
+            );
+        }
 
         let parsed = call!(
             PARSE_NATIVE_ID,
@@ -254,6 +257,20 @@ fn read_provider_fixtures(transport: Transport) {
         assert_eq!(phase.code, code::UNSUPPORTED);
         assert_eq!(phase.capability, "started_phase");
 
+        let oversized = call!(
+            BEGIN_ATTACHMENT_UPLOAD,
+            v1::TicketSourceBeginAttachmentUploadRequest {
+                ticket: Some(parsed.clone()),
+                attachment: Some(v1::TicketSourceAttachment {
+                    id: "synthetic-upload".into(),
+                    filename: "fixture.bin".into(),
+                    ..Default::default()
+                }),
+                size_bytes: 100 * 1024 * 1024 + 1,
+            }
+        )
+        .expect_err("refuse an oversized declaration before staging");
+        assert_eq!(oversized.code, code::INVALID_ARGUMENT);
         let upload = call!(
             BEGIN_ATTACHMENT_UPLOAD,
             v1::TicketSourceBeginAttachmentUploadRequest {

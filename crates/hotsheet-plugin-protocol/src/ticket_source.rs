@@ -30,6 +30,8 @@ pub const RESTORE_FEATURE: &str = "restore";
 pub const PURGE_TRASHED_FEATURE: &str = "purge_trashed";
 /// Stream the visible rendition or original bytes of a qualified ticket attachment.
 pub const ATTACHMENT_READ_FEATURE: &str = "attachment_read";
+/// Stage and commit contiguous chunks for a qualified attachment upload.
+pub const ATTACHMENT_UPLOAD_FEATURE: &str = "attachment_upload";
 
 pub use crate::v1::ticket_source_methods as method;
 

@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest, Timestamp};
 use hotsheet_plugin_protocol::ticket_source::{
-    ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_READ_FEATURE, COMPOUND_NOTE_APPEND_FEATURE,
-    PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE, RESTORE_FEATURE,
-    UPDATE_TIMING_FEATURE, UnaryMethod, method,
+    ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE,
+    COMPOUND_NOTE_APPEND_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_STREAM_FEATURE,
+    RESTORE_FEATURE, UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -56,6 +56,7 @@ pub struct RuntimeTicketProvider {
     supports_restore: bool,
     supports_purge_trashed: bool,
     supports_attachment_read: bool,
+    supports_attachment_upload: bool,
 }
 
 impl RuntimeTicketProvider {
@@ -79,6 +80,7 @@ impl RuntimeTicketProvider {
             supports_restore: false,
             supports_purge_trashed: false,
             supports_attachment_read: false,
+            supports_attachment_upload: false,
         };
         if provider.descriptor.connection_id != provider.configuration.connection_id {
             return Err(provider.error(
@@ -136,6 +138,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == ATTACHMENT_READ_FEATURE);
+        provider.supports_attachment_upload = reply
+            .features
+            .iter()
+            .any(|feature| feature == ATTACHMENT_UPLOAD_FEATURE);
         provider.descriptor.capabilities = capabilities(reply);
         Ok(provider)
     }
@@ -170,6 +176,10 @@ impl RuntimeTicketProvider {
 
     pub fn supports_attachment_read(&self) -> bool {
         self.supports_attachment_read
+    }
+
+    pub fn supports_attachment_upload(&self) -> bool {
+        self.supports_attachment_upload
     }
 
     fn connection_id(&self) -> &str {

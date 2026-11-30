@@ -363,6 +363,14 @@ validates contiguous chunks up to one MiB and serves the existing HTTP Range
 response. Packages without the feature use the native route before any
 attachment bytes are requested.
 
+A separate `attachment_upload` feature selects the staged checkout write.
+The host validates filename and evidence metadata before opening the qualified
+provider. `BeginAttachmentUpload`, contiguous one-MiB-or-smaller chunks and
+`CommitAttachmentUpload` run through one configured session. The provider
+uploads only a complete stage. The checkout route selects the native fallback
+before starting an upload when an older package lacks the feature. Errors
+after dispatch return through the selected route.
+
 A machine-installed third-party connection records the approved package digest
 and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the
 package and settings before resolving credential references. It confirms the link

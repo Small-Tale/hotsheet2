@@ -1095,6 +1095,13 @@ pub(crate) fn provider_for_attachment_read(
     resolve_provider(state, connection_id, ProviderRoute::AttachmentRead)
 }
 
+pub(crate) fn provider_for_attachment_upload(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AttachmentUpload)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProviderRoute {
     Native,
@@ -1110,6 +1117,7 @@ enum ProviderRoute {
     Restore,
     Purge,
     AttachmentRead,
+    AttachmentUpload,
 }
 
 fn resolve_provider(
@@ -1185,6 +1193,10 @@ fn resolve_provider(
             ProviderRoute::Purge => provider.supports_purge_trashed() && provider.streams_query(),
             ProviderRoute::AttachmentRead => {
                 provider.supports_attachment_read()
+                    && provider.descriptor().capabilities.attachments
+            }
+            ProviderRoute::AttachmentUpload => {
+                provider.supports_attachment_upload()
                     && provider.descriptor().capabilities.attachments
             }
         };

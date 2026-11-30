@@ -19,8 +19,8 @@ mod assign;
 mod assign_current;
 #[path = "installed_ticket_source/attached_example.rs"]
 mod attached_example;
-#[path = "installed_ticket_source/attachment_read.rs"]
-mod attachment_read;
+#[path = "installed_ticket_source/attachment_transfer.rs"]
+mod attachment_transfer;
 #[path = "installed_ticket_source/close.rs"]
 mod close;
 #[path = "installed_ticket_source/collection.rs"]
@@ -385,6 +385,14 @@ struct SyntheticRequest {
 }
 
 fn read_synthetic_request(stream: &TcpStream, auth: (&str, &str)) -> Option<SyntheticRequest> {
+    read_bounded_synthetic_request(stream, auth, 16_384)
+}
+
+fn read_bounded_synthetic_request(
+    stream: &TcpStream,
+    auth: (&str, &str),
+    max_body: usize,
+) -> Option<SyntheticRequest> {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .expect("bound request read");
@@ -420,7 +428,7 @@ fn read_synthetic_request(stream: &TcpStream, auth: (&str, &str)) -> Option<Synt
         "synthetic provider {method} {path} failed the expected {} header check",
         auth.0
     );
-    assert!(content_length <= 16_384, "bounded synthetic request body");
+    assert!(content_length <= max_body, "bounded synthetic request body");
     let mut body = vec![0; content_length];
     request
         .read_exact(&mut body)
