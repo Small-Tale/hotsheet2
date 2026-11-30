@@ -3093,6 +3093,12 @@ rendezvous for final-check toggle plus external-to-Git reclassification. The las
 is called with two transition variants. These are one discoverable parent and one ignored
 child entrypoint, not six independently executed tests.
 
+The same isolated fixture runs separate authenticated copy and move requests
+with one operation ID while source retirement is held (HS2-A9YR51). It checks
+that the retry waits and sees a disabled source, a different operation finishes
+independently, and replay after re-enabling reuses the destination. The registry
+unit case also checks server isolation and retired lock cleanup.
+
 The fixture owns real Git ticket stores and synthetic credentials only after compiled
 capability checks. Exact disabled 409 responses, provider ticket-method counters and
 unchanged bytes/counts support the intended refusal. Native credential reads are not

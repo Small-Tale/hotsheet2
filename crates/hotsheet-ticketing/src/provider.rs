@@ -20,7 +20,7 @@ pub use source_observation::ProviderConfigurationProof;
 use hotsheet_sync::LockExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 pub use hotsheet_model::ProjectTicketRef;
@@ -2430,7 +2430,7 @@ impl TicketProvider for GitProvider {
 #[derive(Clone, Default)]
 pub struct ProviderRegistry {
     providers: Arc<Mutex<HashMap<String, Arc<dyn TicketProvider>>>>,
-    transfer_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    transfer_locks: Arc<Mutex<HashMap<String, Weak<Mutex<()>>>>>,
 }
 
 impl ProviderRegistry {
@@ -2472,12 +2472,29 @@ impl ProviderRegistry {
             .collect()
     }
 
-    fn transfer_lock(&self, operation_id: &str) -> Result<Arc<Mutex<()>>, ProviderError> {
+    /// Serialize a transfer, including any admission that must happen after waiting.
+    /// Hosted callers building a fresh request registry use that registry for the
+    /// subsequent copy or move.
+    pub fn with_transfer_operation<T>(
+        &self,
+        operation_id: &str,
+        transfer: impl FnOnce() -> T,
+    ) -> T {
+        let lock = self.transfer_lock(operation_id);
+        let _guard = lock.lock_or_recover();
+        transfer()
+    }
+
+    fn transfer_lock(&self, operation_id: &str) -> Arc<Mutex<()>> {
         let mut locks = self.transfer_locks.lock_or_recover();
-        Ok(locks
-            .entry(operation_id.into())
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone())
+        // Active transfers and waiters own strong references. Retire finished IDs.
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        if let Some(lock) = locks.get(operation_id).and_then(Weak::upgrade) {
+            return lock;
+        }
+        let lock = Arc::new(Mutex::new(()));
+        locks.insert(operation_id.into(), Arc::downgrade(&lock));
+        lock
     }
 }
 
@@ -2584,9 +2601,9 @@ pub fn copy_between(
     if operation_id.trim().is_empty() {
         return Err(TransferError::EmptyOperationId);
     }
-    let transfer_lock = registry.transfer_lock(operation_id)?;
-    let _guard = transfer_lock.lock_or_recover();
-    copy_locked(registry, source, destination_connection, operation_id, now)
+    registry.with_transfer_operation(operation_id, || {
+        copy_locked(registry, source, destination_connection, operation_id, now)
+    })
 }
 
 /// The copy itself; the caller holds the operation's transfer lock.
@@ -2847,23 +2864,23 @@ pub fn move_between(
     })?;
     // One lock spans the copy and the source step, so a concurrent retry of the same
     // operation waits for the first attempt instead of interleaving with it.
-    let transfer_lock = registry.transfer_lock(operation_id)?;
-    let _guard = transfer_lock.lock_or_recover();
-    let mut outcome = copy_locked(
-        registry,
-        source.clone(),
-        destination_connection,
-        operation_id,
-        now.clone(),
-    )?;
-    removal
-        .apply(source_provider.as_ref(), &source.native_id, now)
-        .map_err(|error| TransferError::SourceCloseFailed {
-            destination: outcome.destination.qualified(),
-            message: error.to_string(),
-        })?;
-    outcome.moved = true;
-    Ok(outcome)
+    registry.with_transfer_operation(operation_id, || {
+        let mut outcome = copy_locked(
+            registry,
+            source.clone(),
+            destination_connection,
+            operation_id,
+            now.clone(),
+        )?;
+        removal
+            .apply(source_provider.as_ref(), &source.native_id, now)
+            .map_err(|error| TransferError::SourceCloseFailed {
+                destination: outcome.destination.qualified(),
+                message: error.to_string(),
+            })?;
+        outcome.moved = true;
+        Ok(outcome)
+    })
 }
 
 #[cfg(test)]
@@ -2893,6 +2910,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
         (dir, GitProvider::new("local", store).with_default(true))
+    }
+
+    #[test]
+    fn hs2_a9yr51_server_registry_holds_only_live_transfer_operations() {
+        let server = ProviderRegistry::default();
+        let retry = server.clone();
+        let other_server = ProviderRegistry::default();
+        server.with_transfer_operation("shared-operation", || {
+            let same_operation = retry.transfer_lock("shared-operation");
+            assert!(same_operation.try_lock().is_err());
+            assert!(retry.transfer_lock("other-operation").try_lock().is_ok());
+            assert!(
+                other_server
+                    .transfer_lock("shared-operation")
+                    .try_lock()
+                    .is_ok()
+            );
+        });
+        retry.with_transfer_operation("next-operation", || {
+            let locks = server.transfer_locks.lock().unwrap();
+            assert_eq!(locks.len(), 1);
+            assert!(locks["next-operation"].upgrade().is_some());
+        });
     }
 
     /// HS2-SY15VS: a synced ticket whose attachment filename escapes the attachment
