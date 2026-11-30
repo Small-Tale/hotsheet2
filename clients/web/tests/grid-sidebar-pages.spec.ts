@@ -30,9 +30,11 @@ const capabilities = {
 };
 
 const MINUTE = 60_000;
+const FIXTURE_NOW = Date.UTC(2026, 0, 1, 0, 1, 2);
 
 /** A live snapshot in the server's exact shape (HS2-JTTQMY); synthetic names only. */
 function liveStore(id: string, checkout: string, now: number, overrides: Partial<LiveStoreState> = {}): LiveStoreState {
+  const minuteStart = Math.floor(now / MINUTE) * MINUTE;
   return {
     store: id,
     root: `/work/${id}.hs2`,
@@ -68,7 +70,7 @@ function liveStore(id: string, checkout: string, now: number, overrides: Partial
     rates: {
       tokens: {
         window_minutes: 5,
-        minutes: [0, 1, 2, 3, 4].map((ago) => ({ start_ms: now - ago * MINUTE, tokens: 900 })),
+        minutes: [0, 1, 2, 3, 4].map((ago) => ({ start_ms: minuteStart - ago * MINUTE, tokens: 900 })),
         peak_per_minute: 2000,
       },
       tickets_updated: { window_minutes: 60, at_ms: [now - MINUTE, now - 5 * MINUTE], peak_per_hour: 6 },
@@ -79,6 +81,8 @@ function liveStore(id: string, checkout: string, now: number, overrides: Partial
 
 /** Two open projects through the production shell, with mocked server routes and live state. */
 async function openWorkspaceGrid(page: Page) {
+  // The fixture and browser share a clock so token buckets cannot roll over while asserting the gauges.
+  await page.clock.setFixedTime(FIXTURE_NOW);
   await page.addInitScript(() => {
     localStorage.setItem('hotsheet.open-projects', JSON.stringify(['/work/demo', '/work/other', '/work/quiet']));
     localStorage.setItem('hotsheet.workspace.active-project-root.v1', '/work/demo');
@@ -87,7 +91,7 @@ async function openWorkspaceGrid(page: Page) {
     const request = route.request(),
       url = new URL(request.url()),
       path = url.pathname,
-      now = Date.now();
+      now = FIXTURE_NOW;
     if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) {
       const root = request.postDataJSON().root as string,
         id = `${root.split('/').at(-1)}-checkout`;
