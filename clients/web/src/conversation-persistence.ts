@@ -1,4 +1,5 @@
 import type { ConversationActivity, ConversationMessage, ConversationState } from './ai-conversation';
+import { trySetStorageItem } from './browser-storage';
 
 export const CONVERSATION_STORAGE_KEY = 'hotsheet.ai-conversations.v1';
 
@@ -105,7 +106,7 @@ export function saveConversationStates(
   storage: Pick<StorageLike, 'setItem'>,
   states: Record<string, ConversationState>,
 ): void {
-  storage.setItem(CONVERSATION_STORAGE_KEY, JSON.stringify(states));
+  trySetStorageItem(storage, CONVERSATION_STORAGE_KEY, JSON.stringify(states));
 }
 
 /** Keep storage serialization off the per-event path while bounding crash-recovery lag. */

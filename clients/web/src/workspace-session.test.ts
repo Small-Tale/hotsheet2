@@ -55,6 +55,22 @@ describe('workspace session', () => {
     saveActiveProjectRoot(storage, '/repo');
     expect(activeProjectRoot(storage)).toBe('/repo');
   });
+  it('HS2-XXP9MM keeps workspace state usable when browser writes are denied', () => {
+    const session = loadProjectWorkspaceSession(
+      { getItem: () => JSON.stringify({ selectedView: 'all', composer: { open: false } }) },
+      'project',
+    );
+    if (!session) throw new Error('Expected a workspace session');
+    const storage = {
+      setItem() {
+        throw new DOMException('Synthetic storage error', 'SecurityError');
+      },
+    };
+    expect(() => {
+      saveActiveProjectRoot(storage, '/repo');
+      saveProjectWorkspaceSession(storage, 'project', session);
+    }).not.toThrow();
+  });
   it('ignores malformed state, defaults older reader tabs, and sanitizes nested collections', () => {
     expect(loadProjectWorkspaceSession({ getItem: () => '{bad' }, 'p')).toBeUndefined();
     const value = JSON.stringify({

@@ -1,3 +1,4 @@
+import { trySetStorageItem } from './browser-storage';
 import type { WorkspaceSort, WorkspaceSortDirection, WorkspaceViewMode } from './components/workspace-header';
 import {
   DEFAULT_ORCHESTRATION_PROJECT_VIEW,
@@ -162,5 +163,5 @@ export function loadWorkspacePreferences(storage: Pick<Storage, 'getItem'>): Wor
 }
 
 export function saveWorkspacePreferences(storage: Pick<Storage, 'setItem'>, preferences: WorkspacePreferences): void {
-  storage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+  trySetStorageItem(storage, STORAGE_KEY, JSON.stringify(preferences));
 }

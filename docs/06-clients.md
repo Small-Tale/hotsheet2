@@ -676,6 +676,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   Stats retain their existing main-toolbar titles. Mobile retains its two compact project
   and view rows, including the New ticket action in the view row (HS2-9R1F91).
 
+  A browser that refuses local storage writes can still switch projects and update the
+  current workspace and conversations. Later saves can persist the active project,
+  workspace preferences, session, and conversation state when storage accepts writes
+  again (HS2-XXP9MM).
+
   Project tabs can be minimized without closing or unregistering their projects (HS2-4Q9DVS).
   Desktop offers Minimize Tab above the close commands in a tab's context menu; the phone
   project row offers Minimize Tab and Close Tab in the actions menu beside the picker.

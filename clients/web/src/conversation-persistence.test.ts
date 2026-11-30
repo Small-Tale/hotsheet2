@@ -33,6 +33,17 @@ describe('durable AI conversation state (HS2-YHQCS2)', () => {
     expect(values.has(CONVERSATION_STORAGE_KEY)).toBe(true);
   });
 
+  it('HS2-XXP9MM treats denied conversation writes as best effort', () => {
+    const storage = {
+      setItem() {
+        throw new DOMException('Synthetic storage error', 'SecurityError');
+      },
+    };
+    expect(() => {
+      saveConversationStates(storage, {});
+    }).not.toThrow();
+  });
+
   it('keeps valid skipped-message counts and drops only a corrupt map (HS2-BZB93V)', () => {
     const messages = [
       { id: 'u1', role: 'user', content: 'First' },

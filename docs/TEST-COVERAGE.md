@@ -1326,6 +1326,11 @@ qualified destination cleanup, cross-project identity and field-specific normali
 The real Markdown 409 case verifies failure preserves the new owner's draft;
 HS2-9S8CV1 separately tracks recognition/retry of the slug-bearing conflict message.
 
+HS2-XXP9MM covers browser storage write failures in `workspace-session.test.ts`,
+`workspace-preferences.test.ts`, and `conversation-persistence.test.ts`. The project
+startup browser test switches tabs while storage rejects the workspace writes, then
+checks that the next switch persists after writes recover.
+
 HS2-791W19 covers desktop draft attachment bytes. `clients/web/src/desktop-draft-files-bridge.test.ts`
 covers exact binary and Unicode-name round trips across recreated bridges, one private atomic
 record, project/kind/root isolation, removal, a removal sent during a held-stream save, 411 for

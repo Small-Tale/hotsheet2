@@ -1,5 +1,6 @@
 import { browserDraftFileRecord, fileFromBrowserDraftRecord } from './browser-draft-file-contract';
 import { createBrowserDraftMutationQueue } from './browser-draft-mutation-queue';
+import { trySetStorageItem } from './browser-storage';
 import type { InspectorTab } from './components/ticket-inspector';
 import { deleteDesktopDraftFile, loadDesktopDraftFile, saveDesktopDraftFile } from './desktop-draft-files';
 import type { InlineFeedbackReply } from './feedback-replies';
@@ -163,13 +164,13 @@ export function saveProjectWorkspaceSession(
   projectId: string,
   value: ProjectWorkspaceSession,
 ) {
-  storage.setItem(PREFIX + projectId, JSON.stringify(value));
+  trySetStorageItem(storage, PREFIX + projectId, JSON.stringify(value));
 }
 export function activeProjectRoot(storage: Pick<Storage, 'getItem'>) {
   return storage.getItem(ACTIVE_ROOT) ?? '';
 }
 export function saveActiveProjectRoot(storage: Pick<Storage, 'setItem'>, root: string) {
-  storage.setItem(ACTIVE_ROOT, root);
+  trySetStorageItem(storage, ACTIVE_ROOT, root);
 }
 export function hs1MigrationPromptDismissed(
   storage: Pick<Storage, 'getItem'>,

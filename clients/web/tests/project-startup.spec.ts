@@ -791,6 +791,52 @@ test('HS2-86ES0B a restored tab follows a relocated checkout and remembers its n
   expect(fixture.openBodies.map((body) => body.root).sort()).toEqual(['/moved/beta', '/work/alpha']);
 });
 
+test('HS2-XXP9MM switches projects when browser storage rejects workspace writes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await startupFixture(page, ['alpha', 'beta'], 'beta', false);
+  await page.goto('/');
+  await expect(page.getByText('beta restored work', { exact: true })).toBeVisible();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const restore = await page.evaluateHandle(() => {
+    const original = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
+    if (!original) throw new Error('Storage.setItem is missing');
+    const setItem = original.value as Storage['setItem'];
+    Storage.prototype.setItem = function (key, value) {
+      if (
+        key === 'hotsheet.workspace.active-project-root.v1' ||
+        key === 'hotsheet.layout.workspace-preferences.v1' ||
+        key.startsWith('hotsheet.workspace.project-session.v1.')
+      )
+        throw new DOMException('Synthetic quota error', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+    return () => {
+      Object.defineProperty(Storage.prototype, 'setItem', original);
+    };
+  });
+  await projectTab(page, 'alpha').click();
+  await expect(projectTab(page, 'alpha')).toHaveAttribute('aria-selected', 'true');
+  const activeTicket = page.getByText('alpha restored work', { exact: true });
+  await expect(activeTicket).toBeVisible();
+  for (const width of [960, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(activeTicket).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+  await restore.evaluate((restoreStorage) => {
+    restoreStorage();
+  });
+  await projectTab(page, 'beta').click();
+  await expect(page.getByText('beta restored work', { exact: true })).toBeVisible();
+  await projectTab(page, 'alpha').click();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('hotsheet.workspace.active-project-root.v1')))
+    .toBe('/work/alpha');
+  expect(errors).toEqual([]);
+});
+
 test('HS2-86ES0B Retry project follows a checkout relocated after its restore failed', async ({ page }) => {
   const fixture = await startupFixture(page, ['alpha', 'beta'], 'beta');
   fixture.unavailable.set('beta', {});

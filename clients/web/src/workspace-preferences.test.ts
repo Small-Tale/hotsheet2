@@ -13,6 +13,26 @@ describe('workspace preferences', () => {
     expect(loadWorkspacePreferences({ getItem: () => '{bad json' })).toEqual(DEFAULT_WORKSPACE_PREFERENCES);
   });
 
+  it('HS2-XXP9MM preserves the previous preference on quota failure and permits the next save', () => {
+    let stored: string | null = null;
+    let full = false;
+    const storage = {
+      getItem: () => stored,
+      setItem(_key: string, value: string) {
+        if (full) throw new DOMException('Synthetic storage error', 'QuotaExceededError');
+        stored = value;
+      },
+    };
+    const preferences = { ...DEFAULT_WORKSPACE_PREFERENCES, sidebarVisible: false };
+    saveWorkspacePreferences(storage, DEFAULT_WORKSPACE_PREFERENCES);
+    full = true;
+    saveWorkspacePreferences(storage, preferences);
+    expect(loadWorkspacePreferences(storage)).toEqual(DEFAULT_WORKSPACE_PREFERENCES);
+    full = false;
+    saveWorkspacePreferences(storage, preferences);
+    expect(loadWorkspacePreferences(storage)).toEqual(preferences);
+  });
+
   it('validates each persisted field and derives a missing sort direction', () => {
     const stored = JSON.stringify({
       viewMode: 'board',
