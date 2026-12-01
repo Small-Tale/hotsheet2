@@ -610,10 +610,12 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
       'The policy requires no resources here.',
     );
     expect(await chosenValues(page, 'limits.models.codex')).toEqual(['gpt-5-codex', 'gpt-5']);
+    // HS2-7BYXZP: scope each resize capture to the incoming detail before inspecting or scrolling it.
+    const detailForWidth = (width: number) => (width === 390 ? phoneTopView(page) : page.locator('#app-right-rail'));
     for (const [index, size] of [{ width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
       if (size.width === 390) await openPhoneProjectDetail(page, webRow);
-      await openAdvancedLimits(page);
+      await openAdvancedLimits(detailForWidth(size.width));
       await expect(resources).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await captureModels(`limits-${String(size.width)}${index === 2 ? '-after-390' : ''}`);
@@ -640,8 +642,9 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
     for (const [index, size] of [wide, { width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
       if (size.width === 390) await openPhoneProjectDetail(page, webRow);
-      await limits.scrollIntoViewIfNeeded();
-      await expect(limits.getByRole('button', { name: 'Apply Limits' })).toBeVisible();
+      const activeLimits = detailForWidth(size.width).locator('[data-component="orchestration-project-limits"]');
+      await expect(activeLimits.getByRole('button', { name: 'Apply Limits' })).toBeVisible();
+      await activeLimits.scrollIntoViewIfNeeded();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await capture(`limits-${String(size.width)}${index === 3 ? '-after-390' : ''}`);
     }
