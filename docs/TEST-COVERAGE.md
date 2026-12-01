@@ -3528,6 +3528,13 @@ when the acceptance write is missing, and ambiguous delivery records from before
 the diagnostic stage was persisted. The web unit test keeps a streamed backup
 update when an older launch response arrives afterward.
 
+### Provider hook fixture binary selection (HS2-RYBN6N)
+
+`clients/web/tests/providers.spec.ts` exercises the hook report (HS2-PTC0FD),
+Claude API-error state (HS2-HJ4D1H), and Codex connection recovery (HS2-XYSXVT).
+Each launches the CLI returned by its real server fixture. An isolated run with a
+separate `CARGO_TARGET_DIR` and no checkout artifacts covers all three paths.
+
 ### Durable Codex permission hook across a local-host restart (HS2-86VAAG)
 
 | Behavior                                                                                                                                                                                                                                                                                                                                          | Unit coverage                                                                                                                                                                                                                                                                                                                                  | End-to-end coverage                                                                                                                        | Manual follow-up                                                                                                    |

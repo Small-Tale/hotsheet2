@@ -3,7 +3,6 @@ import { createHash, createHmac } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { expect, type Locator, type Page, type Route, test, type TestInfo } from '@playwright/test';
 import WebSocket from 'ws';
@@ -10280,11 +10279,6 @@ async function settledAnimations(surface: Locator) {
 test('shows a real terminal hook report separately from MCP and bridge reachability (HS2-PTC0FD)', async ({ page }) => {
   test.setTimeout(120_000);
   const server = await realTicketServer(),
-    cli =
-      process.env.HOTSHEET_TEST_CLI_BIN ??
-      fileURLToPath(
-        new URL(`../../../target/debug/hotsheet-cli${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url),
-      ),
     hookEnv = {
       ...withoutGitRepositoryEnv(process.env),
       HOTSHEET_HOME: server.home,
@@ -10293,7 +10287,7 @@ test('shows a real terminal hook report separately from MCP and bridge reachabil
       HOTSHEET_TERMINAL_ID: 'codex-session',
     },
     hook = (event: string) => {
-      const result = spawnSync(cli, ['permission-hook', '--agent', 'codex'], {
+      const result = spawnSync(server.cli, ['permission-hook', '--agent', 'codex'], {
         input: JSON.stringify({ hook_event_name: event, session_id: 'session-1' }),
         env: hookEnv,
         encoding: 'utf8',
@@ -10337,7 +10331,7 @@ test('shows a real terminal hook report separately from MCP and bridge reachabil
       /MCP not connected\..*Last trusted hook report: SessionStart at /,
       { timeout: 25_000 },
     );
-    const diagnosis = spawnSync(cli, ['hook-diagnose', '--json'], { env: hookEnv, encoding: 'utf8' });
+    const diagnosis = spawnSync(server.cli, ['hook-diagnose', '--json'], { env: hookEnv, encoding: 'utf8' });
     expect(diagnosis.status, diagnosis.stderr).toBe(0);
     expect(JSON.parse(diagnosis.stdout)).toMatchObject({
       mcp: 'not_tested',
@@ -10363,15 +10357,10 @@ test('marks a terminal whose AI session halted on an API error and clears it on 
   page,
 }) => {
   test.setTimeout(120_000);
-  const server = await realTicketServer(),
-    cli =
-      process.env.HOTSHEET_TEST_CLI_BIN ??
-      fileURLToPath(
-        new URL(`../../../target/debug/hotsheet-cli${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url),
-      );
+  const server = await realTicketServer();
   // The Claude hook adapter exactly as a Hot Sheet terminal runs it: its env names the terminal.
   const hook = (input: Record<string, string>) => {
-    const result = spawnSync(cli, ['permission-hook', '--agent', 'claude'], {
+    const result = spawnSync(server.cli, ['permission-hook', '--agent', 'claude'], {
       input: JSON.stringify(input),
       env: {
         ...withoutGitRepositoryEnv(process.env),
@@ -10504,16 +10493,11 @@ test('marks a terminal whose AI session halted on an API error and clears it on 
 
 test('recovers a missing Codex connection when its interactive permission hook runs (HS2-XYSXVT)', async ({ page }) => {
   test.setTimeout(120_000);
-  const server = await realTicketServer(),
-    cli =
-      process.env.HOTSHEET_TEST_CLI_BIN ??
-      fileURLToPath(
-        new URL(`../../../target/debug/hotsheet-cli${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url),
-      );
+  const server = await realTicketServer();
   await page.clock.install();
   // The Codex hook adapter exactly as a Hot Sheet terminal runs it: its env names the terminal.
   const hook = (input: Record<string, string>) => {
-    const result = spawnSync(cli, ['permission-hook', '--agent', 'codex'], {
+    const result = spawnSync(server.cli, ['permission-hook', '--agent', 'codex'], {
       input: JSON.stringify(input),
       env: {
         ...withoutGitRepositoryEnv(process.env),
@@ -10596,7 +10580,7 @@ test('recovers a missing Codex connection when its interactive permission hook r
 
     // A permission request can arrive even when SessionStart was missed. The real CLI hook
     // reaches the real server, whose change stream marks the tab while the ask is still pending.
-    const permission = spawn(cli, ['permission-hook', '--agent', 'codex'], {
+    const permission = spawn(server.cli, ['permission-hook', '--agent', 'codex'], {
       env: {
         ...withoutGitRepositoryEnv(process.env),
         HOTSHEET_HOME: server.home,

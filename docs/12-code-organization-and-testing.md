@@ -1874,7 +1874,9 @@ browser flows that must prove real storage/classification/index behavior. Option
 `HOTSHEET_TEST_CLI_BIN` and `HOTSHEET_TEST_SERVER_BIN` paths select frozen verified
 artifacts: copies of binaries built with the same feature, kept outside a shared `target/`
 so another worktree's rebuild cannot replace them during a run. They pass the same
-capability check. Tests that intentionally use real native credentials stay explicit opt-ins
+capability check. Provider hook cases use the CLI returned by the fixture so their subprocesses
+use the same verified build with a separate Cargo target or explicit path (HS2-RYBN6N).
+Tests that intentionally use real native credentials stay explicit opt-ins
 (`desktop:test:native`).
 A test that mocks the project (`demo-checkout`) and proxies its HTTP routes to a real
 ticket server also routes the change WebSocket there with `routeProjectChangeSocket`
