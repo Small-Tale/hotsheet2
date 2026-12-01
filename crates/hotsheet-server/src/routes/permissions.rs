@@ -1353,9 +1353,29 @@ pub(crate) async fn send_scheduled_drive_turn(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DrivenTurnCompletion {
     Succeeded,
-    Failed,
+    Failed(Option<hotsheet_ticketing::sync_ai::ProviderLimit>),
     Interrupted,
     Uncertain,
+}
+
+fn command_provider_limit(
+    structured: Option<hotsheet_ticketing::sync_ai::ProviderLimit>,
+    error_type: Option<&str>,
+    at: time::OffsetDateTime,
+) -> Option<hotsheet_ticketing::sync_ai::ProviderLimit> {
+    use hotsheet_ticketing::sync_ai::{ProviderLimit, ProviderLimitKind};
+    let mut limit = structured.or_else(|| {
+        Some(ProviderLimit {
+            kind: ProviderLimitKind::from_error_type(error_type?)?,
+            resets_at_ms: None,
+            refused_before_execution: false,
+        })
+    })?;
+    limit.resets_at_ms = limit.resets_at_ms.filter(|ms| {
+        time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(*ms) * 1_000_000)
+            .is_ok_and(|reset| crate::stuck_causes::plausible_reset(reset, at))
+    });
+    Some(limit)
 }
 
 pub(crate) async fn send_drive_turn(
@@ -1590,7 +1610,15 @@ async fn send_drive_turn_inner(
             let outcome = match result {
                 Ok(done) => match done.reason {
                     DoneReason::Completed => DrivenTurnCompletion::Succeeded,
-                    DoneReason::Failed { .. } => DrivenTurnCompletion::Failed,
+                    DoneReason::Failed {
+                        provider_limit,
+                        error_type,
+                        ..
+                    } => DrivenTurnCompletion::Failed(command_provider_limit(
+                        provider_limit,
+                        error_type.as_deref(),
+                        time::OffsetDateTime::now_utc(),
+                    )),
                     DoneReason::Interrupted => DrivenTurnCompletion::Interrupted,
                 },
                 Err(_) => DrivenTurnCompletion::Uncertain,

@@ -579,6 +579,7 @@ impl TurnHandle for AcpTurn {
                 exit_code: 1,
                 message: None,
                 error_type: None,
+                provider_limit: None,
             })
     }
     fn interrupt(&mut self) -> bool {

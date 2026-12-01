@@ -139,6 +139,25 @@ pub struct DeliveryRetry {
     pub retry_after_ms: Option<i64>,
 }
 
+/// How far an AI command got before the host recorded a delivery failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandDeliveryStage {
+    Preparation,
+    AcceptedTurn,
+    Uncertain,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommandDeliveryFailure {
+    pub stage: CommandDeliveryStage,
+    /// Stable host reason code. Provider messages are not retained here.
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_limit: Option<crate::sync_ai::ProviderLimit>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OccurrenceResult {
@@ -160,6 +179,9 @@ pub struct OccurrenceResult {
     /// immediately and begins counting failures when that attempt finishes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery_retry: Option<DeliveryRetry>,
+    /// Most recent failure for this exact ticket, cleared on confirmed completion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_failure: Option<CommandDeliveryFailure>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

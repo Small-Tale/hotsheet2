@@ -53,7 +53,11 @@ fn reported_reset_with_local_zone(
         .or_else(|| rfc3339_in(message))
         .or_else(|| relative_reset(&lower, halted_at))
         .or_else(|| clock_reset(&lower, halted_at, local_zone))?;
-    (found >= halted_at - EARLIEST_RESET && found <= halted_at + LATEST_RESET).then_some(found)
+    plausible_reset(found, halted_at).then_some(found)
+}
+
+pub(crate) fn plausible_reset(reset: OffsetDateTime, halted_at: OffsetDateTime) -> bool {
+    reset >= halted_at - EARLIEST_RESET && reset <= halted_at + LATEST_RESET
 }
 
 fn epoch_after_limit(lower: &str) -> Option<OffsetDateTime> {

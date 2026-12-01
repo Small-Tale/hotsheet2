@@ -343,6 +343,7 @@ mod tests {
             exit_code: 3,
             message: message.map(str::to_owned),
             error_type: error_type.map(str::to_owned),
+            provider_limit: None,
         };
         let usage = driven_failure_signal(
             "antigravity",
@@ -536,6 +537,7 @@ mod tests {
             exit_code: 3,
             message: Some("Synthetic.".into()),
             error_type: error_type.map(Into::into),
+            provider_limit: None,
         };
         assert_eq!(
             driven_outcome_signal(

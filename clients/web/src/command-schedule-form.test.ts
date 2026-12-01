@@ -113,6 +113,19 @@ describe('HS2-17663F command schedule form', () => {
       ],
     });
     expect(view.history[0]?.outcome).toBe('delivery_uncertain');
+    const deliveryFailure = {
+      stage: 'accepted_turn',
+      reason: 'ai_turn_failed',
+      provider_limit: { kind: 'usage_limit', resets_at_ms: 1_800_000_000_000, refused_before_execution: false },
+    };
+    const diagnostic = { ...view.history[0], delivery_failure: deliveryFailure };
+    expect(parseScheduleView({ ...view, history: [diagnostic] }).history).toEqual([diagnostic]);
+    expect(() =>
+      parseScheduleView({
+        ...view,
+        history: [{ ...diagnostic, delivery_failure: { ...deliveryFailure, stage: 'unknown' } }],
+      }),
+    ).toThrow();
     expect(() => parseScheduleView({ ...view, history: [{ ...view.history[0], turn_completed: 'yes' }] })).toThrow();
     const failed = { ...view.history[0], outcome: 'delivery_failed' };
     const delayed = { ...failed, delivery_retry: { failure_count: 1, retry_after_ms: 1_803_000_000_000 } };

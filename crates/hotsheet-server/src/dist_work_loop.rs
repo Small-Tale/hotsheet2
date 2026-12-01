@@ -695,6 +695,7 @@ mod tests {
                     exit_code: 1,
                     message: None,
                     error_type: None,
+                    provider_limit: None,
                 },
                 false,
                 true
@@ -853,6 +854,7 @@ mod tests {
                 exit_code: 3,
                 message: Some("Timed out.".into()),
                 error_type: None,
+                provider_limit: None,
             },
         );
         assert!(entries().is_empty(), "no limit, no signal");
@@ -862,6 +864,7 @@ mod tests {
                 exit_code: 3,
                 message: Some("Synthetic quota message.".into()),
                 error_type: Some("usage_limit_exceeded".into()),
+                provider_limit: None,
             },
         );
         let entries = entries();
@@ -913,6 +916,7 @@ mod tests {
             exit_code: 3,
             message: Some("Synthetic.".into()),
             error_type: Some(error_type.into()),
+            provider_limit: None,
         };
         let at = time::OffsetDateTime::now_utc()
             .replace_nanosecond(0)

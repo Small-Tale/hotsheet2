@@ -219,6 +219,7 @@ fn a_nonzero_exit_is_failed() {
             exit_code: 3,
             message: None,
             error_type: None,
+            provider_limit: None,
         }
     );
 }
@@ -1107,6 +1108,59 @@ fn single_turn_channel_streams_work_that_follows_a_premature_result() {
     assert!(!turn.is_busy());
 }
 
+#[test]
+fn hs2_tb7whr_claude_limits_require_a_typed_error_and_failed_result() {
+    use hotsheet_ticketing::sync_ai::{ProviderLimit, ProviderLimitKind};
+
+    const RESULT: &str = r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#;
+    const WARNING: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","rateLimitType":"seven_day","resetsAt":2000000000}}"#;
+    const REJECTED: &str = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"seven_day","resetsAt":2000000000}}"#;
+    const ASSISTANT_LIMIT: &str =
+        r#"{"type":"assistant","error":"rate_limit","message":{"content":[]}}"#;
+    const ASSISTANT_QUOTA: &str = r#"{"type":"assistant","error":"rate_limit","apiError":"usage_limit_reached","quotaLimits":{"resetsAt":2000000000},"message":{"content":[]}}"#;
+    const ASSISTANT_WORK: &str =
+        r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Synthetic work"}]}}"#;
+    const SUBAGENT_LIMIT: &str = r#"{"type":"assistant","error":"rate_limit","parent_tool_use_id":"synthetic-tool","message":{"content":[]}}"#;
+    let quota = ProviderLimit {
+        kind: ProviderLimitKind::UsageLimit,
+        resets_at_ms: Some(2_000_000_000_000),
+        refused_before_execution: false,
+    };
+    let rate_limit = ProviderLimit {
+        kind: ProviderLimitKind::RateLimit,
+        resets_at_ms: None,
+        refused_before_execution: false,
+    };
+    let cases: &[(&[&str], Option<ProviderLimit>)] = &[
+        (&[REJECTED, ASSISTANT_LIMIT, RESULT], Some(quota)),
+        (&[ASSISTANT_LIMIT, REJECTED, RESULT], Some(quota)),
+        (&[ASSISTANT_QUOTA, RESULT], Some(quota)),
+        (&[WARNING, ASSISTANT_LIMIT, RESULT], Some(rate_limit)),
+        (&[REJECTED, RESULT], None),
+        (&[REJECTED, SUBAGENT_LIMIT, RESULT], None),
+        (&[REJECTED, ASSISTANT_LIMIT, ASSISTANT_WORK, RESULT], None),
+        (
+            &[REJECTED, ASSISTANT_WORK, ASSISTANT_LIMIT, RESULT],
+            Some(rate_limit),
+        ),
+        (
+            &[REJECTED, ASSISTANT_LIMIT, WARNING, RESULT],
+            Some(rate_limit),
+        ),
+        (&[REJECTED, ASSISTANT_LIMIT, RESULT, RESULT], None),
+    ];
+    for &(synthetic_events, expected) in cases {
+        let ch = ClaudeChannel::connect_single_turn(ScriptedClaude::new(ClaudeMode::ReplayLines(
+            synthetic_events,
+        )));
+        let mut turn = ch.start_turn("synthetic task").unwrap();
+        let DoneReason::Failed { provider_limit, .. } = turn.wait() else {
+            panic!("expected a failed synthetic Claude turn");
+        };
+        assert_eq!(provider_limit, expected, "{synthetic_events:?}");
+    }
+}
+
 const RESUME_BACKGROUND_CASSETTE: &str =
     include_str!("../tests/fixtures/claude-2.1.302-resume-background.json");
 
@@ -1880,6 +1934,7 @@ fn run_trigger_threads_env_into_a_spawn_tool() {
             exit_code: 1,
             message: None,
             error_type: None,
+            provider_limit: None,
         },
         "unset FOO → the check fails"
     );
@@ -1904,6 +1959,7 @@ fn run_trigger_reports_a_nonzero_exit_as_failed() {
             exit_code: 5,
             message: None,
             error_type: None,
+            provider_limit: None,
         }
     );
 }
@@ -1954,6 +2010,7 @@ fn hs2_86mk1y_a_structured_failure_line_types_a_real_spawned_turn() {
         exit_code,
         message: message.map(str::to_owned),
         error_type: error_type.map(str::to_owned),
+        provider_limit: None,
     };
     // Synthetic lines in the shape agy 1.5.10 writes; the quota statuses are assumed
     // until a real one is captured (HS2-GETFE4).
@@ -2125,6 +2182,7 @@ fn hs2_spvt6w_session_result_names_why_a_turn_did_not_complete() {
             exit_code: 3,
             message: None,
             error_type: None,
+            provider_limit: None,
         }
         .session_result(),
         Err("the tool exited with status 3".to_string())

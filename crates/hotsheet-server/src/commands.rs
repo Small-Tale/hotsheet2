@@ -5,6 +5,7 @@
 
 use hotsheet_model::Timestamp;
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::command_schedules::CommandDeliveryFailure;
 use hotsheet_ticketing::commands::{CommandDefinition, CommandKind};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -96,6 +97,8 @@ pub struct CommandRun {
     pub started_at: Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub launch: Option<CommandLaunch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivery_failure: Option<CommandDeliveryFailure>,
 }
 
 struct LiveRun {
@@ -337,6 +340,7 @@ impl CommandManager {
             output: vec![],
             started_at: Timestamp::from_datetime(OffsetDateTime::now_utc()),
             launch: None,
+            delivery_failure: None,
         };
         self.remember(LiveRun {
             view: view.clone(),
@@ -417,6 +421,16 @@ impl CommandManager {
         command_id: &str,
         launch: CommandLaunch,
     ) -> Result<CommandRun, String> {
+        self.record_launch_with_failure_for(project, command_id, launch, None)
+    }
+
+    pub(crate) fn record_launch_with_failure_for(
+        &self,
+        project: &str,
+        command_id: &str,
+        launch: CommandLaunch,
+        delivery_failure: Option<CommandDeliveryFailure>,
+    ) -> Result<CommandRun, String> {
         let kind = self
             .definitions
             .lock_or_recover()
@@ -447,6 +461,7 @@ impl CommandManager {
             output: vec![],
             started_at: Timestamp::from_datetime(OffsetDateTime::now_utc()),
             launch: Some(launch),
+            delivery_failure,
         };
         self.remember(LiveRun {
             view: view.clone(),
@@ -456,6 +471,21 @@ impl CommandManager {
         });
         Ok(view)
     }
+    /// An AI launch can already be recorded while its asynchronous turn is still running.
+    pub(crate) fn set_delivery_failure(&self, run_id: &str, failure: CommandDeliveryFailure) {
+        let view = {
+            let mut runs = self.runs.lock_or_recover();
+            let Some(run) = runs.get_mut(run_id) else {
+                return;
+            };
+            run.view.delivery_failure = Some(failure);
+            run.view.clone()
+        };
+        if let Some(callback) = &self.on_change {
+            callback(view);
+        }
+    }
+
     /// Add a run to the newest end of the bounded history and announce it.
     /// HS2-PAG7HG: the cap bounds finished history only. A running run is never evicted,
     /// so it stays listed and cancellable however many runs start after it.

@@ -10,6 +10,10 @@ These documents remain the source of truth for what we are building and why.
 Windows; Unix keeps detached broker persistence across server restarts. Windows
 server and credential-cache execution awaits fresh native Platforms verification.
 
+**AI command delivery (HS2-TB7WHR).** Manual command history and scheduled
+occurrences record the stage of a failed delivery and any verified provider limit.
+Ticket notes and delivery diagnostics omit provider output.
+
 **Remote browser authentication (HS2-7DBJMS):** an explicitly remote-facing
 browser host pairs a new device through owner approval on the host Mac, then
 uses a revocable server-side session with read-only or read-write access. The

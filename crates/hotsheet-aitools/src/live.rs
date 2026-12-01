@@ -593,6 +593,7 @@ mod pump_tests {
                     exit_code: 3,
                     message: None,
                     error_type: None,
+                    provider_limit: None,
                 }
             }
         }
@@ -612,6 +613,7 @@ mod pump_tests {
                 exit_code: 3,
                 message: None,
                 error_type: None,
+                provider_limit: None,
             }
         );
         assert!(!reg.is_busy("c1", 1_100), "idled on the terminal wait");

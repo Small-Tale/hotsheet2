@@ -1584,6 +1584,7 @@ mod tests {
                 exit_code: 7,
                 message: None,
                 error_type: None,
+                provider_limit: None,
             }),
         );
         assert_eq!(

@@ -90,6 +90,32 @@ export interface ScheduleInput {
   recurrence: Recurrence;
 }
 
+/** Safe diagnostics retained for an AI command's failed delivery (HS2-TB7WHR). */
+export interface CommandDeliveryFailure {
+  stage: 'preparation' | 'accepted_turn' | 'uncertain';
+  reason: string;
+  provider_limit?: {
+    kind: 'rate_limit' | 'usage_limit';
+    resets_at_ms?: number;
+    refused_before_execution: boolean;
+  };
+}
+
+export function isCommandDeliveryFailure(value: unknown): value is CommandDeliveryFailure {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const { stage, reason, provider_limit: limit } = value as Record<string, unknown>;
+  if ((stage !== 'preparation' && stage !== 'accepted_turn' && stage !== 'uncertain') || typeof reason !== 'string')
+    return false;
+  if (limit === undefined) return true;
+  if (typeof limit !== 'object' || limit === null || Array.isArray(limit)) return false;
+  const { kind, resets_at_ms: reset, refused_before_execution: refused } = limit as Record<string, unknown>;
+  return (
+    (kind === 'rate_limit' || kind === 'usage_limit') &&
+    (reset === undefined || Number.isSafeInteger(reset)) &&
+    typeof refused === 'boolean'
+  );
+}
+
 export interface ScheduleView {
   schedule: ScheduleInput & { command_id: string };
   /** The override, else the command's action, else ticket-only; absent while unavailable (HS2-17Y2EC). */
@@ -110,6 +136,7 @@ export interface ScheduleView {
     ticket_id?: string;
     ticket_slug?: string;
     turn_completed?: boolean;
+    delivery_failure?: CommandDeliveryFailure;
     delivery_retry?: {
       failure_count: number;
       /** A failed occurrence with no deadline has stopped retrying. */
@@ -165,6 +192,7 @@ export function parseScheduleView(value: unknown): ScheduleView {
       (item.ticket_id !== undefined && typeof item.ticket_id !== 'string') ||
       (item.ticket_slug !== undefined && typeof item.ticket_slug !== 'string') ||
       (item.turn_completed !== undefined && typeof item.turn_completed !== 'boolean') ||
+      (item.delivery_failure !== undefined && !isCommandDeliveryFailure(item.delivery_failure)) ||
       (retry !== undefined &&
         (!Number.isSafeInteger(retry.failure_count) ||
           (retry.retry_after_ms !== undefined && !Number.isSafeInteger(retry.retry_after_ms))))

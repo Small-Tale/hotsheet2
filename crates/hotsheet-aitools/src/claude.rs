@@ -13,6 +13,7 @@
 //! is exercised with no live tool (`docs/05` §5.10).
 
 use hotsheet_sync::{CondvarExt, LockExt};
+use hotsheet_ticketing::sync_ai::{ProviderLimit, ProviderLimitKind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -273,6 +274,7 @@ impl ClaudeChannelClient for ClaudeChannel {
             usage: None,
             pending: std::collections::VecDeque::new(),
             assistant_projection: AssistantProjection::default(),
+            limit: ClaudeTurnLimit::default(),
             single_turn: self.single_turn,
             settled: None,
             emitted_output: false,
@@ -302,6 +304,7 @@ struct ClaudeTurn {
     /// its provider message id. Track both identified repeats and the immediately preceding
     /// text projection so transport retries cannot duplicate prose in one host message.
     assistant_projection: AssistantProjection,
+    limit: ClaudeTurnLimit,
     /// Single-turn process: a `result` closes stdin and the turn ends at EOF.
     single_turn: bool,
     /// The latest `result` outcome of a single-turn process, applied at EOF.
@@ -312,6 +315,80 @@ struct ClaudeTurn {
     result_text: Option<String>,
     /// The latest valid background-task list for this turn.
     background_tasks_active: bool,
+}
+
+#[derive(Default)]
+struct ClaudeTurnLimit {
+    /// A rate-limit event supplies account window metadata. It can also be informational.
+    rejected_window: Option<RejectedAccountWindow>,
+    /// Only a typed top-level assistant failure followed by a failed result classifies a turn.
+    assistant_failure: Option<ProviderLimit>,
+}
+
+struct RejectedAccountWindow {
+    resets_at_ms: Option<u64>,
+}
+
+impl ClaudeTurnLimit {
+    fn observe(&mut self, event: &Value) {
+        match event.get("type").and_then(Value::as_str) {
+            Some("rate_limit_event") if event["parent_tool_use_id"].is_null() => {
+                let info = &event["rate_limit_info"];
+                self.rejected_window = rejected_account_window(info);
+            }
+            Some("assistant") if event["parent_tool_use_id"].is_null() => {
+                if event["error"].as_str() != Some("rate_limit") {
+                    *self = Self::default();
+                    return;
+                }
+                let kind = if event["apiError"].as_str() == Some("usage_limit_reached") {
+                    ProviderLimitKind::UsageLimit
+                } else {
+                    ProviderLimitKind::RateLimit
+                };
+                let resets_at_ms = claude_reset_ms(&event["apiErrorParams"]["rate_limit_info"])
+                    .or_else(|| claude_reset_ms(&event["quotaLimits"]));
+                self.assistant_failure = Some(ProviderLimit {
+                    kind,
+                    resets_at_ms,
+                    // The provider's rejection does not establish whether host hooks or
+                    // earlier attempts in this turn already did work.
+                    refused_before_execution: false,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn finish_result(&mut self, mut reason: DoneReason) -> DoneReason {
+        if let DoneReason::Failed { provider_limit, .. } = &mut reason {
+            *provider_limit = self.assistant_failure.take();
+            // Correlate the window update whether it arrived before or after the assistant error.
+            if let Some(limit) = provider_limit
+                && let Some(window) = &self.rejected_window
+            {
+                limit.kind = ProviderLimitKind::UsageLimit;
+                limit.resets_at_ms = limit.resets_at_ms.or(window.resets_at_ms);
+            }
+        }
+        *self = Self::default();
+        reason
+    }
+}
+
+fn rejected_account_window(info: &Value) -> Option<RejectedAccountWindow> {
+    (info["status"].as_str() == Some("rejected")
+        && matches!(
+            info["rateLimitType"].as_str(),
+            Some("five_hour" | "seven_day" | "seven_day_opus" | "seven_day_sonnet" | "overage")
+        ))
+    .then(|| RejectedAccountWindow {
+        resets_at_ms: claude_reset_ms(info),
+    })
+}
+
+fn claude_reset_ms(info: &Value) -> Option<u64> {
+    info["resetsAt"].as_u64()?.checked_mul(1_000)
 }
 
 #[derive(Default)]
@@ -580,7 +657,7 @@ fn map_events(v: &Value, assistant_projection: &mut AssistantProjection) -> Vec<
                 DoneReason::failed(1, message)
             })]
         }
-        _ => Vec::new(), // rate_limit_event, stream_event deltas, …
+        _ => Vec::new(), // transport metadata and stream deltas do not render
     }
 }
 
@@ -676,6 +753,7 @@ impl ClaudeTurn {
                         self.result_text = Some(text.to_string());
                     }
                 }
+                self.limit.observe(ev);
                 let mapped = map_events(ev, &mut self.assistant_projection);
                 self.cursor += 1;
                 for event in mapped {
@@ -684,9 +762,12 @@ impl ClaudeTurn {
                             if self.settled.is_none() {
                                 inner.close_input();
                             }
-                            self.settled = Some(reason);
+                            self.settled = Some(self.limit.finish_result(reason));
                         }
-                        TurnEvent::Done(reason) => self.finish(reason),
+                        TurnEvent::Done(reason) => {
+                            let reason = self.limit.finish_result(reason);
+                            self.finish(reason);
+                        }
                         TurnEvent::Output(text) => {
                             self.emitted_output = true;
                             self.pending.push_back(TurnEvent::Output(text));
@@ -798,6 +879,7 @@ impl TurnHandle for ClaudeTurn {
                         exit_code: 1,
                         message: None,
                         error_type: None,
+                        provider_limit: None,
                     });
                 }
             }
@@ -1009,6 +1091,8 @@ pub(crate) mod scripted {
         /// Replay a recorded stream-json cassette (a JSON array) on each user message, without
         /// its leading `system`/`init` (the scripted process already sent one).
         Replay(&'static str),
+        /// Replay synthetic stream records after startup.
+        ReplayLines(&'static [&'static str]),
         /// The process exits on the user message without emitting a `result`.
         Crash,
         /// Emit some output, then keep working (no `result`, ignores stdin EOF) until a
@@ -1205,6 +1289,12 @@ pub(crate) mod scripted {
                         }
                         return Ok(());
                     }
+                    ClaudeMode::ReplayLines(lines) => {
+                        for line in lines {
+                            self.push(serde_json::from_str(line).expect("synthetic stream record"));
+                        }
+                        return Ok(());
+                    }
                     ClaudeMode::ToolOnly => {
                         self.push(self.tool_use());
                         self.push(json!({ "type": "result", "subtype": "success",
@@ -1243,6 +1333,7 @@ pub(crate) mod scripted {
                     | ClaudeMode::ToolOnly
                     | ClaudeMode::SubagentStream
                     | ClaudeMode::Replay(_)
+                    | ClaudeMode::ReplayLines(_)
                     | ClaudeMode::Crash
                     | ClaudeMode::Hang
                     | ClaudeMode::HangIgnoringTerm

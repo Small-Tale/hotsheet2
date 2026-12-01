@@ -32428,6 +32428,34 @@ components:
         recurrence:
           $ref: '#/components/schemas/CommandScheduleRecurrence'
       additionalProperties: false
+    CommandDeliveryFailure:
+      type: object
+      description: Safe diagnostics for an AI command's most recent delivery failure (HS2-TB7WHR).
+      required: [stage, reason]
+      properties:
+        stage:
+          type: string
+          enum: [preparation, accepted_turn, uncertain]
+        reason:
+          type: string
+          description: Stable host reason code.
+        provider_limit:
+          type: object
+          required: [kind, refused_before_execution]
+          properties:
+            kind:
+              type: string
+              enum: [rate_limit, usage_limit]
+            resets_at_ms:
+              type: integer
+              format: int64
+              minimum: 0
+              description: Verified provider reset instant in Unix milliseconds.
+            refused_before_execution:
+              type: boolean
+              description: True only with affirmative transport evidence that the turn was rejected before execution.
+          additionalProperties: false
+      additionalProperties: false
     CommandScheduleOccurrence:
       type: object
       required: [occurrence_date, outcome]
@@ -32459,6 +32487,8 @@ components:
         turn_completed:
           type: boolean
           description: The host observed successful completion of the accepted provider turn.
+        delivery_failure:
+          $ref: '#/components/schemas/CommandDeliveryFailure'
         delivery_retry:
           type: object
           required: [failure_count]
@@ -32556,6 +32586,8 @@ components:
           type: string
         launch:
           $ref: '#/components/schemas/CommandLaunch'
+        delivery_failure:
+          $ref: '#/components/schemas/CommandDeliveryFailure'
       additionalProperties: false
     CommandLaunch:
       description: Where a shell command's terminal launch or an AI command's queued ticket went (HS2-PWNPM2).

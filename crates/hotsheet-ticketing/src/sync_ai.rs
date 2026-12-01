@@ -58,10 +58,36 @@ pub fn start_allowed(tool: &str, allowed: Option<&str>) -> bool {
 /// Structured provider limits that permit a sequential backup, never message-text guesses.
 #[must_use]
 pub fn is_usage_limit_error_type(error_type: &str) -> bool {
-    matches!(
-        error_type.trim().to_ascii_lowercase().as_str(),
-        "rate_limit" | "usage_limit_exceeded" | "rate_limit_exceeded"
-    )
+    ProviderLimitKind::from_error_type(error_type).is_some()
+}
+
+/// Provider classifications that can be retained without storing provider text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderLimitKind {
+    RateLimit,
+    UsageLimit,
+}
+
+impl ProviderLimitKind {
+    pub fn from_error_type(error_type: &str) -> Option<Self> {
+        match error_type.trim().to_ascii_lowercase().as_str() {
+            "rate_limit" | "rate_limit_exceeded" => Some(Self::RateLimit),
+            "usage_limit_exceeded" => Some(Self::UsageLimit),
+            _ => None,
+        }
+    }
+}
+
+/// Structured facts about a directly observed failed turn, with no provider output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderLimit {
+    pub kind: ProviderLimitKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at_ms: Option<u64>,
+    /// True only when the transport has affirmative evidence of a rejection before work.
+    /// False means the safety of another attempt has not been established.
+    pub refused_before_execution: bool,
 }
 
 const RECORD_FILE: &str = "hotsheet-sync-ai.json";

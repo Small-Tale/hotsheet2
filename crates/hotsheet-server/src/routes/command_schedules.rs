@@ -14,14 +14,17 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use hotsheet_ticketing::command_schedules::{
-    self, CommandSchedule, DeliveryRetry, OccurrenceOutcome, OccurrenceResult, Recurrence,
-    ScheduleAction, ScheduleRecord,
+    self, CommandDeliveryFailure, CommandDeliveryStage, CommandSchedule, DeliveryRetry,
+    OccurrenceOutcome, OccurrenceResult, Recurrence, ScheduleAction, ScheduleRecord,
 };
 use hotsheet_ticketing::commands::{self, CommandDefinition, CommandKind};
+use hotsheet_ticketing::sync_ai::{ProviderLimit, ProviderLimitKind};
 use hotsheet_ticketing::{ApiTicket, Scope, Settings, TicketQuery, ops};
 use jiff::{Timestamp, tz::TimeZone};
 use serde::{Deserialize, Serialize};
-use time::{Date, Duration, PrimitiveDateTime};
+use time::{
+    Date, Duration, OffsetDateTime, PrimitiveDateTime, format_description::well_known::Rfc3339,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -426,8 +429,8 @@ pub(crate) async fn run_ai(
         .await
         .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))??
     };
-    let (delivery, reason, tool) = if action == ScheduleAction::CreateTicket {
-        (AiRunDelivery::Queued, None, None)
+    let (delivery, failure, tool, pending) = if action == ScheduleAction::CreateTicket {
+        (AiRunDelivery::Queued, None, None, None)
     } else {
         match deliver_one(
             &state,
@@ -446,21 +449,24 @@ pub(crate) async fn run_ai(
         .await
         {
             DeliveryAttempt::Accepted { completed, worker } => {
-                watch_manual_turn(&state, &reference, &ticket.qualified_id, completed, worker);
                 let tool = permissions::effective_ai_settings(&state, Some(&settings))
                     .await
                     .ok()
                     .map(|defaults| selected_ai(&command, &defaults).0);
-                (AiRunDelivery::Started, None, tool)
+                (
+                    AiRunDelivery::Started,
+                    None,
+                    tool,
+                    Some((completed, worker)),
+                )
             }
-            DeliveryAttempt::AwaitClaim => {
-                note_manual_failure(&state, &reference, &ticket.qualified_id, "ticket_claimed");
-                (AiRunDelivery::Failed, Some("ticket_claimed"), None)
-            }
-            DeliveryAttempt::Failed(DeliveryFailure { reason, .. }) => {
-                note_manual_failure(&state, &reference, &ticket.qualified_id, reason);
-                (AiRunDelivery::Failed, Some(reason), None)
-            }
+            DeliveryAttempt::AwaitClaim => (
+                AiRunDelivery::Failed,
+                Some(DeliveryFailure::preparation("ticket_claimed", false)),
+                None,
+                None,
+            ),
+            DeliveryAttempt::Failed(failure) => (AiRunDelivery::Failed, Some(failure), None, None),
         }
     };
     state.commands.replace_project(
@@ -470,7 +476,7 @@ pub(crate) async fn run_ai(
     );
     let run = state
         .commands
-        .record_launch_for(
+        .record_launch_with_failure_for(
             &checkout.id,
             &command_id,
             crate::commands::CommandLaunch {
@@ -481,14 +487,28 @@ pub(crate) async fn run_ai(
                 terminal_id: None,
                 terminal_label: None,
             },
+            failure.map(DeliveryFailure::diagnostic),
         )
-        .map_err(invalid)?;
+        .map_err(invalid);
+    if let Some(failure) = failure {
+        note_manual_failure(&state, &reference, &ticket.qualified_id, failure);
+    }
+    if let Some((completed, worker)) = pending {
+        watch_manual_turn(
+            &state,
+            &reference,
+            &ticket.qualified_id,
+            run.as_ref().ok().map(|run| run.id.clone()),
+            completed,
+            worker,
+        );
+    }
     Ok(Json(AiRunView {
         action,
         delivery,
-        reason,
+        reason: failure.map(|failure| failure.reason),
         ticket,
-        run,
+        run: run?,
     }))
 }
 
@@ -498,6 +518,7 @@ fn watch_manual_turn(
     state: &AppState,
     reference: &str,
     ticket_id: &str,
+    run_id: Option<String>,
     completed: tokio::sync::oneshot::Receiver<DrivenTurnCompletion>,
     worker: String,
 ) {
@@ -505,13 +526,17 @@ fn watch_manual_turn(
     let reference = reference.to_owned();
     let ticket_id = ticket_id.to_owned();
     tokio::spawn(async move {
-        if matches!(
-            completed.await,
-            Ok(DrivenTurnCompletion::Succeeded | DrivenTurnCompletion::Interrupted)
-        ) {
-            return;
+        let failure = match completed.await {
+            Ok(DrivenTurnCompletion::Succeeded | DrivenTurnCompletion::Interrupted) => return,
+            Ok(DrivenTurnCompletion::Failed(limit)) => DeliveryFailure::accepted_turn(limit),
+            _ => DeliveryFailure::uncertain(),
+        };
+        if let Some(run_id) = run_id {
+            state
+                .commands
+                .set_delivery_failure(&run_id, failure.diagnostic());
         }
-        note_manual_failure(&state, &reference, &ticket_id, "ai_turn_failed");
+        note_manual_failure(&state, &reference, &ticket_id, failure);
         if let Ok((entry, native_id)) = claims::checkout_claim_entry(&state, &reference, &ticket_id)
         {
             if let Ok(Some(ticket)) = entry.resolve(&native_id) {
@@ -525,7 +550,12 @@ fn watch_manual_turn(
     });
 }
 
-fn note_manual_failure(state: &AppState, reference: &str, ticket_id: &str, reason: &str) {
+fn note_manual_failure(
+    state: &AppState,
+    reference: &str,
+    ticket_id: &str,
+    failure: DeliveryFailure,
+) {
     let Ok((entry, native_id)) = claims::checkout_claim_entry(state, reference, ticket_id) else {
         return;
     };
@@ -539,7 +569,14 @@ fn note_manual_failure(state: &AppState, reference: &str, ticket_id: &str, reaso
         crate::now(),
         hotsheet_model::NoteKind::Regular,
         ops::NoteMetadataInput {
-            summary: Some("AI command session did not start".into()),
+            summary: Some(
+                match failure.stage {
+                    CommandDeliveryStage::Preparation => "AI command session did not start",
+                    CommandDeliveryStage::AcceptedTurn => "AI command turn failed",
+                    CommandDeliveryStage::Uncertain => "AI command turn outcome is uncertain",
+                }
+                .into(),
+            ),
             actor: Some(hotsheet_model::NoteActor {
                 role: hotsheet_model::AttachmentActorRole::System,
                 id: Some("hotsheet-command-runner".into()),
@@ -547,7 +584,8 @@ fn note_manual_failure(state: &AppState, reference: &str, ticket_id: &str, reaso
             ..ops::NoteMetadataInput::default()
         },
         format!(
-            "The AI command's session could not take this ticket ({reason}). The ticket stays queued for any worker."
+            "{} The ticket stays queued for any worker.",
+            failure.description()
         ),
     ) {
         state.changed_in(&entry, "note_added", &ticket);
@@ -756,6 +794,7 @@ fn process_sub_day(
                             != ScheduleAction::CreateTicket)
                             .then_some(false),
                         delivery_retry: None,
+                        delivery_failure: None,
                     });
                     if record.history.len() > command_schedules::HISTORY_LIMIT {
                         record.history.remove(0);
@@ -861,6 +900,7 @@ pub(crate) fn process_checkout(
                         != ScheduleAction::CreateTicket)
                         .then_some(false),
                     delivery_retry: None,
+                    delivery_failure: None,
                 });
                 if record.history.len() > command_schedules::HISTORY_LIMIT {
                     record.history.remove(0);
@@ -903,21 +943,84 @@ enum DeliveryAttempt {
 struct DeliveryFailure {
     reason: &'static str,
     retryable: bool,
+    stage: CommandDeliveryStage,
+    provider_limit: Option<ProviderLimit>,
 }
 
 impl DeliveryFailure {
-    fn retry(reason: &'static str) -> DeliveryAttempt {
-        DeliveryAttempt::Failed(Self {
+    fn preparation(reason: &'static str, retryable: bool) -> Self {
+        Self {
             reason,
+            retryable,
+            stage: CommandDeliveryStage::Preparation,
+            provider_limit: None,
+        }
+    }
+
+    fn accepted_turn(provider_limit: Option<ProviderLimit>) -> Self {
+        Self {
+            reason: "ai_turn_failed",
             retryable: true,
-        })
+            stage: CommandDeliveryStage::AcceptedTurn,
+            provider_limit,
+        }
+    }
+
+    fn uncertain() -> Self {
+        Self {
+            reason: "ai_turn_uncertain",
+            retryable: false,
+            stage: CommandDeliveryStage::Uncertain,
+            provider_limit: None,
+        }
+    }
+
+    fn diagnostic(self) -> CommandDeliveryFailure {
+        CommandDeliveryFailure {
+            stage: self.stage,
+            reason: self.reason.into(),
+            provider_limit: self.provider_limit,
+        }
+    }
+
+    fn description(self) -> String {
+        let stage = match self.stage {
+            CommandDeliveryStage::Preparation => {
+                "The AI command session could not take this ticket"
+            }
+            CommandDeliveryStage::AcceptedTurn => {
+                "The AI session accepted the command, but its turn failed"
+            }
+            CommandDeliveryStage::Uncertain => {
+                "The host could not confirm whether the AI command turn finished"
+            }
+        };
+        let mut message = format!("{stage} ({}).", self.reason);
+        if let Some(limit) = self.provider_limit {
+            let reason = match limit.kind {
+                ProviderLimitKind::RateLimit => "a request rate limit",
+                ProviderLimitKind::UsageLimit => "an account usage limit",
+            };
+            message.push_str(&format!(" The provider reported {reason}."));
+            if let Some(reset) = limit
+                .resets_at_ms
+                .and_then(|ms| {
+                    OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).ok()
+                })
+                .and_then(|reset| reset.format(&Rfc3339).ok())
+            {
+                message.push_str(&format!(" The provider reported a reset at {reset}."));
+            }
+        }
+        message
+    }
+
+    fn retry(reason: &'static str) -> DeliveryAttempt {
+        DeliveryAttempt::Failed(Self::preparation(reason, true))
     }
 
     fn stop(reason: &'static str) -> DeliveryAttempt {
-        DeliveryAttempt::Failed(Self {
-            reason,
-            retryable: false,
-        })
+        DeliveryAttempt::Failed(Self::preparation(reason, false))
     }
 
     fn from_api(reason: &'static str, error: ApiError) -> DeliveryAttempt {
@@ -1154,7 +1257,6 @@ enum DeliveryChange {
     Failed {
         failure: DeliveryFailure,
         now_ms: i64,
-        accepted: bool,
     },
     Uncertain,
 }
@@ -1212,18 +1314,18 @@ fn set_delivery_outcome(
             DeliveryChange::Accepted if item.outcome == OccurrenceOutcome::DeliveryDispatching => {
                 item.outcome = OccurrenceOutcome::Delivered;
             }
-            DeliveryChange::Failed {
-                failure,
-                now_ms,
-                accepted,
-            } if if accepted {
-                item.outcome == OccurrenceOutcome::Delivered && item.turn_completed == Some(false)
-            } else {
-                item.outcome == OccurrenceOutcome::DeliveryDispatching || item.delivery_due(now_ms)
-            } =>
+            DeliveryChange::Failed { failure, now_ms }
+                if if failure.stage == CommandDeliveryStage::AcceptedTurn {
+                    item.outcome == OccurrenceOutcome::Delivered
+                        && item.turn_completed == Some(false)
+                } else {
+                    item.outcome == OccurrenceOutcome::DeliveryDispatching
+                        || item.delivery_due(now_ms)
+                } =>
             {
                 item.outcome = OccurrenceOutcome::DeliveryFailed;
                 item.delivery_retry = Some(delivery_retry(item.delivery_retry, failure, now_ms));
+                item.delivery_failure = Some(failure.diagnostic());
             }
             DeliveryChange::Uncertain
                 if item.outcome == OccurrenceOutcome::Delivered
@@ -1231,6 +1333,7 @@ fn set_delivery_outcome(
             {
                 item.outcome = OccurrenceOutcome::DeliveryUncertain;
                 item.delivery_retry = None;
+                item.delivery_failure = Some(DeliveryFailure::uncertain().diagnostic());
             }
             _ => return Ok(None),
         }
@@ -1272,6 +1375,7 @@ fn mark_turn_completed(
         }
         item.turn_completed = Some(true);
         item.delivery_retry = None;
+        item.delivery_failure = None;
         if write_records(settings, &prior, &next).is_ok() {
             return Ok(true);
         }
@@ -1313,8 +1417,10 @@ fn reconcile_interrupted_checkout(state: &AppState, reference: &str) -> Result<(
                     if completed {
                         item.outcome = command_schedules::OccurrenceOutcome::Delivered;
                         item.turn_completed = Some(true);
+                        item.delivery_failure = None;
                     } else {
                         item.outcome = command_schedules::OccurrenceOutcome::DeliveryUncertain;
+                        item.delivery_failure = Some(DeliveryFailure::uncertain().diagnostic());
                     }
                     item.delivery_retry = None;
                     if !completed {
@@ -1378,9 +1484,12 @@ fn note_delivery_failure(
     ticket_id: &str,
     failure: DeliveryFailure,
     retry: DeliveryRetry,
+    previous: Option<&CommandDeliveryFailure>,
 ) {
     if failure.reason == "ticket_inactive"
-        || (retry.failure_count > 1 && retry.retry_after_ms.is_some())
+        || (retry.failure_count > 1
+            && retry.retry_after_ms.is_some()
+            && (failure.provider_limit.is_none() || previous == Some(&failure.diagnostic())))
     {
         return;
     }
@@ -1401,7 +1510,6 @@ fn note_delivery_failure(
             "Automatic retries have stopped. Review the failure and resume this exact ticket manually.",
         )
     };
-    let reason = failure.reason;
     let note = ops::add_note_with_metadata(
         &entry.store,
         &ticket.id,
@@ -1416,7 +1524,7 @@ fn note_delivery_failure(
             }),
             ..ops::NoteMetadataInput::default()
         },
-        format!("The scheduled AI command could not be delivered ({reason}). {guidance}"),
+        format!("{} {guidance}", failure.description()),
     );
     if let Ok(ticket) = note {
         state.changed_in(&entry, "note_added", &ticket);
@@ -1482,7 +1590,6 @@ async fn deliver_pending_at(
                     DeliveryChange::Failed {
                         failure,
                         now_ms: now_ms.max(Timestamp::now().as_millisecond()),
-                        accepted: false,
                     },
                     Some(failure),
                     None,
@@ -1498,7 +1605,14 @@ async fn deliver_pending_at(
             if let Some(updated) = updated {
                 emit_changed(state, &checkout.id, &record.schedule.command_id);
                 if let (Some(failure), Some(retry)) = (failure, updated.delivery_retry) {
-                    note_delivery_failure(state, reference, ticket_id, failure, retry);
+                    note_delivery_failure(
+                        state,
+                        reference,
+                        ticket_id,
+                        failure,
+                        retry,
+                        item.delivery_failure.as_ref(),
+                    );
                 }
             }
             if let Some((completed, worker)) = completed {
@@ -1506,6 +1620,7 @@ async fn deliver_pending_at(
                 let reference = reference.to_owned();
                 let command_id = record.schedule.command_id.clone();
                 let ticket_id = ticket_id.to_owned();
+                let previous_failure = item.delivery_failure.clone();
                 tokio::spawn(async move {
                     let completion = completed.await;
                     if completion == Ok(DrivenTurnCompletion::Succeeded) {
@@ -1521,17 +1636,18 @@ async fn deliver_pending_at(
                         }
                     } else {
                         if let Ok((checkout, settings)) = checkout_settings(&state, &reference) {
-                            let failure = DeliveryFailure {
-                                reason: "ai_turn_failed",
-                                retryable: true,
-                            };
-                            let change = match completion {
-                                Ok(DrivenTurnCompletion::Failed) => DeliveryChange::Failed {
-                                    failure,
-                                    now_ms: now_ms.max(Timestamp::now().as_millisecond()),
-                                    accepted: true,
-                                },
-                                _ => DeliveryChange::Uncertain,
+                            let (change, failure) = match completion {
+                                Ok(DrivenTurnCompletion::Failed(limit)) => {
+                                    let failure = DeliveryFailure::accepted_turn(limit);
+                                    (
+                                        DeliveryChange::Failed {
+                                            failure,
+                                            now_ms: now_ms.max(Timestamp::now().as_millisecond()),
+                                        },
+                                        Some(failure),
+                                    )
+                                }
+                                _ => (DeliveryChange::Uncertain, None),
                             };
                             if let Ok(Some(updated)) = set_delivery_outcome(
                                 &settings,
@@ -1541,9 +1657,16 @@ async fn deliver_pending_at(
                                 change,
                             ) {
                                 emit_changed(&state, &checkout.id, &command_id);
-                                if let Some(retry) = updated.delivery_retry {
+                                if let (Some(failure), Some(retry)) =
+                                    (failure, updated.delivery_retry)
+                                {
                                     note_delivery_failure(
-                                        &state, &reference, &ticket_id, failure, retry,
+                                        &state,
+                                        &reference,
+                                        &ticket_id,
+                                        failure,
+                                        retry,
+                                        previous_failure.as_ref(),
                                     );
                                 } else {
                                     note_delivery_uncertain(&state, &reference, &ticket_id);
@@ -1666,6 +1789,7 @@ mod tests {
         turns: Arc<Mutex<Vec<String>>>,
         fail_prepare_once: Arc<AtomicBool>,
         fail_turn_once: Arc<AtomicBool>,
+        limit_once: Arc<Mutex<Option<ProviderLimit>>>,
         lose_turn_once: Arc<AtomicBool>,
     }
 
@@ -1673,6 +1797,7 @@ mod tests {
         tool: String,
         turns: Arc<Mutex<Vec<String>>>,
         fail_turn_once: Arc<AtomicBool>,
+        limit_once: Arc<Mutex<Option<ProviderLimit>>>,
         lose_turn_once: Arc<AtomicBool>,
     }
 
@@ -1696,6 +1821,7 @@ mod tests {
                 tool: request.tool,
                 turns: self.turns.clone(),
                 fail_turn_once: self.fail_turn_once.clone(),
+                limit_once: self.limit_once.clone(),
                 lose_turn_once: self.lose_turn_once.clone(),
             }))
         }
@@ -1716,6 +1842,18 @@ mod tests {
             self.turns.lock().unwrap().push(request.prompt.into());
             if self.lose_turn_once.swap(false, Ordering::SeqCst) {
                 return Err("synthetic provider connection lost during turn".into());
+            }
+            if let Some(limit) = self.limit_once.lock().unwrap().take() {
+                return Ok(hotsheet_aitools::TurnDone {
+                    reason: hotsheet_aitools::DoneReason::Failed {
+                        exit_code: 1,
+                        message: Some("synthetic-provider-output-must-stay-private".into()),
+                        error_type: None,
+                        provider_limit: Some(limit),
+                    },
+                    session_id: Some("synthetic-session".into()),
+                    session_cost_usd: None,
+                });
             }
             if self.fail_turn_once.swap(false, Ordering::SeqCst) {
                 return Ok(hotsheet_aitools::TurnDone {
@@ -2238,6 +2376,68 @@ mod tests {
         );
     }
 
+    fn synthetic_quota() -> ProviderLimit {
+        let reset = OffsetDateTime::now_utc() + Duration::hours(1);
+        ProviderLimit {
+            kind: ProviderLimitKind::UsageLimit,
+            resets_at_ms: Some(u64::try_from(reset.unix_timestamp()).unwrap() * 1_000),
+            refused_before_execution: false,
+        }
+    }
+
+    fn assert_safe_limit_note(store: &FsStore, limit: ProviderLimit) {
+        let ticket = ops::query(store, &TicketQuery::default())
+            .unwrap()
+            .remove(0);
+        assert_eq!(ticket.claimed_by, None);
+        let notes = ticket
+            .notes
+            .iter()
+            .map(|note| note.text.as_str())
+            .collect::<Vec<_>>();
+        let note = notes
+            .iter()
+            .find(|note| note.contains("its turn failed"))
+            .unwrap();
+        assert!(note.contains("account usage limit"));
+        let reset = OffsetDateTime::from_unix_timestamp(
+            i64::try_from(limit.resets_at_ms.unwrap() / 1_000).unwrap(),
+        )
+        .unwrap()
+        .format(&Rfc3339)
+        .unwrap();
+        assert!(note.contains(&reset), "{note}");
+        assert!(
+            !notes
+                .iter()
+                .any(|note| note.contains("synthetic-provider-output-must-stay-private"))
+        );
+    }
+
+    #[tokio::test]
+    async fn hs2_tb7whr_scheduled_turn_records_limit_and_preserves_retry_and_release() {
+        let (_root, state, checkout, settings, store) = fixture();
+        let backend = ScheduledFakeDrive::default();
+        let limit = synthetic_quota();
+        *backend.limit_once.lock().unwrap() = Some(limit);
+        let state = with_scheduled_backend(state, backend);
+        let (ticket_id, _) = due_ticket(&state, &checkout, &settings, ScheduleAction::NewAiSession);
+        deliver_pending(&state, &checkout).await.unwrap();
+        let item =
+            wait_for_failed_delivery(&settings, &store, OccurrenceOutcome::DeliveryFailed).await;
+        assert_eq!(item.ticket_id.as_deref(), Some(ticket_id.as_str()));
+        assert_eq!(
+            item.delivery_failure,
+            Some(DeliveryFailure::accepted_turn(Some(limit)).diagnostic())
+        );
+        assert_eq!(item.delivery_retry.unwrap().failure_count, 1);
+        assert!(
+            item.delivery_retry.unwrap().retry_after_ms.unwrap()
+                < i64::try_from(limit.resets_at_ms.unwrap()).unwrap()
+        );
+        assert_safe_limit_note(&store, limit);
+    }
+
     async fn wait_for_failed_delivery(
         settings: &Settings,
         store: &FsStore,
@@ -2328,6 +2528,10 @@ mod tests {
             wait_for_failed_delivery(&settings, &store, OccurrenceOutcome::DeliveryUncertain).await;
         assert_eq!(item.ticket_id.as_deref(), Some(ticket_id.as_str()));
         assert_eq!(item.delivery_retry, None);
+        assert_eq!(
+            item.delivery_failure,
+            Some(DeliveryFailure::uncertain().diagnostic())
+        );
         reconcile_interrupted_checkout(&state, &checkout).unwrap();
         deliver_pending_at(&state, &checkout, i64::MAX)
             .await
@@ -3166,6 +3370,13 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["delivery"], "failed");
         assert_eq!(body["reason"], "ai_handoff_failed");
+        assert_eq!(
+            body["run"]["delivery_failure"],
+            json!({
+                "stage": "preparation",
+                "reason": "ai_handoff_failed",
+            })
+        );
         let ticket = ops::query(&store, &TicketQuery::default())
             .unwrap()
             .remove(0);
@@ -3176,6 +3387,51 @@ mod tests {
                 .iter()
                 .any(|note| note.text.contains("ai_handoff_failed"))
         );
+    }
+
+    #[tokio::test]
+    async fn hs2_tb7whr_manual_run_history_reports_accepted_provider_limit() {
+        let (_root, state, checkout, settings, store) = fixture();
+        set_command_action(&settings, Some("new_ai_session"));
+        let backend = ScheduledFakeDrive::default();
+        let limit = synthetic_quota();
+        *backend.limit_once.lock().unwrap() = Some(limit);
+        let router = crate::app(with_scheduled_backend(state, backend));
+        let (status, launched) = send_json(
+            &router,
+            "POST",
+            &format!("/checkouts/{checkout}/commands/daily-summary/ai-run"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{launched}");
+        assert_eq!(launched["delivery"], "started");
+        let history = format!("/checkouts/{checkout}/command-runs");
+        let saved = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            loop {
+                let (_, runs) = send_json(&router, "GET", &history, None).await;
+                let released = ops::query(&store, &TicketQuery::default()).unwrap()[0]
+                    .claimed_by
+                    .is_none();
+                if released && !runs[0]["delivery_failure"].is_null() {
+                    break runs[0].clone();
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("failed turn releases its claim and updates its run");
+        assert_eq!(saved["id"], launched["run"]["id"]);
+        assert_eq!(
+            saved["delivery_failure"],
+            json!(DeliveryFailure::accepted_turn(Some(limit)).diagnostic())
+        );
+        assert!(
+            !saved
+                .to_string()
+                .contains("synthetic-provider-output-must-stay-private")
+        );
+        assert_safe_limit_note(&store, limit);
     }
 
     /// HS2-17Y2EC: an inheriting schedule follows its command's action, an explicit override

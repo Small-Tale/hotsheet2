@@ -1353,6 +1353,12 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   `delivery_uncertain` on the same qualified occurrence ticket; the scheduler does not
   send it again. A person or agent inspects that ticket and the provider session before
   resuming work (HS2-NR0VRF). The schedule editor is tracked by HS2-17663F.
+  A failed delivery records its stage in manual AI command history or the scheduled
+  occurrence. The stage distinguishes preparation, a failed accepted turn, and an
+  unconfirmed turn. For a typed provider limit, the history and ticket note record
+  the limit category and any verified provider reset time. Ticket notes and delivery
+  diagnostics omit provider output. The reset is diagnostic and does not set retry
+  timing (HS2-TB7WHR).
   **Scheduled commands in the sidebar (HS2-MA31ZN).** An AI command with an active
   schedule (saved and not paused) is hidden from the project sidebar by default, since
   its schedule runs it. Its **Edit Command** dialog has a **Show in sidebar while

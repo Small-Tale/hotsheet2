@@ -108,6 +108,7 @@ import type {
   TrashSettings,
   TtsVoice,
 } from './api';
+import { isCommandDeliveryFailure } from './command-schedules';
 import type { CompatibilityRange, ServerCompatibility } from './compatibility';
 import { isRecord } from './json-value';
 import type { PermissionAutomation, PermissionRule, PermissionSecretSuggestion } from './permission-notifications';
@@ -1795,7 +1796,12 @@ const parseCommandLaunch = shape<NonNullable<CommandRun['launch']>>(
 export const parseCommandRun = shape<CommandRun>(
   'command run',
   { id: isString, command_id: isString, state: isString, output: listOf(isObject) },
-  { exit_code: isNumber, started_at: isString, launch: parseCommandLaunch.check },
+  {
+    exit_code: isNumber,
+    started_at: isString,
+    launch: parseCommandLaunch.check,
+    delivery_failure: isCommandDeliveryFailure,
+  },
 );
 
 /** `POST /checkouts/{reference}/commands/{id}/ai-run` (HS2-17Y2EC). */

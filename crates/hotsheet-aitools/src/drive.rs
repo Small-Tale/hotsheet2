@@ -73,6 +73,8 @@ pub enum DoneReason {
         /// A typed limit the tool reported for this failure (HS2-86MK1Y), one of the
         /// error types `stuck_causes::is_usage_limit` accepts; `None` for any other failure.
         error_type: Option<String>,
+        /// Safe structured context for diagnostics (HS2-TB7WHR).
+        provider_limit: Option<hotsheet_ticketing::sync_ai::ProviderLimit>,
     },
     Interrupted,
 }
@@ -84,6 +86,7 @@ impl DoneReason {
             exit_code,
             message: (!message.trim().is_empty()).then(|| message.trim().to_owned()),
             error_type: None,
+            provider_limit: None,
         }
     }
 

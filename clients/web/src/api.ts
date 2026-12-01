@@ -1,7 +1,13 @@
 import { browserRandomId } from './browser-id';
 import { isTicketCollectionRead, responseChangeCursor, ticketReadCursors } from './change-read-gap';
 import { ciClearQuery } from './ci-runs';
-import { parseSchedulePreview, parseScheduleView, parseScheduleViews, type ScheduleInput } from './command-schedules';
+import {
+  type CommandDeliveryFailure,
+  parseSchedulePreview,
+  parseScheduleView,
+  parseScheduleViews,
+  type ScheduleInput,
+} from './command-schedules';
 import { type FeatureSettingsChange, parseFeatureSettings } from './feature-areas';
 import { parseHostCpuFrame } from './host-cpu-feed';
 import { type HostHealthConfiguredThresholds, parseHostHealth, parseHostHealthThresholds } from './host-health';
@@ -1816,6 +1822,7 @@ export interface CommandRun {
   output: CommandOutputLine[];
   started_at?: string;
   launch?: CommandLaunch;
+  delivery_failure?: CommandDeliveryFailure;
 }
 /** An AI command run through its configured action (HS2-17Y2EC). */
 export interface AiCommandRun {

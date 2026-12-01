@@ -211,6 +211,7 @@ impl SpawnTurnHandle {
             exit_code,
             message: failure.as_ref().and_then(|failure| failure.message.clone()),
             error_type: failure.and_then(|failure| failure.error_type.map(str::to_owned)),
+            provider_limit: None,
         }
     }
 }
