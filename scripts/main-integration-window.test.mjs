@@ -1532,6 +1532,261 @@ test('HS2-GT57BQ promotion is refused once main moved and no longer fast-forward
   }
 });
 
+const ownerRef = 'refs/hotsheet/integration-owner';
+const publication = (repo, env, ...args) =>
+  run('node', ['scripts/main-integration-window.mjs', 'publication', ...args], repo, env);
+const remoteRef = (f, name) => run('git', ['rev-parse', name], f.remote, f.env);
+const managed = (repo, env) => run('git', ['config', '--local', 'hotsheet.managedPublication', 'true'], repo, env);
+
+function independentClone(f) {
+  const other = resolve(f.root, 'independent');
+  run('git', ['clone', '-q', f.remote, other], f.root, f.env);
+  run('git', ['config', 'user.name', 'Second Synthetic Writer'], other, f.env);
+  run('git', ['config', 'user.email', 'second@invalid.example'], other, f.env);
+  run('git', ['config', 'core.hooksPath', '.githooks'], other, f.env);
+  return other;
+}
+
+test('HS2-BZ36JS only one independent clone can claim an empty managed owner ref', { timeout: 60_000 }, async () => {
+  const f = fixture();
+  try {
+    gated(f);
+    const other = independentClone(f);
+    for (const repo of [f.repo, other]) managed(repo, f.env);
+    const contenders = [f.repo, other].map((repo) =>
+      runAsync('node', ['scripts/main-integration-window.mjs', 'publication', 'claim', 'unowned'], repo, f.env),
+    );
+    const results = await Promise.all(contenders.map((child) => child.completed));
+    assert.equal(results.filter(({ code }) => code === 0).length, 1, JSON.stringify(results));
+    const winner = results[0].code === 0 ? f.repo : other;
+    const status = JSON.parse(publication(winner, f.env, 'status'));
+    assert.equal(status.refs[ownerRef], remoteRef(f, ownerRef));
+    assert.equal(status.marker.owner, status.localOwner);
+    assert.equal(status.marker.publication, null);
+  } finally {
+    f.dispose();
+  }
+});
+
+test(
+  'HS2-BZ36JS an explicit takeover fences a prior owner during a green local gate',
+  { timeout: 90_000 },
+  async () => {
+    const f = fixture();
+    const hold = resolve(f.root, 'managed-hold');
+    let oldWriter;
+    try {
+      gated(f);
+      const other = independentClone(f);
+      const base = remoteRef(f, 'refs/heads/main');
+      for (const repo of [f.repo, other]) managed(repo, f.env);
+      publication(f.repo, f.env, 'claim', 'unowned');
+      const before = remoteRef(f, ownerRef);
+      commit(f.repo, 'old-writer', f.env);
+      run('bash', ['scripts/check.sh'], f.repo, f.env);
+      put(hold, 'hold');
+      oldWriter = runAsync('bash', ['scripts/push.sh'], f.repo, { ...f.env, HS2_TEST_HOLD: hold });
+      await waitForFile(f.env.HS2_TEST_STARTED, oldWriter);
+      publication(other, f.env, 'claim', before);
+      const takeover = remoteRef(f, ownerRef);
+      assert.notEqual(takeover, before);
+      rmSync(hold);
+      const rejected = await oldWriter.completed;
+      assert.notEqual(rejected.code, 0, rejected.output);
+      assert.match(rejected.output, /does not own managed publication/);
+      assert.equal(remoteRef(f, 'refs/heads/main'), base);
+      assert.equal(remoteRef(f, ownerRef), takeover);
+      assert.throws(() => publication(f.repo, f.env, 'claim', before), /marker changed/);
+      commit(other, 'new-writer', f.env);
+      const head = run('git', ['rev-parse', 'HEAD'], other, f.env);
+      gated(f, [], f.env, other);
+      const status = JSON.parse(publication(other, f.env, 'status'));
+      assert.notEqual(status.refs[ownerRef], takeover);
+      assert.equal(status.refs['refs/heads/main'], head);
+      assert.deepEqual(status.marker.publication, { target: 'refs/heads/main', head });
+      // Exact local gates are still enforced in managed mode.
+      commit(other, 'not-gated', f.env);
+      assert.throws(() => run('bash', ['scripts/push.sh'], other, f.env), /gate.+(pass|receipt)/s);
+      assert.equal(remoteRef(f, ownerRef), status.refs[ownerRef]);
+    } finally {
+      rmSync(hold, { force: true });
+      if (oldWriter) await oldWriter.completed;
+      f.dispose();
+    }
+  },
+);
+
+test(
+  'HS2-BZ36JS Git fences a takeover at transport and a crashed writer can be recovered',
+  { timeout: 90_000 },
+  async () => {
+    const f = fixture();
+    const hold = resolve(f.root, 'hold-final-push');
+    const firstStarted = f.env.HS2_TEST_STARTED;
+    const publisher = (repo) =>
+      runAsync('bash', ['scripts/push.sh'], repo, { ...f.env, HS2_TEST_MANAGED_PUSH_HOLD: hold });
+    let running;
+    try {
+      gated(f);
+      const base = remoteRef(f, 'refs/heads/main');
+      const other = independentClone(f);
+      for (const repo of [f.repo, other]) managed(repo, f.env);
+      put(
+        resolve(f.remote, 'hooks/pre-receive'),
+        `#!/bin/sh
+if [ -n "$HS2_TEST_MANAGED_PUSH_HOLD" ]; then
+  while read -r old next ref; do
+    if [ "$ref" = refs/heads/main ]; then
+      echo "$$" > "$HS2_TEST_STARTED"
+      while [ -f "$HS2_TEST_MANAGED_PUSH_HOLD" ]; do sleep 0.1; done
+    fi
+  done
+fi
+`,
+        true,
+      );
+      publication(f.repo, f.env, 'claim', 'unowned');
+      const first = remoteRef(f, ownerRef);
+      commit(f.repo, 'recoverable-work', f.env);
+      run('bash', ['scripts/check.sh'], f.repo, f.env);
+      put(hold, 'hold');
+      running = publisher(f.repo);
+      await waitForFile(firstStarted, running);
+      // The local window has already verified the paired args. Only the exact
+      // remote Git lease can stop this otherwise fast-forwarding code update.
+      publication(other, f.env, 'claim', first);
+      const replacement = remoteRef(f, ownerRef);
+      rmSync(hold);
+      const rejected = await running.completed;
+      assert.notEqual(rejected.code, 0, rejected.output);
+      assert.match(rejected.output, /cannot lock ref ['"]?refs\/hotsheet\/integration-owner|atomic transaction failed/);
+      assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [replacement, base]);
+
+      rmSync(firstStarted);
+      commit(other, 'crashed-work', f.env);
+      run('bash', ['scripts/check.sh'], other, f.env);
+      put(hold, 'hold');
+      running = publisher(other);
+      await waitForFile(firstStarted, running);
+      const receiveHookPid = Number(readFileSync(firstStarted, 'utf8'));
+      assert.ok(receiveHookPid > 0);
+      process.kill(-running.child.pid, 'SIGKILL');
+      process.kill(receiveHookPid, 'SIGKILL');
+      assert.notEqual((await running.completed).code, 0);
+      assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [replacement, base]);
+      rmSync(hold);
+      // Taking over an abandoned remote marker does not need the dead clone's
+      // local window, its clock, or a redundant write to main.
+      publication(f.repo, f.env, 'claim', replacement);
+      const recovered = remoteRef(f, ownerRef);
+      assert.notEqual(recovered, replacement);
+      gated(f);
+      assert.notEqual(remoteRef(f, ownerRef), recovered);
+      assert.equal(remoteRef(f, 'refs/heads/main'), run('git', ['rev-parse', 'HEAD'], f.repo, f.env));
+    } finally {
+      rmSync(hold, { force: true });
+      if (running) await running.completed;
+      f.dispose();
+    }
+  },
+);
+
+test('HS2-BZ36JS managed staging and promotion pair exact ref updates and reject stale green SHA', () => {
+  const f = fixture();
+  try {
+    gated(f);
+    managed(f.repo, f.env);
+    publication(f.repo, f.env, 'claim', 'unowned');
+    const original = remoteRef(f, ownerRef);
+    const main = remoteRef(f, 'refs/heads/main');
+    stagedPool(f, stagedLedger('ci', main));
+    run('git', ['switch', '-qc', 'integration'], f.repo, f.env);
+    commit(f.repo, 'stage-one', f.env);
+    const first = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+    const stage = () =>
+      run('bash', ['scripts/push.sh', '--staged', ...integrator, '--gate-arg', '--smoke'], f.repo, f.env);
+    const promote = (head) => run('bash', ['scripts/push.sh', '--promote', head, ...integrator], f.repo, f.env);
+    assert.throws(
+      () => run('git', ['push', 'origin', 'HEAD:integration'], f.repo, f.env),
+      /paired origin owner marker/,
+    );
+    stage();
+    const firstMarker = remoteRef(f, ownerRef);
+    assert.notEqual(firstMarker, original);
+    assert.equal(remoteRef(f, 'refs/heads/integration'), first);
+    assert.equal(remoteRef(f, 'refs/heads/main'), main);
+    assert.throws(() => promote(first), /No green staged batch/);
+    assert.throws(() => run('git', ['push', 'origin', ':integration'], f.repo, f.env), /paired origin owner marker/);
+
+    // Rebuilding an unpromoted staging tip still works, with its exact lease.
+    run('git', ['reset', '-q', '--hard', main], f.repo, f.env);
+    commit(f.repo, 'stage-two', f.env);
+    const second = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+    stage();
+    const secondMarker = remoteRef(f, ownerRef);
+    assert.notEqual(secondMarker, firstMarker);
+    assert.equal(remoteRef(f, 'refs/heads/integration'), second);
+    stagedPool(f, stagedLedger('green', first));
+    assert.throws(() => promote(first), /exact green SHA to remain on origin integration/);
+    assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [secondMarker, main]);
+    stagedPool(f, stagedLedger('green', second));
+    // CI can be green while the remote still rejects the compound update.
+    const hook = resolve(f.remote, 'hooks/update');
+    put(
+      hook,
+      `#!/bin/sh
+[ "$1" != refs/heads/main ]
+`,
+      true,
+    );
+    assert.throws(() => promote(second), /hook declined|failed/);
+    assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [secondMarker, main]);
+    rmSync(hook);
+    promote(second);
+    const status = JSON.parse(publication(f.repo, f.env, 'status'));
+    assert.equal(status.refs['refs/heads/main'], second);
+    assert.deepEqual(status.marker.publication, { target: 'refs/heads/main', head: second });
+    promote(second);
+    assert.equal(remoteRef(f, ownerRef), status.refs[ownerRef]);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('HS2-BZ36JS unavailable atomic support still allows local edits and handoffs', () => {
+  const f = fixture();
+  try {
+    gated(f);
+    managed(f.repo, f.env);
+    const base = remoteRef(f, 'refs/heads/main');
+    const target = () => run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+    run('git', ['config', 'receive.advertiseAtomic', 'false'], f.remote, f.env);
+    assert.throws(() => publication(f.repo, f.env, 'claim', 'unowned'), /atomic push/);
+    assert.throws(() => remoteRef(f, ownerRef));
+    run('git', ['config', 'receive.advertiseAtomic', 'true'], f.remote, f.env);
+    publication(f.repo, f.env, 'claim', 'unowned');
+    const owner = remoteRef(f, ownerRef);
+    commit(f.repo, '.hotsheet2/groups/synthetic.json', f.env);
+    // The automatic registry exemption must not publish the protected ref.
+    assert.throws(() => run('git', ['push', 'origin', 'main'], f.repo, f.env), /paired origin owner marker/);
+    assert.throws(() => run('git', ['push', f.remote, 'main'], f.repo, f.env), /paired origin owner marker/);
+    run('git', ['push', 'origin', 'HEAD:refs/heads/merge-pending/HS2-SYNTHETIC'], f.repo, f.env);
+    assert.equal(remoteRef(f, 'refs/heads/merge-pending/HS2-SYNTHETIC'), target());
+    run('git', ['config', 'receive.advertiseAtomic', 'false'], f.remote, f.env);
+    assert.throws(() => gated(f), /atomic push/);
+    assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [owner, base]);
+    run('git', ['remote', 'set-url', 'origin', resolve(f.root, 'offline.git')], f.repo, f.env);
+    const beforeOffline = target();
+    commit(f.repo, 'offline-change', f.env);
+    run('bash', ['scripts/check.sh'], f.repo, f.env);
+    assert.notEqual(target(), beforeOffline);
+    assert.throws(() => run('bash', ['scripts/push.sh'], f.repo, f.env), /ls-remote failed/);
+    assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, 'refs/heads/main')], [owner, base]);
+  } finally {
+    f.dispose();
+  }
+});
+
 test('HS2-QP2AM2 a stalled Git launch is transient and the heartbeat skips it while the lease lasts', () => {
   // A launch that times out or is killed twice is a transient error that names the likely host stall.
   for (const stalled of [

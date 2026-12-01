@@ -10,6 +10,22 @@ main_remote_sha=''
 last_remote_ref=''
 last_local_sha=''
 last_remote_sha=''
+# HS2-BZ36JS: account for the pair before any gate exception, including registry-only pushes.
+config_status=0
+managed=$(git config --local --type=bool --get-all hotsheet.managedPublication) || config_status=$?
+if [[ "$config_status" -eq 1 && -z "$managed" ]]; then
+  managed=false
+elif [[ "$config_status" -ne 0 || ( "$managed" != true && "$managed" != false ) ]]; then
+  echo 'Set one valid local hotsheet.managedPublication boolean before publishing' >&2
+  exit 1
+fi
+protected_updates=0
+protected_ref=''
+protected_local_sha=''
+protected_remote_sha=''
+marker_updates=0
+marker_local_sha=''
+marker_remote_sha=''
 # HS2-9EGWC4, HS2-9PYNCN: Hot Sheet publishes its project group and milestone registries
 # (`.hotsheet2/groups/*.json`, `.hotsheet2/milestones/*.json`) by itself. A fast-forward whose
 # new commits touch only those data files, with no merge, skips the gate and the main-integration
@@ -35,6 +51,25 @@ registry_only_update() {
 }
 while read -r local_ref local_sha remote_ref remote_sha; do
   total_updates=$((total_updates + 1))
+  if [[ "$managed" == true ]]; then
+    case "$remote_ref" in
+      refs/heads/main|refs/heads/integration)
+        protected_updates=$((protected_updates + 1))
+        protected_ref="$remote_ref"
+        protected_local_sha="$local_sha"
+        protected_remote_sha="$remote_sha"
+        ;;
+      refs/hotsheet/integration-owner)
+        marker_updates=$((marker_updates + 1))
+        marker_local_sha="$local_sha"
+        marker_remote_sha="$remote_sha"
+        ;;
+      refs/hotsheet/local-integration-owner)
+        echo 'A managed publication clone identity stays local' >&2
+        exit 1
+        ;;
+    esac
+  fi
   if ! registry_only_update "$local_sha" "$remote_sha"; then
     registry_only=0
   fi
@@ -57,6 +92,23 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     main_remote_sha="$remote_sha"
   fi
 done
+if [[ "$managed" == true && ( "$protected_updates" -gt 0 || "$marker_updates" -gt 0 ) ]]; then
+  if [[ "$remote_name" == origin && "$marker_updates" -eq 1 ]]; then
+    if [[ "$total_updates" -eq 1 && "$protected_updates" -eq 0 && -z "${HOTSHEET_MAIN_WINDOW_TOKEN:-}" ]]; then
+      zsh -ic 'node scripts/main-integration-window.mjs verify-publication-claim "$@"' \
+        hotsheet-main-window "$remote_name" "$marker_remote_sha" "$marker_local_sha"
+      exit
+    fi
+    if [[ "$total_updates" -eq 2 && "$protected_updates" -eq 1 && -n "${HOTSHEET_MAIN_WINDOW_TOKEN:-}" ]]; then
+      zsh -ic 'node scripts/main-integration-window.mjs verify "$@"' \
+        hotsheet-main-window "$remote_name" "$protected_ref" "$protected_local_sha" "$protected_remote_sha" \
+        "$marker_remote_sha" "$marker_local_sha"
+      exit
+    fi
+  fi
+  echo 'Managed main and integration updates require scripts/push.sh and its paired origin owner marker' >&2
+  exit 1
+fi
 if [[ "$total_updates" -eq 0 && -z "${HOTSHEET_MAIN_WINDOW_TOKEN:-}" ]]; then
   exit 0
 fi

@@ -268,6 +268,10 @@ escalates attention without authorizing a red promotion; Project Settings also
 shows the current checkout's live cadence and last green promotion (HS2-NBDXPW).
 HS2-F9062F makes the shared Hot Sheet worker, dispatcher and integrator skills
 resolve that policy at safe boundaries while retaining mandatory gates.
+HS2-BZ36JS adds an opt-in cooperative Git publication fence for this checkout's
+`origin/main` and `origin/integration`. Offline editing, verification, and
+handoff preparation remain available. HS2-7J9J01 tracks cross-store ticket
+completion fencing.
 
 Dedicated Git ticket stores have a shipped CLI and project-statistics execution flow for
 attachment compaction (HS2-T2Q7KM, HS2-RFJ1GN). Its bounded plan also finds deleted

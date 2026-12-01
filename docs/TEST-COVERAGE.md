@@ -1538,6 +1538,14 @@ HS2-CD3D2T provides a checked-in root gate, gate-before-push command, and
 pre-commit/pre-push hooks. `scripts/git-hooks.test.mjs` uses temporary Git
 repositories to verify no duplicate gate during a push, gate failure before
 remote contact, direct main-push rejection, and staged whitespace rejection.
+HS2-BZ36JS adds two-independent-clone repository tests in
+`scripts/main-integration-window.test.mjs`. They exercise simultaneous first
+ownership, takeover during a held gate and at final transport, recovery from
+an abruptly stopped writer, paired origin code and marker updates, stale staging,
+a rejected promotion, missing atomic push capability, offline commits, and
+direct registry or staging push refusal. The existing
+gate and hook tests cover the unset opt-in. The tests use isolated bare
+repositories with no production remotes.
 HS2-BND42N adds `scripts/main-integration-options.test.mjs` for allowed targets
 and gate flags, `scripts/main-integration-authority.test.mjs` for live integrator,
 assignment, expiry and standalone decisions, and

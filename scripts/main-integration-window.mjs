@@ -12,6 +12,10 @@ import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.m
 
 const project = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ref = 'refs/hotsheet/main-integration-window';
+const publicationRef = 'refs/hotsheet/integration-owner';
+const publicationIdentityRef = 'refs/hotsheet/local-integration-owner';
+const mainRef = 'refs/heads/main';
+const stagingRef = 'refs/heads/integration';
 const zero = '0'.repeat(40);
 const leaseMs = 120_000;
 // HS2-RXYJ6G: tests shorten the renewal interval; production keeps 20 s against the 120 s lease.
@@ -509,12 +513,178 @@ async function ensureCommit(repo, remote, tip, ref, signal) {
 const isAncestor = (repo, ancestor, descendant) =>
   gitResult(repo, ['merge-base', '--is-ancestor', ancestor, descendant]).status === 0;
 
-async function preflight(repo, value, signal) {
-  assertSnapshot(repo, value);
-  const fetchUrls = git(repo, ['remote', 'get-url', '--all', value.remote]).split('\n');
-  const pushUrls = git(repo, ['remote', 'get-url', '--push', '--all', value.remote]).split('\n');
+function requireSingleRemote(repo, remote) {
+  const fetchUrls = git(repo, ['remote', 'get-url', '--all', remote]).split('\n');
+  const pushUrls = git(repo, ['remote', 'get-url', '--push', '--all', remote]).split('\n');
   if (fetchUrls.length !== 1 || pushUrls.length !== 1 || fetchUrls[0] !== pushUrls[0])
     throw new Error('Main reservation requires one matching fetch/push URL for the named remote');
+}
+
+// HS2-BZ36JS: this is an opt-in of cooperating clones, independent of the local writer window.
+function managedPublication(repo) {
+  const config = gitResult(repo, ['config', '--local', '--type=bool', '--get-all', 'hotsheet.managedPublication']);
+  if (config.status === 1 && !config.error && !config.signal && !config.stderr) return false;
+  const setting = config.stdout?.trim();
+  if (config.status !== 0 || !['true', 'false'].includes(setting))
+    throw new Error('Set one valid local hotsheet.managedPublication boolean before publishing');
+  return setting === 'true';
+}
+
+const ownerIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+
+function publicationOwner(repo, create = false) {
+  const read = () => gitResult(repo, ['rev-parse', '--verify', '--quiet', publicationIdentityRef]);
+  let resolved = read();
+  if (resolved.status === 1 && !resolved.error && !resolved.signal && !resolved.stderr) {
+    if (!create) return null;
+    const candidate = git(repo, ['hash-object', '-w', '--stdin'], randomUUID());
+    // If two linked worktrees initialize at once, they converge on the first clone identity.
+    gitResult(repo, ['update-ref', publicationIdentityRef, candidate, zero]);
+    resolved = read();
+  }
+  if (resolved.status !== 0) throw new Error('Cannot read local managed publication identity');
+  const identity = git(repo, ['cat-file', 'blob', resolved.stdout.trim()]);
+  if (!ownerIdPattern.test(identity)) throw new Error('Invalid local managed publication identity');
+  return identity;
+}
+
+async function publicationRefs(repo, signal) {
+  const lines = await child(repo, 'git', ['ls-remote', '--refs', 'origin', publicationRef, mainRef, stagingRef], {
+    output: true,
+    signal,
+    timeoutMs: 120_000,
+  });
+  const result = { [publicationRef]: null, [mainRef]: null, [stagingRef]: null };
+  for (const line of lines ? lines.split('\n') : []) {
+    const [oid, name, extra] = line.split('\t');
+    if (!fullSha.test(oid) || !Object.hasOwn(result, name) || result[name] || extra !== undefined)
+      throw new Error('Origin returned an invalid managed publication ref listing');
+    result[name] = oid;
+  }
+  return result;
+}
+
+function readPublicationMarker(repo, oid) {
+  if (!fullSha.test(oid)) throw new Error('Invalid managed publication marker SHA');
+  let value;
+  try {
+    value = JSON.parse(git(repo, ['show', '-s', '--format=%B', `${oid}^{commit}`]));
+  } catch (error) {
+    throw new Error('Cannot read the managed publication marker; inspect origin before recovery', { cause: error });
+  }
+  if (
+    !value ||
+    value.version !== 1 ||
+    !ownerIdPattern.test(value.owner) ||
+    !ownerIdPattern.test(value.generation) ||
+    !(
+      value.publication === null ||
+      ([mainRef, stagingRef].includes(value.publication?.target) && fullSha.test(value.publication?.head))
+    )
+  )
+    throw new Error('Origin has an invalid or unsupported managed publication marker');
+  return value;
+}
+
+function newPublicationMarker(repo, owner, previous, publication = null) {
+  const tree = git(repo, ['mktree'], '');
+  const metadata = { version: 1, owner, generation: randomUUID(), publication };
+  // The marker is an empty-tree commit, separate from the code history and ticket store.
+  return git(
+    repo,
+    [
+      '-c',
+      'user.name=Hot Sheet',
+      '-c',
+      'user.email=hotsheet@invalid.example',
+      'commit-tree',
+      tree,
+      ...(previous ? ['-p', previous] : []),
+    ],
+    JSON.stringify(metadata),
+  );
+}
+
+function assertPublicationMarker(repo, previous, next, publication) {
+  const value = readPublicationMarker(repo, next);
+  if (
+    value.owner !== publicationOwner(repo) ||
+    (value.publication?.target ?? null) !== (publication?.target ?? null) ||
+    (value.publication?.head ?? null) !== (publication?.head ?? null) ||
+    git(repo, ['show', '-s', '--format=%P', next]) !== (previous === zero ? '' : previous)
+  )
+    throw new Error('Outgoing marker does not match the managed publication action');
+}
+
+async function publicationSnapshot(repo, value, signal) {
+  const refs = await publicationRefs(repo, signal);
+  const oid = refs[publicationRef];
+  if (!oid) throw new Error('No managed publication owner on origin; inspect and claim ownership first');
+  await ensureCommit(repo, 'origin', oid, publicationRef, signal);
+  const { owner } = readPublicationMarker(repo, oid);
+  if (owner !== publicationOwner(repo)) throw new Error('This clone does not own managed publication on origin');
+  if (value.mode === 'promote' && refs[stagingRef] !== value.head)
+    throw new Error('Managed promotion requires the exact green SHA to remain on origin integration');
+  return { refs, owner };
+}
+
+function managedPushArgs(previous) {
+  return ['--atomic', '--no-follow-tags', `--force-with-lease=${publicationRef}:${previous ?? ''}`];
+}
+
+async function publicationCommand(repo, args) {
+  if (!managedPublication(repo)) throw new Error('Managed publication is not enabled in this clone');
+  if (!acceptedHooksPath(repo, git(repo, ['config', '--get', 'core.hooksPath'])))
+    throw new Error('Run scripts/install-git-hooks.sh before claiming managed publication');
+  requireSingleRemote(repo, 'origin');
+  const [action, expected, ...extra] = args;
+  if (
+    extra.length ||
+    (action === 'status'
+      ? expected !== undefined
+      : action !== 'claim' || (expected !== 'unowned' && !fullSha.test(expected)))
+  )
+    throw new Error('Use publication status or publication claim <unowned|inspected marker SHA>');
+  const refs = await publicationRefs(repo);
+  const previous = refs[publicationRef];
+  let marker = null;
+  if (previous) {
+    await ensureCommit(repo, 'origin', previous, publicationRef);
+    marker = readPublicationMarker(repo, previous);
+  }
+  if (action === 'status') {
+    console.log(JSON.stringify({ refs, marker, localOwner: publicationOwner(repo) }));
+    return;
+  }
+  // Manual transfer and owner-loss recovery use the exact previously inspected snapshot.
+  // Never infer that an offline owner has failed from wall-clock time.
+  if ((previous ?? 'unowned') !== expected) throw new Error('Managed publication marker changed; inspect origin again');
+  const owner = publicationOwner(repo, true);
+  const next = newPublicationMarker(repo, owner, previous);
+  await child(repo, 'git', ['push', ...managedPushArgs(previous), 'origin', `${next}:${publicationRef}`], {
+    timeoutMs: 120_000,
+    env: { ...withoutGitRepositoryEnv(process.env), HOTSHEET_PUBLICATION_CLAIM: `${previous ?? zero}:${next}` },
+  });
+  if ((await publicationRefs(repo))[publicationRef] !== next)
+    throw new Error('Cannot confirm managed ownership on origin; inspect it before another claim');
+  console.log(`Managed publication owner recorded at ${next}`);
+}
+
+function verifyPublicationClaim(repo, remote, previous, next) {
+  if (
+    !managedPublication(repo) ||
+    remote !== 'origin' ||
+    !fullSha.test(previous) ||
+    !fullSha.test(next) ||
+    process.env.HOTSHEET_PUBLICATION_CLAIM !== `${previous}:${next}`
+  )
+    throw new Error('Managed owner changes require publication claim and its exact recorded marker');
+  assertPublicationMarker(repo, previous, next, null);
+}
+
+async function preflight(repo, value, signal) {
+  assertSnapshot(repo, value);
+  requireSingleRemote(repo, value.remote);
   const tip = await remoteTip(repo, value.remote, signal);
   if (tip) {
     await ensureCommit(repo, value.remote, tip, 'main', signal);
@@ -607,7 +777,7 @@ async function editPhase(repo, options, ticket, phase, signal) {
   );
 }
 
-export function verifyMainPush(repo, token, remote, target, localSha, remoteSha) {
+export function verifyMainPush(repo, token, remote, target, localSha, remoteSha, marker = null) {
   const current = assertOwner(repo, token, 'ready');
   const value = current.value;
   if (
@@ -622,6 +792,22 @@ export function verifyMainPush(repo, token, remote, target, localSha, remoteSha)
         received: [remote, target, localSha, remoteSha],
       })}`,
     );
+  // The hook sees the remote-advertised old OIDs and exact proposed replacements.
+  // Never accept a protected code update without its paired marker from this window.
+  if (managedPublication(repo)) {
+    if (
+      !value.publication ||
+      !marker ||
+      remote !== 'origin' ||
+      ![mainRef, stagingRef].includes(target) ||
+      value.publication.previous !== marker.previous ||
+      value.publication.next !== marker.next
+    )
+      throw new Error('Managed push must include the exact owner marker paired with the reserved code update');
+    assertPublicationMarker(repo, marker.previous, marker.next, { target, head: localSha });
+  } else if (marker || value.publication) {
+    throw new Error('Managed publication configuration changed during the reservation');
+  }
   assertSnapshot(repo, value);
   authority(repo, value);
   return value;
@@ -744,6 +930,9 @@ async function verifyReceipt(repo, options, signal) {
 export async function pushMain(repo, args) {
   const options = parseMainPushArgs(args);
   options.sourceStore = selectedSourceStore(repo, options.sourceStore);
+  const managed = managedPublication(repo);
+  if (managed && (options.remote !== 'origin' || ![mainRef, stagingRef].includes(options.target)))
+    throw new Error('Managed publication supports only origin main and origin integration');
   if (!acceptedHooksPath(repo, git(repo, ['config', '--get', 'core.hooksPath'])))
     throw new Error('Run scripts/install-git-hooks.sh before main push');
   options.ciFirst = await ciFirstPush(repo, options);
@@ -789,6 +978,7 @@ export async function pushMain(repo, args) {
   try {
     authority(repo, window.value);
     const before = await preflight(repo, window.value, control.signal);
+    const publication = managed ? await publicationSnapshot(repo, window.value, control.signal) : null;
     check();
     // HS2-GT57BQ: a promotion's gate is the green CI run on the exact SHA, not a local receipt.
     if (options.mode === 'promote' && before === window.value.head) return window.value.head;
@@ -804,6 +994,25 @@ export async function pushMain(repo, args) {
     authority(repo, window.value);
     const oldTip = await preflight(repo, window.value, control.signal);
     check();
+    let marker = null;
+    if (publication) {
+      const current = await publicationSnapshot(repo, window.value, control.signal);
+      if (
+        Object.entries(publication.refs).some(([ref, oid]) => current.refs[ref] !== oid) ||
+        current.refs[options.target] !== oldTip
+      )
+        throw new Error('Managed publication origin refs changed while gating; inspect the new base before publishing');
+      if (oldTip === window.value.head) return window.value.head;
+      const previous = current.refs[publicationRef];
+      marker = {
+        previous,
+        next: newPublicationMarker(repo, current.owner, previous, {
+          target: options.target,
+          head: window.value.head,
+        }),
+      };
+    }
+    check();
     const phaseTickets = await phaseTicketIds(repo, options, control.signal);
     check();
     for (const ticket of phaseTickets) await editPhase(repo, options, ticket, 'integrating', control.signal);
@@ -812,28 +1021,32 @@ export async function pushMain(repo, args) {
       ...window.value,
       phase: 'ready',
       oldTip,
+      ...(marker ? { publication: marker } : {}),
     });
     if (!ready) throw new Error('Main reservation changed before push');
     window = ready;
     const expected = oldTip ?? zero;
-    verifyMainPush(repo, token, options.remote, options.target, window.value.head, expected);
+    verifyMainPush(repo, token, options.remote, options.target, window.value.head, expected, marker);
     // HS2-GT57BQ: a rebuilt integration tip replaces exactly the old one it was checked against.
     const lease =
-      options.mode === 'staged' && oldTip && !isAncestor(repo, oldTip, window.value.head)
-        ? [`--force-with-lease=${options.target}:${oldTip}`]
+      options.mode === 'staged' && (marker || (oldTip && !isAncestor(repo, oldTip, window.value.head)))
+        ? [`--force-with-lease=${options.target}:${oldTip ?? ''}`]
         : [];
-    await child(
-      repo,
-      'git',
-      ['push', ...options.gitFlags, ...lease, options.remote, `${window.value.head}:${options.target}`],
-      {
-        signal: control.signal,
-        timeoutMs: 10 * 60_000,
-        env: { ...withoutGitRepositoryEnv(process.env), HOTSHEET_MAIN_WINDOW_TOKEN: token },
-      },
-    );
+    const gitFlags = marker ? [...options.gitFlags, ...managedPushArgs(marker.previous)] : options.gitFlags;
+    const refspecs = [`${window.value.head}:${options.target}`];
+    if (marker) refspecs.push(`${marker.next}:${publicationRef}`);
+    await child(repo, 'git', ['push', ...gitFlags, ...lease, options.remote, ...refspecs], {
+      signal: control.signal,
+      timeoutMs: 10 * 60_000,
+      env: { ...withoutGitRepositoryEnv(process.env), HOTSHEET_MAIN_WINDOW_TOKEN: token },
+    });
     check();
-    const confirmed = await remoteTip(repo, options.remote, control.signal, options.target);
+    const confirmedRefs = marker ? await publicationRefs(repo, control.signal) : null;
+    const confirmed = confirmedRefs
+      ? confirmedRefs[options.target]
+      : await remoteTip(repo, options.remote, control.signal, options.target);
+    if (confirmedRefs && (confirmedRefs[publicationRef] !== marker.next || confirmed !== window.value.head))
+      throw new Error('Cannot confirm the paired managed publication; inspect origin before recording ticket phases');
     if (options.mode === 'staged' && confirmed !== window.value.head)
       throw new Error(`Push returned, but remote ${options.target} is not the reserved commit`);
     if (confirmed !== window.value.head) {
@@ -891,14 +1104,29 @@ export async function pushMain(repo, args) {
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'verify') {
-    const [remote, target, localSha, remoteSha] = args;
-    if (args.length !== 4) throw new Error('verify needs remote, target, local SHA and remote SHA');
-    const value = verifyMainPush(project, process.env.HOTSHEET_MAIN_WINDOW_TOKEN, remote, target, localSha, remoteSha);
+    const [remote, target, localSha, remoteSha, previous, next] = args;
+    if (![4, 6].includes(args.length))
+      throw new Error('verify needs remote, target, code SHAs and optional marker SHAs');
+    const marker = previous === undefined ? null : { previous, next };
+    const value = verifyMainPush(
+      project,
+      process.env.HOTSHEET_MAIN_WINDOW_TOKEN,
+      remote,
+      target,
+      localSha,
+      remoteSha,
+      marker,
+    );
     // HS2-GT57BQ: a promotion was gated by its green CI run, which authority() re-read.
     // HS2-ZGS7JP: a CI First reservation recorded that its covering main CI run is the gate.
     if (value.mode !== 'promote' && !value.skipTests && !value.ciFirst)
       await child(project, 'bash', ['scripts/check.sh', '--verify-receipt', ...value.gateArgs]);
-    verifyMainPush(project, process.env.HOTSHEET_MAIN_WINDOW_TOKEN, remote, target, localSha, remoteSha);
+    verifyMainPush(project, process.env.HOTSHEET_MAIN_WINDOW_TOKEN, remote, target, localSha, remoteSha, marker);
+  } else if (command === 'publication') {
+    await publicationCommand(project, args);
+  } else if (command === 'verify-publication-claim') {
+    if (args.length !== 3) throw new Error('verify-publication-claim needs remote and old/new marker SHAs');
+    verifyPublicationClaim(project, ...args);
   } else if (command === 'push') {
     const sha = await pushMain(project, args);
     const options = parseMainPushArgs(args);
