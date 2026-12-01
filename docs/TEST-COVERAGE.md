@@ -88,10 +88,11 @@ the first drain. `tests/monitor.rs` checks creation of the missing paths, write
 wakes in both directories, and lock-file filtering. `tests/waiter.rs` also checks
 the platform start count and writes at a new nested path (HS2-CQ2B6R).
 
-Windows Platforms fixes from run 44690376755: `hotsheet-cli/src/process_liveness.rs`
-unit tests pin the shared process probe (this process alive, an exited child dead, a
-running child alive until stopped, out-of-range pids; HS2-W7E2MJ), and the
-`checkout_remove` suites cover its callers. `src/broken_pipe.rs` pins the Windows
+Windows Platforms fixes from run 44690376755 introduced the native process probe
+unit tests now in `crates/hotsheet-process-journal/src/process_liveness.rs`
+(HS2-5431QQ). They check the current PID, running and stopped children, and
+out-of-range PIDs (HS2-W7E2MJ). The `checkout_remove` suites cover callers.
+`src/broken_pipe.rs` pins the Windows
 closed-pipe codes 232 and 109 (HS2-14GCGH) beside `tests/broken_pipe.rs`.
 `hotsheet-jobs/tests/waiter.rs` keeps one waiter on Windows through its directory
 identity (HS2-H6E3RB). `hotsheet-server/tests/json_body_policy.rs` rejects

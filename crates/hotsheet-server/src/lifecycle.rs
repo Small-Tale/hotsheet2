@@ -429,7 +429,7 @@ impl Drop for InstanceGuard {
 /// (HS2-W7E2MJ); MCP presence sweeps call it on every heartbeat, so it never spawns a process
 /// (HS2-7RRAA8).
 pub fn pid_alive(pid: u32) -> bool {
-    hotsheet_cli::process_liveness::pid_alive(pid)
+    hotsheet_process_journal::process_liveness::pid_alive(pid)
 }
 
 /// Native Windows stop (HS2-AMAQSV); liveness is the shared probe in [`pid_alive`]. Without
