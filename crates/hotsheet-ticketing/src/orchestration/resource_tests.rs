@@ -473,6 +473,42 @@ fn hs2_2fg91x_work_holding_several_resources_needs_every_one() {
 }
 
 #[test]
+fn hs2_vpbmnp_a_later_held_resource_does_not_consume_a_provisional_need() {
+    const VM: &str = "vm/a";
+    const PORT: &str = "ports/8080";
+    let expires = T0 + MIN;
+    let mut world = World::new(&[(1, 2)]);
+    world.work = vec![needing(1, 1, &[VM, PORT]), needing(2, 1, &[VM])];
+    world.unreadable = vec![unread(1, "vm", OfflinePolicy::Provisional)];
+    world.held = vec![held_on(1, PORT, expires)];
+
+    let waiting = world.now();
+    assert_eq!(blocked(&waiting, 1), ("resource_held", Some(PORT.into())));
+    assert_eq!(waiting.retry_at_ms, Some(expires));
+    assert_eq!(starts(&waiting), vec![(id(2), "alpha".into())]);
+    assert_eq!(
+        contention(&waiting),
+        vec![
+            (PORT.into(), "held", Some(expires), None, vec![id(1)]),
+            (VM.into(), "unverified", None, Some(id(2)), vec![]),
+        ]
+    );
+
+    let released = world.at(expires);
+    assert_eq!(starts(&released), vec![(id(1), "alpha".into())]);
+    assert_eq!(released.placements[0].resources, vec![need(VM), need(PORT)]);
+    assert_eq!(blocked(&released, 2), ("resource_held", Some(VM.into())));
+    assert_eq!(
+        contention(&released),
+        vec![(VM.into(), "unverified", None, Some(id(1)), vec![id(2)])]
+    );
+    assert_eq!(
+        released.contention[0].unreadable,
+        Some(UnreadableReason::BackendUnreachable)
+    );
+}
+
+#[test]
 fn hs2_2fg91x_a_free_session_that_takes_the_work_takes_its_resource() {
     const VM: &str = "vm/macos-vm";
     let mut world = World::new(&[(1, 2)]);

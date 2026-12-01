@@ -5182,6 +5182,11 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
   unchanged for the same set in another order, a new revision for a changed one,
   withdrawn by a definition without it, ignored by readiness, and refused without
   a write when invalid.
+- HS2-VPBMNP: `resource_tests.rs # hs2_vpbmnp` follows a provisional first need
+  and a held second need through the retry at expiry. It checks the held
+  resource's contention and that the blocked step leaves the first resource
+  available to a lower-ranked step. At expiry the first step takes both needs,
+  and its provisional evidence names the contender waiting on it.
 - `tests/scheduler/resources.rs` drives the shared runtime with the recording
   executor on the real local claim backend: two ready tickets needing one VM, where
   one session starts and is told what to hold, the scheduler claims nothing, the

@@ -1099,6 +1099,16 @@ enum SiteOutcome<'a> {
     },
 }
 
+impl SiteOutcome<'_> {
+    fn blocked(reason: Blocker, detail: Option<String>, retry: Option<u64>) -> Self {
+        Self::Blocked {
+            reason,
+            detail,
+            retry,
+        }
+    }
+}
+
 /// A resource the step waits on at one site, recorded only when the step is
 /// placed nowhere.
 struct WaitNote<'a> {
@@ -1229,6 +1239,157 @@ struct SiteContext<'p, 'a> {
     cooldown_ms: u64,
 }
 
+/// HS2-ZY4Z4G: a site must meet a step's requirements even to refill a session.
+fn requirement_refusal(
+    requirements: &StepRequirements,
+    snapshot: Option<&CapacitySnapshot>,
+) -> Option<(Blocker, String)> {
+    if requirements.is_empty() {
+        return None;
+    }
+    let Some(snapshot) = snapshot else {
+        return Some((Blocker::RequirementUnknown, "capacity_not_read".into()));
+    };
+    let misses = requirement_misses(requirements, snapshot);
+    let first = |state| {
+        misses
+            .iter()
+            .find(|miss| miss.state == state)
+            .map(|miss| miss.requirement.clone())
+    };
+    if let Some(requirement) = first(RequirementState::Unmet) {
+        return Some((Blocker::RequirementUnmet, requirement));
+    }
+    first(RequirementState::Unknown).map(|requirement| (Blocker::RequirementUnknown, requirement))
+}
+
+/// HS2-VPBMNP: check this site's resource needs in order, preserving observations
+/// already recorded on the attempt if a later resource blocks placement.
+fn check_site_resources<'a>(
+    cx: &SiteContext<'_, 'a>,
+    needs: &[&'a ResourceNeed],
+    tried: &mut SiteTry<'a>,
+) -> Option<SiteOutcome<'a>> {
+    let wait = |machine, need, state| WaitNote {
+        machine,
+        need,
+        state,
+        expires_at_ms: None,
+        taken_by: None,
+        unreadable: None,
+    };
+    let Some(machine) = tried.machine else {
+        tried.waits.extend(
+            needs
+                .iter()
+                .map(|&need| wait(None, need, ResourceState::NotRead)),
+        );
+        return None;
+    };
+    let input = cx.input;
+    let held_until = |exact: &ResourceNeed| {
+        input
+            .held
+            .iter()
+            .filter(|held| {
+                held.namespace == exact.namespace
+                    && held.resource == exact.resource
+                    && held.expires_at_ms > input.now_ms
+                    && held.server_id.as_deref().is_none_or(|id| id == machine)
+            })
+            .map(|held| held.expires_at_ms)
+            .max()
+    };
+    for &need in needs {
+        // HS2-NPAZQW: a pattern takes any one free declared resource it matches. An
+        // exact resource the work already needs that matches satisfies it.
+        if need.is_pattern() && needs.iter().any(|other| need.satisfied_by(other)) {
+            continue;
+        }
+        let exact = if need.is_pattern() {
+            let candidates = declared_matches(input, machine, need);
+            let free = candidates.iter().find(|candidate| {
+                held_until(candidate).is_none()
+                    && !cx.allocated.contains_key(&(machine, (*candidate).clone()))
+                    && !tried.resolved.contains(candidate)
+            });
+            match free {
+                Some(free) => free.clone(),
+                None if candidates.is_empty() => {
+                    return Some(SiteOutcome::blocked(
+                        Blocker::ResourceUnknown,
+                        Some(need.name()),
+                        None,
+                    ));
+                }
+                None => {
+                    let expires = candidates.iter().filter_map(&held_until).min();
+                    tried.waits.push(WaitNote {
+                        expires_at_ms: expires,
+                        ..wait(Some(machine), need, ResourceState::Held)
+                    });
+                    if let Some(at) = expires {
+                        tried.retries.push(at);
+                    }
+                    return Some(SiteOutcome::blocked(
+                        Blocker::ResourceHeld,
+                        Some(need.name()),
+                        expires,
+                    ));
+                }
+            }
+        } else {
+            need.clone()
+        };
+        let holder = held_until(&exact);
+        if let Some(expires) = holder {
+            tried.waits.push(WaitNote {
+                expires_at_ms: Some(expires),
+                ..wait(Some(machine), need, ResourceState::Held)
+            });
+            tried.retries.push(expires);
+            return Some(SiteOutcome::blocked(
+                Blocker::ResourceHeld,
+                Some(need.name()),
+                Some(expires),
+            ));
+        }
+        if let Some(taker) = cx.allocated.get(&(machine, exact.clone())) {
+            tried.waits.push(WaitNote {
+                taken_by: Some(taker),
+                ..wait(Some(machine), need, ResourceState::Taken)
+            });
+            return Some(SiteOutcome::blocked(
+                Blocker::ResourceHeld,
+                Some(need.name()),
+                None,
+            ));
+        }
+        let unread = input
+            .unreadable
+            .iter()
+            .filter(|unread| unread.server_id == machine && unread.namespace == need.namespace)
+            .min_by_key(|unread| unread.offline);
+        match unread {
+            Some(unread) if unread.offline == OfflinePolicy::FailClosed => {
+                tried.waits.push(WaitNote {
+                    unreadable: Some(unread.reason),
+                    ..wait(Some(machine), need, ResourceState::Unreadable)
+                });
+                return Some(SiteOutcome::blocked(
+                    Blocker::ResourceUnknown,
+                    Some(need.name()),
+                    None,
+                ));
+            }
+            Some(unread) => tried.unverified.push((need, unread.reason)),
+            None => {}
+        }
+        tried.resolved.push(exact);
+    }
+    None
+}
+
 /// HS2-9FKTB3: what one site would do with one step: every check the step names
 /// (provisional opt-in, requirements, resources on the site's machine, a free
 /// session, the policy, the site's cap, refusal backoff, cooldown, capacity, tool
@@ -1260,12 +1421,7 @@ fn try_site<'a>(cx: &SiteContext<'_, 'a>) -> SiteTry<'a> {
             return tried;
         }};
     }
-    let blocked =
-        |reason: Blocker, detail: Option<String>, retry: Option<u64>| SiteOutcome::Blocked {
-            reason,
-            detail,
-            retry,
-        };
+    let blocked = SiteOutcome::blocked;
     if provisional {
         // HS2-JSF985: placed only when the policy opts in for the site and the
         // provisional rule allowed this exact item.
@@ -1284,137 +1440,17 @@ fn try_site<'a>(cx: &SiteContext<'_, 'a>) -> SiteTry<'a> {
     }
     let state = input.targets.iter().find(|state| state.target_id == site);
     let snapshot = state.and_then(|state| state.capacity.as_ref());
-    // HS2-ZY4Z4G: work that names requirements goes only where the site's machine
-    // meets them. A machine that misses one gets the work on no session, a free one
-    // included; one that was not read, or did not say, is not trusted with it.
-    if !item.requirements.is_empty() {
-        let misses = snapshot.map(|snapshot| requirement_misses(&item.requirements, snapshot));
-        let first = |state: RequirementState| {
-            misses
-                .iter()
-                .flatten()
-                .find(|miss| miss.state == state)
-                .map(|miss| miss.requirement.clone())
-        };
-        if let Some(requirement) = first(RequirementState::Unmet) {
-            finish!(blocked(Blocker::RequirementUnmet, Some(requirement), None));
-        }
-        if let Some(requirement) = first(RequirementState::Unknown) {
-            finish!(blocked(
-                Blocker::RequirementUnknown,
-                Some(requirement),
-                None
-            ));
-        }
-        if snapshot.is_none() {
-            finish!(blocked(
-                Blocker::RequirementUnknown,
-                Some("capacity_not_read".into()),
-                None
-            ));
-        }
+    if let Some((reason, requirement)) = requirement_refusal(&item.requirements, snapshot) {
+        finish!(blocked(reason, Some(requirement), None));
     }
     // HS2-2FG91X: a resource means something only on the machine that hosts the
     // site. Without a reading of that machine nothing is known about it.
     let machine = snapshot.map(|snapshot| snapshot.server_id.as_str());
     tried.machine = machine;
-    let wait = |machine, need, state| WaitNote {
-        machine,
-        need,
-        state,
-        expires_at_ms: None,
-        taken_by: None,
-        unreadable: None,
-    };
     // HS2-6NQKP9: the step's own resources and those this site's policy entry requires.
     let needs = item.needs_on(policy, site);
-    for need in needs.iter().copied() {
-        let Some(machine) = machine else {
-            tried.waits.push(wait(None, need, ResourceState::NotRead));
-            continue;
-        };
-        let held_until = |exact: &ResourceNeed| {
-            input
-                .held
-                .iter()
-                .filter(|held| {
-                    held.namespace == exact.namespace
-                        && held.resource == exact.resource
-                        && held.expires_at_ms > now
-                        && held.server_id.as_deref().is_none_or(|id| id == machine)
-                })
-                .map(|held| held.expires_at_ms)
-                .max()
-        };
-        // HS2-NPAZQW: a pattern takes any one free declared resource it matches. An
-        // exact resource the work already needs that matches satisfies it.
-        if need.is_pattern() && needs.iter().any(|other| need.satisfied_by(other)) {
-            continue;
-        }
-        let exact = if need.is_pattern() {
-            let candidates = declared_matches(input, machine, need);
-            let free = candidates.iter().find(|candidate| {
-                held_until(candidate).is_none()
-                    && !cx.allocated.contains_key(&(machine, (*candidate).clone()))
-                    && !tried.resolved.contains(candidate)
-            });
-            match free {
-                Some(free) => free.clone(),
-                None if candidates.is_empty() => {
-                    finish!(blocked(Blocker::ResourceUnknown, Some(need.name()), None));
-                }
-                None => {
-                    let expires = candidates.iter().filter_map(&held_until).min();
-                    tried.waits.push(WaitNote {
-                        expires_at_ms: expires,
-                        ..wait(Some(machine), need, ResourceState::Held)
-                    });
-                    if let Some(at) = expires {
-                        tried.retries.push(at);
-                    }
-                    finish!(blocked(Blocker::ResourceHeld, Some(need.name()), expires));
-                }
-            }
-        } else {
-            need.clone()
-        };
-        let holder = held_until(&exact);
-        if let Some(expires) = holder {
-            tried.waits.push(WaitNote {
-                expires_at_ms: Some(expires),
-                ..wait(Some(machine), need, ResourceState::Held)
-            });
-            tried.retries.push(expires);
-            finish!(blocked(
-                Blocker::ResourceHeld,
-                Some(need.name()),
-                Some(expires)
-            ));
-        }
-        if let Some(taker) = cx.allocated.get(&(machine, exact.clone())) {
-            tried.waits.push(WaitNote {
-                taken_by: Some(taker),
-                ..wait(Some(machine), need, ResourceState::Taken)
-            });
-            finish!(blocked(Blocker::ResourceHeld, Some(need.name()), None));
-        }
-        let unread = input
-            .unreadable
-            .iter()
-            .filter(|unread| unread.server_id == machine && unread.namespace == need.namespace)
-            .min_by_key(|unread| unread.offline);
-        match unread {
-            Some(unread) if unread.offline == OfflinePolicy::FailClosed => {
-                tried.waits.push(WaitNote {
-                    unreadable: Some(unread.reason),
-                    ..wait(Some(machine), need, ResourceState::Unreadable)
-                });
-                finish!(blocked(Blocker::ResourceUnknown, Some(need.name()), None));
-            }
-            Some(unread) => tried.unverified.push((need, unread.reason)),
-            None => {}
-        }
-        tried.resolved.push(exact);
+    if let Some(outcome) = check_site_resources(cx, &needs, &mut tried) {
+        finish!(outcome);
     }
     // A free session of the site takes the work: idle ones before those that wait
     // on a gate, which may be called back to their own ticket. HS2-TH53NN: the work's
