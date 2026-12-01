@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import type { LiveStoreState } from '../src/api';
+import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { appRequests } from './app-requests';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -80,7 +81,7 @@ function liveStore(id: string, checkout: string, now: number, overrides: Partial
 }
 
 /** Two open projects through the production shell, with mocked server routes and live state. */
-async function openWorkspaceGrid(page: Page) {
+async function openWorkspaceGrid(page: Page, beforeLoad?: () => Promise<void>) {
   // The fixture and browser share a clock so token buckets cannot roll over while asserting the gauges.
   await page.clock.setFixedTime(FIXTURE_NOW);
   await page.addInitScript(() => {
@@ -163,6 +164,7 @@ async function openWorkspaceGrid(page: Page) {
 
     return route.continue();
   });
+  await beforeLoad?.();
   await page.goto('/');
   await expect(page.locator('[data-component="app-shell"]')).toBeVisible({ timeout: 10_000 });
   await page.getByRole('button', { name: 'Workspace Grid' }).click();
@@ -181,6 +183,39 @@ const pageOffset = (pager: ReturnType<Page['locator']>) =>
     const target = node.querySelector<HTMLElement>(`[data-paged-view-page="${view.dataset.page}"]`)!;
     return Math.abs(target.getBoundingClientRect().left - node.getBoundingClientRect().left);
   });
+
+test('HS2-EQFKM2 the Workspace Grid Gauges page names the selected project host', async ({ page }, testInfo) => {
+  const gib = 1024 ** 3;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { pager } = await openWorkspaceGrid(page, async () => {
+    const snapshot = hostHealthFixture('normal');
+    snapshot.host.name = 'Grid Studio';
+    snapshot.sampled_at = new Date(FIXTURE_NOW).toISOString();
+    snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
+    snapshot.signals.memory.available_bytes = 32 * gib;
+    snapshot.signals.memory.total_bytes = 32 * gib;
+    await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
+    await page.route('**/host-health/cpu*', (route) =>
+      route.fulfill({
+        json: {
+          seq: 0,
+          status: 'unsupported',
+          sampled_at: null,
+          busy_percent: null,
+          core_percent: [],
+          interval_ms: 2000,
+        },
+      }),
+    );
+  });
+  const host = currentPanel(pager).getByRole('region', { name: 'Server Host: Grid Studio' });
+  await expect(host).toHaveCount(0);
+  await pager.getByRole('tab', { name: 'Gauges' }).click();
+  await expect(host.getByRole('meter', { name: 'Memory' })).toHaveAttribute('aria-valuenow', '0');
+  await host.screenshot({ path: testInfo.outputPath('hs2-eqfkm2-workspace-grid-gauges.png') });
+  await pager.getByRole('tab', { name: 'Triage' }).click();
+  await expect(host).toHaveCount(0);
+});
 
 test('pages the workspace grid sidebar by dot, arrow key, and trackpad scroll and remembers the page (HS2-EZSQDF)', async ({
   page,

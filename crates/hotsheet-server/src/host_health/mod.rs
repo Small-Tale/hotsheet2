@@ -104,8 +104,10 @@ const DISK_POINT_SPACING_MS: u64 = 60 * 1000;
 /// disk full sooner than the critical line.
 const DISK_RECENT_WINDOW_MS: u64 = 60 * 60 * 1000;
 const DISK_SHORT_WINDOW_MS: u64 = 20 * 60 * 1000;
-/// Coarse snapshot notices go out at most this often, and only when the coarse values moved.
+/// Minimum interval between notices for changed coarse values.
 pub(crate) const SNAPSHOT_MIN_INTERVAL_MS: u64 = 5 * 60 * 1000;
+const SNAPSHOT_HEARTBEAT_MS: u64 = 2 * SNAPSHOT_MIN_INTERVAL_MS;
+const SNAPSHOT_DELIVERY_GRACE_MS: u64 = 90 * 1000;
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 /// The CPU sparkline's window (HS2-RBFR94): twelve five-minute averages, the last hour.
 pub(crate) const CPU_HISTORY_BUCKETS: usize = 12;
@@ -253,6 +255,8 @@ pub(crate) struct MemorySignal {
     pub(crate) pressure: Option<Level>,
     pub(crate) swap_used_bytes: Option<u64>,
     pub(crate) swap_growth_bytes_per_hour: Option<i64>,
+    pub(crate) available_bytes: Option<u64>,
+    pub(crate) total_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -347,6 +351,8 @@ pub(crate) struct HostHealthSnapshot {
     pub(crate) host: HostIdentity,
     /// When the sample was taken (RFC 3339); `null` before the first sample.
     pub(crate) sampled_at: Option<String>,
+    /// Expected next freshness notice, plus time for sampling and replay.
+    pub(crate) valid_until_ms: Option<u64>,
     /// The worst callout level; `normal` is the dark-cockpit "all normal" line.
     pub(crate) level: Level,
     pub(crate) signals: Signals,
@@ -612,6 +618,7 @@ impl Monitor {
             snapshot: HostHealthSnapshot {
                 host,
                 sampled_at: None,
+                valid_until_ms: None,
                 level: Level::Normal,
                 signals: Signals {
                     disk: DiskSignal {
@@ -628,6 +635,8 @@ impl Monitor {
                         pressure: None,
                         swap_used_bytes: None,
                         swap_growth_bytes_per_hour: None,
+                        available_bytes: None,
+                        total_bytes: None,
                     },
                     cpu: CpuSignal {
                         header: blank(),
@@ -696,6 +705,12 @@ impl Monitor {
         thresholds: &HostHealthThresholds,
     ) -> Vec<Emission> {
         self.eval_volumes(now, thresholds);
+        let memory = &mut self.snapshot.signals.memory;
+        let amount = reading
+            .memory_amount
+            .filter(|amount| amount.total_bytes > 0 && amount.free_bytes <= amount.total_bytes);
+        memory.available_bytes = amount.map(|amount| amount.free_bytes);
+        memory.total_bytes = amount.map(|amount| amount.total_bytes);
         let raw = [
             self.eval_disk(reading.disk, now, thresholds),
             self.eval_memory(reading.memory, now, thresholds),
@@ -705,6 +720,10 @@ impl Monitor {
             self.eval_thermal(reading.thermal),
         ];
         self.snapshot.sampled_at = rfc3339(now);
+        let cadence_ms = thresholds.sample_seconds.max(1) * 1000;
+        let heartbeat_ms = SNAPSHOT_HEARTBEAT_MS.div_ceil(cadence_ms) * cadence_ms;
+        self.snapshot.valid_until_ms =
+            Some(now.saturating_add(heartbeat_ms + SNAPSHOT_DELIVERY_GRACE_MS));
         let mut emissions = Vec::new();
         for (index, (status, reason)) in raw.into_iter().enumerate() {
             let id = SIGNALS[index];
@@ -767,7 +786,9 @@ impl Monitor {
             let due = match &self.last_snapshot_notice {
                 None => true,
                 Some((at, previous)) => {
-                    *previous != fingerprint && now.saturating_sub(*at) >= SNAPSHOT_MIN_INTERVAL_MS
+                    let elapsed = now.saturating_sub(*at);
+                    elapsed >= SNAPSHOT_HEARTBEAT_MS
+                        || (*previous != fingerprint && elapsed >= SNAPSHOT_MIN_INTERVAL_MS)
                 }
             };
             if due {
@@ -1252,7 +1273,7 @@ impl Monitor {
         let round =
             |value: Option<f64>, step: f64| value.map(|value| (value / step).round() as i64);
         format!(
-            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
             signals
                 .disk
                 .free_bytes
@@ -1262,6 +1283,13 @@ impl Monitor {
                 .memory
                 .swap_used_bytes
                 .map(|used| (used as f64 / (256.0 * MIB)).round() as i64),
+            signals
+                .memory
+                .available_bytes
+                .zip(signals.memory.total_bytes)
+                .map(
+                    |(available, total)| ((available as f64 / total as f64) * 20.0).round() as i64
+                ),
             round(signals.cpu.busy_percent, 10.0),
             signals.power.on_battery,
             signals.power.battery_percent.map(|percent| percent / 5),

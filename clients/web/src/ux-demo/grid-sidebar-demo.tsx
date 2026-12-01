@@ -7,6 +7,7 @@ import { createScope } from 'kerfjs/scope';
 
 import type { LiveWord } from '../api';
 import { GridSidebarGauges } from '../components/grid-sidebar-gauges';
+import { HostGauges } from '../components/host-gauges';
 import {
   GRID_SIDEBAR_PAGE_LABELS,
   GRID_SIDEBAR_PAGED_VIEW_ID,
@@ -19,6 +20,7 @@ import {
 import { type GridSidebarLive, LIVE_WORD_LABELS } from '../grid-sidebar-live';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
+import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
 import { syncSettingsControls } from './settings-controls';
 
 const MINUTE = 60_000;
@@ -128,9 +130,23 @@ export function TerminalOperationsSidebarDemo() {
       <TerminalOperationsSidebar
         projects={projects}
         {...(received ? { allLive: GRID_SIDEBAR_DEMO_ALL } : {})}
+        host={received ? hostGaugeDemoReadings : remoteHostGaugeDemoReadings}
         page={gridSidebarDemoSettings.page.value}
       />
     </CatalogExample>
+  );
+}
+
+function HostGaugesDemo() {
+  return (
+    <>
+      <CatalogExample label="Current Readings" viewport={{ width: 'sidebar' }}>
+        <HostGauges readings={hostGaugeDemoReadings} showTrend />
+      </CatalogExample>
+      <CatalogExample label="Remote Host with Old or Missing Readings" viewport={{ width: 'sidebar' }}>
+        <HostGauges readings={remoteHostGaugeDemoReadings} />
+      </CatalogExample>
+    </>
   );
 }
 
@@ -250,6 +266,7 @@ export const demoModule: DemoModule = {
       reset: resetGridSidebarDemo,
     },
     'grid-sidebar-gauges': { catalogExamples: true, Demo: GridSidebarGaugesDemo },
+    'host-gauges': { catalogExamples: true, Demo: HostGaugesDemo },
   },
   wire: wireGridSidebarDemo,
 };

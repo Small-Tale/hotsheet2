@@ -37,6 +37,7 @@ import { DemoEvent } from './components/demo-event';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
+import { hostGaugeDemoReadings } from './host-gauge-fixtures';
 import { syncSettingsControls } from './settings-controls';
 
 export const selectedViewId = signal('all');
@@ -877,6 +878,7 @@ export function ProjectSidebarDemo() {
             conversationOpen={projectSidebarSettings.conversationOpen.value}
             conversationDisabled={projectSidebarSettings.conversationDisabled.value}
             conversationUnread={Number(projectSidebarSettings.conversationUnread.value)}
+            live={{ host: hostGaugeDemoReadings }}
           />
         </ResizableRegion>
       </CatalogExample>

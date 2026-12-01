@@ -17,6 +17,7 @@ import type { SettingsCategory } from '../components/settings-navigation';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { SidebarSurfaceProps } from '../components/workspace-composition-surfaces';
 import type { WorkspaceViewMode } from '../components/workspace-header';
+import type { HostGaugeReadings } from '../host-gauges';
 import type { HostHealthSnapshot } from '../host-health';
 import type { Project } from '../interactions/types';
 import type { LiveStateStore } from '../live-state';
@@ -98,6 +99,8 @@ export interface SidebarSurfaceDependencies {
    * (HS2-DTAVQA): a remote project's own server, never this machine's (HS2-K4DY5G).
    */
   hostHealth?: (projectId: string) => HostHealthSnapshot | undefined;
+  /** Gauges for the same host as the callouts, including freshness and fast CPU when available. */
+  hostGauges?: (project: Project) => HostGaugeReadings | undefined;
 }
 
 /**
@@ -156,13 +159,14 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
     hostHealth,
   } = dependencies;
   /** The Live section's props, or `undefined` while it has nothing to show (HS2-F788GW). */
-  function liveSection(projectId: string) {
+  function liveSection(current: Project) {
     const summary = liveStates
-        ? projectLiveSummary(liveStates.forProject(projectId), liveClock?.value ?? Date.now())
+        ? projectLiveSummary(liveStates.forProject(current.id), liveClock?.value ?? Date.now())
         : undefined,
-      callouts = hostCallouts(hostHealth?.(projectId));
-    if (!summary && !callouts.length) return undefined;
-    return { summary, callouts, expanded: liveSectionExpanded?.value ?? false };
+      callouts = hostCallouts(hostHealth?.(current.id)),
+      host = dependencies.hostGauges?.(current);
+    if (!summary && !callouts.length && !host) return undefined;
+    return { summary, callouts, host, expanded: liveSectionExpanded?.value ?? false };
   }
   function sidebarSurfaceProps(statsSelected = false): SidebarSurfaceProps {
     const current = project()!;
@@ -321,7 +325,7 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
         activeCount: counts.active,
         countsPartial,
         collapseControl: true,
-        live: liveSection(current.id),
+        live: liveSection(current),
       },
     };
   }

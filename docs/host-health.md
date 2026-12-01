@@ -41,8 +41,10 @@ states:
 - `unavailable`: the reader failed this tick, for example because a tool is missing or its output
   could not be parsed.
 
-A non-alerting state never produces a callout and never shows a guessed value. Its metric fields
-are `null`.
+A non-alerting state never produces a callout or a guessed value. Physical memory amounts
+(`available_bytes` and `total_bytes`, HS2-EQFKM2) come from the OS capacity reader independently of
+pressure and swap. The sidebar shows total minus available as memory used. Invalid or missing
+amounts are unavailable.
 
 ## Platforms
 
@@ -172,7 +174,8 @@ The sampler is built so that callouts do not flap:
 ## Delivery
 
 Sampling runs on the server only, at `sample_seconds` intervals. It reads local tools and files
-and makes no network requests. Clients never poll.
+and makes no network requests. Clients re-read snapshots in response to events and use genuine
+long polling for the fast CPU feed.
 
 - **Change events.** Each committed change into, out of, or between callout levels emits one
   durable, cursored change event on the existing bus. `/ws/sync` streams it and
@@ -190,18 +193,21 @@ and makes no network requests. Clients never poll.
   - `store`: empty, because the event belongs to the server, not to a store.
 
 - **Snapshot notices.** A coarse snapshot notice (`id: "snapshot"`, `slug` = the overall level)
-  goes out on the first sample. After that, it goes out only when the rounded values change:
+  goes out on the first sample. Rounded changes can send another notice:
 
   - free GiB
   - hours to full
   - swap in 256 MiB steps
+  - available physical memory in five-percentage-point steps
   - CPU in 10-point steps
   - battery in 5-point steps
   - power source
   - reachability
 
-  Notices are sent at most once every 5 minutes and never together with a crossing. An idle,
-  healthy server therefore adds almost nothing to the event ring.
+  Notices are sent at most once every 5 minutes and never together with a crossing. The first
+  sample at or after ten minutes without a notice also emits one, so steady readings remain
+  fresh. The snapshot advertises `valid_until_ms` based on the configured sampling cadence and a
+  delivery grace period. An open sidebar marks expired values stale with its local display clock.
 
 - **`GET /host-health`** returns the full snapshot (`HostHealthSnapshot` in the OpenAPI contract).
   A client reads it in three cases: on start, on each `host_health` event, and on change-stream
@@ -243,8 +249,9 @@ per-core CPU every 2 seconds:
   - `unsupported`: there is no reader.
 - **No ring traffic.** Frames are not change events. They never enter the cursored ring or
   `/ws/poll`, so the threshold-crossing replay is unchanged.
-- **Client.** The web client (`clients/web/src/host-cpu-feed.ts`) long-polls only while Stats shows
-  on a visible page. Leaving Stats or hiding the page aborts the request in flight. After a
+- **Client.** The web client (`clients/web/src/host-cpu-feed.ts`) long-polls while a Stats, Systems,
+  or sidebar CPU surface shows on a visible page. Leaving the surface or hiding the page aborts
+  its request in flight. The sidebar starts fresh when it changes servers. After a
   failure, or an `unavailable` frame, the client waits before asking again, starting at 1 second
   and doubling to at most 30 seconds. A good frame resets the wait. The This Mac CPU card shows the
   live busy percent, the core count, and a per-core meter (`CpuCoreMeter`). It falls back to the
@@ -253,14 +260,13 @@ per-core CPU every 2 seconds:
 ## Capacity readings
 
 Orchestration capacity (HS2-J8PRTV, [26](26-orchestration-projects.md) §26.10) reads the host
-through a second injected source, `CapacitySource`, beside `HostSource`. It adds what the sampler
-does not measure: free and total RAM, and the resident memory of each AI session.
+through a second injected source, `CapacitySource`, beside `HostSource`. It shares the OS
+physical-memory readers with the health sampler and measures the resident memory of each AI session.
 
-- **On demand only.** These readings are not part of the sampler and do not follow
+- **On demand only.** Capacity requests do not follow
   `sample_seconds`. One is taken when a capacity or admission request asks, and it is shared for
   three seconds. `HOTSHEET_HOST_HEALTH_SAMPLER=off` does not affect it. They emit no change
-  events and do not change the `/host-health` snapshot, whose memory signal stays pressure and
-  swap.
+  events or change the `/host-health` snapshot.
 - **Free and total RAM.** macOS reads `vm_stat` and counts free, speculative and inactive pages
   at the page size its header states; total memory comes from `sysconf`. Linux reads
   `MemAvailable` and `MemTotal` from `/proc/meminfo`; a kernel without `MemAvailable` is unknown,

@@ -251,6 +251,7 @@ import {
 import { projectHaltedSessions } from '../halted-sessions';
 import { createHostCpuFeed } from '../host-cpu-feed';
 import { createHostDiskChoices } from '../host-disk-choices';
+import { hostGaugeReadings } from '../host-gauges';
 import { createHostHealthResource } from '../host-health-resource';
 import { effectiveSearch, type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { beginInteractionTiming } from '../interaction-performance';
@@ -323,6 +324,7 @@ import { createRenderMetrics } from '../render-metrics';
 import { computeServerBusyBarCount, serverBusy, serverBusyMessage } from '../server-busy';
 import { parseGuidanceSourceUpdates } from '../server-response-parsers';
 import { restoreSectionTabs, selectionRestorable, type SessionSectionTabs } from '../session-restore-guard';
+import { createSidebarHostCpu } from '../sidebar-host-cpu';
 import { interleaveByRank } from '../tab-order';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import {
@@ -5198,14 +5200,13 @@ export async function startHotSheetWebClient() {
   // Cross-server tabs keep their own snapshots (HS2-4R99XY); the Live section reads both through one lookup.
   const remoteLiveStates = createRemoteLiveStates();
   const sidebarLiveStates = projectLiveStates(liveStates, remoteLiveStates);
-  // The server host's health (HS2-NS0AYR). Every project reaches the same machine server through
-  // the bridge, so one resource reads through the Stats project, else the first open project.
-  // HS2-DR0ZSQ: a first tab that is a remote project reaches another machine, so the fallback is the
-  // first local project; Systems names this resource This Computer.
-  const localHostTarget = () =>
-    projects.peek().find((item) => item.id === statsProjectId.peek()) ??
-    projects.peek().find((item) => !isRemoteProjectId(item.id)) ??
-    projects.peek().at(0);
+  // This Computer's host data stays local even when the selected project or Stats scope is remote.
+  const localHostTarget = () => {
+    const scoped = projects.peek().find((item) => item.id === statsProjectId.peek());
+    return scoped && !isRemoteProjectId(scoped.id)
+      ? scoped
+      : projects.peek().find((item) => !isRemoteProjectId(item.id));
+  };
   const hostHealth = createHostHealthResource(() => new Api(localHostTarget()?.apiPath ?? ''));
   // A cross-server tab reads its own server's health (HS2-K4DY5G); the sidebar picks per project.
   const remoteHostHealth = createRemoteHostHealth();
@@ -5220,6 +5221,10 @@ export async function startHotSheetWebClient() {
   // The live CPU feed (HS2-CPFBWP) reads through the same server; the Stats glance starts it only while
   // Stats shows on a visible page.
   const hostCpu = createHostCpuFeed(() => new Api(localHostTarget()?.apiPath ?? '', '', { trackBusy: false }));
+  const sidebarCpu = createSidebarHostCpu((apiPath) =>
+    createHostCpuFeed(() => new Api(apiPath, '', { trackBusy: false })),
+  );
+  const hostGaugesShown = signal(false);
   const pageVisible = signal(document.visibilityState !== 'hidden');
   // Disk choices for host health (HS2-NHK8V8): saved through the same server, then the snapshot re-read.
   const hostDisks = createHostDiskChoices(() => new Api(localHostTarget()?.apiPath ?? ''), hostHealth.refresh);
@@ -5227,15 +5232,26 @@ export async function startHotSheetWebClient() {
   // issues a request (HS2-F788GW).
   const liveClock = signal(Date.now());
   const liveClockTimer = createTurnClock(
-    () => liveStates.states.peek().size > 0,
+    () => liveStates.states.peek().size > 0 || hostGaugesShown.peek(),
     () => {
       liveClock.value = Date.now();
     },
     30_000,
   );
   effect(() => {
-    if (liveStates.states.value.size > 0 || liveClockTimer.running()) liveClockTimer.sync();
+    if (hostGaugesShown.value || liveStates.states.value.size > 0 || liveClockTimer.running()) liveClockTimer.sync();
   });
+  const sidebarHostGauges = (current: Project) => {
+    if (!featureOn('live-activity')) return undefined;
+    const remote = isRemoteProjectId(current.id);
+    const health = remote ? remoteHostHealth.reading(current.id) : hostHealth.state.value;
+    return hostGaugeReadings(
+      health,
+      sidebarCpu.reading(current.apiPath),
+      remote ? (current.remoteHost ?? 'Remote host') : 'This Computer',
+      Math.max(liveClock.value, Date.now()),
+    );
+  };
   // The compact CI chip's `CI · 1:05` face moves each second (HS2-505PHC): a second render-only clock,
   // running only while the page and sidebar show, the section is compact, and the selected project's
   // newest `main` run is running with a known start. It writes the same clock and never issues a request.
@@ -6205,6 +6221,7 @@ export async function startHotSheetWebClient() {
     liveClock,
     liveSectionExpanded,
     hostHealth: sidebarHostHealth.forProject,
+    hostGauges: sidebarHostGauges,
   });
   /**
    * Settings → Permissions lays the pending request's popup out above its automation controls instead of
@@ -6819,9 +6836,23 @@ export async function startHotSheetWebClient() {
     tickets,
     // The grid sidebar's gauge and triage pages and its persisted page (HS2-EZSQDF).
     liveStates,
+    hostGauges: sidebarHostGauges,
     storage: localStorage,
   });
   const { terminalOperationsSurfaceProps } = terminalOperationsSurface;
+  const disposeSidebarCpu = effect(() => {
+    const current = project();
+    const onProject =
+      shellMode.value === 'project' && viewMode.value !== 'settings' && viewMode.value !== 'notifications';
+    const onGrid =
+      shellMode.value === 'terminals' &&
+      !terminalGridFullscreen.value &&
+      terminalOperationsSurface.gridSidebarPage.value === 'gauges';
+    const visible = !sidebarCollapsed.value && pageVisible.value && featureOn('live-activity') && current !== undefined;
+    hostGaugesShown.value =
+      visible && (onProject || onGrid || (shellMode.value === 'stats' && Boolean(statsProjectId.value)));
+    sidebarCpu.select(visible && (onProject || onGrid) ? current.apiPath : undefined);
+  });
   const { notWorkingSurfaceProps, attachmentItems, selectedInspectorProps, previewInspectorProps } =
     createInspectorSurface({
       ago,
@@ -8850,6 +8881,8 @@ export async function startHotSheetWebClient() {
       disposeProjectChangeStreams();
       statsGlance.dispose();
       hostCpu.stop();
+      disposeSidebarCpu();
+      sidebarCpu.dispose();
       systems.dispose();
       hostHealth.dispose();
       remoteHostHealth.reset();

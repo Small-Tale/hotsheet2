@@ -29,6 +29,9 @@ export interface HostHealthSignals {
     pressure: HostHealthLevel | null;
     swap_used_bytes: number | null;
     swap_growth_bytes_per_hour: number | null;
+    /** Physical memory amounts, absent on servers older than HS2-EQFKM2. */
+    available_bytes?: number | null;
+    total_bytes?: number | null;
   };
   cpu: HostHealthSignalHeader & {
     busy_percent: number | null;
@@ -82,6 +85,8 @@ export interface HostHealthDiskVolume {
 export interface HostHealthSnapshot {
   host: { name: string; os: string; arch: string };
   sampled_at: string | null;
+  /** Expected freshness deadline (HS2-EQFKM2), absent on older servers. */
+  valid_until_ms?: number | null;
   level: HostHealthLevel;
   signals: HostHealthSignals;
   /** Every volume and its choice, store first (HS2-NHK8V8); absent from an older server. */
@@ -178,6 +183,7 @@ export const parseHostHealth: ResponseParser<HostHealthSnapshot> = (value) => {
   if (!isRecord(value) || !isRecord(value.host) || !isRecord(value.signals)) return fail();
   if (typeof value.host.name !== 'string' || typeof value.host.os !== 'string') return fail();
   if (!nullableString(value.sampled_at) || !LEVELS.includes(value.level as string)) return fail();
+  if (!optionalSafeInteger(value.valid_until_ms, 0)) return fail();
   for (const id of HOST_HEALTH_SIGNALS) {
     const signal = value.signals[id];
     if (!isRecord(signal) || !STATUSES.includes(signal.status as string)) return fail();
@@ -185,9 +191,15 @@ export const parseHostHealth: ResponseParser<HostHealthSnapshot> = (value) => {
   }
   const history = (value.signals.cpu as Record<string, unknown>).history;
   if (history !== undefined && !isCpuHistory(history)) return fail();
+  const memory = value.signals.memory as Record<string, unknown>;
+  if (!optionalSafeInteger(memory.available_bytes, 0) || !optionalSafeInteger(memory.total_bytes, 1)) return fail();
   if (value.disks !== undefined && !(Array.isArray(value.disks) && value.disks.every(isDiskVolume))) return fail();
   return value as unknown as HostHealthSnapshot;
 };
+
+function optionalSafeInteger(value: unknown, minimum: number): boolean {
+  return value == null || (typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum);
+}
 
 /** `GET`/`PUT /host-health/thresholds`. */
 export const parseHostHealthThresholds: ResponseParser<HostHealthThresholds> = (value) => {

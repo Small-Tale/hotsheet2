@@ -3470,6 +3470,75 @@
       }
     },
     {
+      "key": "hotsheet-web:host-gauges",
+      "package": "hotsheet-web",
+      "id": "host-gauges",
+      "name": "HostGauges",
+      "kind": "component",
+      "purpose": "Show the selected server host's CPU utilization, physical memory used, and reading freshness in the left sidebar.",
+      "publicExports": [
+        {
+          "name": "HostGauges"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/host-gauges.tsx",
+        "src/host-gauges.ts"
+      ],
+      "source": "src/components/host-gauges.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "component",
+        "behaviors": [
+          "The CPU and memory readings wrap within the available sidebar width."
+        ]
+      },
+      "layout": {
+        "roles": [
+          "feedback"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "none",
+          "padding": "none"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Name the server host and each meter; use text for unavailable and stale readings."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/host-gauges.tsx",
+        "composition": "src/components/host-gauges.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:hs1-migration-banner",
       "package": "hotsheet-web",
       "id": "hs1-migration-banner",

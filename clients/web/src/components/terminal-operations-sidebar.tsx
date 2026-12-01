@@ -7,11 +7,13 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PagedView } from '@kerfjs/ui/paged-view';
 
 import { type GridSidebarLive, liveStateTitle, liveWordColor, triageOrder } from '../grid-sidebar-live';
+import type { HostGaugeReadings } from '../host-gauges';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
 import { GridSidebarGauges } from './grid-sidebar-gauges';
 import { GridSidebarGroup } from './grid-sidebar-group';
 import { GridSidebarTriageRow } from './grid-sidebar-triage-row';
+import { HostGauges } from './host-gauges';
 import { aggregateAlignedChartValues, chartDomainMaximum, ProjectSummary } from './project-summary';
 import { SidebarPane, type SidebarPanelParts } from './sidebar-panel';
 
@@ -62,6 +64,7 @@ export interface TerminalOperationsPanelProps {
   allLive?: GridSidebarLive;
   /** The page to show; Completion by default. */
   page?: GridSidebarPage;
+  host?: HostGaugeReadings;
 }
 
 /** Today's completion charts: the unchanged first page. */
@@ -133,7 +136,10 @@ function triageSummaryBody(live: GridSidebarLive | undefined) {
  * divider under All projects, body), so only the body differs: a completion chart, a gauge pair, or a
  * triage row. Triage orders projects by need; the other pages keep the open-project order.
  */
-export function gridSidebarPageContent(page: GridSidebarPage, { projects, allLive }: TerminalOperationsPanelProps) {
+export function gridSidebarPageContent(
+  page: GridSidebarPage,
+  { projects, allLive, host }: TerminalOperationsPanelProps,
+) {
   const aggregate = projects.length > 1 ? aggregateTerminalProjectSummaries(projects) : undefined;
   const ordered = page === 'triage' ? triageOrder(projects) : projects;
   const groups: TerminalProjectSummary[] = aggregate ? [{ ...aggregate, live: allLive }, ...ordered] : [...ordered];
@@ -145,6 +151,7 @@ export function gridSidebarPageContent(page: GridSidebarPage, { projects, allLiv
       : undefined;
   return (
     <List gap="m" controlInsets="trbl" rootAttributes={{ 'data-grid-sidebar-page': page }}>
+      {page === 'gauges' && host && <HostGauges readings={host} showTrend />}
       {groups.map((group) => (
         <GridSidebarGroup projectId={group.id} name={group.name} divider={group.id === 'all'}>
           {page === 'completion' ? (

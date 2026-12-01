@@ -1144,6 +1144,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "host-gauges",
+      "name": "HostGauges",
+      "kind": "component",
+      "purpose": "Show the selected server host's CPU utilization, physical memory used, and reading freshness in the left sidebar.",
+      "useWhen": [
+        "A sidebar shows the CPU and memory of one identified server host (HS2-EQFKM2)."
+      ],
+      "avoidWhen": [
+        "The surface aggregates activity across projects or shows detailed machine health."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/host-gauges.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "none",
+        "padding": "none"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "hs1-migration-banner",
       "name": "Hs1MigrationBanner",
       "kind": "component",

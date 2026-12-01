@@ -29,10 +29,15 @@ export function createRemoteHostHealth() {
     return resource;
   }
 
+  /** The selected remote resource and its last read outcome, when its stream has opened. */
+  function reading(projectId: string) {
+    void version.value;
+    return byProject.get(projectId)?.state.value;
+  }
+
   /** The remote server's latest snapshot for this remote project; `undefined` before the first read. */
   function snapshot(projectId: string): HostHealthSnapshot | undefined {
-    void version.value;
-    return byProject.get(projectId)?.state.value.snapshot;
+    return reading(projectId)?.snapshot;
   }
 
   /** Stop and forget a closed remote project's resource. */
@@ -51,7 +56,7 @@ export function createRemoteHostHealth() {
     version.value += 1;
   }
 
-  return { resourceFor, snapshot, drop, reset };
+  return { resourceFor, reading, snapshot, drop, reset };
 }
 
 export type RemoteHostHealth = ReturnType<typeof createRemoteHostHealth>;

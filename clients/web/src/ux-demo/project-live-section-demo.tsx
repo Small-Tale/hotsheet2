@@ -11,6 +11,7 @@ import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { hostCallouts, projectLiveSummary } from '../project-live-summary';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
+import { hostGaugeDemoReadings } from './host-gauge-fixtures';
 import {
   DEMO_LIVE_NOW_MS,
   type DemoCiScenario,
@@ -107,6 +108,7 @@ function section(scenario: string, host: string, ci: string, expanded: boolean, 
         scenario === 'none' ? undefined : projectLiveSummary([liveState(scenario, ci, cleared)], DEMO_LIVE_NOW_MS)
       }
       callouts={hostCallouts(demoHostHealth(host as DemoHostScenario))}
+      host={hostGaugeDemoReadings}
       expanded={expanded}
     />
   );

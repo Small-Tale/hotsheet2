@@ -10,6 +10,7 @@ import {
 } from '../components/terminal-operations-sidebar';
 import { type TerminalOperationsSurfaceProps } from '../components/workspace-composition-surfaces';
 import { gridSidebarLive } from '../grid-sidebar-live';
+import type { HostGaugeReadings } from '../host-gauges';
 import { type Project } from '../interactions/types';
 import { type LiveStateStore } from '../live-state';
 import { ticketCompletionTrend } from '../ticket-completion-trend';
@@ -24,6 +25,7 @@ export interface TerminalOperationsSurfaceDependencies {
   tickets: Signal<WireTicketRow[]>;
   /** The pushed per-store live state for the gauge and triage pages (HS2-JTTQMY, HS2-EZSQDF). */
   liveStates?: LiveStateStore;
+  hostGauges?: (project: Project) => HostGaugeReadings | undefined;
   /** Per-viewer storage for the grid sidebar's chosen page (HS2-EZSQDF); `localStorage` in the app. */
   storage?: Pick<Storage, 'getItem' | 'setItem'>;
 }
@@ -88,10 +90,13 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
     if (hosted.size > 0) scheduleGlanceClock();
     // A store linked by several open projects counts once in All projects.
     const allLive = gridSidebarLive([...hosted.values()], now);
+    const page = gridSidebarPage.value;
+    const current = page === 'gauges' && projects.value.find((item) => item.id === selectedProjectId.value);
     return {
       projects: summaries,
       ...(allLive ? { allLive } : {}),
-      page: gridSidebarPage.value,
+      page,
+      ...(current ? { host: dependencies.hostGauges?.(current) } : {}),
     };
   }
   /** Record a person's page change: re-render on it and remember it for this viewer. */

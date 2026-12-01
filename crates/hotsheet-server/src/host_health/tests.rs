@@ -31,6 +31,7 @@ fn healthy() -> HostReading {
             pressure: Some(Level::Normal),
             swap_used_bytes: Some(GIB),
         }),
+        memory_amount: None,
         cpu: Probe::Value(CpuReading {
             busy_percent: 12.0,
             top_process: Some("node".into()),
@@ -1297,7 +1298,7 @@ fn unsupported_and_unavailable_signals_never_call_out_or_fake_values() {
 }
 
 #[test]
-fn coarse_snapshot_notices_are_rate_limited_and_only_on_real_change() {
+fn coarse_snapshot_notices_are_rate_limited_and_confirm_freshness() {
     let thresholds = default_thresholds();
     let mut monitor = Monitor::new(host());
     let snapshots = |emissions: Vec<Emission>| {
@@ -1324,15 +1325,55 @@ fn coarse_snapshot_notices_are_rate_limited_and_only_on_real_change() {
         )),
         1
     );
-    // Past the interval but unchanged: quiet.
+    // Past the change interval but before the heartbeat and unchanged: quiet.
     assert_eq!(
         snapshots(monitor.observe(
             with_disk(400),
-            T0 + 3 * SNAPSHOT_MIN_INTERVAL_MS,
+            T0 + 2 * SNAPSHOT_MIN_INTERVAL_MS + MINUTE,
             &thresholds
         )),
         0
     );
+    assert_eq!(
+        snapshots(monitor.observe(
+            with_disk(400),
+            T0 + 3 * SNAPSHOT_MIN_INTERVAL_MS + MINUTE,
+            &thresholds
+        )),
+        1
+    );
+}
+
+#[test]
+fn hs2_eqfkm2_ram_amount_is_independent_of_pressure_and_clears_on_missing_samples() {
+    let thresholds = default_thresholds();
+    let mut monitor = Monitor::new(host());
+    let notice =
+        |emissions: Vec<Emission>| emissions.iter().any(|emission| emission.id == "snapshot");
+    assert!(notice(monitor.observe(healthy(), T0, &thresholds)));
+    let reading = HostReading {
+        memory: Probe::Unavailable,
+        memory_amount: Some(source::MemoryAmount {
+            free_bytes: 0,
+            total_bytes: 32 * GIB,
+        }),
+        ..healthy()
+    };
+    let at = T0 + SNAPSHOT_MIN_INTERVAL_MS;
+    assert!(notice(monitor.observe(reading, at, &thresholds)));
+    let snapshot = monitor.snapshot();
+    assert_eq!(snapshot.signals.memory.available_bytes, Some(0));
+    assert_eq!(snapshot.signals.memory.total_bytes, Some(32 * GIB));
+    assert_eq!(snapshot.signals.memory.pressure, None);
+    assert_eq!(snapshot.level, Level::Normal);
+    assert!(snapshot.valid_until_ms.is_some_and(|until| until > at));
+    assert!(notice(monitor.observe(
+        healthy(),
+        at + SNAPSHOT_MIN_INTERVAL_MS,
+        &thresholds
+    )));
+    assert_eq!(monitor.snapshot().signals.memory.available_bytes, None);
+    assert_eq!(monitor.snapshot().signals.memory.total_bytes, None);
 }
 
 // ---- server ------------------------------------------------------------------------------

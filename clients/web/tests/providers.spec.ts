@@ -36,6 +36,7 @@ import {
   ticketSurface,
 } from './phone-stack';
 import { attachmentRevealLabel, ticketFileRevealLabel } from './platform-labels';
+import { showProjectSidebarAt } from './project-sidebar-layout';
 import { holdReaderReturnFocus } from './reader-return-focus-delivery';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { openUpstreamSocket, proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
@@ -28062,9 +28063,101 @@ test('Stats This Mac cards show the server host, tint crossed thresholds, and re
   }
 });
 
-test('Stats This Mac CPU card follows the live per-core feed only while Stats shows (HS2-CPFBWP)', async ({ page }) => {
+test('HS2-EQFKM2 shows current, stale and unavailable host readings in the project sidebar', async ({
+  page,
+}, testInfo) => {
+  const now = Date.now();
+  const gib = 1024 ** 3;
+  const snapshot = hostHealthFixture('normal');
+  snapshot.sampled_at = new Date(now).toISOString();
+  snapshot.valid_until_ms = now + 60_000;
+  snapshot.signals.memory.available_bytes = 16 * gib;
+  snapshot.signals.memory.total_bytes = 32 * gib;
+  let reads = 0;
+  await mockProject(page);
+  await page.route('**/host-health', (route) => {
+    reads += 1;
+    return route.fulfill({ json: snapshot });
+  });
+  await page.route('**/host-health/cpu*', async (route) => {
+    const after = new URL(route.request().url()).searchParams.get('after');
+    if (after !== null) return;
+    await route.fulfill({
+      json: {
+        seq: 1,
+        status: 'live',
+        sampled_at: new Date().toISOString(),
+        busy_percent: 56,
+        core_percent: [56],
+        interval_ms: 2000,
+      },
+    });
+  });
+  await page.route('**/ws/poll*', (route) => {
+    const since = new URL(route.request().url()).searchParams.get('since');
+    return route.fulfill({ json: { cursor: Number(since ?? 100), events: [], overflow: false } });
+  });
+  const sockets: import('@playwright/test').WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/ws\/sync(?:\?|$)/, (route) => {
+    sockets.push(route);
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const host = page.getByRole('region', { name: 'Server Host: studio' });
+  await expect(host.getByRole('meter', { name: 'CPU' })).toHaveAttribute('aria-valuenow', '56');
+  const memory = host.getByRole('meter', { name: 'Memory' });
+  await expect(memory).toHaveAttribute('aria-valuenow', '50');
+  await expect(memory).toHaveAttribute('aria-valuetext', '50%, 16 GB of 32 GB used');
+  const baseline = reads;
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [step, width] of [1280, 760, 390, 1280].entries()) {
+      await showProjectSidebarAt(page, width);
+      await expect(memory).toBeVisible();
+      expect(await host.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      await host.screenshot({ path: testInfo.outputPath(`hs2-eqfkm2-${scheme}-${step}-${width}.png`) });
+    }
+  }
+  expect(reads).toBe(baseline);
+  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  const publish = (cursor: number) => {
+    sockets.forEach((socket) => {
+      socket.send(
+        JSON.stringify({
+          cursor,
+          store: '',
+          kind: 'host_health',
+          id: 'snapshot',
+          slug: 'normal',
+          message: null,
+        }),
+      );
+    });
+  };
+  snapshot.signals.memory.available_bytes = 0;
+  publish(101);
+  await expect(memory).toHaveAttribute('aria-valuenow', '100');
+  snapshot.valid_until_ms = now - 1;
+  publish(102);
+  await expect(host.locator('[data-host-reading="Memory"]')).toContainText('Stale');
+  await expect(memory).toHaveCount(0);
+  snapshot.valid_until_ms = Date.now() + 60_000;
+  snapshot.signals.memory.available_bytes = null;
+  snapshot.signals.memory.total_bytes = null;
+  publish(103);
+  await expect(host.locator('[data-host-reading="Memory"]')).toContainText('Unavailable');
+  expect(reads).toBe(baseline + 3);
+});
+
+test('Stats This Mac CPU card follows its feed only while Stats shows with the sidebar closed (HS2-CPFBWP)', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await mockProject(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('hotsheet.layout.workspace-preferences.v1', JSON.stringify({ sidebarVisible: false }));
+  });
   await page.route('**/live-state', (route) =>
     route.fulfill({ json: { epoch_ms: 1, stores: glanceScenario(Date.now()) } }),
   );

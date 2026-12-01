@@ -468,8 +468,9 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/terminal-viewport.ts #   Lightweight terminal protocol/geometry and guarded lazy runtime loader with visible startup errors
     src/terminal-bulk-input.ts # Per-tab drafts for Prepare Terminal Text, keyed by checkout and terminal
     src/host-health.ts      #   Server-host health contract + parser (GET /host-health, /host-health/thresholds) and worst-first callout list (HS2-DTAVQA, docs/host-health.md)
-    src/host-cpu-feed.ts    #   Live CPU long poll (GET /host-health/cpu?after=) with bounded failure backoff; started only while Stats shows on a visible page (HS2-CPFBWP)
+    src/host-cpu-feed.ts    #   Live CPU long poll (GET /host-health/cpu?after=) with bounded failure backoff for visible Stats, Systems, and sidebar readings
     src/host-health-resource.ts # One server's host-health signal: reads on start, on `host_health` change events (cursor-deduped across project streams) and on resync, coalesced; never polls (HS2-DTAVQA)
+    src/host-gauges.ts     #   Host CPU, physical memory, trend, and freshness projection for Project Live and Workspace Grid Gauges (HS2-EQFKM2); sidebar-host-cpu.ts owns the visible host subscription
     src/terminal-limits.ts  #   Client terminal history / warm-cap limits resolved from /terminal-limits and pushed to mounted emulators; conservative defaults on another device or a phone (HS2-Y5DYC0, HS2-ZWVDTZ)
     src/terminal-progressive-work.ts # Bounded visible-preview mounting and detached-runtime teardown queue
     src/terminal-theme.ts    # Light/dark xterm themes resolved from the terminal tokens, followed live on scheme changes (HS2-QNSS9C); terminal search highlight colors (HS2-M5QPED)

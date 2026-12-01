@@ -3,10 +3,10 @@ import { signal } from 'kerfjs';
 import { type ResponseParser, ServerResponseShapeError } from './server-response-parsers';
 
 /**
- * The live CPU feed (HS2-CPFBWP, docs/host-health.md "Live CPU"): while the Stats This Mac cards show,
+ * The live CPU feed (HS2-CPFBWP, docs/host-health.md "Live CPU"): while a host CPU surface shows,
  * the client long-polls `GET /host-health/cpu?after=<seq>`. The server answers as soon as its fast
  * sampler has a newer frame (every two seconds), so the next request is paced by the server, never by a
- * client timer. Hidden Stats issues no request.
+ * client timer. A hidden host CPU surface issues no request.
  */
 export type HostCpuStatus = 'live' | 'starting' | 'unavailable' | 'unsupported';
 
@@ -93,12 +93,13 @@ export function createHostCpuFeed(transport: () => Transport, options: HostCpuFe
         const frame = await transport().hostCpu(state.peek().frame?.seq, abort);
         if (stopped()) return;
         state.value = { frame };
-        delay = retryMs;
         if (frame.status === 'unsupported') return;
         // A reader failure answers at once; wait like any failure so it cannot spin.
         if (frame.status === 'unavailable') {
           await wait(delay, abort);
           delay = Math.min(delay * 2, maxRetryMs);
+        } else {
+          delay = retryMs;
         }
       } catch (reason) {
         if (stopped()) return;

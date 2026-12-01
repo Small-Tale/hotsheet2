@@ -388,6 +388,12 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   Host conditions past a threshold (HS2-DTAVQA) are full-width Kerf `StateBanner` callouts in both
   modes, 16px below the gauges and badges (HS2-0EQMZZ). Numbers derive in `project-live-summary.ts`; ages re-render from a local render-only clock.
 
+- `HostGauges` — **shipped** (HS2-EQFKM2, `components/host-gauges.tsx`). Project Live and the
+  Workspace Grid Gauges page share a compact server-host readout. Kerf `Gauge` renders named
+  CPU and memory meters, paired with visible values in `Text`. Missing and stale readings have
+  words in place of meters. The expanded Live section and the Gauges page show the latest recorded
+  CPU trend when available. The catalog includes current and stale or unavailable readings.
+
 - `GridSidebarGauges` — **demo built** (`components/grid-sidebar-gauges.tsx`, HS2-E1AQE8; mock
   `r4-grid-sidebar-page2`): the workspace grid sidebar's gauge-page body. Two medium bare
   `GlanceGauge`s (blue tokens/min, green tickets updated/h, each on its own 24-hour peak, or with

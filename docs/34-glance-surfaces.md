@@ -253,6 +253,11 @@ the default) and `m1-project-sidebar-live-{light,dark}` (expanded).
   host-health resource read through its bridge path, fed by that tab's `host_health` events and resync; until
   it has read once the tab shows no callouts rather than the local ones. The local resource, standby, and the
   away digest keep reading this machine.
+- **Server host gauges (HS2-EQFKM2).** A compact row in Live identifies the machine serving the
+  project, with CPU utilization and physical memory used on 0–100% scales. The fast CPU feed is
+  scoped to the shown host and falls back to the slower health snapshot. This snapshot also supplies
+  available and total memory, and recent CPU history for the expanded Live section. Unavailable and
+  stale values appear in text. Gauge updates use the existing host-health events and long poll.
 - **Workers badge (HS2-6B9S7P):** the live worker count is a badge on the **Workers** view button, hidden
   at 0. The button's title and accessible name carry the worker count and the time since last progress.
   The Workers button is a choice of the toolbar `SegmentedControl` view switcher, which Kerf prescribes
@@ -302,6 +307,10 @@ The page is stored in the viewer's `localStorage` (`hotsheet.terminals.sidebar-p
 unreadable value shows Completion. Each page scrolls on its own beneath the dots. Gauge rates decay
 with time, so a local minute clock re-renders them while any store reports live state; it never
 issues a request. A store linked by several open projects counts once in All projects.
+
+The Gauges page also shows the same CPU and memory row for the server hosting the selected project
+(HS2-EQFKM2). It identifies that host above the project activity groups, which continue to show
+per-project and All Projects work metrics.
 
 ## 34.8 Stats Right now (HS2-ERTNJ7, HS2-NS0AYR, HS2-9AN4DN shipped; HS2-DTAVQA partial)
 
@@ -472,6 +481,7 @@ HS2-GAJSX9:
 | Standby mode                                                  | §34.5      | HS2-EQVZTZ | HS2-JTTQMY, HS2-CVE3SK  |
 | Standby settings pushed to running clients                    | §34.5      | HS2-A5BTTK | HS2-EQVZTZ              |
 | Project sidebar Live section                                  | §34.6      | HS2-F788GW | HS2-JTTQMY, HS2-CVE3SK  |
+| Server host CPU and memory sidebar gauges                     | §34.6–34.7 | HS2-EQFKM2 | HS2-DTAVQA, HS2-CPFBWP  |
 | Workers view button badge                                     | §34.6      | HS2-6B9S7P | HS2-JTTQMY, `KF-170258` |
 | Grid sidebar shared groups, gauge and triage page bodies      | §34.7      | HS2-E1AQE8 | HS2-JTTQMY, HS2-CVE3SK  |
 | Grid sidebar paging with floating dots                        | §34.7      | HS2-EZSQDF | HS2-E1AQE8, `KF-0QJ2K3` |

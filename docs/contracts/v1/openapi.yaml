@@ -36333,7 +36333,7 @@ components:
       additionalProperties: false
     HostHealthMemory:
       type: object
-      description: OS memory pressure and swap growth.
+      description: OS memory pressure, swap growth, and available and total physical memory.
       required:
         - status
         - reason
@@ -36366,6 +36366,14 @@ components:
           anyOf:
             - type: integer
             - type: 'null'
+        available_bytes:
+          description: Physical memory available to applications without swapping (HS2-EQFKM2).
+          type: [integer, 'null']
+          minimum: 0
+        total_bytes:
+          description: Total physical memory (HS2-EQFKM2).
+          type: [integer, 'null']
+          minimum: 1
       additionalProperties: false
     HostHealthCpu:
       type: object
@@ -36584,8 +36592,8 @@ components:
     HostHealthSnapshot:
       type: object
       description:
-        The server host's latest evaluated health sample (HS2-DTAVQA). Crossings and coarse changes push as host_health
-        change events, and clients re-read this on each one and on resync.
+        The server host's latest evaluated health sample (HS2-DTAVQA). Crossings, coarse changes, and freshness notices
+        push as host_health events, and clients re-read this on each one and on resync.
       required:
         - host
         - sampled_at
@@ -36616,6 +36624,10 @@ components:
           anyOf:
             - type: string
             - type: 'null'
+        valid_until_ms:
+          description: Expected freshness deadline in Unix milliseconds; null before the first sample (HS2-EQFKM2).
+          type: [integer, 'null']
+          minimum: 0
         level:
           $ref: '#/components/schemas/HostHealthLevel'
         signals:

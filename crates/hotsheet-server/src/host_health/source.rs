@@ -82,6 +82,7 @@ pub(crate) struct ThermalReading {
 pub(crate) struct HostReading {
     pub(crate) disk: Probe<DiskReading>,
     pub(crate) memory: Probe<MemoryReading>,
+    pub(crate) memory_amount: Option<MemoryAmount>,
     pub(crate) cpu: Probe<CpuReading>,
     pub(crate) power: Probe<PowerReading>,
     pub(crate) network: Probe<NetworkReading>,
@@ -95,6 +96,7 @@ impl HostReading {
         Self {
             disk: Probe::Unsupported,
             memory: Probe::Unsupported,
+            memory_amount: None,
             cpu: Probe::Unsupported,
             power: Probe::Unsupported,
             network: Probe::Unsupported,
@@ -283,6 +285,7 @@ fn platform_sample(source: &mut SystemSource) -> HostReading {
     HostReading {
         disk: Probe::from_option(statvfs_disk(&source.disk_path)),
         memory,
+        memory_amount: system_memory(),
         cpu: Probe::from_option(
             run("ps", &["-A", "-o", "%cpu=,comm="])
                 .and_then(|text| parse_ps(&text, logical_cpus())),
@@ -318,10 +321,11 @@ fn macos_default_route() -> Probe<NetworkReading> {
 #[cfg(target_os = "linux")]
 fn platform_sample(source: &mut SystemSource) -> HostReading {
     let read = |path: &str| std::fs::read_to_string(path).ok();
+    let meminfo = read("/proc/meminfo");
     let memory = {
         let pressure =
             read("/proc/pressure/memory").and_then(|text| linux::parse_proc_pressure(&text));
-        let swap = read("/proc/meminfo").and_then(|text| linux::parse_meminfo_swap(&text));
+        let swap = meminfo.as_deref().and_then(linux::parse_meminfo_swap);
         if pressure.is_none() && swap.is_none() {
             Probe::Unavailable
         } else {
@@ -371,6 +375,7 @@ fn platform_sample(source: &mut SystemSource) -> HostReading {
     HostReading {
         disk: Probe::from_option(statvfs_disk(&source.disk_path)),
         memory,
+        memory_amount: meminfo.as_deref().and_then(linux::parse_meminfo_memory),
         cpu: Probe::from_option(cpu),
         power: power.map_or(Probe::Unsupported, Probe::Value),
         network: read("/proc/net/route").map_or(Probe::Unavailable, |text| {
@@ -415,6 +420,7 @@ fn platform_sample(source: &mut SystemSource) -> HostReading {
     HostReading {
         disk: Probe::from_option(windows::disk(&source.disk_path)),
         memory: windows::memory(swap).map_or(Probe::Unavailable, Probe::Value),
+        memory_amount: system_memory(),
         cpu: windows::cpu(&mut source.last_windows_cpu).map_or(Probe::Unavailable, Probe::Value),
         power: power.map_or(Probe::Unavailable, Probe::Value),
         network: windows::default_route(),
@@ -512,7 +518,7 @@ fn platform_core_ticks() -> Option<Vec<(u64, u64)>> {
 }
 
 // ---- Capacity readings (HS2-J8PRTV) ------------------------------------------------------
-// Read on demand for an orchestration capacity snapshot, never on the sampler's cadence.
+// Shared physical-memory readers and on-demand orchestration capacity readers.
 
 /// Memory a new process could use without swapping, and the machine's physical memory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

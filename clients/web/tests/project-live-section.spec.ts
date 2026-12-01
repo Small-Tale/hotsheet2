@@ -729,12 +729,18 @@ test('a remote project tab shows its own server host warnings, not the local mac
             : { id: remoteId, root: remoteId, name: 'Build host · API', stores: [], apiPath: remotePath },
       });
     });
-    // Both tabs reach the fixture server, as the bridge reaches a real remote one; only the host health differs.
-    for (const [prefix, scenario] of [
-      [localPath, 'disk-critical'],
-      [remotePath, 'battery'],
+    // Both tabs reach the fixture server, as the bridge reaches a real remote one; only host health differs.
+    for (const [prefix, scenario, hostName, availableGib] of [
+      [localPath, 'disk-critical', 'Local studio', 16],
+      [remotePath, 'battery', 'Build host', 8],
     ] as const) {
-      await page.route(`**${prefix}/host-health`, (route) => route.fulfill({ json: demoHostHealth(scenario) }));
+      const snapshot = demoHostHealth(scenario);
+      snapshot.host.name = hostName;
+      snapshot.sampled_at = new Date().toISOString();
+      snapshot.valid_until_ms = Date.now() + 120_000;
+      snapshot.signals.memory.available_bytes = availableGib * 1024 ** 3;
+      snapshot.signals.memory.total_bytes = 32 * 1024 ** 3;
+      await page.route(`**${prefix}/host-health`, (route) => route.fulfill({ json: snapshot }));
       await page.route(`**${prefix}/**`, async (route) => {
         const incoming = new URL(route.request().url());
         if (incoming.pathname.endsWith('/host-health')) return route.fallback();
@@ -768,6 +774,8 @@ test('a remote project tab shows its own server host warnings, not the local mac
     // The remote tab is selected: its server's battery warning shows and this machine's disk warning does not.
     await expect(live.locator('[data-host-callout="power"]')).toBeVisible({ timeout: 30_000 });
     await expect(live.locator('[data-host-callout="disk"]')).toHaveCount(0);
+    const remoteHost = live.getByRole('region', { name: 'Server Host: Build host' });
+    await expect(remoteHost.getByRole('meter', { name: 'Memory' })).toHaveAttribute('aria-valuenow', '75');
     for (const width of [1280, 1120, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(live.locator('[data-host-callout="power"]')).toBeVisible({ timeout: 10_000 });
@@ -777,6 +785,9 @@ test('a remote project tab shows its own server host warnings, not the local mac
     await projectTab(page, 'Launch').click();
     await expect(live.locator('[data-host-callout="disk"]')).toBeVisible({ timeout: 30_000 });
     await expect(live.locator('[data-host-callout="power"]')).toHaveCount(0);
+    const localHost = live.getByRole('region', { name: 'Server Host: Local studio' });
+    await expect(localHost.getByRole('meter', { name: 'Memory' })).toHaveAttribute('aria-valuenow', '50');
+    await expect(remoteHost).toHaveCount(0);
   } finally {
     await server.stop(page);
   }

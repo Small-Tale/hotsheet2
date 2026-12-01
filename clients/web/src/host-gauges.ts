@@ -1,0 +1,76 @@
+import type { HostCpuFeedState } from './host-cpu-feed';
+import type { HostHealthCpuHistory } from './host-health';
+import type { HostHealthResourceState } from './host-health-resource';
+import { formatBytes } from './stats-this-mac';
+
+export type HostGaugeReading =
+  { status: 'live'; percent: number; valueText: string } | { status: 'stale' | 'unavailable' };
+
+export interface HostGaugeReadings {
+  hostName: string;
+  cpu: HostGaugeReading;
+  memory: HostGaugeReading;
+  cpuTrend: readonly number[];
+}
+
+const FAST_FRAME_MAX_AGE_MS = 15_000;
+// Older servers publish crossings and coarse changes but provide no freshness deadline.
+const LEGACY_SAMPLE_MAX_AGE_MS = 10 * 60_000;
+
+const asPercent = (value: number | null | undefined) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : undefined;
+
+function reading(percent: number | undefined, stale: boolean, detail?: string): HostGaugeReading {
+  if (percent === undefined) return { status: 'unavailable' };
+  if (stale) return { status: 'stale' };
+  return { status: 'live', percent, valueText: detail ?? `${Math.round(percent)}%` };
+}
+
+function recentCpuTrend(history: HostHealthCpuHistory | undefined): number[] {
+  if (!history?.ends_at) return [];
+  const samples: number[] = [];
+  for (const value of history.average_percent.slice(-6).reverse()) {
+    const percent = asPercent(value);
+    if (percent === undefined) break;
+    samples.push(Math.round(percent));
+  }
+  return samples.length > 1 ? samples.reverse() : [];
+}
+
+/** Project the selected host's current values. Absence never becomes zero. */
+export function hostGaugeReadings(
+  health: HostHealthResourceState | undefined,
+  cpuFeed: HostCpuFeedState | undefined,
+  fallbackName: string,
+  nowMs: number,
+): HostGaugeReadings {
+  const snapshot = health?.snapshot;
+  const sampledAt = Date.parse(snapshot?.sampled_at ?? '');
+  const expiresAt = snapshot?.valid_until_ms ?? sampledAt + LEGACY_SAMPLE_MAX_AGE_MS;
+  const stale = Boolean(health?.error) || !Number.isFinite(expiresAt) || nowMs >= expiresAt;
+  const frame = cpuFeed?.frame;
+  const fastPercent = frame?.status === 'live' ? asPercent(frame.busy_percent) : undefined;
+  const fastAt = Date.parse(frame?.sampled_at ?? '');
+  const fastStale = Boolean(cpuFeed?.error) || !Number.isFinite(fastAt) || nowMs - fastAt >= FAST_FRAME_MAX_AGE_MS;
+  const sampledPercent = asPercent(snapshot?.signals.cpu.busy_percent);
+  const cpu =
+    fastPercent !== undefined && !fastStale
+      ? reading(fastPercent, false)
+      : sampledPercent !== undefined
+        ? reading(sampledPercent, stale)
+        : reading(fastPercent, fastStale);
+
+  const { available_bytes: available, total_bytes: total } = snapshot?.signals.memory ?? {};
+  let memory: HostGaugeReading = { status: 'unavailable' };
+  if (available != null && total != null && total > 0 && available >= 0 && available <= total) {
+    const used = total - available;
+    const percent = (100 * used) / total;
+    memory = reading(percent, stale, `${Math.round(percent)}%, ${formatBytes(used)} of ${formatBytes(total)} used`);
+  }
+  return {
+    hostName: snapshot?.host.name.trim() || fallbackName,
+    cpu,
+    memory,
+    cpuTrend: stale ? [] : recentCpuTrend(snapshot?.signals.cpu.history),
+  };
+}

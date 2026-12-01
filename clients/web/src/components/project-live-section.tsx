@@ -17,6 +17,7 @@ import {
   ciRow,
   ciRunNaming,
 } from '../ci-presentation';
+import type { HostGaugeReadings } from '../host-gauges';
 import type { HostHealthSignalId } from '../host-health';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
@@ -30,12 +31,14 @@ import {
   type ProjectLiveSummary,
 } from '../project-live-summary';
 import { GlanceGauge } from './glance-gauge';
+import { HostGauges } from './host-gauges';
 
 export interface ProjectLiveSectionProps {
   /** The project's live numbers; absent until one of its stores reports. */
   summary?: ProjectLiveSummary;
   /** Host conditions past a threshold; each is a full-width callout in both modes. */
   callouts?: readonly HostCallout[];
+  host?: HostGaugeReadings;
   /** The expanded detail rows (`m1`) instead of the compact line (`r3`, the default). */
   expanded?: boolean;
 }
@@ -120,7 +123,7 @@ function detailRow(
  * (§34.4), except that the CI chip names itself and its elapsed time (`CI · 1:05`, HS2-505PHC); host
  * conditions past a threshold keep a full-width callout in both modes (§34.1).
  */
-export function ProjectLiveSection({ summary, callouts = [], expanded = false }: ProjectLiveSectionProps) {
+export function ProjectLiveSection({ summary, callouts = [], host, expanded = false }: ProjectLiveSectionProps) {
   const chips = summary ? liveChips(summary) : [];
   return (
     <section
@@ -155,6 +158,11 @@ export function ProjectLiveSection({ summary, callouts = [], expanded = false }:
                 rootAttributes={{ 'data-key': `host-callout:${callout.signal}`, 'data-host-callout': callout.signal }}
               />
             ))}
+          </List>
+        )}
+        {host && (
+          <List textInsets="rl">
+            <HostGauges readings={host} showTrend={expanded} />
           </List>
         )}
       </List>
