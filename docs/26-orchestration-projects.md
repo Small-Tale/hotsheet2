@@ -7652,7 +7652,10 @@ first, in words ("Started API-12 on Claude", "Deferred DOC-9: a resource it need
 held", "API-15 waits for permission"). **Show All Decisions…** opens the whole log
 in a Kerf `DialogSurface`, newest first, with **Load Earlier** while older decisions
 are retained; the dialog's own close control and Escape dismiss it. The overview reads
-the newest 30 decisions whenever the timeline's version changes.
+the newest 30 decisions whenever the timeline's version changes. On a phone the
+Orchestration toolbar's **Overview** action clears the card selection and pushes
+this same overview onto the Workbench navigation stack. Back returns to the
+Orchestration timeline (HS2-CM67M5).
 
 Reading the log newest first needed one addition to the decision log read of §26.17:
 `scheduler decisions` takes `newest` (and an optional `before`) and answers the

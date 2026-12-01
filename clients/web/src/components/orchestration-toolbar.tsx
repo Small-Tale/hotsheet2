@@ -7,6 +7,7 @@ import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
 import {
   ClipboardCheck,
+  LayoutList,
   MessageCircleQuestionMark,
   Pause,
   Play,
@@ -63,6 +64,8 @@ export interface OrchestrationToolbarProps {
   templates?: boolean;
   /** HS2-KXKA7X: offer Triggers…, this computer's scheduled and event triggers. */
   triggers?: boolean;
+  /** Compact Workbench navigation has no persistent overview rail. */
+  showOverview?: boolean;
 }
 
 /** What the header adds for a planning session. */
@@ -98,6 +101,7 @@ export function OrchestrationToolbar({
   showPlanner = false,
   templates = false,
   triggers = false,
+  showOverview = false,
 }: OrchestrationToolbarProps) {
   const goal = defaultGoal && timeline.phase !== 'no_projects' ? ' · Working through all open tickets' : '';
   const held = heldTemplatePlans(timeline);
@@ -310,6 +314,16 @@ export function OrchestrationToolbar({
             {planner}
             {template}
             {trigger}
+            {showOverview && (
+              <Button
+                emphasis="secondary"
+                shape="pill"
+                action={ORCHESTRATION_ACTIONS.showOrchestrationOverview.value}
+                icon={<LucideIcon size="s" icon={LayoutList} name="layout-list" />}
+              >
+                Overview
+              </Button>
+            )}
             {replan}
             {action}
           </>

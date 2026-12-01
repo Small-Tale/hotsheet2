@@ -1778,7 +1778,7 @@
       "id": "orchestration-toolbar",
       "name": "OrchestrationToolbar",
       "kind": "composition",
-      "purpose": "The Orchestration view's page header: where orchestration stands and its one kick-off action (Propose Plan, Start Orchestration or Pause).",
+      "purpose": "The Orchestration view's page header: where orchestration stands and its one kick-off action (Propose Plan, Start Orchestration or Pause). In compact navigation it also opens the Overview.",
       "useWhen": [
         "The Orchestration view needs its status and kick-off action (HS2-J89JC7)."
       ],

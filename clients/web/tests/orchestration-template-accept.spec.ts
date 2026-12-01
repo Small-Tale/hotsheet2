@@ -323,6 +323,7 @@ test('HS2-0YHA2S the toolbar demo counts a held step and offers Accept Plan, and
   page,
 }) => {
   await page.goto('/ux-demo?component=orchestration-toolbar');
+  await page.getByRole('button', { name: 'Show Settings' }).click();
   const set = (name: string, value: string) =>
     page
       .locator(`[data-settings="orchestration"] [name="${name}"]`)
@@ -330,15 +331,26 @@ test('HS2-0YHA2S the toolbar demo counts a held step and offers Accept Plan, and
         node.value = next;
         node.dispatchEvent(new Event('change', { bubbles: true }));
       }, value);
-  const accept = page.locator('[data-action="accept-orchestration-template-plans"]');
+  const running = page.getByRole('region', { name: 'Running', exact: true });
+  const accept = running.getByRole('button', { name: 'Accept Plan' });
   await expect(accept).toHaveCount(0);
   await set('doc-wait', 'template_plan_not_accepted');
   await expect(accept).toHaveCount(1);
-  await expect(page.locator('[data-orchestration-toolbar="running"]')).toContainText('1 step waits for an accept');
+  await expect(running).toContainText('1 step waits for an accept');
   await set('doc-wait', 'resource_held');
   await expect(accept).toHaveCount(0);
   await set('doc-wait', 'template_plan_not_accepted');
   await expect(accept).toHaveCount(1);
-  await page.locator('[data-settings="orchestration"] [data-action="reset-settings"]').dispatchEvent('click');
+  await page.locator('[data-settings="orchestration"] [data-action="reset-settings"]').click();
   await expect(accept).toHaveCount(0);
+});
+
+test('HS2-CM67M5 the phone toolbar example opens Overview and returns through Back', async ({ page }) => {
+  await page.goto('/ux-demo?component=orchestration-toolbar');
+  const phone = page.getByRole('region', { name: 'Phone Overview' });
+  const overview = phone.getByRole('button', { name: 'Overview', exact: true });
+  await overview.click();
+  await expect(phone.locator('[data-orchestration-overview]')).toBeVisible();
+  await phone.getByRole('button', { name: 'Back to Orchestration' }).click();
+  await expect(overview).toBeFocused();
 });

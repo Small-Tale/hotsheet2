@@ -571,7 +571,10 @@ export function OrchestrationInspector({
 }
 
 /** The right rail for the Orchestration view: the selected card's inspector. */
-export function orchestrationInspectorPanel(props: OrchestrationInspectorProps): SidebarPanelParts {
+export function orchestrationInspectorPanel({
+  compact = false,
+  ...props
+}: OrchestrationInspectorProps & { compact?: boolean }): SidebarPanelParts {
   const { item } = props;
   return {
     label: 'Orchestration Inspector',
@@ -579,7 +582,10 @@ export function orchestrationInspectorPanel(props: OrchestrationInspectorProps):
       label: 'Orchestration Inspector Toolbar',
       dividerSides: '',
       center: (
-        <ToolbarText text={item ? `${itemSlug(item)} in ${item.project_label}` : 'Nothing selected'} size="small" />
+        <ToolbarText
+          text={item ? `${itemSlug(item)} in ${item.project_label}` : compact ? 'Overview' : 'Nothing selected'}
+          size="small"
+        />
       ),
     },
     toggle: inspectorToggle('Orchestration Inspector'),

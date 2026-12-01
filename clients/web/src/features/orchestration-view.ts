@@ -1162,7 +1162,7 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
     void readDecisions(false);
   }
 
-  function select(stepId: string) {
+  function select(stepId?: string) {
     if (selectedStep.value === stepId) return;
     batch(() => {
       selectedStep.value = stepId;

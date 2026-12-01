@@ -18,6 +18,8 @@ export const ORCHESTRATION_ACTIONS = {
   /** HS2-FA8G9J: open the drawer on the planning session's terminal tab while it waits there. */
   showOrchestrationPlanner: action('show-orchestration-planner'),
   chooseOrchestrationProjects: action('choose-orchestration-projects'),
+  /** HS2-CM67M5: the compact toolbar pushes the Orchestration overview. */
+  showOrchestrationOverview: action('show-orchestration-overview'),
   /** HS2-1DC8X1: a blocked Start Orchestration's banner opens the settings that unblock it. */
   openOrchestrationSettings: action('open-orchestration-settings'),
   orchestrationRunControl: action('orchestration-run-control'),

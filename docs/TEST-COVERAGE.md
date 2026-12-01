@@ -5695,6 +5695,9 @@ ticketing, extsync, CLI, MCP and server suites, and the OpenAPI routes are regen
 - `tests/orchestration-details.spec.ts` drives the real Orchestration view against a real
   server whose project is its own target (`tests/orchestration-real-fixtures.ts`), with
   captures at 1440, 1100 and 390, wide after narrow, and dark.
+- Phone Overview (HS2-CM67M5): the scheduler case opens the Overview from the
+  Orchestration toolbar, exercises the decision log, and verifies Back returns focus
+  to the toolbar. Component tests cover the compact title and delegated action.
 - Plan (HS2-15G5T4): `orchestration-plan.test.ts` tables every level, reason phrases with
   an unknown code, Why per prerequisite then the step's own reasons (a repeated cycle
   reason once), and Unblocks once each, without finished dependents, by title without a

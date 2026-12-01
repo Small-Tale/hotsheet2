@@ -2,11 +2,13 @@ import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Checkbox } from '@kerfjs/ui/checkbox';
 import { Select } from '@kerfjs/ui/select';
+import { wireWorkbench } from '@kerfjs/ui/wire-workbench';
+import { Workbench } from '@kerfjs/ui/workbench';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { OrchestrationDecisionsDialog } from '../components/orchestration-decisions-dialog';
-import { OrchestrationInspector } from '../components/orchestration-inspector';
+import { OrchestrationInspector, orchestrationInspectorPanel } from '../components/orchestration-inspector';
 import {
   OrchestrationTemplateDialog,
   type OrchestrationTemplateDialogState,
@@ -18,6 +20,7 @@ import {
   OrchestrationTriggerDialog,
   type OrchestrationTriggerDialogState,
 } from '../components/orchestration-trigger-dialog';
+import { panelNavigationView } from '../components/ticket-reader-view';
 import { TicketRow } from '../components/ticket-row';
 import { CI_WATCH_REASONS } from '../orchestration-run-checks';
 import type { OrchestrationTimeline, TimelineItem, TimelinePhase } from '../orchestration-timeline';
@@ -49,6 +52,7 @@ import { syncSettingsControls } from './settings-controls';
 export const orchestrationDemoSettings = {
   phase: signal<TimelinePhase>('running'),
   selected: signal('step-3'),
+  phoneOverviewOpen: signal(false),
   proposeAvailable: signal(true),
   /** HS2-5RYXNN, HS2-FDS95D: the planning session's state: none, working, finished its turn, or waiting. */
   planning: signal(''),
@@ -311,6 +315,7 @@ export function resetOrchestrationDemo(root?: ParentNode): void {
   const settings = orchestrationDemoSettings;
   settings.phase.value = 'running';
   settings.selected.value = 'step-3';
+  settings.phoneOverviewOpen.value = false;
   settings.proposeAvailable.value = true;
   settings.planning.value = '';
   settings.busy.value = false;
@@ -446,8 +451,18 @@ export function OrchestrationTimelineViewDemo() {
   );
 }
 
+const PHONE_OVERVIEW_DEMO_ID = 'orchestration-phone-overview-demo';
+
 /** The page header: status and the one kick-off action of each phase. */
 export function OrchestrationToolbarDemo() {
+  const phoneTimeline = demoTimeline('no_plan');
+  const overview = orchestrationInspectorPanel({
+    compact: true,
+    timeline: phoneTimeline,
+    projectName: 'Launch',
+    clock: demoClock,
+    overview: { decisions: demoDecisions(), summary: demoSummary(), roles: demoRoles() },
+  });
   return (
     <>
       {PHASES.map(({ value, label }) => (
@@ -476,6 +491,18 @@ export function OrchestrationToolbarDemo() {
           />
         </CatalogExample>
       ))}
+      <CatalogExample label="Phone Overview" viewport={{ width: 'compact', height: 'app', frame: 'solid' }}>
+        <Workbench
+          id={PHONE_OVERVIEW_DEMO_ID}
+          label="Orchestration"
+          main={<OrchestrationToolbar timeline={phoneTimeline} clock={demoClock} showOverview />}
+          compactNavigation={{
+            active: true,
+            backLabel: 'Back to Orchestration',
+            views: orchestrationDemoSettings.phoneOverviewOpen.value ? [panelNavigationView('overview', overview)] : [],
+          }}
+        />
+      </CatalogExample>
       <OrchestrationTemplateDialogDemo />
       <OrchestrationTriggerDialogDemo />
     </>
@@ -810,7 +837,22 @@ function wireOrchestrationDemo(root: HTMLElement): () => void {
     }),
   );
   scope.add(
+    wireWorkbench(root, {
+      id: PHONE_OVERVIEW_DEMO_ID,
+      panels: {},
+      compactNavigation: {
+        active: signal(true),
+        onBack: () => {
+          settings.phoneOverviewOpen.value = false;
+        },
+      },
+    }),
+  );
+  scope.add(
     wireOrchestrationTimeline(root, {
+      showOverview: () => {
+        settings.phoneOverviewOpen.value = true;
+      },
       select: (step) => {
         settings.selected.value = step;
       },

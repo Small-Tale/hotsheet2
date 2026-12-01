@@ -19,6 +19,7 @@ export interface OrchestrationTimelineBindings {
    * board: a phone does not open the inspector sheet over it, as a click, Enter or Space does.
    */
   readonly select: (stepId: string, moved?: boolean) => void;
+  readonly showOverview: () => void;
   readonly toggleGroup: (group: string) => void;
   readonly start: () => void;
   readonly pause: () => void;
@@ -380,6 +381,13 @@ export function wireOrchestrationTimeline(root: HTMLElement, bindings: Orchestra
         (target as HTMLElement).dataset.ticketGroup ??
         target.closest<HTMLElement>(TICKET_GROUP_TARGETS.group.selector)?.dataset.ticketGroup;
       if (group) bindings.toggleGroup(group);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ORCHESTRATION_ACTIONS.showOrchestrationOverview.selector, (_event, target) => {
+      // WebKit does not focus a button on click. Give the stack its opener before pushing.
+      (target as HTMLButtonElement).focus({ preventScroll: true });
+      bindings.showOverview();
     }),
   );
   lifetime.add(

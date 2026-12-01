@@ -115,6 +115,11 @@ describe('OrchestrationTimelineView (HS2-J89JC7)', () => {
 });
 
 describe('OrchestrationToolbar (HS2-J89JC7)', () => {
+  it('exposes its Overview navigation on the compact Workbench (HS2-CM67M5)', () => {
+    const timeline = demoTimeline('proposed');
+    expect(String(OrchestrationToolbar({ timeline }))).not.toContain('show-orchestration-overview');
+    expect(String(OrchestrationToolbar({ timeline, showOverview: true }))).toContain('show-orchestration-overview');
+  });
   it('offers one kick-off action per phase and says why Start is refused', () => {
     const toolbar = (phase: Parameters<typeof demoTimeline>[0], extra = {}) =>
       String(OrchestrationToolbar({ timeline: demoTimeline(phase), clock: demoClock, ...extra }));
@@ -953,6 +958,7 @@ describe('OrchestrationInspector (HS2-J89JC7)', () => {
     expect(panel.label).toBe('Orchestration Inspector');
     expect(String(panel.toolbar.center)).toContain('API-12 in API');
     expect(String(orchestrationInspectorPanel({}).toolbar.center)).toContain('Nothing selected');
+    expect(String(orchestrationInspectorPanel({ compact: true }).toolbar.center)).toContain('Overview');
   });
 });
 
@@ -965,6 +971,7 @@ describe('wireOrchestrationTimeline (HS2-J89JC7)', () => {
     const calls: string[] = [];
     const bindings = {
       select: (step: string) => calls.push(`select ${step}`),
+      showOverview: () => calls.push('overview'),
       toggleGroup: (group: string) => calls.push(`group ${group}`),
       start: () => calls.push('start'),
       pause: () => calls.push('pause'),
@@ -992,6 +999,7 @@ describe('wireOrchestrationTimeline (HS2-J89JC7)', () => {
     const target = (dataset: Record<string, string>, inside = true) =>
       ({
         dataset,
+        focus: () => calls.push('focus opener'),
         closest: (selector: string) => (inside && selector.includes('orchestration-view') ? view : null),
       }) as unknown as Element;
     const run = (event: string, selector: string, element: Element, init: Partial<KeyboardEvent> = {}) => {
@@ -1004,6 +1012,7 @@ describe('wireOrchestrationTimeline (HS2-J89JC7)', () => {
     run('keydown', 'select-ticket-row', target({ ticketQualifiedId: 'orchestration:step-5' }), { key: 'Enter' });
     run('keydown', 'select-ticket-row', target({ ticketQualifiedId: 'orchestration:step-5' }), { key: 'a' });
     run('click', 'toggle-ticket-group', target({ ticketGroup: 'api' }));
+    run('click', 'show-orchestration-overview', target({}));
     run('click', 'start-orchestration', target({}));
     run('click', 'pause-orchestration', target({}));
     run('click', 'propose-orchestration-plan', target({}));
@@ -1037,6 +1046,8 @@ describe('wireOrchestrationTimeline (HS2-J89JC7)', () => {
       'select step-3',
       'select step-5',
       'group api',
+      'focus opener',
+      'overview',
       'start',
       'pause',
       'propose',
@@ -1109,6 +1120,7 @@ describe('arrow keys on the Orchestration board (HS2-T4V1TX)', () => {
     const noop = () => undefined;
     wireOrchestrationTimeline({} as HTMLElement, {
       select: (step, moved) => selected.push(`${step}${moved ? ' moved' : ''}`),
+      showOverview: noop,
       toggleGroup: noop,
       start: noop,
       pause: noop,

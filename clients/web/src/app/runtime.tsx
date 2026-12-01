@@ -3902,7 +3902,7 @@ export async function startHotSheetWebClient() {
     inspectorCollapsed = signal(viewportMobile.value || !inspectorVisible.value);
   /**
    * Whether the phone's right-rail surface has content of its own worth a pushed view (HS2-AZTESX
-   * decision 8): an orchestration card, the orchestration settings project, a machine, or an
+   * decision 8): an orchestration overview or card, the orchestration settings project, a machine, or an
    * unreadable ticket. The empty notification inspector, the unavailable-project placeholder, the
    * Workspace Grid ticket rail, and Stats push nothing; a ticket pushes its reader instead.
    */
@@ -3912,8 +3912,10 @@ export async function startHotSheetWebClient() {
     const current = project();
     if (!current) return false;
     switch (viewMode.value) {
-      case 'orchestration':
-        return orchestrationView.selected() !== undefined;
+      case 'orchestration': {
+        const timeline = orchestrationView.timeline.value;
+        return timeline !== undefined && timeline.phase !== 'no_projects';
+      }
       case 'settings':
         return orchestrationSurfaceRef.current?.inspector(current) !== undefined;
       case 'list':
@@ -7146,6 +7148,7 @@ export async function startHotSheetWebClient() {
             busy={orchestrationView.busy.value}
             planning={orchestrationView.planning.value}
             showPlanner={orchestrationView.plannerShowable()}
+            showOverview={viewportMobile.value}
             templates
             triggers
           />
@@ -7153,6 +7156,7 @@ export async function startHotSheetWebClient() {
       },
       inspector: () =>
         orchestrationInspectorPanel({
+          compact: viewportMobile.value,
           item: orchestrationView.selected(),
           timeline: orchestrationView.timeline.value,
           details: orchestrationView.details.value,
@@ -7742,9 +7746,13 @@ export async function startHotSheetWebClient() {
     orchestrationView: {
       select: (stepId, moved) => {
         orchestrationView.select(stepId);
-        // A phone shows the inspector over the board when a card is chosen, as the ticket views do;
+        // A phone pushes the inspector when a card is chosen, as the ticket views do;
         // an arrow-key move keeps the board in view so the next arrow continues from it (HS2-T4V1TX).
         if (viewportMobile.value && !moved) setInspectorVisible(true);
+      },
+      showOverview: () => {
+        orchestrationView.select();
+        setInspectorVisible(true);
       },
       toggleGroup: (group) => {
         orchestrationView.toggleGroup(group);

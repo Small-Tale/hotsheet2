@@ -29,22 +29,13 @@ const REPO = 'acme/synthetic-widgets';
 /** HS2-QDARNW: a second site of the Self project. */
 const SITE = '01ARZ3NDEKTSV4RRFFQ69G5FJ9';
 
-/**
- * On a phone the inspector is a sheet; with no card selected, its toggle opens it. Whether the sheet is
- * open is read from whether the overview takes a click (a closed sheet keeps it laid out but inert).
- */
-async function openInspector(page: Page) {
-  const overview = page.locator('[data-orchestration-overview]');
-  // Sub-budget action cap (HS2-4DCFMG): a trial click dispatches nothing; its 2 s bound is the probe
-  // that reads whether the sheet is open (a closed sheet leaves the overview inert).
-  const open = await overview
-    .locator('h2')
-    .first()
-    .click({ trial: true, timeout: 2_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!open) await page.locator('[data-action="toggle-ticket-inspector"]').first().click();
-  await expect(overview).toBeInViewport();
+/** The toolbar pushes the overview onto the phone Workbench's navigation stack (HS2-CM67M5). */
+async function openOverview(page: Page) {
+  const action = page.getByRole('button', { name: 'Overview', exact: true });
+  await expect(action).toBeVisible();
+  await action.click({ timeout: 10_000 });
+  await expect(page.locator('[data-orchestration-overview]')).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Back to Orchestration' })).toBeVisible();
 }
 
 /**
@@ -588,6 +579,7 @@ test('HS2-77SRHC a ready card says why it is not running and the overview lists 
     const view = page.locator('[data-orchestration-view="true"]');
 
     // Nothing selected: the overview, with the scheduler and its latest three decisions.
+    await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveCount(0);
     const overview = page.locator('[data-orchestration-overview]');
     const scheduling = overview.locator('[data-orchestration-section="Scheduler"]');
     await expect(scheduling).toContainText('Last pass');
@@ -597,7 +589,7 @@ test('HS2-77SRHC a ready card says why it is not running and the overview lists 
     await visualPass(page, 'hs2-77srhc', 'overview', {
       show: latest,
       check: () => expect(latest).toContainText(/Would start|Deferred/),
-      atPhone: () => openInspector(page),
+      atPhone: () => openOverview(page),
     });
 
     // Show All Decisions…: newest first, Load Earlier reads the page before, Close and Escape dismiss.
@@ -616,11 +608,16 @@ test('HS2-77SRHC a ready card says why it is not running and the overview lists 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Scheduler Decisions' })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
-    await openInspector(page);
+    await expect(page.getByRole('button', { name: 'Overview', exact: true })).toBeVisible();
+    await capture(page, 'hs2-77srhc', 'timeline-entry-390');
+    await openOverview(page);
     await latest.getByRole('button', { name: 'Show All Decisions…' }).click();
     await expect(page.getByRole('dialog', { name: 'Scheduler Decisions' })).toBeVisible();
     await capture(page, 'hs2-77srhc', 'decisions-390');
     await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to Orchestration' }).click();
+    await expect(page.getByRole('button', { name: 'Overview', exact: true })).toBeFocused();
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // The ready card: the scheduler's own explanation.
@@ -1017,7 +1014,7 @@ test('HS2-5GRXFN a held resource shows on the deferred card and in the overview 
     await visualPass(page, 'hs2-5grxfn', 'overview-resources', {
       show: resources,
       check: () => expect(resources).toContainText('vm/macos-vm'),
-      atPhone: () => openInspector(page),
+      atPhone: () => openOverview(page),
     });
 
     // The deferred card: what it needs and how that resource stands.
@@ -1234,7 +1231,7 @@ test('HS2-65AD6J HS2-91AF8K role sessions that never take up their role leave th
     await visualPass(page, 'hs2-91af8k', 'overview-roles', {
       show: roles,
       check: () => expect(roles).toContainText('Self Dispatcher'),
-      atPhone: () => openInspector(page),
+      atPhone: () => openOverview(page),
     });
 
     // The running card, as the real server explains it: its project's integrator is unavailable.
@@ -1378,7 +1375,7 @@ test('HS2-W9CDV4 a signed-out AI tool keeps the integrator and dispatcher from s
     await visualPass(page, 'hs2-w9cdv4', 'overview-roles-signed-out', {
       show: roles,
       check: () => expect(row(roles, 'Self Dispatcher').locator('dd')).toContainText(words),
-      atPhone: () => openInspector(page),
+      atPhone: () => openOverview(page),
     });
 
     // The running card's Integration rows, as the real server explains its step.
@@ -1721,7 +1718,7 @@ test('HS2-6ES76F the integrator states come from a real handoff in the project�
     await visualPass(page, 'hs2-6es76f', 'overview-opt-out', {
       show: roles,
       check: () => expect(roles).toContainText('integrates by hand'),
-      atPhone: () => openInspector(page),
+      atPhone: () => openOverview(page),
     });
 
     // The person adds the integrator back: a dry-run pass would start one for the handoff.
@@ -1801,7 +1798,7 @@ test('HS2-XJEH08 the overview shows progress and cost, with an unknown cost neve
     await visualPass(page, 'hs2-rnfeyr', 'overview-run-unfinished', {
       show: progress,
       check: () => expect(progress).toContainText('Unknown (run not finished yet)'),
-      atPhone: () => openInspector(page),
+      atPhone: () => openOverview(page),
     });
     // The first step finishes: its run completes, so its lead time is known; no usage was recorded.
     await server.request(`/tickets/${plan.first.id}`, 'PATCH', { status: 'completed' });
@@ -1818,7 +1815,7 @@ test('HS2-XJEH08 the overview shows progress and cost, with an unknown cost neve
     await visualPass(page, 'hs2-xjeh08', 'overview-progress', {
       show: progress,
       check: () => expect(progress).toContainText('1 of 2'),
-      atPhone: () => openInspector(page),
+      atPhone: () => openOverview(page),
     });
   } finally {
     await server.stop(page);
