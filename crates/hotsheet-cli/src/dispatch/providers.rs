@@ -1617,6 +1617,12 @@ pub(crate) fn cmd_key(cmd: KeyCmd) -> Result<()> {
             println!("Stored encrypted key for {provider} in the machine secret store");
         }
         KeyCmd::Get { provider } => println!("{}", registry.get(&provider)?),
+        KeyCmd::SetOpenaiAdmin { reference } => {
+            super::provider_billing::store_admin_key(&reference)?;
+        }
+        KeyCmd::DeleteOpenaiAdmin { reference } => {
+            super::provider_billing::delete_admin_key(&reference)?;
+        }
         KeyCmd::List => {
             let keys = registry.list()?;
             if keys.is_empty() {
@@ -1958,6 +1964,10 @@ pub(crate) enum KeyCmd {
     List,
     /// Delete a provider key from encrypted machine storage and the registry.
     Delete { provider: String },
+    /// Store/replace an OpenAI Admin billing key using a hidden prompt or piped stdin.
+    SetOpenaiAdmin { reference: String },
+    /// Remove a credential registered for OpenAI Admin billing.
+    DeleteOpenaiAdmin { reference: String },
     /// Save the machine master to a new owner-only backup file.
     MasterExport {
         #[arg(long)]

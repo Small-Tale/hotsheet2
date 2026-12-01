@@ -454,8 +454,10 @@ Codex account token activity (HS2-R9N7D0). Claude Code can opt in to terminal-sc
 allowance, gateway spend, and context observations while preserving its existing status line
 (HS2-B93V1H, [Claude Code session usage](host-health.md#claude-code-session-usage)).
 The machine-local CLI can register native Codex and Claude profile aliases
-(HS2-AA5F0F, [CLI](04-core-server-cli.md#44-the-cli-hotsheet-cli)). Codex conversation
-context, API billing, and observations for bound profiles remain in scope for HS2-YF1NRT.
+(HS2-AA5F0F, [CLI](04-core-server-cli.md#44-the-cli-hotsheet-cli)). OpenAI API billing has
+an explicit local Admin read for usage, costs and the configured hard spend limit (HS2-GBRC9J,
+[CLI reference](04-core-server-cli.md#read-openai-api-billing-hs2-gbrc9j)). Codex conversation
+context, shared billing observations and observations for bound profiles remain in scope for HS2-YF1NRT.
 
 Scheduled AI command delivery uses a durable retry budget for the exact occurrence.
 Invalid configurations stop delivery, and unconfirmed accepted turns await

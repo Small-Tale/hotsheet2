@@ -12,6 +12,9 @@ contract. The Claude parser lives in `crates/hotsheet-aitools/src/claude_status_
 wrapper is in `crates/hotsheet-cli/src/dispatch/claude_status_line.rs`, and terminal session
 reads and ingestion share `crates/hotsheet-server/src/routes/terminals/provider_usage.rs`
 (HS2-B93V1H).
+Explicit OpenAI API billing uses `crates/hotsheet-cli/src/dispatch/provider_billing.rs`
+for the machine credential namespace and `crates/hotsheet-aitools/src/openai_billing/`
+for fixed-host Admin request construction and sanitized results (HS2-GBRC9J).
 
 `scripts/check.sh` runs `scripts/local-gate.mjs`, reusing the HS2-FCCRCK
 `scripts/gate-plan.mjs` dependency plan and exact-input stage receipts. The

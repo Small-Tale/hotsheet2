@@ -22,6 +22,7 @@ pub mod host;
 pub mod launch_safety;
 pub mod live;
 pub mod model_catalog;
+pub mod openai_billing;
 pub mod permission;
 pub mod permission_pattern;
 pub mod permission_suggestions;

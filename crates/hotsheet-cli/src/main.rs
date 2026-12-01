@@ -548,6 +548,8 @@ enum Cmd {
     TicketFlow,
     /// Read the running host's provider allowance snapshots without making a provider request.
     ProviderUsage,
+    /// Read OpenAI API billing with an explicitly selected, existing machine Admin credential.
+    ProviderBilling(dispatch::provider_billing::Args),
     /// Read the selected store's live state (state word, claims, waiting on you, rates,
     /// and 24-hour peaks) from the local server, as glance surfaces see it
     /// (HS2-JTTQMY). `--all` prints every store the server hosts.

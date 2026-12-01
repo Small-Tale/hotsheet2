@@ -2053,6 +2053,41 @@ behaves identically whichever path invokes it — a key maintainability win over
 HS1, where the CLI and server were the same Node process but the client re-derived
 logic separately.
 
+#### Read OpenAI API billing (HS2-GBRC9J)
+
+`hotsheet-cli provider-billing` makes an explicit read as the local machine user. First register
+an OpenAI-issued Admin API key with `hotsheet-cli key set-openai-admin openai-admin-east`.
+Enter the key at the hidden prompt or supply it on stdin from a trusted secret manager.
+The registration writes encrypted machine storage dedicated to OpenAI Admin billing.
+`--openai-admin-key-ref` resolves a reference from that storage. Generic key aliases and
+environment fallbacks are outside that namespace. Re-register the same reference to replace
+its key, or remove it with `hotsheet-cli key delete-openai-admin openai-admin-east`.
+
+The read sends the credential to the fixed OpenAI API host and can run outside a ticket store.
+Use an opaque local `--binding` label for each account and selected scope. The label appears in
+the JSON. Use a distinct label for each project view.
+
+```sh
+hotsheet-cli provider-billing --openai-admin-key-ref openai-admin-east \
+  --binding billing-east --start-time 1795996800 --end-time 1796083200
+```
+
+The UTC Unix timestamp range uses an inclusive start and exclusive end in seconds, up to 31 days.
+The default scope reads the organization. `--project-id` filters both time series and selects
+the project hard spend limit. Results show daily completions usage and costs, the current configured
+hard spend limit, and independent availability for each reading. Costs preserve decimal amounts in
+the reported currency. Limit amounts use the provider's cents. No timestamp or balance is inferred
+from the monthly limit. An omitted cost amount stays null, while an explicit zero stays zero.
+See the provider's [completions usage](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/completions),
+[cost](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs),
+and [spend limit](https://developers.openai.com/api/docs/guides/spend-limits) definitions.
+
+The command performs bounded GETs. It omits provider account and project identifiers, authentication,
+raw responses, and contact details from the JSON. It leaves the normal `provider-usage` cached
+subscription read intact. Throughput remains unavailable pending a supported owned model-response
+observation. A prepaid balance read is unsupported by the documented public API. Anthropic billing
+and shared snapshot ingestion remain part of the broader provider billing work.
+
 ### 4.4.1 Subcommand index
 
 Every top-level `hotsheet-cli` subcommand (as printed by `hotsheet-cli --help`), grouped
@@ -2079,6 +2114,7 @@ authoritative flag reference. Full-text search is `ls --text`; there is no separ
 | AI tool setup and driving | `setup`, `plugin`, `ai-tools`, `ai-settings`, `launch`, `trigger`, `work` | [05](05-ai-tool-plugins.md), [13](13-drive-transport-interface.md) |
 | Permission hook route | `permission-hook`, `hook-diagnose` | [05](05-ai-tool-plugins.md) §5.7 |
 | AI feedback | `feedback-synthesis` | [23](23-ai-feedback-synthesis.md) |
+| OpenAI API billing | `provider-billing` | [Read OpenAI API billing](#read-openai-api-billing-hs2-gbrc9j) |
 | Metrics and confidence | `metrics`, `confidence-report`, `phase-report` | [14](14-metrics-interface.md), §4.4 above |
 | Server-backed feeds | `commands`, `ticket-flow`, `live-state`, `live-history` (reads files), `ci report`, `ci clear`, `activity`, `notifications` | §4.3 Headless platform APIs, [15](15-activity-narration-interface.md) |
 | Settings and keys | `settings`, `key`, `host-disks` (HS2-KBVZV1, [host-health](host-health.md#managing-disks)) | §4.7, §4.7.1 |
