@@ -70,6 +70,33 @@ describe('HS2-NHK8V8 host disk choices', () => {
     expect(notify.mock.calls).toEqual([['Disk monitoring enabled.']]);
   });
 
+  it('HS2-SCD68P restores the refused disk without replacing another disk outcome', async () => {
+    let rejectFirst: (reason: unknown) => void = () => undefined;
+    const setHostHealthDisk = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectFirst = reject;
+          }),
+      )
+      .mockResolvedValueOnce({});
+    const notify = vi.fn(),
+      restore = vi.fn();
+    const choices = createHostDiskChoices(
+      () => ({ ...transport(), setHostHealthDisk }),
+      () => Promise.resolve(),
+      notify,
+    );
+    const earlier = choices.choose('uuid:A', false, restore);
+    expect(await choices.choose('uuid:B', true)).toBe(true);
+    rejectFirst(new Error('Backup save refused'));
+    expect(await earlier).toBe(false);
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(choices.message.value).toBeUndefined();
+    expect(notify.mock.calls).toEqual([['Disk monitoring enabled.']]);
+  });
+
   it('HS2-KBVZV1 forgets a disk, and the Add Disk dialog keeps the path until the disk is added', async () => {
     const api = transport();
     api.addHostHealthDisk.mockRejectedValueOnce(new Error('no volume holds /nowhere'));

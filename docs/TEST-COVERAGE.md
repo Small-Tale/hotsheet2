@@ -1853,7 +1853,9 @@ persistent refusal, and an accepted removal followed by a separate list read fai
 HS2-VJPVCG covers Monitor and Ignore in `host-disk-choices.test.ts` and the HS2-NHK8V8
 Stats and HS2-KBVZV1 Settings cases in `providers.spec.ts`. Both parents announce the
 latest write and preserve the refusal. The Settings case asserts the live switch value
-after a refusal and a retry. Controller coverage keeps the subsequent snapshot read
+after a refusal and a retry. The dedicated `host-disk-overlap.spec.ts` case (HS2-SCD68P)
+asserts both live switch values after overlapping writes on different disks.
+Controller coverage keeps the subsequent snapshot read
 separate, ignores superseded restores, and preserves Add and Forget feedback.
 
 HS2-76HTJ0 covers Features feedback in `features/feature-areas.test.ts`

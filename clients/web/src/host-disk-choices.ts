@@ -31,11 +31,17 @@ export function createHostDiskChoices(
 ) {
   const message = signal<string | undefined>(undefined);
   const dialog = signal<AddHostDiskDialogState | undefined>(undefined);
+  const pendingByDisk = new Map<string, number>();
   let generation = 0;
 
-  /** Run one change; resolves whether it saved. Only the latest change's failure is shown. */
-  async function run(change: (api: Transport) => Promise<unknown>, feedback?: ChoiceFeedback): Promise<boolean> {
+  /** Restore the latest refused choice per disk. Only the latest action's feedback is shown. */
+  async function run(
+    id: string,
+    change: (api: Transport) => Promise<unknown>,
+    feedback?: ChoiceFeedback,
+  ): Promise<boolean> {
     const request = ++generation;
+    pendingByDisk.set(id, request);
     message.value = undefined;
     let saved = false;
     try {
@@ -47,25 +53,27 @@ export function createHostDiskChoices(
     } catch (reason) {
       // The write already settled. Host health owns the subsequent snapshot's read state.
       if (saved && feedback) return true;
+      if (pendingByDisk.get(id) === request) feedback?.restore?.();
       if (request === generation) {
         const detail = reasonText(reason);
         message.value = detail;
-        feedback?.restore?.();
         if (feedback) notify?.(`${feedback.failure} ${detail}`.trim());
       }
       return false;
+    } finally {
+      if (pendingByDisk.get(id) === request) pendingByDisk.delete(id);
     }
   }
 
   /** Include or ignore a detected disk (the Stats prompt and the settings switch). */
   const choose = (id: string, monitor: boolean, restore?: () => void) =>
-    run((api) => api.setHostHealthDisk(id, monitor), {
+    run(id, (api) => api.setHostHealthDisk(id, monitor), {
       success: monitor ? 'Disk monitoring enabled.' : 'Disk monitoring disabled.',
       failure: monitor ? 'Could not monitor the disk.' : 'Could not stop monitoring the disk.',
       restore,
     });
   /** Forget a saved choice (HS2-KBVZV1). */
-  const forget = (id: string) => run((api) => api.forgetHostHealthDisk(id));
+  const forget = (id: string) => run(id, (api) => api.forgetHostHealthDisk(id));
 
   /** The Add Disk dialog: open empty, keep the typed path, and close only once the disk is added. */
   const add = {

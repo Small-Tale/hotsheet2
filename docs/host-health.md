@@ -145,7 +145,8 @@ also watches other disks the user chooses (HS2-NHK8V8):
 App Settings → General → **Host health disks** (HS2-KBVZV1) lists every disk in the snapshot's
 `disks`: the store's (always monitored, its switch disabled), each detected disk, and each saved
 disk that is not connected. A Monitor switch saves at once through `PUT /host-health/disks`.
-When the latest choice is refused, its switch returns to the last confirmed setting.
+When a disk's latest choice is refused, its switch returns to the last confirmed setting even if a
+different disk has since saved (HS2-SCD68P). The latest action determines the toast and inline refusal.
 **Forget** appears on a disconnected disk or one added by path; it calls
 `DELETE /host-health/disks?id=` and drops the saved choice, so a still-connected detected disk asks
 again. **Add Disk…** opens a dialog for a path on the server's machine. `POST /host-health/disks`
