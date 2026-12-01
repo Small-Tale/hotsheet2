@@ -8,6 +8,7 @@
 mod checkout_remove;
 mod claim_process;
 pub(crate) mod claims;
+mod claude_status_line;
 pub(crate) mod coordination;
 pub(crate) mod groups;
 mod job_ci_rest;
@@ -179,6 +180,7 @@ impl Cmd {
             | TerminalRelay { .. }
             | Screensaver { .. }
             | PermissionHook { .. }
+            | ClaudeStatusLine { .. }
             | PermissionDiscard { .. }
             | HookDiagnose { .. }
             | Launch { .. }
@@ -205,6 +207,7 @@ impl Cmd {
                 | Cmd::Launch { .. }
                 | Cmd::HookDiagnose { .. }
                 | Cmd::PermissionHook { .. }
+                | Cmd::ClaudeStatusLine { .. }
                 | Cmd::PermissionDiscard { .. }
                 | Cmd::Key { .. }
                 | Cmd::Plugin { .. }
@@ -253,6 +256,7 @@ impl Cmd {
                 | Cmd::Launch { .. }
                 | Cmd::HookDiagnose { .. }
                 | Cmd::PermissionHook { .. }
+                | Cmd::ClaudeStatusLine { .. }
                 | Cmd::PermissionDiscard { .. }
                 | Cmd::Key { .. }
                 | Cmd::Account {

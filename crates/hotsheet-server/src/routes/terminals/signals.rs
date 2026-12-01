@@ -848,11 +848,17 @@ pub(crate) async fn connect_terminal_ai(
         connection.usage_checkout.clone(),
     );
     let reported = super::reported_session(&connection);
-    let changed = state
-        .terminal_ai_connections
-        .lock_or_recover()
-        .insert(id.clone(), connection)
-        .is_none_or(|previous| previous.agent != agent);
+    let changed = {
+        let mut connections = state.terminal_ai_connections.lock_or_recover();
+        let previous = connections.insert(id.clone(), connection);
+        if previous
+            .as_ref()
+            .is_some_and(|previous| previous.agent != agent || previous.session_id != watch_session)
+        {
+            state.terminal_provider_usage.forget(&id);
+        }
+        previous.is_none_or(|previous| previous.agent != agent)
+    };
     // Follow a Codex session's own rollout for failed turns and usage (HS2-CYHAWB).
     super::codex_watch::sync_codex_session_watch(
         &state,
@@ -1003,6 +1009,7 @@ fn forget_terminal_ai_connection_if(
         return None;
     }
     let removed = connections.remove(id).is_some();
+    state.terminal_provider_usage.forget(id);
     drop(connections);
     super::codex_watch::stop_codex_session_watch(state, id);
     super::claude_usage::forget_claude_turn(state, id);

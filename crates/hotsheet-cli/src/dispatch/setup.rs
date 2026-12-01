@@ -519,6 +519,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         Cmd::TerminalRelay { cmd } => super::terminal_relay::run(cmd),
         Cmd::Screensaver { cmd } => super::screensaver::run(cmd),
         Cmd::PermissionHook { agent } => cmd_permission_hook(agent.as_deref()),
+        Cmd::ClaudeStatusLine { command } => super::claude_status_line::run(&command),
         Cmd::Guidance { project, cmd } => cmd_guidance(path, &project, cmd),
         Cmd::PermissionDiscard {
             project,

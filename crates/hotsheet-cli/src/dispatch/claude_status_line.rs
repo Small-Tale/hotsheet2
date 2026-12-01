@@ -1,0 +1,130 @@
+//! Opt-in Claude Code status-line command chaining (HS2-B93V1H).
+
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
+use std::net::IpAddr;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use anyhow::Result;
+use hotsheet_aitools::claude_status_line::{ClaudeStatusLineReport, parse_status_line};
+use hotsheet_cli::launched_env;
+use ureq::http::Uri;
+
+use crate::urlencoding_component;
+
+const MAX_OBSERVATION_INPUT_BYTES: u64 = 256 * 1024;
+const REPORT_TIMEOUT: Duration = Duration::from_millis(250);
+
+pub(crate) fn run(command: &[OsString]) -> Result<()> {
+    let observed_at =
+        u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000)
+            .unwrap_or(0);
+    let mut source = io::stdin().lock();
+    let mut prefix = Vec::new();
+    source
+        .by_ref()
+        .take(MAX_OBSERVATION_INPUT_BYTES + 1)
+        .read_to_end(&mut prefix)?;
+    let reading = (prefix.len() as u64 <= MAX_OBSERVATION_INPUT_BYTES)
+        .then(|| parse_status_line(&prefix, observed_at))
+        .flatten();
+    let status = if let Some((program, arguments)) = command.split_first() {
+        let mut child = Command::new(program)
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .spawn()?;
+        // Keep stdout/stderr and the user's command semantics. An early reader exit may
+        // close stdin before we finish writing and still have a valid status-line result.
+        if let Some(mut input) = child.stdin.take()
+            && input.write_all(&prefix).is_ok()
+        {
+            let _ = io::copy(&mut source, &mut input);
+        }
+        Some(child.wait()?)
+    } else {
+        None
+    };
+    if let Some(reading) = reading {
+        report(&reading);
+    }
+    if let Some(status) = status
+        && !status.success()
+    {
+        std::process::exit(hotsheet_cli::exit_code_of(status));
+    }
+    Ok(())
+}
+
+fn report(reading: &ClaudeStatusLineReport) {
+    let Some((url, secret)) = launched_env::value("HOTSHEET_SERVER")
+        .zip(launched_env::value("HOTSHEET_SECRET"))
+        .zip(launched_env::value("HOTSHEET_TERMINAL_ID"))
+        .and_then(|((server, secret), terminal)| {
+            local_endpoint(&server, &terminal).map(|url| (url, secret))
+        })
+    else {
+        return;
+    };
+    let client = hotsheet_http::build(
+        hotsheet_http::config()
+            .max_redirects(0)
+            .timeout_global(Some(REPORT_TIMEOUT)),
+    );
+    // Delivery is best effort. Keep the credential in this request header and the
+    // report out of output so telemetry never changes the displayed status line.
+    if let Ok(body) = serde_json::to_vec(reading) {
+        let _ = client
+            .post(url)
+            .header("X-Hotsheet-Secret", &secret)
+            .header("Content-Type", "application/json")
+            .send(body.as_slice());
+    }
+}
+
+fn local_endpoint(origin: &str, terminal: &str) -> Option<String> {
+    let uri: Uri = origin.parse().ok()?;
+    let host = uri
+        .host()?
+        .trim_matches(['[', ']'])
+        .parse::<IpAddr>()
+        .ok()?;
+    if !matches!(uri.scheme_str(), Some("http" | "https"))
+        || !host.is_loopback()
+        || uri.port_u16().is_none()
+        || uri.authority()?.as_str().contains('@')
+        || uri.path() != "/"
+        || uri.query().is_some()
+    {
+        return None;
+    }
+    Some(format!(
+        "{}/terminals/{}/provider-usage",
+        origin.trim_end_matches('/'),
+        urlencoding_component(terminal)
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hs2_b93v1h_status_line_credential_routes_only_to_a_literal_loopback_origin() {
+        assert_eq!(
+            local_endpoint("http://127.0.0.1:4175", "a/b"),
+            Some("http://127.0.0.1:4175/terminals/a%2Fb/provider-usage".into())
+        );
+        assert!(local_endpoint("http://[::1]:4175/", "terminal").is_some());
+        for origin in [
+            "http://localhost:4175",
+            "http://127.0.0.1",
+            "http://127.0.0.1:4175?target=untrusted",
+            "http://127.0.0.1:4175/nested",
+            "http://127.0.0.1@192.0.2.1:4175",
+            "https://192.0.2.1:4175",
+        ] {
+            assert!(local_endpoint(origin, "terminal").is_none(), "{origin}");
+        }
+    }
+}

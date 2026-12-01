@@ -899,6 +899,12 @@ enum Cmd {
         #[arg(long)]
         agent: Option<String>,
     },
+    /// Forward Claude Code's status line and optionally report session usage to its local terminal.
+    ClaudeStatusLine {
+        /// Existing status-line executable and arguments after `--`. Omit for a silent status line.
+        #[arg(last = true)]
+        command: Vec<std::ffi::OsString>,
+    },
     /// Diagnose the terminal hook route separately from MCP, without changing connection state.
     HookDiagnose {
         #[arg(long)]

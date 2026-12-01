@@ -1,0 +1,281 @@
+//! The documented Claude Code status-line JSON, reduced to its numeric readings.
+
+use std::collections::BTreeMap;
+
+use hotsheet_ticketing::provider_usage::session::{
+    ContextTokenUsage, GatewaySpendLimit, GatewaySpendPeriod, SessionContextUsage,
+    SessionUsageObservation,
+};
+use hotsheet_ticketing::provider_usage::{
+    AllowanceBucket, AllowanceWindow, SubscriptionAllowance, UsageAvailability,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Each permitted report field has a typed value. The session id is solely a route binding.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaudeStatusLineReport {
+    pub session_id: String,
+    pub observed_at_ms: u64,
+    five_hour: Option<AllowanceWindow>,
+    seven_day: Option<AllowanceWindow>,
+    gateway_spend: Option<GatewaySpendLimit>,
+    context: Option<SessionContextUsage>,
+}
+
+impl ClaudeStatusLineReport {
+    pub fn into_observation(self) -> SessionUsageObservation {
+        let windows: BTreeMap<_, _> =
+            [("five_hour", self.five_hour), ("seven_day", self.seven_day)]
+                .into_iter()
+                .filter_map(|(name, window)| window.map(|window| (name.to_owned(), window)))
+                .collect();
+        let buckets = if windows.is_empty() {
+            BTreeMap::new()
+        } else {
+            BTreeMap::from([(
+                "claude_code".into(),
+                AllowanceBucket {
+                    windows,
+                    credits: None,
+                },
+            )])
+        };
+        SessionUsageObservation {
+            observed_at_ms: self.observed_at_ms,
+            subscription: SubscriptionAllowance {
+                buckets,
+                reset_credits: None,
+            },
+            gateway_spend: self.gateway_spend,
+            context: self.context,
+        }
+    }
+}
+
+pub fn parse_status_line(input: &[u8], observed_at_ms: u64) -> Option<ClaudeStatusLineReport> {
+    let input: Value = serde_json::from_slice(input).ok()?;
+    let session_id = input["session_id"].as_str().filter(|id| {
+        !id.is_empty()
+            && id.len() <= 128
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    })?;
+    let limits = &input["rate_limits"];
+    Some(ClaudeStatusLineReport {
+        session_id: session_id.to_owned(),
+        observed_at_ms,
+        five_hour: window(&limits["five_hour"], 5 * 60, observed_at_ms),
+        seven_day: window(&limits["seven_day"], 7 * 24 * 60, observed_at_ms),
+        gateway_spend: spend(&limits["spend_limit"], observed_at_ms),
+        context: context(&input["context_window"], observed_at_ms),
+    })
+}
+
+fn window(value: &Value, duration_minutes: u64, observed_at_ms: u64) -> Option<AllowanceWindow> {
+    Some(AllowanceWindow {
+        availability: UsageAvailability::Available,
+        percent_remaining: Some(100.0 - percentage(&value["used_percentage"])?),
+        duration_minutes: Some(duration_minutes),
+        resets_at_ms: reset_ms(value),
+        observed_at_ms,
+    })
+}
+
+fn spend(value: &Value, observed_at_ms: u64) -> Option<GatewaySpendLimit> {
+    let used_percentage = nonnegative(&value["used_percentage"]);
+    let used_usd = nonnegative(&value["used_usd"]);
+    let limit_usd = nonnegative(&value["limit_usd"]);
+    if used_percentage.is_none() && used_usd.is_none() && limit_usd.is_none() {
+        return None;
+    }
+    let period = match value["period"].as_str() {
+        Some("daily") => Some(GatewaySpendPeriod::Daily),
+        Some("weekly") => Some(GatewaySpendPeriod::Weekly),
+        Some("monthly") => Some(GatewaySpendPeriod::Monthly),
+        _ => None,
+    };
+    Some(GatewaySpendLimit {
+        availability: UsageAvailability::Available,
+        observed_at_ms,
+        used_percentage,
+        resets_at_ms: reset_ms(value),
+        used_usd,
+        limit_usd,
+        period,
+    })
+}
+
+fn context(value: &Value, observed_at_ms: u64) -> Option<SessionContextUsage> {
+    let used_percentage = percentage(&value["used_percentage"]);
+    let remaining_percentage = percentage(&value["remaining_percentage"]);
+    let total_input_tokens = value["total_input_tokens"].as_u64();
+    let total_output_tokens = value["total_output_tokens"].as_u64();
+    let current_usage = context_tokens(&value["current_usage"]);
+    if used_percentage.is_none()
+        && remaining_percentage.is_none()
+        && total_input_tokens.unwrap_or_default() == 0
+        && total_output_tokens.unwrap_or_default() == 0
+        && current_usage.is_none()
+    {
+        return None;
+    }
+    Some(SessionContextUsage {
+        observed_at_ms,
+        availability: UsageAvailability::Available,
+        context_window_tokens: value["context_window_size"]
+            .as_u64()
+            .filter(|size| *size > 0),
+        used_tokens: None,
+        used_percentage,
+        remaining_percentage,
+        total_input_tokens,
+        total_output_tokens,
+        current_usage,
+    })
+}
+
+fn context_tokens(value: &Value) -> Option<ContextTokenUsage> {
+    let input_tokens = value["input_tokens"].as_u64();
+    let output_tokens = value["output_tokens"].as_u64();
+    let cache_creation_input_tokens = value["cache_creation_input_tokens"].as_u64();
+    let cache_read_input_tokens = value["cache_read_input_tokens"].as_u64();
+    [
+        input_tokens,
+        output_tokens,
+        cache_creation_input_tokens,
+        cache_read_input_tokens,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|count| count > 0)
+    .then_some(ContextTokenUsage {
+        input_tokens,
+        output_tokens,
+        cache_creation_input_tokens,
+        cache_read_input_tokens,
+    })
+}
+
+fn reset_ms(value: &Value) -> Option<u64> {
+    value["resets_at"].as_u64()?.checked_mul(1_000)
+}
+
+fn percentage(value: &Value) -> Option<f64> {
+    nonnegative(value).filter(|percent| *percent <= 100.0)
+}
+
+fn nonnegative(value: &Value) -> Option<f64> {
+    value
+        .as_f64()
+        .filter(|number| number.is_finite() && *number >= 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(value: Value) -> ClaudeStatusLineReport {
+        parse_status_line(&serde_json::to_vec(&value).unwrap(), 10_000).unwrap()
+    }
+
+    #[test]
+    fn hs2_b93v1h_reads_only_documented_values_and_tracks_each_reset() {
+        let report = parse(serde_json::json!({
+            "session_id": "session-a",
+            "session_name": "private session label",
+            "transcript_path": "private path",
+            "account": "private account label",
+            "context_window": {
+                "context_window_size": 200000,
+                "total_input_tokens": 15500,
+                "total_output_tokens": 1200,
+                "used_percentage": 8,
+                "remaining_percentage": null,
+                "current_usage": {"input_tokens": 8500, "cache_read_input_tokens": 2000}
+            },
+            "rate_limits": {
+                "five_hour": {"used_percentage": 100, "resets_at": 12},
+                "seven_day": {"used_percentage": 0, "resets_at": 20},
+                "spend_limit": {
+                    "used_percentage": 105.25, "resets_at": 15,
+                    "used_usd": 31.2, "limit_usd": 30.0, "period": "monthly"
+                }
+            }
+        }));
+        let wire = serde_json::to_string(&report).unwrap();
+        assert!(!wire.contains("private"));
+        let mut observation = report.into_observation();
+        observation.refresh_availability(12_000);
+        let windows = &observation.subscription.buckets["claude_code"].windows;
+        assert_eq!(windows["five_hour"].availability, UsageAvailability::Stale);
+        assert_eq!(windows["five_hour"].percent_remaining, Some(0.0));
+        assert_eq!(
+            windows["seven_day"].availability,
+            UsageAvailability::Available
+        );
+        assert_eq!(windows["seven_day"].percent_remaining, Some(100.0));
+        let spend = observation.gateway_spend.as_ref().unwrap();
+        assert_eq!(spend.used_percentage, Some(105.25));
+        assert_eq!(spend.used_usd, Some(31.2));
+        assert_eq!(spend.limit_usd, Some(30.0));
+        assert_eq!(spend.period, Some(GatewaySpendPeriod::Monthly));
+        let context = observation.context.as_ref().unwrap();
+        assert_eq!(context.total_input_tokens, Some(15_500));
+        assert_eq!(context.remaining_percentage, None);
+        assert_eq!(
+            context
+                .current_usage
+                .as_ref()
+                .unwrap()
+                .cache_read_input_tokens,
+            Some(2_000)
+        );
+        observation.refresh_availability(10_000 + 15 * 60 * 1_000);
+        assert_eq!(
+            observation.context.unwrap().availability,
+            UsageAvailability::Stale
+        );
+        assert_eq!(
+            observation.gateway_spend.unwrap().availability,
+            UsageAvailability::Stale
+        );
+    }
+
+    #[test]
+    fn hs2_b93v1h_missing_windows_and_uninitialized_context_are_absent() {
+        let initial = parse(serde_json::json!({
+            "session_id": "session-b",
+            "context_window": {
+                "context_window_size": 200000, "total_input_tokens": 0, "total_output_tokens": 0,
+                "used_percentage": null, "current_usage": null
+            }
+        }))
+        .into_observation();
+        assert!(initial.subscription.is_empty());
+        assert!(initial.context.is_none());
+        assert!(initial.gateway_spend.is_none());
+        let sparse = parse(serde_json::json!({
+            "session_id": "session-b",
+            "rate_limits": {
+                "five_hour": {"used_percentage": "unavailable"},
+                "seven_day": {"used_percentage": 6},
+                "spend_limit": {"used_percentage": 1, "period": "unexpected raw provider text"}
+            }
+        }))
+        .into_observation();
+        assert_eq!(sparse.subscription.buckets["claude_code"].windows.len(), 1);
+        assert!(
+            sparse.subscription.buckets["claude_code"]
+                .windows
+                .contains_key("seven_day")
+        );
+        let spend = sparse.gateway_spend.unwrap();
+        assert_eq!(spend.used_usd, None);
+        assert_eq!(spend.limit_usd, None);
+        assert_eq!(spend.period, None);
+        assert!(parse_status_line(br#"{"session_name":"not an identity"}"#, 10_000).is_none());
+    }
+}

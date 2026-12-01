@@ -447,6 +447,7 @@ pub struct AppState {
     terminal_questions: Arc<Mutex<std::collections::HashMap<String, TerminalQuestion>>>,
     /// AI sessions whose Hot Sheet hooks reported in from a terminal, by terminal id (HS2-EV1XK3).
     terminal_ai_connections: Arc<Mutex<std::collections::HashMap<String, TerminalAiConnection>>>,
+    terminal_provider_usage: Arc<routes::terminals::provider_usage::TerminalProviderUsage>,
     /// Per-terminal follows of a native Claude session's transcript for continuous usage
     /// (HS2-SSMDQ1). Dropping an entry stops its watcher.
     claude_usage_follows: Arc<
@@ -741,6 +742,7 @@ impl AppState {
             terminal_halts: Arc::new(Mutex::new(std::collections::HashMap::new())),
             terminal_questions: Arc::new(Mutex::new(std::collections::HashMap::new())),
             terminal_ai_connections: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            terminal_provider_usage: Arc::default(),
             claude_usage_follows: Arc::default(),
             feedback_primary_choices: Arc::default(),
             terminal_ai_last_reports: Arc::new(Mutex::new(std::collections::HashMap::new())),
@@ -2957,6 +2959,12 @@ pub fn app(state: AppState) -> Router {
             post(connect_terminal_ai).delete(disconnect_terminal_ai),
         )
         .route("/terminals/{id}/claude-turn", post(report_claude_turn))
+        .route(
+            "/terminals/{id}/provider-usage",
+            get(routes::terminals::provider_usage::read_terminal_provider_usage)
+                .post(routes::terminals::provider_usage::report_claude_status_line)
+                .layer(axum::extract::DefaultBodyLimit::max(8192)),
+        )
         // Interactive Claude terminal sessions narrate their turns and tools (HS2-5YCGH5).
         .route(
             "/terminals/{id}/claude-activity",

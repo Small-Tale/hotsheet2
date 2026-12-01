@@ -337,9 +337,50 @@ can refresh activity at most once every five minutes. An idle connection sends n
 requests and the last observation ages to stale after 15 minutes. Fields keep their reported tokens,
 seconds, days and dates. A null metric is unavailable, while a reported zero is a reading.
 
-This slice covers the default native credential binding. Claude status-line data
-(HS2-B93V1H), API-key billing and throughput (HS2-CAJY7Q), and independently bound
-profiles (HS2-62M866) remain tracked under HS2-YF1NRT.
+The host snapshot covers the default native credential binding. API-key billing and throughput
+(HS2-CAJY7Q) and independently bound profiles (HS2-62M866) remain tracked under HS2-YF1NRT.
+
+### Claude Code session usage
+
+Claude Code can publish status-line observations for the exact live Hot Sheet terminal
+(HS2-B93V1H). Configure the optional wrapper in the same settings scope as your existing
+status line. Keep its other fields, such as padding, and pass its existing executable and
+arguments after `--`:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "hotsheet-cli claude-status-line -- existing-status-line"
+  }
+}
+```
+
+For an existing inline shell command, pass your shell and that command as its arguments.
+Use `hotsheet-cli claude-status-line` for a silent status line. The wrapper passes through
+the existing command's stdin, stdout, stderr and exit code. Outside a bound Hot Sheet
+terminal it just runs the configured command. Hot Sheet makes no changes to Claude settings.
+Managed policy still selects the effective status line. If it selects a different command,
+Hot Sheet has no reading.
+
+`GET /terminals/{id}/provider-usage` uses the live terminal's authentication and returns its
+latest numeric observation, initially null. The wrapper uses the terminal's existing
+machine-local route and bearer, without redirecting the request. The server accepts a report
+only from the local bearer and only for the exact registered native session. The native
+session ID is used for binding and stays out of the snapshot and live event. The change
+stream's `terminal_provider_usage` event carries the Hot Sheet terminal ID so a reader can
+refresh that resource. Context and allowances do not appear on the host-wide route.
+
+Claude Code reports optional five-hour and seven-day subscription windows independently, along
+with context size, percentages and token counters when available. Gateway spend stays separate
+and preserves the reported USD estimate and limit, period and percentage. The dollar values can
+be older than the percentage. Missing windows or context are absent. A previous reading becomes
+stale at reset or after 15 minutes. A replaced or ended session leaves no cached reading.
+The status line observes existing events without scheduling a turn. The typed headless
+rejection stream remains the scheduler's signal for a rejected turn.
+
+[Claude Code status-line data](https://code.claude.com/docs/en/statusline),
+[Claude Code settings precedence](https://code.claude.com/docs/en/settings)
 
 ## Thresholds
 

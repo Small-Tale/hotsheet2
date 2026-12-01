@@ -13,6 +13,7 @@ pub mod acp;
 pub mod appserver;
 pub mod catalog_diagnostics;
 pub mod claude;
+pub mod claude_status_line;
 pub mod claude_transcript_usage;
 pub mod codex;
 pub mod codex_rollout_watch;

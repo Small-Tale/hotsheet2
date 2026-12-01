@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub mod account_activity;
+pub mod session;
 
 /// The freshness window for a passive observation when no earlier provider reset applies.
 const MAX_OBSERVATION_AGE_MS: u64 = 15 * 60 * 1_000;

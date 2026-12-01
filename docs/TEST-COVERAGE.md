@@ -3756,6 +3756,16 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   suppression. The idle probe and daemon attachment test checks both activity and allowance
   readings across reconnect. Local and paired CLI and MCP share the same host read.
 
+### Claude Code session telemetry (HS2-B93V1H)
+
+- The parser fixtures cover subscription exhaustion and independent resets, missing windows,
+  context before the first response, observed tokens, native USD and unknown fields.
+- The CLI fixture invokes the wrapper with an existing command and synthetic user and managed
+  settings, and verifies original command output, exit status, and typed local delivery.
+- The server fixture uses two live synthetic terminals and the authenticated router to cover
+  absent readings, mismatched sessions, remote write rejection, late reports, replacement,
+  and session data absent from the host endpoint. No provider session is launched.
+
 ### Active Codex Work usage (HS2-NFQ1NK)
 
 - Behavior: exact-session CLI refresh and CLI/MCP renewal capture numeric usage before release; opening the Timeline refetches it. Response checkpoints preserve idempotence across refresh, release, and restart, while ambiguous or expired claim windows fail closed.

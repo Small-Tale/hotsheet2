@@ -7,6 +7,7 @@ pub(crate) mod claude_usage;
 pub(crate) mod codex_watch;
 pub(crate) mod hook_turns;
 pub(crate) mod launch;
+pub(crate) mod provider_usage;
 mod replay;
 mod signals;
 pub(crate) mod usage_store;

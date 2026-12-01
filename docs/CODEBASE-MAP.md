@@ -7,6 +7,11 @@ invalidation are in `crates/hotsheet-server/src/provider_usage.rs` (HS2-81BSTR).
 `crates/hotsheet-ticketing/src/provider_usage/account_activity.rs` defines account token totals
 and daily buckets. `crates/hotsheet-aitools/src/codex/allowance/activity.rs` parses the Codex
 account activity RPC under the observer's auth scope (HS2-R9N7D0).
+Session context and gateway spend types are in `provider_usage/session.rs` beside the account
+contract. The Claude parser lives in `crates/hotsheet-aitools/src/claude_status_line.rs`. The CLI
+wrapper is in `crates/hotsheet-cli/src/dispatch/claude_status_line.rs`, and terminal session
+reads and ingestion share `crates/hotsheet-server/src/routes/terminals/provider_usage.rs`
+(HS2-B93V1H).
 
 `scripts/check.sh` runs `scripts/local-gate.mjs`, reusing the HS2-FCCRCK
 `scripts/gate-plan.mjs` dependency plan and exact-input stage receipts. The

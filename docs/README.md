@@ -450,8 +450,11 @@ the Rust server separate. Developer ID signing instructions are in
 Provider allowances have a shared authenticated host snapshot and headless read.
 Codex and Antigravity cover the default native credential context in the first slice
 (HS2-81BSTR, [Host health](host-health.md#provider-allowances)). The same snapshot includes
-Codex account token activity (HS2-R9N7D0). Claude, session context, API billing and multiple
-bound profiles remain in scope for HS2-YF1NRT.
+Codex account token activity (HS2-R9N7D0). Claude Code can opt in to terminal-scoped
+allowance, gateway spend, and context observations while preserving its existing status line
+(HS2-B93V1H, [Claude Code session usage](host-health.md#claude-code-session-usage)).
+Codex conversation context, API billing, and multiple bound profiles remain in scope for
+HS2-YF1NRT.
 
 Scheduled AI command delivery uses a durable retry budget for the exact occurrence.
 Invalid configurations stop delivery, and unconfirmed accepted turns await
