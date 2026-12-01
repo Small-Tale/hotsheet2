@@ -453,8 +453,34 @@ build-list-by-commit filter and exposes no repository ancestry.
   first read) reaching a rewatch floor, since nothing older can be judged. A commit
   beyond the budget stays pending, never failed. A Jenkins whose answer leaves
   `allBuilds` out is not asked again during the watch. 404 ends the watch; 401, 403,
-  429, server errors and an unreadable answer are retried like the first read. Live
-  Jenkins has not been checked against this read.
+  429, server errors and an unreadable answer are retried like the first read.
+- **Live range verification (HS2-HRC3CP).** A disposable, network-isolated Jenkins
+  `2.580.3-jdk21` controller used Git `5.11.0`, Pipeline Job
+  `1624.ve973eb_34e031`, and Pipeline Multibranch `842.v3a_b_59b_57b_e6e`.
+  It ran 132 native freestyle builds and 133 actual multibranch branch builds.
+  The newest read returned 30 descending builds in both jobs. `{30,130}`
+  returned 100 older builds, `{130,230}` returned the remaining 2 and 3, and
+  `{230,330}` returned `allBuilds: []` in both. The multibranch project container
+  omitted `allBuilds`. These observations cover that version and job shape.
+  The sanitized fixture keeps the endpoints of the large slices and the complete
+  short, empty, and omitted responses. Freestyle returned Git `BuildData` for
+  the synthetic checkout. The branch Pipeline skipped checkout, so its
+  `SCMRevisionAction` alone supplies no exact commit match.
+- **Observed controller cost.** The 100-row response was 42,248 bytes for freestyle
+  and 37,869 bytes for the branch. Initial Docker loopback reads took 79.500 ms and
+  58.266 ms respectively. The medians of seven warmed repetitions were 61.918 ms
+  and 60.112 ms. An authorized per-job `purgeCache()` reduced loaded-run counts to
+  zero. Each next `{30,130}` query loaded all 132 or 133 runs while returning only
+  100 rows, in single cold samples of 163.180 ms and 82.429 ms. Jenkins exposes
+  `allBuilds` as a `RunList` over the lazy run map. The bundled Stapler
+  `2123.v539a_775c45c3` routes that list through `Range.apply(List)`, which calls
+  `size()` before taking the slice. `RunList.size()` walks the backing iterable.
+  The watcher caps requests and response rows. Controller work on this cold path
+  can range over the full history. These timings describe the local sample.
+  HS2-H4W5P6 tracks measurements on larger histories.
+  [Jenkins 2.580.3 Job](https://github.com/jenkinsci/jenkins/blob/jenkins-2.580.3/core/src/main/java/hudson/model/Job.java#L723-L741)
+  [Jenkins 2.580.3 RunList](https://github.com/jenkinsci/jenkins/blob/jenkins-2.580.3/core/src/main/java/hudson/util/RunList.java)
+  [Bundled Stapler sources](https://repo.jenkins-ci.org/releases/org/kohsuke/stapler/stapler/2123.v539a_775c45c3/stapler-2123.v539a_775c45c3-sources.jar)
 - **Coverage.** A build counts when one of its `BuildData` actions recorded exactly the
   commit; a pipeline that also checks out a shared library has several. In a plain
   (not multibranch) job that action must also name the branch as `main`,

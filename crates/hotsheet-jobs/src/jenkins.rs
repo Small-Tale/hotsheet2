@@ -848,6 +848,62 @@ mod tests {
     }
 
     #[test]
+    fn hs2_hrc3cp_deserializes_recorded_jenkins_history_range_shapes() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/jenkins-all-builds-2.580.3.json"
+        ))
+        .unwrap();
+        let numbers =
+            |builds: &[Build]| builds.iter().map(|build| build.number).collect::<Vec<_>>();
+        let target = CiTarget::jenkins("freestyle", SHA, "*", "master").unwrap();
+        let wrong_branch = CiTarget::jenkins("freestyle", SHA, "*", "main").unwrap();
+
+        // The huge slices retain their first and last builds. Short slices are complete.
+        for (job, newest_edges, first_edges, tail_numbers, branch_job) in [
+            ("freestyle", [132, 103], [102, 3], &[2, 1][..], false),
+            (
+                "workflow_branch",
+                [133, 104],
+                [103, 4],
+                &[3, 2, 1][..],
+                true,
+            ),
+        ] {
+            let pages = &fixture[job];
+            let newest = JobPage::deserialize(&pages["head"]).unwrap();
+            assert!(!newest.multibranch());
+            assert_eq!(numbers(&newest.builds), newest_edges);
+            let first = DeepPage::deserialize(&pages["first"])
+                .unwrap()
+                .all_builds
+                .unwrap();
+            assert_eq!(numbers(&first), first_edges);
+            let tail = DeepPage::deserialize(&pages["tail"])
+                .unwrap()
+                .all_builds
+                .unwrap();
+            assert_eq!(numbers(&tail), tail_numbers);
+            for build in newest.builds.iter().chain(&first).chain(&tail) {
+                assert!(build.finished());
+                assert_eq!(build.result(), "SUCCESS");
+                assert!(build.url.is_some());
+                // The branch fixture's Pipeline never checked out, so SCMRevisionAction
+                // alone cannot establish exact commit coverage.
+                assert_eq!(build.built(&target, branch_job), !branch_job);
+                assert!(!build.built(&wrong_branch, branch_job));
+            }
+            assert_eq!(
+                DeepPage::deserialize(&pages["empty"]).unwrap().all_builds,
+                Some(Vec::new())
+            );
+        }
+
+        let folder = &fixture["multibranch"];
+        assert!(JobPage::deserialize(folder).unwrap().multibranch());
+        assert_eq!(DeepPage::deserialize(folder).unwrap().all_builds, None);
+    }
+
+    #[test]
     fn hs2_pj64a4_deeper_reads_ask_documented_allbuilds_ranges_and_stop_at_the_floor() {
         assert_eq!(
             deep_tree(30),
