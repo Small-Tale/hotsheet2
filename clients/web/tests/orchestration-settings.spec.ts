@@ -138,8 +138,11 @@ const orchestrationNav = (page: Page) =>
  * (HS2-NDN2NT). Wait for the settled group before any toolbar click.
  */
 /** HS2-25KT42: the Limits form's Advanced disclosure, opened when it is closed. */
-async function openAdvancedLimits(page: Page) {
-  const advanced = page.locator('[data-component="orchestration-project-limits"] [data-orchestration-advanced-limits]');
+async function openAdvancedLimits(scope: Page | Locator) {
+  const advanced = scope.locator(
+    '[data-component="orchestration-project-limits"] [data-orchestration-advanced-limits]',
+  );
+  await expect(advanced).toBeVisible();
   if (!(await advanced.evaluate((element) => (element as HTMLDetailsElement).open)))
     await advanced.locator('summary').first().click();
   await expect(advanced).toHaveJSProperty('open', true);
@@ -809,7 +812,8 @@ test('HS2-TK9ADC turns a project coordination sessions on and off through the re
     for (const [index, size] of [{ width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
       if (size.width === 390) await openPhoneProjectDetail(page, docsRow);
-      await openAdvancedLimits(page);
+      // HS2-G39J15: the outgoing compact disclosure can still be open as the desktop rail mounts.
+      await openAdvancedLimits(size.width === 390 ? phoneTopView(page) : page.locator('#app-right-rail'));
       await expect(integrator).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await capture(`limits-${String(size.width)}${index === 2 ? '-after-390' : ''}`);
@@ -1657,7 +1661,7 @@ test('HS2-SYZB33 a site Limits point Coordination Sessions at the project home',
     for (const [index, size] of [{ width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
       if (size.width === 390) await openPhoneProjectDetail(page, projectRow('Widgets second clone'));
-      await openAdvancedLimits(page);
+      await openAdvancedLimits(size.width === 390 ? phoneTopView(page) : page.locator('#app-right-rail'));
       await expect(integrator).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await capture(`site-${String(size.width)}${index === 2 ? '-after-390' : ''}`);
