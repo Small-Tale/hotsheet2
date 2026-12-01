@@ -1215,6 +1215,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "clap",
+ "hotsheet-aitools",
  "hotsheet-cli",
  "hotsheet-extsync",
  "hotsheet-http",

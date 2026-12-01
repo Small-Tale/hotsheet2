@@ -18,7 +18,6 @@ pub mod import;
 mod import_completion;
 pub mod import_recovery;
 mod import_timestamps;
-pub mod launched_env;
 pub mod merge_pending;
 pub mod migration_progress;
 pub mod notify_watch;
@@ -31,6 +30,8 @@ pub use import_completion::{
 // Launch-safety machinery lives in the shared `hotsheet-aitools` crate (so the server can
 // reuse it too, HS2-1TY7GC); re-exported here to keep the `hotsheet_cli::launch_safety` path.
 pub use hotsheet_aitools::launch_safety;
+// Keep the CLI library path available for existing consumers (HS2-X26K4Z).
+pub use hotsheet_aitools::launched_env;
 pub mod permission_hook;
 pub mod plugin;
 pub mod provisional_claims;

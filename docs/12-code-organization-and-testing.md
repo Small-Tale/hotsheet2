@@ -924,14 +924,14 @@ hotsheet-aitools/test-permission-vault`, then run `cargo nextest run -p hotsheet
   `HOTSHEET_ACTOR_ID` and `HOTSHEET_AGENT`. No test run passes them on to what it
   starts, so a spawned shim or hook cannot reach the maintainer's real server.
   - `.cargo/config.toml` forces each to the empty string, because `[env]` cannot unset a
-    variable. Every reader treats an empty value as unset (`hotsheet_cli::launched_env`).
+    variable. Every reader treats an empty value as unset (`hotsheet_aitools::launched_env`).
   - `vitest.config.ts` and `playwright.config.ts` delete them before any worker, browser
     or web server starts (`isolateLaunchedSession`).
   - `scripts/check.sh` unsets them before the gate starts.
   - A test that needs one sets it on the command it spawns.
   - The policy tests are
     `crates/hotsheet-plugins/src/tests.rs # hs2_kdvhn5`,
-    `crates/hotsheet-cli/src/launched_env.rs # hs2_kdvhn5` and
+    `crates/hotsheet-aitools/src/launched_env.rs # hs2_kdvhn5` and
     `clients/web/scripts/test-ai-tool-isolation.test.mjs # HS2-KDVHN5`.
 - **Global Git config isolation (HS2-M269HC):** `.cargo/config.toml` forces
   `GIT_CONFIG_GLOBAL=<repo>/.cargo/test-gitconfig` for every process cargo or nextest

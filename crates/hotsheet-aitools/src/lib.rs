@@ -20,6 +20,7 @@ pub mod codex_rollout_watch;
 pub mod drive;
 pub mod host;
 pub mod launch_safety;
+pub mod launched_env;
 pub mod live;
 pub mod model_catalog;
 pub mod openai_billing;

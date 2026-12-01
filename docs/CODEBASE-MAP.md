@@ -838,7 +838,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/permission_hook.rs #   Claude permission-hook adapter (HS2-YMR9HE/N4R6F3/HS2-SWY32A): interactive PermissionRequest events and explicitly marked headless PreToolUse events map to bridge (tool,action) + their distinct Claude response schemas; AskUserQuestion waits for a Hot Sheet answer and returns updatedInput; unrelated interactive PreToolUse events remain native; `trusted_terminal_id` drops an inherited terminal id under the Codex app-server daemon (HS2-4J7WCV)
       src/external_launch.rs #   capability-aware external-terminal launch preparation: per-store server-instance discovery + permission route-back data; Claude hook supported, native Codex rejected until adapted (HS2-C46G58)
       src/bin/hotsheet-migrate.rs #   `hotsheet-migrate`: standalone HS1 migrator (spawns Node exporter + imports)
-      src/lib.rs             #   shared: run_import / run_migrate / git helpers (pglite-free); re-exports hotsheet_aitools::launch_safety
+      src/lib.rs             #   shared: run_import / run_migrate / git helpers (pglite-free); re-exports hotsheet_aitools::{launch_safety, launched_env} (HS2-X26K4Z)
       src/workloop.rs        #   `work` loop pure helpers: Up Next queue signature + thrash-guard Stall counter
       # (launch_safety + SafeTrigger/prepare_trigger moved to hotsheet-aitools so the server reuses them — HS2-1TY7GC)
       src/setup.rs           #   `hotsheet-cli setup <tool>` and read-only diagnosis planner: thin wrappers over hotsheet_plugins setup (adds the enabled-plugin filter from Settings)
@@ -1332,7 +1332,7 @@ hotsheet-aitools/test-permission-vault`, then `cargo nextest run -p hotsheet-cli
   `clients/web/vitest.config.ts` forces a per-run temporary machine home (and HS1 home,
   cache, Claude user config, LaunchAgents dir) for every Vitest project (HS2-34QFBQ); see
   [12 §12.7.6](12-code-organization-and-testing.md#1276-fixtures--ci).
-- **Launched-session isolation (HS2-KDVHN5):** `.cargo/config.toml` forces the launched-session route variables empty for every cargo test process, `crates/hotsheet-cli/src/launched_env.rs` reads them with empty as unset, and `clients/web/scripts/test-ai-tool-isolation.mjs` `isolateLaunchedSession` removes them in both JS runners; `scripts/check.sh` unsets them.
+- **Launched-session isolation (HS2-KDVHN5):** `.cargo/config.toml` forces the launched-session route variables empty for every cargo test process, `crates/hotsheet-aitools/src/launched_env.rs` reads them with empty as unset, and `clients/web/scripts/test-ai-tool-isolation.mjs` `isolateLaunchedSession` removes them in both JS runners; `scripts/check.sh` unsets them.
 - **Lint (must pass with zero warnings before push):** `cargo fmt --all --check` +
   `cargo lint`; then `npm run lint` in `clients/web`, `migrator`, and
   `spikes/kerf-webawesome`. `.cargo/config.toml` owns the pinned workspace Clippy
