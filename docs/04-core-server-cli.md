@@ -1086,6 +1086,27 @@ high-level workflows across the three interfaces and tracks identified gaps.
 > `hotsheet` name; substitute `hotsheet-cli` when running against this repo's build.
 > (A final shipped name is a release-time decision.)
 
+Native profile bindings are managed on the current machine from any directory (HS2-AA5F0F).
+
+```sh
+hotsheet-cli native-auth-profile register codex work /path/to/codex-home
+hotsheet-cli native-auth-profile register claude team /path/to/claude-config
+hotsheet-cli native-auth-profile list
+hotsheet-cli native-auth-profile unbind codex work
+```
+
+Register takes an existing absolute directory for the selected tool. An alias follows the
+orchestration account identifier syntax. Hot Sheet reserves `default` and refuses a second alias
+for the same directory within a provider, including that tool's current default
+directory. Re-registering the same physical directory at its existing path preserves its binding
+generation. A replaced directory is unavailable even when its path is unchanged. Explicitly
+registering the replacement or unbinding and registering again gives it a new generation.
+Filesystems that cannot provide stable directory identity cannot be used for named bindings.
+
+The command stores the association under the Hot Sheet machine home and returns the provider,
+alias and directory availability. That availability describes directory resolution. The parent
+HS2-62M866 tracks native authentication and collecting readings for the bound profile.
+
 Two families of commands:
 
 **Ticket ops (direct to disk; server not required):**

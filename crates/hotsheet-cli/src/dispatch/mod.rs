@@ -16,6 +16,7 @@ mod job_github;
 mod job_gitlab;
 pub(crate) mod jobs;
 pub(crate) mod milestones;
+pub(crate) mod native_auth_profile;
 pub(crate) mod notify;
 pub(crate) mod orchestration;
 mod orchestration_capacity;
@@ -151,7 +152,8 @@ impl Cmd {
             | ProviderCopy { .. }
             | ProviderMove { .. }
             | Key { .. }
-            | Account { .. } => Group::Providers,
+            | Account { .. }
+            | NativeAuthProfile { .. } => Group::Providers,
             ClaimNext { .. } | Claim { .. } | Release { .. } | Renew { .. } | ClaimRun { .. } => {
                 Group::Claims
             }
@@ -214,6 +216,7 @@ impl Cmd {
                 | Cmd::AiTools { .. }
                 | Cmd::Processes
                 | Cmd::Job { .. }
+                | Cmd::NativeAuthProfile { .. }
                 | Cmd::Guidance { .. }
                 | Cmd::Notify { .. }
                 | Cmd::Resource { .. }
@@ -262,6 +265,7 @@ impl Cmd {
                 | Cmd::Account {
                     cmd: providers::AccountCmd::List { .. },
                 }
+                | Cmd::NativeAuthProfile { .. }
                 | Cmd::Plugin { .. }
                 | Cmd::AiTools { .. }
                 | Cmd::Processes

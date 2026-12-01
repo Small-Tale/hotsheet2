@@ -453,8 +453,9 @@ Codex and Antigravity cover the default native credential context in the first s
 Codex account token activity (HS2-R9N7D0). Claude Code can opt in to terminal-scoped
 allowance, gateway spend, and context observations while preserving its existing status line
 (HS2-B93V1H, [Claude Code session usage](host-health.md#claude-code-session-usage)).
-Codex conversation context, API billing, and multiple bound profiles remain in scope for
-HS2-YF1NRT.
+The machine-local CLI can register native Codex and Claude profile aliases
+(HS2-AA5F0F, [CLI](04-core-server-cli.md#44-the-cli-hotsheet-cli)). Codex conversation
+context, API billing, and observations for bound profiles remain in scope for HS2-YF1NRT.
 
 Scheduled AI command delivery uses a durable retry budget for the exact occurrence.
 Invalid configurations stop delivery, and unconfirmed accepted turns await

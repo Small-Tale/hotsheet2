@@ -23,6 +23,14 @@ pub fn env_path(name: &str) -> Option<PathBuf> {
     non_blank(std::env::var_os(name))
 }
 
+/// The ambient Codex home used by the launcher and native profile registry.
+pub fn default_codex_home() -> PathBuf {
+    std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex")))
+        .unwrap_or_else(|| PathBuf::from(".codex"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,140 @@
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+use serde_json::{Value, json};
+
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
+fn command(root: &Path) -> Command {
+    let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
+    command
+        .args(["native-auth-profile"])
+        .current_dir(root)
+        .env("HOTSHEET_HOME", root.join("machine"))
+        .env("HOTSHEET_STORE", root.join("absent-store"))
+        .env("CODEX_HOME", root.join("default-native"))
+        .env("CLAUDE_CONFIG_DIR", root.join("default-native"));
+    command
+}
+
+fn profiles(root: &Path, args: &[&str]) -> Output {
+    command(root).args(args).output().unwrap()
+}
+
+fn successful_json(output: Output) -> Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn hs2_aa5f0f_cli_rejects_the_effective_ambient_codex_home() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let home = root.join("home");
+    let user_profile = root.join("user-profile");
+    fs::create_dir_all(home.join(".codex")).unwrap();
+    fs::create_dir_all(user_profile.join(".codex")).unwrap();
+    fs::create_dir(root.join(".codex")).unwrap();
+
+    for ambient_home in [Some(home.as_path()), None] {
+        let actual_default = ambient_home.unwrap_or(root).join(".codex");
+        let mut cli = command(root);
+        cli.env_remove("CODEX_HOME")
+            .env("USERPROFILE", &user_profile);
+        match ambient_home {
+            Some(home) => cli.env("HOME", home),
+            None => cli.env_remove("HOME"),
+        };
+        let output = cli
+            .args(["register", "codex", "other"])
+            .arg(&actual_default)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("default native context"), "{stderr}");
+        assert!(!stderr.contains(actual_default.to_str().unwrap()));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_aa5f0f_cli_rejects_cwd_when_codex_home_is_explicitly_empty() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let output = command(root)
+        .env("CODEX_HOME", "")
+        .args(["register", "codex", "other"])
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("default native context"), "{stderr}");
+    assert!(!stderr.contains(root.to_str().unwrap()));
+}
+
+#[test]
+fn hs2_aa5f0f_local_cli_registers_lists_and_unbinds_without_a_store() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let codex = root.join("codex");
+    let claude = root.join("claude");
+    let default = root.join("default-native");
+    for directory in [&codex, &claude, &default] {
+        fs::create_dir(directory).unwrap();
+    }
+    let codex_status = json!({"provider":"codex", "alias":"team", "directory_available":true});
+    let claude_status = json!({"provider":"claude", "alias":"team", "directory_available":true});
+
+    assert_eq!(successful_json(profiles(root, &["list"])), json!([]));
+    assert_eq!(
+        successful_json(profiles(
+            root,
+            &["register", "codex", "team", codex.to_str().unwrap()]
+        )),
+        codex_status
+    );
+    assert_eq!(
+        successful_json(profiles(
+            root,
+            &["register", "claude", "team", claude.to_str().unwrap()]
+        )),
+        claude_status
+    );
+    assert_eq!(
+        successful_json(profiles(root, &["list"])),
+        json!([codex_status, claude_status])
+    );
+    let blocked = profiles(
+        root,
+        &["register", "codex", "other", default.to_str().unwrap()],
+    );
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("default native context"));
+    assert!(!String::from_utf8_lossy(&blocked.stderr).contains(default.to_str().unwrap()));
+
+    fs::remove_dir(&codex).unwrap();
+    let unmounted = json!({"provider":"codex", "alias":"team", "directory_available":false});
+    assert_eq!(
+        successful_json(profiles(root, &["list"])),
+        json!([unmounted, claude_status])
+    );
+    for removed in [true, false] {
+        assert_eq!(
+            successful_json(profiles(root, &["unbind", "codex", "team"])),
+            json!({"provider":"codex", "alias":"team", "removed":removed})
+        );
+    }
+    assert_eq!(
+        successful_json(profiles(root, &["list"])),
+        json!([claude_status])
+    );
+    assert!(!root.join("absent-store").exists());
+}

@@ -60,6 +60,7 @@ pub mod pricing;
 pub mod project_gitignore;
 pub mod project_time_zone;
 pub mod provider;
+pub mod provider_auth_profiles;
 pub mod provider_outbox;
 pub mod provider_trash;
 pub mod provider_usage;
@@ -85,6 +86,9 @@ pub mod sync_saved_writes;
 pub mod sync_stale_locks;
 pub mod terminal_limits;
 pub mod wire;
+
+#[cfg(windows)]
+mod windows_file_identity;
 pub mod worklist;
 pub use activity::{
     ActivityEvent, ActivityKind, ActivityVolumeGuard, ActivityVolumePolicy, Importance,

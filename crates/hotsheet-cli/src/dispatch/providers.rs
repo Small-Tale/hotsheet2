@@ -240,6 +240,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         }
         Cmd::Key { cmd } => cmd_key(cmd),
         Cmd::Account { cmd } => cmd_account(cmd, path),
+        Cmd::NativeAuthProfile { cmd } => super::native_auth_profile::run(cmd),
         _ => misrouted("providers"),
     }
 }

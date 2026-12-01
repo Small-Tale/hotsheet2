@@ -627,6 +627,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: AccountCmd,
     },
+    /// Manage machine-local aliases for existing native Codex and Claude profile directories.
+    NativeAuthProfile {
+        #[command(subcommand)]
+        cmd: dispatch::native_auth_profile::NativeAuthProfileCmd,
+    },
     /// Import an HS1 `hotsheet-export.json` into the store (creates it if needed).
     Import {
         file: PathBuf,

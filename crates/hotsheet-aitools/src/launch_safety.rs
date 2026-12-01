@@ -122,14 +122,7 @@ fn write_shim(dir: &Path, hotsheet_cli: &Path) -> Result<()> {
     std::fs::write(&shim, script).with_context(|| format!("writing shim {}", shim.display()))
 }
 
-/// The user's real `CODEX_HOME` — the ambient `$CODEX_HOME` if set, else `~/.codex`. Used
-/// as the source to copy auth from when building an isolated home.
-pub fn default_codex_home() -> PathBuf {
-    std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))
-        .unwrap_or_else(|| PathBuf::from(".codex"))
-}
+pub use hotsheet_sync::env_path::default_codex_home;
 
 /// An MCP-free `CODEX_HOME` for a headless codex launch (HS2-YRDQNX). Codex reads
 /// its MCP servers from `$CODEX_HOME/config.toml`, so `--mcp-config` can't isolate it the
