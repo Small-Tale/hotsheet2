@@ -219,6 +219,11 @@ paths:
                   type: string
                 challenge:
                   type: string
+                wait_ms:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                  description: Wait for the valid pending proof to be approved, at most 8000 ms.
       responses:
         '200':
           description: Device details; opaque session and CSRF credentials are issued as cookies.
@@ -226,6 +231,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RemoteDevice'
+        '202':
+          description: The requested wait elapsed and the valid proof is still pending.
         default:
           description: Pairing is invalid, expired, unapproved or already redeemed.
           content:

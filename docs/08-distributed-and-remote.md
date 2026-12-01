@@ -153,6 +153,26 @@ the peer's server ID when connecting. A review also refuses a bundle for a
 different server. Closing the form discards its pending UI response. If a
 registration finishes on the host, it appears on a subsequent server refresh.
 
+**Headless session pairing (HS2-GQNA1G).** With a host serving a paired
+session listener over HTTP or HTTPS, run:
+
+```sh
+hotsheet-cli remote pair --origin https://server.example.test --label "Second Mac"
+```
+
+For private HTTPS, supply its PEM authority with `--ca-file <file>`. The CLI
+prints the pending request ID and the exact `remote sessions approve` command
+to run on the serving machine. The host chooses read-only or read-write. The
+client waits on the existing redeem endpoint using the valid challenge and
+bound Origin. The host wakes the wait on approval or rejection. An unchanged
+wait may return after up to eight seconds, and the 15-minute challenge limits
+the whole operation. Omitted or zero wait retains immediate redemption.
+Once approved, the CLI confirms the authenticated server identity and stores
+the session through the reviewed registry. Repeating the command discovers an
+existing binding for the same origin. Expired or changed existing bindings
+retain their ordinary renewal or review path. The CLI keeps the challenge and
+cookies private.
+
 The input bundle keeps `bearer_secret` for stored-format compatibility. It may be
 empty or absent only for an HTTPS device identity (certificate and key, no paired
 session), which never sends it (HS2-FZXXTG). A

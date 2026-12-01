@@ -1330,6 +1330,9 @@ pairing, redemption and trusted-owner endpoints; `routes/auth.rs`,
 and WebSocket authorization. `crates/hotsheet-cli/src/dispatch/remotes.rs`
 exposes `remote sessions status|approve|reject|update|renew|revoke|revoke-all`, plus a
 desktop's `remote session|renew <binding-id>` over `remote_servers.rs` `peer_session_request`.
+HS2-GQNA1G adds `remote pair` through `remote_servers/pairing.rs` for HTTP and HTTPS.
+It uses the same approval, redemption and reviewed registration as the desktop.
+Redeem can wait on catalog changes for a valid pending proof.
 HS2-4B0KSD: sessions expire after 30 days idle or 90 days from approval or renewal; open
 streams refresh the idle clock through their per-second recheck; `RemoteAuth::renew`
 renews in place and `request_renewal` records a device's request; revoked sessions keep a

@@ -137,7 +137,7 @@ fn hs2_w4jjje_https_client_verifies_server_without_device_certificate() {
             .unwrap()
             .is_some()
     );
-    let client = client_config(&paired).unwrap();
+    let client = client_config(paired.ca_pem.as_deref(), None).unwrap();
     assert_eq!(client.alpn_protocols, vec![b"http/1.1".to_vec()]);
 }
 
@@ -152,7 +152,7 @@ fn hs2_h4rebs_https_without_a_reviewed_ca_trusts_only_public_roots() {
             .unwrap(),
         None
     );
-    let client = client_config(&paired).unwrap();
+    let client = client_config(paired.ca_pem.as_deref(), None).unwrap();
     assert_eq!(client.alpn_protocols, vec![b"http/1.1".to_vec()]);
     let public = remote_roots(None).unwrap();
     assert_eq!(public.len(), webpki_roots::TLS_SERVER_ROOTS.len());

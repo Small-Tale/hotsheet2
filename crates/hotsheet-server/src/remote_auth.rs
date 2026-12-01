@@ -169,6 +169,21 @@ struct PendingRecord {
     approved_grants: Grants,
 }
 
+impl PendingRecord {
+    fn verify_proof(&self, challenge: &str, origin: &str, now: i64) -> Result<(), AuthFailure> {
+        if self.expires_at <= now {
+            return Err(AuthFailure::Expired);
+        }
+        if self.attempts >= MAX_ATTEMPTS {
+            return Err(AuthFailure::RateLimited);
+        }
+        if !equal_digest(&self.challenge_hash, &digest(challenge)) || self.origin != origin {
+            return Err(AuthFailure::Invalid);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct SessionRecord {
     device: DeviceRecord,
@@ -736,6 +751,21 @@ impl RemoteAuth {
         })
     }
 
+    /// Return the expiry only for a valid unapproved proof. Redeem still checks the
+    /// latest catalog under its write lock and accounts for invalid attempts.
+    pub(crate) fn pending_approval_until(
+        &self,
+        id: &str,
+        challenge: &str,
+        origin: &str,
+        now: i64,
+    ) -> Option<i64> {
+        let current = self.current();
+        let entry = current.data.pending.iter().find(|entry| entry.id == id)?;
+        entry.verify_proof(challenge, origin, now).ok()?;
+        entry.approved_role.is_none().then_some(entry.expires_at)
+    }
+
     pub fn redeem(
         &self,
         id: &str,
@@ -748,19 +778,11 @@ impl RemoteAuth {
                 return Ok(Err(AuthFailure::Invalid));
             };
             let entry = &mut data.pending[position];
-            if entry.expires_at <= now {
-                return Ok(Err(AuthFailure::Expired));
-            }
-            if entry.attempts >= MAX_ATTEMPTS {
-                return Ok(Err(AuthFailure::RateLimited));
-            }
-            if !equal_digest(&entry.challenge_hash, &digest(challenge)) {
-                entry.attempts += 1;
-                return Ok(Err(AuthFailure::Invalid));
-            }
-            if entry.origin != origin {
-                entry.attempts += 1;
-                return Ok(Err(AuthFailure::Invalid));
+            if let Err(failure) = entry.verify_proof(challenge, origin, now) {
+                if failure == AuthFailure::Invalid {
+                    entry.attempts += 1;
+                }
+                return Ok(Err(failure));
             }
             let Some(role) = entry.approved_role else {
                 return Ok(Err(AuthFailure::Unapproved));

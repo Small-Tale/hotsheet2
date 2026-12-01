@@ -5,6 +5,11 @@ use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use std::{
+    future::{Future, poll_fn},
+    pin::pin,
+    task::Poll,
+};
 use tower::ServiceExt;
 
 const ORIGIN: &str = "http://localhost:4175";
@@ -53,6 +58,134 @@ fn request(
 
 async fn json_body(response: axum::response::Response) -> Value {
     serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap()
+}
+
+#[tokio::test]
+async fn hs2_gqna1g_redeem_waits_for_the_valid_proofs_own_approval() {
+    let (_dir, state) = fixture();
+    let clock = hotsheet_server::remote_auth::ManualClock::new(1_000);
+    let router = app(state.with_remote_auth_clock(clock.clock()));
+    let start = || {
+        router.clone().oneshot(request(
+            "POST",
+            "/remote-auth/pair",
+            Some(json!({"label":"Synthetic CLI"})),
+            None,
+            None,
+            false,
+        ))
+    };
+    let redeem = |pair: &Value, wait_ms| {
+        request(
+            "POST",
+            "/remote-auth/redeem",
+            Some(json!({"id":pair["id"],"challenge":pair["challenge"],"wait_ms":wait_ms})),
+            None,
+            None,
+            false,
+        )
+    };
+
+    let first = json_body(start().await.unwrap()).await;
+    let second = json_body(start().await.unwrap()).await;
+    let mut wrong_origin = redeem(&first, 8_000);
+    wrong_origin
+        .headers_mut()
+        .insert(header::ORIGIN, "http://localhost:4176".parse().unwrap());
+    assert_eq!(
+        router.clone().oneshot(wrong_origin).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(redeem(&second, 1))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::ACCEPTED
+    );
+    let mut waiting = pin!(router.clone().oneshot(redeem(&first, 8_000)));
+    poll_fn(|cx| {
+        assert!(waiting.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    let approved = router
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/remote-auth/owner/approve",
+            Some(json!({"id":first["id"],"role":"read_only"})),
+            None,
+            None,
+            true,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(approved.status(), StatusCode::NO_CONTENT);
+    let issued = tokio::time::timeout(std::time::Duration::from_secs(2), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(issued.status(), StatusCode::OK);
+    assert_eq!(
+        issued.headers().get_all(header::SET_COOKIE).iter().count(),
+        2
+    );
+    assert_eq!(json_body(issued).await["role"], "read_only");
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(redeem(&first, 8_000))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let mut rejected = pin!(router.clone().oneshot(redeem(&second, 8_000)));
+    poll_fn(|cx| {
+        assert!(rejected.as_mut().poll(cx).is_pending());
+        Poll::Ready(())
+    })
+    .await;
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/remote-auth/owner/reject",
+                Some(json!({"id":second["id"]})),
+                None,
+                None,
+                true,
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), rejected)
+            .await
+            .unwrap()
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let expired = json_body(start().await.unwrap()).await;
+    clock.set(1_000 + hotsheet_server::remote_auth::PAIR_TTL);
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(redeem(&expired, 8_000))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::GONE
+    );
 }
 
 #[tokio::test]

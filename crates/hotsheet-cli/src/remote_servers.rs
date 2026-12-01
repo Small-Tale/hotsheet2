@@ -15,6 +15,8 @@ use hotsheet_ticketing::remote_servers::{
 use hotsheet_ticketing::{OsKeychain, SecretStore};
 use serde::de::DeserializeOwned;
 
+mod pairing;
+
 pub struct RemoteRuntime {
     registry: RemoteRegistry,
     secrets: Arc<dyn SecretStore + Send + Sync>,
@@ -546,6 +548,23 @@ fn remote_agent(
     credentials
         .trust_fingerprint(origin)
         .map_err(|_| RemoteFailure::TrustFailed)?;
+    let tls = if origin.starts_with("https://") {
+        Some(client_config(
+            credentials.ca_pem.as_deref(),
+            credentials.client_certificate_pem.as_deref().zip(
+                credentials
+                    .client_key_pem
+                    .as_ref()
+                    .map(hotsheet_sync::secret::SecretString::expose),
+            ),
+        )?)
+    } else {
+        None
+    };
+    Ok(bounded_remote_agent(tls))
+}
+
+fn bounded_remote_agent(tls: Option<rustls::ClientConfig>) -> ureq::Agent {
     // HS2-9ABVDW: error statuses are read here, for the peer's own refusal code.
     let settings = hotsheet_http::config()
         .max_redirects(0)
@@ -554,11 +573,10 @@ fn remote_agent(
         .timeout_per_read(Some(Duration::from_secs(10)))
         .timeout_per_write(Some(Duration::from_secs(5)))
         .timeout_global(Some(Duration::from_secs(15)));
-    Ok(if origin.starts_with("https://") {
-        hotsheet_http::build_with_tls(settings, Arc::new(client_config(credentials)?))
-    } else {
-        hotsheet_http::build(settings)
-    })
+    match tls {
+        Some(tls) => hotsheet_http::build_with_tls(settings, Arc::new(tls)),
+        None => hotsheet_http::build(settings),
+    }
 }
 
 /// A reviewed CA pins the peer to exactly that authority; without one the peer must present a
@@ -578,20 +596,17 @@ fn remote_roots(ca: Option<&str>) -> Result<rustls::RootCertStore, RemoteFailure
     Ok(roots)
 }
 
-fn client_config(credentials: &RemoteCredentials) -> Result<rustls::ClientConfig, RemoteFailure> {
+fn client_config(
+    ca: Option<&str>,
+    identity: Option<(&str, &str)>,
+) -> Result<rustls::ClientConfig, RemoteFailure> {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    let roots = remote_roots(credentials.ca_pem.as_deref())?;
+    let roots = remote_roots(ca)?;
     if roots.is_empty() {
         return Err(RemoteFailure::TrustFailed);
     }
     let builder = rustls::ClientConfig::builder().with_root_certificates(roots);
-    let mut config = if let (Some(certificates), Some(key)) = (
-        credentials.client_certificate_pem.as_deref(),
-        credentials
-            .client_key_pem
-            .as_ref()
-            .map(hotsheet_sync::secret::SecretString::expose),
-    ) {
+    let mut config = if let Some((certificates, key)) = identity {
         let certificates = rustls_pemfile::certs(&mut BufReader::new(certificates.as_bytes()))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| RemoteFailure::TrustFailed)?;
@@ -639,6 +654,13 @@ fn get_limited<T: DeserializeOwned>(
     if response.status().as_u16() != 200 {
         return Err(RemoteFailure::InvalidResponse);
     }
+    read_remote_json(response, limit)
+}
+
+fn read_remote_json<T: DeserializeOwned>(
+    response: ureq::http::Response<ureq::Body>,
+    limit: usize,
+) -> Result<T, RemoteFailure> {
     if hotsheet_http::header(&response, "x-hotsheet-truncated") == Some("true")
         || hotsheet_http::header(&response, "x-hotsheet-partial") == Some("true")
     {

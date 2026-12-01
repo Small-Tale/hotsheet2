@@ -604,6 +604,9 @@ mod session_work;
 #[cfg(unix)]
 #[path = "remote_servers/session_loop.rs"]
 mod session_loop;
+#[cfg(unix)]
+#[path = "remote_servers/session_pairing.rs"]
+mod session_pairing;
 #[path = "remote_servers/sessions.rs"]
 mod sessions;
 #[path = "remote_servers/summary.rs"]

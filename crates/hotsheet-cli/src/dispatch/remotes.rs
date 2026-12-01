@@ -56,6 +56,16 @@ enum RemoteCmd {
         #[arg(long, visible_alias = "bundle")]
         credentials_file: PathBuf,
     },
+    /// Ask an HTTP or HTTPS host to approve this machine, then register the verified peer.
+    Pair {
+        #[arg(long)]
+        origin: String,
+        #[arg(long)]
+        label: String,
+        /// A PEM CA for a private HTTPS authority. HTTPS otherwise uses public roots.
+        #[arg(long)]
+        ca_file: Option<PathBuf>,
+    },
     /// Explicitly review a changed identity, origin, label or credential at one revision.
     Review {
         id: String,
@@ -287,6 +297,15 @@ pub(crate) fn run(command: Cmd, context: &Ctx) -> Result<()> {
                 credentials: input.credentials,
             })?)?
         }
+        RemoteCmd::Pair {
+            origin,
+            label,
+            ca_file,
+        } => serde_json::to_value(runtime.pair(&origin, &label, ca_file.as_deref(), |id| {
+            eprintln!("Approve this request on the serving machine:");
+            eprintln!("hotsheet-cli remote sessions approve {id} --role read_only");
+            eprintln!("Choose --role read_write if this machine needs to make changes.");
+        })?)?,
         RemoteCmd::Review {
             id,
             expected_revision,

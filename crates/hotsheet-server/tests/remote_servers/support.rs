@@ -163,7 +163,7 @@ pub(super) fn cli_named(home: &Path, prefix: &[&str], arguments: &[&str]) -> Val
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-fn isolated_command(binary: &Path, home: &Path) -> std::process::Command {
+pub(super) fn isolated_command(binary: &Path, home: &Path) -> std::process::Command {
     for directory in [
         "user-home",
         "codex-home",
@@ -559,7 +559,7 @@ impl PairedPeer {
 
 /// One in-process request to the peer's router, from the paired browser origin, or from
 /// the hosting machine itself with its secret.
-async fn owner_call(
+pub(super) async fn owner_call(
     router: &axum::Router,
     method: &str,
     path: &str,

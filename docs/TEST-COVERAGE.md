@@ -268,6 +268,12 @@ route, WebSocket revocation, and responsive pairing screen. No customer
 content was copied into fixtures. Follow-up tickets own network transport,
 TLS, and remote workspace selection.
 
+HS2-GQNA1G: `hotsheet-server/tests/remote_auth.rs` exercises the optional redemption
+wait through the real router, including pending, approval, rejection, wrong Origin,
+expiry and single use. `hotsheet-server/tests/remote_servers/session_pairing.rs` launches
+the owned CLI against isolated HTTP and private HTTPS hosts and checks the approval
+command, read-only role, rediscovery of the same binding and rejection of the wrong CA.
+
 HS2-PPHJMZ / HS2-JJKVJJ (remote terminals): `hotsheet-server/tests/remote_terminals.rs`
 runs a real off-box listener, in process and through the detached broker: a read-only
 session lists but cannot open or attach, a read-write session needs CSRF for both,

@@ -16,6 +16,7 @@ use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 const SESSION_COOKIE: &str = "hs2_remote_session";
 const CSRF_COOKIE: &str = "hs2_remote_csrf";
@@ -33,6 +34,8 @@ pub(crate) struct PairRequest {
 pub(crate) struct RedeemRequest {
     id: String,
     challenge: String,
+    #[serde(default)]
+    wait_ms: u64,
 }
 
 #[derive(Deserialize)]
@@ -387,7 +390,33 @@ pub(crate) async fn redeem(
     Json(request): Json<RedeemRequest>,
 ) -> Result<Response, ApiError> {
     let origin = value(&headers, "origin").ok_or_else(|| failed(AuthFailure::Invalid))?;
-    let issued = catalog(&state)?
+    let catalog = catalog(&state)?;
+    if request.wait_ms > 0 {
+        // HS2-GQNA1G: subscribe relative to the cursor captured before inspecting the proof.
+        // Approval racing that inspection then wakes this request without another client call.
+        let deadline =
+            tokio::time::Instant::now() + Duration::from_millis(request.wait_ms.min(8_000));
+        loop {
+            let revision = catalog.revision();
+            let now = now(&state);
+            let Some(expiry) =
+                catalog.pending_approval_until(&request.id, &request.challenge, origin, now)
+            else {
+                break;
+            };
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Ok(StatusCode::ACCEPTED.into_response());
+            }
+            catalog
+                .changed_since(
+                    revision,
+                    remaining.min(Duration::from_secs((expiry - now) as u64)),
+                )
+                .await;
+        }
+    }
+    let issued = catalog
         .redeem(&request.id, &request.challenge, origin, now(&state))
         .map_err(|_| internal())?
         .map_err(failed)?;
