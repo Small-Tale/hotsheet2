@@ -454,6 +454,14 @@ build-list-by-commit filter and exposes no repository ancestry.
   beyond the budget stays pending, never failed. A Jenkins whose answer leaves
   `allBuilds` out is not asked again during the watch. 404 ends the watch; 401, 403,
   429, server errors and an unreadable answer are retried like the first read.
+- **Bounded history (HS2-X9DETR).** Set `HOTSHEET_JENKINS_HISTORY=bounded-newest-100`
+  on the watch process with the configured controller. Each poll of the effective
+  job reads one filtered `builds[…]{0,100}` page and skips `allBuilds`. A multibranch
+  watch still discovers its branch job from the parent on the first read. The
+  adapter uses the same commit, branch and rewatch-floor checks. A qualifying build
+  beyond the newest 100 leaves the gate pending. This mode increases the first
+  page from 30 to 100 and avoids the measured full-history `allBuilds` access.
+  An unset or unrecognized value keeps the default history behavior.
 - **Live range verification (HS2-HRC3CP).** A disposable, network-isolated Jenkins
   `2.580.3-jdk21` controller used Git `5.11.0`, Pipeline Job
   `1624.ve973eb_34e031`, and Pipeline Multibranch `842.v3a_b_59b_57b_e6e`.

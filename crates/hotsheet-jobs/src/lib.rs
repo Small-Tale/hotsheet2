@@ -86,7 +86,7 @@ pub use github::{
     UNKNOWN_COMMIT_LIMIT_MS, repo_from_remote,
 };
 pub use gitlab::GitlabCiSource;
-pub use jenkins::JenkinsSource;
+pub use jenkins::{JenkinsHistoryMode, JenkinsSource};
 pub use model::{
     ActiveStatus, Capabilities, Eta, EtaSource, ExternalRef, FeedState, FinalStatus, Job, JobKind,
     Lease, LeaseToken, Liveness, Outcome, ProducerFamily, RECORD_VERSION, Status, TicketLink,

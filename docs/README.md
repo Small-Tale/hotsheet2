@@ -245,7 +245,8 @@ state machine, leases, and local store are shipped in `crates/hotsheet-jobs`
 `job watch` commands (HS2-5TC1GQ), and the GitHub Actions CI gate watch with its
 `job watch ci` and `job watch gate` commands (HS2-3R9V0R), GitLab, Buildkite,
 CircleCI, Jenkins, Azure Pipelines and Bitbucket Pipelines CI watches (HS2-TPAHYA,
-HS2-17HVNP, HS2-7H0S8R, HS2-JZ1DD2, HS2-BWF72S), validation and deployment runners
+HS2-17HVNP, HS2-7H0S8R, HS2-JZ1DD2, HS2-BWF72S), the per-controller Jenkins
+newest-100 history option (HS2-X9DETR), validation and deployment runners
 (HS2-BWAPSX) and file watchers with change waiters (HS2-N1QDZW). The remaining CLI
 commands, the server, MCP, the other producers, the ticket result summary, the
 notification, and the client implementations remain follow-ups.

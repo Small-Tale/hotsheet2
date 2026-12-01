@@ -13,7 +13,11 @@ use std::process::{Command, Output};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use hotsheet_jobs::{ChangeWaiter, Job, JobStore, MonitorSlot, Status};
+use base64::Engine;
+use hotsheet_jobs::{
+    ChangeWaiter, CiTarget, CiWatchOptions, GateState, Job, JobStore, MonitorSlot, Status,
+    ensure_ci_watch, gate_state,
+};
 use serde_json::{Value, json};
 
 const SHA: &str = "1111111111111111111111111111111111111111";
@@ -47,7 +51,7 @@ struct Fake {
 }
 
 impl Fake {
-    fn start() -> Self {
+    fn start(authorization: String) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let state = Arc::new(Mutex::new(Provider::default()));
@@ -78,8 +82,7 @@ impl Fake {
                     parts.next().unwrap_or("").to_owned(),
                 );
                 let mut provider = shared.lock().unwrap();
-                let authorized = headers.get("authorization").map(String::as_str)
-                    == Some(&format!("Bearer {TOKEN}"));
+                let authorized = headers.get("authorization") == Some(&authorization);
                 let (status, etag, body) = match provider.routes.get(&path) {
                     _ if !authorized => {
                         (401, None, json!({"message": "Bad credentials"}).to_string())
@@ -170,28 +173,36 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_authorization(format!("Bearer {TOKEN}"))
+    }
+
+    fn with_authorization(authorization: String) -> Self {
         let home = tempfile::tempdir().unwrap();
         let checkout = tempfile::tempdir().unwrap();
         Self {
             checkout_id: hotsheet_ticketing::checkouts::checkout_id(checkout.path()).unwrap(),
             store: JobStore::at(home.path()),
-            provider: Fake::start(),
+            provider: Fake::start(authorization),
             home,
             checkout,
         }
     }
 
-    fn cli(&self, args: &[&str]) -> Output {
-        Command::new(workspace_bin::path("hotsheet-cli"))
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
+        command
             .args(args)
             .env("HOTSHEET_HOME", self.home.path())
             .env("HOTSHEET_GITHUB_API_URL", &self.provider.url)
             .env("GH_TOKEN", TOKEN)
             .env_remove("GITHUB_TOKEN")
             .env_remove("HOTSHEET_ACTOR_ROLE")
-            .env_remove("HOTSHEET_ACTOR_ID")
-            .output()
-            .unwrap()
+            .env_remove("HOTSHEET_ACTOR_ID");
+        command
+    }
+
+    fn cli(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
     }
 
     fn json(&self, args: &[&str]) -> Value {
@@ -367,6 +378,62 @@ fn a_commit_is_watched_to_a_green_gate_through_the_real_http_client() {
     let after = fx.watch(&["--rewatch"]);
     assert_eq!(after["job"]["id"], json!(job_id));
     assert_eq!(after["gate"]["state"], json!("green"));
+}
+
+#[test]
+fn hs2_x9detr_a_configured_jenkins_monitor_reads_the_bounded_history_over_http() {
+    let credentials = base64::engine::general_purpose::STANDARD.encode(format!("ci-bot:{TOKEN}"));
+    let fx = Fixture::with_authorization(format!("Basic {credentials}"));
+    let target = CiTarget::jenkins("widgets", SHA, "*", "main").unwrap();
+    let job = ensure_ci_watch(
+        &fx.store,
+        &fx.checkout_id,
+        &target,
+        &CiWatchOptions::default(),
+    )
+    .unwrap();
+    let request = "/job/widgets/api/json?tree=_class%2Cbuilds%5Bnumber%2Cresult%2Cbuilding%2Curl%2Cactions%5BlastBuiltRevision%5BSHA1%2Cbranch%5Bname%5D%5D%5D%5D%7B0%2C100%7D";
+    let mut builds: Vec<_> = (110..=150)
+        .rev()
+        .map(|number| json!({"number": number, "result": "SUCCESS", "building": false}))
+        .collect();
+    builds[40]["actions"] =
+        json!([{"lastBuiltRevision": {"SHA1": SHA, "branch": [{"name": "origin/main"}]}}]);
+    fx.provider.serve(
+        request,
+        json!({"_class": "hudson.model.FreeStyleProject", "builds": builds}),
+    );
+
+    let output = fx
+        .command(&["job", "watch", "start", "--idle-exit-ms", "500"])
+        .env("HOTSHEET_JENKINS_URL", &fx.provider.url)
+        .env("HOTSHEET_JENKINS_HISTORY", "bounded-newest-100")
+        .env("JENKINS_USER", "ci-bot")
+        .env("JENKINS_API_TOKEN", TOKEN)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    fx.until_job(&job.id, "the Jenkins gate to turn green", |job| {
+        job.status == Status::Succeeded
+    });
+    assert!(matches!(
+        gate_state(&fx.store, &fx.checkout_id, &target).unwrap().state,
+        GateState::Green { run } if run.id == 110 && run.head_sha == SHA
+    ));
+    let reads: Vec<_> = fx
+        .provider
+        .seen()
+        .into_iter()
+        .filter(|seen| seen.path.contains("/api/json?tree="))
+        .collect();
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].path, request);
+    assert_eq!(reads[0].status, 200);
 }
 
 #[test]

@@ -53,6 +53,7 @@ use crate::steps::{Step, StepStatus};
 
 /// How many of the job's newest builds one poll scans for the commit.
 const BUILDS_PER_POLL: usize = 30;
+const BOUNDED_BUILDS_PER_POLL: usize = 100;
 /// HS2-PJ64A4: how many builds one deeper read of `allBuilds` asks for.
 const DEEP_SLICE: usize = 100;
 /// HS2-PJ64A4: how many deeper reads one poll may make when the commit's build is not
@@ -64,8 +65,8 @@ const BUILD_FIELDS: &str =
     "number,result,building,url,actions[lastBuiltRevision[SHA1,branch[name]]]";
 
 /// The `tree` filter of every job read: the class, and per build what the gate needs.
-fn tree() -> String {
-    format!("_class,builds[{BUILD_FIELDS}]{{0,{BUILDS_PER_POLL}}}")
+fn tree(builds_per_poll: usize) -> String {
+    format!("_class,builds[{BUILD_FIELDS}]{{0,{builds_per_poll}}}")
 }
 
 /// HS2-PJ64A4: the `tree` filter of a deeper read, the builds `from..from + DEEP_SLICE`.
@@ -327,10 +328,36 @@ struct Cached {
     no_all_builds: bool,
 }
 
+/// Selects how much of a Jenkins controller's build history is read per poll.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JenkinsHistoryMode {
+    #[default]
+    Deep,
+    Newest100,
+}
+
+impl JenkinsHistoryMode {
+    /// Reads the optional `HOTSHEET_JENKINS_HISTORY` setting.
+    pub fn from_setting(value: Option<&str>) -> Self {
+        match value {
+            Some("bounded-newest-100") => Self::Newest100,
+            _ => Self::Deep,
+        }
+    }
+
+    fn builds_per_poll(self) -> usize {
+        match self {
+            Self::Deep => BUILDS_PER_POLL,
+            Self::Newest100 => BOUNDED_BUILDS_PER_POLL,
+        }
+    }
+}
+
 /// Observes Jenkins CI gates through a [`GithubApi`] REST port rooted at the Jenkins URL.
 pub struct JenkinsSource<A: GithubApi> {
     api: A,
     jobs: BTreeMap<String, Cached>,
+    history: JenkinsHistoryMode,
 }
 
 /// `job/<a>/job/<b>` of a target's job full name.
@@ -358,11 +385,17 @@ impl<A: GithubApi> JenkinsSource<A> {
         Self {
             api,
             jobs: BTreeMap::new(),
+            history: JenkinsHistoryMode::default(),
         }
     }
 
+    pub fn with_history(mut self, history: JenkinsHistoryMode) -> Self {
+        self.history = history;
+        self
+    }
+
     fn read(&mut self, path: &str) -> Result<ApiResponse, WatchError> {
-        self.read_tree(path, &tree())
+        self.read_tree(path, &tree(self.history.builds_per_poll()))
     }
 
     fn read_tree(&mut self, path: &str, tree: &str) -> Result<ApiResponse, WatchError> {
@@ -533,17 +566,23 @@ impl<A: GithubApi> WatchSource for JenkinsSource<A> {
             .filter(|(target, _)| target.provider == CiProvider::Jenkins)
             .ok_or(WatchError::Gone)?;
         let (path, builds) = match self.page(&job.id, &target)? {
-            Some((path, page, branch_job)) => {
-                // A full first read may have more beyond it; one reaching the floor has
-                // nothing older the gate could judge.
-                let full =
-                    page.builds.len() >= BUILDS_PER_POLL && !reaches_floor(floor, &page.builds);
+            Some((path, mut page, branch_job)) => {
+                let search_deeper = match self.history {
+                    // A full page may have more beyond it until it reaches the floor.
+                    JenkinsHistoryMode::Deep => {
+                        page.builds.len() >= BUILDS_PER_POLL && !reaches_floor(floor, &page.builds)
+                    }
+                    JenkinsHistoryMode::Newest100 => {
+                        page.builds.truncate(BOUNDED_BUILDS_PER_POLL);
+                        false
+                    }
+                };
                 let mut builds: Vec<Build> = page
                     .builds
                     .into_iter()
                     .filter(|build| build.built(&target, branch_job))
                     .collect();
-                if builds.is_empty() && full {
+                if builds.is_empty() && search_deeper {
                     builds = self.deeper(&job.id, &path, &target, branch_job, floor)?;
                 }
                 builds.sort_by_key(|build| std::cmp::Reverse(build.number));
@@ -909,7 +948,7 @@ mod tests {
             deep_tree(30),
             "allBuilds[number,result,building,url,actions[lastBuiltRevision[SHA1,branch[name]]]]{30,130}"
         );
-        assert!(tree().ends_with("{0,30}"));
+        assert!(tree(JenkinsHistoryMode::default().builds_per_poll()).ends_with("{0,30}"));
         let builds = [build(40, None, true), build(31, Some("SUCCESS"), false)];
         assert!(!reaches_floor(None, &builds));
         for (run_id, reached) in [(30, false), (31, true), (35, true), (40, true), (41, true)] {
@@ -926,5 +965,21 @@ mod tests {
             }),
             &[]
         ));
+    }
+
+    #[test]
+    fn hs2_x9detr_bounded_history_requires_the_configured_value() {
+        assert_eq!(
+            JenkinsHistoryMode::from_setting(None),
+            JenkinsHistoryMode::Deep
+        );
+        assert_eq!(
+            JenkinsHistoryMode::from_setting(Some("bounded")),
+            JenkinsHistoryMode::Deep
+        );
+        assert_eq!(
+            JenkinsHistoryMode::from_setting(Some("bounded-newest-100")).builds_per_poll(),
+            100
+        );
     }
 }

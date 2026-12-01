@@ -25,8 +25,8 @@ use std::sync::{Arc, Mutex};
 use common::{CHECKOUT, Fixture, fixture};
 use hotsheet_jobs::{
     ApiMethod, ApiRequest, ApiResponse, ApiUnavailable, CiProvider, CiRun, CiTarget,
-    CiWatchOptions, GateState, GithubApi, JENKINS_KIND, JenkinsSource, Monitor, MonitorConfig,
-    Status, StepStatus, ci_outcome, ensure_ci_watch, gate_state, rewatch_ci,
+    CiWatchOptions, GateState, GithubApi, JENKINS_KIND, JenkinsHistoryMode, JenkinsSource, Monitor,
+    MonitorConfig, Status, StepStatus, ci_outcome, ensure_ci_watch, gate_state, rewatch_ci,
 };
 use serde_json::{Value, json};
 
@@ -34,6 +34,7 @@ const SHA: &str = "1111111111111111111111111111111111111111";
 const NEWER: &str = "2222222222222222222222222222222222222222";
 /// The `tree` filter every read sends, percent-encoded.
 const TREE: &str = "_class%2Cbuilds%5Bnumber%2Cresult%2Cbuilding%2Curl%2Cactions%5BlastBuiltRevision%5BSHA1%2Cbranch%5Bname%5D%5D%5D%5D%7B0%2C30%7D";
+const BOUNDED_TREE: &str = "_class%2Cbuilds%5Bnumber%2Cresult%2Cbuilding%2Curl%2Cactions%5BlastBuiltRevision%5BSHA1%2Cbranch%5Bname%5D%5D%5D%5D%7B0%2C100%7D";
 const FREESTYLE: &str = "hudson.model.FreeStyleProject";
 const MULTIBRANCH: &str = "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject";
 
@@ -57,8 +58,12 @@ impl FakeJenkins {
 
     /// What `GET <job>/api/json?tree=...` answers.
     fn job(&self, job: &str, class: &str, builds: Vec<Value>) {
+        self.job_with_tree(job, class, TREE, builds);
+    }
+
+    fn job_with_tree(&self, job: &str, class: &str, tree: &str, builds: Vec<Value>) {
         self.serve(
-            &format!("{job}/api/json?tree={TREE}"),
+            &format!("{job}/api/json?tree={tree}"),
             200,
             json!({"_class": class, "builds": builds}),
         );
@@ -156,6 +161,10 @@ fn target() -> CiTarget {
 }
 
 fn watcher(fx: &Fixture, api: &FakeJenkins) -> Monitor {
+    watcher_with_source(fx, JenkinsSource::new(api.clone()))
+}
+
+fn watcher_with_source(fx: &Fixture, source: JenkinsSource<FakeJenkins>) -> Monitor {
     let mut monitor = Monitor::new(
         fx.store.clone(),
         "monitor-a",
@@ -166,7 +175,7 @@ fn watcher(fx: &Fixture, api: &FakeJenkins) -> Monitor {
             idle_exit_ms: 2_000,
         },
     );
-    monitor.register(Box::new(JenkinsSource::new(api.clone())));
+    monitor.register(Box::new(source));
     monitor
 }
 
@@ -973,4 +982,99 @@ fn hs2_pj64a4_a_multibranch_projects_deeper_read_goes_to_its_branch_job() {
             .all(|path| path.starts_with(&format!("{branch_job}/api/json")))
     );
     assert_eq!(deep_reads(&api), [30]);
+}
+
+fn bounded_watcher(fx: &Fixture, api: &FakeJenkins) -> Monitor {
+    let history = JenkinsHistoryMode::from_setting(Some("bounded-newest-100"));
+    watcher_with_source(fx, JenkinsSource::new(api.clone()).with_history(history))
+}
+
+fn history_requests(api: &FakeJenkins) -> Vec<String> {
+    api.requests(ApiMethod::Get)
+        .into_iter()
+        .filter(|path| path.contains("/api/json?tree="))
+        .collect()
+}
+
+#[test]
+fn hs2_x9detr_the_hundredth_build_can_cover_an_ordinary_gate_in_one_read() {
+    let fx = fixture();
+    let api = FakeJenkins::default();
+    ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+
+    let mut builds = others(200, 101);
+    builds[40] = build(160, SHA, "origin/main", Some("FAILURE"), false);
+    builds[99] = build(101, SHA, "origin/main", Some("SUCCESS"), false);
+    api.job_with_tree("job/widgets", FREESTYLE, BOUNDED_TREE, builds);
+
+    bounded_watcher(&fx, &api).tick().unwrap();
+
+    assert!(matches!(gate(&fx), GateState::Green { run } if run.id == 101));
+    assert_eq!(
+        history_requests(&api),
+        [format!("job/widgets/api/json?tree={BOUNDED_TREE}")]
+    );
+}
+
+#[test]
+fn hs2_x9detr_other_branches_and_builds_beyond_the_window_leave_the_gate_pending() {
+    let fx = fixture();
+    let api = FakeJenkins::default();
+    ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+
+    let mut builds = others(200, 101);
+    builds[10] = build(190, SHA, "origin/other", Some("SUCCESS"), false);
+    // Even an endpoint returning too many rows cannot widen the configured window.
+    builds.push(build(100, SHA, "origin/main", Some("SUCCESS"), false));
+    api.job_with_tree("job/widgets", FREESTYLE, BOUNDED_TREE, builds);
+    deep(
+        &api,
+        "job/widgets",
+        100,
+        vec![build(100, SHA, "origin/main", Some("SUCCESS"), false)],
+    );
+
+    let mut monitor = bounded_watcher(&fx, &api);
+    monitor.tick().unwrap();
+    step(&fx, &mut monitor);
+
+    assert_eq!(gate(&fx), GateState::Pending);
+    let request = format!("job/widgets/api/json?tree={BOUNDED_TREE}");
+    assert_eq!(history_requests(&api), [request.clone(), request]);
+}
+
+#[test]
+fn hs2_x9detr_the_bounded_multibranch_watch_uses_its_branch_and_rewatch_floor() {
+    let fx = fixture();
+    let api = FakeJenkins::default();
+    let target = CiTarget::jenkins("team/widgets", SHA, "*", "release/1.0").unwrap();
+    ensure_ci_watch(&fx.store, CHECKOUT, &target, &CiWatchOptions::default()).unwrap();
+    let project = "job/team/job/widgets";
+    let branch_job = format!("{project}/job/release%252F1.0");
+    let job_class = "org.jenkinsci.plugins.workflow.job.WorkflowJob";
+    api.job_with_tree(project, MULTIBRANCH, BOUNDED_TREE, Vec::new());
+    let mut builds = others(200, 101);
+    builds[35] = build(165, SHA, "release/1.0", Some("FAILURE"), false);
+    api.job_with_tree(&branch_job, job_class, BOUNDED_TREE, builds.clone());
+    let mut monitor = bounded_watcher(&fx, &api);
+
+    monitor.tick().unwrap();
+    assert!(matches!(gate_of(&fx, &target), GateState::Red { run } if run.id == 165));
+    rewatch_ci(&fx.store, CHECKOUT, &target, &CiWatchOptions::default()).unwrap();
+    builds[36] = build(164, SHA, "release/1.0", Some("SUCCESS"), false);
+    api.job_with_tree(&branch_job, job_class, BOUNDED_TREE, builds);
+    step(&fx, &mut monitor);
+    step(&fx, &mut monitor);
+
+    assert_eq!(gate_of(&fx, &target), GateState::Pending);
+    assert_eq!(
+        history_requests(&api),
+        [
+            format!("{project}/api/json?tree={BOUNDED_TREE}"),
+            format!("{branch_job}/api/json?tree={BOUNDED_TREE}"),
+            format!("{project}/api/json?tree={BOUNDED_TREE}"),
+            format!("{branch_job}/api/json?tree={BOUNDED_TREE}"),
+            format!("{branch_job}/api/json?tree={BOUNDED_TREE}"),
+        ]
+    );
 }

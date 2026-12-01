@@ -583,9 +583,15 @@ fn register_sources(monitor: &mut Monitor, home: &Path) {
         .with_hosts(repository_hosts(home)),
     ));
     // HS2-7H0S8R: Jenkins builds, through the same REST port.
-    monitor.register(Box::new(hotsheet_jobs::JenkinsSource::new(
-        super::job_ci_rest::UreqCiRestApi::new(super::job_ci_rest::JENKINS),
-    )));
+    let jenkins_history = hotsheet_jobs::JenkinsHistoryMode::from_setting(
+        std::env::var("HOTSHEET_JENKINS_HISTORY").ok().as_deref(),
+    );
+    monitor.register(Box::new(
+        hotsheet_jobs::JenkinsSource::new(super::job_ci_rest::UreqCiRestApi::new(
+            super::job_ci_rest::JENKINS,
+        ))
+        .with_history(jenkins_history),
+    ));
     // HS2-JZ1DD2: Azure Pipelines builds, through the same REST port.
     monitor.register(Box::new(hotsheet_jobs::AzurePipelinesSource::new(
         super::job_ci_rest::UreqCiRestApi::new(super::job_ci_rest::AZURE_PIPELINES),
