@@ -2233,14 +2233,16 @@ checkout name>`, where the host is the machine name the peer last reported on th
   along with toolbars, toolbar text/control groups, page headers, loading indicators,
   and Lucide rendering; the client does not carry local copies of those primitives.
   The web client pins `kerfjs`, `@kerfjs/ui`, `create-kerf-component`, and
-  `eslint-plugin-kerfjs` at 5.0.0-beta.140 (HS2-KPZY3Y). Its Kerf/Web Awesome
+  `eslint-plugin-kerfjs` at 5.0.0-beta.142 (HS2-4Q83T0). Its Kerf/Web Awesome
   spike remains pinned to beta.117 for its compatibility proof (HS2-F83DZZ).
-  `npx kerfjs setup --ui --write --yes`, run from `clients/web`, installs the Kerf
-  `kerf-app`, `kerf-ui`, and `kerf-ui-design-mock` skills under `clients/web/.claude/skills`
-  (the design-mock skill is mirrored under `clients/web/.agents/skills`). It records its
-  conflict resolutions in `clients/web/.kerf-ai-setup.json`: authored scripts, ESLint
-  config, dependency ranges, and catalog paths are `keep`; Kerf's proposed `check` and
-  `kerf:*` scripts, `@typescript-eslint/parser`, and `noUncheckedIndexedAccess` are `skip`.
+  Run `npx kerfjs setup --ui --guidance-source ../../AGENTS.md` from `clients/web` to
+  review the proposed setup, then add `--write --yes` to apply it. The `kerf-app` and
+  `kerf-ui` skills under `clients/web/.claude/skills` import the project's root guidance.
+  The `kerf-ui-design-mock` skill is mirrored under `clients/web/.agents/skills`. Setup
+  records the conflict resolutions in `clients/web/.kerf-ai-setup.json`. The `keep`
+  rules preserve authored scripts, ESLint config, dependency ranges, and catalog paths.
+  The `skip` rules omit Kerf's `check` and `kerf:*` scripts, `@typescript-eslint/parser`,
+  and `noUncheckedIndexedAccess`.
   The root `.prettierrc.json` owns formatting, so the `prettier.config.mjs` that setup
   proposes is not committed (KF-G54HNG).
   Since beta.124 (KF-JPE38T, `KUI-L303`) the client renders no raw `<form>`: forms are Kerf `Form`, and

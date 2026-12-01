@@ -1,18 +1,19 @@
 {
   "schemaVersion": 2,
-  "setupVersion": "5.0.0-beta.140",
+  "setupVersion": "5.0.0-beta.142",
   "packageManager": "npm",
   "packages": {
     ".": {
       "mode": "ui",
       "package": "hotsheet-web",
       "packagePath": ".",
+      "guidanceSource": "../../AGENTS.md",
       "managed": {
         ".claude/skills/kerf-app/SKILL.md": {
-          "sha256": "c707fcd01923bd2ed74a33e894e43ff1a7be45b9021e91902884530f09382857"
+          "sha256": "7db041fda44fb2a281e701511a72eac707a240ce736fbc199cbc73082aa134a5"
         },
         ".claude/skills/kerf-ui/SKILL.md": {
-          "sha256": "ee6e0e1d4028c37c3cc868ec12459e23cfa42c9dcaac791011c656984ae19310"
+          "sha256": "2ab58a830dba596b93ccf608d4350e706d03578c1aec72a5bd7a27ab07eb767c"
         },
         ".claude/skills/kerf-ui-design-mock/SKILL.md": {
           "sha256": "fafe468c79e66b27d8d8ed5ee8b6e22a42a1a0c1e3c7afd2642e233f3e7d2aef"
@@ -30,10 +31,10 @@
           "sha256": "01d54b2ca5c6d487dff7805f7ba7cb7ac3c69381e491c77b370741c3ac2bea7d"
         },
         "package.json#devDependencies.eslint-plugin-kerfjs": {
-          "sha256": "db0ebe37735491792d0bba726da6cd1e083cb026440d546a5389c1308992f763"
+          "sha256": "375235d8cfd512a63769e11f4aca60c353223afaa2fa6851139d8d17be5a8ab2"
         },
         "package.json#devDependencies.create-kerf-component": {
-          "sha256": "db0ebe37735491792d0bba726da6cd1e083cb026440d546a5389c1308992f763"
+          "sha256": "375235d8cfd512a63769e11f4aca60c353223afaa2fa6851139d8d17be5a8ab2"
         },
         "package.json#devDependencies.eslint-plugin-simple-import-sort": {
           "sha256": "fa6a7973ae2f660d323bbf0056dadcf9b0472352e2fc75213a5ee709f99a9348"

@@ -700,6 +700,13 @@ promise, types a path, and releases the list. It then checks that the input node
 focus, and caret survive a wide-to-narrow-to-wide pass, and that Connect provider posts the
 typed locator.
 
+HS2-4Q83T0 upgrades the four pinned Kerf web packages to beta.142. The lockstep
+policy test in `clients/web/src/eslint-policy.test.ts` checks the exact version
+declarations. The SearchField paste and filter-chip caret cases exercise the
+shipped search fields. The Edit Command resize case exercises the keyed shell
+and its open popover across viewport changes. HS2-KM14VB owns the interim paste
+handler removal, and HS2-P1R39M tracks the caret regression.
+
 HS2-KPZY3Y upgrades the pinned Kerf client packages to beta.140. Existing unit,
 lint/doctor, catalog, and browser coverage carries the upgrade, and the catalog regenerates
 byte-identically. The analyzer now starts a new inset chain at an absolutely positioned child

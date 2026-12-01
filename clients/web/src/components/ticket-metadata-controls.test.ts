@@ -116,18 +116,12 @@ describe('ticket metadata controls and inspector panels', () => {
     const priority = String(TicketPrioritySelect({ name: 'priority', value: 'urgent' }));
     expect(priority).toContain('data-lucide="chevrons-up"');
     expect(priority).toContain('data-lucide="minus"');
-    expect(String(TicketCategorySelect({ name: 'category', value: 'bug', ariaLabel: 'Compact category' }))).toContain(
-      'aria-label="Compact category"',
-    );
-    expect(
-      String(TicketPrioritySelect({ name: 'priority', value: 'urgent', ariaLabel: 'Compact priority' })),
-    ).toContain('aria-label="Compact priority"');
-    // Ordinary Select content must name Kerf's native combobox trigger too (HS2-Q6EM0B).
+    // The native combobox button carries the accessible name (HS2-Q6EM0B).
     expect(String(TicketCategorySelect({ name: 'category', value: 'bug', ariaLabel: 'Compact category' }))).toMatch(
-      /class="kui-select__trigger" role="combobox"[^>]*aria-label="Compact category"/,
+      /<button\b(?=[^>]* role="combobox")(?=[^>]* aria-label="Compact category")[^>]*>/,
     );
     expect(String(TicketPrioritySelect({ name: 'priority', value: 'urgent', ariaLabel: 'Compact priority' }))).toMatch(
-      /class="kui-select__trigger" role="combobox"[^>]*aria-label="Compact priority"/,
+      /<button\b(?=[^>]* role="combobox")(?=[^>]* aria-label="Compact priority")[^>]*>/,
     );
     const status = String(TicketStatusMenu({ value: 'completed' }));
     expect(status).toContain('aria-label="Change Status, Completed"');
