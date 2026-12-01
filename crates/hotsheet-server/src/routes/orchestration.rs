@@ -187,6 +187,10 @@ impl TargetEvents for ServerEvents {
         // keep a light watch on its tickets while followers ask, so a write made there
         // outside the server (a headless CLI) reaches the feed too.
         follow_unhosted_stores(state, checkout);
+        // A headless follower needs the same project-settings events as an open UI.
+        if std::path::Path::new(&checkout.root).join(".git").exists() {
+            state.watch_checkout_repository(checkout);
+        }
         // HS2-XA9DZA: a push from this checkout moves its remote-tracking refs; keep a
         // watch on them while followers ask, so a site's late handoff push wakes its home.
         state.code_ref_watches.follow(

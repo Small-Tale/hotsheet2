@@ -63,6 +63,8 @@ pub(crate) async fn put_checkout_time_zone_settings(
     Json(value): Json<TimeZoneSettingsWrite>,
 ) -> Result<Json<TimeZoneSettingsView>, ApiError> {
     let (checkout, settings) = checkout_settings(&state, &reference)?;
+    // Establish a baseline before changing the setting, even when no UI opened the project.
+    state.watch_checkout_repository(&checkout);
     let before = project_time_zone::project_time_zone(&settings)
         .ok()
         .map(|zone| zone.name);
@@ -78,7 +80,7 @@ pub(crate) async fn put_checkout_time_zone_settings(
     // lists report the zone, and orchestrators following the checkout re-read their
     // tickets' due dates, so the change is announced the way a milestone change is.
     if before.as_deref() != Some(zone.name.as_str()) {
-        state.announce_milestones_changed(std::path::Path::new(&checkout.root));
+        state.announce_project_time_zone_changed(&checkout);
     }
     Ok(Json(zone.into()))
 }

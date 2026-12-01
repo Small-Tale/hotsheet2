@@ -262,7 +262,9 @@ mod tests {
 #[cfg(test)]
 mod monitor_tests {
     use crate::events::{ChangeEvent, EventLog};
-    use crate::watcher::{RepositoryMonitorProbe, run_native_repository_monitor_with};
+    use crate::watcher::{
+        RepositoryMonitorProbe, RepositoryMonitorSignals, run_native_repository_monitor_with,
+    };
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -304,8 +306,11 @@ mod monitor_tests {
             run_native_repository_monitor_with(
                 root,
                 "checkout-2hzn2c".into(),
-                events,
-                Arc::new(Mutex::new(EventLog::default())),
+                RepositoryMonitorSignals {
+                    events,
+                    event_log: Arc::new(Mutex::new(EventLog::default())),
+                    time_zone: None,
+                },
                 stop_rx,
                 exclude,
                 &thread_probe,

@@ -501,9 +501,13 @@ orchestrator keeps it as `TicketSeen.due` and derives the effective due and its 
 and the decision log report the instant behind each `due` term as `score.due_at_ms`;
 `scheduler explain` adds `due` (`due_on`, `source` `ticket`/`milestone`, `milestone`,
 `time_zone`, `at_ms`), shown as the Due row of the Orchestration view's Why It Is Not
-Running section. A ticket edit, a milestone write and a time-zone change through the
-settings route refresh planned tickets through the target feed and wake the scheduler
-when a date moved. Registry and time-zone edits share the `milestones_changed` event.
+Running section. A ticket edit, a milestone write and a time-zone change refresh planned
+tickets through the target feed and wake the scheduler when a date moved. Registry and
+time-zone edits share the replayable `milestones_changed` event. For Git checkouts,
+the hosting server also detects an effective zone change from a standalone
+`hotsheet-cli settings set time_zone …` or from Git updating the shared settings file
+(HS2-WSZ6HY). The hosted settings route and its watcher report the same change once.
+Saving the same effective zone or changing an unrelated setting leaves deadlines alone.
 
 ## 38.9 Format and compatibility
 

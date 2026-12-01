@@ -483,6 +483,24 @@ impl AppState {
         }
     }
 
+    /// HS2-WSZ6HY: share the effective-zone observation with the repository monitor,
+    /// so the hosted write announces promptly and its filesystem echo stays silent.
+    pub(crate) fn announce_project_time_zone_changed(
+        &self,
+        checkout: &hotsheet_ticketing::checkouts::Checkout,
+    ) {
+        let watch = self.repository_watchers.with_lock(|watchers| {
+            watchers
+                .get(&checkout.id)
+                .and_then(|watch| watch.time_zone.clone())
+        });
+        if let Some(watch) = watch {
+            watch.refresh();
+        } else {
+            self.announce_milestones_changed(FsPath::new(&checkout.root));
+        }
+    }
+
     /// Announce every group registry publication state change in this process
     /// ([`Self::announce_group_registry_sync`]) until the returned guard drops (HS2-1CWD0H).
     /// The server holds it for its run; the changes come from the background committer about

@@ -229,12 +229,7 @@ impl AppState {
         if hotsheet_ticketing::repository_status::snapshot(&root).is_err() {
             return;
         }
-        match spawn_repository_watcher(
-            root.clone(),
-            checkout.id.clone(),
-            self.events.clone(),
-            self.event_log.clone(),
-        ) {
+        match spawn_repository_watcher(checkout, self.events.clone(), self.event_log.clone()) {
             Ok(handle) => {
                 watchers.insert(checkout.id.clone(), handle);
             }

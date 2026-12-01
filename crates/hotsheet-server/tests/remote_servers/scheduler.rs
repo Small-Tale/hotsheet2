@@ -787,48 +787,9 @@ async fn hs2_qy5yrn_due_dates_order_dispatch_and_rescore_on_ticket_and_milestone
     let plain = ticket(&store, "Synthetic work without a date");
     let overdue = ticket(&store, "Synthetic overdue work");
     let release = ticket(&store, "Synthetic release work");
-    let router = app(host.clone());
+    let router = app(host);
     let base = format!("/checkouts/{}/orchestration", checkout.id);
-    let added = api(
-        router.clone(),
-        "POST",
-        &format!("{base}/targets"),
-        json!({"target_id":TARGET,"label":"Self","expected_revision":null}),
-        true,
-    )
-    .await
-    .1;
-    let candidate = api(
-        router.clone(),
-        "POST",
-        &format!("{base}/inspect"),
-        json!({"destination":{"kind":"local","checkout_id":checkout.id}}),
-        true,
-    )
-    .await
-    .1;
-    api(
-        router.clone(),
-        "PUT",
-        &format!("{base}/targets/{TARGET}/binding"),
-        json!({"target":{"owner_checkout_id":checkout.id,"target_id":TARGET},
-            "expected_manifest_revision":added["revision"],"expected_binding_revision":0,
-            "previous_destination":null,"destination":candidate["destination"]}),
-        true,
-    )
-    .await;
-    let expires = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
-        + 3_600_000;
-    super::orchestration::remember_rules(
-        router.clone(),
-        &format!("{base}/targets/{TARGET}"),
-        json!({"actor_id":"scheduler-1","actions":["tickets_read","gates_observe"],
-            "expires_at_ms":expires,"actor":{"role":"human","id":"maintainer"}}),
-    )
-    .await;
+    bind_due_scheduler(&router, &base, &checkout.id).await;
     // Dates relative to today in UTC (the project's zone, unset): one long past, one
     // within the week.
     let today = jiff::Timestamp::now()
@@ -999,6 +960,239 @@ async fn hs2_qy5yrn_due_dates_order_dispatch_and_rescore_on_ticket_and_milestone
         explained["due"]["time_zone"], "Pacific/Kiritimati",
         "{explained}"
     );
+}
+
+/// HS2-WSZ6HY: one scheduler follower, one unchanged dated ticket and no milestone writes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hs2_wsz6hy_offline_and_git_time_zone_edits_wake_the_existing_follower_once() {
+    assert!(hotsheet_aitools::test_permission_vault_available());
+    hotsheet_aitools::enable_test_permission_vault();
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let source = root.path().join("store");
+    let host = state(&source, &home);
+    let project = root.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let checkout = CheckoutRegistry::new(home.join("checkouts.json"))
+        .register(&project, None, None, vec![source.clone()])
+        .unwrap();
+    let git = |arguments: &[&str]| {
+        let output = hotsheet_ticketing::git::command()
+            .arg("-C")
+            .arg(&project)
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let offline_setting = |key: &str, value: &str| {
+        let output = isolated_command(&cli_binary(), &home)
+            .current_dir(&project)
+            .arg("-C")
+            .arg(&source)
+            .args(["settings", "set", key, value])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    git(&["init", "--quiet"]);
+    offline_setting("time_zone", "UTC");
+    git(&["add", ".hotsheet2/settings.json"]);
+    git(&[
+        "commit",
+        "--quiet",
+        "-m",
+        "Record synthetic project settings",
+    ]);
+
+    let store = FsStore::open(&source).unwrap();
+    let orchestration = ticket(&store, "Coordinate the synthetic due date");
+    let work = ticket(&store, "Unchanged synthetic work");
+    let router = app(host.clone());
+    let base = format!("/checkouts/{}/orchestration", checkout.id);
+    bind_due_scheduler(&router, &base, &checkout.id).await;
+    let (status, body) = call(
+        router.clone(),
+        "PATCH",
+        format!("/tickets/{}", work.id),
+        json!({"due_on": "2020-01-01"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, step) = call(
+        router.clone(),
+        "POST",
+        format!("{base}/readiness/define"),
+        json!({"actor":{"role":"ai","id":"scheduler-1"},"ticket":{"native_id":orchestration.slug},
+            "target_id":TARGET,"connection_id":checkout.sources[0].connection_id,"native_id":work.slug}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{step}");
+    let (status, policy) = call(
+        router.clone(),
+        "PUT",
+        format!("{base}/policy"),
+        json!({"expected_revision":null,"policy":policy(false, true),
+            "actor":{"role":"human","id":"maintainer"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{policy}");
+    let deadline_is =
+        |at_ms: u64| move |plan: &Value| plan["ranking"][0]["score"]["due_at_ms"] == at_ms;
+    plan_until(router.clone(), &base, &home, deadline_is(1_577_923_199_999)).await;
+
+    let mut changes = host.subscribe();
+    let (status, start) = api(
+        router.clone(),
+        "GET",
+        &format!("/checkouts/{}/target-events", checkout.id),
+        Value::Null,
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    let start_cursor = start["cursor"].as_u64().unwrap();
+
+    // The target feed establishes the checkout observation even before a hosted
+    // settings request has ever opened the watcher.
+    offline_setting("time_zone", "America/Los_Angeles");
+    let offline = next_zone_change(&mut changes, &checkout.id).await;
+    plan_until(router.clone(), &base, &home, deadline_is(1_577_951_999_999)).await;
+
+    let zone_path = format!("/checkouts/{}/time-zone-settings", checkout.id);
+    let (status, body) = call(
+        router.clone(),
+        "PUT",
+        zone_path.clone(),
+        json!({"time_zone": "Pacific/Kiritimati"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hosted = next_zone_change(&mut changes, &checkout.id).await;
+    plan_until(router.clone(), &base, &home, deadline_is(1_577_872_799_999)).await;
+
+    git(&["restore", "--source=HEAD", "--", ".hotsheet2/settings.json"]);
+    let restored = next_zone_change(&mut changes, &checkout.id).await;
+    plan_until(router.clone(), &base, &home, deadline_is(1_577_923_199_999)).await;
+
+    let (status, body) = call(
+        router.clone(),
+        "PUT",
+        zone_path,
+        json!({"time_zone": "UTC"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    offline_setting("fixture_note", "unrelated");
+    assert!(
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            receive_zone_change(&mut changes, &checkout.id),
+        )
+        .await
+        .is_err(),
+        "a watcher echo, same-zone write or unrelated setting emitted a milestone wake"
+    );
+    let (status, replay) = call(
+        router,
+        "GET",
+        format!("/ws/poll?since={start_cursor}&timeout_ms=0"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(replay["overflow"], false);
+    let wakes = replay["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["kind"] == "milestones_changed" && event["store"] == checkout.id)
+        .map(|event| event["cursor"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(wakes, [offline, hosted, restored]);
+}
+
+async fn receive_zone_change(
+    changes: &mut tokio::sync::broadcast::Receiver<hotsheet_server::ChangeEvent>,
+    checkout_id: &str,
+) -> u64 {
+    loop {
+        let change = changes.recv().await.unwrap();
+        if change.kind == "milestones_changed" && change.store == checkout_id {
+            return change.cursor.unwrap();
+        }
+    }
+}
+
+async fn next_zone_change(
+    changes: &mut tokio::sync::broadcast::Receiver<hotsheet_server::ChangeEvent>,
+    checkout_id: &str,
+) -> u64 {
+    tokio::time::timeout(
+        hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND,
+        receive_zone_change(changes, checkout_id),
+    )
+    .await
+    .expect("project time-zone change was never announced")
+}
+
+async fn bind_due_scheduler(router: &axum::Router, base: &str, checkout_id: &str) {
+    let added = api(
+        router.clone(),
+        "POST",
+        &format!("{base}/targets"),
+        json!({"target_id":TARGET,"label":"Self","expected_revision":null}),
+        true,
+    )
+    .await
+    .1;
+    let candidate = api(
+        router.clone(),
+        "POST",
+        &format!("{base}/inspect"),
+        json!({"destination":{"kind":"local","checkout_id":checkout_id}}),
+        true,
+    )
+    .await
+    .1;
+    api(
+        router.clone(),
+        "PUT",
+        &format!("{base}/targets/{TARGET}/binding"),
+        json!({"target":{"owner_checkout_id":checkout_id,"target_id":TARGET},
+            "expected_manifest_revision":added["revision"],"expected_binding_revision":0,
+            "previous_destination":null,"destination":candidate["destination"]}),
+        true,
+    )
+    .await;
+    let expires = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        + 3_600_000;
+    super::orchestration::remember_rules(
+        router.clone(),
+        &format!("{base}/targets/{TARGET}"),
+        json!({"actor_id":"scheduler-1","actions":["tickets_read","gates_observe"],
+            "expires_at_ms":expires,"actor":{"role":"human","id":"maintainer"}}),
+    )
+    .await;
 }
 
 /// HS2-QY5YRN: the plan's ranking by the names the test gave its steps.
