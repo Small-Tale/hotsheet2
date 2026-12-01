@@ -1211,11 +1211,69 @@ async fn hs2_xa9dza_a_push_on_a_site_reaches_the_followed_feed() {
 /// makes the home record the handoff and start its integrator.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn hs2_1z49pz_a_late_push_recovers_the_site_handoff_after_retries_end() {
+    late_handoff_push(LatePush::Hosted).await;
+}
+
+#[derive(Clone, Copy)]
+enum LatePush {
+    Hosted,
+    Webhook,
+    Manual,
+}
+
+const WEBHOOK_KEY: &str = "hs2-9g7bpd-webhook";
+const WEBHOOK_SECRET: &str = "synthetic-handoff-hook";
+const WEBHOOK_REPOSITORY: &str = "synthetic/handoff-code";
+const WEBHOOK_CONNECTION: &str = "github-synthetic-handoff";
+
+#[test]
+fn hs2_9g7bpd_a_signed_third_clone_push_recovers_the_site_handoff() {
+    let home = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "e2e_sites::hs2_9g7bpd_owned_webhook_case",
+            "--nocapture",
+        ])
+        .env("HOTSHEET_HOME", home.path())
+        .env("HOTSHEET_9G7BPD_WEBHOOK_CHILD", "1")
+        .env(
+            hotsheet_ticketing::secrets::env_name(WEBHOOK_KEY),
+            WEBHOOK_SECRET,
+        )
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn hs2_9g7bpd_owned_webhook_case() {
+    if std::env::var_os("HOTSHEET_9G7BPD_WEBHOOK_CHILD").is_some() {
+        late_handoff_push(LatePush::Webhook).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn hs2_9g7bpd_a_note_still_recovers_a_third_clone_push_without_a_hook() {
+    late_handoff_push(LatePush::Manual).await;
+}
+
+async fn late_handoff_push(signal: LatePush) {
     const ASSIGNMENT: &str = "assign-late";
     const BRANCH: &str = "site/late-handoff";
     const GIVE_UP_MS: u64 = 30 * 60 * 1_000;
     let scheduler_clock = Arc::new(SchedulerClock::default());
-    let mut fleet = Fleet::sites_with_scheduler_clock(scheduler_clock.clone()).await;
+    let mut fleet = Fleet::sites_with_scheduler_clock(scheduler_clock.clone(), |fleet| {
+        if matches!(signal, LatePush::Webhook) {
+            prepare_handoff_webhook(fleet);
+        }
+    })
+    .await;
     let pool = home_pool(&fleet);
     let base = git(&fleet.a_project, &["rev-parse", "HEAD"]);
     let earlier = now_s() - 7_200;
@@ -1437,8 +1495,29 @@ async fn hs2_1z49pz_a_late_push_recovers_the_site_handoff_after_retries_end() {
             .all(|session| session["role"] != "integrator")
     );
 
-    // The peer's push is the only action between give-up and recovery.
-    git(peer, &["push", "-q", "origin", BRANCH]);
+    match signal {
+        LatePush::Hosted => {
+            git(peer, &["push", "-q", "origin", BRANCH]);
+        }
+        LatePush::Webhook => {
+            third_clone_push(&fleet, BRANCH, &commit);
+            signed_handoff_push(&fleet, BRANCH).await;
+        }
+        LatePush::Manual => {
+            third_clone_push(&fleet, BRANCH, &commit);
+            assert_eq!(
+                pool.state().unwrap().assignments[ASSIGNMENT].phase,
+                Phase::Accepted
+            );
+            patch(
+                &fleet,
+                Side::Peer,
+                &change,
+                json!({"note_kind":"regular","note":"The synthetic branch is now published."}),
+            )
+            .await;
+        }
+    }
     let handed = pool_until(&fleet, "recorded the late handoff", |state| {
         state.assignments[ASSIGNMENT].phase == Phase::Handoff
     });
@@ -1456,6 +1535,223 @@ async fn hs2_1z49pz_a_late_push_recovers_the_site_handoff_after_retries_end() {
     role_started(&fleet, "integrator").await;
     assert_eq!(handoff_questions(), 1);
     fleet.shut_down().await;
+}
+
+fn third_clone_push(fleet: &Fleet, branch: &str, commit: &str) {
+    let remote_refs = |root: &Path| {
+        git(
+            root,
+            &[
+                "for-each-ref",
+                "--format=%(refname)=%(objectname)",
+                "refs/remotes",
+            ],
+        )
+    };
+    let before = [remote_refs(&fleet.a_project), remote_refs(&fleet.b_project)];
+    let remote = fleet.root.path().join("code.git");
+    let third = fleet.root.path().join("third-project");
+    git(
+        fleet.root.path(),
+        &[
+            "clone",
+            "-q",
+            remote.to_str().unwrap(),
+            third.to_str().unwrap(),
+        ],
+    );
+    let reference = format!("refs/heads/{branch}");
+    git(
+        &third,
+        &[
+            "fetch",
+            "-q",
+            fleet.b_project.to_str().unwrap(),
+            &format!("{reference}:{reference}"),
+        ],
+    );
+    assert_eq!(git(&third, &["rev-parse", &reference]), commit);
+    git(&third, &["push", "-q", "origin", branch]);
+    assert_eq!(
+        before,
+        [remote_refs(&fleet.a_project), remote_refs(&fleet.b_project)]
+    );
+}
+
+/// Configure the source before the target binding reviews the checkout's authority.
+fn prepare_handoff_webhook(fleet: &Fleet) {
+    use hotsheet_ticketing::ProviderConnection;
+    use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+
+    let configuration = fleet.controller.provider_config();
+    configuration
+        .save(&[ProviderConnection {
+            id: WEBHOOK_CONNECTION.into(),
+            provider: "github".into(),
+            locator: WEBHOOK_REPOSITORY.into(),
+            name: None,
+            default: false,
+            disabled: false,
+            settings: json!({"webhook":{"secret":WEBHOOK_KEY}}),
+        }])
+        .unwrap();
+    CheckoutRegistry::new(fleet.home.join("checkouts.json"))
+        .add_registered_source(
+            &configuration,
+            &fleet.a_checkout.id,
+            TicketSource {
+                connection_id: WEBHOOK_CONNECTION.into(),
+                provider: "github".into(),
+                locator: WEBHOOK_REPOSITORY.into(),
+            },
+            false,
+        )
+        .unwrap();
+}
+
+/// The loopback ingress receives the signed fixture through the real HTTP route.
+async fn signed_handoff_push(fleet: &Fleet, branch: &str) {
+    use sha2::{Digest, Sha256};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "http://{}/webhooks/github/{WEBHOOK_CONNECTION}",
+        listener.local_addr().unwrap()
+    );
+    let app = fleet.router.clone();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let send = |delivery: &str, repository: &str, reference: &str, deleted: bool, signed: bool| {
+        let payload = json!({
+            "repository": {"full_name": repository},
+            "ref": reference,
+            "deleted": deleted,
+        })
+        .to_string();
+        let mut key = [0_u8; 64];
+        key[..WEBHOOK_SECRET.len()].copy_from_slice(WEBHOOK_SECRET.as_bytes());
+        let signature = if signed {
+            let mut inner = Sha256::new();
+            inner.update(key.map(|value| value ^ 0x36));
+            inner.update(payload.as_bytes());
+            let mut outer = Sha256::new();
+            outer.update(key.map(|value| value ^ 0x5c));
+            outer.update(inner.finalize());
+            format!("sha256={:x}", outer.finalize())
+        } else {
+            "sha256=invalid".into()
+        };
+        tokio::task::block_in_place(|| {
+            let agent = hotsheet_http::build(
+                hotsheet_http::config()
+                    .http_status_as_error(false)
+                    .timeout_global(Some(MINUTE)),
+            );
+            let mut response = agent
+                .post(&url)
+                .header("content-type", "application/json")
+                .header("x-github-event", "push")
+                .header("x-github-delivery", delivery)
+                .header("x-hub-signature-256", &signature)
+                .send(payload.as_bytes())
+                .unwrap();
+            let body = response.body_mut().read_to_string().unwrap();
+            (
+                response.status(),
+                serde_json::from_str::<Value>(&body).unwrap(),
+            )
+        })
+    };
+    let event_ref = format!("refs/heads/{branch}");
+    let feed = format!("/checkouts/{}/target-events", fleet.a_checkout.id);
+    let (status, initial) = api(fleet.router.clone(), "GET", &feed, Value::Null, true).await;
+    assert_eq!(status, StatusCode::OK, "{initial}");
+    let after = initial["cursor"].as_u64().unwrap();
+    let cursor_path = format!("{feed}?since={after}&wait_ms=0");
+
+    // Same repo label on a linked issue source is insufficient without matching origin.
+    let (status, ignored) = send("wrong-origin", WEBHOOK_REPOSITORY, &event_ref, false, true);
+    assert_eq!(status, StatusCode::OK, "{ignored}");
+    assert_eq!(ignored["accepted"], false);
+    let original = git(&fleet.a_project, &["config", "--get", "remote.origin.url"]);
+    let nominal = format!("https://github.com/{WEBHOOK_REPOSITORY}.git");
+    let local_transport = format!("url.{original}.insteadOf");
+    git(&fleet.a_project, &["config", &local_transport, &nominal]);
+    git(&fleet.a_project, &["remote", "set-url", "origin", &nominal]);
+    assert_eq!(
+        git(&fleet.a_project, &["remote", "get-url", "origin"]),
+        original
+    );
+    for (delivery, repository, reference, deleted, signed, expected) in [
+        (
+            "bad-signature",
+            WEBHOOK_REPOSITORY,
+            event_ref.as_str(),
+            false,
+            false,
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            "bad-repository",
+            "synthetic/unrelated",
+            event_ref.as_str(),
+            false,
+            true,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            "bad-branch",
+            WEBHOOK_REPOSITORY,
+            "refs/heads/site/unrelated",
+            false,
+            true,
+            StatusCode::OK,
+        ),
+        (
+            "tag",
+            WEBHOOK_REPOSITORY,
+            "refs/tags/site/late-handoff",
+            false,
+            true,
+            StatusCode::OK,
+        ),
+        (
+            "delete",
+            WEBHOOK_REPOSITORY,
+            event_ref.as_str(),
+            true,
+            true,
+            StatusCode::OK,
+        ),
+    ] {
+        let (status, receipt) = send(delivery, repository, reference, deleted, signed);
+        assert_eq!(status, expected, "{delivery}: {receipt}");
+        if status == StatusCode::OK {
+            assert_eq!(receipt["accepted"], false, "{delivery}: {receipt}");
+        }
+    }
+    let (status, quiet) = api(fleet.router.clone(), "GET", &cursor_path, Value::Null, true).await;
+    assert_eq!(status, StatusCode::OK, "{quiet}");
+    assert!(quiet.get("handoffs").is_none(), "{quiet}");
+    assert!(quiet.get("remote_refs_changed").is_none(), "{quiet}");
+    let (status, receipt) = send("code-push", WEBHOOK_REPOSITORY, &event_ref, false, true);
+    assert_eq!(status, StatusCode::OK, "{receipt}");
+    assert_eq!(receipt["accepted"], true, "{receipt}");
+    let (status, duplicate) = send("code-push", WEBHOOK_REPOSITORY, &event_ref, false, true);
+    assert_eq!(status, StatusCode::OK, "{duplicate}");
+    assert_eq!(duplicate["duplicate"], true, "{duplicate}");
+    let (status, events) = api(fleet.router.clone(), "GET", &cursor_path, Value::Null, true).await;
+    assert_eq!(status, StatusCode::OK, "{events}");
+    assert_eq!(events["handoffs"].as_array().unwrap().len(), 1, "{events}");
+    assert_eq!(
+        events["handoffs"][0]["connection_id"],
+        fleet.connection(Side::Controller)
+    );
+    let setup_path = format!("/providers/{WEBHOOK_CONNECTION}/webhook");
+    let (status, setup) = api(fleet.router.clone(), "GET", &setup_path, Value::Null, true).await;
+    assert_eq!(status, StatusCode::OK, "{setup}");
+    assert_eq!(setup["events"], json!(["issues", "issue_comment", "push"]));
+    assert_eq!(setup["active"], false, "{setup}");
+    server.abort();
+    let _ = server.await;
 }
 
 /// HS2-SK9B3T: rewrite the home's pool as its people's own commands would leave it.

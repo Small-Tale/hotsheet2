@@ -23,7 +23,7 @@ use std::path::Path;
 use hotsheet_model::{ClaimEventKind, NoteKind, Ticket, Timestamp};
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::TargetOpError;
-use hotsheet_ticketing::{FsStore, git_connection_id, ops};
+use hotsheet_ticketing::{FsStore, TicketRef, git_connection_id, ops};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -181,6 +181,14 @@ pub fn valid_branch(branch: &str) -> bool {
         })
 }
 
+fn released_by(ticket: &Ticket, worker: &str) -> bool {
+    ticket.claimed_by.is_none()
+        && ticket
+            .claim_history
+            .last()
+            .is_some_and(|event| event.kind == ClaimEventKind::Release && event.worker == worker)
+}
+
 /// The pure decision: what the shared ticket says the member did, given the phase the
 /// home pool records for its assignment. `tickets` are the source's other tickets, so
 /// a member holding another live claim never accepts this one.
@@ -193,11 +201,6 @@ pub fn site_evidence(
 ) -> Option<SiteEvidence> {
     let holds =
         |t: &Ticket| t.claimed_by.as_deref() == Some(worker) && !ops::claim_available(t, now);
-    let released_by_worker = ticket.claimed_by.is_none()
-        && ticket
-            .claim_history
-            .last()
-            .is_some_and(|event| event.kind == ClaimEventKind::Release && event.worker == worker);
     let handoff = |accept_first| match handoff_note(ticket) {
         Some((branch, commit)) if valid_branch(&branch) => SiteEvidence::Handoff {
             branch,
@@ -212,7 +215,7 @@ pub fn site_evidence(
             SiteEvidence::Wait("worker_holds_another_claim")
         } else if holds(ticket) {
             SiteEvidence::Accept
-        } else if released_by_worker {
+        } else if released_by(ticket, worker) {
             // Claimed, worked and released between two relays: the release proves
             // the member held it.
             handoff(true)
@@ -391,6 +394,82 @@ fn failed() -> OrchestrationError {
     OrchestrationError::TargetOperation(TargetOpError::Failed)
 }
 
+/// Whether the configured fetch origin names this GitHub.com repository. Read the
+/// configured URL rather than resolving Git transport rewrites (HS2-9G7BPD).
+pub fn checkout_github_origin_matches(checkout: &Checkout, repository: &str) -> bool {
+    let Some(output) = git(
+        Path::new(&checkout.root),
+        &[
+            "config",
+            "--local",
+            "--null",
+            "--get-all",
+            "remote.origin.url",
+        ],
+    )
+    .filter(|output| output.status.success()) else {
+        return false;
+    };
+    let Some(url) = std::str::from_utf8(&output.stdout)
+        .ok()
+        .and_then(|output| output.strip_suffix('\0'))
+        .filter(|url| !url.contains('\0'))
+    else {
+        return false;
+    };
+    (url.starts_with("https://") || url.starts_with("ssh://") || url.starts_with("git@"))
+        && hotsheet_jobs::remote_host_path(url).is_some_and(|(host, path)| {
+            host == "github.com" && path.eq_ignore_ascii_case(repository)
+        })
+}
+
+/// Read which qualified tickets have a released assignment for this branch. This
+/// is a wake hint only. The existing handoff path still fetches and verifies it.
+pub fn hosted_handoff_push_tickets(checkout: &Checkout, branch: &str) -> Vec<TicketRef> {
+    if !valid_branch(branch) {
+        return Vec::new();
+    }
+    let Ok(Some((state, store))) = read_site_pool(checkout) else {
+        return Vec::new();
+    };
+    let connection = git_connection_id(&store);
+    state
+        .assignments
+        .values()
+        .filter(|assignment| {
+            matches!(assignment.phase, Phase::Offered | Phase::Accepted)
+                && assignment.ticket.connection_id == connection
+        })
+        .filter_map(|assignment| {
+            let id = assignment.ticket.native_id.parse().ok()?;
+            let ticket = store.read_ticket(&id).ok()?;
+            if !released_by(&ticket, &assignment.worker) {
+                return None;
+            }
+            let (named, _) = handoff_note(&ticket)?;
+            (named == branch).then(|| assignment.ticket.clone())
+        })
+        .collect()
+}
+
+/// Read the existing pool and its verified Git store without creating or changing either.
+fn read_site_pool(checkout: &Checkout) -> Result<Option<(State, FsStore)>, OrchestrationError> {
+    let root = Path::new(&checkout.root);
+    let Some(state) = coordination_state(root).map_err(|()| failed())? else {
+        return Ok(None);
+    };
+    let store = checkout
+        .sources
+        .iter()
+        .filter(|source| source.provider == "git")
+        .filter_map(|source| checkout.verified_git_source(&source.connection_id).ok())
+        .find(|store| source_id(store.root()).as_deref() == Some(state.source_id.as_str()))
+        .ok_or(OrchestrationError::TargetOperation(
+            TargetOpError::Unsupported,
+        ))?;
+    Ok(Some((state, store)))
+}
+
 impl OrchestrationRuntime {
     /// The home checkout's pool and the linked Git store it is bound to. `None` when
     /// the checkout has no pool yet.
@@ -400,18 +479,9 @@ impl OrchestrationRuntime {
     ) -> Result<Option<(Coordinator, FsStore)>, OrchestrationError> {
         let checkout = self.owner(checkout_id)?;
         let root = Path::new(&checkout.root);
-        let Some(state) = coordination_state(root).map_err(|()| failed())? else {
+        let Some((_, store)) = read_site_pool(&checkout)? else {
             return Ok(None);
         };
-        let store = checkout
-            .sources
-            .iter()
-            .filter(|source| source.provider == "git")
-            .filter_map(|source| checkout.verified_git_source(&source.connection_id).ok())
-            .find(|store| source_id(store.root()).as_deref() == Some(state.source_id.as_str()))
-            .ok_or(OrchestrationError::TargetOperation(
-                TargetOpError::Unsupported,
-            ))?;
         let coordinator =
             Coordinator::open_with_registry_home(root, store.root(), self.home.clone())
                 .map_err(|_| failed())?;

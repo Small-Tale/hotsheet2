@@ -1,6 +1,7 @@
-//! Authenticated GitHub issue invalidations (HS2-SGQ183).
+//! Authenticated GitHub issue invalidations (HS2-SGQ183) and handoff wakes (HS2-9G7BPD).
 //!
-//! The signed body supplies only an identity. Ticket data always comes from GitHub.
+//! The signed body supplies only an identity. GitHub is authoritative for issue
+//! data, and the existing Git handoff checks remain authoritative for code.
 
 use crate::routes::providers::{connection_credential_error, provider_from_read};
 use crate::{ApiError, AppState, ChangeEvent};
@@ -20,6 +21,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 pub(crate) const MAX_WEBHOOK_BYTES: usize = 256 * 1024;
+pub(crate) const HANDOFF_PUSH_KIND: &str = "site_handoff_push";
 const MAX_DELIVERIES: usize = 1024;
 const DELIVERY_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -233,13 +235,15 @@ fn setup_from_connection(
         .pointer("/webhook/secret")
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
+    let mut checkouts = Vec::new();
     let mut resolved_secret = None;
     if !connection.disabled {
         let read = hotsheet_extsync::ConnectionRead::capture(registry, connection, keys)
             .map_err(connection_credential_error)?;
         read.check().map_err(connection_credential_error)?;
         if let Some(name) = secret_ref.as_deref().filter(|name| !name.is_empty()) {
-            if linked_checkout(state, connection)? {
+            checkouts = linked_checkouts(state, connection)?;
+            if !checkouts.is_empty() {
                 resolved_secret = hook_secret(&read, keys, name)?;
             }
         }
@@ -259,7 +263,18 @@ fn setup_from_connection(
     Ok(WebhookSetup {
         path: format!("/webhooks/github/{connection_id}"),
         secret_ref,
-        events: &["issues", "issue_comment"],
+        events: if !connection.disabled
+            && github_code_source(connection)
+            && checkouts.iter().any(|checkout| {
+                hotsheet_cli::orchestration::checkout_github_origin_matches(
+                    checkout,
+                    &connection.locator,
+                )
+            }) {
+            &["issues", "issue_comment", "push"]
+        } else {
+            &["issues", "issue_comment"]
+        },
         content_type: "application/json",
         configured,
         active,
@@ -267,17 +282,38 @@ fn setup_from_connection(
 }
 
 fn linked_checkout(state: &AppState, connection: &ProviderConnection) -> Result<bool, ApiError> {
+    linked_checkouts(state, connection).map(|checkouts| !checkouts.is_empty())
+}
+
+fn linked_checkouts(
+    state: &AppState,
+    connection: &ProviderConnection,
+) -> Result<Vec<hotsheet_ticketing::checkouts::Checkout>, ApiError> {
     state
         .checkout_registry
         .list()
         .map(|checkouts| {
-            checkouts.iter().any(|checkout| {
-                checkout.source(&connection.id).is_some_and(|source| {
-                    source.provider == connection.provider && source.locator == connection.locator
+            checkouts
+                .into_iter()
+                .filter(|checkout| {
+                    checkout.source(&connection.id).is_some_and(|source| {
+                        source.provider == connection.provider
+                            && source.locator == connection.locator
+                    })
                 })
-            })
+                .collect()
         })
         .map_err(|error| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string()))
+}
+
+/// v1 uses the public GitHub Issues source. The same owner/name on an enterprise
+/// API is a different repository, even when both were configured by the host.
+fn github_code_source(connection: &ProviderConnection) -> bool {
+    connection.settings.get("api_base").is_none_or(|value| {
+        value
+            .as_str()
+            .is_some_and(|base| base.trim_end_matches('/') == "https://api.github.com")
+    })
 }
 
 /// A capability becomes truthful only after a signed delivery from this exact
@@ -412,6 +448,54 @@ pub(crate) async fn receive(
         })?
 }
 
+enum Delivery {
+    Issue(hotsheet_extsync::github::GitHubWebhook),
+    Push { repository: String, branch: String },
+}
+
+impl Delivery {
+    fn matches_repository(&self, repository: &str) -> bool {
+        match self {
+            Self::Issue(issue) => issue.repository == repository,
+            Self::Push {
+                repository: name, ..
+            } => name.eq_ignore_ascii_case(repository),
+        }
+    }
+}
+
+fn parse_delivery(event: &str, body: &[u8]) -> Result<Option<Delivery>, ApiError> {
+    let invalid = || ApiError::new(StatusCode::BAD_REQUEST, "invalid GitHub webhook body");
+    if event != "push" {
+        return hotsheet_extsync::github::parse_webhook(event, body)
+            .map(|issue| issue.map(Delivery::Issue))
+            .map_err(|_| invalid());
+    }
+    #[derive(Deserialize)]
+    struct Repository {
+        full_name: String,
+    }
+    #[derive(Deserialize)]
+    struct Push {
+        repository: Repository,
+        #[serde(rename = "ref")]
+        reference: String,
+        deleted: bool,
+    }
+    let push: Push = serde_json::from_slice(body).map_err(|_| invalid())?;
+    let Some(branch) = push
+        .reference
+        .strip_prefix("refs/heads/")
+        .filter(|branch| !branch.is_empty() && !push.deleted)
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Delivery::Push {
+        repository: push.repository.full_name,
+        branch: branch.to_owned(),
+    }))
+}
+
 fn receive_sync(
     state: &AppState,
     connection_id: String,
@@ -436,7 +520,8 @@ fn receive_sync(
         .filter(|value| !value.is_empty())
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "GitHub webhook not configured"))?;
     let verification_key = format!("{connection_id}:{}:{secret_ref}", connection.locator);
-    if !linked_checkout(state, &connection)? {
+    let checkouts = linked_checkouts(state, &connection)?;
+    if checkouts.is_empty() {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "GitHub source is not linked to a checkout",
@@ -452,9 +537,7 @@ fn receive_sync(
         ));
     }
     let event = header(&headers, "x-github-event")?;
-    let Some(invalidation) = hotsheet_extsync::github::parse_webhook(event, &body)
-        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid GitHub webhook body"))?
-    else {
+    let Some(delivered) = parse_delivery(event, &body)? else {
         read.check().map_err(connection_credential_error)?;
         return Ok(Json(WebhookReceipt {
             accepted: false,
@@ -462,7 +545,7 @@ fn receive_sync(
             cursor: state.event_cursor(),
         }));
     };
-    if invalidation.repository != connection.locator {
+    if !delivered.matches_repository(&connection.locator) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "webhook repository does not match source",
@@ -489,6 +572,49 @@ fn receive_sync(
         }));
     }
     let mut reservation = DeliveryReservation::new(&state.github_deliveries, delivery_key.clone());
+    let invalidation = match delivered {
+        Delivery::Issue(invalidation) => invalidation,
+        Delivery::Push { branch, .. } => {
+            let mut wakes = Vec::new();
+            if github_code_source(&connection) {
+                for checkout in checkouts.iter().filter(|checkout| {
+                    hotsheet_cli::orchestration::checkout_github_origin_matches(
+                        checkout,
+                        &connection.locator,
+                    )
+                }) {
+                    wakes.extend(
+                        hotsheet_cli::orchestration::hosted_handoff_push_tickets(checkout, &branch)
+                            .into_iter()
+                            .map(|ticket| (checkout.id.as_str(), ticket)),
+                    );
+                }
+            }
+            read.check().map_err(connection_credential_error)?;
+            let accepted = !wakes.is_empty();
+            for (checkout, ticket) in wakes {
+                state.emit(ChangeEvent {
+                    cursor: None,
+                    store: checkout.into(),
+                    kind: HANDOFF_PUSH_KIND.into(),
+                    id: ticket.qualified(),
+                    slug: String::new(),
+                    message: None,
+                    activity: None,
+                    assignment: None,
+                    turn: None,
+                    live: None,
+                    milestone: None,
+                });
+            }
+            reservation.commit();
+            return Ok(Json(WebhookReceipt {
+                accepted,
+                duplicate: false,
+                cursor: state.event_cursor(),
+            }));
+        }
+    };
     let issue_key = format!("{connection_id}:{}", invalidation.native_id);
     // The signed issue update time lets a delayed delivery be rejected after a newer one.
     let signed_updated_at = serde_json::from_slice::<serde_json::Value>(&body)

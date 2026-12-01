@@ -129,6 +129,7 @@ impl TargetEvents for Feed {
             overflow: self.overflow.load(Ordering::SeqCst),
             speculation: None,
             remote_refs_changed: since.is_some() && self.refs.swap(false, Ordering::SeqCst),
+            handoffs: Vec::new(),
             pool_changed: since.is_some() && self.pool.swap(false, Ordering::SeqCst),
             milestones_changed: since.is_some() && self.milestones.swap(false, Ordering::SeqCst),
         })

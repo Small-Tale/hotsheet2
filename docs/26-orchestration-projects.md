@@ -7459,9 +7459,7 @@ wakes the scheduler, whose pass asks the home again; so does any other pass. Onc
 home no longer waits for the site's evidence, the run is reconciled against the world
 and that outcome replaces the stored one. Each release asks a person at most once.
 
-**A late push wakes the home (HS2-XA9DZA).** A push is not a ticket event, and nothing
-learns of a push to the shared remote without polling it, which the project does not
-do. The clone that pushed records it, though: a successful push moves that clone's
+**A late push wakes the home (HS2-XA9DZA).** A successful push moves the pushing clone's
 remote-tracking ref (`refs/remotes/<remote>/<branch>`, or `packed-refs`) in its git
 common directory, which its worktrees share. While followers ask a server's target
 feed (§26.13) for a checkout, the server keeps one file watch on that directory
@@ -7474,10 +7472,18 @@ push by no more than the follower's next request; packing local branches is no p
 `remote_refs_changed: true` (omitted when false, and by an older host). The
 orchestrator's follower of the site wakes the scheduler on it while a run there is
 released (`intervened`) or waits on a person for its site handoff, so the pass asks the
-home again, which fetches the branch; before the 30 minutes this only comes sooner than
-the next timed ask. A push from another clone, or a branch the remote received some
-other way, changes nothing on the site; a person then adds a note to the ticket, which
-wakes the home as above.
+home again, which fetches the branch. Before 30 minutes, that comes sooner than the next
+timed ask.
+
+**GitHub code-host push (HS2-9G7BPD).** A push from another clone can also wake the
+home when it has an enabled linked GitHub.com Issues source for its exact code
+`origin` and that source's webhook includes push events. The authenticated receiver
+matches a nondeleted branch to the released ticket's newest handoff note. The home
+target feed carries a wake for the qualified ticket, which the orchestrator maps
+back to the run on the site. The scheduler still uses the existing fetch, claim,
+ancestry and scope checks. No remote polling is added and the 30-minute timed retry
+limit still applies. Code-only repositories, other hosts, and unconfigured webhooks
+still use the manual wake. Add a note to the ticket once the branch is available.
 
 The note:
 

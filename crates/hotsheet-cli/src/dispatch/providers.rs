@@ -387,6 +387,9 @@ pub(crate) fn cmd_github_webhook_setup(
         "3. Select application/json, the issues and issue_comment events, and the secret stored under key reference {secret_ref}. Preserve the raw request body and GitHub signature, event, and delivery headers.",
     );
     println!(
+        "For site handoffs, also select push when this source matches the home checkout's GitHub.com code origin."
+    );
+    println!(
         "4. Send a synthetic test delivery, then inspect GET /providers/{}/webhook with the local server bearer; active becomes true only after a signed delivery is verified and re-read.",
         connection.id
     );

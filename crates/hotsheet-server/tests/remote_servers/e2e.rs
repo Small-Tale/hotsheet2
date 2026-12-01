@@ -521,8 +521,11 @@ impl Fleet {
     }
 
     /// HS2-1Z49PZ: the project's two sites with an adjustable scheduler clock on the home.
-    pub(super) async fn sites_with_scheduler_clock(clock: Arc<SchedulerClock>) -> Self {
-        Self::build(
+    pub(super) async fn sites_with_scheduler_clock(
+        clock: Arc<SchedulerClock>,
+        prepare: impl FnOnce(&Self),
+    ) -> Self {
+        let mut fleet = Self::build_unbound(
             Layout::Sites,
             false,
             None,
@@ -531,7 +534,10 @@ impl Fleet {
             SignIn::Unreported,
             Some(clock),
         )
-        .await
+        .await;
+        prepare(&fleet);
+        fleet.declare().await;
+        fleet
     }
 
     /// HS2-EQ7K35: the same two sites with the peer's target B as the project's home and
@@ -570,6 +576,29 @@ impl Fleet {
     }
 
     async fn build(
+        layout: Layout,
+        peer_is_home: bool,
+        home_notify_after: Option<Duration>,
+        home_recheck_after: Option<Duration>,
+        peer_monitor: bool,
+        sign_in: SignIn,
+        scheduler_clock: Option<Arc<SchedulerClock>>,
+    ) -> Self {
+        let mut fleet = Self::build_unbound(
+            layout,
+            peer_is_home,
+            home_notify_after,
+            home_recheck_after,
+            peer_monitor,
+            sign_in,
+            scheduler_clock,
+        )
+        .await;
+        fleet.declare().await;
+        fleet
+    }
+
+    async fn build_unbound(
         layout: Layout,
         peer_is_home: bool,
         home_notify_after: Option<Duration>,
@@ -701,7 +730,7 @@ impl Fleet {
                 hotsheet_server::spawn_watcher(peer_state.clone()).unwrap(),
             ],
         };
-        let mut fleet = Self {
+        Self {
             root,
             paths,
             memory,
@@ -737,10 +766,7 @@ impl Fleet {
             home_notify_after,
             home_recheck_after,
             scheduler_clock,
-        };
-        fleet.declare().await;
-        fleet.policy(json!({})).await;
-        fleet
+        }
     }
 
     /// The controller's state over `home`: its own capacity and tool, and the
@@ -877,6 +903,7 @@ impl Fleet {
             let rules = self.remember(target).await;
             self.rules.insert(target, rules);
         }
+        self.policy(json!({})).await;
     }
 
     /// The tool each target's sessions run: its own in [`Layout::Separate`], the

@@ -156,6 +156,7 @@ pub use sessions::{
     plugin_reports_start, plugin_role_paths, pool_joined, role_prompt_text, setup_store,
     target_tool_setup, tool_ready,
 };
+pub use site_pool::{checkout_github_origin_matches, hosted_handoff_push_tickets};
 pub use target_lines::MAX_TARGET_LINE_OWNERS;
 pub use tasks::{RuntimeTasks, StopHook, TasksShutdown};
 pub use templates::{

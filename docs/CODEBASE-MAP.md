@@ -1648,8 +1648,10 @@ Source adapters beyond the selected local queue are explicit unsupported operati
 (HS2-3ETJ26); remote CI/app wake requires an actual supported route, not polling.
 External descriptors share configuration-owned canonical capabilities with live adapters;
 `crates/hotsheet-server/src/github_webhooks.rs` receives source-bound GitHub HMAC
-deliveries, re-reads the issue, and emits through the existing bounded event
-cursor ring (HS2-SGQ183). CLI and HTTP setup share
+deliveries and emits through the bounded event cursor ring. Issue deliveries
+re-read GitHub (HS2-SGQ183). Matching code pushes emit qualified handoff wakes on
+the home target feed, with branch lookup in CLI orchestration `site_pool.rs`
+and follower routing in `watch.rs` (HS2-9G7BPD). CLI and HTTP setup share
 `hotsheet-extsync/src/github_webhook_setup.rs` to record the machine key
 reference idempotently. HS2-6H8ZY6 uses opaque ordinary snapshots for shared webhook setup and selected
 read proofs around credential and provider I/O. `github_endpoint/registry.rs` owns

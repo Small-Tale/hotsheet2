@@ -220,6 +220,7 @@ impl TargetEvents for ServerEvents {
             // HS2-FJ6MDW: filled by the shared runtime after the wait.
             speculation: None,
             remote_refs_changed: false,
+            handoffs: Vec::new(),
             pool_changed: false,
             milestones_changed: false,
         };
@@ -241,6 +242,16 @@ impl TargetEvents for ServerEvents {
                 });
             } else if refs_change(event) {
                 page.remote_refs_changed = true;
+            } else if event.kind == crate::github_webhooks::HANDOFF_PUSH_KIND
+                && event.store == checkout.id
+                && let Some((connection_id, native_id)) = event.id.split_once(':')
+                && sources.contains(connection_id)
+            {
+                page.handoffs.push(TargetTicketEvent {
+                    cursor,
+                    connection_id: connection_id.to_owned(),
+                    native_id: native_id.to_owned(),
+                });
             } else if pool_change(event) {
                 page.pool_changed = true;
             } else if milestones_change(event) {
@@ -280,13 +291,8 @@ impl TargetEvents for ServerEvents {
                                 if let Some(at) = event.cursor {
                                     cursor = cursor.max(at);
                                 }
-                                if ticket_change(&event)
-                                    || session_change(&event)
-                                    || refs_change(&event)
-                                    || pool_change(&event)
-                                    || milestones_change(&event)
-                                {
-                                    return Some(Ok(event));
+                                if take(&mut page, &event) {
+                                    return Some(Ok(()));
                                 }
                             }
                             // The receiver fell behind: the caller must catch up fully.
@@ -306,9 +312,7 @@ impl TargetEvents for ServerEvents {
                 return Err(stopping());
             };
             match waited {
-                Ok(Some(Ok(event))) => {
-                    take(&mut page, &event);
-                }
+                Ok(Some(Ok(()))) => {}
                 Ok(Some(Err(()))) => {
                     page.overflow = true;
                     cursor = state.event_cursor();
@@ -321,6 +325,7 @@ impl TargetEvents for ServerEvents {
             .iter()
             .map(|event| event.cursor)
             .chain(page.sessions.iter().map(|event| event.cursor))
+            .chain(page.handoffs.iter().map(|event| event.cursor))
             .max();
         page.cursor = last.map_or(cursor, |last| last.max(cursor));
         Ok(page)
@@ -339,12 +344,16 @@ fn ensure_watchers(state: &AppState, owner: &str) {
     let Ok(shared) = runtime(state, tokio::runtime::Handle::current()) else {
         return;
     };
-    let mut targets: std::collections::BTreeSet<String> = shared
+    let runs: Vec<_> = shared
         .run_list(owner, false)
         .unwrap_or_default()
         .into_iter()
         .filter(|run| !run.state.is_terminal())
-        .map(|run| run.target.target_id)
+        .collect();
+    let mut targets: std::collections::BTreeSet<String> = shared
+        .site_handoff_watch_homes(owner, &runs)
+        .into_iter()
+        .chain(runs.into_iter().map(|run| run.target.target_id))
         .collect();
     targets.extend(
         shared

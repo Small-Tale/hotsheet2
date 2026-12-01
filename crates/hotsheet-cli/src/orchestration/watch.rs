@@ -21,7 +21,8 @@
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::checkouts::Checkout;
 use hotsheet_ticketing::orchestration::{
-    ExternalSource, OrchestratedSession, Run, TargetAction, TargetOpError, ticket_key,
+    ExternalSource, OrchestratedSession, ProjectSites, Run, RunState, TargetAction, TargetOpError,
+    ticket_key,
 };
 use serde::{Deserialize, Serialize};
 
@@ -77,6 +78,10 @@ pub struct TargetEventPage {
     /// push made from it does. Absent (false) from an older host, which cannot say.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub remote_refs_changed: bool,
+    /// HS2-9G7BPD: a verified code-host push named these released handoffs in the
+    /// hosted checkout. Each event wakes the existing handoff checks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handoffs: Vec<TargetTicketEvent>,
     /// HS2-ESVYQH: the hosted checkout's coordination pool changed after `since`, as an
     /// integrator's review return does. Absent (false) from an older host.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -213,13 +218,13 @@ impl OrchestrationRuntime {
         wait_ms: u64,
         tx: &mut Transaction<'_>,
     ) -> WatchStep {
-        let followed_runs = || -> Vec<Run> {
+        let followed_runs = || -> (Vec<Run>, Vec<Run>) {
             self.run_list(owner_id, false)
                 .unwrap_or_default()
                 .into_iter()
                 // A run a person took over is still followed: it may be handed back or finish.
-                .filter(|run| run.target.target_id == target_id && !run.state.is_terminal())
-                .collect()
+                .filter(|run| !run.state.is_terminal())
+                .partition(|run| run.target.target_id == target_id)
         };
         // HS2-257Q2Z: the owner's unfinished sessions on this target, by the host's id.
         let followed_sessions = || -> Vec<OrchestratedSession> {
@@ -229,7 +234,7 @@ impl OrchestrationRuntime {
                 .filter(|session| session.target_id == target_id)
                 .collect()
         };
-        let runs = followed_runs();
+        let (runs, other_runs) = followed_runs();
         let sessions = followed_sessions();
         // HS2-TMA4YA: the tickets of this target an unfinished plan step names.
         let (tickets, planner) = self.plan_tickets(owner_id, target_id);
@@ -253,6 +258,16 @@ impl OrchestrationRuntime {
             .or(planner)
             .or_else(|| replanner.clone())
             .or_else(|| trigger_reader.clone())
+            .or_else(|| {
+                if !other_runs.iter().any(released_site_run) {
+                    return None;
+                }
+                let sites = self.active_project_sites(owner_id);
+                other_runs
+                    .iter()
+                    .filter(|run| released_run_home(&sites, run) == Some(target_id))
+                    .find_map(supervisor)
+            })
         else {
             // HS2-G6F5BP: the re-plan does not apply either; forget what it remembered.
             self.replan_forget(owner_id, &mut state.replan);
@@ -351,7 +366,7 @@ impl OrchestrationRuntime {
         // session started or a step planned meanwhile is matched against this page as
         // well: the page's events are not offered again, so a run read before the wait
         // would miss the claim that makes it dispatched until some unrelated change.
-        let runs = followed_runs();
+        let (runs, other_runs) = followed_runs();
         let sessions = followed_sessions();
         let (tickets, _) = self.plan_tickets(owner_id, target_id);
         let all: Vec<&Run> = runs.iter().collect();
@@ -380,7 +395,24 @@ impl OrchestrationRuntime {
                 step.speculation_changed = true;
             }
         }
-        if wakes_scheduler(&page, &sessions, &runs, caught_up) {
+        let home_handoff = (caught_up || !page.handoffs.is_empty())
+            && other_runs.iter().any(released_site_run)
+            && {
+                let sites = self.active_project_sites(owner_id);
+                other_runs.iter().any(|run| {
+                    released_run_home(&sites, run) == Some(target_id)
+                        && (caught_up
+                            || page.handoffs.iter().any(|event| {
+                                event.native_id == run.target.native_id
+                                    && event.connection_id
+                                        == sites.home_connection(
+                                            &run.target.target_id,
+                                            &run.target.connection_id,
+                                        )
+                            }))
+                })
+            };
+        if home_handoff || wakes_scheduler(&page, &sessions, &runs, caught_up) {
             self.scheduler_wake(owner_id);
             step.woke_scheduler = true;
         }
@@ -497,6 +529,36 @@ impl OrchestrationRuntime {
         }
         step
     }
+
+    /// Also follow the home site of a released run on another site. A home with
+    /// no pending handoff adds no follower.
+    pub fn site_handoff_watch_homes(&self, owner_id: &str, runs: &[Run]) -> Vec<String> {
+        if !runs.iter().any(released_site_run) {
+            return Vec::new();
+        }
+        let sites = self.active_project_sites(owner_id);
+        runs.iter()
+            .filter_map(|run| released_run_home(&sites, run))
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+fn released_site_run(run: &Run) -> bool {
+    run.state == RunState::Intervened
+        && (super::assignment::site_handoff_waiting(run).is_some()
+            || run
+                .history
+                .iter()
+                .rev()
+                .find(|transition| transition.to == RunState::Intervened)
+                .is_some_and(|transition| transition.reason.as_deref() == Some("claim_released")))
+}
+
+fn released_run_home<'a>(sites: &'a ProjectSites, run: &'a Run) -> Option<&'a str> {
+    let target = &run.target.target_id;
+    let home = sites.home_of(target);
+    (released_site_run(run) && home != target).then_some(home)
 }
 
 /// HS2-257Q2Z: the actor who started a session follows it, as a run's dispatcher does.

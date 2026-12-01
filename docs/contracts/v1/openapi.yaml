@@ -5804,8 +5804,9 @@ paths:
     post:
       operationId: receiveGithubWebhook
       description:
-        Verify the HMAC of the raw body, then re-read the issue from GitHub before invalidating local state. Bodies are
-        limited to 256 KiB.
+        Verify the HMAC of the raw body. Issue events re-read the issue from GitHub before invalidating local state. A
+        matching nondeleted branch push can wake a released site handoff at its home checkout. Bodies are limited to 256
+        KiB.
       security: []
       parameters:
         - name: x-hub-signature-256
@@ -5821,7 +5822,7 @@ paths:
             type: string
         - name: x-github-delivery
           in: header
-          description: Required for supported issue invalidation events.
+          description: Required for supported issue and branch push events.
           schema:
             type: string
             maxLength: 128
@@ -5832,8 +5833,8 @@ paths:
             schema:
               type: object
               description:
-                Signed GitHub event payload; only its identity and revision are used, and the issue is fetched again
-                from GitHub.
+                Signed GitHub event payload. Issue identity and revision prompt a fresh GitHub read. Branch identity can
+                prompt an existing handoff check.
               additionalProperties: true
       responses:
         '200':
@@ -23326,6 +23327,26 @@ components:
             The checkout's milestone registry or project time zone changed after `since`. A follower refreshes milestone
             prerequisites and the due facts of its planned tickets. Omitted when false and by an older host.
           type: boolean
+        handoffs:
+          description:
+            Qualified Git tickets whose released handoff branch was named by an authenticated code-host push for this
+            home checkout (HS2-9G7BPD). These events wake existing checks. Omitted when empty and by an older host.
+          type: array
+          items:
+            type: object
+            required:
+              - cursor
+              - connection_id
+              - native_id
+            properties:
+              cursor:
+                type: integer
+                minimum: 0
+              connection_id:
+                type: string
+              native_id:
+                type: string
+            additionalProperties: false
       additionalProperties: false
     HostedSpeculation:
       description:
@@ -33670,6 +33691,8 @@ components:
             - string
             - 'null'
         events:
+          description:
+            The provider events for this source. Push is included when the linked source names the code origin.
           type: array
           items:
             type: string

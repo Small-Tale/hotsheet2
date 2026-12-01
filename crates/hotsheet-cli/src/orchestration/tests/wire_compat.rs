@@ -208,6 +208,11 @@ fn hs2_t2ks8g_an_older_reader_parses_a_newer_answer_with_an_extra_field() {
             speculation: Some(speculation),
         }),
         remote_refs_changed: true,
+        handoffs: vec![TargetTicketEvent {
+            cursor: 7,
+            connection_id: "tickets".into(),
+            native_id: "TGT-2".into(),
+        }],
         pool_changed: true,
         milestones_changed: true,
     });
