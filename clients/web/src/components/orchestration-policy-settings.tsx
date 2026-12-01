@@ -113,8 +113,6 @@ export function OrchestrationPolicySettings({
                 <FramedListRow>
                   <List gap="xs">
                     <Text weight="strong">{toolLabel(tool.tool)}</Text>
-                    {/* Fixed two-column grids: WebKit sizes a row too short around a wrapping or
-                        auto-fill grid after a resize (KF-D8VK4Y). */}
                     <Grid columns={2} gap="m">
                       <TextField
                         name={`tool.${tool.tool}.max_sessions`}
