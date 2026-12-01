@@ -24,10 +24,10 @@ use super::storage::{Storage, decode};
 use super::{
     AdmissionConfig, AdmissionOutcome, AdmissionReason, AdmissionRequest, CapacityEntry,
     CapacitySnapshot, CapacityState, MAX_TARGETS, ModelUnresolved, ORCHESTRATION_VERSION,
-    OfflinePolicy, OrchestrationError, PolicyBody, PolicyDenial, ProjectSites, RequirementState,
-    ResourceContention, ResourceState, RoleSessionKind, SelectionRequest, SessionCount,
-    SessionRole, SignalSupport, StepRequirements, TargetPolicy, UnreadableClaims, UnreadableReason,
-    decide_admission, requirement_misses, select,
+    OfflinePolicy, OrchestrationError, PolicyBody, PolicyDenial, PoolState, ProjectSites,
+    RequirementState, ResourceContention, ResourceState, RoleSessionKind, SelectionRequest,
+    SessionCount, SessionRole, SignalSupport, StepRequirements, TargetPolicy, UnreadableClaims,
+    UnreadableReason, decide_admission, requirement_misses, select,
 };
 
 /// One priority band, in points. Every other term is expressed against it.
@@ -43,6 +43,10 @@ pub const SCORE_RED_GATE: u64 = 2000;
 pub const SCORE_PER_STACKED: u64 = 250;
 pub const MAX_SCORED_STACK: u32 = 8;
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+fn minutes_to_ms(minutes: u32) -> u64 {
+    u64::from(minutes) * 60_000
+}
 
 /// A refused start is not asked again for this long, doubling per refusal to the cap.
 pub const REFUSAL_BACKOFF_BASE_MS: u64 = 60 * 1000;
@@ -441,7 +445,7 @@ pub fn score(item: &WorkItem, policy: &PolicyBody, now_ms: u64) -> ScoreParts {
         .ready_since_ms
         .or(item.created_at_ms)
         .map_or(0, |since| now_ms.saturating_sub(since));
-    let aging_ms = u64::from(policy.placement.aging_minutes.max(1)) * 60 * 1000;
+    let aging_ms = minutes_to_ms(policy.placement.aging_minutes.max(1));
     let mut parts = ScoreParts {
         priority: priority_band(item.priority.as_deref()) * SCORE_BAND,
         up_next: if item.up_next { SCORE_UP_NEXT } else { 0 },
@@ -1848,15 +1852,204 @@ fn rank_work<'work>(
     ranked
 }
 
+/// Work a session could be placed for, as the worker-placement phase decides it.
+fn placeable_work(policy: &PolicyBody, item: &WorkItem) -> bool {
+    match item.level {
+        WorkLevel::Confirmed => true,
+        WorkLevel::Provisional => {
+            policy.speculation_allowed(&item.target_id)
+                && item.speculation.as_ref().is_some_and(|rule| rule.allowed)
+        }
+    }
+}
+
+fn target_pool(input: &ScheduleInput<'_>, target_id: &str) -> Option<PoolState> {
+    input
+        .targets
+        .iter()
+        .find(|state| state.target_id == target_id)
+        .and_then(|state| state.capacity.as_ref())
+        .and_then(|snapshot| snapshot.pool)
+}
+
+/// HS2-5P112Z: a project's home serves every site through its one pool.
+fn sites_served(sites: &ProjectSites, target_id: &str) -> Vec<String> {
+    if sites.home_of(target_id) == target_id {
+        sites.sites_of(target_id)
+    } else {
+        vec![target_id.to_owned()]
+    }
+}
+
+fn placement_memory<'a>(input: &ScheduleInput<'a>, target_id: &str) -> Option<&'a PlacementMemory> {
+    input
+        .memory
+        .iter()
+        .find(|entry| entry.target_id == target_id)
+}
+
+/// Why an otherwise idle session stays, and when its next retry is useful.
+fn idle_hold(
+    input: &ScheduleInput<'_>,
+    session: &ScheduledSession,
+    retry_at: &mut Option<u64>,
+) -> Option<(PlacementReason, Option<u64>)> {
+    use PlacementReason as R;
+
+    let now = input.now_ms;
+    let idle_until = session
+        .idle_since_ms
+        .unwrap_or(now)
+        .saturating_add(minutes_to_ms(input.policy.wind_down.idle_minutes));
+    if idle_until > now {
+        earliest(retry_at, idle_until, now);
+        return Some((R::IdleGrace, Some(idle_until)));
+    }
+    let cool_until = placement_memory(input, &session.target_id)
+        .and_then(|entry| entry.last_started_at_ms)
+        .map(|at| at.saturating_add(minutes_to_ms(input.policy.placement.cooldown_minutes)))
+        .filter(|until| *until > now);
+    if let Some(until) = cool_until {
+        earliest(retry_at, until, now);
+        return Some((R::Cooldown, Some(until)));
+    }
+    // A role's host-reported safe point includes every unfinished assignment in its pool.
+    (!session.safe_point).then_some((R::AwaitingSafePoint, None))
+}
+
+/// Keep warm capacity or wind down workers that did not take work.
+fn decide_free_sessions(
+    input: &ScheduleInput<'_>,
+    sessions: &[&ScheduledSession],
+    fates: &mut [Fate],
+    retry_at: &mut Option<u64>,
+) {
+    use PlacementAction as A;
+    use PlacementReason as R;
+    let now = input.now_ms;
+    let policy = input.policy;
+
+    let mut warm: BTreeMap<&str, u32> = BTreeMap::new();
+    let mut idle: Vec<usize> = (0..sessions.len())
+        .filter(|index| matches!(fates[*index], Fate::Free))
+        .collect();
+    // The most recently idle session is the warm one.
+    idle.sort_by_key(|index| {
+        (
+            std::cmp::Reverse(sessions[*index].idle_since_ms.unwrap_or(now)),
+            &sessions[*index].session_id,
+        )
+    });
+    for index in idle {
+        let session = sessions[index];
+        match session.activity {
+            SessionActivity::WaitingOnGate => {
+                fates[index] = Fate::Decided(A::Keep, R::WaitingOnGate, None, None);
+                continue;
+            }
+            // It says it is busy, on nothing this machine recorded: leave it be.
+            SessionActivity::Busy => {
+                fates[index] = Fate::Decided(A::Keep, R::Busy, None, None);
+                continue;
+            }
+            SessionActivity::Idle => {}
+        }
+        let kept = warm.entry(session.target_id.as_str()).or_default();
+        if *kept < policy.wind_down.keep_warm {
+            *kept += 1;
+            fates[index] = Fate::Decided(A::Keep, R::KeepWarm, None, None);
+            continue;
+        }
+        fates[index] = if let Some((reason, until)) = idle_hold(input, session, retry_at) {
+            Fate::Decided(A::Keep, reason, None, until)
+        } else {
+            Fate::Decided(A::WindDown, R::Idle, None, None)
+        };
+    }
+}
+
+/// HS2-TK9ADC: keep role sessions while their project needs them.
+fn decide_role_sessions(
+    input: &ScheduleInput<'_>,
+    sessions: &[&ScheduledSession],
+    fates: &mut [Fate],
+    retry_at: &mut Option<u64>,
+) {
+    use PlacementAction as A;
+    use PlacementReason as R;
+
+    for index in 0..sessions.len() {
+        if !matches!(fates[index], Fate::Role) {
+            continue;
+        }
+        let session = sessions[index];
+        let target_id = session.target_id.as_str();
+        // HS2-5P112Z: a role session on a project's home serves every site of it.
+        let project = sites_served(input.sites, target_id);
+        let in_project = |id: &str| project.iter().any(|site| site == id);
+        // A worker the session serves still has a run: whoever serves it stays.
+        let dependent = sessions.iter().any(|other| {
+            in_project(&other.target_id) && is_worker(other) && other.run_id.is_some()
+        });
+        let integrator = session.role == Some(SessionRole::Integrator);
+        // HS2-4JQ41V: why an integrator is still needed, most pressing first.
+        let integrator_need = || {
+            let pool = target_pool(input, target_id).unwrap_or_default();
+            if pool.handoffs_pending > pool.ci_pending {
+                Some(INTEGRATOR_QUEUE)
+            } else if pool.ci_pending > 0 {
+                Some(INTEGRATOR_CI_PENDING)
+            } else if dependent {
+                Some(INTEGRATOR_WORKER_RUN)
+            } else {
+                None
+            }
+        };
+        let needed = match session.role {
+            Some(SessionRole::Dispatcher) => {
+                dependent
+                    || input.work.iter().any(|item| {
+                        in_project(&item.target_id) && placeable_work(input.policy, item)
+                    })
+            }
+            Some(SessionRole::Integrator) => integrator_need().is_some(),
+            // A planner is a person's, through planning; the scheduler never stops it.
+            _ => true,
+        };
+        let detail = session.role.map(|role| role.code().to_owned());
+        fates[index] = if needed && integrator {
+            Fate::Decided(
+                A::Keep,
+                R::IntegratorKept,
+                integrator_need().map(str::to_owned),
+                None,
+            )
+        } else if needed {
+            Fate::Decided(A::Keep, R::RoleNeeded, detail, None)
+        } else if session.activity != SessionActivity::Idle {
+            Fate::Decided(A::Keep, R::Busy, detail, None)
+        } else if let Some((reason, until)) = idle_hold(input, session, retry_at) {
+            Fate::Decided(A::Keep, reason, detail, until)
+        } else if integrator {
+            Fate::Decided(
+                A::WindDown,
+                R::IntegratorWoundDown,
+                Some(INTEGRATOR_IDLE.to_owned()),
+                None,
+            )
+        } else {
+            Fate::Decided(A::WindDown, R::Idle, detail, None)
+        };
+    }
+}
+
 /// Decide every placement for one owner. See the module documentation.
 pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) -> Schedule {
     use PlacementAction as A;
     use PlacementReason as R;
     let now = input.now_ms;
     let policy = input.policy;
-    let cooldown_ms = u64::from(policy.placement.cooldown_minutes) * 60 * 1000;
-    let idle_ms = u64::from(policy.wind_down.idle_minutes) * 60 * 1000;
-    let memory = |target: &str| input.memory.iter().find(|entry| entry.target_id == target);
+    let cooldown_ms = minutes_to_ms(policy.placement.cooldown_minutes);
     let mut retry_at = None;
 
     let sessions = ordered_sessions(input.sessions);
@@ -1893,32 +2086,6 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
     let mut roles_unplaced: Vec<RoleUnplaced> = Vec::new();
 
     // ---- HS2-TK9ADC: role sessions a target needs, before any worker ----
-    // Work a session could be placed for, as the work loop below decides it.
-    let placeable = |item: &WorkItem| match item.level {
-        WorkLevel::Confirmed => true,
-        WorkLevel::Provisional => {
-            policy.speculation_allowed(&item.target_id)
-                && item.speculation.as_ref().is_some_and(|rule| rule.allowed)
-        }
-    };
-    let pool_of = |target_id: &str| {
-        input
-            .targets
-            .iter()
-            .find(|state| state.target_id == target_id)
-            .and_then(|state| state.capacity.as_ref())
-            .and_then(|snapshot| snapshot.pool)
-    };
-    // HS2-5P112Z: the targets a role session on `target_id` serves. A project's home
-    // site serves every site of its project through its one pool; any other target
-    // serves only itself, as before sites existed.
-    let served = |target_id: &str| -> Vec<String> {
-        if input.sites.home_of(target_id) == target_id {
-            input.sites.sites_of(target_id)
-        } else {
-            vec![target_id.to_owned()]
-        }
-    };
     // HS2-R2N33M: a project the policy does not list is Auto: the home of every
     // project with plan work or a running session may get both roles, each only when
     // it helps below.
@@ -1934,7 +2101,8 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                 .targets
                 .iter()
                 .filter(|state| {
-                    pool_of(&state.target_id).is_some_and(|pool| pool.handoffs_pending > 0)
+                    target_pool(input, &state.target_id)
+                        .is_some_and(|pool| pool.handoffs_pending > 0)
                 })
                 .map(|state| state.target_id.as_str()),
         )
@@ -1959,7 +2127,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
         let target = policy.target(target_id);
         // HS2-4JQ41V: handoffs wait and no integrator is live or on its way, so a pass
         // that starts none says why.
-        let integrator_wanted = pool_of(target_id)
+        let integrator_wanted = target_pool(input, target_id)
             .is_some_and(|pool| pool.handoffs_pending > 0 && !pool.integrator_live)
             && !sessions.iter().any(|session| {
                 session.target_id == target_id && session.role == Some(SessionRole::Integrator)
@@ -1988,15 +2156,15 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
         }
         let target_cap = policy.target_cap(&target);
         // Unknown is not empty: nothing starts on a guess.
-        let Some(pool) = pool_of(target_id) else {
+        let Some(pool) = target_pool(input, target_id) else {
             continue;
         };
-        let project = served(target_id);
+        let project = sites_served(input.sites, target_id);
         let in_project = |id: &str| project.iter().any(|site| site == id);
         let ready = input
             .work
             .iter()
-            .any(|item| in_project(&item.target_id) && placeable(item));
+            .any(|item| in_project(&item.target_id) && placeable_work(policy, item));
         // HS2-70Z2Z6: a site of the project can still take a worker for some ready
         // step after the dispatcher starts: the step may run there (the site it names
         // or one of its other sites), the site is enabled, its machine meets every
@@ -2027,7 +2195,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                 .and_then(|state| state.capacity.as_ref());
             input.work.iter().any(|item| {
                 in_project(&item.target_id)
-                    && placeable(item)
+                    && placeable_work(policy, item)
                     && (item.target_id == site || item.sites.iter().any(|named| named == site))
                     && (item.requirements.is_empty()
                         || snapshot.is_some_and(|snapshot| {
@@ -2073,7 +2241,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                 blocked(Blocker::TargetCap.code(), None);
                 continue;
             }
-            let remembered = memory(target_id);
+            let remembered = placement_memory(input, target_id);
             if let Some(until) = remembered
                 .and_then(PlacementMemory::refused_until_ms)
                 .filter(|until| *until > now)
@@ -2339,135 +2507,8 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
         }
     }
 
-    // ---- Free sessions nothing was found for ----
-    let mut warm: BTreeMap<&str, u32> = BTreeMap::new();
-    let mut idle: Vec<usize> = (0..sessions.len())
-        .filter(|index| matches!(fates[*index], Fate::Free))
-        .collect();
-    // The most recently idle session is the warm one.
-    idle.sort_by_key(|index| {
-        (
-            std::cmp::Reverse(sessions[*index].idle_since_ms.unwrap_or(now)),
-            &sessions[*index].session_id,
-        )
-    });
-    for index in idle {
-        let session = sessions[index];
-        match session.activity {
-            SessionActivity::WaitingOnGate => {
-                fates[index] = Fate::Decided(A::Keep, R::WaitingOnGate, None, None);
-                continue;
-            }
-            // It says it is busy, on nothing this machine recorded: leave it be.
-            SessionActivity::Busy => {
-                fates[index] = Fate::Decided(A::Keep, R::Busy, None, None);
-                continue;
-            }
-            SessionActivity::Idle => {}
-        }
-        let kept = warm.entry(session.target_id.as_str()).or_default();
-        if *kept < policy.wind_down.keep_warm {
-            *kept += 1;
-            fates[index] = Fate::Decided(A::Keep, R::KeepWarm, None, None);
-            continue;
-        }
-        let idle_until = session.idle_since_ms.unwrap_or(now).saturating_add(idle_ms);
-        let cool_until = memory(&session.target_id)
-            .and_then(|entry| entry.last_started_at_ms)
-            .map(|at| at.saturating_add(cooldown_ms))
-            .filter(|until| *until > now);
-        fates[index] = if idle_until > now {
-            earliest(&mut retry_at, idle_until, now);
-            Fate::Decided(A::Keep, R::IdleGrace, None, Some(idle_until))
-        } else if let Some(until) = cool_until {
-            earliest(&mut retry_at, until, now);
-            Fate::Decided(A::Keep, R::Cooldown, None, Some(until))
-        } else if !session.safe_point {
-            Fate::Decided(A::Keep, R::AwaitingSafePoint, None, None)
-        } else {
-            Fate::Decided(A::WindDown, R::Idle, None, None)
-        };
-    }
-
-    // ---- HS2-TK9ADC: role sessions, kept while their target needs them ----
-    for index in 0..sessions.len() {
-        if !matches!(fates[index], Fate::Role) {
-            continue;
-        }
-        let session = sessions[index];
-        let target_id = session.target_id.as_str();
-        // HS2-5P112Z: a role session on a project's home serves every site of it.
-        let project = served(target_id);
-        let in_project = |id: &str| project.iter().any(|site| site == id);
-        // A worker the session serves still has a run: whoever serves it stays.
-        let dependent = sessions.iter().any(|other| {
-            in_project(&other.target_id) && is_worker(other) && other.run_id.is_some()
-        });
-        let integrator = session.role == Some(SessionRole::Integrator);
-        // HS2-4JQ41V: why an integrator is still needed, most pressing first.
-        let integrator_need = || {
-            let pool = pool_of(target_id).unwrap_or_default();
-            if pool.handoffs_pending > pool.ci_pending {
-                Some(INTEGRATOR_QUEUE)
-            } else if pool.ci_pending > 0 {
-                Some(INTEGRATOR_CI_PENDING)
-            } else if dependent {
-                Some(INTEGRATOR_WORKER_RUN)
-            } else {
-                None
-            }
-        };
-        let needed = match session.role {
-            Some(SessionRole::Dispatcher) => {
-                dependent
-                    || input
-                        .work
-                        .iter()
-                        .any(|item| in_project(&item.target_id) && placeable(item))
-            }
-            Some(SessionRole::Integrator) => integrator_need().is_some(),
-            // A planner is a person's, through planning; the scheduler never stops it.
-            _ => true,
-        };
-        let detail = session.role.map(|role| role.code().to_owned());
-        fates[index] = if needed && integrator {
-            Fate::Decided(
-                A::Keep,
-                R::IntegratorKept,
-                integrator_need().map(str::to_owned),
-                None,
-            )
-        } else if needed {
-            Fate::Decided(A::Keep, R::RoleNeeded, detail, None)
-        } else if session.activity != SessionActivity::Idle {
-            Fate::Decided(A::Keep, R::Busy, detail, None)
-        } else {
-            let idle_until = session.idle_since_ms.unwrap_or(now).saturating_add(idle_ms);
-            let cool_until = memory(target_id)
-                .and_then(|entry| entry.last_started_at_ms)
-                .map(|at| at.saturating_add(cooldown_ms))
-                .filter(|until| *until > now);
-            if idle_until > now {
-                earliest(&mut retry_at, idle_until, now);
-                Fate::Decided(A::Keep, R::IdleGrace, detail, Some(idle_until))
-            } else if let Some(until) = cool_until {
-                earliest(&mut retry_at, until, now);
-                Fate::Decided(A::Keep, R::Cooldown, detail, Some(until))
-            } else if !session.safe_point {
-                // The host's safe point counts every unfinished assignment of the pool.
-                Fate::Decided(A::Keep, R::AwaitingSafePoint, detail, None)
-            } else if integrator {
-                Fate::Decided(
-                    A::WindDown,
-                    R::IntegratorWoundDown,
-                    Some(INTEGRATOR_IDLE.to_owned()),
-                    None,
-                )
-            } else {
-                Fate::Decided(A::WindDown, R::Idle, detail, None)
-            }
-        };
-    }
+    decide_free_sessions(input, &sessions, &mut fates, &mut retry_at);
+    decide_role_sessions(input, &sessions, &mut fates, &mut retry_at);
 
     let mut placements = starts;
     let mut rest: Vec<Placement> = sessions

@@ -4716,7 +4716,9 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
   and without a running worker (no schedule over a cap), refusal and cooldown, a role
   session kept while a worker of its target has a run, a person's role session never
   refilled nor trimmed by a lowered cap, policy validation and wire spelling, and the
-  pool in the capacity version only when reported.
+  pool in the capacity version only when reported. HS2-W9MM8E exercises the
+  earliest retry across worker grace and integrator cooldown, including a
+  subsequent integrator safe-point hold and wind-down.
 - `tests/scheduler.rs # hs2_tk9adc` runs the shared runtime with the recording
   executor and a target checkout whose pool file the test writes: the worker only
   without the opt-in, then a dispatcher under `sched-role-dispatcher-<target>` with no

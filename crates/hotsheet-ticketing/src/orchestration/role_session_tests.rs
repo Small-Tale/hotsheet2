@@ -197,6 +197,69 @@ fn hs2_tk9adc_a_role_session_is_kept_while_a_worker_on_its_target_has_a_run() {
 }
 
 #[test]
+fn hs2_w9mm8e_worker_grace_and_role_cooldown_share_the_earliest_retry() {
+    let mut world = World::new(&[(1, 2), (2, 2)]);
+    world.policy.wind_down.keep_warm = 0;
+    world.policy.wind_down.idle_minutes = 10;
+    world.policy.placement.cooldown_minutes = 15;
+    world.sessions = vec![
+        ScheduledSession {
+            idle_since_ms: Some(T0 - 8 * MIN),
+            ..session("worker", 1, SessionActivity::Idle)
+        },
+        ScheduledSession {
+            target_id: target(2),
+            idle_since_ms: Some(T0 - 10 * MIN),
+            ..role_session("integrator", SessionRole::Integrator)
+        },
+    ];
+    world.memory = vec![
+        PlacementMemory {
+            target_id: target(1),
+            last_started_at_ms: Some(T0 - MIN),
+            ..PlacementMemory::default()
+        },
+        PlacementMemory {
+            target_id: target(2),
+            last_started_at_ms: Some(T0 - 9 * MIN),
+            ..PlacementMemory::default()
+        },
+    ];
+
+    let first = world.now();
+    assert_eq!(decided(&first, "worker"), ("keep", "idle_grace", None));
+    assert_eq!(
+        decided(&first, "integrator"),
+        ("keep", "cooldown", Some("integrator".into()))
+    );
+    assert_eq!(first.retry_at_ms, Some(T0 + 2 * MIN));
+
+    let after_grace = world.at(T0 + 2 * MIN);
+    assert_eq!(decided(&after_grace, "worker"), ("keep", "cooldown", None));
+    assert_eq!(after_grace.retry_at_ms, Some(T0 + 6 * MIN));
+
+    world.sessions[1].safe_point = false;
+    let unsafe_role = world.at(T0 + 6 * MIN);
+    assert_eq!(
+        decided(&unsafe_role, "integrator"),
+        ("keep", "awaiting_safe_point", Some("integrator".into()))
+    );
+    assert_eq!(unsafe_role.retry_at_ms, Some(T0 + 14 * MIN));
+
+    world.sessions[1].safe_point = true;
+    let safe_role = world.at(T0 + 6 * MIN);
+    assert_eq!(
+        decided(&safe_role, "integrator"),
+        ("wind_down", "integrator_wound_down", Some("idle".into()))
+    );
+    assert_eq!(safe_role.retry_at_ms, Some(T0 + 14 * MIN));
+
+    let finished = world.at(T0 + 14 * MIN);
+    assert_eq!(decided(&finished, "worker"), ("wind_down", "idle", None));
+    assert_eq!(finished.retry_at_ms, None);
+}
+
+#[test]
 fn hs2_tk9adc_nothing_starts_without_the_opt_in_and_a_known_pool() {
     // (case, roles listed, pool, work, expected starts)
     let step = format!("step:{}", id(1));
