@@ -34481,6 +34481,16 @@ async fn hs2_xcmavt_authenticated_plan_replays_and_promotes_without_claim() {
         .await
         .unwrap();
     assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
+    // HS2-F6JFZ3: distinguish invalid plan input from a stale revision.
+    let mut invalid = body.clone();
+    invalid["entries"][0]["operation"] = serde_json::json!("");
+    let refused = app
+        .clone()
+        .oneshot(authed("PUT", &route, Some(&invalid.to_string())))
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(refused).await["code"], "invalid");
     let created = app
         .clone()
         .oneshot(authed("PUT", &route, Some(&body.to_string())))
@@ -34494,6 +34504,7 @@ async fn hs2_xcmavt_authenticated_plan_replays_and_promotes_without_claim() {
         .await
         .unwrap();
     assert_eq!(stale.status(), StatusCode::CONFLICT);
+    assert_eq!(body_json(stale).await["code"], "conflict");
     let view = body_json(
         app.clone()
             .oneshot(authed(
@@ -34565,6 +34576,49 @@ async fn hs2_xcmavt_authenticated_plan_replays_and_promotes_without_claim() {
     assert!(worker["planned"].as_array().unwrap().is_empty());
     assert_eq!(worker["tickets"][0]["assignment_id"], "next-1");
     assert_eq!(store.read_ticket(&ticket.id).unwrap().claimed_by, None);
+
+    let worker_route = format!("/checkouts/{checkout}/workers");
+    let missing = app
+        .clone()
+        .oneshot(authed(
+            "GET",
+            &format!("{worker_route}?connection_id=synthetic-missing"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    assert_eq!(body_json(missing).await["code"], "not_found");
+
+    // Exercise real coordinator open errors without changing the registered checkout.
+    let state_path = project.join(".git/hotsheet-coordination/state.json");
+    let mut newer: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&state_path).unwrap()).unwrap();
+    newer["version"] = serde_json::json!(999);
+    std::fs::write(&state_path, newer.to_string()).unwrap();
+    let response = app
+        .clone()
+        .oneshot(authed("GET", &worker_route, None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UPGRADE_REQUIRED);
+    assert_eq!(body_json(response).await["code"], "unsupported_version");
+    std::fs::write(&state_path, "{").unwrap();
+    let response = app
+        .clone()
+        .oneshot(authed("GET", &worker_route, None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body_json(response).await["code"], "corrupt");
+    std::fs::remove_file(&state_path).unwrap();
+    std::fs::create_dir(&state_path).unwrap();
+    let response = app
+        .oneshot(authed("GET", &worker_route, None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body_json(response).await["code"], "storage");
 }
 
 /// HS2-X4RZ73: `DELETE /checkouts/{reference}` removes a registered checkout through the same

@@ -7,7 +7,9 @@ use hotsheet_ticketing::{FsStore, TicketRef, git_connection_id};
 use time::OffsetDateTime;
 
 use super::contract::{NextPlanEntry, PlanEvent, PlanEventKind};
-use super::{Assignment, Coordinator, Phase, ReservationCheck, State, eligibility, scope};
+use super::{
+    Assignment, CoordinationError, Coordinator, Phase, ReservationCheck, State, eligibility, scope,
+};
 
 const MAX_PLAN: usize = 128;
 const MAX_EVENTS: usize = 128;
@@ -23,11 +25,12 @@ impl Coordinator {
         expected_revision: u64,
         entries: Vec<NextPlanEntry>,
         all_participants_upgraded: bool,
-    ) -> Result<u64> {
-        ensure!(
-            entries.len() <= MAX_PLAN,
-            "next plan exceeds {MAX_PLAN} rows"
-        );
+    ) -> Result<u64, CoordinationError> {
+        if entries.len() > MAX_PLAN {
+            return Err(CoordinationError::Invalid(format!(
+                "next plan exceeds {MAX_PLAN} rows"
+            )));
+        }
         let mut operations = BTreeSet::new();
         let mut tickets = BTreeSet::new();
         let local_tickets = if self
@@ -49,17 +52,21 @@ impl Coordinator {
                         && !entry.generation.trim().is_empty()
                         && !entry.ticket.connection_id.trim().is_empty()
                         && !entry.ticket.native_id.trim().is_empty(),
-                    "next plan requires operation, worker generation, and qualified ticket"
+                    CoordinationError::Invalid(
+                        "next plan requires operation, worker generation, and qualified ticket"
+                            .into(),
+                    )
                 );
                 ensure!(
                     operations.insert(entry.operation.clone()),
-                    "duplicate plan operation id"
+                    CoordinationError::Invalid("duplicate plan operation id".into())
                 );
                 ensure!(
                     tickets.insert(entry.ticket.qualified()),
-                    "ticket has duplicate planned placements"
+                    CoordinationError::Invalid("ticket has duplicate planned placements".into())
                 );
-                entry.scope = scope::normalized_scope(&entry.scope)?;
+                entry.scope = scope::normalized_scope(&entry.scope)
+                    .map_err(|error| CoordinationError::Invalid(error.to_string()))?;
                 entry.priority_at_plan = None;
                 entry.updated_at_plan = None;
                 if let Some((connection, tickets)) = &local_tickets
@@ -102,25 +109,29 @@ impl Coordinator {
                 Self::record_plan_event(state, PlanEventKind::Replaced, entries);
             }
             Ok(state.plan_revision)
-        })
+        }).map_err(CoordinationError::from)
     }
 
-    pub fn next_plan_events(&self, after_revision: u64) -> Result<Vec<PlanEvent>> {
+    pub fn next_plan_events(
+        &self,
+        after_revision: u64,
+    ) -> Result<Vec<PlanEvent>, CoordinationError> {
         let state = self.state()?;
-        ensure!(
-            after_revision <= state.plan_revision,
-            "future plan revision"
-        );
+        if after_revision > state.plan_revision {
+            return Err(CoordinationError::Conflict("future plan revision".into()));
+        }
         if after_revision == state.plan_revision {
             return Ok(Vec::new());
         }
-        ensure!(
-            state
-                .plan_events
-                .first()
-                .is_some_and(|event| event.revision <= after_revision + 1),
-            "plan event replay overflow; fetch a fresh workers snapshot"
-        );
+        if state
+            .plan_events
+            .first()
+            .is_none_or(|event| event.revision > after_revision + 1)
+        {
+            return Err(CoordinationError::Conflict(
+                "plan event replay overflow; fetch a fresh workers snapshot".into(),
+            ));
+        }
         Ok(state
             .plan_events
             .into_iter()
@@ -164,7 +175,7 @@ impl Coordinator {
         expected_revision: u64,
         operation: &str,
         base: &str,
-    ) -> Result<Assignment> {
+    ) -> Result<Assignment, CoordinationError> {
         self.dispatch_next_plan_probed(
             authority,
             generation,
@@ -174,6 +185,7 @@ impl Coordinator {
             base,
             None,
         )
+        .map_err(CoordinationError::from)
     }
 
     /// [`Self::dispatch_next_plan`] with an injected gate probe for an enabled
@@ -235,14 +247,23 @@ impl Coordinator {
             self.source
                 .join(hotsheet_ticketing::STORE_METADATA_FILE)
                 .exists(),
-            "provider dispatch verification is unsupported for this source (HS2-3ETJ26)"
+            CoordinationError::UnsupportedSource(
+                "provider dispatch verification is unsupported for this source (HS2-3ETJ26)".into(),
+            )
         );
         let store = FsStore::open_without_maintenance(&self.source)?;
         ensure!(
             entry.ticket.connection_id == git_connection_id(&store),
-            "provider dispatch verification is unsupported for this connection (HS2-3ETJ26)"
+            CoordinationError::UnsupportedSource(
+                "provider dispatch verification is unsupported for this connection (HS2-3ETJ26)"
+                    .into(),
+            )
         );
-        let ticket_id: hotsheet_model::Ulid = entry.ticket.native_id.parse()?;
+        let ticket_id = entry
+            .ticket
+            .native_id
+            .parse::<hotsheet_model::Ulid>()
+            .map_err(|error| CoordinationError::Invalid(error.to_string()))?;
         let route = state
             .integrator
             .as_ref()

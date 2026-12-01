@@ -12,7 +12,7 @@ use hotsheet_cli::coordination::development_strategy::{DevelopmentPolicy, Develo
 use hotsheet_cli::coordination::strategy::StrategyReport;
 use hotsheet_cli::coordination::worker_view::{ConnectionObservation, WorkerView};
 use hotsheet_cli::coordination::{
-    Assignment, Coordinator, NextPlanEntry, PlanEvent, StrategyPolicy,
+    Assignment, CoordinationError, Coordinator, NextPlanEntry, PlanEvent, StrategyPolicy,
 };
 use hotsheet_sync::LockExt;
 use serde::Deserialize;
@@ -65,23 +65,20 @@ pub(crate) async fn checkout_workers(
                 (git.len() == 1).then(|| git[0].connection_id.clone())
             })
             .ok_or_else(|| {
-                ApiError::new(
-                    StatusCode::CONFLICT,
-                    "select a linked Git source with connection_id",
-                )
+                worker_error(CoordinationError::Conflict(
+                    "select a linked Git source with connection_id".into(),
+                ))
             })?,
     };
     let source = checkout.source(&source_id).ok_or_else(|| {
-        ApiError::new(
-            StatusCode::NOT_FOUND,
-            "source is not linked to this checkout",
-        )
+        worker_error(CoordinationError::NotFound(
+            "source is not linked to this checkout".into(),
+        ))
     })?;
     if source.provider != "git" {
-        return Err(ApiError::new(
-            StatusCode::NOT_IMPLEMENTED,
-            "worker coordination is unavailable for this source",
-        ));
+        return Err(worker_error(CoordinationError::UnsupportedSource(
+            "worker coordination is unavailable for this source".into(),
+        )));
     }
     let source_locator = source.locator.clone();
     let store = checkout
@@ -118,7 +115,7 @@ pub(crate) async fn checkout_workers(
     })
     .await
     .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-    .map_err(|error| ApiError::new(StatusCode::CONFLICT, error.to_string()))?;
+    .map_err(worker_error)?;
     let coordinator = std::sync::Arc::new(coordinator);
     let snapshot = coordinator.snapshot(now).map_err(worker_error)?;
     let (observations, _) = observe_connections(&state, &checkout).await?;
@@ -315,8 +312,12 @@ fn note_strategy_change(state: &AppState, checkout_id: &str) {
     });
 }
 
-fn worker_error(error: anyhow::Error) -> ApiError {
-    ApiError::new(StatusCode::CONFLICT, error.to_string())
+fn worker_error(error: CoordinationError) -> ApiError {
+    ApiError::new(
+        StatusCode::from_u16(error.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        error.to_string(),
+    )
+    .with_code(error.code())
 }
 
 async fn observe_connections(
@@ -445,16 +446,14 @@ fn registered_coordinator(
         .resolve(reference)
         .map_err(checkout_lookup_error)?;
     let source = checkout.source(source_id).ok_or_else(|| {
-        ApiError::new(
-            StatusCode::NOT_FOUND,
-            "source is not linked to this checkout",
-        )
+        worker_error(CoordinationError::NotFound(
+            "source is not linked to this checkout".into(),
+        ))
     })?;
     if source.provider != "git" {
-        return Err(ApiError::new(
-            StatusCode::NOT_IMPLEMENTED,
-            "worker planning is unavailable for this source",
-        ));
+        return Err(worker_error(CoordinationError::UnsupportedSource(
+            "worker planning is unavailable for this source".into(),
+        )));
     }
     let store = checkout
         .verified_git_source(source_id)

@@ -38,7 +38,7 @@ impl Moved {
         .unwrap_or_default()
     }
 
-    fn open(&self) -> Result<Coordinator> {
+    fn open(&self) -> Result<Coordinator, CoordinationError> {
         Coordinator::open_with_registry_home(&self.project, &self.store, self.home())
     }
 

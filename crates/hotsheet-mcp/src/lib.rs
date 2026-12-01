@@ -1727,6 +1727,7 @@ mod core_backend {
         orchestration_tools, remote_tools, resource_claim_tools,
     };
     use base64::Engine;
+    use hotsheet_cli::coordination::CoordinationError;
     use hotsheet_model::{NoteKind, ReviewKind, ReviewRequest, Status, Ticket, Timestamp, Ulid};
     use hotsheet_ticketing::store_git::StoreRole;
     use hotsheet_ticketing::{
@@ -2534,12 +2535,16 @@ mod core_backend {
                 .checkout_registry
                 .resolve(&reference)
                 .map_err(checkout_err)?;
-            let source = checkout
-                .source(source_id)
-                .ok_or_else(|| bad_request("source is not linked to this checkout"))?;
+            let source = checkout.source(source_id).ok_or_else(|| {
+                worker_coordination_error(CoordinationError::NotFound(
+                    "source is not linked to this checkout".into(),
+                ))
+            })?;
             if source.provider != "git" {
-                return Err(bad_request(
-                    "worker planning is unavailable for this source",
+                return Err(worker_coordination_error(
+                    CoordinationError::UnsupportedSource(
+                        "worker planning is unavailable for this source".into(),
+                    ),
                 ));
             }
             let store = checkout
@@ -2556,7 +2561,7 @@ mod core_backend {
                 store.root(),
                 registry_home,
             )
-            .map_err(|error| bad_request(error.to_string()))
+            .map_err(worker_coordination_error)
         }
     }
 
@@ -2996,7 +3001,7 @@ mod core_backend {
                 return coordinator
                     .next_plan_events(after_revision)
                     .map(|events| to_value(&events))
-                    .map_err(|error| plan_conflict(error.to_string()));
+                    .map_err(worker_coordination_error);
             }
             if let Some(reference) = path
                 .strip_prefix("/checkouts/")
@@ -3020,13 +3025,21 @@ mod core_backend {
                             .collect();
                         (git.len() == 1).then(|| git[0].connection_id.clone())
                     })
-                    .ok_or_else(|| bad_request("select a linked Git source with connection_id"))?;
-                let source = checkout
-                    .source(&selected)
-                    .ok_or_else(|| bad_request("source is not linked to this checkout"))?;
+                    .ok_or_else(|| {
+                        worker_coordination_error(CoordinationError::Conflict(
+                            "select a linked Git source with connection_id".into(),
+                        ))
+                    })?;
+                let source = checkout.source(&selected).ok_or_else(|| {
+                    worker_coordination_error(CoordinationError::NotFound(
+                        "source is not linked to this checkout".into(),
+                    ))
+                })?;
                 if source.provider != "git" {
-                    return Err(bad_request(
-                        "worker coordination is unavailable for this source",
+                    return Err(worker_coordination_error(
+                        CoordinationError::UnsupportedSource(
+                            "worker coordination is unavailable for this source".into(),
+                        ),
                     ));
                 }
                 let store = checkout
@@ -3044,7 +3057,7 @@ mod core_backend {
                     store.root(),
                     registry_home,
                 )
-                .map_err(|error| bad_request(error.to_string()))?;
+                .map_err(worker_coordination_error)?;
                 let after = query
                     .iter()
                     .find(|(key, _)| key == "after")
@@ -3068,7 +3081,7 @@ mod core_backend {
                     ),
                     None => coordinator.snapshot(now),
                 }
-                .map_err(|error| bad_request(error.to_string()))?;
+                .map_err(worker_coordination_error)?;
                 let include_past = query
                     .iter()
                     .any(|(key, value)| key == "include_past" && value == "true");
@@ -3470,7 +3483,7 @@ mod core_backend {
                                 .and_then(Value::as_bool)
                                 .unwrap_or(false),
                         )
-                        .map_err(|error| plan_conflict(error.to_string()))?;
+                        .map_err(worker_coordination_error)?;
                     return Ok(serde_json::json!({"plan_revision": revision}));
                 }
                 if let Some(reference) = rest.strip_suffix("/worker-plan/dispatch")
@@ -3500,7 +3513,7 @@ mod core_backend {
                             &operation,
                             &base,
                         )
-                        .map_err(|error| plan_conflict(error.to_string()))?;
+                        .map_err(worker_coordination_error)?;
                     return Ok(to_value(&assignment));
                 }
                 if let Some(reference) = rest.strip_suffix("/claim-next")
@@ -4884,10 +4897,10 @@ mod core_backend {
         }
     }
 
-    fn plan_conflict(message: impl Into<String>) -> BackendError {
+    fn worker_coordination_error(error: CoordinationError) -> BackendError {
         BackendError {
-            status: Some(409),
-            message: message.into(),
+            status: Some(error.status()),
+            message: error.to_string(),
         }
     }
 
@@ -8836,6 +8849,54 @@ mod tests {
             "{:?}",
             fake.calls.borrow()
         );
+
+        // HS2-F6JFZ3: exercise the serverless worker transport on the same persisted pool.
+        let invalid = json!({
+            "connection_id":connection_id, "authority":"integrator", "generation":"generation-a",
+            "expected_revision":2,
+            "entries":[{"operation":"","worker":"worker-a","generation":"generation-a","ticket":{"connection_id":connection_id,"native_id":created.id.to_string()},"slug":created.slug,"scope":[]}]
+        });
+        let error = backend
+            .send("PUT", "/checkouts/workers/worker-plan", &invalid)
+            .unwrap_err();
+        assert_eq!(error.status, Some(400), "{error:?}");
+        assert_eq!(
+            error.message,
+            "next plan requires operation, worker generation, and qualified ticket"
+        );
+        let error = backend
+            .get(
+                "/checkouts/workers/worker-plan/events",
+                &[
+                    ("connection_id".into(), connection_id),
+                    ("after_revision".into(), "999".into()),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(error.status, Some(409), "{error:?}");
+        assert_eq!(error.message, "future plan revision");
+        let error = backend
+            .get(
+                "/checkouts/workers/workers",
+                &[("connection_id".into(), "synthetic-missing".into())],
+            )
+            .unwrap_err();
+        assert_eq!(error.status, Some(404), "{error:?}");
+
+        let state_path = project.join(".git/hotsheet-coordination/state.json");
+        let mut newer: Value =
+            serde_json::from_slice(&std::fs::read(&state_path).unwrap()).unwrap();
+        newer["version"] = json!(999);
+        std::fs::write(&state_path, newer.to_string()).unwrap();
+        let error = backend.get("/checkouts/workers/workers", &[]).unwrap_err();
+        assert_eq!(error.status, Some(426), "{error:?}");
+        std::fs::write(&state_path, "{").unwrap();
+        let error = backend.get("/checkouts/workers/workers", &[]).unwrap_err();
+        assert_eq!(error.status, Some(500), "{error:?}");
+        std::fs::remove_file(&state_path).unwrap();
+        std::fs::create_dir(&state_path).unwrap();
+        let error = backend.get("/checkouts/workers/workers", &[]).unwrap_err();
+        assert_eq!(error.status, Some(503), "{error:?}");
     }
 
     #[test]

@@ -16,6 +16,7 @@ pub mod development_strategy;
 #[cfg(test)]
 mod development_strategy_tests;
 mod eligibility;
+mod error;
 #[cfg(test)]
 mod findings_review_return_tests;
 mod identity;
@@ -70,6 +71,7 @@ pub use contract::{
     TransitionKind, WaitRequest,
 };
 pub use development_strategy::{DevelopmentPolicy, DevelopmentPreset};
+pub use error::CoordinationError;
 pub use identity::{IdentityReport, IdentityStatus};
 pub use preferences::{
     PreferenceRequest, RefusalReason, RequestRefusal, TicketFilter, WorkerMatch, WorkerPreferences,
@@ -116,6 +118,7 @@ impl Coordinator {
     /// git directory, so worker worktrees share it and no local path enters a commit.
     pub fn open(project: &Path, source: &Path) -> Result<Self> {
         Self::open_with_registry_home(project, source, hotsheet_plugins::hotsheet_home())
+            .map_err(anyhow::Error::from)
     }
 
     /// Use the host's injected machine home for registered checkout lookups.
@@ -124,7 +127,7 @@ impl Coordinator {
         project: &Path,
         source: &Path,
         registry_home: PathBuf,
-    ) -> Result<Self> {
+    ) -> Result<Self, CoordinationError> {
         let this = Self::locate(project, source, registry_home)?;
         this.change(|_| Ok(()))?;
         Ok(this)
@@ -140,7 +143,7 @@ impl Coordinator {
             .output()?;
         ensure!(
             output.status.success(),
-            "project must be a code Git checkout"
+            CoordinationError::Invalid("project must be a code Git checkout".into())
         );
         let common = PathBuf::from(String::from_utf8(output.stdout)?.trim());
         let shipping = common
@@ -203,8 +206,10 @@ impl Coordinator {
         // worker states ticket preferences (HS2-6WFCZR). Newer is refused.
         ensure!(
             matches!(state.version, 1..=9),
-            "incompatible coordination state: pool schema {} is not supported by this executable",
-            state.version
+            CoordinationError::UnsupportedVersion(format!(
+                "incompatible coordination state: pool schema {} is not supported by this executable",
+                state.version,
+            )),
         );
         let before = state.clone();
         // HS2-67N8SJ: a pool whose ids predate a proven checkout or store move follows it
@@ -687,7 +692,7 @@ impl Coordinator {
     ) -> Result<Assignment> {
         ensure!(
             assignment.base.len() == 40 && assignment.base.bytes().all(|c| c.is_ascii_hexdigit()),
-            "base must be a full shipping SHA"
+            CoordinationError::Invalid("base must be a full shipping SHA".into())
         );
         ensure!(
             !assignment.id.is_empty()

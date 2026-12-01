@@ -16,8 +16,8 @@ use super::contract::{
     CoverageGap, HandoffEvidence, IntegrationSuspension, PlanEvent, PlannedTicket, SourceSupport,
 };
 use super::{
-    Authority, Coordinator, IntegrationStrategy, Phase, ReturnRoute, Role, Snapshot, WorkerMatch,
-    WorkerPreferences,
+    Authority, CoordinationError, Coordinator, IntegrationStrategy, Phase, ReturnRoute, Role,
+    Snapshot, WorkerMatch, WorkerPreferences,
 };
 
 /// A host-observed connection explicitly bound to a coordination session. The host must
@@ -476,7 +476,7 @@ impl Coordinator {
         &self,
         after: &str,
         max_wait: Duration,
-    ) -> anyhow::Result<Snapshot> {
+    ) -> Result<Snapshot, CoordinationError> {
         self.watch_worker_snapshot_with_cancel(after, max_wait, None)
     }
 
@@ -487,8 +487,9 @@ impl Coordinator {
         after: &str,
         max_wait: Duration,
         cancelled: Option<&AtomicBool>,
-    ) -> anyhow::Result<Snapshot> {
+    ) -> Result<Snapshot, CoordinationError> {
         self.watch_worker_snapshot_observed(after, max_wait, cancelled, &mut |_| {})
+            .map_err(CoordinationError::from)
     }
 
     /// The wait loop, reporting each [`WatchStep`] so tests can synchronize on
@@ -612,9 +613,13 @@ impl Coordinator {
                     }
                     expired.then_some(WatchStep::Rescanned)
                 }
-                Ok(Wake::Event(Err(error))) => anyhow::bail!("worker view watch failed: {error}"),
+                Ok(Wake::Event(Err(error))) => anyhow::bail!(CoordinationError::Storage(format!(
+                    "worker view watch failed: {error}"
+                ))),
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    anyhow::bail!("worker view watch disconnected; reconnect from cursor")
+                    anyhow::bail!(CoordinationError::Storage(
+                        "worker view watch disconnected; reconnect from cursor".into()
+                    ))
                 }
             };
             if let Some(step) = read {

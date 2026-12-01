@@ -4036,6 +4036,11 @@ discard flow remains covered by its existing real-router test.
 - End to end: `crates/hotsheet-cli/tests/coordination.rs # hs2_xcmavt_real_cli_plan_revision_and_dispatch_replay`, `crates/hotsheet-server/tests/http.rs # hs2_xcmavt_authenticated_plan_replays_and_promotes_without_claim`, and `crates/hotsheet-mcp/src/lib.rs # hs2_dbecd0_worker_tool_matches_registered_headless_projection` exercise the real CLI, authenticated server and MCP surfaces. `crates/hotsheet-cli/tests/coordination_dispatcher.rs # hs2_dfgcy5_direct_and_planned_assignment_share_eligibility` compares claim and dependency refusals and replays one reservation through both CLI commands.
 - Manual: connected multi-session Codex/Claude pilot and app UI remain HS2-K1QNGC, HS2-E9SR7R and HS2-1Z3T0Z.
 
+HS2-F6JFZ3 pins the status and code mapping in
+`crates/hotsheet-cli/src/coordination/error.rs # hs2_f6jfz3_codes_and_statuses_preserve_the_original_diagnostic`.
+The authenticated router and serverless MCP cases above distinguish malformed plan
+input, stale revision, missing source, newer state, corrupt state and storage I/O.
+
 ### Pruning merge-pending branches (HS2-ZTG8FD)
 
 - Behavior: `coordination merge-pending-prune` reports, and with `--apply` deletes, `<remote>/merge-pending/<SLUG>[-<label>]` branches whose commits `git cherry` finds on the shipping ref (merged or patch-equivalent) and whose ticket is completed, verified, archived or deleted; others are kept with a reason. Dry run by default, idempotent, never opens the pool.

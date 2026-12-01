@@ -3183,6 +3183,12 @@ the same ticket consumes its planned row and emits an event. The worker still ta
 its own ticket claim after accepting an offer. External provider dispatch remains
 explicitly unsupported until its source can be verified at the transaction boundary.
 
+Worker and plan responses distinguish invalid requests (400), missing resources (404),
+state and revision conflicts (409), unsupported state versions (426), corrupt state
+(500), unsupported sources (501) and storage failures (503). Typed REST failures
+include a stable `code` with their diagnostic. Serverless MCP uses the same statuses,
+and the CLI keeps its human-readable diagnostics (HS2-F6JFZ3).
+
 **Worker read model (HS2-DBECD0).** `coordination workers` and MCP
 `hotsheet_workers` read the same source-scoped coordination projection. The
 authenticated `GET /checkouts/{reference}/workers` route first resolves a

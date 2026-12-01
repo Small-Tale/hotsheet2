@@ -3,8 +3,9 @@
 use super::*;
 
 impl Coordinator {
-    pub fn snapshot(&self, now: i64) -> Result<Snapshot> {
+    pub fn snapshot(&self, now: i64) -> Result<Snapshot, CoordinationError> {
         self.snapshot_probed(now, None)
+            .map_err(CoordinationError::from)
     }
 
     /// [`Self::snapshot`] with an injected gate probe for an enabled speculation

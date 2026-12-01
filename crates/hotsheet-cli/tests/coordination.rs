@@ -78,7 +78,6 @@ fn hs2_xcmavt_real_cli_plan_revision_and_dispatch_replay() {
         "scope":[]
     }]);
     let plan_file = f.root.path().join("plan.json");
-    std::fs::write(&plan_file, entries.to_string()).unwrap();
     let args = f.coord(&[
         "plan-replace",
         "--id",
@@ -91,8 +90,18 @@ fn hs2_xcmavt_real_cli_plan_revision_and_dispatch_replay() {
         plan_file.to_str().unwrap(),
         "--all-participants-upgraded",
     ]);
-    let result: Value =
-        serde_json::from_str(&f.cli(&args.iter().map(String::as_str).collect::<Vec<_>>())).unwrap();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let mut invalid = entries.clone();
+    invalid[0]["operation"] = serde_json::json!("");
+    std::fs::write(&plan_file, invalid.to_string()).unwrap();
+    let rejected = f.command(&args).output().unwrap();
+    assert!(!rejected.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&rejected.stderr).trim(),
+        "Error: next plan requires operation, worker generation, and qualified ticket"
+    );
+    std::fs::write(&plan_file, entries.to_string()).unwrap();
+    let result: Value = serde_json::from_str(&f.cli(&args)).unwrap();
     assert_eq!(result["plan_revision"], 1);
     let status = f.run(&["status"]);
     assert_eq!(status.planned[0].entry.operation, "planned-cli");

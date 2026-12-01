@@ -18555,29 +18555,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/WorkerView'
         '400':
-          description: Invalid cursor or wait interval.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
+          $ref: '#/components/responses/CoordinationInvalid'
         '404':
-          description: Checkout or linked source unavailable.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
+          $ref: '#/components/responses/CoordinationMissing'
         '409':
-          description: Source selection or coordination state is unavailable.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
+          $ref: '#/components/responses/CoordinationConflict'
+        '426':
+          $ref: '#/components/responses/CoordinationUpgrade'
+        '500':
+          $ref: '#/components/responses/CoordinationCorrupt'
         '501':
-          description: Worker coordination is unsupported for this source.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
+          $ref: '#/components/responses/CoordinationUnsupported'
+        '503':
+          $ref: '#/components/responses/CoordinationStorage'
   /checkouts/{reference}/ci-status:
     parameters:
       - $ref: '#/components/parameters/CheckoutReference'
@@ -18701,8 +18691,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkerPlanRevision'
+        '400':
+          $ref: '#/components/responses/CoordinationInvalid'
+        '404':
+          $ref: '#/components/responses/CoordinationMissing'
         '409':
-          description: Stale revision, authority, generation, or unsupported source.
+          $ref: '#/components/responses/CoordinationConflict'
+        '426':
+          $ref: '#/components/responses/CoordinationUpgrade'
+        '500':
+          $ref: '#/components/responses/CoordinationCorrupt'
+        '501':
+          $ref: '#/components/responses/CoordinationUnsupported'
+        '503':
+          $ref: '#/components/responses/CoordinationStorage'
   /checkouts/{reference}/worker-plan/events:
     parameters:
       - name: reference
@@ -18734,8 +18736,20 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/WorkerPlanEvent'
+        '400':
+          $ref: '#/components/responses/CoordinationInvalid'
+        '404':
+          $ref: '#/components/responses/CoordinationMissing'
         '409':
-          description: Replay overflow or future revision.
+          $ref: '#/components/responses/CoordinationConflict'
+        '426':
+          $ref: '#/components/responses/CoordinationUpgrade'
+        '500':
+          $ref: '#/components/responses/CoordinationCorrupt'
+        '501':
+          $ref: '#/components/responses/CoordinationUnsupported'
+        '503':
+          $ref: '#/components/responses/CoordinationStorage'
   /checkouts/{reference}/worker-plan/dispatch:
     parameters:
       - name: reference
@@ -18755,8 +18769,20 @@ paths:
       responses:
         '200':
           description: Offered assignment; claiming the ticket is a separate worker action.
+        '400':
+          $ref: '#/components/responses/CoordinationInvalid'
+        '404':
+          $ref: '#/components/responses/CoordinationMissing'
         '409':
-          description: Stale plan or failed assignment eligibility.
+          $ref: '#/components/responses/CoordinationConflict'
+        '426':
+          $ref: '#/components/responses/CoordinationUpgrade'
+        '500':
+          $ref: '#/components/responses/CoordinationCorrupt'
+        '501':
+          $ref: '#/components/responses/CoordinationUnsupported'
+        '503':
+          $ref: '#/components/responses/CoordinationStorage'
   /checkouts/{reference}/tickets/{id}/notes/{note_id}/notify:
     parameters:
       - name: reference
@@ -20592,6 +20618,48 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Ticket'
+    CoordinationInvalid:
+      description: Invalid worker or plan request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    CoordinationMissing:
+      description: Checkout, linked source, or selected ticket was not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    CoordinationConflict:
+      description: Stale or conflicting coordination state, including revision and authority conflicts.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    CoordinationUpgrade:
+      description: The coordination state or a linked source requires a newer executable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    CoordinationCorrupt:
+      description: Corrupt coordination state or a server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    CoordinationUnsupported:
+      description: Worker coordination is unsupported for the selected source.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    CoordinationStorage:
+      description: The local coordination store or watcher is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
   schemas:
     RemoteDeviceRole:
       type: string
