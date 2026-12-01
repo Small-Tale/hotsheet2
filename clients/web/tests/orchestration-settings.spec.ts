@@ -1998,6 +1998,21 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
         expect(box!.x).toBeGreaterThanOrEqual(0);
         expect(box!.x + box!.width).toBeLessThanOrEqual(size.width + 1);
         await page.screenshot({ path: join(directory, `hs2-e9vvqf-add-site-${name}.png`), animations: 'disabled' });
+        if (scheme === 'light') {
+          // HS2-GJ6ADY: the same open submenu updates in both directions and keeps focus.
+          const showAllProjects = submenu.getByRole('menuitemcheckbox', { name: 'Show All Projects' });
+          const otherProject = submenu.getByRole('menuitem', { name: /Other/ });
+          await showAllProjects.click();
+          await expect(submenu).toBeVisible();
+          await expect(showAllProjects).toBeChecked();
+          await expect(showAllProjects).toBeFocused();
+          await expect(otherProject).toContainText('Another ticket store');
+          await page.screenshot({ path: join(directory, `hs2-gj6ady-show-all-${name}.png`), animations: 'disabled' });
+          await page.keyboard.press('Enter');
+          await expect(showAllProjects).not.toBeChecked();
+          await expect(showAllProjects).toBeFocused();
+          await expect(otherProject).toHaveCount(0);
+        }
         await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await expect(submenu).toBeHidden();
@@ -2006,15 +2021,8 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
     await page.emulateMedia({ colorScheme: 'light' });
     await page.setViewportSize(wide);
     submenu = await openSites();
-    // Show All Projects keeps the row's menu open; Add a Site then lists the other store's project, marked.
-    await submenu.getByRole('menuitemcheckbox', { name: 'Show All Projects' }).click();
-    const rowMenu = page.getByRole('menu', { name: 'Actions for Widgets' });
-    await expect(rowMenu).toBeVisible();
-    await rowMenu.getByRole('menuitem', { name: 'Add a Site' }).click();
-    await expect(submenu.getByRole('menuitemcheckbox', { name: 'Show All Projects' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    const showAllProjects = submenu.getByRole('menuitemcheckbox', { name: 'Show All Projects' });
+    await showAllProjects.click();
     await expect(submenu.getByRole('menuitem', { name: /Other/ })).toContainText('Another ticket store');
     await page.screenshot({
       path: join(directory, `hs2-e9vvqf-show-all-1440-light-${browserName}.png`),

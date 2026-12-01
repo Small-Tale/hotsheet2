@@ -189,8 +189,7 @@ export function wireOrchestrationSettings(
       });
     }),
   );
-  // Show All Projects changes the list it sits in, so the row's menu stays open to show the result. The
-  // submenu itself closes on the re-render until Kerf keeps it open (KF-8QBJWN).
+  // Keep the submenu open while Show All Projects updates its choices.
   lifetime.add(
     delegate(root, POPUP_MENU_SELECT, ROW_MENU, (event) => {
       const item = (event as CustomEvent<{ item?: Element }>).detail.item;
