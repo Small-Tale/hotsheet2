@@ -78,6 +78,7 @@ export const orchestrationDemoSettings = {
    * `deploy_failed` and `changes_requested` fail its deployment or its review instead.
    */
   doneCi: signal(''),
+  basisReview: signal(false),
   collapsed: signal<string[]>([]),
 };
 
@@ -181,6 +182,12 @@ function withHeldTemplate(timeline: OrchestrationTimeline): OrchestrationTimelin
 function runningTimeline(phase: TimelinePhase = 'running') {
   const timeline = withSignedOut(withHeldTemplate(withDoneCi(demoTimeline(phase)))),
     condition = orchestrationDemoSettings.runCondition.value;
+  if (orchestrationDemoSettings.basisReview.value) {
+    for (const wave of timeline.waves) {
+      const item = wave.items.find(({ step_id }) => step_id === 'step-5');
+      if (item) item.provisional = { state: 'at_risk', basis_review_required: true, gates: [] };
+    }
+  }
   if (!condition) return timeline;
   if (condition === 'elsewhere')
     return {
@@ -329,6 +336,7 @@ export function resetOrchestrationDemo(root?: ParentNode): void {
   settings.docWait.value = 'resource_held';
   settings.ciGate.value = '';
   settings.doneCi.value = '';
+  settings.basisReview.value = false;
   settings.collapsed.value = [];
   if (root)
     syncSettingsControls(root, 'orchestration', {
@@ -349,6 +357,7 @@ export function resetOrchestrationDemo(root?: ParentNode): void {
         'auto-placement': settings.autoPlacement.value,
         'policy-absent': settings.policyAbsent.value,
         'never-started': settings.neverStarted.value,
+        'basis-review': settings.basisReview.value,
       },
     });
 }
@@ -647,7 +656,8 @@ function OrchestrationTemplateDialogDemo() {
 /** The inspector of the selected card, in the state the settings choose. */
 export function OrchestrationInspectorDemo() {
   const timeline = runningTimeline(),
-    found = findTimelineItem(timeline, orchestrationDemoSettings.selected.value);
+    found = findTimelineItem(timeline, orchestrationDemoSettings.selected.value),
+    basisReview = orchestrationDemoSettings.basisReview.value;
   return (
     <>
       <CatalogExample label="Selected Card" viewport={{ width: 'compact', height: 'app', frame: 'solid' }}>
@@ -748,15 +758,16 @@ export function OrchestrationInspectorDemo() {
                     state: 'at_risk',
                     depth: 1,
                     max_depth: 2,
-                    recovery: 'rebase_onto_fix',
+                    recovery: basisReview ? undefined : 'rebase_onto_fix',
+                    basis_review_required: basisReview,
                     held: true,
                     gates: [
                       {
-                        target_id: 'web',
-                        connection_id: 'web-tickets',
+                        target_id: basisReview ? '' : 'web',
+                        connection_id: basisReview ? '' : 'web-tickets',
                         native_id: 'ticket-WEB-33',
                         commit: '3f9c2a1d00',
-                        result: 'red',
+                        result: basisReview ? 'unknown' : 'red',
                       },
                     ],
                   }
@@ -827,6 +838,7 @@ export function OrchestrationDemoSettings() {
       <Select name="ci-gate" label="API-12’s CI Gate" value={settings.ciGate.value} choices={CI_GATES} />
       <Select name="run-condition" label="API-12’s Run" value={settings.runCondition.value} choices={RUN_CONDITIONS} />
       <Select name="done-ci" label="Done API-11’s Gates" value={settings.doneCi.value} choices={DONE_CI} />
+      <Checkbox name="basis-review" checked={settings.basisReview.value} label="DOC-7’s CI Evidence Is Ambiguous" />
       <Checkbox name="busy" checked={settings.busy.value} label="Change in Progress" />
       <Checkbox name="default-goal" checked={settings.defaultGoal.value} label="No Goal Ticket Open" />
       <Checkbox name="auto-placement" checked={settings.autoPlacement.value} label="Placement On by Default" />
@@ -856,6 +868,7 @@ function wireOrchestrationDemo(root: HTMLElement): () => void {
       if (name === 'ci-gate') settings.ciGate.value = control.value;
       if (name === 'done-ci') settings.doneCi.value = control.value;
       if (name === 'run-condition') settings.runCondition.value = control.value;
+      if (name === 'basis-review') settings.basisReview.value = control.checked;
       if (name === 'busy') settings.busy.value = control.checked;
       if (name === 'default-goal') settings.defaultGoal.value = control.checked;
       if (name === 'auto-placement') settings.autoPlacement.value = control.checked;

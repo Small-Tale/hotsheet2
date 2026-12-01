@@ -8995,6 +8995,8 @@ mod tests {
                     commit: BASE.into(),
                     result: GateResult::Pending,
                     run: Some("77.1".into()),
+                    qualified_basis: None,
+                    red_needs_verification: false,
                 }],
                 now,
             )

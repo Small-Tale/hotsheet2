@@ -27951,6 +27951,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProvisionalGate'
+        basis_review_required:
+          description: The saved gate evidence cannot be assigned to exact prerequisites (HS2-J3ZDSV).
+          type: boolean
         recovery:
           description: How at-risk work recovers once the failing prerequisite is repaired.
           enum:
@@ -29486,6 +29489,32 @@ components:
         estimated_start_ms:
           type: integer
           minimum: 0
+        provisional:
+          description: The ledger record for a card started ahead of a gate.
+          type: object
+          required: [state, gates]
+          properties:
+            state:
+              enum: [provisional, confirmed, at_risk, reopened]
+            basis_review_required:
+              description: The saved gate evidence cannot be assigned to exact prerequisites (HS2-J3ZDSV).
+              type: boolean
+            gates:
+              type: array
+              items:
+                type: object
+                required: [target_id, connection_id, native_id, result]
+                properties:
+                  target_id:
+                    type: string
+                  connection_id:
+                    type: string
+                  native_id:
+                    type: string
+                  slug:
+                    type: string
+                  result:
+                    $ref: '#/components/schemas/ProvisionalGateResult'
     OrchestrationWaitsOn:
       type: object
       required:

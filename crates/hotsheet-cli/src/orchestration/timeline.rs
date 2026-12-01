@@ -500,6 +500,7 @@ fn timeline_provisional(
     };
     hotsheet_ticketing::orchestration::TimelineProvisional {
         state: name(serde_json::to_value(work.state)),
+        basis_review_required: work.basis_review_required,
         gates: work
             .gates
             .iter()

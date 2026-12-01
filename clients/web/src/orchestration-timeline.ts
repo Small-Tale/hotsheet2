@@ -161,6 +161,7 @@ export interface TimelineItem {
 export interface TimelineProvisional {
   /** `provisional`, `confirmed`, `at_risk` or `reopened`. */
   state: string;
+  basis_review_required?: boolean;
   gates: Array<{ target_id: string; connection_id: string; native_id: string; slug?: string; result: string }>;
 }
 
@@ -330,6 +331,7 @@ function item(value: unknown): TimelineItem {
   optional(row.provisional, (provisional) => {
     const entry = record(provisional);
     text(entry.state);
+    if (entry.basis_review_required !== undefined && typeof entry.basis_review_required !== 'boolean') fail();
     list(entry.gates, (gate) => {
       const found = record(gate);
       text(found.native_id);

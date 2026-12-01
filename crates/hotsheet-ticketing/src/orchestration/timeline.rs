@@ -216,6 +216,9 @@ pub struct TimelineStep {
 pub struct TimelineProvisional {
     /// `provisional`, `confirmed`, `at_risk` or `reopened`.
     pub state: String,
+    /// The saved gate evidence can't be assigned to exact prerequisites.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub basis_review_required: bool,
     pub gates: Vec<TimelineProvisionalGate>,
 }
 

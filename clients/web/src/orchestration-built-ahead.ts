@@ -21,6 +21,7 @@ export interface BuiltAheadView {
   /** The smallest depth limit of the policies involved, when the rule's answer was read. */
   max_depth?: number;
   gates: ProvisionalGateView[];
+  basis_review_required?: boolean;
   /** `rebase_onto_fix` or `reverify_by_covering_run`, for at-risk work. */
   recovery?: string;
   reopen_reason?: string;
@@ -47,6 +48,7 @@ export function parseBuiltAhead(step: Record<string, unknown> | undefined): Buil
       commit: text(gate.commit) ?? '',
       result: text(gate.result) ?? 'unknown',
     })),
+    ...(work.basis_review_required === true ? { basis_review_required: true } : {}),
     recovery: text(work.recovery),
     reopen_reason: text(work.reopen_reason),
     held: work.held === true,
@@ -94,14 +96,20 @@ export function builtAheadRows(
   view: BuiltAheadView,
   timeline: OrchestrationTimeline,
 ): Array<{ label: string; value: string }> {
-  const rows = view.gates.map((gate) => ({
-    label: 'Rests on',
-    value: `${gateTicketLabel(gate, timeline)} · ${RESULTS[gate.result] ?? words(gate.result)} on ${gate.commit.slice(0, 7)}`,
-  }));
+  const rows = view.basis_review_required
+    ? [{ label: 'Rests on', value: 'CI result unknown' }]
+    : view.gates.map((gate) => ({
+        label: 'Rests on',
+        value: `${gateTicketLabel(gate, timeline)} · ${RESULTS[gate.result] ?? words(gate.result)} on ${gate.commit.slice(0, 7)}`,
+      }));
   if (rows.length === 0) rows.push({ label: 'Rests on', value: 'No pending gate' });
+  const reason =
+    view.reopen_reason === AMBIGUOUS_BASIS_REOPEN.code
+      ? 'CI evidence was ambiguous'
+      : view.reopen_reason && words(view.reopen_reason);
   rows.push({
     label: 'State',
-    value: `${STATES[view.state] ?? words(view.state)}${view.reopen_reason ? ` (${words(view.reopen_reason)})` : ''}`,
+    value: `${STATES[view.state] ?? words(view.state)}${reason ? ` (${reason})` : ''}`,
   });
   rows.push({
     label: 'Depth',
@@ -113,6 +121,8 @@ export function builtAheadRows(
 
 /** The At Risk banner's detail: what to repair first and how this work recovers after. */
 export function atRiskDetail(view: BuiltAheadView, timeline: OrchestrationTimeline): string {
+  if (view.basis_review_required)
+    return 'The saved CI evidence cannot be matched to a prerequisite. Review the prerequisites before reopening this work.';
   const failed = view.gates.filter((gate) => gate.result === 'red').map((gate) => gateTicketLabel(gate, timeline));
   const first = failed.length > 0 ? failed.join(' and ') : 'the prerequisite';
   const after =
@@ -128,6 +138,8 @@ export function canReopen(view: BuiltAheadView): boolean {
 }
 
 /** The reason codes Reopen… offers: why the fix invalidated the work (stable codes, never prose). */
+export const AMBIGUOUS_BASIS_REOPEN = { code: 'ambiguous_gate_basis', label: 'The CI Evidence Is Ambiguous…' };
+
 export const REOPEN_REASONS: ReadonlyArray<{ code: string; label: string }> = [
   { code: 'fix_changed_contract', label: 'The Fix Changed the Contract…' },
   { code: 'fix_changed_behavior', label: 'The Fix Changed the Behavior…' },

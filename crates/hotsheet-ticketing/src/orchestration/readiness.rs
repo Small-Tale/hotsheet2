@@ -528,8 +528,8 @@ pub struct PlanFacts {
     pub active: BTreeSet<TicketKey>,
     /// The gates of the latest run on a ticket.
     pub gates: BTreeMap<TicketKey, GateFacts>,
-    /// The gates of one target commit: `(target_id, commit)`.
-    pub commit_gates: BTreeMap<(String, String), GateFacts>,
+    /// The gates of one commit for a qualified target ticket.
+    pub commit_gates: BTreeMap<(TicketKey, String), GateFacts>,
     /// HS2-SHH7WW: which targets are sites of one project. A step and a prerequisite
     /// naming one ticket through two sites of a project name the same ticket.
     pub sites: ProjectSites,
@@ -732,7 +732,7 @@ fn ticket_verdict(
     }
     let none = GateFacts::none();
     let gate = match commit {
-        Some(commit) => facts.commit_gates.get(&(key.0.clone(), commit.clone())),
+        Some(commit) => facts.commit_gates.get(&(key.clone(), commit.clone())),
         None => facts.gates.get(key),
     }
     .unwrap_or(&none);

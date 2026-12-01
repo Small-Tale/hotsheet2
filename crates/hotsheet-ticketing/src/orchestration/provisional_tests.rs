@@ -167,6 +167,82 @@ fn target_policy(n: u128, speculation: Option<bool>) -> TargetPolicy {
 }
 
 #[test]
+fn hs2_j3zdsv_projection_keeps_equal_sha_gates_on_their_qualified_tickets() {
+    for (project, connection) in [(3, "tickets"), (1, "other-tickets")] {
+        for green_first in [true, false] {
+            let mut fixture = Fixture::new();
+            let mut green = ticket(project, &fixture.a.native_id);
+            green.connection_id = connection.into();
+            fixture
+                .own
+                .insert(green.target_id.clone(), fixture.own[&fixture.a.target_id]);
+            fixture
+                .facts
+                .tickets
+                .insert(ticket_key(&green), seen("started", Some(false)));
+            fixture.facts.gates.insert(
+                ticket_key(&green),
+                GateFacts {
+                    gate_ids: vec![id(9_000)],
+                    ..gate(GateState::Passed, &['a'])
+                },
+            );
+            let mut prerequisites = vec![ci(&fixture.a), ci(&green)];
+            if green_first {
+                prerequisites.reverse();
+            }
+            fixture.steps[0].prerequisites = prerequisites;
+
+            let standing = fixture.standing(2);
+            assert!(standing.allowed, "{project} {connection} {green_first}");
+            let [basis] = &standing.bases[..] else {
+                panic!(
+                    "only the pending qualified ticket is a basis ({project} {connection} {green_first}): {:?}",
+                    standing.bases
+                );
+            };
+            assert_eq!(basis.target_id, fixture.a.target_id);
+            assert_eq!(basis.connection_id, fixture.a.connection_id);
+            assert_eq!(basis.native_id, fixture.a.native_id);
+            assert_eq!(basis.gate, GateResult::Pending);
+            assert_eq!(
+                basis.gate_ids,
+                fixture.facts.gates[&ticket_key(&fixture.a)].gate_ids
+            );
+        }
+    }
+}
+
+#[test]
+fn hs2_j3zdsv_pinned_readiness_needs_evidence_for_the_named_connection() {
+    let mut fixture = Fixture::new();
+    let mut other = fixture.a.clone();
+    other.connection_id = "other-tickets".into();
+    let commit = sha('a');
+    fixture.steps[0].prerequisites = vec![requires(
+        &fixture.a,
+        GateRequirement::Ci,
+        Some(commit.clone()),
+    )];
+    fixture.facts.commit_gates.insert(
+        (ticket_key(&other), commit.clone()),
+        gate(GateState::Passed, &['a']),
+    );
+    assert_eq!(
+        evaluate_plan(&fixture.steps, &fixture.facts)[0].level,
+        ReadinessLevel::Blocked
+    );
+    fixture.facts.commit_gates.insert(
+        (ticket_key(&fixture.a), commit),
+        gate(GateState::Pending, &['a']),
+    );
+    let standing = fixture.standing(2);
+    assert_eq!(standing.bases.len(), 1);
+    assert_eq!(standing.bases[0].connection_id, fixture.a.connection_id);
+    assert!(standing.bases[0].pinned);
+}
+
+#[test]
 fn hs2_jsf985_a_pending_gate_is_built_on_only_when_every_policy_allows_it() {
     let allowed = Fixture::new();
     let standing = allowed.standing(2);
@@ -372,10 +448,10 @@ fn hs2_jsf985_only_the_provisional_level_gets_an_answer() {
         &pinned.b,
         vec![requires(&pinned.a, GateRequirement::Ci, Some(sha('c')))],
     )];
-    pinned
-        .facts
-        .commit_gates
-        .insert((id(1), sha('c')), gate(GateState::Pending, &['c']));
+    pinned.facts.commit_gates.insert(
+        (ticket_key(&pinned.a), sha('c')),
+        gate(GateState::Pending, &['c']),
+    );
     let standing = pinned.standing(2);
     assert_eq!(
         (
@@ -862,12 +938,13 @@ fn hs2_08f1m8_gates_about_several_commits_make_every_commit_a_base() {
         f.facts
             .gates
             .insert(ticket_key(&f.a), gate(GateState::Pending, &['a', 'c']));
+        f.facts.commit_gates.insert(
+            (ticket_key(&f.a), sha('a')),
+            gate(GateState::Pending, &['a']),
+        );
         f.facts
             .commit_gates
-            .insert((id(1), sha('a')), gate(GateState::Pending, &['a']));
-        f.facts
-            .commit_gates
-            .insert((id(1), sha('c')), gate(c, &['c']));
+            .insert((ticket_key(&f.a), sha('c')), gate(c, &['c']));
         f
     };
     let bases = |standing: &ProvisionalStanding| -> Vec<(String, GateResult, bool)> {
@@ -901,7 +978,10 @@ fn hs2_08f1m8_gates_about_several_commits_make_every_commit_a_base() {
     );
     // A commit whose own gates are unknown: still ambiguous.
     let mut unknown = several(GateState::Pending);
-    unknown.facts.commit_gates.remove(&(id(1), sha('c')));
+    unknown
+        .facts
+        .commit_gates
+        .remove(&(ticket_key(&unknown.a), sha('c')));
     assert_eq!(
         unknown.standing(2).refusal.as_deref(),
         Some("gate_commit_ambiguous")

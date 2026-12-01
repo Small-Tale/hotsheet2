@@ -502,7 +502,7 @@ impl OrchestrationRuntime {
                 if latest.commits.len() > 1 {
                     for commit in &latest.commits {
                         facts.commit_gates.insert(
-                            (key.0.clone(), commit.clone()),
+                            (key.clone(), commit.clone()),
                             of(&|gate| {
                                 gate.run_id == run.run_id
                                     && sites.same_project(&gate.target_id, &key.0)
@@ -519,14 +519,28 @@ impl OrchestrationRuntime {
             for prerequisite in &step.prerequisites {
                 if let Prerequisite::Ticket {
                     target_id,
+                    connection_id,
+                    native_id,
                     commit: Some(commit),
                     ..
                 } = prerequisite
                 {
+                    let target = RunTarget {
+                        target_id: target_id.clone(),
+                        connection_id: connection_id.clone(),
+                        native_id: native_id.clone(),
+                    };
+                    let matching_runs: BTreeSet<&str> = runs
+                        .iter()
+                        .filter(|run| sites.same_ticket(&run.target, &target))
+                        .map(|run| run.run_id.as_str())
+                        .collect();
                     facts.commit_gates.insert(
-                        (target_id.clone(), commit.clone()),
+                        (ticket_key(&target), commit.clone()),
                         of(&|gate| {
-                            sites.same_project(&gate.target_id, target_id) && gate.commit == *commit
+                            matching_runs.contains(gate.run_id.as_str())
+                                && sites.same_project(&gate.target_id, target_id)
+                                && gate.commit == *commit
                         }),
                     );
                 }

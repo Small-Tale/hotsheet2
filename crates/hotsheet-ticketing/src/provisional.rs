@@ -228,6 +228,16 @@ pub trait GateProbe {
     fn reachable(&self, commit: &str) -> Option<bool>;
     /// The newest reading of the CI gate of `commit`.
     fn gate(&self, commit: &str) -> GateObservation;
+
+    /// Reachability for this blocker when the caller observes independent tickets.
+    fn reachable_for(&self, _ticket: &Ulid, commit: &str) -> Option<bool> {
+        self.reachable(commit)
+    }
+
+    /// The CI reading for this blocker when the caller observes independent tickets.
+    fn gate_for(&self, _ticket: &Ulid, commit: &str) -> GateObservation {
+        self.gate(commit)
+    }
 }
 
 /// Why a prerequisite does not satisfy a dependent now.
@@ -425,7 +435,7 @@ fn stacked(
     }
     if ticket.started_phase == Some(StartedPhase::FinalTesting)
         && ci_gate_commit(ticket)
-            .is_some_and(|commit| probe.gate(&commit).result == GateResult::Green)
+            .is_some_and(|commit| probe.gate_for(&ticket.id, &commit).result == GateResult::Green)
     {
         return 0;
     }
@@ -483,12 +493,12 @@ pub fn blocker_readiness(
     let Some(base_commit) = ci_gate_commit(found) else {
         return blocked(BlockReason::NoGateCommit);
     };
-    match probe.reachable(&base_commit) {
+    match probe.reachable_for(&found.id, &base_commit) {
         Some(true) => {}
         Some(false) => return blocked(BlockReason::NotPushed),
         None => return blocked(BlockReason::ReachabilityUnknown),
     }
-    let gate = probe.gate(&base_commit);
+    let gate = probe.gate_for(&found.id, &base_commit);
     match gate.result {
         GateResult::Green => {
             return BlockerReadiness::Confirmed {
@@ -624,7 +634,7 @@ pub fn claim_prerequisites(
                 } => {
                     let found = tickets.iter().find(|ticket| ticket.id == *blocker)?;
                     let gate_commit = ci_gate_commit(found)?;
-                    let gate = probe.gate(&gate_commit);
+                    let gate = probe.gate_for(blocker, &gate_commit);
                     Some(ClaimPrerequisite::GateRed {
                         blocker: *blocker,
                         slug: found.slug.clone(),

@@ -110,6 +110,24 @@ describe('work built ahead of a pending gate (HS2-0D60T8)', () => {
     );
   });
 
+  it('HS2-J3ZDSV explains an ambiguous legacy hold without reporting CI failure', () => {
+    const work = parseBuiltAhead({
+      provisional: {
+        state: 'at_risk',
+        held: true,
+        basis_review_required: true,
+        gates: [gate({ target_id: '', connection_id: '', result: 'unknown' })],
+      },
+    })!;
+    expect(work.basis_review_required).toBe(true);
+    expect(atRiskDetail(work, timeline)).toContain('Review the prerequisites before reopening this work');
+    expect(builtAheadRows(work, timeline)).toContainEqual({
+      label: 'Rests on',
+      value: 'CI result unknown',
+    });
+    expect(canReopen(work)).toBe(true);
+  });
+
   it('lets a person reopen provisional or at-risk work only, with stable reason codes', () => {
     expect(['provisional', 'at_risk', 'confirmed', 'reopened'].map((state) => canReopen(view({ state })))).toEqual([
       true,

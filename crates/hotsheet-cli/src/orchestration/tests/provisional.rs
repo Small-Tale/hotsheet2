@@ -2009,6 +2009,309 @@ fn hs2_08f1m8_work_on_gates_about_several_commits_waits_for_every_commit() {
     );
 }
 
+fn restart_from_disk(t: &Two) -> OrchestrationRuntime {
+    let runtime = &t.m.runtime;
+    OrchestrationRuntime::new(
+        runtime.home.clone(),
+        runtime.checkouts.clone(),
+        runtime.providers.clone(),
+        runtime.secrets.clone(),
+        runtime.transport.clone(),
+        runtime.server_id.clone(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn hs2_j3zdsv_equal_sha_verdicts_and_rebases_stay_with_their_qualified_gate() {
+    for (first_target, other_target) in [(1, 2), (2, 1)] {
+        tx!(tx);
+        let t = two(Some(&Opt::on()), &mut tx);
+        let owner = t.owner();
+        let second = ticket_in(&t.second_store, "SEC", "Independent prerequisite");
+        let run_second = t
+            .dispatch(2, &second, "op-second", &mut tx)
+            .unwrap()
+            .run
+            .run_id;
+        let gate_second = t.link(&run_second, &sha('a'), &mut tx);
+        SpeculationPolicy {
+            enabled: true,
+            max_depth: 1,
+            integration: hotsheet_ticketing::provisional::IntegrationRule::Parked,
+            ..SpeculationPolicy::default()
+        }
+        .write(&Settings::for_project(&t.second.root))
+        .unwrap();
+        let dependent = ticket_in(
+            &t.second_store,
+            "SEC",
+            "Wait for both qualified prerequisites",
+        );
+        t.define(
+            2,
+            &dependent.slug,
+            &[(1, &t.a.slug), (2, &second.slug)],
+            &mut tx,
+        );
+        t.dispatch(2, &dependent, "op-equal-sha-dependent", &mut tx)
+            .unwrap();
+        let work = t.only();
+        assert!(work.held);
+        assert_eq!(work.gates.len(), 2);
+
+        if first_target == 1 {
+            // Version-one records name the right tickets, but the old reconciler
+            // could mark both green using just one ticket's verdict.
+            let mut stored: Value =
+                serde_json::from_slice(&std::fs::read(t.file()).unwrap()).unwrap();
+            let record = &mut stored["owners"][&owner]["ledger"]["records"][&work.assignment];
+            record["state"] = json!("confirmed");
+            let gates = record["gates"].as_array_mut().unwrap();
+            for gate in gates {
+                gate.as_object_mut().unwrap().remove("qualified_basis");
+                gate["result"] = json!("green");
+            }
+            std::fs::write(t.file(), serde_json::to_vec(&stored).unwrap()).unwrap();
+            assert!(t.only().held);
+            assert_eq!(t.only().state, SpeculationState::Provisional);
+        }
+
+        let (passed_gate, other_run, other_gate) = if first_target == 1 {
+            (&t.gate_a, &run_second, &gate_second)
+        } else {
+            (&gate_second, &t.run_a, &t.gate_a)
+        };
+        let gates = GateRegistry::new(&t.m.home);
+        gates
+            .apply(
+                &owner,
+                passed_gate,
+                verdict(CI, GateState::Passed, 1, &sha('a'), Coverage::Exact),
+                &mut tx,
+            )
+            .unwrap();
+        let restarted = restart_from_disk(&t);
+        restarted.provisional_reconcile(&owner, &mut tx).unwrap();
+        assert!(t.only().held);
+        let work = t.only();
+        assert_eq!(work.state, SpeculationState::Provisional);
+        assert!(work.gates.iter().any(|gate| {
+            gate.target_id == id(first_target)
+                && gate.gate_ids == [passed_gate.clone()]
+                && gate.result == GateResult::Green
+        }));
+        assert!(work.gates.iter().any(|gate| {
+            gate.target_id == id(other_target)
+                && gate.gate_ids == [other_gate.clone()]
+                && gate.result == GateResult::Pending
+        }));
+
+        gates
+            .apply(
+                &owner,
+                other_gate,
+                verdict(CI, GateState::Failed, 1, &sha('a'), Coverage::Exact),
+                &mut tx,
+            )
+            .unwrap();
+        restarted.provisional_reconcile(&owner, &mut tx).unwrap();
+        assert_eq!(t.only().state, SpeculationState::AtRisk);
+        restarted.provisional_reconcile(&owner, &mut tx).unwrap();
+        let notes = t.notes("Provisional work at risk");
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains(&id(other_target)));
+
+        let replacement = t.link(other_run, &sha('b'), &mut tx);
+        let work = t.only();
+        assert!(work.held);
+        assert!(work.gates.iter().any(|gate| {
+            gate.target_id == id(first_target)
+                && gate.commit == sha('a')
+                && gate.result == GateResult::Green
+        }));
+        assert!(work.gates.iter().any(|gate| {
+            gate.target_id == id(other_target)
+                && gate.commit == sha('b')
+                && gate.gate_ids == [replacement.clone()]
+                && gate.result == GateResult::Pending
+        }));
+        t.ci_says(other_run, &sha('b'), GateState::Passed, 2, &mut tx);
+        let work = t.only();
+        assert_eq!(work.state, SpeculationState::Confirmed);
+        assert!(!work.held);
+    }
+}
+
+#[test]
+fn hs2_j3zdsv_a_single_saved_basis_rechecks_its_legacy_green_verdict() {
+    tx!(tx);
+    let t = two(Some(&Opt::on()), &mut tx);
+    let owner = t.owner();
+    let other = ticket_in(
+        &t.m.target_store,
+        "TGT",
+        "Independent work at the same commit",
+    );
+    let other_run = t
+        .dispatch(1, &other, "op-other", &mut tx)
+        .unwrap()
+        .run
+        .run_id;
+    let other_gate = t.link(&other_run, &sha('a'), &mut tx);
+    t.dispatch_b(&mut tx).unwrap();
+    let work = t.only();
+    assert_eq!(work.gates.len(), 1);
+    let mut stored: Value = serde_json::from_slice(&std::fs::read(t.file()).unwrap()).unwrap();
+    let record = &mut stored["owners"][&owner]["ledger"]["records"][&work.assignment];
+    record["state"] = json!("confirmed");
+    let gate = &mut record["gates"][0];
+    gate.as_object_mut().unwrap().remove("qualified_basis");
+    gate["result"] = json!("green");
+    gate["run"] = json!("1.1");
+    std::fs::write(t.file(), serde_json::to_vec(&stored).unwrap()).unwrap();
+
+    let gates = GateRegistry::new(&t.m.home);
+    gates
+        .apply(
+            &owner,
+            &other_gate,
+            verdict(CI, GateState::Passed, 1, &sha('a'), Coverage::Exact),
+            &mut tx,
+        )
+        .unwrap();
+    let restarted = restart_from_disk(&t);
+    restarted.provisional_reconcile(&owner, &mut tx).unwrap();
+    let pending = t.only();
+    assert_eq!(pending.state, SpeculationState::Provisional);
+    assert_eq!(pending.gates[0].gate_ids, std::slice::from_ref(&t.gate_a));
+    assert_eq!(pending.gates[0].result, GateResult::Pending);
+    assert!(!pending.basis_review_required);
+
+    t.ci_says(&t.run_a, &sha('a'), GateState::Passed, 2, &mut tx);
+    assert_eq!(t.only().state, SpeculationState::Confirmed);
+}
+
+#[test]
+fn hs2_j3zdsv_a_legacy_red_stays_held_without_reattributing_its_historical_note() {
+    tx!(tx);
+    let t = two(Some(&Opt::on()), &mut tx);
+    let owner = t.owner();
+    t.dispatch_b(&mut tx).unwrap();
+    let assignment = t.only().assignment;
+    let mut stored: Value = serde_json::from_slice(&std::fs::read(t.file()).unwrap()).unwrap();
+    let record = &mut stored["owners"][&owner]["ledger"]["records"][&assignment];
+    record["state"] = json!("at_risk");
+    record["risks"] = json!([{
+        "gate_commit": sha('a'),
+        "run": "run-2.1",
+        "recovery": "rebase_onto_fix",
+        "noted": true,
+    }]);
+    let gate = &mut record["gates"][0];
+    gate.as_object_mut().unwrap().remove("qualified_basis");
+    gate["result"] = json!("red");
+    gate["run"] = json!("run-2.1");
+    std::fs::write(t.file(), serde_json::to_vec(&stored).unwrap()).unwrap();
+
+    let restarted = restart_from_disk(&t);
+    restarted.provisional_reconcile(&owner, &mut tx).unwrap();
+    let work = t.only();
+    assert_eq!(work.state, SpeculationState::AtRisk);
+    assert!(work.held && work.basis_review_required);
+    assert_eq!(work.gates[0].result, GateResult::Unknown);
+    assert!(t.status().repair_first.is_empty());
+    assert!(t.notes("Provisional work at risk").is_empty());
+
+    t.ci_says(&t.run_a, &sha('a'), GateState::Failed, 2, &mut tx);
+    let work = t.only();
+    assert_eq!(work.state, SpeculationState::AtRisk);
+    assert!(work.held && !work.basis_review_required);
+    assert_eq!(work.gates[0].result, GateResult::Red);
+    assert_eq!(t.status().repair_first.len(), 1);
+    let stored: Value = serde_json::from_slice(&std::fs::read(t.file()).unwrap()).unwrap();
+    let risks = stored["owners"][&owner]["ledger"]["records"][&assignment]["risks"]
+        .as_array()
+        .unwrap();
+    assert_eq!(risks.len(), 1);
+    assert!(risks[0]["qualified_basis"].is_object());
+    assert_eq!(risks[0]["noted"], true);
+    assert!(t.notes("Provisional work at risk").is_empty());
+
+    t.ci_says(&t.run_a, &sha('a'), GateState::Passed, 3, &mut tx);
+    assert_eq!(t.only().state, SpeculationState::Confirmed);
+}
+
+#[test]
+fn hs2_j3zdsv_an_ambiguous_legacy_record_stays_held_after_loading_and_reconciling() {
+    tx!(tx);
+    let t = two(Some(&Opt::on()), &mut tx);
+    let owner = t.owner();
+    t.dispatch_b(&mut tx).unwrap();
+    let assignment = t.only().assignment;
+    let mut stored: Value = serde_json::from_slice(&std::fs::read(t.file()).unwrap()).unwrap();
+    let document = &mut stored["owners"][&owner];
+    let record = &mut document["ledger"]["records"][&assignment];
+    record["state"] = json!("confirmed");
+    record["risks"] = json!([{
+        "gate_commit": sha('a'),
+        "run": "ambiguous-old-run",
+        "recovery": "rebase_onto_fix",
+        "noted": false,
+    }]);
+    let gates = record["gates"].as_array_mut().unwrap();
+    let old_gate = gates.first_mut().unwrap();
+    old_gate.as_object_mut().unwrap().remove("qualified_basis");
+    old_gate["result"] = json!("green");
+    let duplicate = old_gate.clone();
+    gates.push(duplicate);
+    let bases = document["work"][&assignment]["bases"]
+        .as_array_mut()
+        .unwrap();
+    let mut other = bases[0].clone();
+    other["target_id"] = json!(id(2));
+    other["connection_id"] = json!(t.second_connection());
+    bases.push(other);
+    std::fs::write(t.file(), serde_json::to_vec(&stored).unwrap()).unwrap();
+
+    let restarted = restart_from_disk(&t);
+    restarted.provisional_reconcile(&owner, &mut tx).unwrap();
+    let work = restarted.provisional_status(&owner).unwrap().work.remove(0);
+    assert_eq!(work.state, SpeculationState::AtRisk);
+    assert!(work.held);
+    assert!(work.explain.contains("qualified gate basis is ambiguous"));
+    assert!(work.basis_review_required);
+    assert!(work.gates.iter().all(|gate| {
+        gate.target_id.is_empty() && gate.result == GateResult::Unknown && gate.run.is_none()
+    }));
+    assert!(restarted.provisional_stacked(&owner).unwrap().is_empty());
+    assert!(t.notes("Provisional work at risk").is_empty());
+    let reopened = restarted
+        .readiness_reopen(
+            &owner,
+            &ReopenProvisional {
+                step_id: t.step_b.clone(),
+                reason: "ambiguous_gate_basis".into(),
+            },
+            Some(&human()),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(reopened.state, SpeculationState::Reopened);
+    let stored: Value = serde_json::from_slice(&std::fs::read(t.file()).unwrap()).unwrap();
+    let risk = &stored["owners"][&owner]["ledger"]["records"][&assignment]["risks"][0];
+    assert_eq!(risk["run"], "ambiguous-old-run");
+    assert_eq!(risk["noted"], false);
+    assert_eq!(
+        restart_from_disk(&t)
+            .provisional_status(&owner)
+            .unwrap()
+            .work[0]
+            .state,
+        SpeculationState::Reopened
+    );
+}
+
 /// HS2-ERYQDV: a working project whose own setting parks provisional work has that
 /// rule carried in its reports, stored on the record and named in the dispatch note;
 /// the work is reported held until its base gate is green. A project that keeps the

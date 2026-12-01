@@ -919,6 +919,8 @@ fn provisional(
             commit: MAIN_2.into(),
             result: hotsheet_ticketing::provisional::GateResult::Pending,
             run: None,
+            qualified_basis: None,
+            red_needs_verification: false,
         }],
         NOW,
     )

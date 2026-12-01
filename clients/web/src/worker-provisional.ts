@@ -19,6 +19,7 @@ export interface WorkerSpeculationRecord {
   slug: string;
   /** `provisional`, `confirmed`, `at_risk` or `reopened`. */
   state: string;
+  basis_review_required?: boolean;
   gates: WorkerSpeculationGate[];
 }
 
@@ -85,6 +86,7 @@ export function provisionalLine(
       };
     }
     case 'at_risk': {
+      if (record.basis_review_required) return { state: 'At risk · review prerequisites', stateTone: 'warning' };
       const repair = bases.filter((slug) => repairFirst.includes(slug));
       return {
         state: `At risk · repair ${(repair.length ? repair : bases).join(', ') || 'its prerequisite'} first`,
@@ -92,7 +94,12 @@ export function provisionalLine(
       };
     }
     case 'reopened':
-      return { state: 'Reopened · the fix invalidated it', stateTone: 'warning' };
+      return {
+        state: record.basis_review_required
+          ? 'Reopened · CI evidence was ambiguous'
+          : 'Reopened · the fix invalidated it',
+        stateTone: 'warning',
+      };
     default:
       return undefined;
   }

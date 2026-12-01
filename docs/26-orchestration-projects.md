@@ -5082,8 +5082,20 @@ What the rule cannot know is decided first, and an unknown is a refusal:
   built on with every commit as a base: each commit is judged by its own gates as if
   the prerequisite pinned it, a green commit is no base, a red one refuses as a
   single red gate does, and the depth counts them side by side, not stacked. The
-  record carries one gate per commit, and the work is confirmed only when all are
-  green. A commit whose own gates are unknown is still `gate_commit_ambiguous`.
+  record carries one gate per qualified ticket and commit, and the work is
+  confirmed only when all are green. A commit whose own gates are unknown is still
+  `gate_commit_ambiguous`.
+- **Qualified gate basis (HS2-J3ZDSV).** Projection, reconciliation, and recovery
+  keep the target, ticket connection, native ticket, commit, and standing gate
+  identity together. A verdict or a replacement for one ticket leaves other
+  tickets with the same commit unchanged. Old evidence is recovered when its
+  recorded metadata identifies one qualified basis. Legacy green verdicts
+  are checked again against the exact ticket before work can be confirmed.
+  Legacy red verdicts keep work held while the exact gate is rechecked. Those
+  verdicts do not name a failed ticket or generate new repair notes until
+  reverified. Work with ambiguous evidence is held at risk until its prerequisites are
+  reviewed and a person reopens the work. Built Ahead and the board identify
+  the review, and report unknown CI for gates whose saved evidence is ambiguous.
 - **Not speculated on.** A prerequisite that needs a `deployment` while its CI gate
   pends (`deployment_gate_pending`), or whose deployment of a recorded commit is
   pending or awaiting approval. The second is blocked as `deployment_pending` before

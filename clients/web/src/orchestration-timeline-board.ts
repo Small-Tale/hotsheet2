@@ -169,6 +169,7 @@ function ledgerWords(item: TimelineItem): { label: string; tone: SemanticTone } 
         qualified: `${item.target.connection_id}:${item.target.native_id}`,
         slug: itemSlug(item),
         state: record.state,
+        basis_review_required: record.basis_review_required,
         gates,
       },
       gates.filter((gate) => gate.result === 'red').map((gate) => gate.slug),

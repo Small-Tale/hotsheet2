@@ -1033,6 +1033,7 @@ fn hs2_h5h9qp_a_provisional_item_carries_its_ledger_record_with_gate_slugs() {
     use crate::orchestration::{TimelineProvisional, TimelineProvisionalGate};
     let record = |state: &str, result: &str| TimelineProvisional {
         state: state.into(),
+        basis_review_required: false,
         gates: vec![TimelineProvisionalGate {
             target_id: target(2).target_id,
             connection_id: target(2).connection_id,

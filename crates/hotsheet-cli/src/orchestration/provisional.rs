@@ -32,8 +32,8 @@ use serde::{Deserialize, Serialize};
 use super::tickets::timestamp;
 use super::*;
 use crate::coordination::speculation::{
-    PendingGate, Rebase, Recovery, SpeculationEventKind, SpeculationLedger, SpeculationState,
-    SpeculativeRecord,
+    PendingGate, QualifiedGateBasis, Rebase, Recovery, SpeculationEventKind, SpeculationLedger,
+    SpeculationState, SpeculativeRecord,
 };
 
 const MAX_REASON_BYTES: usize = 64;
@@ -50,6 +50,9 @@ struct WorkRecord {
     operation_id: String,
     recorded_at_ms: u64,
     bases: Vec<ProvisionalBasis>,
+    /// Old evidence that cannot be matched to a unique qualified ticket.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    basis_review_required: bool,
     /// HS2-2K0DM8: the fix commit the working session was last told to rebase onto.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     told_rebase: Option<String>,
@@ -79,7 +82,7 @@ struct TargetSeen {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "StoredDocument")]
 struct Document {
     #[serde(default)]
     ledger: SpeculationLedger,
@@ -88,6 +91,96 @@ struct Document {
     work: BTreeMap<String, WorkRecord>,
     #[serde(default)]
     targets: BTreeMap<String, TargetSeen>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredDocument {
+    #[serde(default)]
+    ledger: SpeculationLedger,
+    #[serde(default)]
+    work: BTreeMap<String, WorkRecord>,
+    #[serde(default)]
+    targets: BTreeMap<String, TargetSeen>,
+}
+
+impl From<StoredDocument> for Document {
+    fn from(stored: StoredDocument) -> Self {
+        let StoredDocument {
+            mut ledger,
+            mut work,
+            targets,
+        } = stored;
+        for (assignment, record) in &mut ledger.records {
+            let Some(work) = work.get_mut(assignment) else {
+                continue;
+            };
+            // Legacy ledgers have native ids and commits. Their companion work may
+            // identify the exact gate, but only when the mapping is unambiguous.
+            let complete = !work.basis_review_required && record.gates.len() == work.bases.len();
+            let mut recheck = false;
+            for gate in &mut record.gates {
+                let unqualified = gate.qualified_basis.is_none();
+                gate.red_needs_verification |= unqualified && gate.result == GateResult::Red;
+                let legacy_green = record.state != SpeculationState::Reopened
+                    && unqualified
+                    && gate.result == GateResult::Green;
+                gate.qualified_basis = complete
+                    .then(|| basis_for_gate(work, gate))
+                    .flatten()
+                    .map(qualified_basis);
+                // The old SHA-wide reconciler could copy a green verdict to
+                // another ticket even when only one saved basis remains.
+                if legacy_green && gate.qualified_basis.is_some() {
+                    gate.result = GateResult::Unknown;
+                    gate.run = None;
+                    recheck = true;
+                }
+            }
+            let matched: BTreeSet<_> = record
+                .gates
+                .iter()
+                .filter_map(|gate| Some((gate.qualified_basis.clone()?, gate.commit.clone())))
+                .collect();
+            if needs_basis_review(record)
+                || work
+                    .bases
+                    .iter()
+                    .any(|basis| !matched.contains(&(qualified_basis(basis), basis.commit.clone())))
+            {
+                work.basis_review_required = true;
+                for gate in &mut record.gates {
+                    gate.qualified_basis = None;
+                }
+            }
+            if record.state != SpeculationState::Reopened
+                && (work.basis_review_required
+                    || record.gates.iter().any(|gate| gate.red_needs_verification))
+            {
+                record.state = SpeculationState::AtRisk;
+            } else if recheck && record.state == SpeculationState::Confirmed {
+                record.state = SpeculationState::Provisional;
+            }
+        }
+        Self {
+            ledger,
+            work,
+            targets,
+        }
+    }
+}
+
+impl Document {
+    fn watched_bases(&self) -> BTreeSet<(QualifiedGateBasis, String)> {
+        self.ledger
+            .records
+            .values()
+            .filter(|record| live(record.state) && !needs_basis_review(record))
+            .flat_map(|record| &record.gates)
+            .filter(|gate| gate.result != GateResult::Green)
+            .filter_map(|gate| Some((gate.qualified_basis.clone()?, gate.commit.clone())))
+            .collect()
+    }
 }
 
 /// HS2-J3SMMT: the ledger keeps at most `MAX_LEDGER_RECORDS`, forgetting the oldest
@@ -136,6 +229,9 @@ pub struct ProvisionalWork {
     /// `provisional on <ticket> CI <gate>` for each undecided gate, or the state.
     pub explain: String,
     pub gates: Vec<ProvisionalGate>,
+    /// The saved gate evidence can't be assigned to exact prerequisites.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub basis_review_required: bool,
     /// How at-risk work recovers once the failing prerequisite is repaired.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovery: Option<Recovery>,
@@ -211,26 +307,74 @@ fn refused() -> OrchestrationError {
     OrchestrationError::Invalid("the provisional ledger refused the change")
 }
 
+fn qualified_basis(basis: &ProvisionalBasis) -> QualifiedGateBasis {
+    QualifiedGateBasis {
+        target_id: basis.target_id.clone(),
+        connection_id: basis.connection_id.clone(),
+        native_id: basis.native_id.clone(),
+        pinned: basis.pinned,
+    }
+}
+
+fn basis_matches(basis: &ProvisionalBasis, scope: &QualifiedGateBasis) -> bool {
+    basis.target_id == scope.target_id
+        && basis.connection_id == scope.connection_id
+        && basis.native_id == scope.native_id
+        && basis.pinned == scope.pinned
+}
+
+fn basis_for_gate<'a>(work: &'a WorkRecord, gate: &PendingGate) -> Option<&'a ProvisionalBasis> {
+    let mut matches = work.bases.iter().filter(|basis| {
+        basis.commit == gate.commit
+            && basis.native_id == gate.blocker
+            && gate
+                .qualified_basis
+                .as_ref()
+                .is_none_or(|scope| basis_matches(basis, scope))
+    });
+    let first = matches.next()?;
+    matches.all(|other| other == first).then_some(first)
+}
+
+fn needs_basis_review(record: &SpeculativeRecord) -> bool {
+    record.gates.is_empty()
+        || record
+            .gates
+            .iter()
+            .any(|gate| gate.qualified_basis.is_none())
+}
+
 fn view_gates(record: &SpeculativeRecord, work: &WorkRecord) -> Vec<ProvisionalGate> {
     record
         .gates
         .iter()
         .map(|gate| {
-            let basis = work.bases.iter().find(|basis| basis.commit == gate.commit);
+            let basis = gate
+                .qualified_basis
+                .as_ref()
+                .and_then(|_| basis_for_gate(work, gate));
+            let verified = basis.is_some() && !gate.red_needs_verification;
             ProvisionalGate {
                 target_id: basis.map(|b| b.target_id.clone()).unwrap_or_default(),
                 connection_id: basis.map(|b| b.connection_id.clone()).unwrap_or_default(),
                 native_id: gate.blocker.clone(),
                 commit: gate.commit.clone(),
                 gate_ids: basis.map(|b| b.gate_ids.clone()).unwrap_or_default(),
-                result: gate.result,
-                run: gate.run.clone(),
+                result: if verified {
+                    gate.result
+                } else {
+                    GateResult::Unknown
+                },
+                run: if verified { gate.run.clone() } else { None },
             }
         })
         .collect()
 }
 
 fn view_work(record: &SpeculativeRecord, work: &WorkRecord) -> ProvisionalWork {
+    let basis_review_required = work.basis_review_required
+        || (record.gates.iter().any(|gate| gate.red_needs_verification)
+            && !record.gates.iter().any(PendingGate::verified_red));
     ProvisionalWork {
         assignment: record.assignment.clone(),
         step_id: work.step_id.clone(),
@@ -239,10 +383,29 @@ fn view_work(record: &SpeculativeRecord, work: &WorkRecord) -> ProvisionalWork {
         operation_id: work.operation_id.clone(),
         state: record.state,
         depth: record.depth,
-        explain: record.explain(),
+        explain: if live(record.state) && basis_review_required {
+            "The original qualified gate basis is ambiguous. Reopen this work after reviewing its prerequisites."
+                .into()
+        } else {
+            record.explain()
+        },
         gates: view_gates(record, work),
-        recovery: (record.state == SpeculationState::AtRisk)
-            .then(|| record.risks.last().map(|risk| risk.recovery))
+        basis_review_required,
+        recovery: (record.state == SpeculationState::AtRisk && !basis_review_required)
+            .then(|| {
+                record.risks.iter().rev().find_map(|risk| {
+                    let scope = risk.qualified_basis.as_ref()?;
+                    record
+                        .gates
+                        .iter()
+                        .any(|gate| {
+                            gate.verified_red()
+                                && gate.commit == risk.gate_commit
+                                && gate.qualified_basis.as_ref() == Some(scope)
+                        })
+                        .then_some(risk.recovery)
+                })
+            })
             .flatten(),
         reopen_reason: record.reopen_reason.clone(),
         recorded_at_ms: work.recorded_at_ms,
@@ -646,7 +809,10 @@ impl OrchestrationRuntime {
             .iter()
             .filter_map(|(assignment, work)| {
                 let record = document.ledger.records.get(assignment)?;
-                if !live(record.state) {
+                if !live(record.state)
+                    || needs_basis_review(record)
+                    || record.gates.iter().any(|gate| gate.red_needs_verification)
+                {
                     return None;
                 }
                 let fix = record
@@ -928,6 +1094,8 @@ impl OrchestrationRuntime {
                                         commit: basis.commit.clone(),
                                         result: basis.gate,
                                         run: basis.gate_ids.first().cloned(),
+                                        qualified_basis: Some(qualified_basis(basis)),
+                                        red_needs_verification: false,
                                     })
                                     .collect(),
                                 state: SpeculationState::Provisional,
@@ -947,6 +1115,7 @@ impl OrchestrationRuntime {
                             operation_id: operation_id.into(),
                             recorded_at_ms: now_ms,
                             bases: standing.bases.clone(),
+                            basis_review_required: false,
                             told_rebase: None,
                             redo: None,
                         },
@@ -1142,7 +1311,7 @@ impl OrchestrationRuntime {
         let Some(document) = store.read::<Document>(owner_id)? else {
             return Ok(0);
         };
-        if document.ledger.watched_commits().is_empty() {
+        if document.watched_bases().is_empty() {
             return Ok(0);
         }
         let gates: Vec<Gate> = GateRegistry::new(&self.home)
@@ -1153,6 +1322,7 @@ impl OrchestrationRuntime {
         // Work whose own run already links a CI gate has reached its target's
         // shipping branch: the next covering run re-verifies it.
         let runs = self.runs().list(owner_id, false)?;
+        let sites = self.project_sites(owner_id)?;
         let landed: BTreeSet<TicketKey> = runs
             .iter()
             .filter(|run| {
@@ -1164,25 +1334,27 @@ impl OrchestrationRuntime {
             .collect();
         let changes = store.update::<Document, _>(owner_id, |document| {
             let mut changes: Vec<Change> = Vec::new();
+            let watched = document.watched_bases();
             let Document { ledger, work, .. } = document;
-            for commit in ledger.watched_commits() {
-                let Some(basis) = work
-                    .values()
-                    .flat_map(|work| &work.bases)
-                    .find(|basis| basis.commit == commit)
-                    .cloned()
-                else {
-                    continue;
+            for (basis, commit) in watched {
+                let target = RunTarget {
+                    target_id: basis.target_id.clone(),
+                    connection_id: basis.connection_id.clone(),
+                    native_id: basis.native_id.clone(),
                 };
-                let key: TicketKey = (
-                    basis.target_id.clone(),
-                    basis.connection_id.clone(),
-                    basis.native_id.clone(),
-                );
+                let matching_runs: BTreeMap<&str, _> = runs
+                    .iter()
+                    .filter(|run| sites.same_ticket(&run.target, &target))
+                    .map(|run| (run.run_id.as_str(), run))
+                    .collect();
                 let standing_of = |keep: &dyn Fn(&Gate) -> bool| -> Vec<Gate> {
                     gates
                         .iter()
-                        .filter(|gate| gate.state != GateState::Superseded && keep(gate))
+                        .filter(|gate| {
+                            gate.state != GateState::Superseded
+                                && sites.same_project(&gate.target_id, &basis.target_id)
+                                && keep(gate)
+                        })
                         .cloned()
                         .collect()
                 };
@@ -1190,8 +1362,9 @@ impl OrchestrationRuntime {
                 // the latest run on its ticket, unless the prerequisite pins a commit.
                 let latest = (!basis.pinned)
                     .then(|| {
-                        runs.iter()
-                            .filter(|run| ticket_key(&run.target) == key)
+                        matching_runs
+                            .values()
+                            .copied()
                             .max_by_key(|run| (run.created_at_ms, &run.run_id))
                     })
                     .flatten();
@@ -1215,7 +1388,9 @@ impl OrchestrationRuntime {
                         .filter(|record| {
                             live(record.state)
                                 && record.gates.iter().any(|gate| {
-                                    gate.commit == commit && gate.result != GateResult::Green
+                                    gate.commit == commit
+                                        && gate.qualified_basis.as_ref() == Some(&basis)
+                                        && gate.result != GateResult::Green
                                 })
                         })
                         .map(|record| record.assignment.clone())
@@ -1226,7 +1401,7 @@ impl OrchestrationRuntime {
                             .is_some_and(|recorded| landed.contains(&ticket_key(&recorded.target)));
                         // A replacement that is itself red is repaired first; the
                         // work stays at risk on the gate it knows.
-                        let Ok(record) = ledger.rebase(
+                        let Ok(record) = ledger.rebase_qualified(
                             &assignment,
                             &Rebase {
                                 replaces: commit.clone(),
@@ -1234,19 +1409,21 @@ impl OrchestrationRuntime {
                                 gate: reading.clone(),
                                 base: Some(next.clone()),
                             },
+                            &basis,
                             done,
                             seconds(now_ms),
-                            None,
                         ) else {
                             continue;
                         };
                         if let Some(recorded) = work.get_mut(&assignment) {
-                            for basis in &mut recorded.bases {
-                                if basis.commit == commit {
-                                    basis.commit = next.clone();
-                                    basis.gate_ids =
+                            for recorded_basis in &mut recorded.bases {
+                                if recorded_basis.commit == commit
+                                    && basis_matches(recorded_basis, &basis)
+                                {
+                                    recorded_basis.commit = next.clone();
+                                    recorded_basis.gate_ids =
                                         current.iter().map(|gate| gate.gate_id.clone()).collect();
-                                    basis.gate = reading.result;
+                                    recorded_basis.gate = reading.result;
                                 }
                             }
                         }
@@ -1264,11 +1441,25 @@ impl OrchestrationRuntime {
                     }
                     continue;
                 }
-                let on_commit = |gate: &Gate| gate.target_id == key.0 && gate.commit == commit;
-                let standing = standing_of(&on_commit);
+                let on_commit = |gate: &Gate| {
+                    sites.same_project(&gate.target_id, &basis.target_id)
+                        && matching_runs.contains_key(gate.run_id.as_str())
+                        && gate.commit == commit
+                };
+                let standing = if basis.pinned {
+                    standing_of(&on_commit)
+                } else {
+                    current
+                        .into_iter()
+                        .filter(|gate| gate.commit == commit)
+                        .collect()
+                };
                 let (reading, reason_for, gate_id) = if standing.is_empty() {
-                    let Some(old) = gates.iter().find(|gate| on_commit(gate)) else {
-                        // This machine holds no gate for the commit: nothing is known.
+                    let Some(old) = gates
+                        .iter()
+                        .find(|gate| on_commit(gate) && gate.state == GateState::Superseded)
+                    else {
+                        // This qualified prerequisite has no standing evidence.
                         continue;
                     };
                     // Superseded with nothing in its place: the branch moved.
@@ -1292,9 +1483,22 @@ impl OrchestrationRuntime {
                         .is_some_and(|recorded| landed.contains(&ticket_key(&recorded.target)))
                 };
                 for change in ledger
-                    .apply(&commit, &reading, seconds(now_ms), &integrated)
+                    .apply_qualified(&commit, &basis, &reading, seconds(now_ms), &integrated)
                     .map_err(|_| refused())?
                 {
+                    if !standing.is_empty()
+                        && let Some(recorded) = work.get_mut(&change.assignment)
+                    {
+                        for recorded_basis in &mut recorded.bases {
+                            if recorded_basis.commit == commit
+                                && basis_matches(recorded_basis, &basis)
+                            {
+                                recorded_basis.gate_ids =
+                                    standing.iter().map(|gate| gate.gate_id.clone()).collect();
+                                recorded_basis.gate = reading.result;
+                            }
+                        }
+                    }
                     let reason = match (reason_for, change.to, change.result) {
                         (Some(()), SpeculationState::Confirmed, _) => "confirmed",
                         (Some(()), SpeculationState::AtRisk, _) => "at_risk",
@@ -1340,10 +1544,16 @@ impl OrchestrationRuntime {
                 let Some(work) = document.work.get(&owed.assignment) else {
                     continue;
                 };
+                let Some(scope) = owed.qualified_basis.as_ref() else {
+                    continue;
+                };
+                if work.basis_review_required {
+                    continue;
+                }
                 let basis = work
                     .bases
                     .iter()
-                    .find(|basis| basis.commit == owed.gate_commit);
+                    .find(|basis| basis.commit == owed.gate_commit && basis_matches(basis, scope));
                 let text = format!(
                     "Provisional work at risk: plan step `{}` (operation `{}`) rests on commit \
                      `{}` of target ticket `{}` in target `{}`, whose CI run `{}` failed (gate \
@@ -1351,8 +1561,8 @@ impl OrchestrationRuntime {
                     work.step_id,
                     work.operation_id,
                     owed.gate_commit,
-                    owed.blocker,
-                    basis.map_or("unknown", |basis| basis.target_id.as_str()),
+                    scope.native_id,
+                    scope.target_id,
                     owed.run,
                     basis
                         .and_then(|basis| basis.gate_ids.first())
@@ -1366,9 +1576,12 @@ impl OrchestrationRuntime {
                 );
                 let ticket = work.ticket.clone();
                 if self.provisional_note(owner_id, &ticket, text, tx) {
-                    document
-                        .ledger
-                        .noted(&owed.assignment, &owed.gate_commit, &owed.run);
+                    document.ledger.noted_matching(
+                        &owed.assignment,
+                        &owed.gate_commit,
+                        &owed.run,
+                        Some(scope),
+                    );
                     changed = true;
                 }
             }
@@ -1397,7 +1610,7 @@ impl OrchestrationRuntime {
             let Some(work) = document.work.get(assignment) else {
                 continue;
             };
-            if record.state != SpeculationState::AtRisk {
+            if record.state != SpeculationState::AtRisk || needs_basis_review(record) {
                 continue;
             }
             for gate in view_gates(record, work) {

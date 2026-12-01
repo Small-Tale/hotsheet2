@@ -8539,6 +8539,8 @@ async fn hs2_2sjpch_provisional_assignments_reach_rest_workers() {
                 commit: BASE.into(),
                 result: GateResult::Pending,
                 run: None,
+                qualified_basis: None,
+                red_needs_verification: false,
             }],
             now,
         )

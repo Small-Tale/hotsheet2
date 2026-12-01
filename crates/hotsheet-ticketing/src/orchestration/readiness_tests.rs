@@ -388,7 +388,7 @@ fn hs2_42tara_named_commit_is_judged_by_that_commits_gates() {
         // The latest run's gates passed, but for another commit.
         .gates(&a, gate(GateState::Passed, None, None));
     world.0.commit_gates.insert(
-        (a.target_id.clone(), sha('c')),
+        (ticket_key(&a), sha('c')),
         GateFacts {
             ci: GateState::Pending,
             ci_reason: None,
@@ -1706,7 +1706,7 @@ fn hs2_qberh6_a_pending_deployment_on_a_recorded_commit_is_never_provisional() {
                 world
                     .0
                     .commit_gates
-                    .insert((a.target_id.clone(), sha('a')), facts);
+                    .insert((ticket_key(&a), sha('a')), facts);
                 let answers = evaluate_plan(&[step(2, &b, vec![prerequisite])], &world.0);
                 let case = format!("{deployment:?} on a {status} prerequisite");
                 assert_eq!(answers[0].level, ReadinessLevel::Blocked, "{case}");

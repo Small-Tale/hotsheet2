@@ -120,6 +120,17 @@ impl SpeculationState {
     }
 }
 
+/// The prerequisite whose standing gates an orchestration observation represents.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QualifiedGateBasis {
+    pub target_id: String,
+    pub connection_id: String,
+    pub native_id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+}
+
 /// One base gate a provisional assignment depends on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -132,6 +143,11 @@ pub struct PendingGate {
     pub result: GateResult,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qualified_basis: Option<QualifiedGateBasis>,
+    /// A legacy red verdict holds work until the exact gate has a fresh verdict.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub red_needs_verification: bool,
 }
 
 impl PendingGate {
@@ -142,7 +158,17 @@ impl PendingGate {
             commit: base.base_commit.clone(),
             result: base.gate.result,
             run: base.gate.run.clone(),
+            qualified_basis: None,
+            red_needs_verification: false,
         }
+    }
+
+    pub fn verified_red(&self) -> bool {
+        self.result == GateResult::Red && !self.red_needs_verification
+    }
+
+    fn matches(&self, commit: &str, basis: Option<&QualifiedGateBasis>) -> bool {
+        self.commit == commit && self.qualified_basis.as_ref() == basis
     }
 
     fn observation(&self) -> GateObservation {
@@ -171,6 +197,8 @@ pub struct RiskNotice {
     pub gate_commit: String,
     pub run: String,
     pub recovery: Recovery,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qualified_basis: Option<QualifiedGateBasis>,
     #[serde(default)]
     pub noted: bool,
 }
@@ -257,7 +285,7 @@ impl SpeculativeRecord {
             SpeculationState::AtRisk => self
                 .gates
                 .iter()
-                .filter(|gate| gate.result == GateResult::Red)
+                .filter(|gate| gate.verified_red())
                 .map(|gate| {
                     format!(
                         "at risk: {} CI {} red",
@@ -317,6 +345,8 @@ pub struct OwedNote {
     pub gate_commit: String,
     pub run: String,
     pub recovery: Recovery,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qualified_basis: Option<QualifiedGateBasis>,
 }
 
 /// A gate whose newest run says nothing final about its commit, so it is to be
@@ -433,25 +463,61 @@ impl SpeculationLedger {
         now: i64,
         integrated: &dyn Fn(&str) -> bool,
     ) -> Result<Vec<SpeculationChange>> {
+        self.apply_matching(commit, None, observation, now, integrated)
+    }
+
+    pub(crate) fn apply_qualified(
+        &mut self,
+        commit: &str,
+        basis: &QualifiedGateBasis,
+        observation: &GateObservation,
+        now: i64,
+        integrated: &dyn Fn(&str) -> bool,
+    ) -> Result<Vec<SpeculationChange>> {
+        self.apply_matching(commit, Some(basis), observation, now, integrated)
+    }
+
+    fn apply_matching(
+        &mut self,
+        commit: &str,
+        basis: Option<&QualifiedGateBasis>,
+        observation: &GateObservation,
+        now: i64,
+        integrated: &dyn Fn(&str) -> bool,
+    ) -> Result<Vec<SpeculationChange>> {
         let commit = valid_commit(commit)?;
         let run = valid_run(observation.run.as_deref())?;
         let mut changes = Vec::new();
         for record in self.records.values_mut() {
-            if record.state == SpeculationState::Reopened {
+            if record.state == SpeculationState::Reopened
+                || (basis.is_some() && record.gates.iter().any(|g| g.qualified_basis.is_none()))
+            {
                 continue;
             }
             let mut touched = false;
+            let mut reverified_red = false;
             for gate in &mut record.gates {
-                if gate.commit != commit {
+                if !gate.matches(&commit, basis) {
                     continue;
+                }
+                let reverified_gate = basis.is_some()
+                    && gate.red_needs_verification
+                    && matches!(observation.result, GateResult::Green | GateResult::Red);
+                if reverified_gate {
+                    gate.red_needs_verification = false;
+                    reverified_red = true;
+                    touched = true;
                 }
                 let next = match (gate.result, observation.result) {
                     // A verdict always lands. Without a run it keeps the run of the
                     // same verdict, so a replay never invents an unnamed run.
                     (current, verdict @ (GateResult::Red | GateResult::Green)) => Some((
                         verdict,
-                        run.clone()
-                            .or_else(|| (current == verdict).then(|| gate.run.clone()).flatten()),
+                        run.clone().or_else(|| {
+                            (current == verdict && !reverified_gate)
+                                .then(|| gate.run.clone())
+                                .flatten()
+                        }),
                     )),
                     // Nothing short of a verdict clears a verdict.
                     (GateResult::Red | GateResult::Green, _) => None,
@@ -481,18 +547,37 @@ impl SpeculationLedger {
                 let name = record
                     .gates
                     .iter()
-                    .find(|gate| gate.commit == commit)
+                    .find(|gate| gate.matches(&commit, basis))
                     .and_then(|gate| gate.run.clone())
                     .unwrap_or_else(|| UNNAMED_RUN.to_owned());
-                if !record
-                    .risks
-                    .iter()
-                    .any(|risk| risk.gate_commit == commit && risk.run == name)
+                // The exact gate can adopt a named legacy risk only when that
+                // run verifies the single candidate for the original commit.
+                if reverified_red
+                    && name != UNNAMED_RUN
+                    && record
+                        .gates
+                        .iter()
+                        .filter(|gate| gate.commit == commit)
+                        .count()
+                        == 1
+                    && let Some(risk) = record.risks.iter_mut().find(|risk| {
+                        risk.gate_commit == commit
+                            && risk.run == name
+                            && risk.qualified_basis.is_none()
+                    })
                 {
+                    risk.qualified_basis = basis.cloned();
+                }
+                if !record.risks.iter().any(|risk| {
+                    risk.gate_commit == commit
+                        && risk.run == name
+                        && risk.qualified_basis.as_ref() == basis
+                }) {
                     record.risks.push(RiskNotice {
                         gate_commit: commit.clone(),
                         run: name,
                         recovery: recovery.unwrap_or(Recovery::RebaseOntoFix),
+                        qualified_basis: basis.cloned(),
                         noted: false,
                     });
                 }
@@ -535,6 +620,29 @@ impl SpeculationLedger {
         now: i64,
         actor: Option<&str>,
     ) -> Result<SpeculativeRecord> {
+        self.rebase_matching(assignment, rebase, None, landed, now, actor)
+    }
+
+    pub(crate) fn rebase_qualified(
+        &mut self,
+        assignment: &str,
+        rebase: &Rebase,
+        basis: &QualifiedGateBasis,
+        landed: bool,
+        now: i64,
+    ) -> Result<SpeculativeRecord> {
+        self.rebase_matching(assignment, rebase, Some(basis), landed, now, None)
+    }
+
+    fn rebase_matching(
+        &mut self,
+        assignment: &str,
+        rebase: &Rebase,
+        basis: Option<&QualifiedGateBasis>,
+        landed: bool,
+        now: i64,
+        actor: Option<&str>,
+    ) -> Result<SpeculativeRecord> {
         let replaces = valid_commit(&rebase.replaces)?;
         let gate_commit = valid_commit(&rebase.gate_commit)?;
         let base = rebase.base.as_deref().map(valid_commit).transpose()?;
@@ -544,8 +652,16 @@ impl SpeculationLedger {
             .records
             .get_mut(assignment)
             .ok_or_else(|| anyhow::anyhow!("assignment {assignment} has no provisional record"))?;
-        let replayed = record.gates.iter().any(|g| g.commit == gate_commit)
-            && !record.gates.iter().any(|g| g.commit == replaces)
+        ensure!(
+            basis.is_none()
+                || record
+                    .gates
+                    .iter()
+                    .all(|gate| gate.qualified_basis.is_some()),
+            "assignment {assignment} needs its qualified gate bases verified before rebasing"
+        );
+        let replayed = record.gates.iter().any(|g| g.matches(&gate_commit, basis))
+            && !record.gates.iter().any(|g| g.matches(&replaces, basis))
             && base.as_ref().is_none_or(|base| *base == record.base);
         if replayed {
             return Ok(record.clone());
@@ -566,16 +682,28 @@ impl SpeculationLedger {
             !matches!(gate.result, GateResult::Red),
             "the replacing gate is red; repair it first"
         );
-        let Some(slot) = record.gates.iter_mut().find(|g| g.commit == replaces) else {
-            bail!("assignment {assignment} does not depend on gate commit {replaces}");
-        };
+        let mut slots: Vec<_> = record
+            .gates
+            .iter_mut()
+            .filter(|gate| gate.matches(&replaces, basis))
+            .collect();
+        if basis.is_none() {
+            slots.truncate(1);
+        }
         ensure!(
-            slot.result != GateResult::Green,
+            !slots.is_empty(),
+            "assignment {assignment} does not depend on gate commit {replaces}"
+        );
+        ensure!(
+            slots.iter().all(|slot| slot.result != GateResult::Green),
             "gate commit {replaces} is green; there is nothing to rebase"
         );
-        slot.commit = gate_commit.clone();
-        slot.result = gate.result;
-        slot.run = run.clone();
+        for slot in slots {
+            slot.commit = gate_commit.clone();
+            slot.result = gate.result;
+            slot.run = run.clone();
+            slot.red_needs_verification = false;
+        }
         if let Some(base) = base {
             record.base = base;
         }
@@ -661,7 +789,7 @@ impl SpeculationLedger {
                 )
             })
             .flat_map(|record| &record.gates)
-            .filter(|gate| gate.result != GateResult::Green)
+            .filter(|gate| gate.result != GateResult::Green && gate.qualified_basis.is_none())
             .map(|gate| gate.commit.clone())
             .collect();
         commits.sort();
@@ -689,10 +817,9 @@ impl SpeculationLedger {
             .values()
             .flat_map(|record| {
                 record.risks.iter().filter(|risk| !risk.noted).map(|risk| {
-                    let gate = record
-                        .gates
-                        .iter()
-                        .find(|gate| gate.commit == risk.gate_commit);
+                    let gate = record.gates.iter().find(|gate| {
+                        gate.matches(&risk.gate_commit, risk.qualified_basis.as_ref())
+                    });
                     OwedNote {
                         assignment: record.assignment.clone(),
                         ticket: record.ticket.clone(),
@@ -703,6 +830,7 @@ impl SpeculationLedger {
                         gate_commit: risk.gate_commit.clone(),
                         run: risk.run.clone(),
                         recovery: risk.recovery,
+                        qualified_basis: risk.qualified_basis.clone(),
                     }
                 })
             })
@@ -710,9 +838,22 @@ impl SpeculationLedger {
     }
 
     pub fn noted(&mut self, assignment: &str, gate_commit: &str, run: &str) {
+        self.noted_matching(assignment, gate_commit, run, None);
+    }
+
+    pub(crate) fn noted_matching(
+        &mut self,
+        assignment: &str,
+        gate_commit: &str,
+        run: &str,
+        basis: Option<&QualifiedGateBasis>,
+    ) {
         if let Some(record) = self.records.get_mut(assignment) {
             for risk in &mut record.risks {
-                if risk.gate_commit == gate_commit && risk.run == run {
+                if risk.gate_commit == gate_commit
+                    && risk.run == run
+                    && risk.qualified_basis.as_ref() == basis
+                {
                     risk.noted = true;
                 }
             }

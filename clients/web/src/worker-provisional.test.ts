@@ -96,6 +96,14 @@ describe('provisional assignments in the Workers view (HS2-N8H97X)', () => {
       stateTone: 'warning',
     });
     expect(provisionalLine(record('confirmed'), [])).toBeUndefined();
+    expect(provisionalLine({ ...record('at_risk'), basis_review_required: true }, [])).toEqual({
+      state: 'At risk · review prerequisites',
+      stateTone: 'warning',
+    });
+    expect(provisionalLine({ ...record('reopened'), basis_review_required: true }, [])).toEqual({
+      state: 'Reopened · CI evidence was ambiguous',
+      stateTone: 'warning',
+    });
     expect(
       provisionalLines([
         undefined,

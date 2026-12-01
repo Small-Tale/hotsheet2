@@ -7,6 +7,7 @@ import { RotateCcw } from 'lucide';
 
 import { ORCHESTRATION_ACTIONS } from '../interaction-attrs/orchestration';
 import {
+  AMBIGUOUS_BASIS_REOPEN,
   atRiskDetail,
   builtAheadRows,
   type BuiltAheadView,
@@ -55,7 +56,7 @@ export function OrchestrationBuiltAheadSection({ work, timeline, busy = false }:
             emphasis="secondary"
             disabled={busy}
             icon={<LucideIcon size="s" icon={RotateCcw} name="rotate-ccw" />}
-            items={REOPEN_REASONS.map((reason) => ({
+            items={(work.basis_review_required ? [AMBIGUOUS_BASIS_REOPEN] : REOPEN_REASONS).map((reason) => ({
               label: reason.label,
               icon: <LucideIcon icon={RotateCcw} name="rotate-ccw" />,
               action: ORCHESTRATION_ACTIONS.reopenOrchestrationWork.value,

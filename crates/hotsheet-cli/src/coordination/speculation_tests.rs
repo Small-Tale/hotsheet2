@@ -216,6 +216,8 @@ fn record(op: &str, gates: &[(&str, GateResult)]) -> SpeculativeRecord {
                 commit: (*commit).into(),
                 result: *result,
                 run: None,
+                qualified_basis: None,
+                red_needs_verification: false,
             })
             .collect(),
         state: SpeculationState::Provisional,

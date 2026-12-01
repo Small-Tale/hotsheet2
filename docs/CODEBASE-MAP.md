@@ -1616,6 +1616,9 @@ the warn-once record `HOTSHEET_HOME/provisional-claim-warnings.json` (`warn_once
 (`routes/claims.rs` `ClaimAnswer`) and the serverless MCP backend call it;
 `provisional_tests.rs`, `speculation_tests.rs` and `tests/coordination_speculation.rs`
 pin the transitions.
+`crates/hotsheet-cli/src/orchestration/provisional.rs` applies that ledger to
+cross-target work. It qualifies persisted bases and standing gates by target and
+ticket and holds ambiguous legacy records for review (HS2-J3ZDSV).
 `source_support.rs` produces additive, registry-only per-source
 capability/limitation diagnostics without adapter or secret resolution (HS2-FG7ZMF);
 `source_support_tests.rs` and `tests/support/source_support.rs` pin metadata transitions,

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -298,9 +298,13 @@ test('HS2-9XJEZC Run Validation asks through the permission prompt and shows eac
   }
 });
 
-test('HS2-0D60T8 the Built Ahead section shows work at risk and a person reopens it with a reason', async ({
-  page,
-}) => {
+test('HS2-0D60T8 the Built Ahead section shows work at risk and a person reopens it with a reason', ({ page }) =>
+  checkBuiltAhead(page, false));
+
+test('HS2-J3ZDSV ambiguous saved CI evidence holds work for review until a person reopens it', ({ page }) =>
+  checkBuiltAhead(page, true));
+
+async function checkBuiltAhead(page: Page, legacy: boolean) {
   test.setTimeout(180_000);
   // HS2-8KV14Y: real provisional work and a real red CI gate, end to end. The prerequisite's gate is
   // watched by the server's own Job monitor through the real GitHub Actions client against a loopback
@@ -384,6 +388,36 @@ test('HS2-0D60T8 the Built Ahead section shows work at risk and a person reopens
     ]);
     expect(step.level).toBe('provisional');
     expect((await dispatch(built.id, 'op-built')).state).toBe('dispatched');
+    if (legacy) {
+      // Model a saved record from before qualification. The server still owns all reads and actions.
+      const ledgerPath = join(server.home, 'orchestration-provisional.json');
+      const saved = JSON.parse(await readFile(ledgerPath, 'utf8')) as {
+        owners: Record<
+          string,
+          {
+            ledger: {
+              records: Record<
+                string,
+                {
+                  state: string;
+                  gates: Array<{ qualified_basis?: unknown; result: string }>;
+                }
+              >;
+            };
+          }
+        >;
+      };
+      const [record] = Object.values(saved.owners[server.checkoutId].ledger.records);
+      expect(record.gates).toHaveLength(1);
+      const [gate] = record.gates;
+      delete gate.qualified_basis;
+      gate.result = 'green';
+      record.state = 'confirmed';
+      record.gates.push({ ...gate });
+      const replacement = `${ledgerPath}.fixture`;
+      await writeFile(replacement, JSON.stringify(saved));
+      await rename(replacement, ledgerPath);
+    }
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await openOrchestration(page, server);
@@ -391,6 +425,30 @@ test('HS2-0D60T8 the Built Ahead section shows work at risk and a person reopens
     const section = page.locator('[data-orchestration-inspector] [data-orchestration-section="Built Ahead"]');
     // HS2-H5H9QP: the timeline card's orchestration line words the ledger record as a worker's card does.
     const cardLine = view.locator(`[data-ticket-slug="${built.slug}"] [data-orchestration-part="state"]`);
+    if (legacy) {
+      await expect(cardLine).toHaveText('At risk · review prerequisites');
+      await expect(cardLine).toHaveAttribute('data-tone', 'warning');
+      await view.locator(`[data-ticket-slug="${built.slug}"]`).click();
+      const checkLegacyHold = async () => {
+        await expect(section).toContainText('Review the prerequisites before reopening this work');
+        await expect(section.getByText('CI result unknown', { exact: true })).toHaveCount(1);
+        await expect(section).toContainText('Held off the shipping branch for now');
+        await expect(section).not.toContainText(/CI failed|CI passed/u);
+      };
+      await visualPass(page, 'hs2-j3zdsv', 'legacy-basis-review', {
+        show: section,
+        check: checkLegacyHold,
+        atPhone: () => view.locator(`[data-ticket-slug="${built.slug}"]`).click(),
+      });
+      await section.getByRole('button', { name: 'Reopen…' }).click();
+      await page.getByRole('menuitem', { name: 'The CI Evidence Is Ambiguous…' }).click();
+      const dialog = page.getByRole('alertdialog');
+      await expect(dialog).toContainText(`Reopen the work on ${built.slug}?`);
+      await dialog.getByRole('button', { name: 'Reopen', exact: true }).click();
+      await expect(section).toContainText('Reopened (CI evidence was ambiguous)');
+      await expect(cardLine).toHaveText('Reopened · CI evidence was ambiguous');
+      return;
+    }
     await expect(cardLine).toHaveText(`Provisional on ${prerequisite.slug} · CI running`, { timeout: 30_000 });
     await expect(cardLine).toHaveAttribute('data-tone', 'info');
     await view.locator(`[data-ticket-slug="${built.slug}"]`).click();
@@ -450,7 +508,7 @@ test('HS2-0D60T8 the Built Ahead section shows work at risk and a person reopens
     await server.stop(page);
     await provider.close();
   }
-});
+}
 
 test('HS2-A7YCB2 Link Again watches a CI gate the provider kept ending, and words why it is not watched', async ({
   page,

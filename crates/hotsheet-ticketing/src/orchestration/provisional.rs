@@ -101,6 +101,7 @@ pub struct SpeculationInputs<'a> {
 /// One ticket as one prerequisite sees it: the same ticket may hold for a step that
 /// asks for no gate and not for one that asks for CI.
 type Node = (TicketKey, GateRequirement, Option<String>);
+type NodeGate = (String, Option<bool>, GateObservation);
 
 struct Projection<'a> {
     facts: &'a PlanFacts,
@@ -108,12 +109,12 @@ struct Projection<'a> {
     steps: BTreeMap<TicketKey, &'a [Prerequisite]>,
     ids: BTreeMap<Node, Ulid>,
     tickets: Vec<Ticket>,
-    gates: BTreeMap<String, (Option<bool>, GateObservation)>,
+    gates: BTreeMap<Ulid, NodeGate>,
 }
 
 fn gate_of<'a>(facts: &'a PlanFacts, node: &Node) -> Option<&'a GateFacts> {
     match &node.2 {
-        Some(commit) => facts.commit_gates.get(&(node.0.0.clone(), commit.clone())),
+        Some(commit) => facts.commit_gates.get(&(node.0.clone(), commit.clone())),
         None => facts.gates.get(&node.0),
     }
 }
@@ -241,9 +242,8 @@ impl<'a> Projection<'a> {
             {
                 ticket.started_phase = Some(StartedPhase::FinalTesting);
                 ticket.notes.push(marker(&commit));
-                self.gates
-                    .entry(commit)
-                    .or_insert_with(|| gate_observation(gate));
+                let (reachable, observation) = gate_observation(gate);
+                self.gates.insert(id, (commit, reachable, observation));
             }
             let beneath: &[Prerequisite] = self.steps.get(&key).copied().unwrap_or(&[]);
             let facts = self.facts;
@@ -260,15 +260,25 @@ impl<'a> Projection<'a> {
     }
 }
 
-struct Probe<'a>(&'a BTreeMap<String, (Option<bool>, GateObservation)>);
+struct Probe<'a>(&'a BTreeMap<Ulid, NodeGate>);
 impl GateProbe for Probe<'_> {
-    fn reachable(&self, commit: &str) -> Option<bool> {
-        self.0.get(commit).and_then(|(reachable, _)| *reachable)
+    fn reachable(&self, _commit: &str) -> Option<bool> {
+        None
     }
-    fn gate(&self, commit: &str) -> GateObservation {
+    fn gate(&self, _commit: &str) -> GateObservation {
+        GateObservation::default()
+    }
+    fn reachable_for(&self, ticket: &Ulid, commit: &str) -> Option<bool> {
         self.0
-            .get(commit)
-            .map(|(_, gate)| gate.clone())
+            .get(ticket)
+            .filter(|(known, _, _)| known == commit)
+            .and_then(|(_, reachable, _)| *reachable)
+    }
+    fn gate_for(&self, ticket: &Ulid, commit: &str) -> GateObservation {
+        self.0
+            .get(ticket)
+            .filter(|(known, _, _)| known == commit)
+            .map(|(_, _, gate)| gate.clone())
             .unwrap_or_default()
     }
 }
@@ -391,7 +401,7 @@ pub fn provisional_standings(
                             && gate.commits.iter().all(|commit| {
                                 facts
                                     .commit_gates
-                                    .contains_key(&(key.0.clone(), commit.clone()))
+                                    .contains_key(&(key.clone(), commit.clone()))
                             }) =>
                     {
                         gate.commits
