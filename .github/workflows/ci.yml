@@ -416,6 +416,9 @@ jobs:
           # HS2-CTC6BA: no generic `-cargo-` fallback; it could restore another job's larger cache.
           restore-keys: ${{ runner.os }}-cargo-browser-
 
+      - name: Prefer the Ubuntu archive for Playwright dependencies
+        run: bash .github/scripts/prefer-ubuntu-archive.sh
+
       - name: Install the AVIF decoder
         # These are Ubuntu packages; unrelated runner-image sources can fail independently.
         run: |
@@ -448,9 +451,6 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}-chromium-webkit
-
-      - name: Prefer the Ubuntu archive for Playwright dependencies
-        run: bash .github/scripts/prefer-ubuntu-archive.sh
 
       - name: Install Playwright Chromium, WebKit, and Linux dependencies
         working-directory: clients/web

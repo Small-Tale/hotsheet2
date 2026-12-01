@@ -30,8 +30,9 @@ configure_ubuntu_archive() {
     echo '::error::Ubuntu apt sources were not found' >&2
     return 1
   fi
-  # A reachable index can still be followed by stalled HTTPS package requests.
-  printf '%s\n' 'Acquire::https::Timeout "8";' | sudo tee "$apt_dir/apt.conf.d/99hotsheet-playwright-archive" >/dev/null
+  # A reachable index can still be followed by stalled package requests.
+  printf '%s\n' 'Acquire::http::Timeout "8";' 'Acquire::https::Timeout "8";' |
+    sudo tee "$apt_dir/apt.conf.d/99hotsheet-playwright-archive" >/dev/null
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

@@ -747,13 +747,13 @@ identifies work still in flight when the runner stopped. A run end records
 whether Playwright finalized and how long the shard ran. The progress file
 is diagnostic evidence alongside the blob report.
 
-Before the Linux browser installation, a bounded InRelease probe ranks the
-Ubuntu archive mirrors for that runner (HS2-VK3FC7). Canonical remains first
-when its signed index is reachable. Azure goes first when it alone answers.
-The runner's APT configuration limits HTTPS connection and data inactivity
-to eight seconds per attempt, including when a reachable index is followed by
-stalled package downloads. APT verifies the indexes and packages within the
-existing install deadline.
+Before installing the Linux browser prerequisites, including the native build
+packages, a bounded InRelease probe ranks the Ubuntu archive mirrors for that
+runner (HS2-VK3FC7). Canonical remains first when its signed index is reachable.
+Azure goes first when it alone answers. The runner's APT configuration limits
+HTTP and HTTPS connection and data inactivity to eight seconds per attempt,
+including when a reachable index is followed by stalled package downloads.
+APT verifies the indexes and packages within the existing install deadline.
 
 The import accepts `nextest-junit.xml`, `vitest-report.json`,
 `playwright-report.json`, `manifest.json`, and optional `jobs.json`. Failed

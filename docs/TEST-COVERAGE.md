@@ -195,8 +195,9 @@ isolated APT files and deterministic index responses. The healthy primary,
 working fallback, invalid response and unresolved cases keep the expected
 mirror order. The direct Ubuntu source layout retains its suites and signing
 key when the selected URI changes. Both layouts write the same runner-local
-HTTPS timeout, leaving APT's HTTP timeout at its existing setting. A runner
-with neither source layout fails before writing the timeout.
+HTTP and HTTPS timeouts. A runner with neither source layout fails before
+writing the timeouts. The shard workflow test verifies configuration runs
+before the native package install and the Playwright dependency install.
 
 HS2-4PJNHM adds `scripts/verify-installed-ai-setup.py` as an opt-in macOS
 check. It runs the installed setup command twice on a synthetic checkout and

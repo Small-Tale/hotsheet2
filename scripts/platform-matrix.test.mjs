@@ -295,8 +295,18 @@ test('HS2-WTETE8 installs Playwright browsers before the web unit tests that lau
   assert.ok(browsers < step('Build isolated browser fixtures'));
 });
 
+test('HS2-VK3FC7 configures the Ubuntu archive before both browser shard installs', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const shard = ci.slice(ci.indexOf('\n  browser-full:'), ci.indexOf('\n  browser-full-report:'));
+  const archive = shard.indexOf('run: bash .github/scripts/prefer-ubuntu-archive.sh');
+  const native = shard.indexOf('sudo apt-get');
+  const browser = shard.indexOf('npx playwright install --with-deps chromium webkit');
+  assert.ok(native > archive && archive >= 0, 'configure APT before fetching native build dependencies');
+  assert.ok(browser > native, 'install browser dependencies after native build dependencies');
+});
+
 test(
-  'HS2-VK3FC7 chooses a working Ubuntu index and bounds HTTPS package stalls',
+  'HS2-VK3FC7 chooses a working Ubuntu index and bounds HTTP and HTTPS package stalls',
   {
     skip: process.platform === 'win32',
   },
@@ -354,7 +364,10 @@ test(
         return;
       }
       configureArchive();
-      assert.equal(readFileSync(timeoutConfig, 'utf8'), 'Acquire::https::Timeout "8";\n');
+      assert.equal(
+        readFileSync(timeoutConfig, 'utf8'),
+        'Acquire::http::Timeout "8";\nAcquire::https::Timeout "8";\n',
+      );
       return {
         configuration: readFileSync(output, 'utf8'),
         probes: readFileSync(join(apt, 'probes'), 'utf8').trim().split('\n'),
