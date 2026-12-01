@@ -17,6 +17,7 @@ import {
 describe('terminal names', () => {
   it('replaces generated terminal ids with a stable human sequence and tidies explicit ids', () => {
     expect(defaultTerminalName('01JEDZC1ATK1BH4KGAZC3Z6W4D', 0)).toBe('Terminal 1');
+    expect(defaultTerminalName('00000000-0000-4000-8000-000000000001', 1)).toBe('Terminal 2');
     expect(defaultTerminalName('codex-main', 1)).toBe('Codex Main');
     expect(defaultTerminalName('CI_shell', 2)).toBe('CI Shell');
   });
@@ -42,6 +43,21 @@ describe('terminal names', () => {
       'OPENCODE 1',
     ]);
     expect(defaultTerminalNames([], label)).toEqual([]);
+  });
+  it('numbers UUID and ULID sessions in the same provider and shell sequences (HS2-T9TE75)', () => {
+    expect(
+      defaultTerminalNames(
+        [
+          { id: 'AAAAAAAA-BBBB-4CCC-8DDD-000000000001', tool: 'claude' },
+          { id: '01JEDZC1ATK1BH4KGAZC3Z6W02', tool: 'claude' },
+          { id: '00000000-0000-4000-8000-000000000003', tool: 'codex' },
+          { id: '00000000-0000-4000-8000-000000000004' },
+          { id: '01JEDZC1ATK1BH4KGAZC3Z6W05' },
+          { id: 'codex-review', tool: 'codex' },
+        ],
+        (tool) => ({ claude: 'Claude', codex: 'Codex' })[tool] ?? tool,
+      ),
+    ).toEqual(['Claude 1', 'Claude 2', 'Codex 1', 'Terminal 1', 'Terminal 2', 'Codex Review']);
   });
   it('loads only non-empty string overrides and scopes their keys to a project', () => {
     expect(terminalNameKey('project', 'terminal')).toBe('project:terminal');

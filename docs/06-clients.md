@@ -4533,7 +4533,8 @@ never over it, so the AI shell row and its siblings stay readable (`KF-5PZ768`, 
 Default tab names follow what each terminal runs (HS2-HZK0NK): an AI shell is named after its
 provider and numbered among that provider's terminals in the project ("Claude 1", "Claude 2",
 "Codex 1", from the server-reported `tool`), and a plain shell is numbered among the project's
-shells ("Terminal 1"). Readable terminal ids keep their title-cased words, and a user's rename
+shells ("Terminal 1"). UUIDs and ULIDs share those numbered defaults (HS2-T9TE75).
+Readable terminal ids keep their title-cased words, and a user's rename
 always wins; renames are shared through the server (HS2-89FPV1, below).
 The menu has no redundant heading, and only the AI shell submenu carries a disclosure chevron. Its popup keeps the commands within the
 viewport as the drawer and window resize, and supplies native menu keyboard navigation

@@ -8348,7 +8348,13 @@ test("opens an AI shell per provider from the drawer submenu with each provider'
 
 test('names AI shell tabs after their provider, numbered per provider (HS2-HZK0NK)', async ({ page }) => {
   await mockProject(page);
-  // Mirrors POST/GET /terminals: generated ULID ids, and an `ai` terminal reports the tool it launched.
+  // POST/GET /terminals may carry a caller-supplied UUID or a server-generated ULID (HS2-T9TE75).
+  const terminalIds = [
+    '00000000-0000-4000-8000-000000000001',
+    '01JEDZC1ATK1BH4KGAZC3Z6W10',
+    '00000000-0000-4000-8000-000000000003',
+    '00000000-0000-4000-8000-000000000004',
+  ];
   const terminals: Array<{
     id: string;
     kind: 'shell' | 'ai';
@@ -8364,7 +8370,7 @@ test('names AI shell tabs after their provider, numbered per provider (HS2-HZK0N
     if (request.method() === 'GET') return route.fulfill({ json: terminals });
     if (request.method() !== 'POST') return route.fallback();
     const body = request.postDataJSON() as { connect?: string },
-      id = `01JEDZC1ATK1BH4KGAZC3Z6W${String(terminals.length + 10).padStart(2, '0')}`,
+      id = terminalIds[terminals.length],
       info = {
         id,
         kind: body.connect ? ('ai' as const) : ('shell' as const),
@@ -8408,12 +8414,25 @@ test('names AI shell tabs after their provider, numbered per provider (HS2-HZK0N
   await open('claude');
   await open('codex');
   await open('terminal');
-  await expect.poll(tabNames).toEqual(['Claude 1', 'Claude 2', 'Codex 1', 'Terminal 1']);
-  await drawer.screenshot({ path: test.info().outputPath('ai-shell-tab-names-wide.png') });
+  const names = ['Claude 1', 'Claude 2', 'Codex 1', 'Terminal 1'];
+  await expect.poll(tabNames).toEqual(names);
+  await drawer.locator(`[data-tab-kind="terminal"][data-terminal-id="${terminalIds[0]}"]`).click();
+  for (const [view, width, colorScheme] of [
+    ['wide', 1600, 'light'],
+    ['medium', 940, 'light'],
+    ['phone', 390, 'dark'],
+    ['restored', 1600, 'light'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme });
+    await expect.poll(tabNames).toEqual(names);
+    await expect(drawer.getByRole('tab', { name: 'Claude 1', selected: true })).toBeVisible();
+    await drawer.screenshot({ path: test.info().outputPath(`ai-shell-tab-names-${view}.png`), animations: 'disabled' });
+  }
   // The names are derived from the server's terminal list, so a reload keeps them.
   await page.reload();
   await expect(drawer).toBeVisible();
-  await expect.poll(tabNames).toEqual(['Claude 1', 'Claude 2', 'Codex 1', 'Terminal 1']);
+  await expect.poll(tabNames).toEqual(names);
 });
 
 test('HS2-JRQG1T keeps an immediately failed AI launch visible in the drawer', async ({ page }) => {

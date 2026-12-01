@@ -1,7 +1,8 @@
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/i;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 export function defaultTerminalName(id: string, index: number): string {
-  if (ULID.test(id)) return `Terminal ${index + 1}`;
+  if (ULID.test(id) || UUID.test(id)) return `Terminal ${index + 1}`;
   const words = id
     .trim()
     .split(/[-_\s]+/)
@@ -27,7 +28,7 @@ export function defaultTerminalNames(
   const counts = new Map<string, number>();
   return sessions.map((session) => {
     const readable = defaultTerminalName(session.id, 0);
-    if (!ULID.test(session.id) && readable !== 'Terminal 1') return readable;
+    if (readable !== 'Terminal 1') return readable;
     const group = session.tool ?? '',
       ordinal = (counts.get(group) ?? 0) + 1;
     counts.set(group, ordinal);
