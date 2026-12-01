@@ -268,6 +268,11 @@ of `scripts/ci-gate.mjs status --covers <sha>`: only push runs of that workflow 
 that branch count, and a run **covers** the commit when its head is the commit or
 a descendant of it.
 
+The status command checks the 20 most recent push runs for a completed success
+before falling back to 20 results from GitHub's success-filtered listing. Both
+pages use the same local workflow, branch, event, result and commit validation
+(HS2-C7WNH7).
+
 | Gate         | Meaning                                                                                                                                                                             | Job status  |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | `pending`    | No covering run exists yet, or the newest covering run is queued or in progress.                                                                                                    | active      |

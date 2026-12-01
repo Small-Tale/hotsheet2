@@ -2173,6 +2173,9 @@ the installed `gh`, Git, and Hot Sheet CLI path; CI runs the unit test.
 HS2-HBGGRQ adds a synthetic child with more than 2 MiB of ticket output and a
 final CI marker, verifying that status scans long histories without the child
 output buffer failure or losing the last relevant marker.
+HS2-C7WNH7 checks a successful run missing from GitHub's success-filtered
+listing, the older-success fallback, malformed and non-successful rows,
+and explicit listing errors.
 
 HS2-5WXA6W covers the terminal rail's shared All Tickets search scope. The rail
 component unit test checks view and All Tickets states; `clients/web/tests/search-scope.spec.ts`

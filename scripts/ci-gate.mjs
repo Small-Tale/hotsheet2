@@ -24,8 +24,10 @@ export function latestGreenRun(value, branch = 'main') {
       run.headBranch === branch &&
       run.event === 'push' &&
       run.workflowName === 'CI' &&
+      typeof run.headSha === 'string' &&
       SHA.test(run.headSha) &&
       Number.isInteger(run.databaseId) &&
+      typeof run.createdAt === 'string' &&
       Number.isFinite(Date.parse(run.createdAt)),
   );
   runs.sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
@@ -156,24 +158,27 @@ export async function gateStatus({
   readTicket = (slug) => streamWaitingCommit('hotsheet-cli', ['show', slug]),
 } = {}) {
   if (!BRANCH.test(branch) || branch.includes('..')) throw new Error('Use a plain branch name');
-  const list = run('gh', [
-    'run',
-    'list',
-    '--branch',
-    branch,
-    '--workflow',
-    'CI',
-    '--event',
-    'push',
-    '--status',
-    'success',
-    '--limit',
-    '20',
-    '--json',
-    'conclusion,status,headBranch,event,workflowName,headSha,databaseId,createdAt,url',
-  ]);
-  if (list.status !== 0) throw new Error(list.stderr?.trim() || 'gh run list failed');
-  const green = latestGreenRun(JSON.parse(list.stdout), branch);
+  const listGreenRun = (selection = []) => {
+    const list = run('gh', [
+      'run',
+      'list',
+      '--branch',
+      branch,
+      '--workflow',
+      'CI',
+      '--event',
+      'push',
+      ...selection,
+      '--limit',
+      '20',
+      '--json',
+      'conclusion,status,headBranch,event,workflowName,headSha,databaseId,createdAt,url',
+    ]);
+    if (list.status !== 0) throw new Error(list.stderr?.trim() || 'gh run list failed');
+    return latestGreenRun(JSON.parse(list.stdout), branch);
+  };
+  // The success-filtered listing can omit runs already completed in the recent page (HS2-C7WNH7).
+  const green = listGreenRun() ?? listGreenRun(['--status', 'success']);
   if (!green) return { green: null, covers: null, waiting: [] };
 
   const coverage = covers ? isCovered(covers, green.headSha, run) : null;
@@ -292,7 +297,7 @@ async function main(args) {
     console.log(`Reported the latest ${options.branch} CI run to Hot Sheet.`);
   const result = await gateStatus(options);
   if (!result.green) {
-    console.log(`No successful ${options.branch} push CI run found in the latest 20 successful run records.`);
+    console.log(`No completed successful ${options.branch} push CI run found in the recent or success-filtered list.`);
     return;
   }
   console.log(`Last green ${options.branch} CI: ${result.green.headSha} (run ${result.green.databaseId})`);

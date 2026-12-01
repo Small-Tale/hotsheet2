@@ -172,6 +172,83 @@ test('reports only explicit final-testing tickets covered by the green run', asy
   assert.ok(calls.some((call) => call[0] === 'gh' && call.includes('--branch') && call.includes('main')));
 });
 
+test('HS2-C7WNH7 reads a recent completed success omitted by the success-filtered listing', async () => {
+  const recent = recordedRuns[1];
+  const older = recordedRuns[3];
+  const calls = [];
+  const run = (binary, args) => {
+    calls.push([binary, ...args]);
+    if (binary === 'gh') {
+      return {
+        status: 0,
+        stdout: JSON.stringify(args.includes('--status') ? [older] : [older, recent]),
+      };
+    }
+    if (binary === 'hotsheet-cli') return { status: 0, stdout: '' };
+    if (args[0] === 'cat-file') return { status: 0 };
+    if (args[0] === 'merge-base') return { status: args[3] === greenSha ? 0 : 1 };
+    throw new Error(`unexpected command: ${binary} ${args.join(' ')}`);
+  };
+  const result = await gateStatus({ covers: greenSha, run });
+  assert.deepEqual(result.green, recent);
+  assert.equal(result.covers, 'covered');
+  const listings = calls.filter(([binary]) => binary === 'gh');
+  assert.equal(listings.length, 1);
+  assert.ok(!listings[0].includes('--status'));
+});
+
+test('HS2-C7WNH7 retains older eligible successes when recent results cannot authorize completion', async () => {
+  const recent = recordedRuns[1];
+  const invalid = [
+    { status: 'queued' },
+    { status: 'in_progress' },
+    { conclusion: 'failure' },
+    { headBranch: 'other' },
+    { event: 'workflow_dispatch' },
+    { workflowName: 'Platforms' },
+    { headSha: 'short' },
+    { headSha: [greenSha] },
+    { databaseId: '2' },
+    { createdAt: 0 },
+    { createdAt: 'invalid' },
+  ].map((fields) => ({ ...recent, ...fields }));
+  const older = recordedRuns[3];
+  const calls = [];
+  const run = (binary, args) => {
+    calls.push([binary, ...args]);
+    if (binary === 'gh') {
+      const rows = args.includes('--status') ? [...invalid, older] : invalid;
+      return { status: 0, stdout: JSON.stringify(rows) };
+    }
+    if (binary === 'hotsheet-cli') return { status: 0, stdout: '' };
+    throw new Error(`unexpected command: ${binary} ${args.join(' ')}`);
+  };
+  assert.equal(latestGreenRun([null, ...invalid]), null);
+  assert.deepEqual((await gateStatus({ run })).green, older);
+  const listings = calls.filter(([binary]) => binary === 'gh');
+  assert.equal(listings.length, 2);
+  assert.ok(!listings[0].includes('--status'));
+  assert.deepEqual(listings[1].slice(listings[1].indexOf('--status'), listings[1].indexOf('--status') + 2), [
+    '--status',
+    'success',
+  ]);
+});
+
+test('HS2-C7WNH7 preserves an empty gate and surfaces listing errors', async () => {
+  const empty = (binary) => {
+    assert.equal(binary, 'gh');
+    return { status: 0, stdout: '[]' };
+  };
+  assert.deepEqual(await gateStatus({ covers: greenSha, run: empty }), {
+    green: null,
+    covers: null,
+    waiting: [],
+  });
+  const offline = (binary, args) =>
+    args.includes('--status') ? { status: 1, stderr: 'synthetic listing failure' } : empty(binary);
+  await assert.rejects(gateStatus({ run: offline }), /synthetic listing failure/);
+});
+
 test('HS2-GT57BQ status reads the covering run on a ci-staged integration branch', async () => {
   const staged = recordedRuns.map((run) => (run.headBranch === 'other' ? { ...run, headBranch: 'integration' } : run));
   assert.equal(latestGreenRun(staged, 'integration')?.headSha, futureSha);
