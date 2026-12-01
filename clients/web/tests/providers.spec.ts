@@ -17771,6 +17771,119 @@ test('keeps a custom AI command ticket when no AI connection is available', asyn
   ).toBe(false);
 });
 
+for (const accepted of [true, false]) {
+  test(
+    accepted
+      ? 'notifies the first idle backup using its own settings and records the accepted provider (HS2-3WZT3W)'
+      : 'retains one legacy command ticket when the backup notification has an uncertain result (HS2-3WZT3W)',
+    async ({ page }) => {
+      const api = '/__hotsheet/project-api/demo-checkout';
+      const connections = [
+        { id: 'codex-busy', tool: 'codex', busy: true },
+        { id: 'gemini-second', tool: 'gemini', busy: false },
+        { id: 'claude-first', tool: 'claude', busy: false },
+      ].map((connection) => ({
+        ...connection,
+        project: '/work/demo.hs2',
+        role: 'main',
+        actions: ['send_turn'],
+      }));
+      const ticketCreates: unknown[] = [];
+      const turns: Array<{ path: string; body: unknown }> = [];
+      const launches: unknown[] = [];
+      await mockProject(page);
+      await page.route(`**${api}/connections`, (route) => route.fulfill({ json: connections }));
+      await page.route('**/ai-settings', (route) =>
+        route.fulfill({
+          json: {
+            tool: 'codex',
+            fallback_tools: ['claude', 'gemini'],
+            providers: { claude: { model: 'opus', effort: 'xhigh', permission_mode: 'plan' } },
+          },
+        }),
+      );
+      await page.route('**/ai-tools*', (route) =>
+        route.fulfill({
+          json: aiToolCatalog.map((tool) =>
+            tool.id === 'claude'
+              ? {
+                  ...tool,
+                  actions: [...tool.actions, 'change_permission_mode'],
+                  permission_modes: [{ id: 'plan', label: 'Plan', description: 'Plan using read-only tools.' }],
+                }
+              : tool,
+          ),
+        }),
+      );
+      await page.route(`**${api}/commands`, (route) =>
+        route.fulfill({
+          json: [
+            {
+              id: 'review',
+              title: 'Review through a backup',
+              kind: 'ai',
+              prompt: 'Inspect the current diff.',
+              tool: 'codex',
+              model: 'gpt-5.6-sol',
+              effort: 'low',
+            },
+          ],
+        }),
+      );
+      await page.route(`**${api}/drive/connections/*/turns`, (route) => {
+        const path = new URL(route.request().url()).pathname;
+        turns.push({ path, body: route.request().postDataJSON() });
+        if (!accepted) return route.fulfill({ status: 503, json: { error: 'Notification outcome unavailable.' } });
+        const connection = connections.find((item) => path.endsWith(`/${item.id}/turns`));
+        return route.fulfill({ json: { ...connection, busy: true } });
+      });
+      await page.route(`**${api}/commands/review/launches`, (route) => {
+        const launch = route.request().postDataJSON();
+        launches.push(launch);
+        return route.fulfill({
+          status: 201,
+          json: { id: 'launch-review', command_id: 'review', state: 'completed', output: [], launch },
+        });
+      });
+      page.on('request', (request) => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/tickets'))
+          ticketCreates.push(request.postDataJSON());
+      });
+      const settings = page.waitForResponse((response) => response.url().endsWith('/ai-settings') && response.ok());
+      const available = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === `${api}/connections` && response.ok(),
+      );
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto('/');
+      await openMockedProject(page);
+      await Promise.all([settings, available]);
+      await page.getByRole('button', { name: 'Review through a backup' }).click();
+
+      await expect(page.locator('.app-toast')).toContainText(
+        accepted ? 'Queued HS2-NEW001 and notified Claude.' : 'Queued HS2-NEW001; Claude could not be notified.',
+      );
+      await expect(page.locator('[data-ticket-slug="HS2-NEW001"]')).toContainText('Review through a backup');
+      expect(ticketCreates).toHaveLength(1);
+      expect(turns).toEqual([
+        {
+          path: `${api}/drive/connections/claude-first/turns`,
+          body: {
+            content: '$hotsheet',
+            model: 'opus',
+            effort: 'xhigh',
+            permission_mode: 'plan',
+            turn_id: expect.any(String),
+          },
+        },
+      ]);
+      await expect.poll(() => launches).toHaveLength(1);
+      expect(launches[0]).toMatchObject({ kind: 'ai', ticket_slug: 'HS2-NEW001' });
+      if (accepted) expect(launches[0]).toHaveProperty('tool', 'claude');
+      else expect(launches[0]).not.toHaveProperty('tool');
+    },
+  );
+}
+
 test('creates, edits, reorders, deletes, and saves typed custom commands', async ({ page }) => {
   const writes: Array<Array<Record<string, unknown>>> = [];
   await mockProject(page);

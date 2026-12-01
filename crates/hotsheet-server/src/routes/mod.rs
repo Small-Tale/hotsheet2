@@ -8,6 +8,7 @@ pub(crate) mod checkout_tickets;
 pub(crate) mod checkout_workers;
 pub(crate) mod checkouts;
 pub(crate) mod claims;
+mod command_provider_order;
 pub(crate) mod command_schedules;
 pub(crate) mod features;
 pub(crate) mod feedback_journal;

@@ -1273,11 +1273,13 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   exact-id `Other…` dialog as Drive. The optional override round-trips through project-local
   settings and is included in the best-effort `$hotsheet` turn notification.
   Clicking one creates an urgent Up Next task whose title is the command label and whose
-  details are the configured prompt; it does not execute that prompt directly. When an
-  idle, sendable connection for the configured (or default) AI tool already exists, the
-  client also sends `$hotsheet` so that connection re-reads and works the prioritized
-  queue. Ticket creation remains the authoritative action and succeeds when no connection
-  is available or the optional signal fails. Optional icon/color metadata controls the sidebar presentation.
+  details are the configured prompt. An idle, sendable connection for the command's AI
+  provider or the project default receives `$hotsheet` so it can re-read the prioritized
+  queue. If that provider has no eligible connection, the client checks the project's
+  Backup AI Providers in order. The selected backup uses its own model, effort, and
+  permission settings even when tool discovery has promoted it to the effective default. An accepted signal records the responding provider in run history.
+  Ticket creation remains authoritative when no connection is available or the single
+  notification attempt fails (HS2-3WZT3W). Optional icon/color metadata controls the sidebar presentation.
   Each AI command also has an optional **Action** in its editor (HS2-17Y2EC), with the
   same options and semantics as a schedule's action: **Create Ticket Only**,
   **Auto-Start in a New AI Session**, or **Reuse or Start an AI Session**. Unset (the
@@ -1285,8 +1287,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   command keeps) is the click described above. With an explicit action, a click asks the
   host to run it through `POST /checkouts/{reference}/commands/{id}/ai-run`: the host
   creates the same command ticket and, for a session action, claims that exact ticket
-  under the selected session worker and hands it off exactly as a scheduled occurrence
-  does, using the command's provider/model/effort selection. A failed handoff leaves the
+  under the selected session worker and hands it off using the same ordered providers
+  as a scheduled occurrence. A failed handoff leaves the
   ticket queued and unclaimed with a note, and the response names the reason. The run
   joins the command's run history. The sidebar button's tooltip begins with the effective
   click action. Headless callers set the field with `hotsheet-cli settings set commands`
@@ -1330,8 +1332,13 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   that ticket queued. For **Auto-Start in a New AI Session**, it creates a distinct
   client-owned session for the occurrence. For **Reuse or Start an AI Session**, it
   uses an idle session in the same checkout and ticket source when its provider,
-  model, and effort are compatible; otherwise it starts a new one (HS2-MB3BQE).
-  The configured command AI selection takes precedence over the project default.
+  model, effort, and permission mode are compatible. Otherwise it starts a new
+  one (HS2-MB3BQE). The command's explicit provider, or the saved project default
+  when the command inherits it, goes first. The host then checks the configured
+  Backup AI Providers in order. Command model and effort overrides belong to
+  the preferred provider. Each backup uses its own model, effort, and permission
+  settings. The host records the provider that accepted in the same manual
+  run or scheduled occurrence (HS2-3WZT3W).
   A schedule's action is an optional override (HS2-17Y2EC). **Use Command Default**,
   the default for a new schedule, stores no action and follows the command's current
   action; a command without one runs as **Create Ticket Only**, since schedules never

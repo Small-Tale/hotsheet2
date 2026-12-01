@@ -32484,6 +32484,9 @@ components:
           description: Qualified ticket identity when an occurrence found or created a ticket.
         ticket_slug:
           type: string
+        delivery_tool:
+          type: string
+          description: Provider that accepted the occurrence turn, including a safely selected backup.
         turn_completed:
           type: boolean
           description: The host observed successful completion of the accepted provider turn.
@@ -37364,6 +37367,16 @@ components:
       properties:
         tool:
           type: string
+        fallback_tools:
+          type: array
+          items:
+            type: string
+          description: Effective backup providers, in order.
+        configured_tool_order:
+          type: array
+          items:
+            type: string
+          description: Saved provider order on checkout reads when it differs from the effective sequence.
         model:
           type: string
         effort:

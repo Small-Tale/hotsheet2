@@ -943,6 +943,20 @@ fn stored_ai_defaults(
         .and_then(hotsheet_plugins::ai_defaults_from_storage))
 }
 
+/// Keep configured order available to command delivery even if discovery promoted a backup.
+pub(super) fn configured_ai_defaults(
+    state: &AppState,
+    project: &Settings,
+) -> Result<Option<hotsheet_plugins::AiToolDefaults>, ApiError> {
+    match stored_ai_defaults(project, hotsheet_ticketing::Scope::Local)? {
+        Some(defaults) => Ok(Some(defaults)),
+        None => stored_ai_defaults(
+            &Settings::with_global_home(state.store.root(), state.machine_home()),
+            hotsheet_ticketing::Scope::Global,
+        ),
+    }
+}
+
 /// The permission mode saved for `tool` in one settings scope (HS2-NHRDMW): its provider entry,
 /// else the top-level value when it is the default provider.
 fn saved_permission_mode(
@@ -1056,15 +1070,31 @@ async fn save_ai_settings(
     Ok(hotsheet_plugins::sanitize_ai_defaults(&tools, prepared))
 }
 
+#[derive(Serialize)]
+pub(crate) struct CheckoutAiSettingsView {
+    #[serde(flatten)]
+    defaults: hotsheet_plugins::AiToolDefaults,
+    /// Supplied only when the effective provider sequence differs from the saved choices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    configured_tool_order: Option<Vec<String>>,
+}
+
 /// A project's AI defaults (HS2-SW5S13): stored in the checkout's machine-local settings because the
 /// installed tools and models differ per machine; a project without a choice inherits the
 /// machine-wide value.
 pub(crate) async fn get_checkout_ai_settings(
     State(state): State<AppState>,
     Path(reference): Path<String>,
-) -> Result<Json<hotsheet_plugins::AiToolDefaults>, ApiError> {
+) -> Result<Json<CheckoutAiSettingsView>, ApiError> {
     let (_, settings) = checkout_settings(&state, &reference)?;
-    Ok(Json(effective_ai_settings(&state, Some(&settings)).await?))
+    let defaults = effective_ai_settings(&state, Some(&settings)).await?;
+    let configured_tool_order = configured_ai_defaults(&state, &settings)?
+        .filter(|configured| configured.ordered_tools().ne(defaults.ordered_tools()))
+        .map(|configured| configured.ordered_tools().map(str::to_owned).collect());
+    Ok(Json(CheckoutAiSettingsView {
+        defaults,
+        configured_tool_order,
+    }))
 }
 
 pub(crate) async fn put_checkout_ai_settings(
@@ -1125,7 +1155,9 @@ pub(crate) async fn create_drive_connection(
                     ..Default::default()
                 },
             )
-            .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
+            .map_err(|error| {
+                ApiError::new(StatusCode::BAD_REQUEST, error).with_code(DRIVE_CANDIDATE_UNAVAILABLE)
+            })?;
         }
     }
     let mut project_settings = None;
@@ -1303,12 +1335,14 @@ pub(crate) struct SendDriveTurnReq {
 /// before the normal client-drive turn is accepted (HS2-MB3BQE).
 pub(crate) struct ScheduledDriveTurn {
     pub checkout: String,
+    pub project: String,
     pub source: String,
     pub connection_id: String,
     pub session_id: Option<String>,
     pub tool: String,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub permission_mode: Option<String>,
     pub content: String,
 }
 
@@ -1316,21 +1350,43 @@ pub(crate) async fn send_scheduled_drive_turn(
     state: &AppState,
     request: ScheduledDriveTurn,
 ) -> Result<tokio::sync::oneshot::Receiver<DrivenTurnCompletion>, ApiError> {
-    if state.client_drives.get(&request.connection_id).is_err() {
-        let _ = create_drive_connection(
-            State(state.clone()),
-            Json(CreateDriveConnectionReq {
-                tool: request.tool,
-                model: request.model,
-                effort: request.effort,
-                permission_mode: None,
-                checkout: Some(request.checkout),
-                source: Some(request.source),
-                connection_id: Some(request.connection_id.clone()),
-                session_id: request.session_id,
-            }),
+    let connection = match state.client_drives.get(&request.connection_id) {
+        Ok(connection) => connection,
+        Err(client_drive::ClientDriveError::NotFound(_)) => {
+            let (_, Json(connection)) = create_drive_connection(
+                State(state.clone()),
+                Json(CreateDriveConnectionReq {
+                    tool: request.tool.clone(),
+                    model: request.model.clone(),
+                    effort: request.effort.clone(),
+                    permission_mode: request.permission_mode.clone(),
+                    checkout: Some(request.checkout),
+                    source: Some(request.source.clone()),
+                    connection_id: Some(request.connection_id.clone()),
+                    session_id: request.session_id,
+                }),
+            )
+            .await?;
+            connection
+        }
+        Err(error) => return Err(client_drive_api_error(error)),
+    };
+    if connection.tool != request.tool
+        || connection.project != request.project
+        || connection.source != request.source
+        || request
+            .model
+            .is_some_and(|model| connection.model.as_ref() != Some(&model))
+        || request
+            .effort
+            .is_some_and(|effort| connection.effort.as_ref() != Some(&effort))
+        || connection.permission_mode != request.permission_mode
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "AI command connection no longer matches the selected provider settings",
         )
-        .await?;
+        .with_code(DRIVE_CANDIDATE_UNAVAILABLE));
     }
     let (completed, receiver) = tokio::sync::oneshot::channel();
     let _ = send_drive_turn_inner(
@@ -1346,7 +1402,15 @@ pub(crate) async fn send_scheduled_drive_turn(
         },
         Some(completed),
     )
-    .await?;
+    .await
+    .map_err(|error| {
+        // These responses occur before the provider turn thread is launched.
+        if matches!(error.status, StatusCode::CONFLICT | StatusCode::NOT_FOUND) {
+            error.with_code(DRIVE_CANDIDATE_UNAVAILABLE)
+        } else {
+            error
+        }
+    })?;
     Ok(receiver)
 }
 
@@ -1667,6 +1731,7 @@ pub(crate) async fn interrupt_drive_turn(
     Ok((StatusCode::ACCEPTED, Json(info)))
 }
 
+pub(crate) const DRIVE_CANDIDATE_UNAVAILABLE: &str = "drive_candidate_unavailable";
 pub(crate) const DRIVE_PREPARE_FAILED: &str = "drive_prepare_failed";
 
 fn client_drive_api_error(error: client_drive::ClientDriveError) -> ApiError {

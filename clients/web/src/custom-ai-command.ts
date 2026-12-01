@@ -1,4 +1,19 @@
-import type { AiCommandRun, CommandDefinition, ToolConnection } from './api';
+import { providerSelection } from './ai-provider-defaults';
+import type {
+  AiCommandRun,
+  AiProviderDefaults,
+  AiToolDefaults,
+  AiToolDescriptor,
+  CommandDefinition,
+  CommandRun,
+  ToolConnection,
+} from './api';
+import { keptEffort } from './project-drive';
+
+/** A streamed update may refresh the same run before its original POST returns. */
+export function seedAiCommandRun(runs: CommandRun[], launched: CommandRun): CommandRun[] {
+  return runs.some((run) => run.id === launched.id) ? runs : [launched, ...runs];
+}
 
 /** The toast after an AI command ran through its configured action (HS2-17Y2EC). */
 export function aiCommandRunMessage(result: AiCommandRun, toolLabel: (tool: string) => string): string {
@@ -38,17 +53,44 @@ export function customAiCommandTicket(command: CommandDefinition) {
   };
 }
 
-export function customAiCommandSignalConnection(
+/** Choose one idle connection before sending. A failed send cannot establish a safe retry. */
+export function customAiCommandSignal(
   connections: readonly ToolConnection[],
-  commandTool: string | undefined,
-  defaultTool: string,
-): ToolConnection | undefined {
-  const tool = commandTool?.trim() || defaultTool;
-  const available = connections.filter(
-    (connection) =>
-      connection.tool.toLowerCase() === tool.toLowerCase() &&
-      !connection.busy &&
-      connection.actions?.includes('send_turn'),
-  );
-  return available.find((connection) => connection.role === 'main') ?? available[0];
+  command: Pick<CommandDefinition, 'tool' | 'model' | 'effort'>,
+  defaults: AiToolDefaults,
+  tools: readonly AiToolDescriptor[],
+): { connection: ToolConnection; selection: AiProviderDefaults } | undefined {
+  const [projectPreferred = defaults.tool, ...backups] = defaults.configured_tool_order ?? [
+    defaults.tool,
+    ...(defaults.fallback_tools ?? []),
+  ];
+  const preferred = (command.tool?.trim() || projectPreferred.trim()).toLowerCase();
+  const candidates = new Set([preferred, ...backups.map((tool) => tool.trim().toLowerCase())]);
+  for (const tool of candidates) {
+    if (!tool) continue;
+    const available = connections.filter(
+      (connection) =>
+        connection.tool.toLowerCase() === tool && !connection.busy && connection.actions?.includes('send_turn'),
+    );
+    const connection = available.find((item) => item.role === 'main') ?? available.at(0);
+    if (!connection) continue;
+    const descriptor = tools.find((item) => item.id.toLowerCase() === tool);
+    const saved = providerSelection(defaults, tools, descriptor?.id ?? tool);
+    const overrides = tool === preferred ? command : undefined;
+    const model = overrides?.model ?? saved.model;
+    const effort =
+      overrides?.effort ??
+      (model === saved.model
+        ? saved.effort
+        : keptEffort(descriptor?.models.find((item) => item.id === model)?.effort_levels, descriptor?.default_effort));
+    return {
+      connection,
+      selection: {
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
+        ...(saved.permission_mode ? { permission_mode: saved.permission_mode } : {}),
+      },
+    };
+  }
+  return undefined;
 }

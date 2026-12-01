@@ -1546,6 +1546,7 @@ export const parseAiToolDefaults = shape<AiToolDefaults>(
   { tool: isString },
   {
     fallback_tools: isStringArray,
+    configured_tool_order: isStringArray,
     model: isString,
     effort: isString,
     permission_mode: isString,

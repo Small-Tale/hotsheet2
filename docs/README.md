@@ -449,6 +449,9 @@ the Rust server separate. Developer ID signing instructions are in
 Scheduled AI command delivery uses a durable retry budget for the exact occurrence.
 Invalid configurations stop delivery, and unconfirmed accepted turns await
 reconciliation without automatic replay (HS2-NAB1DA, [client behavior](06-clients.md)).
+Legacy idle notification selects the command or project AI provider first, then
+the first eligible configured backup. It queues one ticket and makes one optional
+notification attempt with that provider's settings (HS2-3WZT3W, [client behavior](06-clients.md)).
 
 HS2-DJWTB0 adds transfer admission checks: both selected external
 sources are checked for disabled metadata before construction and again before ticket

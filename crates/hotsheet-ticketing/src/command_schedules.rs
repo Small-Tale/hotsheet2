@@ -175,13 +175,15 @@ pub struct OccurrenceResult {
     /// retroactively. New records use Some(false) until completion is observed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_completed: Option<bool>,
-    /// Earlier records have no saved backoff. An old failed occurrence can attempt once
-    /// immediately and begins counting failures when that attempt finishes.
+    /// Backoff for a failure known to have occurred before dispatch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery_retry: Option<DeliveryRetry>,
     /// Most recent failure for this exact ticket, cleared on confirmed completion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivery_failure: Option<CommandDeliveryFailure>,
+    /// Provider that accepted the turn, including a safely selected backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery_tool: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,11 +211,18 @@ impl OccurrenceResult {
     pub fn delivery_due(&self, now_ms: i64) -> bool {
         match self.outcome {
             OccurrenceOutcome::DeliveryPending => true,
-            OccurrenceOutcome::DeliveryFailed => self.delivery_retry.is_none_or(|retry| {
-                retry
-                    .retry_after_ms
-                    .is_some_and(|retry_at| now_ms >= retry_at)
-            }),
+            // Until delivery failures carried stages, a saved retry might be for a
+            // provider turn that already did work. Only known preparations may retry.
+            OccurrenceOutcome::DeliveryFailed => {
+                self.delivery_failure
+                    .as_ref()
+                    .is_some_and(|failure| failure.stage == CommandDeliveryStage::Preparation)
+                    && self.delivery_retry.is_some_and(|retry| {
+                        retry
+                            .retry_after_ms
+                            .is_some_and(|retry_at| now_ms >= retry_at)
+                    })
+            }
             _ => false,
         }
     }

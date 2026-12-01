@@ -471,6 +471,23 @@ impl CommandManager {
         });
         Ok(view)
     }
+    pub(crate) fn set_delivery_tool(&self, run_id: &str, tool: &str) {
+        let view = {
+            let mut runs = self.runs.lock_or_recover();
+            let Some(run) = runs.get_mut(run_id) else {
+                return;
+            };
+            let Some(launch) = &mut run.view.launch else {
+                return;
+            };
+            launch.tool = Some(tool.to_owned());
+            run.view.clone()
+        };
+        if let Some(callback) = &self.on_change {
+            callback(view);
+        }
+    }
+
     /// An AI launch can already be recorded while its asynchronous turn is still running.
     pub(crate) fn set_delivery_failure(&self, run_id: &str, failure: CommandDeliveryFailure) {
         let view = {

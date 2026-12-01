@@ -145,9 +145,10 @@ import { createConversationUnreadTracker, trackDocumentVisibility } from '../con
 import { copyText } from '../copy-text';
 import {
   aiCommandRunMessage,
-  customAiCommandSignalConnection,
+  customAiCommandSignal,
   customAiCommandTicket,
   HOTSHEET_SKILL_SIGNAL,
+  seedAiCommandRun,
 } from '../custom-ai-command';
 import { listenForDesktopRecovery } from '../desktop-recovery-flush';
 import { syncDesktopWindowTheme } from '../desktop-window-theme';
@@ -5940,6 +5941,8 @@ export async function startHotSheetWebClient() {
       return;
     }
     const client = new Api(current.apiPath),
+      projectDefaults = aiDefaults.value,
+      tools = aiTools.value,
       finishLocalCreation = beginLocalTicketCreation();
     try {
       const created = await client.createCheckoutTicket(current.id, customAiCommandTicket(command));
@@ -5953,33 +5956,37 @@ export async function startHotSheetWebClient() {
         tickets.value = prependCreatedTicketRow(tickets.value, created);
         publishOptimisticTicketRows(current.id);
       }
-      const connection = customAiCommandSignalConnection(
+      const notification = customAiCommandSignal(
         driveConnectionsByProject.value[current.id] ?? [],
-        command.tool,
-        aiDefaults.value.tool,
+        command,
+        projectDefaults,
+        tools,
       );
-      void recordCommandLaunch(current, command.id, {
-        kind: 'ai',
-        ticket_id: created.id,
-        ticket_slug: created.slug,
-        ...(connection ? { tool: connection.tool } : {}),
-      });
-      if (!connection) {
+      const recordLaunch = (tool?: string) => {
+        void recordCommandLaunch(current, command.id, {
+          kind: 'ai',
+          ticket_id: created.id,
+          ticket_slug: created.slug,
+          ...(tool ? { tool } : {}),
+        });
+      };
+      if (!notification) {
+        recordLaunch();
         showToast(`Queued ${created.slug}.`);
         return;
       }
+      const { connection, selection } = notification;
       const start = beginConversation(connection.id, HOTSHEET_SKILL_SIGNAL);
+      let notifiedTool: string | undefined;
       try {
         const updated = await client.sendToolTurn(
           connection.id,
           HOTSHEET_SKILL_SIGNAL,
           connection.session_id,
-          {
-            ...(command.model ? { model: command.model } : {}),
-            ...(command.effort ? { effort: command.effort } : {}),
-          },
+          selection,
           start.turnId,
         );
+        notifiedTool = updated.tool;
         if (project()?.id === current.id)
           driveConnectionsByProject.value = {
             ...driveConnectionsByProject.value,
@@ -5987,7 +5994,7 @@ export async function startHotSheetWebClient() {
               .filter((item) => item.id !== updated.id)
               .concat(updated),
           };
-        showToast(`Queued ${created.slug} and notified ${aiToolLabel(connection.tool)}.`);
+        showToast(`Queued ${created.slug} and notified ${aiToolLabel(updated.tool)}.`);
       } catch (reason) {
         const message = reason instanceof Error ? reason.message : String(reason);
         updateConversation(connection.id, (state) => ({
@@ -6004,6 +6011,7 @@ export async function startHotSheetWebClient() {
         showToast(`Queued ${created.slug}; ${aiToolLabel(connection.tool)} could not be notified.`);
       } finally {
         start.finish();
+        recordLaunch(notifiedTool);
       }
     } catch (reason) {
       error.value = reason instanceof Error ? reason.message : String(reason);
@@ -6034,7 +6042,7 @@ export async function startHotSheetWebClient() {
         tickets.value = prependCreatedTicketRow(tickets.value, created);
         publishOptimisticTicketRows(current.id);
         localRunStarts.record(result.run.id);
-        commandRuns.value = [result.run, ...commandRuns.value.filter((item) => item.id !== result.run.id)];
+        commandRuns.value = seedAiCommandRun(commandRuns.value, result.run);
       }
       showToast(aiCommandRunMessage(result, aiToolLabel));
     } catch (reason) {

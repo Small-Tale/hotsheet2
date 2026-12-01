@@ -137,6 +137,7 @@ export interface ScheduleView {
     ticket_slug?: string;
     turn_completed?: boolean;
     delivery_failure?: CommandDeliveryFailure;
+    delivery_tool?: string;
     delivery_retry?: {
       failure_count: number;
       /** A failed occurrence with no deadline has stopped retrying. */
@@ -193,6 +194,7 @@ export function parseScheduleView(value: unknown): ScheduleView {
       (item.ticket_slug !== undefined && typeof item.ticket_slug !== 'string') ||
       (item.turn_completed !== undefined && typeof item.turn_completed !== 'boolean') ||
       (item.delivery_failure !== undefined && !isCommandDeliveryFailure(item.delivery_failure)) ||
+      (item.delivery_tool !== undefined && typeof item.delivery_tool !== 'string') ||
       (retry !== undefined &&
         (!Number.isSafeInteger(retry.failure_count) ||
           (retry.retry_after_ms !== undefined && !Number.isSafeInteger(retry.retry_after_ms))))
