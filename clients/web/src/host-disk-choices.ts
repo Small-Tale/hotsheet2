@@ -6,6 +6,8 @@ type Transport = {
   forgetHostHealthDisk: (id: string) => Promise<unknown>;
 };
 
+type ChoiceFeedback = { success: string; failure: string; restore?: (() => void) | undefined };
+
 /** The Add Disk dialog (HS2-KBVZV1) while it is open. */
 export interface AddHostDiskDialogState {
   value: string;
@@ -19,29 +21,49 @@ const reasonText = (reason: unknown) => (reason instanceof Error ? reason.messag
  * Disk choices for host health (HS2-NHK8V8, HS2-KBVZV1): include or ignore a detected disk, add one by
  * path, or forget a saved choice. The server saves each machine-wide and pushes a `host_health` event;
  * `refresh` re-reads the snapshot at once so the UI follows without waiting for the event. A failure
- * keeps the prompt, switch, or dialog in place and explains why.
+ * keeps the prompt, switch, or dialog in place and explains why. Monitor and Ignore outcomes also
+ * go through the app toast (HS2-VJPVCG).
  */
-export function createHostDiskChoices(transport: () => Transport, refresh: () => Promise<void>) {
+export function createHostDiskChoices(
+  transport: () => Transport,
+  refresh: () => Promise<void>,
+  notify?: (message: string) => void,
+) {
   const message = signal<string | undefined>(undefined);
   const dialog = signal<AddHostDiskDialogState | undefined>(undefined);
   let generation = 0;
 
   /** Run one change; resolves whether it saved. Only the latest change's failure is shown. */
-  async function run(change: (api: Transport) => Promise<unknown>): Promise<boolean> {
+  async function run(change: (api: Transport) => Promise<unknown>, feedback?: ChoiceFeedback): Promise<boolean> {
     const request = ++generation;
     message.value = undefined;
+    let saved = false;
     try {
       await change(transport());
+      saved = true;
+      if (request === generation && feedback) notify?.(feedback.success);
       await refresh();
       return true;
     } catch (reason) {
-      if (request === generation) message.value = reasonText(reason);
+      // The write already settled. Host health owns the subsequent snapshot's read state.
+      if (saved && feedback) return true;
+      if (request === generation) {
+        const detail = reasonText(reason);
+        message.value = detail;
+        feedback?.restore?.();
+        if (feedback) notify?.(`${feedback.failure} ${detail}`.trim());
+      }
       return false;
     }
   }
 
   /** Include or ignore a detected disk (the Stats prompt and the settings switch). */
-  const choose = (id: string, monitor: boolean) => run((api) => api.setHostHealthDisk(id, monitor));
+  const choose = (id: string, monitor: boolean, restore?: () => void) =>
+    run((api) => api.setHostHealthDisk(id, monitor), {
+      success: monitor ? 'Disk monitoring enabled.' : 'Disk monitoring disabled.',
+      failure: monitor ? 'Could not monitor the disk.' : 'Could not stop monitoring the disk.',
+      restore,
+    });
   /** Forget a saved choice (HS2-KBVZV1). */
   const forget = (id: string) => run((api) => api.forgetHostHealthDisk(id));
 

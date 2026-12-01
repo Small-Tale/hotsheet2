@@ -9,20 +9,39 @@ const transport = () => ({
 });
 
 describe('HS2-NHK8V8 host disk choices', () => {
-  it('saves the choice, re-reads the snapshot, and clears an earlier failure', async () => {
+  it('HS2-VJPVCG announces the choice and keeps a refusal inline until the next write', async () => {
     const setHostHealthDisk = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({});
     const refresh = vi.fn(() => Promise.resolve());
-    const choices = createHostDiskChoices(() => ({ ...transport(), setHostHealthDisk }), refresh);
-    await choices.choose('uuid:A', true);
+    const notify = vi.fn(),
+      restore = vi.fn();
+    const choices = createHostDiskChoices(() => ({ ...transport(), setHostHealthDisk }), refresh, notify);
+    expect(await choices.choose('uuid:A', true, restore)).toBe(false);
     expect(choices.message.value).toBe('offline');
     expect(refresh).not.toHaveBeenCalled();
-    await choices.choose('uuid:A', false);
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls).toEqual([['Could not monitor the disk. offline']]);
+    expect(await choices.choose('uuid:A', false)).toBe(true);
     expect(setHostHealthDisk).toHaveBeenLastCalledWith('uuid:A', false);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(choices.message.value).toBeUndefined();
+    expect(notify.mock.calls).toEqual([['Could not monitor the disk. offline'], ['Disk monitoring disabled.']]);
   });
 
-  it('reports only the latest of overlapping failures', async () => {
+  it('HS2-VJPVCG announces a successful PUT before a failed refresh', async () => {
+    const notify = vi.fn();
+    let noticesAtRefresh: unknown[][] = [];
+    const refresh = vi.fn(async () => {
+      noticesAtRefresh = [...notify.mock.calls];
+      throw new Error('host health snapshot unavailable');
+    });
+    const choices = createHostDiskChoices(transport, refresh, notify);
+    expect(await choices.choose('uuid:A', true)).toBe(true);
+    expect(choices.message.value).toBeUndefined();
+    expect(noticesAtRefresh).toEqual([['Disk monitoring enabled.']]);
+    expect(notify.mock.calls).toEqual([['Disk monitoring enabled.']]);
+  });
+
+  it('HS2-VJPVCG keeps a stale result from replacing a newer outcome', async () => {
     let rejectFirst: (reason: unknown) => void = () => undefined;
     const setHostHealthDisk = vi
       .fn()
@@ -33,22 +52,30 @@ describe('HS2-NHK8V8 host disk choices', () => {
           }),
       )
       .mockResolvedValueOnce({});
+    const notify = vi.fn();
     const choices = createHostDiskChoices(
       () => ({ ...transport(), setHostHealthDisk }),
       () => Promise.resolve(),
+      notify,
     );
-    const first = choices.choose('uuid:A', true);
-    await choices.choose('uuid:B', true);
+    const restoreOlder = vi.fn(),
+      restoreNewer = vi.fn();
+    const first = choices.choose('uuid:A', false, restoreOlder);
+    await choices.choose('uuid:A', true, restoreNewer);
     rejectFirst(new Error('stale'));
     await first;
     expect(choices.message.value).toBeUndefined();
+    expect(restoreOlder).not.toHaveBeenCalled();
+    expect(restoreNewer).not.toHaveBeenCalled();
+    expect(notify.mock.calls).toEqual([['Disk monitoring enabled.']]);
   });
 
   it('HS2-KBVZV1 forgets a disk, and the Add Disk dialog keeps the path until the disk is added', async () => {
     const api = transport();
     api.addHostHealthDisk.mockRejectedValueOnce(new Error('no volume holds /nowhere'));
     const refresh = vi.fn(() => Promise.resolve());
-    const choices = createHostDiskChoices(() => api, refresh);
+    const notify = vi.fn();
+    const choices = createHostDiskChoices(() => api, refresh, notify);
     expect(await choices.forget('uuid:D')).toBe(true);
     expect(api.forgetHostHealthDisk).toHaveBeenCalledWith('uuid:D');
     choices.add.open();
@@ -74,5 +101,6 @@ describe('HS2-NHK8V8 host disk choices', () => {
     expect(choices.dialog.value).toBeUndefined();
     choices.add.input('ignored while closed');
     expect(choices.dialog.value).toBeUndefined();
+    expect(notify).not.toHaveBeenCalled();
   });
 });

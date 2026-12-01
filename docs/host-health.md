@@ -121,6 +121,9 @@ also watches other disks the user chooses (HS2-NHK8V8):
   and the Stats This Mac cards ask once whether to monitor it ("Monitor" or "Ignore").
   `PUT /host-health/disks` with `{ "id", "monitor" }` saves the choice and answers with the
   updated snapshot. The store's volume is always monitored (409), and an unknown id is 404.
+  Settings and the Stats prompt announce the latest write outcome through the app toast
+  (HS2-VJPVCG). A refused choice keeps its reason inline. A later snapshot read reports
+  its own failure separately.
 - **Absence.** A saved volume that is not mounted stays in the list as not present, keeps its
   choice, and reports no values. When it reconnects under the same id it is monitored, or
   ignored, again without asking.
@@ -142,6 +145,7 @@ also watches other disks the user chooses (HS2-NHK8V8):
 App Settings → General → **Host health disks** (HS2-KBVZV1) lists every disk in the snapshot's
 `disks`: the store's (always monitored, its switch disabled), each detected disk, and each saved
 disk that is not connected. A Monitor switch saves at once through `PUT /host-health/disks`.
+When the latest choice is refused, its switch returns to the last confirmed setting.
 **Forget** appears on a disconnected disk or one added by path; it calls
 `DELETE /host-health/disks?id=` and drops the saved choice, so a still-connected detected disk asks
 again. **Add Disk…** opens a dialog for a path on the server's machine. `POST /host-health/disks`

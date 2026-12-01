@@ -5229,7 +5229,11 @@ export async function startHotSheetWebClient() {
   const hostGaugesShown = signal(false);
   const pageVisible = signal(document.visibilityState !== 'hidden');
   // Disk choices for host health (HS2-NHK8V8): saved through the same server, then the snapshot re-read.
-  const hostDisks = createHostDiskChoices(() => new Api(localHostTarget()?.apiPath ?? ''), hostHealth.refresh);
+  const hostDisks = createHostDiskChoices(
+    () => new Api(localHostTarget()?.apiPath ?? ''),
+    hostHealth.refresh,
+    showToast,
+  );
   // Render-only clock that ages the Live section's rates and times while live state exists; it never
   // issues a request (HS2-F788GW).
   const liveClock = signal(Date.now());
@@ -8559,8 +8563,8 @@ export async function startHotSheetWebClient() {
       setOvernightWindow: (window) => {
         statsGlance.setOvernightWindow(window);
       },
-      chooseHostDisk: (id, monitor) => {
-        void hostDisks.choose(id, monitor);
+      chooseHostDisk: (id, monitor, restore) => {
+        void hostDisks.choose(id, monitor, restore);
       },
       forgetHostDisk: (id) => {
         void hostDisks.forget(id);

@@ -167,7 +167,7 @@ export interface ShellAndGlobalInteractionsDependencies {
     /** Stats' Overnight window select (HS2-9AN4DN). */
     setOvernightWindow?: (window: OvernightWindow) => void;
     /** Include or ignore a detected disk in host health (HS2-NHK8V8). */
-    chooseHostDisk?: (id: string, monitor: boolean) => void;
+    chooseHostDisk?: (id: string, monitor: boolean, restore?: () => void) => void;
     /** Forget a saved disk, and the Add Disk dialog (HS2-KBVZV1). */
     forgetHostDisk?: (id: string) => void;
     addHostDisk?: { open: () => void; input: (value: string) => void; submit: () => void; cancel: () => void };
@@ -309,8 +309,12 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
   lifetime.add(
     delegate(document.body, 'change', SHELL_AND_GLOBAL_ACTIONS.toggleHostDisk.selector, (_event, target) => {
       const name = target.getAttribute('name') ?? '';
-      if (name.startsWith('host-disk:'))
-        standby?.chooseHostDisk?.(name.slice('host-disk:'.length), (target as HTMLInputElement).checked);
+      if (!name.startsWith('host-disk:')) return;
+      const control = target as HTMLInputElement;
+      standby?.chooseHostDisk?.(name.slice('host-disk:'.length), control.checked, () => {
+        // A rendered checked attribute does not reset a native input after the user edits it.
+        if (control.isConnected) control.checked = control.defaultChecked;
+      });
     }),
   );
   lifetime.add(

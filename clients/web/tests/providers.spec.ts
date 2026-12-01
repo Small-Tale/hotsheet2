@@ -28442,14 +28442,21 @@ test('Stats This Mac asks once about a newly detected disk and shows each monito
   }
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // A failed save keeps the prompt and says why; a retry saves, clears both, and adds the disk's card.
+  // HS2-VJPVCG: a failed Monitor keeps the prompt and reason, and announces the refusal once.
+  const toast = page.locator('.app-toast');
+  await page.setViewportSize({ width: 390, height: 900 });
   await prompt.getByRole('button', { name: 'Monitor' }).click();
+  await expect(toast).toHaveText('Could not monitor the disk. settings are read-only');
   await expect(thisMac.locator('[data-key="host-disk-message"]')).toContainText('settings are read-only');
   await expect(prompt).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('hs2-vjpvcg-stats-refused-phone.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await prompt.getByRole('button', { name: 'Monitor' }).click();
+  await expect(toast).toHaveText('Disk monitoring enabled.');
   await expect(prompt).toBeHidden();
   await expect(thisMac.locator('[data-key="host-disk-message"]')).toBeHidden();
   await expect(thisMac.locator(`[data-card-key="disk:${scratch}"]`)).toContainText('Disk · Scratch');
+  await page.screenshot({ path: test.info().outputPath('hs2-vjpvcg-stats-monitor-wide.png'), animations: 'disabled' });
   expect(choices).toEqual([
     { method: 'PUT', id: scratch, monitor: true },
     { method: 'PUT', id: scratch, monitor: true },
@@ -28466,12 +28473,17 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   const backup = 'uuid:0A1B2C3D-0000-4000-8000-000000000001',
     archive = 'uuid:0A1B2C3D-0000-4000-8000-000000000004';
   const requests: string[] = [];
+  let refuseFirstChoice = true;
   await page.route('**/host-health/disks*', (route) => {
     const request = route.request(),
       url = new URL(request.url());
     requests.push(`${request.method()} ${url.search}${request.postData() ?? ''}`);
     const disks = snapshot.disks ?? [];
     if (request.method() === 'PUT') {
+      if (refuseFirstChoice) {
+        refuseFirstChoice = false;
+        return route.fulfill({ status: 500, json: { error: 'settings are read-only' } });
+      }
       const { id, monitor } = request.postDataJSON() as { id: string; monitor: boolean };
       snapshot = {
         ...snapshot,
@@ -28539,12 +28551,43 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   }
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // A switch saves at once, and the list follows the server's answer.
+  // HS2-VJPVCG: the refused switch keeps the saved state and an inline recovery record.
   const backupSwitch = section.getByRole('switch', { name: 'Backup' });
+  const toast = page.locator('.app-toast');
+  const diskMessage = section.getByRole('status');
+  await page.setViewportSize({ width: 820, height: 900 });
+  await backupSwitch.click();
+  await expect(toast).toHaveText('Could not stop monitoring the disk. settings are read-only');
+  await expect(diskMessage).toHaveText('settings are read-only');
   await expect(backupSwitch).toBeChecked();
+  await page.screenshot({
+    path: test.info().outputPath('hs2-vjpvcg-settings-refused-medium.png'),
+    animations: 'disabled',
+  });
+  await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(toast).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await diskMessage.scrollIntoViewIfNeeded();
+  await expect(diskMessage).toHaveText('settings are read-only');
+  await expect(backupSwitch).toBeInViewport();
+  await expect(backupSwitch).toBeChecked();
+  await expect(store).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath('hs2-vjpvcg-settings-refused-phone.png') });
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  // Retrying accepts the write, clears the inline failure and updates the switch.
   await backupSwitch.uncheck();
-  await expect.poll(() => requests.at(-1)).toBe(`PUT {"id":"${backup}","monitor":false}`);
+  await expect(toast).toHaveText('Disk monitoring disabled.');
+  await expect(diskMessage).toBeEmpty();
   await expect(backupSwitch).not.toBeChecked();
+  expect(requests.filter((request) => request.startsWith('PUT'))).toEqual([
+    `PUT {"id":"${backup}","monitor":false}`,
+    `PUT {"id":"${backup}","monitor":false}`,
+  ]);
+  await page.screenshot({
+    path: test.info().outputPath('hs2-vjpvcg-settings-ignore-wide.png'),
+    animations: 'disabled',
+  });
 
   // Add Disk… asks for a path in a dialog: a path on no volume keeps the dialog and the typed path and
   // says why; a real one adds its volume and closes.
