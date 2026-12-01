@@ -2807,7 +2807,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   overflow recovery, and bounded delivery queue. A bridge that rejects or does not answer the
   multiplexed upgrade falls back to the existing direct project WebSockets. A dropped shared socket
   closes each virtual project socket, so each transport replays from its own cursor before
-  subscribing again. Cross-project delivery and cursors remain isolated.
+  subscribing again. An upstream `overflow` frame reaches each project that shares
+  that upstream. The main-thread or worker transport obtains a fresh cursor and rebuilds
+  that project's projection before resubscribing (HS2-8H4ZTX). Cross-project delivery
+  and cursors remain isolated.
   With the off-by-default `hotsheet.change-stream-worker` local setting, a SharedWorker
   runs the transports for every open project across tabs of one origin when supported
   (`HS2-NP7R42`). Each tab has its own port, transport state, cursor, delivery queue, and

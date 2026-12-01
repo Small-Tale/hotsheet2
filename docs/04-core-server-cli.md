@@ -677,6 +677,10 @@ Responsibilities:
   is interrupted without receiving an event, the empty page returns the cursor
   from its initial ring read. The next poll can replay changes published after
   that read (HS2-7N9VWN).
+  If a WebSocket subscriber falls behind its live buffer, the server sends the
+  literal text frame `overflow` before closing the socket (HS2-8H4ZTX). The frame
+  carries no cursor or event data. The client obtains a fresh cursor from
+  `/ws/poll`, rebuilds its projection, and then subscribes again.
   Every authenticated HTTP response carries `X-Hotsheet-Change-Cursor`, the replay
   cursor read before its handler ran (HS2-SQKJYG). A change after that cursor may be
   missing from the response, so a client whose read was stamped below its stream's

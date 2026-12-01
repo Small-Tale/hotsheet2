@@ -428,7 +428,18 @@ async fn ws_loop(
                 }
             }
             event = rx.recv() => {
-                let Ok(event) = event else { break; };
+                let event = match event {
+                    Ok(event) => event,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        // The cursorless control frame tells clients to rebuild from a fresh cursor
+                        // before reopening this stream (HS2-8H4ZTX).
+                        if socket.send(Message::Text("overflow".into())).await.is_ok() {
+                            let _ = socket.send(Message::Close(None)).await;
+                        }
+                        break;
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                };
                 // Pairing-request events reach only device managers (HS2-BZHMEV).
                 if let Some((state, headers)) = &remote {
                     if !crate::routes::remote_auth::event_visible(state, headers, false, true, &event) {
@@ -639,6 +650,35 @@ mod poll_tests {
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn hs2_8h4ztx_lagged_sync_socket_signals_overflow_before_closing() {
+        use futures_util::StreamExt as _;
+        use tokio_tungstenite::tungstenite::Message;
+
+        let (_dir, state, router) = fixture();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let (mut socket, _) =
+            tokio_tungstenite::connect_async(format!("ws://{address}/ws/sync?secret={SECRET}"))
+                .await
+                .unwrap();
+        // On this single-threaded runtime the live receiver cannot drain the burst.
+        for _ in 0..1_024 {
+            state.emit(change_event());
+        }
+        let (signal, close) = tokio::time::timeout(Duration::from_secs(2), async {
+            let signal = socket.next().await.unwrap().unwrap();
+            let close = socket.next().await.unwrap().unwrap();
+            (signal, close)
+        })
+        .await
+        .expect("lagged socket signals overflow and closes");
+        assert_eq!(signal, Message::Text("overflow".into()));
+        assert_eq!(close, Message::Close(None));
+        server.abort();
     }
 
     #[tokio::test]

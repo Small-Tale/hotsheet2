@@ -33,7 +33,7 @@ class FakeSocket extends EventTarget {
   }
   message(value: unknown) {
     const event = new Event('message') as MessageEvent;
-    Object.defineProperty(event, 'data', { value: JSON.stringify(value) });
+    Object.defineProperty(event, 'data', { value: typeof value === 'string' ? value : JSON.stringify(value) });
     this.dispatchEvent(event);
   }
   close() {
@@ -245,6 +245,73 @@ describe('project change long polling', () => {
 });
 
 describe('project change WebSocket stream', () => {
+  it('rebuilds at a fresh cursor after a socket overflows during catch-up (HS2-8H4ZTX)', async () => {
+    const catchup = deferred<PollResponse>(),
+      pollEvents = vi
+        .fn()
+        .mockResolvedValueOnce(response(4))
+        .mockReturnValueOnce(catchup.promise)
+        .mockRejectedValueOnce(new Error('fresh cursor unavailable'))
+        .mockResolvedValueOnce(response(20))
+        .mockResolvedValueOnce(response(20));
+    const refresh = vi.fn().mockResolvedValue(undefined),
+      onEvents = vi.fn().mockResolvedValue(undefined),
+      onResync = vi.fn().mockResolvedValue(undefined),
+      onError = vi.fn(),
+      wait = vi.fn().mockResolvedValue(undefined),
+      sockets: FakeSocket[] = [];
+    const stop = startProjectChangeStream({
+      client: { pollEvents, changeWebSocketUrl: () => 'ws://localhost/project/ws/sync' },
+      refresh,
+      onEvents,
+      onResync,
+      onError,
+      shouldRefresh: () => false,
+      wait,
+      openWebSocket: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        queueMicrotask(() => {
+          socket.open();
+        });
+        return socket as unknown as WebSocket;
+      },
+    });
+    try {
+      await vi.waitFor(() => {
+        expect(pollEvents).toHaveBeenCalledTimes(2);
+      });
+      sockets[0].message({ cursor: 5, store: 'local', kind: 'updated', id: '01', slug: 'HS2-ONE' });
+      sockets[0].message('overflow');
+      sockets[0].close();
+      catchup.resolve(response(5, 'updated'));
+
+      await vi.waitFor(() => {
+        expect(pollEvents).toHaveBeenCalledTimes(5);
+      });
+      expect(pollEvents.mock.calls.map(([since]) => since)).toEqual([undefined, 4, undefined, undefined, 20]);
+      expect(onResync.mock.calls).toEqual([
+        ['initial', 4],
+        ['overflow', 20],
+      ]);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(onEvents).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(new Error('fresh cursor unavailable'));
+      expect(wait.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([500, 500]);
+      expect(sockets).toHaveLength(2);
+
+      const updated = { cursor: 21, store: 'local', kind: 'updated', id: '02', slug: 'HS2-TWO' };
+      sockets[1].message(updated);
+      await vi.waitFor(() => {
+        expect(onEvents).toHaveBeenCalledExactlyOnceWith({ cursor: 21, events: [updated], overflow: false });
+      });
+    } finally {
+      stop();
+      catchup.resolve(response(4));
+    }
+  });
+
   it('uses one handshake and one subscribe-race replay while an idle socket stays open', async () => {
     const pollEvents = vi.fn().mockResolvedValueOnce(response(4)).mockResolvedValueOnce(response(4));
     const refresh = vi.fn().mockResolvedValue(undefined),

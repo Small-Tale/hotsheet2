@@ -333,6 +333,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
   void (async () => {
     let cursor: number | undefined = options.resume?.cursor,
       reconnecting = options.resume !== undefined,
+      rebuildAfterOverflow = false,
       retryDelay = retryMs;
     const nap = napper(controller.signal, options.wake, () => {
       retryDelay = retryMs;
@@ -351,14 +352,20 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           const handshake = await poll(undefined);
           if (wasAborted(controller.signal)) return;
           cursor = handshake.cursor;
-          await sink.resync(reconnecting ? 'reconnect' : 'initial', cursor);
-          if (wasAborted(controller.signal)) return;
-          if (reconnecting) await consume(handshake, true);
+          if (rebuildAfterOverflow) {
+            await consume({ ...handshake, overflow: true }, true);
+            rebuildAfterOverflow = false;
+          } else {
+            await sink.resync(reconnecting ? 'reconnect' : 'initial', cursor);
+            if (wasAborted(controller.signal)) return;
+            if (reconnecting) await consume(handshake, true);
+          }
           reconnecting = false;
           retryDelay = retryMs;
         } catch (reason) {
           if (wasAborted(controller.signal)) return;
           options.onError?.(reason);
+          if (rebuildAfterOverflow) cursor = undefined;
           reconnecting = true;
           await wait(retryDelay, nap.start());
           if (!nap.woke()) retryDelay = Math.min(Math.max(retryDelay * 2, retryMs), maxRetryMs);
@@ -367,11 +374,12 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
       }
 
       let liveSince: number | undefined;
-      const outcome = await new Promise<{ reason?: unknown }>((resolve) => {
+      const outcome = await new Promise<{ reason: unknown; overflowed: boolean }>((resolve) => {
         let activeSocket: WebSocket | undefined,
           ready = false,
           settled = false,
-          failed = false;
+          failed = false,
+          overflowed = false;
         const queued: unknown[] = [];
         let processing = Promise.resolve();
         const finish = (reason?: unknown) => {
@@ -380,11 +388,11 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           globalThis.clearTimeout(openTimer);
           controller.signal.removeEventListener('abort', abort);
           void processing.finally(() => {
-            resolve(reason ? { reason } : {});
+            resolve({ reason, overflowed });
           });
         };
         const fail = (reason: unknown) => {
-          if (failed) return;
+          if (failed || overflowed) return;
           failed = true;
           options.onError?.(reason);
           const shouldClose = activeSocket?.readyState === 0 || activeSocket?.readyState === 1;
@@ -392,6 +400,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           if (shouldClose) activeSocket?.close();
         };
         const accept = async (raw: unknown) => {
+          if (overflowed) return;
           const event = await changeEventFromMessage(raw);
           if (event.cursor === undefined) {
             if (event.kind !== 'announce') throw new Error('Project change WebSocket event is not replayable.');
@@ -429,6 +438,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
             processing = processing
               .then(async () => {
                 const catchup = await poll(cursor, 0);
+                if (overflowed) return;
                 cursor = catchup.cursor;
                 await consume(catchup);
                 ready = true;
@@ -440,7 +450,13 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           { once: true },
         );
         activeSocket.addEventListener('message', (event) => {
-          if (ready) enqueue(event.data);
+          if (settled) return;
+          if (event.data === 'overflow') {
+            // HS2-8H4ZTX: the server has lost live events. Mark the reset even during catch-up.
+            overflowed = true;
+            finish();
+            activeSocket.close();
+          } else if (ready) enqueue(event.data);
           else queued.push(event.data);
         });
         activeSocket.addEventListener(
@@ -459,6 +475,12 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
         );
       });
       if (wasAborted(controller.signal)) return;
+      if (outcome.overflowed) {
+        rebuildAfterOverflow = true;
+        cursor = undefined;
+        await wait(retryMs, nap.start());
+        continue;
+      }
       reconnecting = true;
       if (!outcome.reason) options.onError?.(new Error('Project change WebSocket closed.'));
       // A socket that served live for a while was healthy: replay and reconnect promptly.

@@ -251,6 +251,8 @@ describe('terminal WebSocket bridge', () => {
     upstream.on('connection', (socket, request) => {
       upstreamUrl = request.url ?? '';
       socket.send(JSON.stringify({ cursor: 1, store: 'local', kind: 'created', id: '01', slug: 'HS2-ONE' }));
+      socket.send('overflow');
+      socket.close();
     });
     const upstreamPort = await listen(upstreamHttp),
       bridgeHttp = createServer();
@@ -263,12 +265,14 @@ describe('terminal WebSocket bridge', () => {
     const bridgePort = await listen(bridgeHttp),
       browserUrl = `ws://127.0.0.1:${bridgePort}/__hotsheet/project-api/project/ws/sync`;
     expect(browserUrl).not.toContain('secret');
-    const client = new WebSocket(browserUrl);
-    const [frame] = await once(client, 'message');
-    expect(JSON.parse(frame.toString())).toMatchObject({ cursor: 1, kind: 'created' });
-    expect(upstreamUrl).toBe('/ws/sync?secret=server-only');
-    client.close();
+    const client = new WebSocket(browserUrl),
+      frames: string[] = [];
+    client.on('message', (data) => frames.push(webSocketRawText(data)));
     await once(client, 'close');
+    expect(frames).toHaveLength(2);
+    expect(JSON.parse(frames[0])).toMatchObject({ cursor: 1, kind: 'created' });
+    expect(frames[1]).toBe('overflow');
+    expect(upstreamUrl).toBe('/ws/sync?secret=server-only');
   });
 
   it('uses one upstream for two checkouts and routes each store to its project', async () => {
@@ -352,6 +356,58 @@ describe('terminal WebSocket bridge', () => {
     expect(frames.at(-1)).toMatchObject({ project: 'b', type: 'event' });
     browser.close();
     await once(browser, 'close');
+  });
+
+  it('delivers overflow before closing each affected shared subscription (HS2-8H4ZTX)', async () => {
+    const upstreamHttp = createServer(),
+      upstream = new WebSocketServer({ server: upstreamHttp }),
+      bridgeHttp = createServer(),
+      upstreams = new Map<WebSocket, string[]>();
+    servers.push(upstream, upstreamHttp, bridgeHttp);
+    upstream.on('connection', (socket, request) => {
+      upstreams.set(socket, new URL(request.url ?? '/', 'http://localhost').searchParams.getAll('checkout'));
+      socket.on('close', () => upstreams.delete(socket));
+    });
+    const upstreamPort = await listen(upstreamHttp);
+    installProjectWebSocketBridge(
+      { httpServer: bridgeHttp },
+      () => undefined,
+      (project, client) => `ws://127.0.0.1:${upstreamPort}/ws/sync?checkout=${project}&client=${client}`,
+      (project) => [project],
+    );
+    const bridgePort = await listen(bridgeHttp),
+      browser = new WebSocket(`ws://127.0.0.1:${bridgePort}${CHANGE_WS_MUX_PATH}`),
+      frames: ChangeWsMessage[] = [],
+      subscriptions = [
+        ['a', 1],
+        ['b', 2],
+      ] as const;
+    browser.on('message', (data) => frames.push(JSON.parse(webSocketRawText(data)) as ChangeWsMessage));
+    await once(browser, 'open');
+    for (const [project, subscription] of subscriptions) {
+      browser.send(JSON.stringify({ version: 2, type: 'subscribe', project, client: 'tab', subscription }));
+    }
+    await vi.waitFor(() => {
+      expect(frames.filter((frame) => frame.type === 'subscribed')).toHaveLength(2);
+      expect([...upstreams.values()]).toEqual([['a', 'b']]);
+    });
+    const [shared] = upstreams.keys();
+    shared.send('overflow');
+    shared.close();
+    await vi.waitFor(() => {
+      expect(frames.filter((frame) => frame.type === 'closed')).toHaveLength(2);
+    });
+    for (const [project, subscription] of subscriptions) {
+      expect(frames.filter((frame) => frame.project === project)).toEqual([
+        { version: 2, type: 'subscribed', project, client: 'tab', subscription },
+        { version: 2, type: 'event', project, client: 'tab', subscription, data: 'overflow' },
+        { version: 2, type: 'closed', project, client: 'tab', subscription },
+      ]);
+    }
+    expect(browser.readyState).toBe(WebSocket.OPEN);
+    const closed = once(browser, 'close');
+    browser.close();
+    await closed;
   });
 
   it('uses current store memberships for live add, relink, remove, and shared-store delivery', async () => {

@@ -8,6 +8,12 @@ snapshot cursor, then replays the retained change once at the next poll.
 `hs2_7n9vwn_poll_preserves_overflow_recovery` covers a lagged receiver and a
 request whose cursor is older than the retained ring.
 
+HS2-8H4ZTX covers the real `/ws/sync` overflow frame before close in
+`crates/hotsheet-server/src/routes/store_scoped.rs`. The direct and grouped
+bridge cases in `clients/web/src/terminal-ws-bridge.test.ts` preserve delivery.
+`clients/web/src/project-change-poll.test.ts` covers overflow during socket
+catch-up, a failed fresh cursor request, projection rebuild and resumed delivery.
+
 HS2-DJ4BX5: `scripts/instruction-policy.test.mjs` requires every tracked ESLint disable
 directive to carry a `-- reason` with an HS2 slug, caps disables per file at the current
 maximum, and rejects `prettier-ignore` directives in every tracked text file. Run-time
