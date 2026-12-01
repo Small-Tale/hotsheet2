@@ -527,6 +527,71 @@ fn refusal<T>(result: Result<T, OrchestrationError>) -> ReadinessError {
 }
 
 #[test]
+fn hs2_t64rya_manual_and_scheduler_refuse_an_unresolved_nested_milestone() {
+    tx!(tx);
+    let t = two(
+        Some(&Opt {
+            automatic: true,
+            ..Opt::on()
+        }),
+        &mut tx,
+    );
+    let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(
+        std::path::Path::new(&t.m.target.root),
+    );
+    let milestone = registry
+        .create("Synthetic prerequisite", None, None)
+        .unwrap();
+    t.m.runtime
+        .readiness_define(
+            &t.owner(),
+            serde_json::from_value(json!({
+                "ticket": {"connection_id": t.m.owner_connection(),
+                    "native_id": t.orchestration.id.to_string()},
+                "target_id": id(1), "connection_id": t.m.target_connection(),
+                "native_id": t.a.id.to_string(),
+                "prerequisites": [{
+                    "kind": "milestone", "target_id": id(1),
+                    "milestone_id": milestone.id, "rule": "closed"
+                }],
+            }))
+            .unwrap(),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+
+    assert_eq!(
+        refusal(t.dispatch_b(&mut tx)),
+        ReadinessError::ProvisionalRefused
+    );
+    assert_eq!(
+        t.audited("provisional_dispatch"),
+        [(
+            AuditOutcome::Denied,
+            Some("milestone_not_speculated".into())
+        )]
+    );
+    let tick = t.tick(&mut tx);
+    let [unplaced] = &tick.view.schedule.unplaced[..] else {
+        panic!("one deferred work item");
+    };
+    assert_eq!(
+        (unplaced.reason.code(), unplaced.detail.as_deref()),
+        ("speculation_refused", Some("milestone_not_speculated"))
+    );
+    assert!(tick.outcomes.is_empty());
+    assert!(t.sessions.calls().is_empty());
+    assert!(t.status().work.is_empty());
+    assert!(t.events(&t.step_b).is_empty());
+    let runs = t.m.runtime.run_list(&t.owner(), false).unwrap();
+    let [prerequisite] = runs.as_slice() else {
+        panic!("one prerequisite run");
+    };
+    assert_eq!(prerequisite.run_id, t.run_a);
+}
+
+#[test]
 fn hs2_jsf985_without_the_opt_in_dispatch_scheduling_and_output_are_unchanged() {
     tx!(tx);
     // No policy at all, then a policy that places automatically and does not opt in.

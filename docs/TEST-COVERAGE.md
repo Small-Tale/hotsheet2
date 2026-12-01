@@ -5262,6 +5262,13 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
 
 ### Orchestration provisional work across targets (HS2-JSF985)
 
+- HS2-T64RYA pins direct and nested milestone refusal in
+  `crates/hotsheet-ticketing/src/orchestration/provisional_tests.rs # hs2_t64rya_*`
+  with registry closure, member verdicts, incomplete membership, cycles and
+  qualified ticket identity. The runtime case in
+  `crates/hotsheet-cli/src/orchestration/tests/provisional.rs # hs2_t64rya_manual_and_scheduler_refuse_an_unresolved_nested_milestone`
+  checks the same refusal for manual dispatch and automatic placement, with no
+  dependent run, session, or provisional record.
 - `provisional_tests.rs` (core) is a table over who allows speculation: the allowed
   case with its base, and one change at a time for the orchestration policy, each
   target override, each target's own setting (off and unknown), the opt-out tag on

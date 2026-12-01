@@ -5061,6 +5061,11 @@ projects the plan onto that rule's input and calls `blocker_readiness`.
 
 What the rule cannot know is decided first, and an unknown is a refusal:
 
+- **Milestones.** A milestone prerequisite must already hold under its own rule.
+  An unresolved milestone on the step or beneath an unresolved ticket prerequisite
+  refuses speculative work with `milestone_not_speculated` (HS2-T64RYA). A milestone
+  with provisional members still waits for the required member verdicts. The
+  `closed` rule uses the registry's completed closure.
 - **Both policies.** The orchestration policy must allow speculation for the working
   target and for each prerequisite's target (`speculation.allowed`, or the target
   entry's own `speculation`). Each of those target projects must also opt in itself,

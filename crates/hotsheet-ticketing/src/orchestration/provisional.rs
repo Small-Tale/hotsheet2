@@ -17,7 +17,7 @@
 //! The module also holds the machine-local file the runtime keeps its ledger in.
 //! The ledger itself is `hotsheet_cli::coordination::speculation::SpeculationLedger`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use hotsheet_model::{Note, NoteKind, StartedPhase, Status, Ticket, Timestamp, Ulid};
@@ -283,6 +283,35 @@ impl GateProbe for Probe<'_> {
     }
 }
 
+/// Follow unresolved ticket edges using the same qualified plan graph as readiness.
+fn unresolved_nested_milestone<'a>(
+    key: &TicketKey,
+    steps: &BTreeMap<TicketKey, &'a [Prerequisite]>,
+    facts: &PlanFacts,
+) -> Option<&'a Prerequisite> {
+    let mut pending = vec![key.clone()];
+    let mut visited = BTreeSet::new();
+    while let Some(ticket) = pending.pop() {
+        let canonical = facts.sites.canonical(&ticket);
+        let Some(prerequisites) = steps.get(&canonical) else {
+            continue;
+        };
+        if !visited.insert(canonical) {
+            continue;
+        }
+        for prerequisite in prerequisites.iter() {
+            if matches!(verdict(prerequisite, facts), Verdict::Satisfied) {
+                continue;
+            }
+            if matches!(prerequisite, Prerequisite::Milestone { .. }) {
+                return Some(prerequisite);
+            }
+            pending.extend(prerequisite.ticket_key());
+        }
+    }
+    None
+}
+
 /// The provisional rule's answer for every step at the `provisional` level, by step
 /// id. Pure: the same answers, facts and inputs give the same result.
 pub fn provisional_standings(
@@ -292,6 +321,15 @@ pub fn provisional_standings(
 ) -> BTreeMap<String, ProvisionalStanding> {
     let policy = inputs.policy;
     let mut projection = Projection::new(answers, facts);
+    let qualified_steps = answers
+        .iter()
+        .map(|answer| {
+            (
+                facts.sites.ticket_key(&answer.step.target),
+                answer.step.prerequisites.as_slice(),
+            )
+        })
+        .collect();
     let mut standings = BTreeMap::new();
     for answer in answers {
         if answer.level != ReadinessLevel::Provisional {
@@ -430,6 +468,11 @@ pub fn provisional_standings(
                     }
                 },
             };
+            // HS2-T64RYA: unresolved milestone edges cannot enter the ticket projection.
+            if let Some(nested) = unresolved_nested_milestone(&key, &qualified_steps, facts) {
+                refusal = Some(("milestone_not_speculated", nested));
+                break;
+            }
             for part in parts {
                 let Some(id) = projection.ticket(&part) else {
                     continue;

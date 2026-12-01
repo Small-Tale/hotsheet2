@@ -166,6 +166,171 @@ fn target_policy(n: u128, speculation: Option<bool>) -> TargetPolicy {
     }
 }
 
+fn milestone(rule: MilestoneRule) -> Prerequisite {
+    Prerequisite::Milestone {
+        target_id: id(1),
+        milestone_id: "MS-SYNTHETIC".into(),
+        rule,
+        gates: (rule == MilestoneRule::MembersFinished).then_some(GateRequirement::Ci),
+    }
+}
+
+fn milestone_observation(state: &str, closed_reason: Option<&str>) -> MilestoneSeen {
+    MilestoneSeen {
+        at_ms: 10,
+        state: state.into(),
+        closed_reason: closed_reason.map(Into::into),
+        title: None,
+        due_on: None,
+        member_count: 0,
+        members: Vec::new(),
+        unavailable: Vec::new(),
+    }
+}
+
+#[test]
+fn hs2_t64rya_nested_closed_milestone_uses_the_registry_verdict() {
+    let mut f = Fixture::new();
+    let prerequisite = milestone(MilestoneRule::Closed);
+    let key = prerequisite.milestone_key().unwrap();
+    f.steps.push(step(1, &f.a, vec![prerequisite.clone()]));
+    let cases = [
+        (None, false),
+        (Some(milestone_observation("open", None)), false),
+        (
+            Some(milestone_observation("closed", Some("not_planned"))),
+            false,
+        ),
+        (
+            Some(milestone_observation("closed", Some("completed"))),
+            true,
+        ),
+    ];
+    for (observed, allowed) in cases {
+        f.facts.milestones.insert(
+            key.clone(),
+            MilestoneFacts {
+                observed,
+                unreachable: None,
+            },
+        );
+        let standing = f.standing(2);
+        assert_eq!(standing.allowed, allowed);
+        assert_eq!(
+            standing.refusal.as_deref(),
+            (!allowed).then_some("milestone_not_speculated")
+        );
+        assert_eq!(
+            standing.refused_prerequisite.as_ref(),
+            (!allowed).then_some(&prerequisite)
+        );
+    }
+}
+
+#[test]
+fn hs2_t64rya_direct_and_nested_member_milestones_require_the_shared_verdict() {
+    let mut f = Fixture::new();
+    let prerequisite = milestone(MilestoneRule::MembersFinished);
+    let key = prerequisite.milestone_key().unwrap();
+    let member = RunTarget {
+        connection_id: "members".into(),
+        ..ticket(1, "M")
+    };
+    let member_key = ticket_key(&member);
+    let mut observed = milestone_observation("open", None);
+    observed.member_count = 1;
+    observed.members.push(MilestoneMemberSeen {
+        connection_id: member.connection_id,
+        native_id: member.native_id,
+        status: "started".into(),
+        slug: None,
+    });
+    f.facts.milestones.entry(key.clone()).or_default().observed = Some(observed.clone());
+    f.facts
+        .tickets
+        .insert(member_key.clone(), seen("started", Some(false)));
+    f.facts
+        .gates
+        .insert(member_key.clone(), gate(GateState::Pending, &['c']));
+
+    f.steps[0].prerequisites = vec![prerequisite.clone()];
+    assert_eq!(
+        f.standing(2).refusal.as_deref(),
+        Some("milestone_not_speculated")
+    );
+    f.steps[0].prerequisites = vec![ci(&f.a)];
+    f.steps.push(step(1, &f.a, vec![prerequisite]));
+    assert_eq!(
+        f.standing(2).refusal.as_deref(),
+        Some("milestone_not_speculated")
+    );
+
+    f.facts
+        .gates
+        .insert(member_key.clone(), gate(GateState::Failed, &['c']));
+    assert!(!f.standing(2).allowed);
+    f.facts
+        .tickets
+        .insert(member_key.clone(), seen("completed", Some(false)));
+    f.facts
+        .gates
+        .insert(member_key, gate(GateState::Passed, &['c']));
+    assert!(f.standing(2).allowed);
+
+    let mut unavailable = observed.clone();
+    unavailable.unavailable.push("other".into());
+    let mut duplicate = observed.clone();
+    duplicate.member_count = 2;
+    duplicate.members.push(duplicate.members[0].clone());
+    let mut incomplete = observed.clone();
+    incomplete.members.clear();
+    let mut oversized = observed;
+    oversized.member_count = u32::try_from(MAX_MILESTONE_MEMBERS + 1).unwrap();
+    oversized.members = (0..MAX_MILESTONE_MEMBERS)
+        .map(|n| MilestoneMemberSeen {
+            connection_id: "members".into(),
+            native_id: format!("member-{n}"),
+            status: "completed".into(),
+            slug: None,
+        })
+        .collect();
+    for seen in [unavailable, duplicate, incomplete, oversized] {
+        f.facts.milestones.get_mut(&key).unwrap().observed = Some(seen);
+        assert_eq!(
+            f.standing(2).refusal.as_deref(),
+            Some("milestone_not_speculated")
+        );
+    }
+}
+
+#[test]
+fn hs2_t64rya_nested_walk_uses_qualified_tickets_and_ends_cycles() {
+    let mut f = Fixture::new();
+    let other_source = RunTarget {
+        connection_id: "other".into(),
+        ..f.a.clone()
+    };
+    let other_target = ticket(3, &f.a.native_id);
+    let prerequisite = milestone(MilestoneRule::Closed);
+    f.steps
+        .push(step(3, &other_source, vec![prerequisite.clone()]));
+    f.steps
+        .push(step(4, &other_target, vec![prerequisite.clone()]));
+    assert!(f.standing(2).allowed);
+
+    let c = ticket(1, "C");
+    f.facts
+        .tickets
+        .insert(ticket_key(&c), seen("started", Some(false)));
+    f.facts
+        .gates
+        .insert(ticket_key(&c), gate(GateState::Pending, &['c']));
+    f.steps.push(step(1, &f.a, vec![ci(&c)]));
+    f.steps
+        .push(step(5, &c, vec![ci(&f.a), prerequisite.clone()]));
+    assert_eq!(f.standing(2).refused_prerequisite, Some(prerequisite));
+}
+
 #[test]
 fn hs2_j3zdsv_projection_keeps_equal_sha_gates_on_their_qualified_tickets() {
     for (project, connection) in [(3, "tickets"), (1, "other-tickets")] {
