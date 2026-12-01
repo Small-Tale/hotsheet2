@@ -330,6 +330,13 @@ becomes stale at its reset or after 15 minutes, whichever comes first. An availa
 change stream signals a new cached snapshot. No model turns or repeating browser requests
 are required.
 
+Codex `token_activity` reports account-wide totals and daily buckets separately from
+subscription limits (HS2-R9N7D0). The same bounded observer reads account activity at
+startup, reconnect and a change of account. During active use, a native allowance event
+can refresh activity at most once every five minutes. An idle connection sends no activity
+requests and the last observation ages to stale after 15 minutes. Fields keep their reported tokens,
+seconds, days and dates. A null metric is unavailable, while a reported zero is a reading.
+
 This slice covers the default native credential binding. Claude status-line data
 (HS2-B93V1H), API-key billing and throughput (HS2-CAJY7Q), and independently bound
 profiles (HS2-62M866) remain tracked under HS2-YF1NRT.

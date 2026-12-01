@@ -3746,6 +3746,15 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   and one shared live invalidation for each changed sample. An injected lifecycle test
   covers the idle probe before the daemon starts, its first subsequent reading, and shutdown.
 
+### Codex account token activity (HS2-R9N7D0)
+
+- The numeric parser preserves zero versus null, seconds, days and valid daily buckets.
+  Synthetic RPC tests cover shared auth, service-backed auth without account details,
+  unsupported API auth and older servers, plus account changes during and between reads.
+- The authenticated host snapshot test covers activity freshness and duplicate event
+  suppression. The idle probe and daemon attachment test checks both activity and allowance
+  readings across reconnect. Local and paired CLI and MCP share the same host read.
+
 ### Active Codex Work usage (HS2-NFQ1NK)
 
 - Behavior: exact-session CLI refresh and CLI/MCP renewal capture numeric usage before release; opening the Timeline refetches it. Response checkpoints preserve idempotence across refresh, release, and restart, while ambiguous or expired claim windows fail closed.

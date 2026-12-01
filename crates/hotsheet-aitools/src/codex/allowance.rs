@@ -7,18 +7,23 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::provider_usage::account_activity::AccountTokenActivity;
 use hotsheet_ticketing::provider_usage::{SubscriptionAllowance, UsageAvailability};
 use serde_json::{Value, json};
 
-use super::{CodexAppServer, Inner, StdioTransport, UdsWsTransport, codex_control_socket_path};
+use super::{
+    CodexAppServer, Inner, RpcReply, StdioTransport, UdsWsTransport, codex_control_socket_path,
+};
 use crate::provider_usage::{
     CodexAllowanceAuth, CodexAllowanceUpdate, codex_allowance_auth, codex_allowance_read,
     codex_allowance_update,
 };
 
+mod activity;
+
 const MAX_QUEUED_UPDATES: usize = 64;
 const REQUEST_LIMIT: Duration = Duration::from_secs(3);
-const PROBE_LIMIT: Duration = Duration::from_secs(10);
+const PROBE_LIMIT: Duration = Duration::from_secs(13);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CodexAllowanceReading {
@@ -37,6 +42,21 @@ impl CodexAllowanceReading {
             allowance: SubscriptionAllowance::default(),
             chatgpt_authenticated: false,
             sequence,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodexAccountReadings {
+    pub subscription: CodexAllowanceReading,
+    pub activity: AccountTokenActivity,
+}
+
+impl CodexAccountReadings {
+    fn unavailable(sequence: u64) -> Self {
+        Self {
+            subscription: CodexAllowanceReading::empty(UsageAvailability::Unavailable, sequence),
+            activity: AccountTokenActivity::empty(UsageAvailability::Unavailable),
         }
     }
 }
@@ -95,10 +115,10 @@ impl CodexAppServer {
 
     /// An idle read from the configured default profile using the standard bounded probe
     /// process. The caller owns authentication and never receives raw provider output.
-    pub fn probe_subscription_allowance(
+    pub fn probe_account_readings(
         program: &str,
         identity_policy: Option<&str>,
-    ) -> Option<CodexAllowanceReading> {
+    ) -> Option<CodexAccountReadings> {
         if !crate::model_catalog::ai_tool_probes_enabled() {
             return None;
         }
@@ -108,7 +128,7 @@ impl CodexAppServer {
             StdioTransport::spawn_probe(program.to_str()?, workspace.path(), &[], PROBE_LIMIT)
                 .ok()?;
         let app = Self::connect_probe(transport, REQUEST_LIMIT).ok()?;
-        Some(app.read_subscription_allowance())
+        Some(app.read_account_readings())
     }
 
     /// Subscribe before the initial allowance read so an update arriving between its reply
@@ -138,6 +158,32 @@ impl CodexAppServer {
         else {
             return CodexAllowanceReading::empty(UsageAvailability::Unavailable, initial);
         };
+        self.read_subscription_for(&auth)
+    }
+
+    /// Refresh two independent measurements without mixing authentication generations.
+    pub fn read_account_readings(&self) -> CodexAccountReadings {
+        let observations = &self.inner.allowance_observations;
+        let initial = observations.last_account_change.load(Ordering::Acquire);
+        let Ok(auth) = self
+            .inner
+            .request_reply("account/read", json!({ "refreshToken": false }))
+        else {
+            return CodexAccountReadings::unavailable(initial);
+        };
+        let subscription = self.read_subscription_for(&auth);
+        let activity = self.read_account_token_activity(&auth);
+        if observations.last_account_change.load(Ordering::Acquire) > auth.allowance_sequence {
+            return CodexAccountReadings::unavailable(auth.allowance_sequence);
+        }
+        CodexAccountReadings {
+            subscription,
+            activity,
+        }
+    }
+
+    fn read_subscription_for(&self, auth: &RpcReply) -> CodexAllowanceReading {
+        let observations = &self.inner.allowance_observations;
         match codex_allowance_auth(&auth.body) {
             Some(CodexAllowanceAuth::ChatGpt) => {}
             Some(CodexAllowanceAuth::Unsupported) => {

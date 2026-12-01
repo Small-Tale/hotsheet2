@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod account_activity;
+
 /// The freshness window for a passive observation when no earlier provider reset applies.
 const MAX_OBSERVATION_AGE_MS: u64 = 15 * 60 * 1_000;
 
@@ -114,6 +116,8 @@ pub struct ProviderAccountUsage {
     pub account: String,
     pub availability: UsageAvailability,
     pub subscription: SubscriptionAllowance,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_activity: Option<account_activity::AccountTokenActivity>,
 }
 
 impl ProviderAccountUsage {
@@ -131,6 +135,9 @@ impl ProviderAccountUsage {
                     window.availability_at(now_ms)
                 };
             }
+        }
+        if let Some(activity) = self.token_activity.as_mut() {
+            activity.refresh_availability(now_ms);
         }
     }
 }

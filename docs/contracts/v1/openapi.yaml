@@ -37105,6 +37105,55 @@ components:
                 observed_at_ms:
                   type: integer
                   minimum: 0
+        token_activity:
+          description:
+            Codex account token activity, separate from subscription allowance and session context (HS2-R9N7D0).
+          $ref: '#/components/schemas/ProviderAccountTokenActivity'
+    ProviderAccountTokenActivity:
+      type: object
+      required: [availability, observed_at_ms, summary, daily_usage_buckets]
+      additionalProperties: false
+      properties:
+        availability:
+          type: string
+          enum: [available, stale, unavailable, unsupported]
+        observed_at_ms:
+          type: [integer, 'null']
+          minimum: 0
+        summary:
+          type: object
+          required:
+            [lifetime_tokens, peak_daily_tokens, longest_running_turn_seconds, current_streak_days, longest_streak_days]
+          additionalProperties: false
+          properties:
+            lifetime_tokens:
+              type: [integer, 'null']
+              minimum: 0
+            peak_daily_tokens:
+              type: [integer, 'null']
+              minimum: 0
+            longest_running_turn_seconds:
+              type: [integer, 'null']
+              minimum: 0
+            current_streak_days:
+              type: [integer, 'null']
+              minimum: 0
+            longest_streak_days:
+              type: [integer, 'null']
+              minimum: 0
+        daily_usage_buckets:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [start_date, tokens]
+            additionalProperties: false
+            properties:
+              start_date:
+                type: string
+                format: date
+              tokens:
+                type: integer
+                minimum: 0
     ProviderAllowanceBucket:
       type: object
       additionalProperties: false

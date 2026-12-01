@@ -1416,6 +1416,14 @@ binding. The host honors `HOTSHEET_AI_TOOL_PROBES=off`. See the cached headless 
 
 [Codex App Server allowance API](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
 
+The Codex App Server source also reads account-wide token activity with `account/usage/read`
+(HS2-R9N7D0). The App Server determines support when its account read omits account details.
+API-key, Bedrock and older App Servers without this method report
+unsupported. Scope changes discard measurements from the earlier binding. The host snapshot
+keeps provider totals separate from a conversation's context.
+
+[Codex App Server token activity](https://learn.chatgpt.com/docs/app-server#7-token-usage-chatgpt)
+
 Use `hotsheet-cli terminal message <terminal-id> --text "Your message"` against the local
 server to message a capable session (HS2-NN6EXP). It uses the authenticated
 `POST /connections/{id}/message` operation and reports unavailable or unreachable sessions.

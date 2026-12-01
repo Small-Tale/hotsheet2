@@ -4,6 +4,9 @@ Provider subscription readings are defined in `crates/hotsheet-ticketing/src/pro
 `crates/hotsheet-aitools/src/provider_usage.rs` maps sanitized provider values, and
 `codex/allowance.rs` handles the read/update RPC sequence. The server cache and live
 invalidation are in `crates/hotsheet-server/src/provider_usage.rs` (HS2-81BSTR).
+`crates/hotsheet-ticketing/src/provider_usage/account_activity.rs` defines account token totals
+and daily buckets. `crates/hotsheet-aitools/src/codex/allowance/activity.rs` parses the Codex
+account activity RPC under the observer's auth scope (HS2-R9N7D0).
 
 `scripts/check.sh` runs `scripts/local-gate.mjs`, reusing the HS2-FCCRCK
 `scripts/gate-plan.mjs` dependency plan and exact-input stage receipts. The

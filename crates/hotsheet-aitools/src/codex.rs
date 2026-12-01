@@ -35,7 +35,8 @@ use crate::procio::StreamChild;
 
 mod allowance;
 pub use allowance::{
-    CodexAllowanceEvent, CodexAllowanceEventKind, CodexAllowanceReading, CodexAllowanceUpdates,
+    CodexAccountReadings, CodexAllowanceEvent, CodexAllowanceEventKind, CodexAllowanceReading,
+    CodexAllowanceUpdates,
 };
 
 /// How a Codex approval ServerRequest is decided (`docs/05` §5.7, HS2-0QGW07 → HS2-Q1F6HV):
@@ -106,6 +107,19 @@ impl Inner {
     }
 
     fn request_reply(&self, method: &str, params: Value) -> Result<RpcReply, AppServerError> {
+        let mut reply = self.request_envelope(method, params)?;
+        if let Some(err) = reply.body.get("error") {
+            return Err(AppServerError::Protocol(format!("{method}: {err}")));
+        }
+        reply.body = reply
+            .body
+            .get_mut("result")
+            .map(Value::take)
+            .unwrap_or(Value::Null);
+        Ok(reply)
+    }
+
+    fn request_envelope(&self, method: &str, params: Value) -> Result<RpcReply, AppServerError> {
         if self.closed.load(Ordering::SeqCst) {
             return Err(AppServerError::Unavailable("connection closed".into()));
         }
@@ -126,17 +140,7 @@ impl Inner {
         }
 
         match rx.recv_timeout(self.request_timeout) {
-            Ok(mut reply) => {
-                if let Some(err) = reply.body.get("error") {
-                    return Err(AppServerError::Protocol(format!("{method}: {err}")));
-                }
-                reply.body = reply
-                    .body
-                    .get_mut("result")
-                    .map(Value::take)
-                    .unwrap_or(Value::Null);
-                Ok(reply)
-            }
+            Ok(reply) => Ok(reply),
             Err(_) => {
                 self.pending.lock_or_recover().remove(&id);
                 if self.closed.load(Ordering::SeqCst) {
@@ -1489,6 +1493,9 @@ pub(crate) mod scripted {
         ChatGpt,
         ApiKey,
         SwitchDuringRead,
+        ServiceIdentity,
+        OldServer,
+        SwitchDuringActivity,
     }
 
     impl ScriptedDaemon {
@@ -1574,14 +1581,12 @@ pub(crate) mod scripted {
                 ),
                 "initialized" => {} // client notification; nothing to answer
                 "account/read" => {
-                    let account_type = match self.allowance_mode {
-                        AllowanceMode::ApiKey => "apiKey",
-                        _ => "chatgpt",
+                    let account = match self.allowance_mode {
+                        AllowanceMode::ApiKey => json!({"type":"apiKey"}),
+                        AllowanceMode::ServiceIdentity => Value::Null,
+                        _ => json!({"type":"chatgpt","email":"synthetic@example.invalid"}),
                     };
-                    respond(
-                        self,
-                        json!({"account":{"type":account_type,"email":"synthetic@example.invalid"}}),
-                    );
+                    respond(self, json!({"account":account}));
                 }
                 "account/rateLimits/read" => {
                     let update = |percent| {
@@ -1600,6 +1605,27 @@ pub(crate) mod scripted {
                         json!({"rateLimits":{"limitId":"codex","primary":{"usedPercent":10}}}),
                     );
                     self.push(update(25));
+                }
+                "account/usage/read" => {
+                    if matches!(self.allowance_mode, AllowanceMode::SwitchDuringActivity) {
+                        self.push(
+                            json!({"method":"account/updated","params":{"authMode":"chatgpt"}}),
+                        );
+                    }
+                    if matches!(self.allowance_mode, AllowanceMode::OldServer) {
+                        self.push(json!({"jsonrpc":"2.0","id":id,"error":{
+                            "code":-32601,"message":"synthetic private input"
+                        }}));
+                    } else {
+                        respond(
+                            self,
+                            json!({
+                                "summary":{"lifetimeTokens":1000,"longestRunningTurnSec":40,"currentStreakDays":0},
+                                "dailyUsageBuckets":[{"startDate":"2026-06-19","tokens":50}],
+                                "email":"synthetic@example.invalid"
+                            }),
+                        );
+                    }
                 }
                 "model/list" => {
                     if params.get("cursor").and_then(Value::as_str) == Some("next") {
