@@ -65,51 +65,41 @@ describe('local production host (HS2-587N4D)', () => {
     expect((await host.request('/manifest.webmanifest')).headers.get('cache-control')).toBeNull();
   });
 
-  it('never serves development-only surfaces, even when the bridge defines them', async () => {
+  it('serves the built catalog document by default (HS2-EF4BGZ)', async () => {
     const host = app();
-    for (const path of ['/ux-demo', '/ux-demo?component=tag-chip', '/ux-demo/'])
-      expect((await host.request(path)).status).toBe(404);
-    // A missing hashed asset is a 404, not the application document.
-    expect((await host.request('/assets/missing.js')).status).not.toBe(200);
-  });
-
-  it('serves the catalog document only with the ux-demo feature (HS2-ZF70Y9)', async () => {
-    const bridge = new Hono();
-    bridge.get('/ux-demo', (context) => context.text('development catalog shell'));
-    // A built document has a head for the host to stamp.
-    const built = await mkdtemp(resolve(tmpdir(), 'hs-local-host-ux-demo-'));
-    await writeFile(resolve(built, 'index.html'), '<!doctype html><html><head><title>Hot Sheet</title></head></html>');
-    await mkdir(resolve(built, 'assets'));
-    await writeFile(resolve(built, 'assets', 'app-abc123.js'), 'console.log(1)');
-    const host = createLocalHostApp(built, bridge, undefined, undefined, new Set(['ux-demo']));
-    for (const path of ['/ux-demo', '/ux-demo?component=tag-chip', '/ux-demo/']) {
+    for (const path of ['/ux-demo', '/ux-demo?component=tag-chip', '/ux-demo/', '/ux-demo/example']) {
       const response = await host.request(path);
       expect(response.status).toBe(200);
       expect(response.headers.get('cache-control')).toBe('no-cache');
-      const html = await response.text();
-      // The production document, never the bridge's development shell.
-      expect(html).toContain('<title>Hot Sheet</title>');
-      expect(html).toContain('<meta name="hotsheet-features" content="ux-demo">');
-      expect(html).toContain('<meta name="hotsheet-browser-auth" content="local">');
+      expect(await response.text()).toContain('<title>Hot Sheet</title>');
     }
-    expect((await host.request('/ux-demo', { method: 'HEAD' })).status).toBe(200);
+    const head = await host.request('/ux-demo', { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(head.headers.get('cache-control')).toBe('no-cache');
+    expect(await head.text()).toBe('');
     expect((await host.request('/ux-demo', { method: 'POST' })).status).toBe(404);
-    // The ordinary app document carries no feature stamp, and the other routes are unchanged.
-    const document = await host.request('/');
-    expect(await document.text()).not.toContain('hotsheet-features');
     expect((await host.request('/ux-demos')).status).toBe(200);
-    expect((await host.request('/assets/app-abc123.js')).status).toBe(200);
-    await rm(built, { recursive: true, force: true });
+    expect((await host.request('/assets/missing.js')).status).toBe(404);
   });
 
-  it('answers 404 when the feature is on but the build has no document (HS2-ZF70Y9)', async () => {
-    const host = createLocalHostApp(
-      '/nonexistent-synthetic-dist',
-      new Hono(),
-      undefined,
-      undefined,
-      new Set(['ux-demo']),
-    );
+  it('stamps the browser auth mode on the catalog document', async () => {
+    const built = await mkdtemp(resolve(tmpdir(), 'hs-local-host-ux-demo-'));
+    try {
+      await writeFile(
+        resolve(built, 'index.html'),
+        '<!doctype html><html><head><title>Hot Sheet</title></head></html>',
+      );
+      const host = createLocalHostApp(built, new Hono());
+      const document = await (await host.request('/ux-demo')).text();
+      expect(document).toContain('<meta name="hotsheet-browser-auth" content="local">');
+      expect(document).not.toContain('hotsheet-features');
+    } finally {
+      await rm(built, { recursive: true, force: true });
+    }
+  });
+
+  it('answers 404 when the built catalog document is absent (HS2-EF4BGZ)', async () => {
+    const host = createLocalHostApp(resolve(dist, 'assets'), new Hono());
     expect((await host.request('/ux-demo')).status).toBe(404);
   });
 });

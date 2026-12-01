@@ -22,7 +22,7 @@ for (const name of await readdir(resolve(dist, 'assets'))) {
 }
 console.log('Production bundle excludes the development latency monitor.');
 
-// The `/ux-demo` catalog is an on-demand chunk that only a `--feature ux-demo` host serves (HS2-ZF70Y9).
+// The `/ux-demo` catalog uses an on-demand chunk (HS2-ZF70Y9, HS2-EF4BGZ).
 const lazy = assertUxDemoIsLazy(
   initialAssets.filter((path) => path.endsWith('.js')).map((path) => basename(path)),
   chunks,

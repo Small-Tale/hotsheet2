@@ -27,15 +27,15 @@ import { TERMINAL_VISIBILITY_SCROLL_TARGET } from './components/terminal-visibil
 import { installDesktopClose } from './desktop-close';
 import { initializeDesktopStorage } from './desktop-storage';
 import { installDocumentScrollRestore } from './document-scroll-restore';
-import { documentHostFeatures, shouldBootUxDemo } from './host-features';
+import { isUxDemoPath } from './host-features';
 import { regionCommitRoutes } from './resizable-region-commits';
 import { bootUxDemo } from './ux-demo-entry';
 
-// A host started with `--feature ux-demo` serves this document at `/ux-demo`; the catalog then loads
-// as its own chunk instead of the app (HS2-ZF70Y9). Every other page never downloads it. Not awaited:
-// the catalog chunk imports modules from this entry chunk, so awaiting it here, in the entry's
-// top-level await, would leave each module waiting on the other forever.
-if (shouldBootUxDemo(window.location.pathname, documentHostFeatures(document))) void bootUxDemo(document);
+// At `/ux-demo` the entry loads the catalog chunk instead of starting the app (HS2-EF4BGZ).
+// Other routes start the app without loading that chunk. The catalog also imports from the entry
+// chunk, so starting it asynchronously here avoids a circular wait in this module's top-level
+// await (HS2-ZF70Y9).
+if (isUxDemoPath(window.location.pathname)) void bootUxDemo(document);
 else {
   const remoteBrowser = await ensureRemoteBrowserSession();
   // The release shell marks this window; ordinary browser and Vite sessions keep their own storage.

@@ -1,7 +1,6 @@
 /**
- * The production entry's `/ux-demo` branch (HS2-ZF70Y9). A host started with `--feature ux-demo`
- * answers `/ux-demo` with the application document; the entry then turns that document into the
- * catalog page the development server renders (`dev-server.ts`) and loads the catalog. The dynamic
+ * The production entry's `/ux-demo` branch (HS2-EF4BGZ). The entry turns the built document into
+ * the same catalog page the development server renders (`dev-server.ts`). The dynamic
  * import keeps the catalog in its own chunk, so the app never downloads it.
  */
 export const UX_DEMO_ROOT_ID = 'ux-demo';

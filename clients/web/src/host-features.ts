@@ -1,25 +1,9 @@
-/**
- * Opt-in features of the local production host (HS2-ZF70Y9). The host, not the reusable client
- * bundle, decides which ones it serves, as with the browser auth mode (HS2-7DBJMS): one built `dist/`
- * runs with or without them.
- *
- * - `ux-demo`: serve the `/ux-demo` component catalog, which development servers always serve. The
- *   production client loads the catalog as a separate on-demand chunk, so a host without the feature
- *   answers `/ux-demo` with its ordinary 404 and no other page downloads the catalog.
- *
- * A host turns features on with `--feature <name>` (also spelled `--feature=<name>` or
- * `--feature:<name>`, repeatable, each value a comma list) or the `HOTSHEET_FEATURES` comma list.
- * An unknown name is an error, so a misspelled flag fails at startup instead of silently doing nothing.
- *
- * This module is shared by the Node host and the browser entry, so it imports nothing.
- */
+/** The host accepts the former opt-in as a compatibility option (HS2-EF4BGZ). */
 export const HOST_FEATURES = ['ux-demo'] as const;
 export type HostFeature = (typeof HOST_FEATURES)[number];
 
 /** The environment equivalent of `--feature`, a comma- or whitespace-separated list. */
 export const HOST_FEATURES_ENVIRONMENT = 'HOTSHEET_FEATURES';
-/** The `<meta name>` through which the host tells a served document which features it enabled. */
-export const HOST_FEATURES_META_NAME = 'hotsheet-features';
 
 const FEATURE_FLAG = '--feature';
 
@@ -39,7 +23,7 @@ function featureNames(list: string, source: string): HostFeature[] {
 }
 
 /**
- * The features a host turns on from its own arguments (`process.argv.slice(2)`) and environment.
+ * The compatibility feature names requested in host arguments (`process.argv.slice(2)`) and environment.
  * Arguments other than `--feature` are ignored; they belong to the host's other options.
  */
 export function parseHostFeatures(
@@ -69,28 +53,4 @@ export function parseHostFeatures(
 /** The `/ux-demo` catalog route, with or without a trailing path. A query string is not part of a path. */
 export function isUxDemoPath(pathname: string): boolean {
   return /^\/ux-demo(?:\/|$)/u.test(pathname);
-}
-
-/** Add or replace the feature meta tag in a served document; no features means no tag. */
-export function stampHostFeatures(html: string, features: ReadonlySet<HostFeature>): string {
-  const existing = /<meta\s+name=["']hotsheet-features["']\s+content=["'][^"']*["']\s*\/?\s*>/iu;
-  const enabled = HOST_FEATURES.filter((feature) => features.has(feature));
-  const tag = enabled.length === 0 ? '' : `<meta name="${HOST_FEATURES_META_NAME}" content="${enabled.join(' ')}">`;
-  if (existing.test(html)) return html.replace(existing, tag);
-  return tag === '' ? html : html.replace(/<\/head>/iu, `${tag}</head>`);
-}
-
-/** The features the serving host stamped into this document. */
-export function documentHostFeatures(document: Pick<Document, 'querySelector'>): Set<HostFeature> {
-  const content =
-    document.querySelector<HTMLMetaElement>(`meta[name="${HOST_FEATURES_META_NAME}"]`)?.getAttribute('content') ?? '';
-  return new Set(content.split(/\s+/u).filter(isHostFeature));
-}
-
-/**
- * Whether the production entry boots the component catalog instead of the app: only on the catalog
- * route, and only when the serving host turned the feature on.
- */
-export function shouldBootUxDemo(pathname: string, features: ReadonlySet<HostFeature>): boolean {
-  return features.has('ux-demo') && isUxDemoPath(pathname);
 }

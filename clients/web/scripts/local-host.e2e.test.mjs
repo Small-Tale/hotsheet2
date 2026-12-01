@@ -388,11 +388,12 @@ it.concurrent(
         requests.filter((path) => path.startsWith('/@') || path.includes('/node_modules/') || path.startsWith('/src/')),
       ).toEqual([]);
       expect(requests.filter((path) => path.startsWith('/assets/')).length).toBeLessThanOrEqual(6);
-      // Development-only surfaces are absent; client routes resolve to the document.
-      expect((await fetch(`${origin}/ux-demo`)).status).toBe(404);
-      expect(await (await fetch(`${origin}/settings/anything`)).text()).toContain(
-        '<main id="app" class="kui-app-root" data-viewport="locked">',
-      );
+      // The pinned production host serves the built document for the catalog and app routes (HS2-EF4BGZ).
+      for (const pathname of ['/ux-demo', '/settings/anything']) {
+        const document = await fetch(`${origin}${pathname}`);
+        expect(document.status).toBe(200);
+        expect(await document.text()).toContain('<main id="app" class="kui-app-root" data-viewport="locked">');
+      }
       // The bridge is live: it supervises a real machine server under the isolated home.
       const checkouts = await fetch(`${origin}/__hotsheet/checkouts`);
       expect(checkouts.status).toBe(200);

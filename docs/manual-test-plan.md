@@ -555,13 +555,13 @@ behavior; this browser also needs pairing while remote auth mode is enabled. Sto
 with Ctrl-C and confirm the machine server keeps running. Automated coverage runs the real
 host on loopback only.
 
-HS2-ZF70Y9 — run `npm run prod -- --feature ux-demo` in `clients/web`. Open
-`http://127.0.0.1:4175/ux-demo` and confirm the catalog renders and its theme, contrast,
-and sidebar controls work. Then open `/` and confirm the app starts normally. Restart
-without the flag and confirm `/ux-demo` shows the plain 404 page. For the packaged app, quit
-it and run `open -a "Hot Sheet 2" --args --feature ux-demo`. Then open `/ux-demo` in a browser
-at the app's host URL, which the app's local host publishes for client discovery. Automated coverage drives a production build through an
-in-process host; the packaged desktop forwarding is unit-tested only.
+HS2-EF4BGZ — run `npm run prod` in `clients/web`. On the printed loopback URL open
+`/ux-demo`, then `/ux-demo/?component=attachment-gallery`, and verify the catalog and
+selected component render. Check the theme, contrast and sidebar controls. Change
+the component, resize to phone width and back, and reload to verify the selection. Open `/` and verify the
+app starts normally. For the packaged app, launch it as usual and open `/ux-demo`
+at its published local host URL. Automated coverage runs a production build on
+loopback and the desktop's legacy argument forwarding has a unit test.
 
 HS2-EFEWSC / HS2-6VQ5RV — after an explicit production rebuild and relaunch, keep the
 host and server running while editing a Rust source file in the disposable checkout

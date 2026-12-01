@@ -4,9 +4,8 @@
  *
  * The bridge is `createDevApp(true)`: every local endpoint (project open, API proxy with the server
  * secret, folder picking, migration) stays enabled because this is the same local-machine host as
- * `npm run dev`. The `/ux-demo` component catalog is served only when the host is started with
- * `--feature ux-demo` (or `HOTSHEET_FEATURES=ux-demo`, HS2-ZF70Y9); the production bundle loads its
- * code as a separate on-demand chunk. Otherwise `/ux-demo` is the host's ordinary 404.
+ * `npm run dev`. The host always serves the `/ux-demo` component catalog (HS2-EF4BGZ).
+ * The production browser bundle loads its code as a separate on-demand chunk.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -38,7 +37,7 @@ import { localClientUrl, publishClientUrl } from './client-discovery';
 import { desktopStorageBridge } from './desktop-storage-bridge';
 import { createDevApp } from './dev-server';
 import { signMacOSSnapshotIfConfigured } from './dev-signing';
-import { type HostFeature, isUxDemoPath, parseHostFeatures, stampHostFeatures } from './host-features';
+import { isUxDemoPath, parseHostFeatures } from './host-features';
 import { isRecord, parseJson } from './json-value';
 import { hotsheetHome, type MachineHomeEnvironment, nonBlank } from './machine-home';
 import { installPeerWebSocketGateway, peerGateway } from './peer-gateway';
@@ -345,17 +344,15 @@ export function clientReadyFile(environment: MachineHomeEnvironment = process.en
 }
 
 /**
- * Build the host app: the bridge owns `/__hotsheet`, the rest is static. `/ux-demo` is a 404 unless
- * `features` has `ux-demo`; then it is the application document stamped with the host's features, so
- * the entry loads the catalog instead of the app (HS2-ZF70Y9). The bridge's development catalog shell
- * is never served: it loads source modules that a production `dist/` does not have.
+ * Build the host app: the bridge owns `/__hotsheet`, and `/ux-demo` receives the built application
+ * document (HS2-EF4BGZ). Intercept the route before the bridge's development shell, which needs
+ * source modules unavailable in a production `dist/`.
  */
 export function createLocalHostApp(
   distRoot: string,
   bridge: Hono = createDevApp(true),
   desktopStorageDirectory = desktopStorageDirectoryFrom(),
   gateway: MiddlewareHandler = peerGateway(),
-  features: ReadonlySet<HostFeature> = new Set(),
 ): Hono {
   const app = new Hono();
   app.use('*', async (context, next) => {
@@ -363,14 +360,14 @@ export function createLocalHostApp(
       await next();
       return;
     }
-    if (!features.has('ux-demo') || !['GET', 'HEAD'].includes(context.req.method)) return context.notFound();
+    if (!['GET', 'HEAD'].includes(context.req.method)) return context.notFound();
     let html: string;
     try {
       html = readFileSync(resolve(distRoot, 'index.html'), 'utf8');
     } catch {
       return context.notFound();
     }
-    const response = context.html(stampBrowserAuthMode(stampHostFeatures(html, features)));
+    const response = context.html(stampBrowserAuthMode(html));
     response.headers.set('Cache-Control', 'no-cache');
     return response;
   });
@@ -404,11 +401,10 @@ export function startLocalHost({
   host = '127.0.0.1',
   port = LOCAL_HOST_DEFAULT_PORT,
   distRoot = fileURLToPath(new URL('../dist', import.meta.url)),
-  features = new Set<HostFeature>(),
-}: { host?: string; port?: number; distRoot?: string; features?: ReadonlySet<HostFeature> } = {}): Promise<Server> {
+}: { host?: string; port?: number; distRoot?: string } = {}): Promise<Server> {
   if (!['127.0.0.1', '::1', 'localhost'].includes(host) && !remoteBrowserAuthRequired())
     throw new Error('A non-loopback browser host requires HOTSHEET_BROWSER_AUTH_MODE=remote.');
-  const listener = getRequestListener(createLocalHostApp(distRoot, undefined, undefined, undefined, features).fetch),
+  const listener = getRequestListener(createLocalHostApp(distRoot).fetch),
     server = createServer((request, response) => {
       void listener(request, response);
     });
@@ -445,9 +441,9 @@ function argument(name: string): string | undefined {
 // Started directly (`node dist-host/local-host.js [--host <address>] [--port <port>] [--feature <name>]…`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const host = argument('host') ?? '127.0.0.1',
-    port = Number(argument('port') ?? LOCAL_HOST_DEFAULT_PORT),
-    // Parsed before any snapshot work, so a misspelled feature fails fast (HS2-ZF70Y9).
-    features = parseHostFeatures(process.argv.slice(2), process.env);
+    port = Number(argument('port') ?? LOCAL_HOST_DEFAULT_PORT);
+  // Validate legacy feature arguments before any snapshot work (HS2-EF4BGZ).
+  parseHostFeatures(process.argv.slice(2), process.env);
   // A packaged desktop host supplies all binaries from its own resources. It has no
   // source checkout or target directory to inspect (HS2-5R706Q).
   // A blank override counts as unset (HS2-GVSJ5Y).
@@ -478,7 +474,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   );
   let server: Server;
   try {
-    server = await startLocalHost({ host, port, distRoot: snapshot.distRoot, features });
+    server = await startLocalHost({ host, port, distRoot: snapshot.distRoot });
   } catch (error) {
     snapshot.dispose();
     throw error;
@@ -492,7 +488,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       mode: 0o600,
     });
   console.log(`Hot Sheet production client on http://${host}:${listening}/`);
-  if (features.has('ux-demo')) console.log(`UX component catalog on http://${host}:${listening}/ux-demo`);
+  console.log(`UX component catalog on http://${host}:${listening}/ux-demo`);
   let stopping = false;
   const stop = () => {
     if (stopping) return;
