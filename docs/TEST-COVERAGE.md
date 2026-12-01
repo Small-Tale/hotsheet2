@@ -6099,6 +6099,10 @@ waiting; a dropped watch reports nothing more.
   forever, and anchors again once it can be; a stop ends the thread;
 - the Windows `FILE_NOTIFY_INFORMATION` record chain parser, including truncated records.
 
+The Linux adapter fixtures (HS2-4HVKD6) recreate a missing parent after its watch attempt
+and verify the fallback is marked stale and replaced. They also verify that a parent and
+root whose watches are refused leave the fallback current.
+
 Linux runtime evidence comes from the `glassbox-linux-verify` Docker image (real inotify): the
 `root_plan`, `watch::` and server watcher tests below.
 

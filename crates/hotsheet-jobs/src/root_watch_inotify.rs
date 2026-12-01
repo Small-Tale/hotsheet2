@@ -19,8 +19,12 @@
 
 use std::collections::HashMap;
 use std::ffi::{CString, OsString};
+use std::io::{self, ErrorKind};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::{
+    ffi::{OsStrExt, OsStringExt},
+    fs::MetadataExt,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -63,71 +67,78 @@ struct Inotify {
 }
 
 fn identity(path: &Path) -> Option<Identity> {
-    use std::os::unix::fs::MetadataExt;
     let metadata = std::fs::metadata(path).ok()?;
     metadata.is_dir().then(|| (metadata.dev(), metadata.ino()))
 }
 
 /// Watch the directory at `path` for `mask`. Returns the watch and the directory object
 /// it was placed on, or `None` as the object when the path changed meanwhile.
-fn watch(queue: i32, path: &Path, mask: u32) -> Option<(i32, Option<Identity>)> {
-    let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
-    let before = identity(path)?;
+fn watch(queue: i32, path: &Path, mask: u32) -> io::Result<(i32, Option<Identity>)> {
+    let c_path = CString::new(path.as_os_str().as_bytes())?;
+    let metadata = std::fs::metadata(path)?;
+    if !metadata.is_dir() {
+        return Err(ErrorKind::NotADirectory.into());
+    }
+    let before = (metadata.dev(), metadata.ino());
     // SAFETY: `c_path` is a NUL-terminated string that outlives the call.
     let wd = unsafe { libc::inotify_add_watch(queue, c_path.as_ptr(), mask | libc::IN_ONLYDIR) };
     if wd < 0 {
-        return None;
+        return Err(io::Error::last_os_error());
     }
     let after = identity(path);
-    Some((wd, (after == Some(before)).then_some(before)))
+    Ok((wd, (after == Some(before)).then_some(before)))
 }
 
-impl Backend for Inotify {
-    type Registration = Registration;
-    type Raw = Raw;
-    const FOLD_CASE: bool = false;
-
-    fn register(&mut self, root: &Path) -> (Plan, Registration) {
-        let queue = self.queue.as_raw_fd();
+impl Registration {
+    fn register(
+        root: &Path,
+        mut watch: impl FnMut(&Path, u32) -> io::Result<(i32, Option<Identity>)>,
+    ) -> (Plan, Self) {
         let mut roles = HashMap::new();
         let mut stale = false;
         let mut anchor = None;
         let mut refused = Vec::new();
+        let mut watch_path = |path: &Path, mask| match watch(path, mask) {
+            Ok(registered) => Some(registered),
+            Err(error) => {
+                // An absent path may have returned since the attempt. Leave it eligible for
+                // the current-plan check so the new directory gets its own registration.
+                if !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+                    && path.is_dir()
+                {
+                    refused.push(path.to_path_buf());
+                }
+                None
+            }
+        };
         let mut plan = Plan::resolve(
             root,
-            |candidate| match watch(queue, candidate, SELF_LEFT | ENTRY) {
+            |candidate| match watch_path(candidate, SELF_LEFT | ENTRY) {
                 Some((wd, object)) => {
                     roles.insert(wd, Role::Anchor);
                     stale |= object.is_none();
                     anchor = object;
                     true
                 }
-                None => {
-                    if candidate.is_dir() {
-                        refused.push(candidate.to_path_buf());
-                    }
-                    false
-                }
+                None => false,
             },
             false,
         );
         let mut root_object = None;
-        if let Some((wd, object)) = watch(queue, root, SELF_LEFT) {
+        if let Some((wd, object)) = watch_path(root, SELF_LEFT) {
             roles.insert(wd, Role::Root);
             stale |= object.is_none();
             root_object = object;
             plan.root_present = true;
-        } else if root.is_dir() {
-            refused.push(root.to_path_buf());
         }
         for dir in &plan.above {
-            if let Some((wd, _)) = watch(queue, dir, SELF_LEFT) {
+            if let Ok((wd, _)) = watch(dir, SELF_LEFT) {
                 roles.entry(wd).or_insert(Role::Above);
             }
         }
         (
             plan,
-            Registration {
+            Self {
                 roles,
                 anchor,
                 root: root_object,
@@ -137,17 +148,32 @@ impl Backend for Inotify {
         )
     }
 
-    fn current(&self, root: &Path, plan: &Plan, registration: &Registration) -> bool {
-        if registration.stale {
+    fn current(&self, root: &Path, plan: &Plan) -> bool {
+        if self.stale {
             return false;
         }
         let usable = |candidate: &Path| {
-            candidate.is_dir() && !registration.refused.iter().any(|dir| dir == candidate)
+            candidate.is_dir() && !self.refused.iter().any(|dir| dir == candidate)
         };
         let now = Plan::resolve(root, usable, usable(root));
         now == *plan
-            && plan.anchor.as_deref().and_then(identity) == registration.anchor
-            && identity(root) == registration.root
+            && plan.anchor.as_deref().and_then(identity) == self.anchor
+            && identity(root).filter(|_| !self.refused.iter().any(|dir| dir == root)) == self.root
+    }
+}
+
+impl Backend for Inotify {
+    type Registration = Registration;
+    type Raw = Raw;
+    const FOLD_CASE: bool = false;
+
+    fn register(&mut self, root: &Path) -> (Plan, Registration) {
+        let queue = self.queue.as_raw_fd();
+        Registration::register(root, |path, mask| watch(queue, path, mask))
+    }
+
+    fn current(&self, root: &Path, plan: &Plan, registration: &Registration) -> bool {
+        registration.current(root, plan)
     }
 
     fn retire(&mut self, old: Registration, new: &Registration) {
@@ -297,4 +323,55 @@ pub(crate) fn start(
         root,
         handler,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hs2_4hvkd6_a_parent_appearing_after_a_missing_watch_attempt_is_rearmed() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("parent");
+        let root = parent.join("store");
+        let mut descriptor = 0;
+        let mut watch = |path: &Path, _mask| -> io::Result<(i32, Option<Identity>)> {
+            descriptor += 1;
+            identity(path)
+                .map(|object| (descriptor, Some(object)))
+                .ok_or_else(|| ErrorKind::NotFound.into())
+        };
+        let (fallback, registration) = Registration::register(&root, |path, mask| {
+            let result = watch(path, mask);
+            if path == parent {
+                assert_eq!(result.as_ref().unwrap_err().kind(), ErrorKind::NotFound);
+                std::fs::create_dir(&parent).unwrap();
+            }
+            result
+        });
+        assert_eq!(fallback.anchor.as_deref(), Some(temp.path()));
+        assert!(!registration.current(&root, &fallback));
+
+        let (rearmed, registration) = Registration::register(&root, watch);
+        assert_eq!(rearmed.anchor.as_deref(), Some(parent.as_path()));
+        assert!(registration.current(&root, &rearmed));
+    }
+
+    #[test]
+    fn hs2_4hvkd6_refused_directories_do_not_keep_the_fallback_stale() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("parent");
+        let root = parent.join("store");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut descriptor = 0;
+        let (fallback, registration) = Registration::register(&root, |path, _mask| {
+            if path == parent || path == root {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            descriptor += 1;
+            Ok((descriptor, identity(path)))
+        });
+        assert_eq!(fallback.anchor.as_deref(), Some(temp.path()));
+        assert!(registration.current(&root, &fallback));
+    }
 }

@@ -244,7 +244,9 @@ anchor and on the anchor's parent (for the anchor's own name, since Windows has 
 notice); a failed read (the anchor deleted) or an overflowed one re-resolves and reports. A
 registration that went stale while it was made (a path changed between resolving and registering
 it) is never kept, since the notice that would correct it may already be taken; an existing
-directory the platform refuses to register counts as missing, so this ends. Names
+directory the platform refuses to register counts as missing, so this ends. On Linux a path
+missing during the watch attempt is checked again when validating the registration, so a parent
+recreated during the attempt can become the anchor (HS2-4HVKD6). Names
 compare without case on Windows. A root watch that cannot start falls back to the parent
 registration. The Windows adapter is built and its decisions are unit-tested on every host, but it
 has not run on Windows yet, so `RootWatch::supported()` is false there and Windows production keeps
