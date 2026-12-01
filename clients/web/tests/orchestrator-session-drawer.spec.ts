@@ -1,9 +1,11 @@
 import { expect, test } from '@playwright/test';
 
 import type { TerminalInfo } from '../src/api';
+import { isMobileViewport } from '../src/mobile-layout';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { orchestrateSelf, scheduler, send, SYNTHETIC_TOOL, syntheticTool, TARGET } from './orchestration-real-fixtures';
+import { expectProjectSidebarLayout } from './project-sidebar-layout';
 
 const person = { role: 'human', id: 'maintainer' };
 
@@ -13,7 +15,11 @@ const RUN = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
 // HS2-KTHJN2: a session an orchestrator starts on this machine is an ordinary AI terminal of its
 // drawer, named by the saved tab name `<orchestration project>: run <last eight of the run id>`
 // (docs/26 §26.16). The start goes through the hosted route an orchestrator calls.
-test('labels an orchestrator-started session in the real drawer (HS2-KTHJN2)', async ({ context, baseURL }) => {
+test('labels an orchestrator-started session in the real drawer (HS2-KTHJN2)', async ({
+  browserName,
+  context,
+  baseURL,
+}) => {
   test.setTimeout(150_000);
   // Seeded before the server starts, so its discovery finds the tool.
   const app = await desktopApp(context, baseURL!, {
@@ -51,13 +57,14 @@ test('labels an orchestrator-started session in the real drawer (HS2-KTHJN2)', a
     await expect(tab).toBeVisible();
     await expect(tab).toContainText(label);
     const caption = drawer.locator('[data-component="terminal-tile"] .terminal-tile__identity').first();
+    const shell = page.locator('[data-component="app-shell"]');
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
-      for (const width of [1440, 1100, 390, 1440]) {
+      for (const [step, width] of [1440, 1100, 390, 1440].entries()) {
         await page.setViewportSize({ width, height: 900 });
-        await page.waitForFunction(() =>
-          document.getAnimations().every((animation) => animation.playState !== 'running'),
-        );
+        const mobile = isMobileViewport(width);
+        await expect(shell).toHaveAttribute('data-mobile', String(mobile));
+        await expectProjectSidebarLayout(page, !mobile);
         // At every width the tab names the orchestration project and the run.
         await expect(tab).toBeVisible();
         await expect(tab).toContainText(label);
@@ -97,7 +104,40 @@ test('labels an orchestrator-started session in the real drawer (HS2-KTHJN2)', a
             }),
           )
           .toEqual({ tail: RUN.slice(-8), tailClipped: false, tailInside: true });
-        await page.screenshot({ path: `target/visual-captures/hs2-kthjn2-drawer-${scheme}-${width}.png` });
+        await caption.scrollIntoViewIfNeeded();
+        await expect
+          .poll(() =>
+            caption.evaluate((element) => {
+              const { x, y, width, height } = element.getBoundingClientRect();
+              return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+            }),
+          )
+          .toBe(true);
+        const captureWidth = step === 3 ? '1440-after-390' : width;
+        await page.screenshot({
+          path: `target/visual-captures/hs2-kthjn2-drawer-${scheme}-${captureWidth}-${browserName}.png`,
+        });
+        await caption.screenshot({
+          path: `target/visual-captures/hs2-5e6cgj-caption-${scheme}-${captureWidth}-${browserName}.png`,
+        });
+        if (mobile) {
+          // HS2-5E6CGJ: native ellipsis pixels are not text nodes. Verify the clipped head
+          // has room to paint its ellipsis as well as the intact run suffix checked above.
+          const cut = await caption.locator('.kui-text__truncate-head-clip').evaluate((clip) => {
+            const style = getComputedStyle(clip);
+            const measure = document.createElement('canvas').getContext('2d')!;
+            measure.font = style.font;
+            return {
+              width: clip.getBoundingClientRect().width,
+              ellipsisWidth: measure.measureText('…').width,
+              clipped: clip.scrollWidth > clip.clientWidth,
+              textOverflow: style.textOverflow,
+              opacity: getComputedStyle(clip.firstElementChild!).opacity,
+            };
+          });
+          expect(cut).toMatchObject({ clipped: true, textOverflow: 'ellipsis', opacity: '1' });
+          expect(cut.width, `${scheme} phone caption ellipsis room`).toBeGreaterThanOrEqual(cut.ellipsisWidth);
+        }
       }
     }
   } finally {
