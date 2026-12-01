@@ -308,6 +308,7 @@ const SELECTIONS = [
   { value: 'step-7', label: 'WEB-30 Waits for a Decision' },
   { value: 'step-8', label: 'DOC-9 Ready' },
   { value: 'step-9', label: 'WEB-35 Waits on a Prerequisite' },
+  { value: 'step-10', label: 'DOC-11 Waits on a Milestone' },
   { value: 'step-1', label: 'API-11 Done' },
 ];
 

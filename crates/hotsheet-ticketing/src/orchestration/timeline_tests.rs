@@ -69,6 +69,7 @@ fn step(n: u128, level: ReadinessLevel, after: &[u128]) -> TimelineStep {
                     code: "prerequisite_not_finished".into(),
                     prerequisite: Some(prerequisite(*n)),
                     commits: Vec::new(),
+                    milestone: None,
                 })
                 .collect(),
             base_commits: Vec::new(),
@@ -904,6 +905,7 @@ fn hs2_j89jc7_waits_on_is_deduplicated_and_empty_once_running() {
         code: "gate_pending".into(),
         prerequisite: Some(prerequisite(2)),
         commits: Vec::new(),
+        milestone: None,
     });
     let mut fixture = Fixture::new(vec![step(2, L::Confirmed, &[]), waiting]);
     fixture.tickets.insert(
@@ -930,6 +932,100 @@ fn hs2_j89jc7_waits_on_is_deduplicated_and_empty_once_running() {
     fixture.runs = vec![run(1, 4, RunState::Dispatched, NOW, None)];
     let view = fixture.view();
     assert!(view.waves[1].items[0].waits_on.is_empty());
+}
+
+/// HS2-2CR7H3: a step waiting on a milestone lists it with its title, due date and the
+/// members that do not hold (with the step working each, and a slug from the labels when
+/// the read had none), and is placed after the waves of those members' steps.
+#[test]
+fn hs2_2cr7h3_waits_on_milestones_names_the_members_and_orders_the_waves() {
+    use crate::orchestration::{MilestoneDetail, MilestoneMemberReason, MilestoneRule};
+    let milestone = Prerequisite::Milestone {
+        target_id: "api".into(),
+        milestone_id: "7K3M9P2QXA".into(),
+        rule: MilestoneRule::MembersFinished,
+        gates: Some(GateRequirement::Ci),
+    };
+    let mut waiting = step(5, L::Blocked, &[]);
+    waiting.readiness.step.prerequisites = vec![milestone.clone()];
+    let member = |n: u128, slug: Option<&str>| MilestoneMemberReason {
+        connection_id: SOURCE.into(),
+        native_id: id(n),
+        slug: slug.map(Into::into),
+        code: "prerequisite_not_finished".into(),
+    };
+    waiting.readiness.reasons = vec![ReadinessReason {
+        code: "milestone_member_open".into(),
+        prerequisite: Some(milestone),
+        commits: Vec::new(),
+        milestone: Some(MilestoneDetail {
+            title: Some("Toolchain 2.0".into()),
+            due_on: Some("2026-12-04".into()),
+            state: Some("open".into()),
+            member_count: 20,
+            members: vec![member(2, Some("API-2")), member(8, None)],
+        }),
+    }];
+    let mut fixture = Fixture::new(vec![step(2, L::Confirmed, &[]), waiting]);
+    fixture.tickets.insert(
+        ticket_key(&target(8)),
+        TicketLabel {
+            slug: Some("API-8".into()),
+            ..TicketLabel::default()
+        },
+    );
+    let view = fixture.view();
+    let wave_of = |step: &str| {
+        view.waves
+            .iter()
+            .position(|wave| wave.items.iter().any(|item| item.step_id == step))
+            .unwrap()
+    };
+    assert!(wave_of("step-5") > wave_of("step-2"));
+    let item = view
+        .waves
+        .iter()
+        .flat_map(|wave| &wave.items)
+        .find(|item| item.step_id == "step-5")
+        .unwrap();
+    assert!(item.waits_on.is_empty());
+    let wait = &item.waits_on_milestones[0];
+    assert_eq!(
+        (
+            wait.milestone_id.as_str(),
+            wait.reason.as_str(),
+            wait.title.as_deref(),
+            wait.due_on.as_deref(),
+            wait.member_count,
+        ),
+        (
+            "7K3M9P2QXA",
+            "milestone_member_open",
+            Some("Toolchain 2.0"),
+            Some("2026-12-04"),
+            20
+        )
+    );
+    let members: Vec<(Option<&str>, Option<&str>)> = wait
+        .members
+        .iter()
+        .map(|member| (member.slug.as_deref(), member.step_id.as_deref()))
+        .collect();
+    assert_eq!(
+        members,
+        vec![(Some("API-2"), Some("step-2")), (Some("API-8"), None)]
+    );
+    // Once it runs, it waits on nothing.
+    fixture.steps[1].readiness.level = L::InProgress;
+    fixture.runs = vec![run(1, 5, RunState::Dispatched, NOW, None)];
+    let view = fixture.view();
+    let item = view
+        .waves
+        .iter()
+        .flat_map(|wave| &wave.items)
+        .find(|item| item.step_id == "step-5")
+        .unwrap();
+    assert!(item.waits_on_milestones.is_empty());
 }
 
 #[test]
@@ -1160,6 +1256,7 @@ fn hs2_cq0pnt_a_step_keeps_its_run_label_and_dependents_through_any_site() {
         code: "prerequisite_open".into(),
         prerequisite: Some(prerequisite(3)),
         commits: Vec::new(),
+        milestone: None,
     }];
 
     // Two separate projects: exactly as before, nothing joins.

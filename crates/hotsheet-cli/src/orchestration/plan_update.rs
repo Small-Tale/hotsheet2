@@ -470,43 +470,46 @@ impl OrchestrationRuntime {
         let lock = store.lock()?;
         let mut update = Self::drafting(&store, reference)?;
         let draft = store.draft_steps()?;
-        let observed = self
-            .plan()
-            .for_update(&self.home, owner_id)?
-            .tickets(owner_id)?;
+        let drafted = self.plan().for_update(&self.home, owner_id)?;
+        let observed = drafted.tickets(owner_id)?;
+        // HS2-2CR7H3: and the milestones the draft's steps read.
+        let milestones = drafted.milestones(owner_id)?;
         let now_ms = tx.clock.now_ms();
-        let (swap, revision) =
-            match self
-                .plan()
-                .apply_update(owner_id, &update.base, &draft, observed, tx)?
-            {
-                Ok(applied) => applied,
-                Err(refusal) => {
-                    update.conflicts = refusal.conflicts;
-                    Self::end_update(
-                        &store,
-                        &mut update,
-                        PlanUpdateState::Failed,
-                        refusal.reason,
-                        now_ms,
-                    )?;
-                    self.update_audit(
-                        owner_id,
-                        actor,
-                        "plan_update_apply",
-                        Some(&update.update_id),
-                        (AuditOutcome::Failed, Some(refusal.reason)),
-                        tx,
-                    )?;
-                    return Err(OrchestrationError::Readiness(
-                        if refusal.reason == plan_update_reason::CONFLICT {
-                            ReadinessError::UpdateConflict
-                        } else {
-                            ReadinessError::UpdateInvalid
-                        },
-                    ));
-                }
-            };
+        let (swap, revision) = match self.plan().apply_update(
+            owner_id,
+            &update.base,
+            &draft,
+            observed,
+            milestones,
+            tx,
+        )? {
+            Ok(applied) => applied,
+            Err(refusal) => {
+                update.conflicts = refusal.conflicts;
+                Self::end_update(
+                    &store,
+                    &mut update,
+                    PlanUpdateState::Failed,
+                    refusal.reason,
+                    now_ms,
+                )?;
+                self.update_audit(
+                    owner_id,
+                    actor,
+                    "plan_update_apply",
+                    Some(&update.update_id),
+                    (AuditOutcome::Failed, Some(refusal.reason)),
+                    tx,
+                )?;
+                return Err(OrchestrationError::Readiness(
+                    if refusal.reason == plan_update_reason::CONFLICT {
+                        ReadinessError::UpdateConflict
+                    } else {
+                        ReadinessError::UpdateInvalid
+                    },
+                ));
+            }
+        };
         // The swap is done; the work it withdraws follows. A cancel only reduces
         // activity, so it never asks; a run the target cannot be told about stays
         // `cancel_requested` and is listed, for reconciliation to finish.

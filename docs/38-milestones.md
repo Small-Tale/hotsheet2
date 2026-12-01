@@ -8,8 +8,9 @@ deadline helpers of §38.3 (HS2-SZF152, `hotsheet_ticketing::project_time_zone`)
 Git provider, the ticket `milestone` link and `due_on`, the index columns and filters, the
 `milestones`/`due_dates` capabilities, the roll-up of §38.4, Delete Milestone… and Move Open
 Tickets to…, search terms, live change events, and every CLI, MCP and HTTP surface of §38.6
-(HS2-A820C1). Everything else (the client, external providers, orchestration) is design,
-built by the tickets in §38.11. The maintainer answered every design question on HS2-8T71YW (notes "Maintainer answers" and
+(HS2-A820C1). Both per-step orchestration prerequisite rules and their inspector
+explanations are available (§38.8, HS2-2CR7H3). The remaining client surfaces, external provider support
+and due-date scheduling are tracked in §38.11. The maintainer answered every design question on HS2-8T71YW (notes "Maintainer answers" and
 "Maintainer answers, part 2"); this document records those answers and drops the
 alternatives that were not chosen. Implementation is split in §38.11.
 
@@ -437,7 +438,7 @@ project shell.
 
 ### Milestone prerequisite (HS2-2CR7H3)
 
-A new prerequisite kind beside `ticket` and `validation` (docs/26 §26.15). The rule is
+`milestone` is a prerequisite kind beside `ticket` and `validation` ([§26.15](26-orchestration-projects.md#2615-prerequisites-and-readiness-hs2-42tara)). The rule is
 **chosen per step** (maintainer answer):
 
 | Kind        | Fields                                       | Rule               | Holds when                                                                                       |
@@ -445,9 +446,14 @@ A new prerequisite kind beside `ticket` and `validation` (docs/26 §26.15). The 
 | `milestone` | `target_id`, `milestone_id`, `rule`, `gates` | `members_finished` | The milestone has at least one member, and every member is confirmed finished with `gates` green |
 | `milestone` | `target_id`, `milestone_id`, `rule`          | `closed`           | The milestone's registry state is `closed` with `closed_reason: completed`                       |
 
-- `milestone_id` is the registry id in the target project's checkout. The registry is read
-  through that target like any other target read, and the reading is stored as an
-  observation.
+- A define request accepts the registry id or title in the target project's checkout
+  and stores the canonical id. The read uses the target's `tickets_read` authorization.
+  The hosted read returns registry state and members across the checkout's Git
+  ticket sources. Each orchestrating machine keeps its own observation. A target
+  registry or ticket change wakes the follower to refresh membership and readiness.
+  The read lists one row per counted member up to the cap, uniquely identified by
+  source and native ticket id. An incomplete list or duplicate row cannot confirm
+  readiness. A malformed refresh leaves the prerequisite stale until a valid read.
 - **`members_finished`** (the default). Defining the step reads the milestone's members
   through the gate as `tickets_read` and stores each as an observation; readiness refresh
   re-reads membership. A member confirmed not finished, or with a red gate, is `blocked`
@@ -466,12 +472,16 @@ A new prerequisite kind beside `ticket` and `validation` (docs/26 §26.15). The 
   refresh.
 - **Both rules.** A milestone the target's registry does not name, or a conflicted registry
   file, is `stale` (`milestone_unavailable`, `milestone_registry_conflict`), never satisfied.
-- CLI `orchestration readiness define ... --requires-milestone <target>:<id or title>
-[--milestone-rule members-finished|closed]`, MCP `readiness_define`
-  `prerequisites[].kind: milestone` with `rule`, and the same route. The inspector's Plan and
+- Set the rule on `orchestration readiness define` with
+  `--requires-milestone <target>:<id or title>` and
+  `--milestone-rule members-finished|closed`. MCP `hotsheet_targets`
+  `readiness_define` and HTTP `POST /checkouts/{owner}/orchestration/readiness/define`
+  accept `prerequisites[].kind: milestone` with `rule`. The inspector's Plan and
   Prerequisites sections word each rule: "Milestone Toolchain 2.0: 6 of 20 tickets not
   finished: API-15, WEB-35, DOC-9 and 3 more. Due Fri, Dec 4", or "Waits for Milestone
   Toolchain 2.0 to close".
+- A provisional member prevents a speculative start. Supporting speculation on
+  milestone members is tracked in HS2-HMP6M4, and template support in HS2-QPY06D.
 
 ### Due dates in scheduling (HS2-QY5YRN)
 

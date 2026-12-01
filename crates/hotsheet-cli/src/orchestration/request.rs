@@ -71,6 +71,8 @@ pub fn is_path(path: &str) -> bool {
             | ["checkouts", _, "target-line-observations"]
             | ["checkouts", _, "target-claims"]
             | ["checkouts", _, "target-events"]
+            // HS2-2CR7H3: one milestone of a hosted checkout with its members.
+            | ["checkouts", _, "target-milestones"]
             // HS2-AHG7HW: tool capacity states, signals and selection.
             | ["checkouts", _, "orchestration", "tool-capacity"]
             | [
@@ -719,11 +721,17 @@ impl OrchestrationRuntime {
                     query_number(path, "wait_ms", 0)?,
                 )?)
             }
-            // HS2-7QHWHJ hosted half: ticket changes after a cursor, with a bounded wait.
+            // HS2-2CR7H3 hosted half: one milestone of a hosted checkout with its members.
+            ("GET", ["checkouts", checkout, "target-milestones"]) => {
+                let milestone = query_text(path, "milestone")?
+                    .ok_or(OrchestrationError::Invalid("milestone is required"))?;
+                value(self.hosted_milestone(checkout, &milestone)?)
+            }
             // HS2-FJ6MDW hosted half: the project's own speculation setting alone.
             ("GET", ["checkouts", checkout, "target-speculation"]) => {
                 value(self.hosted_speculation(checkout)?)
             }
+            // HS2-7QHWHJ hosted half: ticket changes after a cursor, with a bounded wait.
             ("GET", ["checkouts", checkout, "target-events"]) => {
                 let since = match query_text(path, "since")? {
                     None => None,

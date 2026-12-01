@@ -668,7 +668,10 @@ impl OrchestrationRuntime {
                                         .into(),
                                     ),
                                 }),
-                            Prerequisite::Validation { .. } => None,
+                            // HS2-QPY06D: templates carry no milestone prerequisite yet.
+                            Prerequisite::Validation { .. } | Prerequisite::Milestone { .. } => {
+                                None
+                            }
                         })
                         .collect(),
                     validation: Vec::new(),

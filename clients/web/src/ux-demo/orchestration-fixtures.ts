@@ -223,19 +223,63 @@ function runningWaves(): TimelineWave[] {
       estimated_start_ms: DEMO_NOW + 240 * MINUTE,
       estimate: 'measured',
       items: [
+        // HS2-2CR7H3: waits on a milestone whose tickets other steps work.
         card(10, 'docs', 'DOC-11', 'Announce the new build toolchain', 'LCH-3', {
           state: 'waits_for_prerequisite',
           level: 'blocked',
           category: 'task',
           estimated_start_ms: DEMO_NOW + 240 * MINUTE,
-          waits_on: [
+          reasons: ['milestone_member_open'],
+          waits_on_milestones: [
             {
-              target_id: 'web',
-              connection_id: 'web-tickets',
-              native_id: 'ticket-WEB-35',
-              slug: 'WEB-35',
-              step_id: 'step-9',
-              reason: 'prerequisite_not_finished',
+              target_id: 'api',
+              milestone_id: '7K3M9P2QXA',
+              rule: 'members_finished',
+              reason: 'milestone_member_open',
+              title: 'Toolchain 2.0',
+              due_on: '2026-12-04',
+              state: 'open',
+              member_count: 20,
+              members: [
+                {
+                  connection_id: 'api-tickets',
+                  native_id: 'ticket-API-15',
+                  slug: 'API-15',
+                  step_id: 'step-6',
+                  code: 'prerequisite_not_finished',
+                },
+                {
+                  connection_id: 'web-tickets',
+                  native_id: 'ticket-WEB-35',
+                  slug: 'WEB-35',
+                  step_id: 'step-9',
+                  code: 'prerequisite_not_finished',
+                },
+                {
+                  connection_id: 'docs-tickets',
+                  native_id: 'ticket-DOC-12',
+                  slug: 'DOC-12',
+                  code: 'prerequisite_not_finished',
+                },
+                {
+                  connection_id: 'api-tickets',
+                  native_id: 'ticket-API-16',
+                  slug: 'API-16',
+                  code: 'prerequisite_not_finished',
+                },
+                {
+                  connection_id: 'web-tickets',
+                  native_id: 'ticket-WEB-36',
+                  slug: 'WEB-36',
+                  code: 'prerequisite_not_finished',
+                },
+                {
+                  connection_id: 'docs-tickets',
+                  native_id: 'ticket-DOC-13',
+                  slug: 'DOC-13',
+                  code: 'prerequisite_not_finished',
+                },
+              ],
             },
           ],
         }),
@@ -256,8 +300,8 @@ function proposedWaves(): TimelineWave[] {
         const item = all.find((candidate) => candidate.step_id === `step-${step}`)!;
         return {
           ...item,
-          state: item.waits_on ? 'waits_for_prerequisite' : 'ready',
-          level: item.waits_on ? 'blocked' : 'confirmed',
+          state: item.waits_on || item.waits_on_milestones ? 'waits_for_prerequisite' : 'ready',
+          level: item.waits_on || item.waits_on_milestones ? 'blocked' : 'confirmed',
           status: 'not_started',
           run: undefined,
           session_id: undefined,

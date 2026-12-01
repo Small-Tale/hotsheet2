@@ -81,6 +81,11 @@ pub struct TargetEventPage {
     /// integrator's review return does. Absent (false) from an older host.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pool_changed: bool,
+    /// HS2-2CR7H3: the hosted checkout's milestone registry changed after `since` (a
+    /// milestone closed, reopened, re-dated or deleted). Absent (false) from an older
+    /// host, whose followers still read a milestone again on any ticket change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub milestones_changed: bool,
 }
 
 /// HS2-FJ6MDW: a hosted project's own speculation setting, alone.
@@ -227,8 +232,11 @@ impl OrchestrationRuntime {
         let sessions = followed_sessions();
         // HS2-TMA4YA: the tickets of this target an unfinished plan step names.
         let (tickets, planner) = self.plan_tickets(owner_id, target_id);
+        // HS2-2CR7H3: and the milestones of this target an unfinished step requires.
+        let (milestones, milestone_planner) = self.plan_milestones(owner_id, target_id);
         let planner = planner
             .filter(|_| !tickets.is_empty())
+            .or(milestone_planner.filter(|_| !milestones.is_empty()))
             .and_then(|id| MutationActor::parse("system", Some(id)).ok());
         // HS2-BQN0M5: while the default goal is re-planned automatically, the target
         // is followed for its new tickets, as the scheduler's actor.
@@ -395,6 +403,22 @@ impl OrchestrationRuntime {
             {
                 self.readiness_reevaluate(owner_id, tx.clock.now_ms());
                 step.refreshed = count;
+            }
+        }
+        // HS2-2CR7H3: a required milestone is read again when its registry changed, when
+        // any ticket of the target changed (one may have been linked, unlinked or
+        // finished), or when the follower cannot tell what it missed.
+        let (milestones, _) = self.plan_milestones(owner_id, target_id);
+        if !milestones.is_empty()
+            && (caught_up || page.milestones_changed || !page.events.is_empty())
+        {
+            let count = milestones.len();
+            if self
+                .refresh_milestones(owner_id, milestones, Some(&lead), false, tx)
+                .is_ok()
+            {
+                self.readiness_reevaluate(owner_id, tx.clock.now_ms());
+                step.refreshed += count;
             }
         }
         // HS2-BQN0M5: a new or reopened ticket no step names re-plans the default goal.

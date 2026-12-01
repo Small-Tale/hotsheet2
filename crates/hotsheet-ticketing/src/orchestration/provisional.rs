@@ -337,6 +337,17 @@ pub fn provisional_standings(
         // one of several standing gates (HS2-08F1M8).
         let mut pending: Vec<(Prerequisite, bool, Ulid)> = Vec::new();
         for prerequisite in &step.prerequisites {
+            // HS2-2CR7H3: nothing is built ahead on a milestone's members (HS2-HMP6M4):
+            // one that does not hold refuses rather than assume.
+            if let Prerequisite::Milestone { .. } = prerequisite {
+                match verdict(prerequisite, facts) {
+                    Verdict::Satisfied => continue,
+                    Verdict::Provisional(..) | Verdict::Blocked(_) | Verdict::Stale(_) => {
+                        refusal = Some(("milestone_not_speculated", prerequisite));
+                        break;
+                    }
+                }
+            }
             let (Prerequisite::Ticket { gates, commit, .. }, Some(key)) =
                 (prerequisite, prerequisite.ticket_key())
             else {
@@ -445,7 +456,9 @@ pub fn provisional_standings(
                         Prerequisite::Ticket { gates, commit, .. } => {
                             (key.clone(), *gates, commit.clone())
                         }
-                        Prerequisite::Validation { .. } => continue,
+                        Prerequisite::Validation { .. } | Prerequisite::Milestone { .. } => {
+                            continue;
+                        }
                     };
                     standing.depth = standing.depth.max(base.depth);
                     standing.bases.push(ProvisionalBasis {

@@ -325,6 +325,7 @@ fn hs2_190rdx_a_draft_never_touches_the_live_plan_until_it_is_applied() {
             &base,
             &store.draft_steps().unwrap(),
             observed,
+            Vec::new(),
             &mut machine.tx(),
         )
         .unwrap()
@@ -386,6 +387,7 @@ fn hs2_190rdx_a_refused_swap_writes_nothing() {
             OWNER,
             &base,
             &store.draft_steps().unwrap(),
+            Vec::new(),
             Vec::new(),
             &mut machine.tx(),
         )

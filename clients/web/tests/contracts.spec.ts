@@ -1398,7 +1398,7 @@ test('HS2-WBREDM real run reconciliation and control responses match the OpenAPI
   }
 });
 
-test('HS2-42TARA real readiness plan responses match the OpenAPI contract', async () => {
+test('HS2-42TARA and HS2-2CR7H3 real readiness plan responses match the OpenAPI contract', async () => {
   test.setTimeout(90_000);
   const openapi = YAML.parse(
     readFileSync(fileURLToPath(new URL('../../../docs/contracts/v1/openapi.yaml', import.meta.url)), 'utf8'),
@@ -1605,6 +1605,44 @@ test('HS2-42TARA real readiness plan responses match the OpenAPI contract', asyn
     expect(gone.body.code).toBe('readiness_step_not_found');
     const invalid = await act('show', { step: stepId });
     expect(invalid.status).toBe(400);
+
+    const checkout = `/checkouts/${server.checkoutId}`;
+    const title = 'Synthetic release';
+    const created = await send('POST', `${checkout}/milestones`, { title, due_on: '2026-12-04' });
+    expect(created.status).toBe(201);
+    const { id: milestone } = created.body.milestone as { id: string };
+    const linked = await send('PATCH', `${checkout}/tickets/${first.id}`, { milestone });
+    expect(linked.status).toBe(200);
+    const hosted = await send('GET', `${checkout}/target-milestones?milestone=${encodeURIComponent(title)}`);
+    expect(hosted.status).toBe(200);
+    matches('/checkouts/{checkout}/target-milestones', 'get', '200', hosted.body);
+    expect(hosted.body).toMatchObject({ milestone_id: milestone, member_count: 1 });
+    const waiting = await step(second.id, [{ kind: 'milestone', target_id: target, milestone_id: title }]);
+    expect(waiting.status).toBe(200);
+    expect(waiting.body).toMatchObject({
+      level: 'blocked',
+      reasons: [
+        {
+          code: 'milestone_member_open',
+          prerequisite: { kind: 'milestone', milestone_id: milestone, rule: 'members_finished' },
+          milestone: { member_count: 1, members: [{ native_id: first.id }] },
+        },
+      ],
+    });
+    const milestoneTimeline = await send('GET', `${base}/timeline`);
+    expect(milestoneTimeline.status).toBe(200);
+    matches(timelinePath, 'get', '200', milestoneTimeline.body);
+    expect(milestoneTimeline.body).toMatchObject({
+      waves: expect.arrayContaining([
+        expect.objectContaining({
+          items: expect.arrayContaining([
+            expect.objectContaining({
+              waits_on_milestones: [expect.objectContaining({ milestone_id: milestone, rule: 'members_finished' })],
+            }),
+          ]),
+        }),
+      ]),
+    });
   } finally {
     await server.stop();
   }

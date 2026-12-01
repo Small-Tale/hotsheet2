@@ -163,6 +163,14 @@ fn bucket(row: &TicketRow) -> Bucket {
     }
 }
 
+/// HS2-2CR7H3: whether a member row counts as a member at all, as the roll-up counts it:
+/// not a `moved` tombstone (its destination counts instead) and not dropped (deleted, or
+/// closed as not planned, duplicate, obsolete or works as designed). An orchestration
+/// `milestone` prerequisite waits on exactly these members.
+pub fn counts_as_member(row: &TicketRow) -> bool {
+    !matches!(bucket(row), Bucket::Skip | Bucket::Dropped)
+}
+
 /// The deadline instant of a `YYYY-MM-DD` date in `zone`; `None` for anything else.
 pub fn due_deadline_ms(due_on: Option<&str>, zone: &TimeZone) -> Option<i64> {
     let date = due_on.and_then(|text| crate::project_time_zone::parse_due_on(text).ok())?;

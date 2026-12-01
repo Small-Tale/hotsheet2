@@ -1863,6 +1863,7 @@ impl TargetEvents for QuietFeed {
             speculation: None,
             remote_refs_changed: false,
             pool_changed: false,
+            milestones_changed: false,
         })
     }
 }

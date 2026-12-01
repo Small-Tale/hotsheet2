@@ -1760,3 +1760,9 @@ create|show|edit|close|reopen|delete|move-open`, and the resolution `new/edit --
   `crates/hotsheet-cli/tests/milestones.rs`); MCP `hotsheet_milestones` in
   `crates/hotsheet-mcp/src/lib.rs` calls the same routes, which the serverless backend answers
   in `CoreBackend::milestones_request` (tests `crates/hotsheet-mcp/tests/milestones.rs`).
+- Milestone prerequisites (HS2-2CR7H3) use the hosted registry and member reader in
+  `crates/hotsheet-cli/src/orchestration/milestone_reads.rs`, the target follower in
+  neighboring `watch.rs`, and the rules and plan graph in
+  `crates/hotsheet-ticketing/src/orchestration/readiness.rs`. The timeline projects
+  milestone reasons for the workbench card's inspector. Real-server coverage is
+  `crates/hotsheet-server/tests/remote_servers/milestone_readiness.rs`.

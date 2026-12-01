@@ -46,6 +46,17 @@ describe('orchestration timeline response contract (HS2-J89JC7)', () => {
       kick_off: { ...demoTimeline('proposed').kick_off, default_policy: true },
     };
     expect(parseOrchestrationTimeline(JSON.parse(JSON.stringify(defaults)))).toEqual(defaults);
+    // HS2-2CR7H3: a milestone wait names its rule, reason and member count.
+    const milestoneWait = (value: Record<string, unknown>) =>
+      (
+        ((value.waves as Array<Record<string, unknown>>)[4].items as Array<Record<string, unknown>>)[0]
+          .waits_on_milestones as Array<Record<string, unknown>>
+      )[0];
+    expect(milestoneWait(valid).rule).toBe('members_finished');
+    expect(drifted((value) => (milestoneWait(value).rule = 'soon'))).toThrow();
+    expect(drifted((value) => delete milestoneWait(value).member_count)).toThrow();
+    expect(drifted((value) => (milestoneWait(value).due_on = 123))).toThrow();
+    expect(drifted((value) => (milestoneWait(value).members = [{ native_id: 'x' }]))).toThrow();
   });
 });
 

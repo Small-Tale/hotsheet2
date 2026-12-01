@@ -44,10 +44,21 @@ enum ReadinessCmd {
         /// `<target-id>/<connection>:<ticket>`. Repeatable.
         #[arg(long = "requires")]
         requires: Vec<String>,
-        /// Which gates of every --requires ticket must be green: none, ci (the
-        /// default) or deployment.
+        /// Which gates of every --requires ticket, and of every member of a
+        /// --requires-milestone under the members-finished rule, must be green: none,
+        /// ci (the default) or deployment.
         #[arg(long, default_value = "ci")]
         gates: String,
+        /// HS2-2CR7H3: a milestone of a target project's registry that must hold
+        /// first, as `<target-id>:<milestone id or title>`. It is read through the
+        /// gate (tickets_read) and stored by its id. Repeatable.
+        #[arg(long = "requires-milestone")]
+        requires_milestone: Vec<String>,
+        /// HS2-2CR7H3: when every --requires-milestone holds: members-finished (the
+        /// default; every member confirmed finished with --gates green, and at least
+        /// one member) or closed (the milestone is closed as completed).
+        #[arg(long, default_value = "members-finished")]
+        milestone_rule: String,
         /// A validation step of the same orchestration ticket whose latest evidence
         /// must be passed. Repeatable.
         #[arg(long = "requires-validation")]
@@ -129,6 +140,24 @@ enum ReadinessCmd {
     },
 }
 
+/// HS2-2CR7H3: `<target-id>:<milestone id or title>` as a milestone prerequisite.
+fn required_milestone(spec: &str, rule: &str, gates: &str) -> Result<Value> {
+    let Some((target, milestone)) = spec
+        .split_once(':')
+        .filter(|(target, milestone)| !target.is_empty() && !milestone.trim().is_empty())
+    else {
+        bail!("--requires-milestone takes <target-id>:<milestone id or title>");
+    };
+    Ok(match rule {
+        "members-finished" | "members_finished" => json!({"kind": "milestone",
+            "target_id": target, "milestone_id": milestone.trim(),
+            "rule": "members_finished", "gates": gates}),
+        "closed" => json!({"kind": "milestone", "target_id": target,
+            "milestone_id": milestone.trim(), "rule": "closed"}),
+        _ => bail!("--milestone-rule takes members-finished or closed"),
+    })
+}
+
 fn required_ticket(spec: &str, gates: &str) -> Result<Value> {
     let parsed = spec
         .split_once('/')
@@ -169,6 +198,8 @@ pub(super) fn route(
             id,
             requires,
             gates,
+            requires_milestone,
+            milestone_rule,
             requires_validation,
             prerequisites,
             resources,
@@ -196,6 +227,9 @@ pub(super) fn route(
             let mut all = Vec::new();
             for spec in &requires {
                 all.push(required_ticket(spec, &gates)?);
+            }
+            for spec in &requires_milestone {
+                all.push(required_milestone(spec, &milestone_rule, &gates)?);
             }
             for step in requires_validation {
                 all.push(json!({"kind": "validation", "step_id": step}));
@@ -374,5 +408,45 @@ mod tests {
             body["requirements"],
             json!({"tools": ["codex>=0.40"], "toolchains": ["node>=20"]})
         );
+    }
+
+    /// HS2-2CR7H3: `--requires-milestone` names a target's milestone by id or title,
+    /// with the members-finished rule (taking `--gates`) by default or the closed rule
+    /// (which names no gates); a malformed one is refused before any request.
+    #[test]
+    fn hs2_2cr7h3_define_requires_a_milestone_by_rule() {
+        let body = define(&[
+            "--requires-milestone",
+            "t2:Toolchain 2.0: final",
+            "--gates",
+            "none",
+        ])
+        .unwrap();
+        assert_eq!(
+            body["prerequisites"],
+            json!([{"kind": "milestone", "target_id": "t2",
+                "milestone_id": "Toolchain 2.0: final", "rule": "members_finished",
+                "gates": "none"}])
+        );
+        let body = define(&[
+            "--requires-milestone",
+            "t2:7K3M9P2QXA",
+            "--milestone-rule",
+            "closed",
+        ])
+        .unwrap();
+        assert_eq!(
+            body["prerequisites"],
+            json!([{"kind": "milestone", "target_id": "t2", "milestone_id": "7K3M9P2QXA",
+                "rule": "closed"}])
+        );
+        for bad in [
+            &["--requires-milestone", "t2"][..],
+            &["--requires-milestone", ":7K3M9P2QXA"],
+            &["--requires-milestone", "t2: "],
+            &["--requires-milestone", "t2:x", "--milestone-rule", "soon"],
+        ] {
+            assert!(define(bad).is_err(), "{bad:?} refused");
+        }
     }
 }

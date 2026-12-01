@@ -25,6 +25,9 @@ use super::*;
 /// Steps one owning checkout may plan.
 pub const MAX_PLAN_STEPS: usize = 256;
 pub const MAX_STEP_PLAN_PREREQUISITES: usize = 16;
+/// HS2-2CR7H3: the most members a `milestone` prerequisite reads, keeping reads bounded.
+/// A milestone with more is `blocked` (`milestone_too_large`).
+pub const MAX_MILESTONE_MEMBERS: usize = 256;
 const MAX_PLAN_BYTES: usize = 8 * 1024 * 1024;
 const MAX_NATIVE_ID_BYTES: usize = 256;
 
@@ -63,6 +66,172 @@ pub enum Prerequisite {
     },
     /// The latest evidence of a validation step (§26.12) is `passed`.
     Validation { ticket: RunTicket, step_id: String },
+    /// HS2-2CR7H3 (docs/38 §38.8): a milestone of a target project's registry. Under
+    /// `members_finished` (the default) every member is confirmed finished with `gates`
+    /// green and there is at least one; under `closed` the registry says closed as
+    /// completed. `gates` is stored for `members_finished` only.
+    Milestone {
+        target_id: String,
+        milestone_id: String,
+        #[serde(default)]
+        rule: MilestoneRule,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gates: Option<GateRequirement>,
+    },
+}
+
+/// HS2-2CR7H3: when a `milestone` prerequisite holds. Chosen per step (maintainer answer
+/// on HS2-8T71YW).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum MilestoneRule {
+    /// Every member confirmed finished with its gates green; an empty milestone never
+    /// holds. The milestone's own open or closed state does not matter.
+    #[default]
+    MembersFinished,
+    /// The milestone's registry state is closed as completed, whatever its members are.
+    Closed,
+}
+
+impl MilestoneRule {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::MembersFinished => "members_finished",
+            Self::Closed => "closed",
+        }
+    }
+}
+
+/// `(target_id, milestone_id)`: a milestone qualified by the target project whose
+/// registry names it.
+pub type MilestoneKey = (String, String);
+
+/// HS2-2CR7H3: one member of a milestone as of the milestone's read. Codes and
+/// identifiers only.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MilestoneMemberSeen {
+    pub connection_id: String,
+    pub native_id: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
+}
+
+/// HS2-2CR7H3: a target milestone as of one successful read of its project's registry
+/// and members. Codes and identifiers only, besides the title and due date the
+/// inspector words it with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MilestoneSeen {
+    pub at_ms: u64,
+    /// The registry state: `open`, `closed`, `conflicted` or `unknown` (the registry
+    /// does not name it).
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_on: Option<String>,
+    /// How many members it has, including those beyond the list's cap.
+    pub member_count: u32,
+    /// The first `min(member_count, MAX_MILESTONE_MEMBERS)` distinct qualified members, sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<MilestoneMemberSeen>,
+    /// Sources of the project that could not be read, by connection id: a member may
+    /// be among them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unavailable: Vec<String>,
+}
+
+impl MilestoneSeen {
+    /// Validate a target reading before using it as readiness evidence.
+    pub fn validate(&self) -> Result<(), OrchestrationError> {
+        valid_identifier(&self.state)?;
+        if let Some(reason) = &self.closed_reason {
+            valid_identifier(reason)?;
+        }
+        if self.members.len() != (self.member_count as usize).min(MAX_MILESTONE_MEMBERS) {
+            return Err(OrchestrationError::Invalid(
+                "milestone member list does not match the reported count",
+            ));
+        }
+        let mut qualified = BTreeSet::new();
+        for member in &self.members {
+            valid_identifier(&member.connection_id)?;
+            valid_native(&member.native_id)?;
+            valid_identifier(&member.status)?;
+            if !qualified.insert((&member.connection_id, &member.native_id)) {
+                return Err(OrchestrationError::Invalid(
+                    "milestone member list contains a duplicate ticket",
+                ));
+            }
+        }
+        for source in &self.unavailable {
+            valid_identifier(source)?;
+        }
+        Ok(())
+    }
+}
+
+/// HS2-2CR7H3: the last confirmed read of one milestone and whether it can still be
+/// trusted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MilestoneFacts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed: Option<MilestoneSeen>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreachable: Option<RunUnreachable>,
+}
+
+/// HS2-2CR7H3: a newer account of one milestone. `Some(None)` records that the target
+/// answered.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MilestoneUpdate {
+    pub observed: Option<MilestoneSeen>,
+    pub unreachable: Option<Option<RunUnreachable>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MilestoneRecord {
+    pub owner_checkout_id: String,
+    pub target_id: String,
+    pub milestone_id: String,
+    pub facts: MilestoneFacts,
+}
+
+/// HS2-2CR7H3: one member that keeps a `members_finished` milestone prerequisite from
+/// holding, with the ticket code that says why (`prerequisite_not_finished`,
+/// `gate_failed`, `not_observed`, ...).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MilestoneMemberReason {
+    pub connection_id: String,
+    pub native_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
+    pub code: String,
+}
+
+/// HS2-2CR7H3: what the inspector words a milestone reason with: "Milestone Toolchain
+/// 2.0: 6 of 20 tickets not finished: API-15, WEB-35, DOC-9 and 3 more. Due Fri, Dec 4".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MilestoneDetail {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_on: Option<String>,
+    /// The registry state as last read; absent before any read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    pub member_count: u32,
+    /// The members that do not hold, sorted by connection and native id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<MilestoneMemberReason>,
 }
 
 impl Prerequisite {
@@ -75,7 +244,58 @@ impl Prerequisite {
                 native_id,
                 ..
             } => Some((target_id.clone(), connection_id.clone(), native_id.clone())),
-            Self::Validation { .. } => None,
+            Self::Validation { .. } | Self::Milestone { .. } => None,
+        }
+    }
+
+    /// HS2-2CR7H3: the milestone a `milestone` prerequisite names.
+    pub fn milestone_key(&self) -> Option<MilestoneKey> {
+        match self {
+            Self::Milestone {
+                target_id,
+                milestone_id,
+                ..
+            } => Some((target_id.clone(), milestone_id.clone())),
+            Self::Ticket { .. } | Self::Validation { .. } => None,
+        }
+    }
+
+    /// The tickets this prerequisite waits on, which are edges of the plan graph when a
+    /// step works them: a `ticket` prerequisite's ticket, and (HS2-2CR7H3) the members
+    /// last read of a `members_finished` milestone.
+    pub fn waited_tickets(&self, facts: &PlanFacts) -> Vec<TicketKey> {
+        match self {
+            Self::Ticket { .. } => self.ticket_key().into_iter().collect(),
+            Self::Validation { .. } => Vec::new(),
+            Self::Milestone {
+                target_id,
+                milestone_id,
+                rule,
+                ..
+            } => match rule {
+                MilestoneRule::Closed => Vec::new(),
+                MilestoneRule::MembersFinished => facts
+                    .milestones
+                    .get(&(target_id.clone(), milestone_id.clone()))
+                    .and_then(|known| known.observed.as_ref())
+                    .filter(|seen| {
+                        seen.member_count as usize <= MAX_MILESTONE_MEMBERS
+                            && seen.validate().is_ok()
+                    })
+                    .map(|seen| {
+                        seen.members
+                            .iter()
+                            .map(|member| {
+                                (
+                                    target_id.clone(),
+                                    member.connection_id.clone(),
+                                    member.native_id.clone(),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            },
         }
     }
 }
@@ -280,6 +500,9 @@ pub struct PlanFacts {
     /// The evidence of a validation step: `(connection_id, native_id, step_id)` of
     /// the orchestration ticket. Absent when the step is not defined.
     pub validations: BTreeMap<(String, String, String), (ValidationState, Option<String>)>,
+    /// HS2-2CR7H3: the last read of each milestone a step requires. Its members' own
+    /// facts (reads, runs, gates) are in `tickets` and `gates` like any ticket's.
+    pub milestones: BTreeMap<MilestoneKey, MilestoneFacts>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -355,6 +578,10 @@ pub struct ReadinessReason {
     pub prerequisite: Option<Prerequisite>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commits: Vec<String>,
+    /// HS2-2CR7H3: for a `milestone` prerequisite, the milestone and its members that do
+    /// not hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub milestone: Option<MilestoneDetail>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -534,8 +761,151 @@ fn ticket_verdict(
     }
 }
 
+/// HS2-2CR7H3: the ticket codes of a member that mean its gate turned red.
+fn red_gate(code: &str) -> bool {
+    matches!(
+        code,
+        "gate_failed" | "deployment_failed" | "review_changes_requested"
+    )
+}
+
+/// HS2-2CR7H3: a `milestone` prerequisite's verdict and the detail it is worded with.
+fn milestone_judgment(
+    key: &MilestoneKey,
+    rule: MilestoneRule,
+    gates: GateRequirement,
+    facts: &PlanFacts,
+) -> (Verdict, MilestoneDetail) {
+    let mut detail = MilestoneDetail {
+        title: None,
+        due_on: None,
+        state: None,
+        member_count: 0,
+        members: Vec::new(),
+    };
+    let known = facts.milestones.get(key).cloned().unwrap_or_default();
+    let seen = match (&known.unreachable, &known.observed) {
+        (Some(_), seen) => {
+            if let Some(seen) = seen {
+                detail.title.clone_from(&seen.title);
+                detail.due_on.clone_from(&seen.due_on);
+            }
+            return (Verdict::Stale("target_unreachable"), detail);
+        }
+        (None, None) => return (Verdict::Stale("not_observed"), detail),
+        (None, Some(seen)) => seen,
+    };
+    detail.title.clone_from(&seen.title);
+    detail.due_on.clone_from(&seen.due_on);
+    detail.state = Some(seen.state.clone());
+    detail.member_count = seen.member_count;
+    match seen.state.as_str() {
+        "conflicted" => return (Verdict::Stale("milestone_registry_conflict"), detail),
+        "open" | "closed" => {}
+        _ => return (Verdict::Stale("milestone_unavailable"), detail),
+    }
+    if rule == MilestoneRule::Closed {
+        let verdict = match (seen.state.as_str(), seen.closed_reason.as_deref()) {
+            ("closed", Some("completed")) => Verdict::Satisfied,
+            ("closed", Some("not_planned")) => Verdict::Blocked("milestone_not_planned"),
+            ("closed", _) => Verdict::Stale("milestone_unavailable"),
+            _ => Verdict::Blocked("milestone_open"),
+        };
+        return (verdict, detail);
+    }
+    if seen.validate().is_err() {
+        return (Verdict::Stale("not_observed"), detail);
+    }
+    if seen.member_count as usize > MAX_MILESTONE_MEMBERS {
+        return (Verdict::Blocked("milestone_too_large"), detail);
+    }
+    let (mut blocked, mut red, mut stale) = (false, false, false);
+    let mut commits: Vec<String> = Vec::new();
+    for member in &seen.members {
+        let member_key = (
+            key.0.clone(),
+            member.connection_id.clone(),
+            member.native_id.clone(),
+        );
+        let code = match ticket_verdict(&member_key, gates, None, facts) {
+            Verdict::Satisfied => continue,
+            Verdict::Blocked(code) => {
+                blocked = true;
+                red |= red_gate(code);
+                code
+            }
+            Verdict::Stale(code) => {
+                stale = true;
+                code
+            }
+            Verdict::Provisional(code, base) => {
+                for commit in base {
+                    if !commits.contains(&commit) {
+                        commits.push(commit);
+                    }
+                }
+                code
+            }
+        };
+        detail.members.push(MilestoneMemberReason {
+            connection_id: member.connection_id.clone(),
+            native_id: member.native_id.clone(),
+            slug: member.slug.clone(),
+            code: code.into(),
+        });
+    }
+    detail
+        .members
+        .sort_by(|a, b| (&a.connection_id, &a.native_id).cmp(&(&b.connection_id, &b.native_id)));
+    commits.sort();
+    let verdict = if blocked {
+        Verdict::Blocked(if red {
+            "milestone_member_red_gate"
+        } else {
+            "milestone_member_open"
+        })
+    } else if !seen.unavailable.is_empty() {
+        // A member may be in a source that could not be read.
+        Verdict::Stale("milestone_source_unavailable")
+    } else if stale {
+        Verdict::Stale("milestone_member_unverified")
+    } else if seen.member_count == 0 {
+        Verdict::Blocked("milestone_empty")
+    } else if !detail.members.is_empty() {
+        Verdict::Provisional("milestone_member_provisional", commits)
+    } else {
+        Verdict::Satisfied
+    };
+    (verdict, detail)
+}
+
+/// HS2-2CR7H3: the detail a reason about this prerequisite carries, if any.
+fn reason_detail(prerequisite: &Prerequisite, facts: &PlanFacts) -> Option<MilestoneDetail> {
+    match prerequisite {
+        Prerequisite::Milestone { rule, gates, .. } => Some(
+            milestone_judgment(
+                &prerequisite.milestone_key().unwrap_or_default(),
+                *rule,
+                gates.unwrap_or_default(),
+                facts,
+            )
+            .1,
+        ),
+        Prerequisite::Ticket { .. } | Prerequisite::Validation { .. } => None,
+    }
+}
+
 pub(super) fn verdict(prerequisite: &Prerequisite, facts: &PlanFacts) -> Verdict {
     match prerequisite {
+        Prerequisite::Milestone { rule, gates, .. } => {
+            milestone_judgment(
+                &prerequisite.milestone_key().unwrap_or_default(),
+                *rule,
+                gates.unwrap_or_default(),
+                facts,
+            )
+            .0
+        }
         Prerequisite::Ticket { gates, commit, .. } => ticket_verdict(
             &prerequisite.ticket_key().unwrap_or_default(),
             *gates,
@@ -595,11 +965,15 @@ pub fn evaluate_plan(steps: &[PlanStep], facts: &PlanFacts) -> Vec<StepReadiness
     let edges: Vec<Vec<usize>> = steps
         .iter()
         .map(|step| {
-            step.prerequisites
+            let mut edges: Vec<usize> = step
+                .prerequisites
                 .iter()
-                .filter_map(Prerequisite::ticket_key)
+                .flat_map(|prerequisite| prerequisite.waited_tickets(facts))
                 .filter_map(|key| by_ticket.get(&facts.sites.canonical(&key)).copied())
-                .collect()
+                .collect();
+            edges.sort_unstable();
+            edges.dedup();
+            edges
         })
         .collect();
     let reach = reachable(&edges);
@@ -620,6 +994,7 @@ pub fn evaluate_plan(steps: &[PlanStep], facts: &PlanFacts) -> Vec<StepReadiness
                 code: code.into(),
                 prerequisite: None,
                 commits: Vec::new(),
+                milestone: None,
             };
             if facts.active.contains(&key) {
                 answer.level = ReadinessLevel::InProgress;
@@ -665,10 +1040,11 @@ pub fn evaluate_plan(steps: &[PlanStep], facts: &PlanFacts) -> Vec<StepReadiness
                     Verdict::Blocked(code) => {
                         blocked = true;
                         // A prerequisite inside a cycle cannot be reached by planned work.
-                        let cyclic = prerequisite
-                            .ticket_key()
-                            .and_then(|key| by_ticket.get(&facts.sites.canonical(&key)))
-                            .is_some_and(|other| reach[*other].contains(other));
+                        let cyclic = prerequisite.waited_tickets(facts).iter().any(|key| {
+                            by_ticket
+                                .get(&facts.sites.canonical(key))
+                                .is_some_and(|other| reach[*other].contains(other))
+                        });
                         (
                             if cyclic {
                                 "prerequisite_in_cycle"
@@ -692,6 +1068,7 @@ pub fn evaluate_plan(steps: &[PlanStep], facts: &PlanFacts) -> Vec<StepReadiness
                     code: code.into(),
                     prerequisite: Some(prerequisite.clone()),
                     commits,
+                    milestone: reason_detail(prerequisite, facts),
                 });
             }
             answer.level = if blocked {
@@ -780,6 +1157,10 @@ struct PlanFile {
     levels: Vec<LevelRecord>,
     #[serde(default)]
     tickets: Vec<TicketRecord>,
+    /// HS2-2CR7H3: the last read of each milestone a step requires. Written only while
+    /// one is required, so a plan without milestones keeps its earlier shape.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    milestones: Vec<MilestoneRecord>,
 }
 
 /// The level this machine last published for one step of one owner.
@@ -1006,6 +1387,7 @@ impl PlanRegistry {
         base: &[SharedStep],
         draft: &[SharedStep],
         observed: Vec<TicketRecord>,
+        milestones: Vec<MilestoneRecord>,
         tx: &mut Transaction<'_>,
     ) -> Result<Result<(PlanSwap, Option<String>), MergeRefusal>, OrchestrationError> {
         valid_identifier(owner_checkout_id)?;
@@ -1050,6 +1432,23 @@ impl PlanRegistry {
                 update,
             );
         }
+        // HS2-2CR7H3: and the milestones the planner read.
+        for record in milestones {
+            if record.owner_checkout_id != owner_checkout_id {
+                continue;
+            }
+            let update = MilestoneUpdate {
+                observed: record.facts.observed,
+                unreachable: Some(record.facts.unreachable),
+            };
+            seen |= apply_milestone_observation(
+                &mut file,
+                owner_checkout_id,
+                &definitions,
+                &(record.target_id, record.milestone_id),
+                update,
+            );
+        }
         if seen {
             self.write_file(&file)?;
         }
@@ -1087,6 +1486,7 @@ impl PlanRegistry {
                 steps: Vec::new(),
                 levels: Vec::new(),
                 tickets: Vec::new(),
+                milestones: Vec::new(),
             });
         };
         let mut file: PlanFile = decode(&bytes)?;
@@ -1101,6 +1501,15 @@ impl PlanRegistry {
         for record in &file.levels {
             valid_identifier(&record.owner_checkout_id)
                 .and_then(|()| valid_token(&record.step_id))
+                .map_err(|_| OrchestrationError::Corrupt)?;
+        }
+        for record in &file.milestones {
+            valid_identifier(&record.owner_checkout_id)
+                .and_then(|()| validate_milestone_key(&record.target_id, &record.milestone_id))
+                .and_then(|()| match &record.facts.observed {
+                    Some(seen) => seen.validate(),
+                    None => Ok(()),
+                })
                 .map_err(|_| OrchestrationError::Corrupt)?;
         }
         // A level kept on a step record before HS2-YDY5HJ is this machine's level.
@@ -1380,15 +1789,43 @@ impl PlanRegistry {
     pub fn define_observed(
         &self,
         owner_checkout_id: &str,
-        mut new: NewPlanStep,
+        new: NewPlanStep,
         expected_revision: Option<u32>,
         observed: Vec<(RunTarget, TicketUpdate)>,
+        actor_id: Option<String>,
+        tx: &mut Transaction<'_>,
+    ) -> Result<(PlanStep, bool), OrchestrationError> {
+        self.define_observed_with(
+            owner_checkout_id,
+            new,
+            expected_revision,
+            (observed, Vec::new()),
+            actor_id,
+            tx,
+        )
+    }
+
+    /// HS2-2CR7H3: [`Self::define_observed`] with the reads of the milestones the step
+    /// requires as well, written before the step as its ticket reads are.
+    #[allow(clippy::type_complexity)] // HS2-2CR7H3: the two kinds of read a definition stores together
+    pub fn define_observed_with(
+        &self,
+        owner_checkout_id: &str,
+        mut new: NewPlanStep,
+        expected_revision: Option<u32>,
+        (observed, milestones): (
+            Vec<(RunTarget, TicketUpdate)>,
+            Vec<(MilestoneKey, MilestoneUpdate)>,
+        ),
         actor_id: Option<String>,
         tx: &mut Transaction<'_>,
     ) -> Result<(PlanStep, bool), OrchestrationError> {
         valid_identifier(owner_checkout_id)?;
         for (target, update) in &observed {
             validate_update(target, update)?;
+        }
+        for (key, update) in &milestones {
+            validate_milestone_update(key, update)?;
         }
         new.resources.sort();
         // HS2-EPRWB6: the step is checked in with the home's connection ids, so the
@@ -1485,6 +1922,15 @@ impl PlanRegistry {
         for (target, update) in observed {
             seen |= apply_observation(&mut file, owner_checkout_id, &definitions, &target, update);
         }
+        for (key, update) in milestones {
+            seen |= apply_milestone_observation(
+                &mut file,
+                owner_checkout_id,
+                &definitions,
+                &key,
+                update,
+            );
+        }
         if seen {
             self.write_file(&file)?;
         }
@@ -1544,6 +1990,47 @@ impl PlanRegistry {
             .into_iter()
             .filter(|record| record.owner_checkout_id == owner_checkout_id)
             .collect())
+    }
+
+    /// HS2-2CR7H3: the milestones this machine read for the owner's plan.
+    pub fn milestones(
+        &self,
+        owner_checkout_id: &str,
+    ) -> Result<Vec<MilestoneRecord>, OrchestrationError> {
+        valid_identifier(owner_checkout_id)?;
+        Ok(self
+            .read_file()?
+            .milestones
+            .into_iter()
+            .filter(|record| record.owner_checkout_id == owner_checkout_id)
+            .collect())
+    }
+
+    /// HS2-2CR7H3: record a read of one milestone the plan requires, or that it could
+    /// not be read, as [`Self::observe`] does for a ticket. Returns whether anything
+    /// changed.
+    pub fn observe_milestone(
+        &self,
+        owner_checkout_id: &str,
+        key: &MilestoneKey,
+        update: MilestoneUpdate,
+    ) -> Result<bool, OrchestrationError> {
+        valid_identifier(owner_checkout_id)?;
+        validate_milestone_update(key, &update)?;
+        let sites = self.sites(owner_checkout_id)?;
+        let store = self.shared(owner_checkout_id)?;
+        let _lock = self.storage.lock()?;
+        let shared = store.read()?;
+        let mut file = self.read_file()?;
+        let definitions = self.steps_of(owner_checkout_id, shared.as_ref(), &file, &sites)?;
+        let pruned = prune(&mut file, owner_checkout_id, &definitions);
+        if !apply_milestone_observation(&mut file, owner_checkout_id, &definitions, key, update)
+            && !pruned
+        {
+            return Ok(false);
+        }
+        self.write_file(&file)?;
+        Ok(true)
     }
 
     /// Record a read of one ticket the plan names, or that it could not be read. A
@@ -1733,6 +2220,63 @@ fn apply_observation(
     *facts != before
 }
 
+/// HS2-2CR7H3: record one milestone read in `file`, as [`apply_observation`] does for
+/// a ticket: an older read is ignored and a milestone no step requires is not kept.
+fn apply_milestone_observation(
+    file: &mut PlanFile,
+    owner_checkout_id: &str,
+    steps: &[PlanStep],
+    key: &MilestoneKey,
+    update: MilestoneUpdate,
+) -> bool {
+    if !named_milestones(steps).contains(key) {
+        return false;
+    }
+    let index = match file.milestones.iter().position(|record| {
+        record.owner_checkout_id == owner_checkout_id
+            && (&record.target_id, &record.milestone_id) == (&key.0, &key.1)
+    }) {
+        Some(index) => index,
+        None => {
+            file.milestones.push(MilestoneRecord {
+                owner_checkout_id: owner_checkout_id.into(),
+                target_id: key.0.clone(),
+                milestone_id: key.1.clone(),
+                facts: MilestoneFacts::default(),
+            });
+            file.milestones.len() - 1
+        }
+    };
+    let facts = &mut file.milestones[index].facts;
+    let before = facts.clone();
+    if let Some(seen) = update.observed
+        && facts
+            .observed
+            .as_ref()
+            .is_none_or(|stored| seen.at_ms >= stored.at_ms)
+    {
+        facts.observed = Some(seen);
+    }
+    match update.unreachable {
+        Some(Some(down)) if facts.unreachable.is_none() => facts.unreachable = Some(down),
+        Some(None) => facts.unreachable = None,
+        _ => {}
+    }
+    *facts != before
+}
+
+/// HS2-2CR7H3: every milestone the steps require.
+fn named_milestones(steps: &[PlanStep]) -> BTreeSet<MilestoneKey> {
+    steps
+        .iter()
+        .flat_map(|step| {
+            step.prerequisites
+                .iter()
+                .filter_map(Prerequisite::milestone_key)
+        })
+        .collect()
+}
+
 /// Every ticket the steps work or require.
 fn named(steps: &[PlanStep]) -> BTreeSet<TicketKey> {
     steps
@@ -1751,7 +2295,12 @@ fn named(steps: &[PlanStep]) -> BTreeSet<TicketKey> {
 /// whether anything was forgotten.
 fn prune(file: &mut PlanFile, owner_checkout_id: &str, steps: &[PlanStep]) -> bool {
     let keep = named(steps);
-    let (tickets, levels) = (file.tickets.len(), file.levels.len());
+    let milestones = named_milestones(steps);
+    let (tickets, levels, read) = (file.tickets.len(), file.levels.len(), file.milestones.len());
+    file.milestones.retain(|record| {
+        record.owner_checkout_id != owner_checkout_id
+            || milestones.contains(&(record.target_id.clone(), record.milestone_id.clone()))
+    });
     file.tickets.retain(|record| {
         record.owner_checkout_id != owner_checkout_id || keep.contains(&ticket_key(&record.target))
     });
@@ -1759,7 +2308,7 @@ fn prune(file: &mut PlanFile, owner_checkout_id: &str, steps: &[PlanStep]) -> bo
         record.owner_checkout_id != owner_checkout_id
             || steps.iter().any(|step| step.step_id == record.step_id)
     });
-    tickets != file.tickets.len() || levels != file.levels.len()
+    tickets != file.tickets.len() || levels != file.levels.len() || read != file.milestones.len()
 }
 
 fn valid_native(value: &str) -> Result<(), OrchestrationError> {
@@ -1774,6 +2323,28 @@ fn validate_target(target: &RunTarget) -> Result<(), OrchestrationError> {
     valid_token(&target.target_id)?;
     valid_identifier(&target.connection_id)?;
     valid_native(&target.native_id)
+}
+
+fn validate_milestone_key(target_id: &str, milestone_id: &str) -> Result<(), OrchestrationError> {
+    valid_token(target_id)?;
+    if !hotsheet_model::is_milestone_id(milestone_id) {
+        return Err(OrchestrationError::Invalid("milestone id required"));
+    }
+    Ok(())
+}
+
+fn validate_milestone_update(
+    key: &MilestoneKey,
+    update: &MilestoneUpdate,
+) -> Result<(), OrchestrationError> {
+    validate_milestone_key(&key.0, &key.1)?;
+    if let Some(seen) = &update.observed {
+        seen.validate()?;
+    }
+    if let Some(Some(down)) = &update.unreachable {
+        valid_identifier(&down.reason)?;
+    }
+    Ok(())
 }
 
 fn validate_seen(seen: &TicketSeen) -> Result<(), OrchestrationError> {
@@ -1839,13 +2410,36 @@ fn validate_step(step: &PlanStep) -> Result<(), OrchestrationError> {
                 valid_native(&ticket.native_id)?;
                 valid_identifier(step_id)?;
             }
-        }
-        // One prerequisite per ticket or validation step, whatever else it says.
-        let subject = |other: &Prerequisite| match other {
-            Prerequisite::Ticket { .. } => (other.ticket_key(), None),
-            Prerequisite::Validation { ticket, step_id } => {
-                (None, Some((ticket.clone(), step_id.clone())))
+            Prerequisite::Milestone {
+                target_id,
+                milestone_id,
+                rule,
+                gates,
+            } => {
+                validate_milestone_key(target_id, milestone_id)?;
+                // Stored in one form: gates for `members_finished` only.
+                match (rule, gates) {
+                    (MilestoneRule::MembersFinished, Some(_)) | (MilestoneRule::Closed, None) => {}
+                    (MilestoneRule::MembersFinished, None) => {
+                        return Err(OrchestrationError::Invalid(
+                            "a members_finished milestone prerequisite names its gates",
+                        ));
+                    }
+                    (MilestoneRule::Closed, Some(_)) => {
+                        return Err(OrchestrationError::Invalid(
+                            "gates apply to the members_finished milestone rule only",
+                        ));
+                    }
+                }
             }
+        }
+        // One prerequisite per ticket, validation step or milestone, whatever else it says.
+        let subject = |other: &Prerequisite| match other {
+            Prerequisite::Ticket { .. } => (other.ticket_key(), None, None),
+            Prerequisite::Validation { ticket, step_id } => {
+                (None, Some((ticket.clone(), step_id.clone())), None)
+            }
+            Prerequisite::Milestone { .. } => (None, None, other.milestone_key()),
         };
         if step.prerequisites[..index]
             .iter()

@@ -12,11 +12,12 @@ use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
     AuditOutcome, AuditRecord, GateFacts, GateFilter, GateRequirement, MAX_STEP_RESOURCES,
-    NewPlanStep, PlanFacts, PlanRegistry, PlanStep, Prerequisite, ProvisionalStanding,
-    ReadinessError, ReadinessLevel, ReadinessReason, ResourceNeed, RunEvent, RunEventJournal,
-    RunEventKind, RunEventSource, RunTarget, RunTicket, RunUnreachable, StepReadiness,
-    StepRequirements, TargetAction, TargetOpError, TicketFacts, TicketKey, TicketSeen,
-    TicketUpdate, ValidationRegistry, evaluate_plan, summarize, ticket_key, validate_needs,
+    MilestoneKey, MilestoneRule, MilestoneSeen, MilestoneUpdate, NewPlanStep, PlanFacts,
+    PlanRegistry, PlanStep, Prerequisite, ProvisionalStanding, ReadinessError, ReadinessLevel,
+    ReadinessReason, ResourceNeed, RunEvent, RunEventJournal, RunEventKind, RunEventSource,
+    RunTarget, RunTicket, RunUnreachable, StepReadiness, StepRequirements, TargetAction,
+    TargetOpError, TicketFacts, TicketKey, TicketSeen, TicketUpdate, ValidationRegistry,
+    evaluate_plan, summarize, ticket_key, validate_needs,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -50,6 +51,18 @@ pub enum PrerequisiteRequest {
         #[serde(default)]
         ticket: Option<OrchestrationTicket>,
         step_id: String,
+    },
+    /// HS2-2CR7H3: a milestone of a target project, by registry id or title. The plan
+    /// stores the id.
+    Milestone {
+        target_id: String,
+        milestone_id: String,
+        /// `members_finished` when omitted.
+        #[serde(default)]
+        rule: MilestoneRule,
+        /// For `members_finished` only; `ci` when omitted.
+        #[serde(default)]
+        gates: Option<GateRequirement>,
     },
 }
 
@@ -149,6 +162,16 @@ pub struct RefreshView {
     /// Tickets whose read could not be confirmed; they are stale until one is.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unverified: Vec<RunTarget>,
+    /// HS2-2CR7H3: milestones whose read could not be confirmed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unverified_milestones: Vec<UnverifiedMilestone>,
+}
+
+/// HS2-2CR7H3: a milestone a refresh could not confirm.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UnverifiedMilestone {
+    pub target_id: String,
+    pub milestone_id: String,
 }
 
 /// One piece of work that could be started, for the scheduler (HS2-ECWG50).
@@ -261,9 +284,16 @@ fn named_tickets(step: &PlanStep) -> impl Iterator<Item = RunTarget> + '_ {
                 connection_id: connection_id.clone(),
                 native_id: native_id.clone(),
             }),
-            Prerequisite::Validation { .. } => None,
+            Prerequisite::Validation { .. } | Prerequisite::Milestone { .. } => None,
         })
         .chain([step.target.clone()])
+}
+
+/// HS2-2CR7H3: the milestones a step requires.
+fn named_milestones(step: &PlanStep) -> impl Iterator<Item = MilestoneKey> + '_ {
+    step.prerequisites
+        .iter()
+        .filter_map(Prerequisite::milestone_key)
 }
 
 /// HS2-XHQ1EH: the options of the decision note the orchestrator adds when it asks
@@ -362,6 +392,39 @@ impl OrchestrationRuntime {
             };
             stored.insert(key, merged);
         }
+        // HS2-2CR7H3: each milestone's last read; its members are read like named
+        // tickets below, from the milestone's read and any run on them.
+        let mut members: Vec<(RunTarget, TicketFacts)> = Vec::new();
+        for record in plan.milestones(owner_id)? {
+            if let Some(seen) = &record.facts.observed {
+                for member in &seen.members {
+                    members.push((
+                        RunTarget {
+                            target_id: record.target_id.clone(),
+                            connection_id: member.connection_id.clone(),
+                            native_id: member.native_id.clone(),
+                        },
+                        TicketFacts {
+                            observed: Some(TicketSeen {
+                                at_ms: seen.at_ms,
+                                exists: true,
+                                status: member.status.clone(),
+                                priority: None,
+                                up_next: None,
+                                created_at_ms: None,
+                                opted_out: None,
+                                slug: member.slug.clone(),
+                            }),
+                            unreachable: record.facts.unreachable.clone(),
+                        },
+                    ));
+                }
+            }
+            facts.milestones.insert(
+                (record.target_id.clone(), record.milestone_id.clone()),
+                record.facts,
+            );
+        }
         let runs = self.runs().list(owner_id, false)?;
         // Standing gates only: a superseded link counts for nothing (§26.13).
         let gates = self.gate_summary(owner_id, &GateFilter::default())?.gates;
@@ -370,7 +433,12 @@ impl OrchestrationRuntime {
                 gates.iter().filter(|gate| keep(gate)).cloned().collect(),
             ))
         };
-        for target in steps.iter().flat_map(named_tickets) {
+        let wanted: Vec<RunTarget> = steps
+            .iter()
+            .flat_map(named_tickets)
+            .chain(members.iter().map(|(target, _)| target.clone()))
+            .collect();
+        for target in wanted {
             let key = ticket_key(&target);
             if facts.tickets.contains_key(&key) {
                 continue;
@@ -379,6 +447,11 @@ impl OrchestrationRuntime {
                 .get(&sites.ticket_key(&target))
                 .cloned()
                 .unwrap_or_default();
+            for (member, read) in &members {
+                if sites.same_ticket(member, &target) {
+                    known = known.merge(read.clone());
+                }
+            }
             let mut latest: Option<&hotsheet_ticketing::orchestration::Run> = None;
             for run in runs
                 .iter()
@@ -745,6 +818,27 @@ impl OrchestrationRuntime {
             identifier(&target.connection_id, "bounded connection id required")?;
             native(&target.native_id)?;
         }
+        // HS2-2CR7H3: a malformed milestone prerequisite is refused before any read.
+        for prerequisite in &request.prerequisites {
+            if let PrerequisiteRequest::Milestone {
+                milestone_id,
+                rule,
+                gates,
+                ..
+            } = prerequisite
+            {
+                if milestone_id.trim().is_empty() || milestone_id.len() > 256 {
+                    return Err(OrchestrationError::Invalid(
+                        "milestone id or title required",
+                    ));
+                }
+                if *rule == MilestoneRule::Closed && gates.is_some() {
+                    return Err(OrchestrationError::Invalid(
+                        "gates apply to the members_finished milestone rule only",
+                    ));
+                }
+            }
+        }
         let opt_out_tag = self.opt_out_tag(owner_id);
         // One gate answer per target project, however many of its tickets are named.
         let mut gates: Vec<(TargetRef, Authorized)> = Vec::new();
@@ -782,6 +876,41 @@ impl OrchestrationRuntime {
                     seen(&found, tx.clock.now_ms(), opt_out_tag.as_deref()),
                 ));
             }
+            // HS2-2CR7H3: each milestone named is read through its target's gate too, so
+            // the plan stores its registry id and starts from its confirmed members.
+            let mut milestones: Vec<(MilestoneKey, MilestoneSeen)> = Vec::new();
+            for prerequisite in &request.prerequisites {
+                let PrerequisiteRequest::Milestone {
+                    target_id,
+                    milestone_id,
+                    ..
+                } = prerequisite
+                else {
+                    continue;
+                };
+                if !gates
+                    .iter()
+                    .any(|(reference, _)| reference.target_id == *target_id)
+                {
+                    let reference = Self::target_ref(owner_id, target_id)?;
+                    let authorized = self.authorize(
+                        &reference,
+                        actor,
+                        ActionRequest::new(TargetAction::TicketsRead),
+                        tx,
+                    )?;
+                    gates.push((reference, authorized));
+                }
+                let authorized = gates
+                    .iter()
+                    .find(|(reference, _)| reference.target_id == *target_id)
+                    .map(|(_, authorized)| authorized)
+                    .ok_or(OrchestrationError::Corrupt)?;
+                let (canonical_id, observed) =
+                    self.read_milestone_authorized(authorized, milestone_id, tx)?;
+                milestones.push(((target_id.clone(), canonical_id), observed));
+            }
+            let mut read_milestones = milestones.iter().map(|(key, _)| key.clone());
             let mut canonical = read.iter().map(|(target, _)| target.clone());
             let target = canonical.next().ok_or(OrchestrationError::Corrupt)?;
             let prerequisites = request
@@ -816,6 +945,21 @@ impl OrchestrationRuntime {
                             },
                             step_id: step_id.clone(),
                         },
+                        PrerequisiteRequest::Milestone { rule, gates, .. } => {
+                            let (target_id, milestone_id) =
+                                read_milestones.next().ok_or(OrchestrationError::Corrupt)?;
+                            Prerequisite::Milestone {
+                                target_id,
+                                milestone_id,
+                                rule: *rule,
+                                gates: match rule {
+                                    MilestoneRule::MembersFinished => {
+                                        Some(gates.unwrap_or_default())
+                                    }
+                                    MilestoneRule::Closed => None,
+                                },
+                            }
+                        }
                     })
                 })
                 .collect::<Result<Vec<_>, OrchestrationError>>()?;
@@ -833,7 +977,23 @@ impl OrchestrationRuntime {
                     )
                 })
                 .collect();
-            let (step, changed) = plan.define_observed(
+            let now_ms = tx.clock.now_ms();
+            let milestone_reads = milestones
+                .into_iter()
+                .map(|(key, observed)| {
+                    (
+                        key,
+                        MilestoneUpdate {
+                            observed: Some(MilestoneSeen {
+                                at_ms: now_ms,
+                                ..observed
+                            }),
+                            unreachable: Some(None),
+                        },
+                    )
+                })
+                .collect();
+            let (step, changed) = plan.define_observed_with(
                 owner_id,
                 NewPlanStep {
                     ticket: ticket.clone(),
@@ -845,7 +1005,7 @@ impl OrchestrationRuntime {
                     requirements: requirements.clone(),
                 },
                 request.expected_revision,
-                observed,
+                (observed, milestone_reads),
                 actor.and_then(|actor| actor.id.clone()),
                 tx,
             )?;
@@ -1009,6 +1169,16 @@ impl OrchestrationRuntime {
         };
         let tickets: Vec<RunTarget> = steps.iter().flat_map(named_tickets).collect();
         let unverified = self.refresh_tickets(owner_id, tickets, actor, true, tx)?;
+        // HS2-2CR7H3: and every milestone they require, with its membership.
+        let milestones: Vec<MilestoneKey> = steps.iter().flat_map(named_milestones).collect();
+        let unverified_milestones = self
+            .refresh_milestones(owner_id, milestones, actor, true, tx)?
+            .into_iter()
+            .map(|(target_id, milestone_id)| UnverifiedMilestone {
+                target_id,
+                milestone_id,
+            })
+            .collect();
         self.readiness_publish(owner_id, tx.clock.now_ms())?;
         let mut plan = self.plan_evaluate(owner_id, tx.clock.now_ms())?;
         if let Some(step_id) = &request.step_id {
@@ -1017,6 +1187,7 @@ impl OrchestrationRuntime {
         Ok(RefreshView {
             plan: Self::plan_view(plan),
             unverified,
+            unverified_milestones,
         })
     }
 
@@ -1138,6 +1309,7 @@ impl OrchestrationRuntime {
             .flat_map(|record| {
                 named_tickets(&record.step)
                     .map(|ticket| ticket.target_id)
+                    .chain(named_milestones(&record.step).map(|key| key.0))
                     .collect::<Vec<_>>()
             })
             .collect();
@@ -1175,6 +1347,37 @@ impl OrchestrationRuntime {
             }
         }
         (tickets, actor)
+    }
+
+    /// HS2-2CR7H3: the milestones on one target that an unfinished plan step requires,
+    /// with the actor who last defined a step requiring them. A target follower reads
+    /// them again when the target's registry or any of its tickets changes.
+    pub(super) fn plan_milestones(
+        &self,
+        owner_id: &str,
+        target_id: &str,
+    ) -> (Vec<MilestoneKey>, Option<String>) {
+        let records = self.plan().records(owner_id).unwrap_or_default();
+        let mut milestones: Vec<MilestoneKey> = Vec::new();
+        let mut actor = None;
+        for record in records {
+            if record
+                .published
+                .as_ref()
+                .is_some_and(|published| published.level == ReadinessLevel::Finished)
+            {
+                continue;
+            }
+            for key in named_milestones(&record.step) {
+                if key.0 == target_id && !milestones.contains(&key) {
+                    if actor.is_none() {
+                        actor.clone_from(&record.step.updated_by);
+                    }
+                    milestones.push(key);
+                }
+            }
+        }
+        (milestones, actor)
     }
 
     /// The dispatch guard: work on a planned target ticket starts only at the

@@ -84,6 +84,84 @@ test('HS2-15G5T4 the card inspector’s Plan section reads the readiness plan', 
   }
 });
 
+/**
+ * HS2-2CR7H3: a step that waits on a milestone words it by its rule in the Plan and Prerequisites sections: the
+ * tickets not yet finished with the due date, or that it waits for the milestone to close. A member finishing on the
+ * target reaches the open inspector through the server's follower and the timeline's long poll, with nobody asking.
+ */
+test('HS2-2CR7H3 the inspector words a milestone prerequisite by its rule and follows its tickets', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  try {
+    await orchestrateSelf(server);
+    const base = `/checkouts/${server.checkoutId}/orchestration`;
+    const goal = await server.request<Ticket>('/tickets', 'POST', { title: 'Ship the synthetic toolchain' });
+    const api = await server.request<Ticket>('/tickets', 'POST', { title: 'Move the synthetic API to the toolchain' });
+    const web = await server.request<Ticket>('/tickets', 'POST', {
+      title: 'Move the synthetic web app to the toolchain',
+    });
+    const announce = await server.request<Ticket>('/tickets', 'POST', { title: 'Announce the synthetic toolchain' });
+    const retire = await server.request<Ticket>('/tickets', 'POST', { title: 'Retire the old synthetic toolchain' });
+    const created = (await send(server, 'POST', `/checkouts/${server.checkoutId}/milestones`, {
+      title: 'Toolchain 2.0',
+      due_on: '2026-12-04',
+    })) as { milestone: { id: string } };
+    const milestone = created.milestone.id;
+    for (const member of [api, web]) await server.request(`/tickets/${member.id}`, 'PATCH', { milestone });
+    const define = (native: string, prerequisites: object[]) =>
+      send(server, 'POST', `${base}/readiness/define`, {
+        ticket: { native_id: goal.id },
+        target_id: TARGET,
+        connection_id: api.connection_id,
+        native_id: native,
+        prerequisites,
+        actor: scheduler,
+      });
+    await define(api.id, []);
+    await define(announce.id, [{ kind: 'milestone', target_id: TARGET, milestone_id: 'Toolchain 2.0', gates: 'none' }]);
+    await define(retire.id, [{ kind: 'milestone', target_id: TARGET, milestone_id: milestone, rule: 'closed' }]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openOrchestration(page, server);
+    const view = page.locator('[data-orchestration-view="true"]');
+    const inspector = page.locator('[data-orchestration-inspector]');
+    const plan = inspector.locator('[data-orchestration-section="Plan"]');
+    const prerequisites = inspector.locator('[data-orchestration-section="Prerequisites"]');
+
+    // Members finished: which tickets are not, and the due date.
+    const waiting = view.locator(`[data-ticket-slug="${announce.slug}"]`);
+    await waiting.click();
+    await expect(plan).toContainText('Blocked');
+    await expect(prerequisites).toContainText('Milestone Toolchain 2.0');
+    await expect(prerequisites).toContainText(
+      `2 of 2 tickets not finished: ${api.slug} and ${web.slug}. Due Fri, Dec 4`,
+    );
+    // The closed rule waits for the milestone itself.
+    await view.locator(`[data-ticket-slug="${retire.slug}"]`).click();
+    await expect(prerequisites).toContainText('Milestone Toolchain 2.0');
+    await expect(prerequisites).toContainText('Waits for it to close. Due Fri, Dec 4');
+    // A member another step works unblocks the step waiting on the milestone.
+    await view.locator(`[data-ticket-slug="${api.slug}"]`).click();
+    await expect(plan).toContainText(announce.slug);
+
+    // A member finishes on the target: the open inspector follows, with no reload and no refresh.
+    await waiting.click();
+    await server.request(`/tickets/${web.id}`, 'PATCH', { status: 'completed' });
+    await expect(prerequisites).toContainText(`1 of 2 tickets not finished: ${api.slug}. Due Fri, Dec 4`, {
+      timeout: 60_000,
+    });
+
+    await visualPass(page, 'hs2-2cr7h3', 'milestone-prerequisite', {
+      check: () => expect(prerequisites).toContainText(`1 of 2 tickets not finished: ${api.slug}`),
+      atPhone: () => view.locator(`[data-ticket-slug="${announce.slug}"]`).click(),
+      show: prerequisites,
+    });
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('HS2-XM692S the Run section shows the last reconciliation beside the run controls', async ({ page }) => {
   test.setTimeout(150_000);
   const server = await realTicketServer();

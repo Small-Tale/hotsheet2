@@ -2707,6 +2707,12 @@ pub fn app(state: AppState) -> Router {
             "/checkouts/{checkout}/target-capacity",
             get(routes::orchestration::read),
         )
+        // HS2-2CR7H3: one milestone of a hosted project with its members, for a plan
+        // step that requires it.
+        .route(
+            "/checkouts/{checkout}/target-milestones",
+            get(routes::orchestration::read),
+        )
         // HS2-FJ6MDW: a hosted project's own speculation setting, alone.
         .route(
             "/checkouts/{checkout}/target-speculation",

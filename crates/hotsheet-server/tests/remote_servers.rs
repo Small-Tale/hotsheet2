@@ -562,6 +562,8 @@ mod permissions;
 #[path = "remote_servers/planning.rs"]
 mod planning;
 // HS2-A4RVYA: applying a template starts the fake agent as the planner.
+#[path = "remote_servers/milestone_readiness.rs"]
+mod milestone_readiness;
 #[path = "remote_servers/policy.rs"]
 mod policy;
 #[path = "remote_servers/projects.rs"]

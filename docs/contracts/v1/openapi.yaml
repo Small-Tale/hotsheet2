@@ -1716,6 +1716,41 @@ paths:
             - unlink
             - links
             - list
+  /checkouts/{checkout}/target-milestones:
+    description: Read a milestone and its members on a hosted checkout (HS2-2CR7H3).
+    get:
+      operationId: readHostedTargetMilestone
+      parameters:
+        - name: milestone
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+          description: The target project's milestone registry id or title.
+      responses:
+        '200':
+          description: The registry state and bounded member list, with unavailable sources named.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostedTargetMilestone'
+        default:
+          description: Stable error code or fixed authentication diagnostic.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+            text/plain:
+              schema:
+                type: string
+    parameters:
+      - name: checkout
+        in: path
+        required: true
+        schema:
+          type: string
   /checkouts/{checkout}/target-tickets:
     description:
       Provider-neutral ticket operations on one source of a hosted checkout, for a local or remote orchestration project
@@ -23126,6 +23161,61 @@ components:
         more:
           type: boolean
       additionalProperties: false
+    HostedTargetMilestone:
+      type: object
+      required:
+        - milestone_id
+        - named
+        - state
+        - member_count
+        - members
+        - unavailable
+      properties:
+        milestone_id:
+          type: string
+          pattern: '^[0-9A-HJKMNP-TV-Z]{10}$'
+        named:
+          type: boolean
+        state:
+          $ref: '#/components/schemas/ReadinessMilestoneState'
+        closed_reason:
+          enum:
+            - completed
+            - not_planned
+        title:
+          type: string
+        due_on:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+        member_count:
+          description: The total member count even when the response caps the list.
+          type: integer
+          minimum: 0
+        members:
+          description: Exactly the first `min(member_count, 256)` members, unique by connection and native ticket id.
+          type: array
+          maxItems: 256
+          items:
+            type: object
+            required:
+              - connection_id
+              - native_id
+              - status
+            properties:
+              connection_id:
+                type: string
+              native_id:
+                type: string
+              status:
+                type: string
+              slug:
+                type: string
+            additionalProperties: false
+        unavailable:
+          description: Git ticket sources the host could not read, by connection id.
+          type: array
+          items:
+            type: string
     HostedTargetEventPage:
       type: object
       required:
@@ -23180,6 +23270,9 @@ components:
           description:
             The checkout's remote-tracking refs moved after `since`, as a push made from it does (HS2-XA9DZA). Names no
             ref or commit. Omitted when false and by an older host.
+          type: boolean
+        milestones_changed:
+          description: The checkout's milestone registry changed after `since`. Omitted when false and by an older host.
           type: boolean
       additionalProperties: false
     HostedSpeculation:
@@ -24926,7 +25019,8 @@ components:
       description:
         Something that must hold before a step is dispatched (HS2-42TARA). `ticket` names a qualified target ticket that
         must be confirmed finished with the required gates green, judged by the gates of the latest run on it or of
-        `commit` when named. `validation` names a validation step whose latest evidence must be `passed`.
+        `commit` when named. `validation` names a validation step whose latest evidence must be `passed`. A `milestone`
+        prerequisite applies the step's chosen rule to a target registry entry (HS2-2CR7H3).
       oneOf:
         - type: object
           required:
@@ -24977,6 +25071,44 @@ components:
               type: string
               maxLength: 160
               pattern: ^[A-Za-z0-9._-]+$
+          additionalProperties: false
+        - type: object
+          required:
+            - kind
+            - target_id
+            - milestone_id
+          properties:
+            kind:
+              const: milestone
+            target_id:
+              type: string
+              pattern: ^[0-7][0-9A-HJKMNP-TV-Z]{25}$
+            milestone_id:
+              description: Define accepts a registry id or title. A stored prerequisite names the canonical id.
+              type: string
+              minLength: 1
+              maxLength: 256
+            rule:
+              $ref: '#/components/schemas/ReadinessMilestoneRule'
+              default: members_finished
+            gates:
+              description: Applicable to `members_finished`, whose default is `ci`.
+              enum:
+                - none
+                - ci
+                - deployment
+                - review
+                - null
+          if:
+            required:
+              - rule
+            properties:
+              rule:
+                const: closed
+          then:
+            properties:
+              gates:
+                type: 'null'
           additionalProperties: false
     PlanStep:
       type: object
@@ -25063,10 +25195,62 @@ components:
           type: string
         prerequisite:
           $ref: '#/components/schemas/PlanPrerequisite'
+        milestone:
+          $ref: '#/components/schemas/ReadinessMilestoneDetail'
         commits:
           type: array
           items:
             type: string
+      additionalProperties: false
+    ReadinessMilestoneRule:
+      enum:
+        - members_finished
+        - closed
+    ReadinessMilestoneState:
+      enum:
+        - open
+        - closed
+        - conflicted
+        - unknown
+    ReadinessMilestoneDetail:
+      type: object
+      required:
+        - member_count
+      properties:
+        title:
+          type: string
+        due_on:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+        state:
+          $ref: '#/components/schemas/ReadinessMilestoneState'
+        member_count:
+          type: integer
+          minimum: 0
+        members:
+          description: Members that keep the milestone prerequisite from holding.
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/ReadinessMilestoneMember'
+    ReadinessMilestoneMember:
+      type: object
+      required:
+        - connection_id
+        - native_id
+        - code
+      properties:
+        connection_id:
+          type: string
+        native_id:
+          type: string
+        slug:
+          type: string
+        code:
+          type: string
+        step_id:
+          description: On the timeline, the plan step that works this member when one exists.
+          type: string
       additionalProperties: false
     StepReadiness:
       type: object
@@ -25146,6 +25330,20 @@ components:
               connection_id:
                 type: string
               native_id:
+                type: string
+            additionalProperties: false
+        unverified_milestones:
+          description: '`refresh` only. Milestones whose read could not be confirmed.'
+          type: array
+          items:
+            type: object
+            required:
+              - target_id
+              - milestone_id
+            properties:
+              target_id:
+                type: string
+              milestone_id:
                 type: string
             additionalProperties: false
       additionalProperties: false
@@ -28996,6 +29194,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OrchestrationWaitsOn'
+        waits_on_milestones:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrchestrationWaitsOnMilestone'
         run:
           $ref: '#/components/schemas/OrchestrationTimelineRun'
         permission:
@@ -29049,6 +29251,24 @@ components:
           type: string
         reason:
           type: string
+    OrchestrationWaitsOnMilestone:
+      allOf:
+        - $ref: '#/components/schemas/ReadinessMilestoneDetail'
+        - type: object
+          required:
+            - target_id
+            - milestone_id
+            - rule
+            - reason
+          properties:
+            target_id:
+              type: string
+            milestone_id:
+              type: string
+            rule:
+              $ref: '#/components/schemas/ReadinessMilestoneRule'
+            reason:
+              type: string
     OrchestrationTimelineRun:
       type: object
       required:

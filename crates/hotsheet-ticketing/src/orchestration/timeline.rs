@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::gates::GateState;
-use super::readiness::{Prerequisite, ReadinessLevel, StepReadiness, TicketKey, ticket_key};
+use super::readiness::{
+    MilestoneRule, Prerequisite, ReadinessLevel, StepReadiness, TicketKey, ticket_key,
+};
 use super::{
     HomeOutage, OrchestratedSession, ProjectSites, Run, RunState, RunTarget, RunTicket,
     SessionState, run_worked_elsewhere,
@@ -319,6 +321,41 @@ pub struct WaitsOn {
     pub reason: String,
 }
 
+/// HS2-2CR7H3: a milestone an item waits on, with what the inspector words it with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MilestoneWait {
+    pub target_id: String,
+    pub milestone_id: String,
+    pub rule: MilestoneRule,
+    /// The readiness reason code.
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_on: Option<String>,
+    /// The registry state as last read: `open`, `closed`, `conflicted` or `unknown`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    pub member_count: u32,
+    /// The members that do not hold, sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<MilestoneWaitMember>,
+}
+
+/// HS2-2CR7H3: one member that keeps a milestone from holding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MilestoneWaitMember {
+    pub connection_id: String,
+    pub native_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
+    /// The step that works it, when one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_id: Option<String>,
+    /// The ticket reason code (`prerequisite_not_finished`, `gate_failed`, ...).
+    pub code: String,
+}
+
 /// The run of an item, as this machine recorded it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimelineRun {
@@ -402,6 +439,9 @@ pub struct TimelineItem {
     pub reasons: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits_on: Vec<WaitsOn>,
+    /// HS2-2CR7H3: the milestones it waits on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits_on_milestones: Vec<MilestoneWait>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<TimelineRun>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -571,12 +611,32 @@ fn ranks(
         .iter()
         .filter(|step| open(step))
         .map(|step| {
+            // HS2-2CR7H3: a milestone's members that do not hold yet order it too.
+            let members = step.readiness.reasons.iter().flat_map(|reason| {
+                let target = reason
+                    .prerequisite
+                    .as_ref()
+                    .and_then(Prerequisite::milestone_key)
+                    .map(|key| key.0);
+                reason
+                    .milestone
+                    .iter()
+                    .flat_map(|detail| detail.members.iter())
+                    .filter_map(move |member| {
+                        Some((
+                            target.clone()?,
+                            member.connection_id.clone(),
+                            member.native_id.clone(),
+                        ))
+                    })
+            });
             let mut deps: Vec<&str> = step
                 .readiness
                 .step
                 .prerequisites
                 .iter()
                 .filter_map(Prerequisite::ticket_key)
+                .chain(members)
                 .filter_map(|key| by_ticket.get(&sites.canonical(&key)).copied())
                 .filter(|other| {
                     open(other) && other.readiness.step.step_id != step.readiness.step.step_id
@@ -729,11 +789,55 @@ fn item(
     let hint = input.hints.get(&plan.step_id);
     let placed = hint.filter(|_| !worked_elsewhere);
     let mut waits_on: Vec<WaitsOn> = Vec::new();
+    let mut waits_on_milestones: Vec<MilestoneWait> = Vec::new();
     if !matches!(
         state,
         ItemState::Done | ItemState::Running | ItemState::Provisional
     ) {
         for reason in &step.readiness.reasons {
+            // HS2-2CR7H3: a milestone is worded from its own detail.
+            if let (
+                Some(Prerequisite::Milestone {
+                    target_id,
+                    milestone_id,
+                    rule,
+                    ..
+                }),
+                Some(detail),
+            ) = (&reason.prerequisite, &reason.milestone)
+            {
+                waits_on_milestones.push(MilestoneWait {
+                    target_id: target_id.clone(),
+                    milestone_id: milestone_id.clone(),
+                    rule: *rule,
+                    reason: reason.code.clone(),
+                    title: detail.title.clone(),
+                    due_on: detail.due_on.clone(),
+                    state: detail.state.clone(),
+                    member_count: detail.member_count,
+                    members: detail
+                        .members
+                        .iter()
+                        .map(|member| {
+                            let key = (
+                                target_id.clone(),
+                                member.connection_id.clone(),
+                                member.native_id.clone(),
+                            );
+                            MilestoneWaitMember {
+                                slug: member.slug.clone().or_else(|| {
+                                    label_of(input, &key).and_then(|label| label.slug.clone())
+                                }),
+                                step_id: by_ticket.get(&input.sites.canonical(&key)).cloned(),
+                                connection_id: member.connection_id.clone(),
+                                native_id: member.native_id.clone(),
+                                code: member.code.clone(),
+                            }
+                        })
+                        .collect(),
+                });
+                continue;
+            }
             let Some(key) = reason
                 .prerequisite
                 .as_ref()
@@ -792,6 +896,7 @@ fn item(
             .map(|reason| reason.code.clone())
             .collect(),
         waits_on,
+        waits_on_milestones,
         run: run.map(|run| {
             let verdicts = input
                 .run_gates

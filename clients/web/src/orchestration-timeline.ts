@@ -71,6 +71,30 @@ export interface TimelineWaitsOn {
   reason: string;
 }
 
+/** HS2-2CR7H3: one member that keeps a milestone from holding, with its ticket reason code. */
+export interface TimelineMilestoneMember {
+  connection_id: string;
+  native_id: string;
+  slug?: string;
+  step_id?: string;
+  code: string;
+}
+
+/** HS2-2CR7H3: a milestone a step waits on (docs/38 §38.8), with what its wording needs. */
+export interface TimelineMilestoneWait {
+  target_id: string;
+  milestone_id: string;
+  rule: 'members_finished' | 'closed';
+  reason: string;
+  title?: string;
+  /** `YYYY-MM-DD`, the milestone's own due date. */
+  due_on?: string;
+  /** The registry state as last read: `open`, `closed`, `conflicted` or `unknown`. */
+  state?: string;
+  member_count: number;
+  members?: TimelineMilestoneMember[];
+}
+
 export interface TimelinePlacement {
   at_ms: number;
   decision: 'start' | 'keep' | 'unplaced';
@@ -118,6 +142,8 @@ export interface TimelineItem {
   level: string;
   reasons?: string[];
   waits_on?: TimelineWaitsOn[];
+  /** HS2-2CR7H3: the milestones it waits on. */
+  waits_on_milestones?: TimelineMilestoneWait[];
   run?: TimelineRun;
   permission?: TimelinePermission;
   decision?: { note_id?: string };
@@ -252,6 +278,31 @@ function item(value: unknown): TimelineItem {
       text(entry.target_id);
       text(entry.native_id);
       text(entry.reason);
+      return entry;
+    }),
+  );
+  optional(row.waits_on_milestones, (waits) =>
+    list(waits, (wait) => {
+      const entry = record(wait);
+      text(entry.target_id);
+      text(entry.milestone_id);
+      one(entry.rule, ['members_finished', 'closed']);
+      text(entry.reason);
+      count(entry.member_count);
+      optional(entry.title, text);
+      optional(entry.due_on, text);
+      optional(entry.state, text);
+      optional(entry.members, (members) =>
+        list(members, (member) => {
+          const row = record(member);
+          text(row.connection_id);
+          text(row.native_id);
+          text(row.code);
+          optional(row.slug, text);
+          optional(row.step_id, text);
+          return row;
+        }),
+      );
       return entry;
     }),
   );

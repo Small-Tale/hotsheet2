@@ -9,7 +9,7 @@ pub(crate) fn definition() -> Value {
         "wait_ms":{"type":"integer","minimum":0,"maximum":20000,"description":"capacity: with version, wait this long (at most 8000) for the capacity to change; run_events: wait this long for the next event when there is none (use with after instead of polling); validation_run: wait this long for the attempt to finish, at most 8000; validation_cancel: wait this long for the stopped attempt to end, at most 8000; gate_sync: wait this long for the provider adapter's records to change"},
         "step":{"type":"object","description":"validation_define: {step_id, check:{kind:profile,name}|{kind:command,program,args}, prerequisites?, evidence?:{exit_code?,stdout_sha256?}, timeout_seconds?, retry?:{max_attempts}}; target_id is taken from the target_id argument"},
         "step_id":{"type":"string","description":"validation_evidence/validation_run/validation_remove/validation_cancel: the step's name within its orchestration ticket; readiness_show/readiness_remove/readiness_reopen (required), readiness_refresh (optional): the plan step's id; scheduler_explain: the plan step to explain, instead of target_id, connection_id and native_id"},
-        "prerequisites":{"type":"array","maxItems":16,"items":{"type":"object"},"description":"readiness_define: what must hold first, each {kind:ticket,target_id,connection_id,native_id,gates?,commit?} or {kind:validation,step_id,ticket?}"},
+        "prerequisites":{"type":"array","maxItems":16,"items":{"type":"object"},"description":"readiness_define: what must hold first, each {kind:ticket,target_id,connection_id,native_id,gates?,commit?}, {kind:validation,step_id,ticket?} or (HS2-2CR7H3) {kind:milestone,target_id,milestone_id (registry id or title),rule?:members_finished|closed,gates? (members_finished only)}"},
         "override_readiness":{"type":"boolean","description":"run_dispatch: start this operation although its plan step is not ready; from an AI actor it asks a person on the orchestration ticket and answers decision_required until they respond"},
         "override_requirements":{"type":"boolean","description":"run_dispatch: start this operation although the target's machine does not meet, or did not report, a requirement of its plan step (refused otherwise with requirement_unmet or requirement_unknown naming the requirement, HS2-061YTB); from an AI actor it is a judgment call that answers decision_required with the note_id until a person responds, so never set it on your own initiative"},
         "tool":{"type":"string","description":"tool_select: the preferred tool id; omit for any tool the target allows; admission_check: the AI tool a session would run; session_start: the AI tool to launch; plan_propose (required): the AI tool the planner runs in; readiness_define: the AI tool preferred for the step's work, which the scheduler tries first (HS2-TH53NN)"},
@@ -2380,8 +2380,15 @@ mod tests {
         let base = format!("/checkouts/{owner}/orchestration");
         let actor = json!({"role":"ai","id":"scheduler-1"});
         let ticket = json!({"native_id":"OWN-ABC123"});
-        let needs = json!([{"kind":"ticket","target_id":target,"connection_id":"tickets",
-            "native_id":"TGT-1","gates":"none"},{"kind":"validation","step_id":"smoke"}]);
+        let needs = json!([
+            {"kind":"ticket","target_id":target,"connection_id":"tickets",
+                "native_id":"TGT-1","gates":"none"},
+            {"kind":"validation","step_id":"smoke"},
+            // HS2-2CR7H3: the same tool can forward either per-step milestone rule.
+            {"kind":"milestone","target_id":target,"milestone_id":"Synthetic release","rule":"closed"},
+            {"kind":"milestone","target_id":target,"milestone_id":"7K3M9P2QXA",
+                "rule":"members_finished","gates":"none"}
+        ]);
         let who = |mut arguments: Value| {
             arguments["actor_role"] = json!("ai");
             arguments["actor_id"] = json!("scheduler-1");

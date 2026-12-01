@@ -202,6 +202,11 @@ impl TargetEvents for ServerEvents {
         let pool_change = |event: &crate::ChangeEvent| {
             event.kind == crate::code_ref_watch::POOL_CHANGE_KIND && event.store == checkout.id
         };
+        // HS2-2CR7H3: the checkout's milestone registry changed (a milestone a plan step
+        // requires may have closed or reopened).
+        let milestones_change = |event: &crate::ChangeEvent| {
+            event.kind == "milestones_changed" && event.store == checkout.id
+        };
         // HS2-257Q2Z: a session an orchestrator started in this checkout ended or
         // finished a turn.
         let session_change = |event: &crate::ChangeEvent| {
@@ -217,6 +222,7 @@ impl TargetEvents for ServerEvents {
             speculation: None,
             remote_refs_changed: false,
             pool_changed: false,
+            milestones_changed: false,
         };
         // Whether the event was one this checkout's followers want.
         let take = |page: &mut TargetEventPage, event: &crate::ChangeEvent| {
@@ -238,6 +244,8 @@ impl TargetEvents for ServerEvents {
                 page.remote_refs_changed = true;
             } else if pool_change(event) {
                 page.pool_changed = true;
+            } else if milestones_change(event) {
+                page.milestones_changed = true;
             } else {
                 return false;
             }
@@ -277,6 +285,7 @@ impl TargetEvents for ServerEvents {
                                     || session_change(&event)
                                     || refs_change(&event)
                                     || pool_change(&event)
+                                    || milestones_change(&event)
                                 {
                                     return Some(Ok(event));
                                 }

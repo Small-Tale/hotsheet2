@@ -143,10 +143,13 @@ pub use provisional::{
     gate_observation, provisional_standings,
 };
 pub use readiness::{
-    GateFacts, GateRequirement, LevelChange, MAX_PLAN_STEPS, MAX_STEP_PLAN_PREREQUISITES,
-    NewPlanStep, PlanFacts, PlanHealth, PlanMigration, PlanRecord, PlanRegistry, PlanStep,
-    Prerequisite, PublishedLevel, ReadinessError, ReadinessLevel, ReadinessReason, StepReadiness,
-    TicketFacts, TicketKey, TicketRecord, TicketSeen, TicketUpdate, evaluate_plan, ticket_key,
+    GateFacts, GateRequirement, LevelChange, MAX_MILESTONE_MEMBERS, MAX_PLAN_STEPS,
+    MAX_STEP_PLAN_PREREQUISITES, MilestoneDetail, MilestoneFacts, MilestoneKey,
+    MilestoneMemberReason, MilestoneMemberSeen, MilestoneRecord, MilestoneRule, MilestoneSeen,
+    MilestoneUpdate, NewPlanStep, PlanFacts, PlanHealth, PlanMigration, PlanRecord, PlanRegistry,
+    PlanStep, Prerequisite, PublishedLevel, ReadinessError, ReadinessLevel, ReadinessReason,
+    StepReadiness, TicketFacts, TicketKey, TicketRecord, TicketSeen, TicketUpdate, evaluate_plan,
+    ticket_key,
 };
 pub use reconcile::{
     Alignment, Assessment, Disposition, DispositionAction, ExternalSource, ExternalWork,
@@ -238,10 +241,10 @@ pub use templates::{
 };
 pub use timeline::{
     AcceptWait, DEFAULT_WAVE_MINUTES, DecisionWait, EstimateBasis, ItemState, KickOff,
-    PermissionWait, PlacementHint, RunGateVerdicts, TargetLocation, TicketLabel, Timeline,
-    TimelineInput, TimelineItem, TimelinePhase, TimelinePolicy, TimelineProvisional,
-    TimelineProvisionalGate, TimelineRun, TimelineStep, TimelineTarget, WaitsOn, Wave, WaveKind,
-    timeline,
+    MilestoneWait, MilestoneWaitMember, PermissionWait, PlacementHint, RunGateVerdicts,
+    TargetLocation, TicketLabel, Timeline, TimelineInput, TimelineItem, TimelinePhase,
+    TimelinePolicy, TimelineProvisional, TimelineProvisionalGate, TimelineRun, TimelineStep,
+    TimelineTarget, WaitsOn, Wave, WaveKind, timeline,
 };
 pub use tool_capacity::{
     ActiveLimit, Applied, BACKOFF_BASE_MS, BACKOFF_CAP_MS, BACKOFF_FACTOR, Candidate,
@@ -617,6 +620,8 @@ mod project_role_session_tests;
 mod project_type_tests;
 #[cfg(test)]
 mod provisional_tests;
+#[cfg(test)]
+mod readiness_milestone_tests;
 #[cfg(test)]
 mod readiness_tests;
 #[cfg(test)]

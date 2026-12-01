@@ -3041,13 +3041,24 @@ owning checkout, counted per project for targets declared as sites of one projec
 step, and for another orchestration ticket conflicts. The step id is a ULID the
 plan assigns. A step holds at most 16 **prerequisites**, each named once:
 
-| Kind         | Fields                                                                | Holds when                                                                          |
-| ------------ | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `ticket`     | `target_id`, `connection_id`, `native_id`, `gates`, optional `commit` | That qualified target ticket is confirmed finished and the required gates are green |
-| `validation` | `step_id`, `ticket` (optional when defining: the step's own)          | The latest evidence of that validation step (§26.12) is `passed`                    |
+| Kind         | Fields                                                                | Holds when                                                                                                             |
+| ------------ | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `ticket`     | `target_id`, `connection_id`, `native_id`, `gates`, optional `commit` | That qualified target ticket is confirmed finished and the required gates are green                                    |
+| `validation` | `step_id`, `ticket` (optional when defining: the step's own)          | The latest evidence of that validation step (§26.12) is `passed`                                                       |
+| `milestone`  | `target_id`, `milestone_id`, optional `rule` and `gates`              | Members are confirmed finished with green gates, or the registry milestone is closed as completed, per the step's rule |
 
 A `validation` prerequisite's orchestration `ticket` may be left out of a define
 request; the plan stores it resolved, so a stored step always names it.
+
+A `milestone` prerequisite defaults to `members_finished`, which requires a
+nonempty milestone and applies `gates` to each member. The `closed` rule uses the
+registry state and takes no gates. A define request can name an id or title and
+stores the resolved id. Milestone membership adds plan graph edges under
+`members_finished`. The target follower refreshes milestone observations when its
+registry or tickets change (HS2-2CR7H3).
+Upgrade the machines that evaluate a shared plan before adding milestone
+prerequisites. A target host must also support the hosted milestone read for
+the orchestrator to confirm its state.
 
 `gates` is `ci` when omitted (every standing CI gate passed), `deployment` (CI and
 the requested deployment passed) or `none` (the ticket being finished is enough).
@@ -3076,7 +3087,7 @@ cross:
 | Half                      | File                                                              | Holds                                                                                                        |
 | ------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Step definitions (intent) | `.hotsheet2/orchestration-plan.json` in the orchestration project | Each step: orchestration ticket, target ticket, prerequisites, resources, preferred tool and model, revision |
-| Observations and levels   | `${HOTSHEET_HOME}/orchestration-plan.json` on each machine        | The last read of each ticket the steps name and the level this machine last published per step               |
+| Observations and levels   | `${HOTSHEET_HOME}/orchestration-plan.json` on each machine        | The last read of each named ticket and milestone, and the level this machine last published per step         |
 
 The checked-in file sits beside the target manifest and the policy and follows their
 pattern: version 1, at most 4 MiB, replaced under a lock with a fresh document

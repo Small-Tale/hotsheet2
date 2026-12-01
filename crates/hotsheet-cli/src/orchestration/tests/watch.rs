@@ -123,6 +123,7 @@ impl TargetEvents for Feed {
             speculation: None,
             remote_refs_changed: since.is_some() && self.refs.swap(false, Ordering::SeqCst),
             pool_changed: since.is_some() && self.pool.swap(false, Ordering::SeqCst),
+            milestones_changed: false,
         })
     }
 }
@@ -911,6 +912,62 @@ fn hs2_7qhwhj_a_remote_target_is_followed_through_the_reviewed_transport() {
         Some("peer-human")
     );
     assert_eq!(state.cursor(), Some(1));
+
+    // HS2-2CR7H3: an invalid reply invalidates a prior milestone observation on the
+    // follower path. An ordinary failure to contact the peer keeps the last read.
+    *peer.status_override.lock().unwrap() = None;
+    let milestone = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(Path::new(
+        &peer.hosted.target.root,
+    ))
+    .create("Synthetic release", None, None)
+    .unwrap();
+    let member = target_ticket(&peer.hosted, "Completed milestone member");
+    ops::update(
+        &peer.hosted.target_store,
+        &member.id,
+        NOW.into(),
+        TicketPatch {
+            milestone: Some(Some(milestone.id.clone())),
+            status: Some(Status::Completed),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let next = target_ticket(&peer.hosted, "After the milestone");
+    let defined = runtime
+        .readiness_define(
+            &owner.id,
+            serde_json::from_value(json!({
+                "ticket": {"native_id": orchestration.slug},
+                "target_id": id(1), "connection_id": connection, "native_id": next.id.to_string(),
+                "prerequisites": [{"kind":"milestone", "target_id":id(1),
+                    "milestone_id":milestone.id, "gates":"none"}],
+            }))
+            .unwrap(),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    let step_id = &defined.readiness.step.step_id;
+    assert_eq!(defined.readiness.level.code(), "confirmed");
+    for (status, expected_level) in [
+        (Some(503), "confirmed"),
+        (Some(200), "stale"), // HTTP success with the fixture's malformed body.
+        (None, "confirmed"),
+    ] {
+        *peer.status_override.lock().unwrap() = status;
+        runtime
+            .refresh_milestones(
+                &owner.id,
+                vec![(id(1), milestone.id.clone())],
+                Some(&worker()),
+                false,
+                &mut tx,
+            )
+            .unwrap();
+        let current = runtime.readiness(&owner.id, step_id, &mut tx).unwrap();
+        assert_eq!(current.readiness.level.code(), expected_level);
+    }
 }
 
 #[test]
