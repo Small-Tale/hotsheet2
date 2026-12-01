@@ -1575,6 +1575,12 @@ exercises encrypted storage, backup, rotate, missing-root failure, and restore
 through the shipped commands. The OS-specific prompt count remains a manual check in
 `docs/manual-test-plan.md`.
 
+HS2-TWPFNG uses a channel-blocked fake native root read in
+`crates/hotsheet-ticketing/src/secrets/machine_secrets.rs # hs2_twpfng_*`.
+A warm writer and the process cache remain available during the prompt. Concurrent
+rotation and restore force delayed observations to be revalidated, and a concurrent
+delete prevents delayed legacy migration from reviving a tombstoned account.
+
 HS2-A8T481 adds `hotsheet_sync::secret::SecretString` and its tests:
 `crates/hotsheet-sync/src/secret.rs # hs2_a8t481_*` checks that `Debug` prints
 `<redacted>` and that serde matches a plain string field. Each retyped struct has its own

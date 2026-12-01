@@ -2606,8 +2606,11 @@ Settings refer to a secret as `{ "secret": "provider-id" }`; consumers call the
 shared resolver. Since HS2-5A6JNS, the OS credential store holds one machine master.
 Provider values and permission-vault master values live in authenticated, owner-only
 envelopes under `${HOTSHEET_HOME}/machine-secrets/`, with a distinct derived key per
-account. A successful master read is cached once per process; a machine-local
-revision marker invalidates that cache after rotation or restore. The first access to an
+account. A successful master read is cached for the current machine-local revision.
+Native master lookups release the directory and process-cache locks while the OS
+may prompt, then check the revision and any pending rotation before using the result
+(HS2-TWPFNG). Root creation, rotation and restore invalidate old observations before
+replacing the native item. The first access to an
 old per-account Keychain item copies and verifies its envelope; the old item remains
 for recovery, but later reads use the envelope. Corrupt envelopes and a missing or
 denied master fail closed rather than falling back to old credentials. The first

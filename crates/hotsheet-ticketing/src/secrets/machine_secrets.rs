@@ -24,10 +24,30 @@ const MAX_SECRET_BYTES: usize = 1024 * 1024;
 
 struct CachedRoot {
     revision: Option<Vec<u8>>,
-    value: Result<[u8; 32], String>,
+    value: Result<Option<[u8; 32]>, String>,
 }
 
-type RootCache = Arc<Mutex<HashMap<PathBuf, CachedRoot>>>;
+#[derive(Default)]
+struct RootEntry {
+    cached: Option<CachedRoot>,
+    // Coalesce cold native reads for this home without holding the cache or directory lock.
+    loading: Arc<Mutex<()>>,
+}
+
+type RootCache = Arc<Mutex<HashMap<PathBuf, RootEntry>>>;
+type RootValue = Result<Option<[u8; 32]>, SecretError>;
+
+#[derive(PartialEq, Eq)]
+struct RootRevision {
+    marker: Option<Vec<u8>>,
+    pending_rotation: bool,
+}
+
+struct LockedRoot {
+    _lock: Lock,
+    value: RootValue,
+    relocked: bool,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,7 +135,7 @@ impl<S: SecretStore> MachineSecrets<S> {
         }
     }
 
-    fn bump_revision(directory: &Path) -> Result<Vec<u8>, SecretError> {
+    fn bump_revision(directory: &Path) -> Result<(), SecretError> {
         let mut revision = [0; 16];
         getrandom::fill(&mut revision).map_err(|error| SecretError::Backend(error.to_string()))?;
         let bytes = format!("{:x}", Sha256::digest(revision)).into_bytes();
@@ -132,123 +152,140 @@ impl<S: SecretStore> MachineSecrets<S> {
         hotsheet_sync::files::persist(staged, directory.join("revision"))?;
         #[cfg(unix)]
         File::open(directory)?.sync_all()?;
-        Ok(bytes)
-    }
-
-    fn forget_root(&self, directory: &Path) {
-        self.roots
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(directory);
-    }
-
-    fn remember_root(&self, directory: &Path, value: [u8; 32]) -> Result<(), SecretError> {
-        let revision = Self::revision(directory)?;
-        self.roots
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(
-                directory.to_path_buf(),
-                CachedRoot {
-                    revision,
-                    value: Ok(value),
-                },
-            );
         Ok(())
     }
 
-    fn root(&self, directory: &Path, may_create: bool) -> Result<[u8; 32], SecretError> {
-        let revision = Self::revision(directory)?;
-        let mut roots = self
+    fn root_revision(directory: &Path) -> Result<RootRevision, SecretError> {
+        Ok(RootRevision {
+            marker: Self::revision(directory)?,
+            pending_rotation: Self::rotation_path(directory).try_exists()?,
+        })
+    }
+
+    fn cached_root(&self, directory: &Path, revision: &RootRevision) -> Option<RootValue> {
+        // Old writers could change the native root and stop before bumping the marker.
+        // A recovery wrap therefore makes an earlier cache observation insufficient.
+        if revision.pending_rotation {
+            return None;
+        }
+        let roots = self
             .roots
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(cached) = roots.get(directory) {
-            if cached.revision == revision {
-                return cached.value.clone().map_err(SecretError::Backend);
+        let cached = roots.get(directory)?.cached.as_ref()?;
+        (cached.revision == revision.marker)
+            .then(|| cached.value.clone().map_err(SecretError::Backend))
+    }
+
+    fn cache_root(&self, directory: &Path, revision: Option<Vec<u8>>, value: &RootValue) {
+        self.roots
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(directory.to_path_buf())
+            .or_default()
+            .cached = Some(CachedRoot {
+            revision,
+            value: value.as_ref().copied().map_err(ToString::to_string),
+        });
+    }
+
+    fn remember_root(&self, directory: &Path, value: [u8; 32]) -> Result<(), SecretError> {
+        self.cache_root(directory, Self::revision(directory)?, &Ok(Some(value)));
+        Ok(())
+    }
+
+    /// The OS can wait for an access prompt. Capture the revision under the directory
+    /// lock, release it for the lookup, then validate the observation before using it.
+    fn locked_root(
+        &self,
+        directory: &Path,
+        lock: Lock,
+        fresh: bool,
+    ) -> Result<LockedRoot, SecretError> {
+        if !fresh && let Some(value) = self.cached_root(directory, &Self::root_revision(directory)?)
+        {
+            return Ok(LockedRoot {
+                _lock: lock,
+                value,
+                relocked: false,
+            });
+        }
+        drop(lock);
+        let loading = Arc::clone(
+            &self
+                .roots
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .entry(directory.to_path_buf())
+                .or_default()
+                .loading,
+        );
+        let _loading = loading
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            let lock = Lock::acquire(directory)?;
+            let revision = Self::root_revision(directory)?;
+            if !fresh && let Some(value) = self.cached_root(directory, &revision) {
+                return Ok(LockedRoot {
+                    _lock: lock,
+                    value,
+                    relocked: true,
+                });
+            }
+            drop(lock);
+            let value = self
+                .native
+                .get(ROOT_ACCOUNT)
+                .and_then(|native| native.as_deref().map(decode_root).transpose());
+            let lock = Lock::acquire(directory)?;
+            if Self::root_revision(directory)? != revision {
+                continue;
+            }
+            if !revision.pending_rotation {
+                self.cache_root(directory, revision.marker, &value);
+            }
+            return Ok(LockedRoot {
+                _lock: lock,
+                value,
+                relocked: true,
+            });
+        }
+    }
+
+    fn require_root(
+        &self,
+        directory: &Path,
+        value: RootValue,
+        may_create: bool,
+    ) -> Result<[u8; 32], SecretError> {
+        if let Some(value) = value? {
+            return Ok(value);
+        }
+        let missing = || {
+            SecretError::Backend(
+                "machine secret master missing; restore the original Keychain item".into(),
+            )
+        };
+        if !may_create {
+            return Err(missing());
+        }
+        // Envelopes already present prove the existing root was lost or denied.
+        // Never mint an unrelated replacement that would strand their contents.
+        for entry in fs::read_dir(directory)? {
+            if entry?.path().extension().is_some_and(|ext| ext == "json") {
+                return Err(missing());
             }
         }
-        let native = match self.native.get(ROOT_ACCOUNT) {
-            Ok(value) => value,
-            Err(error) => {
-                roots.insert(
-                    directory.to_path_buf(),
-                    CachedRoot {
-                        revision,
-                        value: Err(error.to_string()),
-                    },
-                );
-                return Err(error);
-            }
-        };
-        let value = match native {
-            Some(encoded) => match decode_root(&encoded) {
-                Ok(value) => value,
-                Err(error) => {
-                    roots.insert(
-                        directory.to_path_buf(),
-                        CachedRoot {
-                            revision,
-                            value: Err(error.to_string()),
-                        },
-                    );
-                    return Err(error);
-                }
-            },
-            None if may_create => {
-                // Envelopes already present prove that a missing root was lost or denied.
-                // Never mint an unrelated replacement that would strand their contents.
-                for entry in fs::read_dir(directory)? {
-                    if entry?.path().extension().is_some_and(|ext| ext == "json") {
-                        let message =
-                            "machine secret master missing; restore the original Keychain item";
-                        roots.insert(
-                            directory.to_path_buf(),
-                            CachedRoot {
-                                revision,
-                                value: Err(message.into()),
-                            },
-                        );
-                        return Err(SecretError::Backend(message.into()));
-                    }
-                }
-                let mut key = [0; 32];
-                getrandom::fill(&mut key)
-                    .map_err(|error| SecretError::Backend(error.to_string()))?;
-                self.native.set(
-                    ROOT_ACCOUNT,
-                    &base64::engine::general_purpose::STANDARD.encode(key),
-                )?;
-                let revision = Self::bump_revision(directory)?;
-                roots.insert(
-                    directory.to_path_buf(),
-                    CachedRoot {
-                        revision: Some(revision),
-                        value: Ok(key),
-                    },
-                );
-                return Ok(key);
-            }
-            None => {
-                let message = "machine secret master missing; restore the original Keychain item";
-                roots.insert(
-                    directory.to_path_buf(),
-                    CachedRoot {
-                        revision,
-                        value: Err(message.into()),
-                    },
-                );
-                return Err(SecretError::Backend(message.into()));
-            }
-        };
-        roots.insert(
-            directory.to_path_buf(),
-            CachedRoot {
-                revision,
-                value: Ok(value),
-            },
-        );
-        Ok(value)
+        let mut key = [0; 32];
+        getrandom::fill(&mut key).map_err(|error| SecretError::Backend(error.to_string()))?;
+        Self::bump_revision(directory)?;
+        self.native.set(
+            ROOT_ACCOUNT,
+            &base64::engine::general_purpose::STANDARD.encode(key),
+        )?;
+        self.remember_root(directory, key)?;
+        Ok(key)
     }
 
     fn read_envelope(path: &Path) -> Result<Option<Envelope>, SecretError> {
@@ -488,18 +525,19 @@ impl<S: SecretStore> MachineSecrets<S> {
 
     pub(super) fn export_master(&self) -> Result<String, SecretError> {
         let directory = self.prepare()?;
-        let _lock = Lock::acquire(&directory)?;
-        self.forget_root(&directory);
-        let root = self.root(&directory, false)?;
+        let LockedRoot { _lock, value, .. } =
+            self.locked_root(&directory, Lock::acquire(&directory)?, true)?;
+        let root = self.require_root(&directory, value, false)?;
         Ok(base64::engine::general_purpose::STANDARD.encode(root))
     }
 
     pub(super) fn restore_master(&self, encoded: &str) -> Result<(), SecretError> {
         let candidate = decode_root(encoded.trim())?;
         let directory = self.prepare()?;
-        let _lock = Lock::acquire(&directory)?;
-        if let Some(existing) = self.native.get(ROOT_ACCOUNT)? {
-            if decode_root(&existing)? == candidate {
+        let LockedRoot { _lock, value, .. } =
+            self.locked_root(&directory, Lock::acquire(&directory)?, true)?;
+        if let Some(existing) = value? {
+            if existing == candidate {
                 Self::bump_revision(&directory)?;
                 self.remember_root(&directory, candidate)?;
                 return Ok(());
@@ -536,17 +574,17 @@ impl<S: SecretStore> MachineSecrets<S> {
                 "no encrypted secret available to verify the restored master".into(),
             ));
         }
-        self.native.set(ROOT_ACCOUNT, encoded.trim())?;
         Self::bump_revision(&directory)?;
+        self.native.set(ROOT_ACCOUNT, encoded.trim())?;
         self.remember_root(&directory, candidate)?;
         Ok(())
     }
 
     pub(super) fn rotate_master(&self) -> Result<(), SecretError> {
         let directory = self.prepare()?;
-        let _lock = Lock::acquire(&directory)?;
-        self.forget_root(&directory);
-        let current = self.root(&directory, false)?;
+        let LockedRoot { _lock, value, .. } =
+            self.locked_root(&directory, Lock::acquire(&directory)?, true)?;
+        let current = self.require_root(&directory, value, false)?;
         // An interrupted prior rotation finishes under its original recovery wrap.
         if Self::rotation_path(&directory).exists() {
             Self::bump_revision(&directory)?;
@@ -562,6 +600,9 @@ impl<S: SecretStore> MachineSecrets<S> {
         )?;
         let rotation_path = Self::rotation_path(&directory);
         Self::write_envelope(&rotation_path, &wrap)?;
+        // A native replacement can outlive the process. Invalidate old observations
+        // before replacing it, while the recovery wrap and directory lock are in place.
+        Self::bump_revision(&directory)?;
         if let Err(error) = self.native.set(
             ROOT_ACCOUNT,
             &base64::engine::general_purpose::STANDARD.encode(next),
@@ -570,7 +611,6 @@ impl<S: SecretStore> MachineSecrets<S> {
             let _ = fs::remove_file(&rotation_path);
             return Err(error);
         }
-        Self::bump_revision(&directory)?;
         self.remember_root(&directory, next)?;
         Self::finish_rotation(&directory, &next)?;
         Ok(())
@@ -578,9 +618,9 @@ impl<S: SecretStore> MachineSecrets<S> {
 
     pub(super) fn resume_rotation(&self) -> Result<bool, SecretError> {
         let directory = self.prepare()?;
-        let _lock = Lock::acquire(&directory)?;
-        self.forget_root(&directory);
-        let current = self.root(&directory, false)?;
+        let LockedRoot { _lock, value, .. } =
+            self.locked_root(&directory, Lock::acquire(&directory)?, true)?;
+        let current = self.require_root(&directory, value, false)?;
         if Self::rotation_path(&directory).exists() {
             Self::bump_revision(&directory)?;
             self.remember_root(&directory, current)?;
@@ -590,9 +630,9 @@ impl<S: SecretStore> MachineSecrets<S> {
 
     pub(super) fn cleanup_legacy(&self, encoded_backup: &str) -> Result<usize, SecretError> {
         let directory = self.prepare()?;
-        let _lock = Lock::acquire(&directory)?;
-        self.forget_root(&directory);
-        let current = self.root(&directory, false)?;
+        let LockedRoot { _lock, value, .. } =
+            self.locked_root(&directory, Lock::acquire(&directory)?, true)?;
+        let current = self.require_root(&directory, value, false)?;
         if decode_root(encoded_backup.trim())? != current {
             return Err(SecretError::Backend(
                 "backup does not match the current machine master".into(),
@@ -634,8 +674,9 @@ impl<S: SecretStore> SecretStore for MachineSecrets<S> {
     fn set(&self, account: &str, secret: &str) -> Result<(), SecretError> {
         reserved(account)?;
         let directory = self.prepare()?;
-        let _lock = Lock::acquire(&directory)?;
-        let root = self.root(&directory, true)?;
+        let LockedRoot { _lock, value, .. } =
+            self.locked_root(&directory, Lock::acquire(&directory)?, false)?;
+        let root = self.require_root(&directory, value, true)?;
         let path = Self::envelope_path(&directory, account);
         if let Some(existing) = Self::read_account(&path, account)? {
             if !existing.deleted {
@@ -655,19 +696,41 @@ impl<S: SecretStore> SecretStore for MachineSecrets<S> {
     fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
         reserved(account)?;
         let directory = self.prepare()?;
-        let _lock = Lock::acquire(&directory)?;
+        let lock = Lock::acquire(&directory)?;
         let path = Self::envelope_path(&directory, account);
-        if let Some(envelope) = Self::read_account(&path, account)? {
+        let envelope = Self::read_account(&path, account)?;
+        let legacy = match &envelope {
+            Some(envelope) if envelope.deleted => return Ok(None),
+            Some(_) => None,
+            None => {
+                let Some(secret) = self.native.get(account)? else {
+                    return Ok(None);
+                };
+                Some(secret)
+            }
+        };
+        let LockedRoot {
+            _lock,
+            value,
+            relocked,
+        } = self.locked_root(&directory, lock, false)?;
+        // A concurrent write or tombstone wins over the initial legacy lookup.
+        let envelope = if relocked {
+            Self::read_account(&path, account)?
+        } else {
+            envelope
+        };
+        if let Some(envelope) = envelope {
             if envelope.deleted {
                 return Ok(None);
             }
-            let root = self.root(&directory, false)?;
+            let root = self.require_root(&directory, value, false)?;
             return Self::decrypt_current(&directory, &root, &envelope).map(Some);
         }
-        let Some(legacy) = self.native.get(account)? else {
+        let Some(legacy) = legacy else {
             return Ok(None);
         };
-        let root = self.root(&directory, true)?;
+        let root = self.require_root(&directory, value, true)?;
         Self::write_envelope(&path, &Self::encrypt(&root, account, &legacy)?)?;
         let saved = Self::read_account(&path, account)?.expect("just wrote envelope");
         if Self::decrypt(&root, account, &saved)? != legacy {
@@ -681,9 +744,10 @@ impl<S: SecretStore> SecretStore for MachineSecrets<S> {
     fn delete(&self, account: &str) -> Result<bool, SecretError> {
         reserved(account)?;
         let directory = self.prepare()?;
-        let _lock = Lock::acquire(&directory)?;
+        let LockedRoot { _lock, value, .. } =
+            self.locked_root(&directory, Lock::acquire(&directory)?, false)?;
         let path = Self::envelope_path(&directory, account);
-        let root = self.root(&directory, true)?;
+        let root = self.require_root(&directory, value, true)?;
         let existed = match Self::read_account(&path, account)? {
             Some(envelope) if !envelope.deleted => {
                 Self::decrypt_current(&directory, &root, &envelope)?;
@@ -800,6 +864,9 @@ impl Drop for Lock {
 mod tests {
     use super::*;
     use crate::secrets::KeyRegistry;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use std::time::Duration;
 
     #[derive(Clone, Default)]
     struct Memory {
@@ -828,6 +895,191 @@ mod tests {
 
     fn store(home: &tempfile::TempDir, native: &Memory) -> MachineSecrets<Memory> {
         MachineSecrets::new(home.path().into(), native.clone())
+    }
+
+    struct PromptingRoot {
+        native: Memory,
+        first: AtomicBool,
+        entered: mpsc::Sender<()>,
+        answer: Mutex<mpsc::Receiver<()>>,
+    }
+
+    impl SecretStore for PromptingRoot {
+        fn set(&self, account: &str, secret: &str) -> Result<(), SecretError> {
+            self.native.set(account, secret)
+        }
+
+        fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+            let observed = self.native.get(account)?;
+            if account == ROOT_ACCOUNT && self.first.swap(false, Ordering::SeqCst) {
+                self.entered.send(()).unwrap();
+                self.answer
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10))
+                    .unwrap();
+            }
+            Ok(observed)
+        }
+
+        fn delete(&self, account: &str) -> Result<bool, SecretError> {
+            self.native.delete(account)
+        }
+    }
+
+    fn prompting_store(
+        home: &tempfile::TempDir,
+        native: &Memory,
+    ) -> (
+        MachineSecrets<PromptingRoot>,
+        mpsc::Receiver<()>,
+        mpsc::Sender<()>,
+    ) {
+        let (entered, waiting) = mpsc::channel();
+        let (answer, response) = mpsc::channel();
+        let store = MachineSecrets::new(
+            home.path().into(),
+            PromptingRoot {
+                native: native.clone(),
+                first: AtomicBool::new(true),
+                entered,
+                answer: Mutex::new(response),
+            },
+        );
+        (store, waiting, answer)
+    }
+
+    #[test]
+    fn hs2_twpfng_blocked_native_root_holds_neither_directory_nor_cache_lock() {
+        let home = tempfile::tempdir().unwrap();
+        let native = Memory::default();
+        let warm = store(&home, &native);
+        warm.set("one", "synthetic-one").unwrap();
+        let (cold, waiting, answer) = prompting_store(&home, &native);
+        std::thread::scope(|threads| {
+            let pending = threads.spawn(|| cold.get("one"));
+            waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+            let cache_available = cold.roots.try_lock().is_ok();
+            let (done, finished) = mpsc::channel();
+            let unrelated =
+                threads.spawn(move || done.send(warm.set("two", "synthetic-two")).unwrap());
+            let wrote_while_prompted = finished.recv_timeout(Duration::from_secs(5));
+            answer.send(()).unwrap();
+            assert_eq!(
+                pending.join().unwrap().unwrap().as_deref(),
+                Some("synthetic-one")
+            );
+            unrelated.join().unwrap();
+            assert!(
+                cache_available,
+                "native root lookup held the process cache lock"
+            );
+            wrote_while_prompted
+                .expect("native root lookup held the directory lock")
+                .unwrap();
+        });
+    }
+
+    #[test]
+    fn hs2_twpfng_delayed_write_reloads_the_root_after_rotation() {
+        let home = tempfile::tempdir().unwrap();
+        let native = Memory::default();
+        let rotator = store(&home, &native);
+        rotator.set("one", "synthetic-one").unwrap();
+        let (cold, waiting, answer) = prompting_store(&home, &native);
+        std::thread::scope(|threads| {
+            let pending = threads.spawn(|| cold.set("two", "synthetic-two"));
+            waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (done, finished) = mpsc::channel();
+            let rotation = threads.spawn(move || done.send(rotator.rotate_master()).unwrap());
+            let rotated_while_prompted = finished.recv_timeout(Duration::from_secs(5));
+            answer.send(()).unwrap();
+            pending.join().unwrap().unwrap();
+            rotation.join().unwrap();
+            rotated_while_prompted
+                .expect("rotation waited behind a native read")
+                .unwrap();
+        });
+        let reopened = store(&home, &native);
+        assert_eq!(
+            reopened.get("one").unwrap().as_deref(),
+            Some("synthetic-one")
+        );
+        assert_eq!(
+            reopened.get("two").unwrap().as_deref(),
+            Some("synthetic-two")
+        );
+    }
+
+    #[test]
+    fn hs2_twpfng_delayed_restore_cannot_replace_a_newer_master() {
+        let home = tempfile::tempdir().unwrap();
+        let native = Memory::default();
+        let rotator = store(&home, &native);
+        rotator.set("one", "synthetic-one").unwrap();
+        let backup = rotator.export_master().unwrap();
+        native.delete(ROOT_ACCOUNT).unwrap();
+        let (cold, waiting, answer) = prompting_store(&home, &native);
+        std::thread::scope(|threads| {
+            let pending = threads.spawn(|| cold.restore_master(&backup));
+            waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (done, finished) = mpsc::channel();
+            let repair_backup = &backup;
+            let repaired = threads.spawn(move || {
+                done.send(
+                    rotator
+                        .restore_master(repair_backup)
+                        .and_then(|()| rotator.rotate_master()),
+                )
+                .unwrap();
+            });
+            let rotated_while_prompted = finished.recv_timeout(Duration::from_secs(5));
+            answer.send(()).unwrap();
+            let delayed = pending.join().unwrap();
+            repaired.join().unwrap();
+            rotated_while_prompted
+                .expect("another recovery waited behind a native read")
+                .unwrap();
+            assert!(
+                delayed
+                    .unwrap_err()
+                    .to_string()
+                    .contains("machine master already exists")
+            );
+        });
+        let reopened = store(&home, &native);
+        assert!(reopened.export_master().unwrap() != backup);
+        assert_eq!(
+            reopened.get("one").unwrap().as_deref(),
+            Some("synthetic-one")
+        );
+    }
+
+    #[test]
+    fn hs2_twpfng_delayed_legacy_migration_respects_a_concurrent_tombstone() {
+        let home = tempfile::tempdir().unwrap();
+        let native = Memory::default();
+        let warm = store(&home, &native);
+        warm.set("one", "synthetic-one").unwrap();
+        native.set("legacy", "synthetic-old").unwrap();
+        let (cold, waiting, answer) = prompting_store(&home, &native);
+        std::thread::scope(|threads| {
+            let pending = threads.spawn(|| cold.get("legacy"));
+            waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+            let (done, finished) = mpsc::channel();
+            let deletion = threads.spawn(move || done.send(warm.delete("legacy")).unwrap());
+            let deleted_while_prompted = finished.recv_timeout(Duration::from_secs(5));
+            answer.send(()).unwrap();
+            let migrated = pending.join().unwrap();
+            deletion.join().unwrap();
+            assert!(
+                deleted_while_prompted
+                    .expect("deletion waited behind a native read")
+                    .unwrap()
+            );
+            assert_eq!(migrated.unwrap(), None);
+        });
+        assert_eq!(store(&home, &native).get("legacy").unwrap(), None);
     }
 
     #[test]
@@ -1269,9 +1521,17 @@ mod tests {
                 &base64::engine::general_purpose::STANDARD.encode(next),
             )
             .unwrap();
-        // The old process has not seen a revision change yet, but the recovery
-        // wrap still protects the value it writes with the cached old root.
+        // An older writer could stop before publishing the revision. The wrap
+        // invalidates this process's warmed cache, even with no marker change.
         server.set("two", "synthetic-two").unwrap();
+        let path = MachineSecrets::<Memory>::envelope_path(&directory, "two");
+        let envelope = MachineSecrets::<Memory>::read_account(&path, "two")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            MachineSecrets::<Memory>::decrypt(&next, "two", &envelope).unwrap(),
+            "synthetic-two"
+        );
         let restarted = store(&home, &native);
         assert!(restarted.resume_rotation().unwrap());
         assert_eq!(
