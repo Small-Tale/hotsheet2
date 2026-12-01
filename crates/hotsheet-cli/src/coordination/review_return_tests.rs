@@ -116,6 +116,67 @@ fn hs2_65etrj_return_replays_after_restart_and_refill_without_losing_handoff() {
 }
 
 #[test]
+fn hs2_j6mp01_review_return_classifies_refusals_without_persisting() {
+    let (_root, c) = fixture();
+    let (_store, _ticket, note) = handoff(&c);
+    let unrelated_note = Ulid::new().to_string();
+    let before = c.state().unwrap();
+    let cases = [
+        ("generation-1", "original", "invalid", "invalid", 400),
+        ("generation-1", "missing", note.as_str(), "not_found", 404),
+        ("stale", "original", note.as_str(), "conflict", 409),
+        (
+            "generation-1",
+            "original",
+            unrelated_note.as_str(),
+            "conflict",
+            409,
+        ),
+    ];
+    for (generation, assignment, proof, code, status) in cases {
+        let error = c
+            .review_return("i", generation, at(), assignment, proof)
+            .unwrap_err();
+        assert_eq!((error.code(), error.status()), (code, status));
+        assert_eq!(c.state().unwrap(), before);
+    }
+
+    c.change(|state| {
+        state
+            .assignments
+            .get_mut("original")
+            .unwrap()
+            .ticket
+            .native_id = "invalid".into();
+        Ok(())
+    })
+    .unwrap();
+    let corrupt = c.state().unwrap();
+    let error = c
+        .review_return("i", "generation-1", at(), "original", &note)
+        .unwrap_err();
+    assert_eq!((error.code(), error.status()), ("corrupt", 500));
+    assert_eq!(c.state().unwrap(), corrupt);
+}
+
+#[test]
+fn hs2_j6mp01_review_return_refuses_an_unsupported_source_with_its_existing_text() {
+    let (root, mut c) = fixture();
+    let (_store, _ticket, note) = handoff(&c);
+    let before = c.state().unwrap();
+    c.source = root.path().join("unavailable-provider");
+    let error = c
+        .review_return("i", "generation-1", at(), "original", &note)
+        .unwrap_err();
+    assert_eq!((error.code(), error.status()), ("unsupported_source", 501));
+    assert_eq!(
+        error.to_string(),
+        "provider review-return verification is unsupported for this selected source (HS2-3ETJ26)"
+    );
+    assert_eq!(c.state().unwrap(), before);
+}
+
+#[test]
 fn hs2_65etrj_return_rejects_stale_sessions_claims_evidence_and_non_handoffs() {
     let (_root, c) = fixture();
     let (store, t, note) = handoff(&c);

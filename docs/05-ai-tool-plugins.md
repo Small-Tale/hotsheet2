@@ -2983,6 +2983,10 @@ the run unfinished and its correction is placed again by the orchestrator (docs/
 returned. Existing fields are reused, but the schema-three startup fence still
 applies before opening the pool; old mutators are not semantically compatible.
 
+The coordination library returns typed review-return refusals for malformed
+input, missing assignments, unavailable source support, stored-state problems and
+review conflicts. CLI diagnostics retain their existing wording (HS2-J6MP01).
+
 `next` subscribes to filesystem events before reading snapshots, so either startup
 order and reconnect after a lost cue reconcile durable state. Queue edits, source
 configuration changes, and known claim-expiry deadlines wake it; overflow/rescan

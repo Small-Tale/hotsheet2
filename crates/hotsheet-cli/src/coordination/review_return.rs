@@ -14,14 +14,19 @@ impl Coordinator {
         now: time::OffsetDateTime,
         id: &str,
         evidence_note: &str,
-    ) -> Result<()> {
-        let note_id = Ulid::from_string(evidence_note)?;
-        ensure!(
-            self.source
-                .join(hotsheet_ticketing::STORE_METADATA_FILE)
-                .exists(),
-            "provider review-return verification is unsupported for this selected source (HS2-3ETJ26)"
-        );
+    ) -> std::result::Result<(), CoordinationError> {
+        let note_id = Ulid::from_string(evidence_note)
+            .map_err(|error| CoordinationError::Invalid(error.to_string()))?;
+        if !self
+            .source
+            .join(hotsheet_ticketing::STORE_METADATA_FILE)
+            .exists()
+        {
+            return Err(CoordinationError::UnsupportedSource(
+                "provider review-return verification is unsupported for this selected source (HS2-3ETJ26)"
+                    .into(),
+            ));
+        }
         let store = FsStore::open_without_maintenance(&self.source)?;
         store.with_ticket_transaction(|| {
             self.change(|state| {
@@ -29,16 +34,18 @@ impl Coordinator {
                 let a = state
                     .assignments
                     .get_mut(id)
-                    .ok_or_else(|| anyhow::anyhow!("unknown assignment"))?;
+                    .ok_or_else(|| CoordinationError::NotFound("unknown assignment".into()))?;
                 ensure!(
                     a.ticket.connection_id == git_connection_id(&store),
-                    "provider review-return verification is unsupported for this connection; {}",
-                    self.unsupported_source(&a.ticket.connection_id)?
+                    CoordinationError::UnsupportedSource(format!(
+                        "provider review-return verification is unsupported for this connection; {}",
+                        self.unsupported_source(&a.ticket.connection_id)?
+                    ))
                 );
                 if a.returned_for_review() {
                     ensure!(
                         a.recovery_note.as_deref() == Some(evidence_note),
-                        "review return already recorded with different evidence"
+                        CoordinationError::Conflict("review return already recorded with different evidence".into())
                     );
                     return Ok(());
                 }
@@ -46,32 +53,47 @@ impl Coordinator {
                     Some(HandoffEvidence::Findings { note_id }) => {
                         ensure!(
                             matches!(a.phase, Phase::Handoff | Phase::Verifying),
-                            "only a findings handoff or verification can be returned for review"
+                            CoordinationError::Conflict(
+                                "only a findings handoff or verification can be returned for review".into()
+                            )
                         );
                         note_id.as_str()
                     }
                     _ => {
-                        ensure!(a.phase == Phase::Handoff, "only a handoff can be returned for review");
-                        a.commit.as_deref().ok_or_else(|| anyhow::anyhow!("handoff has no commit"))?
+                        ensure!(
+                            a.phase == Phase::Handoff,
+                            CoordinationError::Conflict("only a handoff can be returned for review".into())
+                        );
+                        a.commit.as_deref().ok_or_else(|| CoordinationError::Corrupt("handoff has no commit".into()))?
                     }
                 };
-                let ticket = store.read_ticket(&a.ticket.native_id.parse()?)?;
+                let ticket_id = Ulid::from_string(&a.ticket.native_id)
+                    .map_err(|error| CoordinationError::Corrupt(error.to_string()))?;
+                let ticket = store.read_ticket(&ticket_id)?;
                 ensure!(
                     ops::is_open(&ticket)
                         && ops::claim_available(&ticket, &Timestamp::from_datetime(now)),
-                    "review return requires an open ticket without a live claim"
+                    CoordinationError::Conflict("review return requires an open ticket without a live claim".into())
                 );
                 if matches!(a.handoff, Some(HandoffEvidence::Findings { .. })) {
                     if a.phase == Phase::Verifying {
-                        ensure!(ticket.claimed_by.is_none(), "release the integrator claim before returning findings verification");
+                        ensure!(
+                            ticket.claimed_by.is_none(),
+                            CoordinationError::Conflict(
+                                "release the integrator claim before returning findings verification".into()
+                            )
+                        );
                     }
-                    let original_note = Ulid::from_string(original_evidence)?;
+                    let original_note = Ulid::from_string(original_evidence)
+                        .map_err(|error| CoordinationError::Corrupt(error.to_string()))?;
                     ensure!(
                         ticket.notes.iter().any(|note| note.id == original_note
                             && note.kind == NoteKind::Regular
                             && note.text.lines().next() == Some("## Findings handoff")
                             && note.text.lines().skip(1).any(|line| !line.trim().is_empty())),
-                        "original regular Findings handoff note must exist with findings on this exact ticket"
+                        CoordinationError::Conflict(
+                            "original regular Findings handoff note must exist with findings on this exact ticket".into()
+                        )
                     );
                 }
                 ensure!(
@@ -80,13 +102,17 @@ impl Coordinator {
                         && note.text.lines().any(|line| line == "## Review return")
                         && note.text.split_whitespace().any(|word| word == id)
                         && note.text.split_whitespace().any(|word| word == original_evidence)),
-                    "regular Review return note must exist on this exact ticket and name the assignment id and exact original handoff evidence"
+                    CoordinationError::Conflict(
+                        "regular Review return note must exist on this exact ticket and name the assignment id and exact original handoff evidence"
+                            .into()
+                    )
                 );
                 a.phase = Phase::Blocked;
                 a.recovery_note = Some(evidence_note.into());
                 a.record_transition(TransitionKind::ReviewReturn, now, Role::Integrator, integrator)?;
                 Ok(())
             })
+            .map_err(CoordinationError::from)
         })
     }
 }
