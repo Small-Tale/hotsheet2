@@ -1136,20 +1136,81 @@ test('HS2-65AD6J HS2-91AF8K role sessions that never take up their role leave th
     // Automatic placement: the scheduler starts each role, learns its prompt failed, winds it down and starts the
     // next, until the third of each in a row failed. It is turned off again once both are reported.
     await policy(true);
-    type Session = { session_id: string; role: string; state: string; owner: string };
+    type Session = { session_id: string; role: string; state: string; owner: string; role_prompt?: string };
     const roleSessions = async () =>
       ((await send(server, 'GET', `${base}/sessions`)) as unknown as Session[]).filter(
         (session) => session.role !== 'worker',
       );
-    await expect
-      .poll(
-        async () => ({
-          reported: (await unplaced()).map((entry) => entry.reason).sort(),
-          running: (await roleSessions()).filter((session) => session.state !== 'stopped').length,
-        }),
-        { timeout: 60_000 },
-      )
-      .toEqual({ reported: ['dispatcher_unavailable', 'integrator_unavailable'], running: 0 });
+    const roleNames = ['integrator', 'dispatcher'];
+    let lastUnplaced: Unplaced[] = [];
+    let lastSessions: Session[] = [];
+    const attachRoleStanding = async () => {
+      // HS2-Q175TY: retain the last observed role state if Linux fails before browser navigation.
+      // This best-effort read is bounded and never prints errors, identifiers or raw response data.
+      const decisionLimit = 40;
+      const recent = await fetch(`${server.url}${base}/scheduler/decisions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'X-Hotsheet-Secret': server.secret },
+        body: JSON.stringify({ newest: true, limit: decisionLimit }),
+        signal: AbortSignal.timeout(2_000),
+      })
+        .then(async (response) => (response.ok ? ((await response.json()) as { entries?: Decision[] }) : undefined))
+        .catch(() => undefined);
+      const knownCode = (value: string | undefined, allowed: readonly string[]) =>
+        value && allowed.includes(value) ? value : undefined;
+      const evidence = roleNames.map((role) => {
+        const sessions = lastSessions.filter((session) => session.role === role);
+        const unplaced = lastUnplaced.find((entry) => entry.role === role && entry.target_id === TARGET);
+        return {
+          role,
+          sessionCount: sessions.length,
+          sessions: sessions.slice(0, 8).map((session) => ({
+            state: knownCode(session.state, ['requested', 'running', 'stopped', 'failed', 'lost']),
+            rolePrompt: knownCode(session.role_prompt, ['delivered', 'at_launch', 'pending', 'unsupported', 'failed']),
+          })),
+          standing: knownCode(unplaced?.reason, [`${role}_unavailable`, `${role}_not_started`]),
+          replacementsExhausted: unplaced?.detail === 'replacements_exhausted',
+          decisions: recent?.entries
+            ?.slice(0, decisionLimit)
+            .filter(
+              (entry) =>
+                (entry.kind === 'start' && entry.operation_id === `sched-role-${role}-${TARGET}`) ||
+                (entry.kind === 'wind_down' && sessions.some((session) => session.session_id === entry.session_id)),
+            )
+            .slice(0, 8)
+            .map((entry) => ({
+              kind: entry.kind,
+              reason: knownCode(entry.reason, [
+                'role_needed',
+                'integrator_started',
+                'role_prompt_failed',
+                'never_joined',
+              ]),
+              outcome: knownCode(entry.outcome, ['started', 'refused', 'wind_down_requested', 'not_at_safe_point']),
+            })),
+        };
+      });
+      await test.info().attach('role-session-standing', {
+        body: JSON.stringify(evidence),
+        contentType: 'application/json',
+      });
+    };
+    try {
+      await expect
+        .poll(
+          async () => {
+            lastUnplaced = await unplaced();
+            const reported = lastUnplaced.map((entry) => entry.reason).sort();
+            lastSessions = await roleSessions();
+            return { reported, running: lastSessions.filter((session) => session.state !== 'stopped').length };
+          },
+          { timeout: 60_000 },
+        )
+        .toEqual({ reported: ['dispatcher_unavailable', 'integrator_unavailable'], running: 0 });
+    } catch (error) {
+      await attachRoleStanding().catch(() => undefined);
+      throw error;
+    }
     await policy(false);
     expect((await git('status', '--porcelain')).stdout, 'the main checkout has uncommitted changes').not.toBe('');
     // Three sessions of each role, each stopped by a wind-down because its role prompt failed; the last had used up
@@ -1171,7 +1232,7 @@ test('HS2-65AD6J HS2-91AF8K role sessions that never take up their role leave th
         { timeout: 30_000 },
       )
       .toEqual([]);
-    for (const role of ['integrator', 'dispatcher']) {
+    for (const role of roleNames) {
       const ofRole = sessions.filter((session) => session.role === role);
       expect(
         ofRole.map((session) => [session.owner, session.state]),
