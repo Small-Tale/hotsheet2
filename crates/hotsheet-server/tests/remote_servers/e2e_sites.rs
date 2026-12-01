@@ -1345,33 +1345,39 @@ async fn hs2_1z49pz_a_late_push_recovers_the_site_handoff_after_retries_end() {
             run["state"] == "intervened"
         })
         .await;
-    let released_at = released["history"]
+    let release_transition = released["history"]
         .as_array()
         .unwrap()
         .iter()
         .rev()
         .find(|transition| transition["to"] == "intervened")
-        .unwrap()["at_ms"]
-        .as_u64()
         .unwrap();
-    // The run can see a release before the home pool's clone reads its evidence.
-    let home_ticket = ticket_in(&fleet.a_store, &change);
-    assert!(home_ticket.claimed_by.is_none());
-    let release_event = home_ticket.claim_history.last().unwrap();
-    assert_eq!(release_event.kind, ClaimEventKind::Release);
-    assert_eq!(release_event.worker, worker.worker);
-    assert!(
-        home_ticket
-            .notes
-            .iter()
-            .any(|note| note.text == handoff_note)
-    );
+    assert_eq!(release_transition["reason"], "claim_released");
+    let released_at = release_transition["at_ms"].as_u64().unwrap();
     let published_ref = format!("refs/heads/{BRANCH}");
     assert!(git(peer, &["ls-remote", "--heads", "origin", &published_ref]).is_empty());
 
-    // The background scheduler crosses the actual handoff retry limit on its clock.
+    // HS2-XZ9A8Y: finish any pass that already read the old claim before moving
+    // the clock. The next pass reads the released ticket at the actual retry limit.
     let deadline = released_at + GIVE_UP_MS;
-    scheduler_clock.advance_to(deadline);
+    tokio::task::block_in_place(|| {
+        let _pass =
+            hotsheet_ticketing::orchestration::scheduler_pass_lock(&fleet.home, &fleet.owner.id)
+                .unwrap();
+        // The peer release can reach the run before the home clone sees it.
+        let home_ticket = ticket_in(&fleet.a_store, &change);
+        assert!(home_ticket.claimed_by.is_none());
+        let release_event = home_ticket.claim_history.last().unwrap();
+        assert_eq!(release_event.kind, ClaimEventKind::Release);
+        assert_eq!(release_event.worker, worker.worker);
+        assert!(
+            home_ticket
+                .notes
+                .iter()
+                .any(|note| note.text == handoff_note)
+        );
+        scheduler_clock.advance_to(deadline);
+    });
     let waiting = fleet
         .run_until(run_id, "given up fetching the missing branch", |run| {
             run["reconciliation"]["disposition"] == "needs_attention"
