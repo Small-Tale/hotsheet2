@@ -36,6 +36,22 @@ pub struct CodexAllowanceReading {
 }
 
 impl CodexAllowanceReading {
+    fn from_rate_limits_reply(reply: RpcReply) -> Self {
+        // The reader also timestamps sparse notifications. A delayed caller must
+        // not make the earlier reply appear fresher than those notifications.
+        let allowance = codex_allowance_read(&reply.body, reply.allowance_observed_at_ms);
+        Self {
+            availability: if allowance.is_empty() {
+                UsageAvailability::Unavailable
+            } else {
+                UsageAvailability::Available
+            },
+            allowance,
+            chatgpt_authenticated: true,
+            sequence: reply.allowance_sequence,
+        }
+    }
+
     fn empty(availability: UsageAvailability, sequence: u64) -> Self {
         Self {
             availability,
@@ -216,17 +232,7 @@ impl CodexAppServer {
                 auth.allowance_sequence,
             );
         }
-        let allowance = codex_allowance_read(&reply.body, now_ms());
-        CodexAllowanceReading {
-            availability: if allowance.is_empty() {
-                UsageAvailability::Unavailable
-            } else {
-                UsageAvailability::Available
-            },
-            allowance,
-            chatgpt_authenticated: true,
-            sequence: reply.allowance_sequence,
-        }
+        CodexAllowanceReading::from_rate_limits_reply(reply)
     }
 }
 
@@ -296,6 +302,48 @@ mod tests {
     use super::*;
     use crate::codex::scripted::{AllowanceMode, ScriptedDaemon};
     use crate::provider_usage::merge_codex_allowance_update;
+
+    #[test]
+    fn hs2_zdx4wa_rate_limits_reply_keeps_its_reader_observation_time() {
+        let mut read = CodexAllowanceReading::from_rate_limits_reply(RpcReply {
+            body: json!({
+                "rateLimits": {"limitId": "codex", "primary": {"usedPercent": 10}}
+            }),
+            allowance_sequence: 2,
+            allowance_observed_at_ms: 1_000,
+        });
+        let update = |used_percent, observed_at_ms| {
+            codex_allowance_update(
+                &json!({"method": "account/rateLimits/updated", "params": {"rateLimits": {
+                    "limitId": "codex", "primary": {"usedPercent": used_percent}
+                }}}),
+                observed_at_ms,
+            )
+            .unwrap()
+        };
+
+        assert_eq!(read.sequence, 2);
+        assert_eq!(
+            read.allowance.buckets["codex"].windows["primary"].observed_at_ms,
+            1_000
+        );
+        assert!(merge_codex_allowance_update(
+            &mut read.allowance,
+            update(25, 1_001)
+        ));
+        assert!(!merge_codex_allowance_update(
+            &mut read.allowance,
+            update(25, 1_001)
+        ));
+        assert!(!merge_codex_allowance_update(
+            &mut read.allowance,
+            update(5, 999)
+        ));
+        assert_eq!(
+            read.allowance.buckets["codex"].windows["primary"].percent_remaining,
+            Some(75.0)
+        );
+    }
 
     #[test]
     fn hs2_81bstr_app_server_reads_and_updates_without_starting_a_turn() {

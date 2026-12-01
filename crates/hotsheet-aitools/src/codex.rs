@@ -91,6 +91,7 @@ struct Inner {
 struct RpcReply {
     body: Value,
     allowance_sequence: u64,
+    allowance_observed_at_ms: u64,
 }
 
 impl Inner {
@@ -185,6 +186,7 @@ impl Inner {
                 let _ = tx.send(RpcReply {
                     body: v,
                     allowance_sequence: self.next_allowance_sequence(),
+                    allowance_observed_at_ms: allowance::now_ms(),
                 });
             }
         }

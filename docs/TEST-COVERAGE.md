@@ -3776,6 +3776,9 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   reused typed quota mapping without changing capacity recovery.
 - Scripted App Server tests cover the read/update boundary, a provider auth change
   in flight, API-key auth, reader ordering and cancellation without sending a turn.
+  `crates/hotsheet-aitools/src/codex/allowance.rs # hs2_zdx4wa_rate_limits_reply_keeps_its_reader_observation_time`
+  verifies the receipt timestamp survives decoding and a later sparse update
+  merges while duplicate and stale observations are rejected.
 - Plugin declaration tests reject a source without the matching declared drive. The
   server route test covers host identity, authorization, stale and unsupported values,
   and one shared live invalidation for each changed sample. An injected lifecycle test

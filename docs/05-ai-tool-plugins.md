@@ -1412,6 +1412,10 @@ the typed `usage_query_args` and reads the compatible quota buckets once. Undecl
 report unsupported subscription observations. These readings leave scheduling, limit
 signals, and recovery decisions in `[capacity]`.
 
+The RPC reader stamps the Codex subscription reply and its sparse notifications
+on receipt. A caller that resumes later still compares the observations in
+their received order (HS2-ZDX4WA).
+
 The native default credential context is reported under the local `default` binding.
 Unavailable credential contexts never inherit this reading. The source retains bounded
 bucket identifiers, observed percentages, window durations and resets, and native credit
