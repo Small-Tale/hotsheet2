@@ -6,8 +6,11 @@ use assert_cmd::Command;
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
 fn isolated_command(home: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_hotsheet-cli"));
+    let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
     command.env_clear();
     if let Some(system_root) = std::env::var_os("SystemRoot") {
         command.env("SystemRoot", system_root);

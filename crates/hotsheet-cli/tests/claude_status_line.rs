@@ -6,6 +6,9 @@ use std::time::Duration;
 
 use assert_cmd::Command;
 
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
 #[test]
 fn hs2_b93v1h_wrapper_preserves_existing_chain_and_reports_only_numbers() {
     let directory = tempfile::tempdir().unwrap();
@@ -57,7 +60,7 @@ fn hs2_b93v1h_wrapper_preserves_existing_chain_and_reports_only_numbers() {
         sent.send((path, headers, body)).unwrap();
     });
     let input = "{\"session_id\":\"session-fixture\",\"session_name\":\"private fixture\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":25}}}\n";
-    let mut command = Command::new(env!("CARGO_BIN_EXE_hotsheet-cli"));
+    let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
     command
         .current_dir(directory.path())
         .env("CLAUDE_CONFIG_DIR", directory.path())
