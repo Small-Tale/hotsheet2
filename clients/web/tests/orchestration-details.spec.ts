@@ -1684,10 +1684,14 @@ test('HS2-6ES76F the integrator states come from a real handoff in the projectâ€
       await expect(integration).toHaveCount(0);
       await running.click();
     };
-    // The overview reads the plan again when the view opens afresh with nothing selected.
+    // Reentering Orchestration clears the card selection and reads the overview again (HS2-VEXCYB).
     const overviewAfresh = async () => {
-      await page.reload();
+      const modes = page.getByRole('group', { name: 'View mode' });
+      await modes.getByRole('button', { name: 'List View' }).click();
+      await expect(view).toBeHidden();
+      await modes.getByRole('button', { name: 'Orchestration View' }).click();
       await expect(view).toBeVisible();
+      await expect(roles).toBeVisible();
     };
 
     // Before any handoff: nothing to integrate, and no coordination session waits to start.
