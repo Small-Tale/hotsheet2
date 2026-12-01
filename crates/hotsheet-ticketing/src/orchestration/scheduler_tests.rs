@@ -387,6 +387,7 @@ fn hs2_ecwg50_priority_and_urgency_order_work() {
             priority: 3000,
             up_next: 1500,
             due: 2000,
+            due_at_ms: Some(T0),
             unblocks: 400,
             red_gate: 2500,
             aging: 1500,
@@ -1497,6 +1498,58 @@ fn hs2_ecwg50_standing_says_where_a_step_is_and_why() {
     }
 }
 
+/// HS2-QY5YRN: a target ticket's deadline instant orders which work a limited
+/// project starts first, the plan reports the instant behind the `due` term, and a
+/// date that moves (an edit, a milestone, a time-zone change) re-ranks the next pass.
+#[test]
+fn hs2_qy5yrn_due_dates_order_what_starts_first() {
+    let mut world = World::new(&[(1, 1)]);
+    let due = |n: u128, at: Option<u64>| {
+        let mut item = work(n, 1);
+        item.due_at_ms = at;
+        item
+    };
+    // Step 1 has no date, step 2 is due within the week, step 3 is overdue.
+    world.work = vec![
+        due(1, None),
+        due(2, Some(T0 + 3 * DAY)),
+        due(3, Some(T0 - 1)),
+    ];
+    let schedule = world.now();
+    let order: Vec<&str> = schedule
+        .ranking
+        .iter()
+        .map(|ranked| ranked.step_id.as_str())
+        .collect();
+    assert_eq!(order, [id(3), id(2), id(1)]);
+    let started = schedule.standing(&id(3)).unwrap();
+    assert_eq!((started.standing, started.rank), ("start", 1));
+    assert_eq!(
+        (started.score.due, started.score.due_at_ms),
+        (2000, Some(T0 - 1))
+    );
+    let later = schedule.standing(&id(2)).unwrap();
+    assert_eq!((later.standing, later.score.due), ("not_placed", 300));
+    let undated = schedule.standing(&id(1)).unwrap();
+    assert_eq!((undated.score.due, undated.score.due_at_ms), (0, None));
+    // The undated item's wire form leaves the instant out.
+    let wire = serde_json::to_value(undated.score).unwrap();
+    assert!(wire.get("due_at_ms").is_none(), "{wire}");
+
+    // The overdue date is cleared and step 2's moves within the day: the next pass
+    // starts step 2, and the cleared one falls back to plain work.
+    world.work = vec![due(1, None), due(2, Some(T0 + HOUR)), due(3, None)];
+    let moved = world.now();
+    assert_eq!(moved.ranking[0].step_id, id(2));
+    assert_eq!(moved.ranking[0].score.due, 1000);
+    assert_eq!(moved.standing(&id(2)).unwrap().standing, "start");
+
+    // A far date adds nothing, though the plan still names it.
+    world.work = vec![due(1, None), due(2, Some(T0 + 30 * DAY))];
+    let far = world.now().standing(&id(2)).unwrap().score;
+    assert_eq!((far.due, far.due_at_ms), (0, Some(T0 + 30 * DAY)));
+}
+
 // ---- Policy section ----
 
 #[test]
@@ -1640,6 +1693,7 @@ fn hs2_ecwg50_the_decision_journal_keeps_identifiers_and_codes_only() {
         priority: u64::MAX,
         up_next: u64::MAX,
         due: u64::MAX,
+        due_at_ms: Some(u64::MAX),
         unblocks: u64::MAX,
         red_gate: u64::MAX,
         aging: u64::MAX,

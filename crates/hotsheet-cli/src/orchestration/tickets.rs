@@ -200,6 +200,37 @@ pub struct HostedTicket {
     /// False when an earlier request with the same operation id already created it.
     #[serde(default)]
     pub created: bool,
+    /// HS2-QY5YRN: with a read, what the scheduler needs of the ticket's due date: its
+    /// own date and milestone as its provider's capabilities allow, the milestone's
+    /// registry date while it lends it, and the hosting project's time zone. Absent from
+    /// writes and from an older host.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_hosted_due"
+    )]
+    pub due: Option<hotsheet_ticketing::orchestration::TicketDue>,
+}
+
+/// Peer replies can add fields. Only known due facts enter the strict local plan file.
+fn read_hosted_due<'de, D>(
+    deserializer: D,
+) -> Result<Option<hotsheet_ticketing::orchestration::TicketDue>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let mut due = Option::<Value>::deserialize(deserializer)?;
+    if let Some(Value::Object(fields)) = &mut due {
+        fields.retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "due_on" | "milestone" | "milestone_due_on" | "time_zone"
+            )
+        });
+    }
+    due.map(serde_json::from_value)
+        .transpose()
+        .map_err(serde::de::Error::custom)
 }
 
 /// The orchestration ticket an operation is for, in its owning checkout.
@@ -370,14 +401,57 @@ impl OrchestrationRuntime {
         native_id: &str,
     ) -> Result<HostedTicket, OrchestrationError> {
         native(native_id)?;
-        let ticket = self
-            .hosted_provider(checkout_id, connection_id)?
-            .get(native_id)
-            .map_err(op_error)?;
+        let provider = self.hosted_provider(checkout_id, connection_id)?;
+        let ticket = provider.get(native_id).map_err(op_error)?;
+        let due = self.hosted_due(checkout_id, &provider.descriptor().capabilities, &ticket);
         Ok(HostedTicket {
             ticket: serde_json::to_value(ticket).map_err(|_| OrchestrationError::Corrupt)?,
             created: false,
+            due: Some(due),
         })
+    }
+
+    /// HS2-QY5YRN (docs/38 §38.8): the due-date facts of one hosted ticket. A provider
+    /// without `due_dates` or `milestones` reports none of that kind, whatever its
+    /// ticket says. The milestone's date and the zone are read from this checkout's
+    /// registry and shared settings; an unreadable registry lends no date, and an
+    /// unreadable or unknown zone is `UTC` (§38.3).
+    pub(super) fn hosted_due(
+        &self,
+        checkout_id: &str,
+        capabilities: &hotsheet_ticketing::ProviderCapabilities,
+        ticket: &hotsheet_ticketing::ApiTicket,
+    ) -> hotsheet_ticketing::orchestration::TicketDue {
+        let root = self
+            .owner(checkout_id)
+            .ok()
+            .map(|checkout| std::path::PathBuf::from(checkout.root));
+        let milestone = ticket.milestone.clone().filter(|_| capabilities.milestones);
+        let milestone_due_on = milestone.as_deref().and_then(|id| {
+            let registry =
+                hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(root.as_deref()?);
+            registry
+                .get(id)
+                .ok()
+                .flatten()
+                .filter(hotsheet_ticketing::milestone_rollup::lends_due_date)
+                .and_then(|found| found.due_on)
+        });
+        let time_zone = root
+            .and_then(|root| {
+                hotsheet_ticketing::project_time_zone::project_time_zone(
+                    &hotsheet_ticketing::Settings::for_project(root),
+                )
+                .ok()
+            })
+            .unwrap_or_else(hotsheet_ticketing::project_time_zone::ProjectTimeZone::utc)
+            .name;
+        hotsheet_ticketing::orchestration::TicketDue {
+            due_on: ticket.due_on.clone().filter(|_| capabilities.due_dates),
+            milestone,
+            milestone_due_on,
+            time_zone,
+        }
     }
 
     /// The ticket an operation id created, if any. Lets a caller reconcile a create
@@ -397,6 +471,7 @@ impl OrchestrationRuntime {
                     ticket: serde_json::to_value(ticket)
                         .map_err(|_| OrchestrationError::Corrupt)?,
                     created: false,
+                    due: None,
                 })
             })
             .transpose()
@@ -463,6 +538,7 @@ impl OrchestrationRuntime {
         Ok(HostedTicket {
             ticket: serde_json::to_value(ticket).map_err(|_| OrchestrationError::Corrupt)?,
             created: !existed,
+            due: None,
         })
     }
 
@@ -505,6 +581,7 @@ impl OrchestrationRuntime {
         Ok(HostedTicket {
             ticket: serde_json::to_value(ticket).map_err(|_| OrchestrationError::Corrupt)?,
             created: false,
+            due: None,
         })
     }
 
@@ -870,6 +947,16 @@ impl OrchestrationRuntime {
         target: &TargetTicket,
         tx: &mut Transaction<'_>,
     ) -> Result<Value, OrchestrationError> {
+        Ok(self.read_authorized_hosted(authorized, target, tx)?.ticket)
+    }
+
+    /// HS2-QY5YRN: [`Self::read_authorized`] with the host's due-date facts.
+    pub(super) fn read_authorized_hosted(
+        &self,
+        authorized: &Authorized,
+        target: &TargetTicket,
+        tx: &mut Transaction<'_>,
+    ) -> Result<HostedTicket, OrchestrationError> {
         Self::check_source(authorized, &target.connection_id)?;
         let hosted: HostedTicket = serde_json::from_value(self.hosted_call(
             Self::destination(authorized)?,
@@ -883,7 +970,7 @@ impl OrchestrationRuntime {
             tx,
         )?)
         .map_err(|_| OrchestrationError::Observation(TargetFailure::InvalidResponse))?;
-        Ok(hosted.ticket)
+        Ok(hosted)
     }
 
     pub fn target_ticket_update(

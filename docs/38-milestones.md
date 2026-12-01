@@ -492,6 +492,19 @@ project's `time_zone` with it, and `due_at_ms` is the deadline instant (§38.3) 
 effective due. No new score term. Because the zone is a shared project setting, every
 machine scoring the same target computes the same instant.
 
+**Shipped (HS2-QY5YRN).** The target's server answers the ticket read with a `due`
+object: the ticket's own `due_on` and `milestone` (only with the provider's `due_dates`
+and `milestones` capabilities, so GitHub and other providers without them yield none),
+the milestone's registry `due_on` while it is open, and the project's `time_zone`. The
+orchestrator keeps it as `TicketSeen.due` and derives the effective due and its instant
+(`hotsheet_ticketing::orchestration::TicketDue::effective`). `scheduler plan`, `tick`
+and the decision log report the instant behind each `due` term as `score.due_at_ms`;
+`scheduler explain` adds `due` (`due_on`, `source` `ticket`/`milestone`, `milestone`,
+`time_zone`, `at_ms`), shown as the Due row of the Orchestration view's Why It Is Not
+Running section. A ticket edit, a milestone write and a time-zone change through the
+settings route refresh planned tickets through the target feed and wake the scheduler
+when a date moved. Registry and time-zone edits share the `milestones_changed` event.
+
 ## 38.9 Format and compatibility
 
 - `milestone` and `due_on` are optional ticket frontmatter keys, omitted when unset. Older

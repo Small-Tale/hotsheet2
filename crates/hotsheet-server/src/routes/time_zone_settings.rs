@@ -62,7 +62,10 @@ pub(crate) async fn put_checkout_time_zone_settings(
     Path(reference): Path<String>,
     Json(value): Json<TimeZoneSettingsWrite>,
 ) -> Result<Json<TimeZoneSettingsView>, ApiError> {
-    let (_, settings) = checkout_settings(&state, &reference)?;
+    let (checkout, settings) = checkout_settings(&state, &reference)?;
+    let before = project_time_zone::project_time_zone(&settings)
+        .ok()
+        .map(|zone| zone.name);
     settings
         .set(
             project_time_zone::TIME_ZONE_SETTING,
@@ -71,5 +74,11 @@ pub(crate) async fn put_checkout_time_zone_settings(
         )
         .map_err(settings_error)?;
     let zone = project_time_zone::project_time_zone(&settings).map_err(settings_error)?;
+    // HS2-QY5YRN: every deadline instant of the project moves with its zone. Milestone
+    // lists report the zone, and orchestrators following the checkout re-read their
+    // tickets' due dates, so the change is announced the way a milestone change is.
+    if before.as_deref() != Some(zone.name.as_str()) {
+        state.announce_milestones_changed(std::path::Path::new(&checkout.root));
+    }
     Ok(Json(zone.into()))
 }

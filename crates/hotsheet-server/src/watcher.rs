@@ -1226,6 +1226,10 @@ fn announce_group_registry_change(
     }
 }
 
+/// The kind of the event that announces a checkout's milestone registry (or, HS2-QY5YRN,
+/// its project time zone) changed.
+pub(crate) const MILESTONES_CHANGE_KIND: &str = "milestones_changed";
+
 /// Tell clients that a checkout's milestone registry changed on disk (HS2-9PYNCN, docs/38
 /// §38.6): a milestone file written by this server, by the CLI or MCP, or by a pull
 /// (`.hotsheet2/milestones/`). Carries no titles or paths.
@@ -1234,7 +1238,7 @@ pub(crate) fn milestones_change_event(checkout_id: &str) -> ChangeEvent {
         live: None,
         cursor: None,
         store: checkout_id.to_string(),
-        kind: "milestones_changed".to_string(),
+        kind: MILESTONES_CHANGE_KIND.to_string(),
         id: checkout_id.to_string(),
         slug: String::new(),
         message: None,

@@ -21,7 +21,7 @@
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::checkouts::Checkout;
 use hotsheet_ticketing::orchestration::{
-    ExternalSource, OrchestratedSession, Run, TargetAction, TargetOpError,
+    ExternalSource, OrchestratedSession, Run, TargetAction, TargetOpError, ticket_key,
 };
 use serde::{Deserialize, Serialize};
 
@@ -81,9 +81,8 @@ pub struct TargetEventPage {
     /// integrator's review return does. Absent (false) from an older host.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pool_changed: bool,
-    /// HS2-2CR7H3: the hosted checkout's milestone registry changed after `since` (a
-    /// milestone closed, reopened, re-dated or deleted). Absent (false) from an older
-    /// host, whose followers still read a milestone again on any ticket change.
+    /// HS2-2CR7H3/HS2-QY5YRN: the checkout's milestone registry or project time zone
+    /// changed after `since`. Absent (false) from an older host.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub milestones_changed: bool,
 }
@@ -153,6 +152,8 @@ pub struct WatchStep {
     /// HS2-TMA4YA: plan tickets of this target read again because they changed (or the
     /// follower could not tell what it missed), so their readiness was published.
     pub refreshed: usize,
+    /// HS2-QY5YRN: a ticket read again has a different effective due date.
+    pub due_changed: bool,
     /// HS2-FJ6MDW: the target's own speculation setting changed and was stored.
     pub speculation_changed: bool,
     /// HS2-BQN0M5: what this step did about re-planning the default goal.
@@ -385,10 +386,12 @@ impl OrchestrationRuntime {
         }
         // HS2-TMA4YA: planned tickets that changed, or all of them when the follower
         // cannot tell what it missed, are read again and their levels published.
+        // HS2-QY5YRN: a milestone or time-zone change may move any ticket's due date.
         let changed: Vec<_> = tickets
             .iter()
             .filter(|ticket| {
                 caught_up
+                    || page.milestones_changed
                     || page.events.iter().any(|event| {
                         affects_ticket(event, &ticket.connection_id, &ticket.native_id)
                     })
@@ -397,12 +400,32 @@ impl OrchestrationRuntime {
             .collect();
         if !changed.is_empty() {
             let count = changed.len();
+            // HS2-QY5YRN: a due date that moved re-ranks the work, though no readiness
+            // level changes: the scheduler is woken to score it again.
+            let keys: Vec<_> = changed.iter().map(ticket_key).collect();
+            let dues = || {
+                let saved = self.target_dues(owner_id).ok()?;
+                Some(
+                    keys.iter()
+                        .map(|key| saved.get(key).and_then(|due| due.effective()))
+                        .collect::<Vec<_>>(),
+                )
+            };
+            let before = dues();
             if self
                 .refresh_tickets(owner_id, changed, Some(&lead), false, tx)
                 .is_ok()
             {
                 self.readiness_reevaluate(owner_id, tx.clock.now_ms());
                 step.refreshed = count;
+                if before
+                    .zip(dues())
+                    .is_some_and(|(before, after)| before != after)
+                {
+                    self.scheduler_wake(owner_id);
+                    step.woke_scheduler = true;
+                    step.due_changed = true;
+                }
             }
         }
         // HS2-2CR7H3: a required milestone is read again when its registry changed, when

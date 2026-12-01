@@ -27,6 +27,8 @@ struct Feed {
     refs: std::sync::atomic::AtomicBool,
     /// HS2-ESVYQH: the hosted checkout's coordination pool changed; reported once.
     pool: std::sync::atomic::AtomicBool,
+    /// HS2-QY5YRN: the hosted checkout's milestones or time zone changed; reported once.
+    milestones: std::sync::atomic::AtomicBool,
     /// HS2-VN8PDA: work done on the host while the next request waits.
     during: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -68,6 +70,11 @@ impl Feed {
     fn pool_changed(&self) {
         self.cursor.fetch_add(1, Ordering::SeqCst);
         self.pool.store(true, Ordering::SeqCst);
+    }
+    /// HS2-QY5YRN: the hosted checkout's milestone registry or time zone changed.
+    fn milestones_changed(&self) {
+        self.cursor.fetch_add(1, Ordering::SeqCst);
+        self.milestones.store(true, Ordering::SeqCst);
     }
     fn calls(&self) -> Vec<(Option<u64>, u64)> {
         self.calls
@@ -123,7 +130,7 @@ impl TargetEvents for Feed {
             speculation: None,
             remote_refs_changed: since.is_some() && self.refs.swap(false, Ordering::SeqCst),
             pool_changed: since.is_some() && self.pool.swap(false, Ordering::SeqCst),
-            milestones_changed: false,
+            milestones_changed: since.is_some() && self.milestones.swap(false, Ordering::SeqCst),
         })
     }
 }
@@ -2510,4 +2517,287 @@ fn hs2_esvyqh_a_pool_change_or_a_ticket_change_wakes_a_released_run() {
     let other = target_ticket(&m, "Unrelated");
     feed.push(&connection, &other);
     assert!(!step(&mut state, &mut tx));
+}
+
+/// HS2-QY5YRN: a planned ticket's effective due date reaches the ready work from the
+/// target read (its own date, else its open milestone's, in the target project's zone),
+/// and a ticket edit, a milestone change and a time-zone change each re-read it from
+/// the change feed, without polling.
+#[test]
+fn hs2_qy5yrn_due_dates_reach_ready_work_and_follow_ticket_milestone_and_zone_changes() {
+    use hotsheet_ticketing::orchestration::DueSource;
+    let feed = Arc::new(Feed::default());
+    let m = machine_with(10, false, unsupported, Some(feed.clone()));
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    bind_and_allow(&m, 1, &[TargetAction::TicketsRead], &mut tx);
+    let mut state = WatchState::default();
+    let orchestration = m.orchestration_ticket("Coordinate");
+    let dated = target_ticket(&m, "Has its own date");
+    let linked = target_ticket(&m, "Takes its milestone's date");
+    let set = |ticket: &Ticket, patch: TicketPatch| {
+        ops::update(&m.target_store, &ticket.id, NOW.into(), patch).unwrap();
+    };
+    set(
+        &dated,
+        TicketPatch {
+            due_on: Some(Some("2026-12-04".into())),
+            ..Default::default()
+        },
+    );
+    let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(
+        std::path::Path::new(&m.target.root),
+    );
+    let milestone = registry
+        .create("Synthetic release", None, Some("2026-12-10"))
+        .unwrap();
+    set(
+        &linked,
+        TicketPatch {
+            milestone: Some(Some(milestone.id.clone())),
+            ..Default::default()
+        },
+    );
+    let mut define = |native: &str| {
+        m.runtime
+            .readiness_define(
+                &m.owner.id,
+                serde_json::from_value(json!({
+                    "ticket": {"connection_id": m.owner_connection(),
+                        "native_id": orchestration.id.to_string()},
+                    "target_id": id(1), "connection_id": m.target_connection(),
+                    "native_id": native,
+                }))
+                .unwrap(),
+                Some(&worker()),
+                &mut tx,
+            )
+            .unwrap()
+            .readiness
+            .step
+            .step_id
+    };
+    let dated_step = define(&dated.slug);
+    let linked_step = define(&linked.slug);
+    // (step, effective date, source, instant) of each ready item.
+    type DueAnswer = (String, DueSource, i64);
+    type ExpectedDue<'a> = (&'a String, Option<(&'a str, DueSource, i64)>);
+    let dues = |m: &Machine, tx: &mut Transaction<'_>| -> Vec<(String, Option<DueAnswer>)> {
+        let mut items: Vec<_> = m
+            .runtime
+            .ready_work(&m.owner.id, tx)
+            .unwrap()
+            .into_iter()
+            .map(|item| {
+                (
+                    item.step_id,
+                    item.due.map(|due| (due.due_on, due.source, due.at_ms)),
+                )
+            })
+            .collect();
+        items.sort();
+        items
+    };
+    let expect = |entries: [ExpectedDue<'_>; 2]| {
+        let mut entries: Vec<_> = entries
+            .into_iter()
+            .map(|(step, due)| {
+                (
+                    step.clone(),
+                    due.map(|(date, source, at)| (date.to_owned(), source, at)),
+                )
+            })
+            .collect();
+        entries.sort();
+        entries
+    };
+    // End of the day in UTC (the default zone) and in Berlin (UTC+1 in December).
+    const DEC_4_UTC: i64 = 1_796_428_799_999;
+    const DEC_10_UTC: i64 = DEC_4_UTC + 6 * 86_400_000;
+    const HOUR: i64 = 3_600_000;
+    // Defining reads both tickets: the own date and the milestone's, in UTC.
+    assert_eq!(
+        dues(&m, &mut tx),
+        expect([
+            (
+                &dated_step,
+                Some(("2026-12-04", DueSource::Ticket, DEC_4_UTC))
+            ),
+            (
+                &linked_step,
+                Some(("2026-12-10", DueSource::Milestone, DEC_10_UTC))
+            ),
+        ])
+    );
+    let handshake = m
+        .runtime
+        .watch_step(&m.owner.id, &id(1), &mut state, 8_000, &mut tx);
+    assert_eq!(handshake.refreshed, 2);
+    assert!(!handshake.due_changed, "the first read changed no date");
+
+    // The milestone moves earlier than the dated ticket's own date: the registry
+    // change re-reads every planned ticket, and only a moved date counts as a change.
+    registry
+        .edit(
+            &milestone.id,
+            &hotsheet_ticketing::milestones::MilestoneEdit {
+                due_on: Some(Some("2026-12-01".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    feed.milestones_changed();
+    let moved = m
+        .runtime
+        .watch_step(&m.owner.id, &id(1), &mut state, 8_000, &mut tx);
+    assert_eq!((moved.refreshed, moved.due_changed), (2, true));
+    const DEC_1_UTC: i64 = DEC_4_UTC - 3 * 86_400_000;
+    assert_eq!(
+        dues(&m, &mut tx)[usize::from(dated_step > linked_step)].1,
+        Some(("2026-12-04".to_owned(), DueSource::Ticket, DEC_4_UTC))
+    );
+    // The dated ticket joins the milestone too: the earlier milestone date wins.
+    set(
+        &dated,
+        TicketPatch {
+            milestone: Some(Some(milestone.id.clone())),
+            ..Default::default()
+        },
+    );
+    feed.push(&m.target_connection(), &dated);
+    let joined = m
+        .runtime
+        .watch_step(&m.owner.id, &id(1), &mut state, 8_000, &mut tx);
+    assert_eq!((joined.refreshed, joined.due_changed), (1, true));
+    assert_eq!(
+        dues(&m, &mut tx),
+        expect([
+            (
+                &dated_step,
+                Some(("2026-12-01", DueSource::Milestone, DEC_1_UTC))
+            ),
+            (
+                &linked_step,
+                Some(("2026-12-01", DueSource::Milestone, DEC_1_UTC))
+            ),
+        ])
+    );
+    // A repeated change with nothing moved re-reads and changes no date.
+    feed.milestones_changed();
+    let same = m
+        .runtime
+        .watch_step(&m.owner.id, &id(1), &mut state, 8_000, &mut tx);
+    assert_eq!((same.refreshed, same.due_changed), (2, false));
+
+    // The project's time zone changes: the same dates end an hour earlier.
+    hotsheet_ticketing::Settings::for_project(std::path::Path::new(&m.target.root))
+        .set(
+            hotsheet_ticketing::project_time_zone::TIME_ZONE_SETTING,
+            json!("Europe/Berlin"),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    feed.milestones_changed();
+    assert!(
+        m.runtime
+            .watch_step(&m.owner.id, &id(1), &mut state, 8_000, &mut tx)
+            .due_changed
+    );
+    assert!(
+        dues(&m, &mut tx)
+            .iter()
+            .all(|(_, due)| due.as_ref().map(|due| due.2) == Some(DEC_1_UTC - HOUR))
+    );
+
+    // The milestone closes: it lends no date, so the dated ticket falls back to its
+    // own date and the other has none.
+    registry
+        .close(
+            &milestone.id,
+            hotsheet_ticketing::milestones::CloseReason::Completed,
+        )
+        .unwrap();
+    feed.milestones_changed();
+    m.runtime
+        .watch_step(&m.owner.id, &id(1), &mut state, 8_000, &mut tx);
+    assert_eq!(
+        dues(&m, &mut tx),
+        expect([
+            (
+                &dated_step,
+                Some(("2026-12-04", DueSource::Ticket, DEC_4_UTC - HOUR))
+            ),
+            (&linked_step, None),
+        ])
+    );
+    // The own date is cleared: no date at all, and a run's observation (which says
+    // nothing of dates) does not bring one back.
+    set(
+        &dated,
+        TicketPatch {
+            due_on: Some(None),
+            ..Default::default()
+        },
+    );
+    feed.push(&m.target_connection(), &dated);
+    m.runtime
+        .watch_step(&m.owner.id, &id(1), &mut state, 8_000, &mut tx);
+    assert_eq!(
+        dues(&m, &mut tx),
+        expect([(&dated_step, None), (&linked_step, None)])
+    );
+    // Set again after being cleared (empty, then refilled).
+    set(
+        &dated,
+        TicketPatch {
+            due_on: Some(Some("2026-12-04".into())),
+            ..Default::default()
+        },
+    );
+    feed.push(&m.target_connection(), &dated);
+    assert!(
+        m.runtime
+            .watch_step(&m.owner.id, &id(1), &mut state, 8_000, &mut tx)
+            .due_changed
+    );
+    assert_eq!(
+        dues(&m, &mut tx)[usize::from(dated_step > linked_step)].1,
+        Some(("2026-12-04".to_owned(), DueSource::Ticket, DEC_4_UTC - HOUR))
+    );
+}
+
+/// HS2-QY5YRN: a provider without the `due_dates` or `milestones` capability reports no
+/// date of that kind to the scheduler, whatever its ticket carries; the zone is the
+/// hosting project's in every case.
+#[test]
+fn hs2_qy5yrn_a_provider_without_the_capability_yields_no_due_date() {
+    let m = machine(10, false, unsupported);
+    let mut ticket = target_ticket(&m, "External-shaped ticket");
+    ticket.due_on = Some("2026-12-04".into());
+    ticket.milestone = Some("01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
+    let api = hotsheet_ticketing::ApiTicket::from_provider(&ticket, &m.target_connection(), None);
+    let mut capabilities = hotsheet_ticketing::ProviderCapabilities::git();
+    let full = m.runtime.hosted_due(&m.target.id, &capabilities, &api);
+    assert_eq!(full.due_on.as_deref(), Some("2026-12-04"));
+    assert_eq!(
+        full.milestone.as_deref(),
+        Some("01ARZ3NDEKTSV4RRFFQ69G5FAV")
+    );
+    // The registry does not name the milestone, so it lends no date.
+    assert_eq!(full.milestone_due_on, None);
+    assert_eq!(full.time_zone, "UTC");
+    capabilities.due_dates = false;
+    capabilities.milestones = false;
+    let none = m.runtime.hosted_due(&m.target.id, &capabilities, &api);
+    assert_eq!(
+        none,
+        hotsheet_ticketing::orchestration::TicketDue {
+            time_zone: "UTC".into(),
+            ..Default::default()
+        }
+    );
+    assert_eq!(none.effective(), None);
 }

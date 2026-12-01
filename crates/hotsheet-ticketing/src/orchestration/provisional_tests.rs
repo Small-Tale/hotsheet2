@@ -67,6 +67,7 @@ fn seen(status: &str, opted_out: Option<bool>) -> TicketFacts {
             created_at_ms: None,
             opted_out,
             slug: None,
+            due: None,
         }),
         unreachable: None,
     }

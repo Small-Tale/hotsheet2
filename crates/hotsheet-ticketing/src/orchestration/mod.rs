@@ -8,6 +8,8 @@ mod bindings;
 mod capabilities;
 mod capacity;
 pub(crate) mod contract;
+// HS2-QY5YRN: a target ticket's due date for the scheduler.
+mod due;
 mod gates;
 mod home_outage;
 mod hosted_audit;
@@ -81,6 +83,7 @@ pub use capacity::{
     tool_signed_out,
 };
 pub use contract::*;
+pub use due::{DueSource, EffectiveDue, TicketDue};
 pub use gates::{
     ArtifactRef, CiScope, Coverage, DeploymentScope, Gate, GateError, GateEvidence, GateFilter,
     GateKind, GateOutcome, GateReading, GateRegistry, GateState, GateSummary, GateTransition,

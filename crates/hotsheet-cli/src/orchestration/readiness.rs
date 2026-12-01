@@ -199,6 +199,10 @@ pub struct ReadyItem {
     pub up_next: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ticket_created_at_ms: Option<u64>,
+    /// HS2-QY5YRN: the target ticket's effective due date and its deadline instant, as
+    /// last read. Absent when it has none or the read did not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due: Option<hotsheet_ticketing::orchestration::EffectiveDue>,
     /// When the step reached this level.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ready_since_ms: Option<u64>,
@@ -237,8 +241,17 @@ pub(super) struct GuardedDispatch<'a> {
     pub(super) override_readiness: bool,
 }
 
-fn seen(ticket: &Value, now_ms: u64, opt_out_tag: Option<&str>) -> TicketSeen {
+/// One read of a target ticket. `due` is the host's due-date facts (HS2-QY5YRN), kept
+/// for the scheduler's `due` term; `None` when the read did not carry them, so the last
+/// read's stay.
+fn seen(
+    ticket: &Value,
+    due: Option<hotsheet_ticketing::orchestration::TicketDue>,
+    now_ms: u64,
+    opt_out_tag: Option<&str>,
+) -> TicketSeen {
     TicketSeen {
+        due,
         // HS2-JSF985: read only while the policy opts in to provisional work, so a
         // plan written without the opt-in is what it always was. A ticket without
         // tags carries none, so it is not opted out.
@@ -414,6 +427,7 @@ impl OrchestrationRuntime {
                                 created_at_ms: None,
                                 opted_out: None,
                                 slug: member.slug.clone(),
+                                due: None,
                             }),
                             unreachable: record.facts.unreachable.clone(),
                         },
@@ -468,6 +482,7 @@ impl OrchestrationRuntime {
                         created_at_ms: None,
                         opted_out: None,
                         slug: None,
+                        due: None,
                     }),
                     unreachable: run.unreachable.clone(),
                 });
@@ -729,6 +744,9 @@ impl OrchestrationRuntime {
                     priority: read.and_then(|seen| seen.priority.clone()),
                     up_next: read.and_then(|seen| seen.up_next),
                     ticket_created_at_ms: read.and_then(|seen| seen.created_at_ms),
+                    due: read
+                        .and_then(|seen| seen.due.as_ref())
+                        .and_then(hotsheet_ticketing::orchestration::TicketDue::effective),
                     target: step.target,
                     level,
                     reasons,
@@ -864,16 +882,22 @@ impl OrchestrationRuntime {
                     .find(|(reference, _)| reference.target_id == target.target_id)
                     .map(|(_, authorized)| authorized)
                     .ok_or(OrchestrationError::Corrupt)?;
-                let found = self.read_authorized(authorized, target, tx)?;
+                let hosted = self.read_authorized_hosted(authorized, target, tx)?;
+                let found = &hosted.ticket;
                 read.push((
                     RunTarget {
                         target_id: target.target_id.clone(),
                         connection_id: target.connection_id.clone(),
-                        native_id: text(&found, "native_id")
+                        native_id: text(found, "native_id")
                             .unwrap_or(&target.native_id)
                             .to_owned(),
                     },
-                    seen(&found, tx.clock.now_ms(), opt_out_tag.as_deref()),
+                    seen(
+                        found,
+                        hosted.due.clone(),
+                        tx.clock.now_ms(),
+                        opt_out_tag.as_deref(),
+                    ),
                 ));
             }
             // HS2-2CR7H3: each milestone named is read through its target's gate too, so
@@ -1229,7 +1253,7 @@ impl OrchestrationRuntime {
                         .as_ref()
                         .map_err(|error| error.code())
                         .and_then(|authorized| {
-                            match self.read_authorized(authorized, &as_target(&target), tx) {
+                            match self.read_authorized_hosted(authorized, &as_target(&target), tx) {
                                 Ok(found) => Ok(Some(found)),
                                 // The target answered: it has no such ticket.
                                 Err(OrchestrationError::TargetOperation(
@@ -1240,9 +1264,12 @@ impl OrchestrationRuntime {
                         }) {
                         Ok(found) => TicketUpdate {
                             observed: Some(match found {
-                                Some(found) => {
-                                    seen(&found, tx.clock.now_ms(), opt_out_tag.as_deref())
-                                }
+                                Some(found) => seen(
+                                    &found.ticket,
+                                    found.due,
+                                    tx.clock.now_ms(),
+                                    opt_out_tag.as_deref(),
+                                ),
                                 None => TicketSeen {
                                     at_ms: tx.clock.now_ms(),
                                     exists: false,
@@ -1252,6 +1279,7 @@ impl OrchestrationRuntime {
                                     created_at_ms: None,
                                     opted_out: None,
                                     slug: None,
+                                    due: None,
                                 },
                             }),
                             unreachable: Some(None),
@@ -1425,7 +1453,12 @@ impl OrchestrationRuntime {
             owner_id,
             target,
             TicketUpdate {
-                observed: Some(seen(found, now_ms, self.opt_out_tag(owner_id).as_deref())),
+                observed: Some(seen(
+                    found,
+                    None,
+                    now_ms,
+                    self.opt_out_tag(owner_id).as_deref(),
+                )),
                 unreachable: Some(None),
             },
         )?;

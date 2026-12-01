@@ -202,10 +202,9 @@ impl TargetEvents for ServerEvents {
         let pool_change = |event: &crate::ChangeEvent| {
             event.kind == crate::code_ref_watch::POOL_CHANGE_KIND && event.store == checkout.id
         };
-        // HS2-2CR7H3: the checkout's milestone registry changed (a milestone a plan step
-        // requires may have closed or reopened).
+        // HS2-2CR7H3/HS2-QY5YRN: the milestone registry or project time zone changed.
         let milestones_change = |event: &crate::ChangeEvent| {
-            event.kind == "milestones_changed" && event.store == checkout.id
+            event.kind == crate::watcher::MILESTONES_CHANGE_KIND && event.store == checkout.id
         };
         // HS2-257Q2Z: a session an orchestrator started in this checkout ended or
         // finished a turn.

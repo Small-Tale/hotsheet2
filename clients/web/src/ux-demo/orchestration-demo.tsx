@@ -712,6 +712,13 @@ export function OrchestrationInspectorDemo() {
                           standing: 'not_placed',
                           reason: 'resource_held',
                           retry_at_ms: timeline.now_ms + 40 * 60_000,
+                          now_ms: timeline.now_ms,
+                          due: {
+                            due_on: '2026-11-14',
+                            source: 'milestone',
+                            time_zone: 'UTC',
+                            at_ms: Date.UTC(2026, 10, 15) - 1,
+                          },
                           resources: [
                             {
                               namespace: 'vm',

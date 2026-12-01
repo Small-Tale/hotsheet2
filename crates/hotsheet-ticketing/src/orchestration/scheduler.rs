@@ -111,7 +111,9 @@ pub struct WorkItem {
     pub priority: Option<String>,
     #[serde(default)]
     pub up_next: bool,
-    /// A due date or milestone date, when the ticket has one.
+    /// HS2-QY5YRN: the deadline instant of the ticket's effective due date (its own
+    /// or its open milestone's, the earlier) in its project's time zone, when it has
+    /// one (docs/38 §38.8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_at_ms: Option<u64>,
     /// Unfinished steps waiting on this one.
@@ -397,6 +399,10 @@ pub struct ScoreParts {
     pub priority: u64,
     pub up_next: u64,
     pub due: u64,
+    /// HS2-QY5YRN: the deadline instant the `due` term was scored from: the end of
+    /// the ticket's effective due date in its project's time zone. Absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_at_ms: Option<u64>,
     pub unblocks: u64,
     pub red_gate: u64,
     pub aging: u64,
@@ -440,6 +446,7 @@ pub fn score(item: &WorkItem, policy: &PolicyBody, now_ms: u64) -> ScoreParts {
         priority: priority_band(item.priority.as_deref()) * SCORE_BAND,
         up_next: if item.up_next { SCORE_UP_NEXT } else { 0 },
         due,
+        due_at_ms: item.due_at_ms,
         unblocks: SCORE_PER_UNBLOCKED * u64::from(item.unblocks.min(MAX_SCORED_UNBLOCKS)),
         red_gate,
         aging: u64::try_from(u128::from(waited_ms) * u128::from(SCORE_BAND) / u128::from(aging_ms))

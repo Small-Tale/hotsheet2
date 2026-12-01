@@ -29,9 +29,9 @@ use hotsheet_ticketing::orchestration::{
     MAX_SCHEDULE_SESSIONS, OfflinePolicy, Placement, PlacementAction, PlacementOutcome, PolicyBody,
     Prerequisite, ProvisionalStanding, ReadinessLevel, ResourceNeed, ResourceStanding,
     RunEventJournal, RunEventKind, Schedule, ScheduleInput, ScheduledSession, SchedulerStore,
-    ScoreParts, SessionActivity, SignalSupport, TargetState, TickInputs, ToolCapacityRegistry,
-    Unplaced, UnreadableClaims, UnreadableReason, WorkItem, WorkLevel, WorkSpeculation, plan,
-    resource_standings, state_at, summarize,
+    ScoreParts, SessionActivity, SignalSupport, TargetState, TickInputs, TicketDue, TicketKey,
+    ToolCapacityRegistry, Unplaced, UnreadableClaims, UnreadableReason, WorkItem, WorkLevel,
+    WorkSpeculation, plan, resource_standings, state_at, summarize, ticket_key,
 };
 use serde::{Deserialize, Serialize};
 
@@ -167,6 +167,10 @@ pub struct Explanation {
     pub rank: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub score: Option<ScoreParts>,
+    /// HS2-QY5YRN: the target ticket's effective due date (its own or its open
+    /// milestone's), the zone and the deadline instant behind the score's `due` term.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due: Option<hotsheet_ticketing::orchestration::EffectiveDue>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_at_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -484,8 +488,8 @@ impl OrchestrationRuntime {
                 },
                 priority: item.priority,
                 up_next: item.up_next.unwrap_or(false),
-                // No ticket provider exposes a due or milestone date yet (HS2-QY5YRN).
-                due_at_ms: None,
+                // HS2-QY5YRN: the deadline instant of the effective due date.
+                due_at_ms: item.due.as_ref().map(|due| due.score_at_ms()),
                 unblocks: u32::try_from(item.unblocks.len()).unwrap_or(u32::MAX),
                 ready_since_ms: item.ready_since_ms,
                 created_at_ms: item.ticket_created_at_ms,
@@ -532,6 +536,7 @@ impl OrchestrationRuntime {
         // HS2-SK9B3T: a run on a site that is not its project's home is returned by the
         // home's pool.
         let sites = self.active_project_sites(owner_id);
+        let mut returned_dues = None;
         for view in plan.steps {
             let step = view.readiness.step;
             if view.readiness.level != ReadinessLevel::InProgress {
@@ -589,6 +594,12 @@ impl OrchestrationRuntime {
                     continue;
                 }
             }
+            // HS2-QY5YRN: work placed again keeps its ticket's due date.
+            let due_at_ms = returned_dues
+                .get_or_insert_with(|| self.target_dues(owner_id).unwrap_or_default())
+                .get(&ticket_key(&step.target))
+                .and_then(TicketDue::effective)
+                .map(|due| due.score_at_ms());
             work.push(WorkItem {
                 step_id: step.step_id,
                 // HS2-9FKTB3: the run stays on the site it was dispatched to.
@@ -598,7 +609,8 @@ impl OrchestrationRuntime {
                 level: WorkLevel::Confirmed,
                 priority: None,
                 up_next: false,
-                due_at_ms: None,
+                // HS2-QY5YRN: work placed again keeps its ticket's due date.
+                due_at_ms,
                 unblocks: u32::try_from(view.readiness.unblocks.len()).unwrap_or(u32::MAX),
                 red_gate_stack: 0,
                 ready_since_ms: Some(run.created_at_ms),
@@ -614,6 +626,19 @@ impl OrchestrationRuntime {
             });
         }
         Ok(work)
+    }
+
+    /// HS2-QY5YRN: one snapshot of the owner's saved due reads, keyed by target ticket.
+    pub(super) fn target_dues(
+        &self,
+        owner_id: &str,
+    ) -> Result<BTreeMap<TicketKey, TicketDue>, OrchestrationError> {
+        Ok(self
+            .plan()
+            .tickets(owner_id)?
+            .into_iter()
+            .filter_map(|record| Some((ticket_key(&record.target), record.facts.observed?.due?)))
+            .collect())
     }
 
     /// The running sessions as the executor lists them, with a session whose run
@@ -1174,6 +1199,7 @@ impl OrchestrationRuntime {
             readiness_reasons: Vec::new(),
             rank: None,
             score: None,
+            due: None,
             retry_at_ms: None,
             placement: None,
             sites: Vec::new(),
@@ -1202,6 +1228,11 @@ impl OrchestrationRuntime {
             .map(|steps| steps.into_iter().collect())
             .unwrap_or_default();
         let level = step.readiness.level;
+        // HS2-QY5YRN: the due date behind the `due` term, whatever the standing.
+        answer.due = self.target_dues(owner_id).ok().and_then(|dues| {
+            dues.get(&ticket_key(&step.readiness.step.target))?
+                .effective()
+        });
         answer.step_id = Some(step.readiness.step.step_id.clone());
         answer.level = Some(level);
         answer.readiness_reasons = step

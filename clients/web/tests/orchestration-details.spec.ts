@@ -712,6 +712,50 @@ test('HS2-77SRHC a ready card says why it is not running and the overview lists 
   }
 });
 
+test('HS2-QY5YRN the scheduler explains the target milestone date on the ready card', async ({ page }) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  try {
+    await orchestrateSelf(server);
+    const base = `/checkouts/${server.checkoutId}/orchestration`;
+    const goal = await server.request<Ticket>('/tickets', 'POST', { title: 'Ship the synthetic library' });
+    const release = await server.request<Ticket>('/tickets', 'POST', { title: 'Publish the library notes' });
+    const plain = await server.request<Ticket>('/tickets', 'POST', { title: 'Tidy the library examples' });
+    const created = (await send(server, 'POST', `/checkouts/${server.checkoutId}/milestones`, {
+      title: 'Synthetic library release',
+      due_on: '2020-01-02',
+    })) as { milestone: { id: string } };
+    await server.request(`/tickets/${release.id}`, 'PATCH', { milestone: created.milestone.id });
+    for (const ticket of [release, plain]) {
+      await send(server, 'POST', `${base}/readiness/define`, {
+        ticket: { native_id: goal.id },
+        target_id: TARGET,
+        connection_id: ticket.connection_id,
+        native_id: ticket.id,
+        prerequisites: [],
+        actor: scheduler,
+      });
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openOrchestration(page, server);
+    const view = page.locator('[data-orchestration-view="true"]');
+    const card = (ticket: Ticket) => view.locator(`[data-ticket-slug="${ticket.slug}"]`);
+    const why = page.locator('[data-orchestration-inspector] [data-orchestration-section="Why It Is Not Running"]');
+    await card(plain).click();
+    await expect(why).toContainText('Scheduler');
+    await expect(why.getByText('Due', { exact: true })).toHaveCount(0);
+    await card(release).click();
+    await visualPass(page, 'hs2-qy5yrn', 'scheduler-due', {
+      show: why,
+      check: () => expect(why).toContainText('Thu, Jan 2, 2020, its milestone’s date (overdue, which raises its rank)'),
+      atPhone: () => card(release).click(),
+    });
+  } finally {
+    await server.stop(page);
+  }
+});
+
 /**
  * HS2-QDARNW (HS2-9FKTB3): a project with two sites, the second one able to run the step and the first one
  * turned off in the policy (Sessions 0), so the scheduler chooses the second. The card's Why It Is Not Running names the

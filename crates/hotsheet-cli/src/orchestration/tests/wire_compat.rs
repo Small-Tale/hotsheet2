@@ -168,6 +168,24 @@ fn reads_newer<T: Serialize + DeserializeOwned>(answer: T) {
 }
 
 #[test]
+fn hs2_qy5yrn_target_ticket_answers_accept_absent_and_newer_due_fields() {
+    let before_due = json!({"ticket": {"status": "started"}, "created": false});
+    let old: HostedTicket = serde_json::from_value(before_due).unwrap();
+    assert!(old.due.is_none());
+
+    let newer = json!({
+        "ticket": {"status": "started"},
+        "created": false,
+        "due": {"due_on": "2026-12-04", "time_zone": "UTC", "newer": true}
+    });
+    let read: HostedTicket = serde_json::from_value(newer).unwrap();
+    assert_eq!(
+        serde_json::to_value(read).unwrap()["due"],
+        json!({"due_on": "2026-12-04", "time_zone": "UTC"})
+    );
+}
+
+#[test]
 fn hs2_t2ks8g_an_older_reader_parses_a_newer_answer_with_an_extra_field() {
     let speculation = TargetSpeculation {
         enabled: true,

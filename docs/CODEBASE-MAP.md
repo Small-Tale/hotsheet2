@@ -1766,3 +1766,8 @@ create|show|edit|close|reopen|delete|move-open`, and the resolution `new/edit --
   `crates/hotsheet-ticketing/src/orchestration/readiness.rs`. The timeline projects
   milestone reasons for the workbench card's inspector. Real-server coverage is
   `crates/hotsheet-server/tests/remote_servers/milestone_readiness.rs`.
+- Scheduler deadlines (HS2-QY5YRN) carry the target checkout's due context from
+  `crates/hotsheet-cli/src/orchestration/tickets.rs` to persisted readiness. The pure
+  `crates/hotsheet-ticketing/src/orchestration/due.rs` resolves the shared calendar
+  date. The orchestration follower refreshes it on ticket and milestone/time-zone
+  changes, and the scheduler and ready-card inspector explain the same score bands.

@@ -37,6 +37,34 @@ const decision = (rest: Partial<SchedulerDecision>): SchedulerDecision => ({
   ...rest,
 });
 
+describe('scheduler due dates (HS2-QY5YRN)', () => {
+  const atMs = Date.UTC(2026, 11, 5) - 1;
+  const due = { due_on: '2026-12-04', source: 'milestone', time_zone: 'UTC', at_ms: atMs } as const;
+  const starting = { standing: 'start', reason: 'free_session' };
+  const dueRow = (nowMs?: number) => {
+    const explanation = parseExplanation({ ...starting, due, now_ms: nowMs });
+    expect(explanation?.due).toEqual(due);
+    return explanationRows(explanation!, clock).find((row) => row.label === 'Due')?.value;
+  };
+
+  it('uses the existing score bands at the exact deadline instant', () => {
+    expect(dueRow(atMs)).toBe('Fri, Dec 4, its milestone’s date (overdue, which raises its rank)');
+    expect(dueRow(atMs - 1)).toContain('due within a day');
+    expect(dueRow(atMs - 86_400_000)).toContain('due within a day');
+    expect(dueRow(atMs - 86_400_001)).toContain('due within a week');
+    expect(dueRow(atMs - 7 * 86_400_000)).toContain('due within a week');
+    expect(dueRow(atMs - 7 * 86_400_000 - 1)).toContain('more than a week away');
+  });
+
+  it('shows the shared calendar day with no clock and omits unavailable due rows', () => {
+    expect(dueRow()).toBe('Fri, Dec 4, 2026, its milestone’s date');
+    expect(parseExplanation({ ...starting, due: { ...due, source: 'other' } })?.due).toBeUndefined();
+    expect(parseExplanation({ ...starting, due: { ...due, at_ms: Infinity } })?.due).toBeUndefined();
+    const noDue = parseExplanation(starting);
+    expect(explanationRows(noDue!, clock).map((row) => row.label)).toEqual(['Scheduler']);
+  });
+});
+
 describe('the scheduler in words (HS2-77SRHC)', () => {
   it('explains why a ready card is not running, with the last pass and when it looks again', () => {
     expect(explanationRows({ standing: 'not_placed', reason: 'target_cap' }, clock, 5)).toEqual([

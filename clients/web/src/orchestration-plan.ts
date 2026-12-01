@@ -71,13 +71,14 @@ export function readinessReasonText(code: string): string {
 const NAMED_MEMBERS = 3;
 
 /** A `YYYY-MM-DD` date as "Fri, Dec 4": the calendar day itself, whatever the viewer's zone. */
-export function dueDateText(dueOn: string): string {
-  const [year, month, day] = dueOn.split('-').map(Number);
-  if (!year || !month || !day) return dueOn;
-  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-US', {
+export function dueDateText(dueOn: string, includeYear = false): string {
+  const date = new Date(`${dueOn}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return dueOn;
+  return date.toLocaleDateString('en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
+    ...(includeYear ? { year: 'numeric' } : {}),
     timeZone: 'UTC',
   });
 }

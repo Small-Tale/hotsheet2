@@ -189,6 +189,7 @@ impl OrchestrationRuntime {
             ticket: serde_json::to_value(ApiTicket::from_provider(ticket, connection_id, None))
                 .map_err(|_| OrchestrationError::Corrupt)?,
             created: false,
+            due: None,
         })
     }
 

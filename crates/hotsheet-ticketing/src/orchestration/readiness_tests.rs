@@ -80,6 +80,7 @@ fn seen(status: &str, at_ms: u64) -> TicketSeen {
         created_at_ms: None,
         opted_out: None,
         slug: None,
+        due: None,
     }
 }
 fn down(since_ms: u64) -> RunUnreachable {

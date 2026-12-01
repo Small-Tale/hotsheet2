@@ -278,6 +278,7 @@ fn read(status: &str) -> TicketUpdate {
             created_at_ms: None,
             opted_out: None,
             slug: None,
+            due: None,
         }),
         unreachable: Some(None),
     }

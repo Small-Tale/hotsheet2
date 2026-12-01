@@ -4,6 +4,7 @@
  * the Show All Decisions… dialog (`scheduler decisions` with `newest`). Pure; codes it does not know read
  * as their words. Identifiers and codes only, as the decision log holds.
  */
+import { dueDateText } from './orchestration-plan';
 import { parseRequiredResources, type ResourceStandingView } from './orchestration-resources';
 import type { OrchestrationTimeline, TimelineItem } from './orchestration-timeline';
 import {
@@ -57,6 +58,45 @@ export interface SchedulerExplanation {
   site?: string;
   /** HS2-9FKTB3: the project's other sites and why each was passed over. */
   sites?: SchedulerSitePass[];
+  /** HS2-QY5YRN: when the answer was computed, for the due date's band. */
+  now_ms?: number;
+  /** HS2-QY5YRN: the target ticket's effective due date behind the score's `due` term. */
+  due?: SchedulerDue;
+}
+
+/** HS2-QY5YRN: a target ticket's effective due date (`EffectiveDue`, docs/38 §38.8). */
+export interface SchedulerDue {
+  /** `YYYY-MM-DD`. */
+  due_on: string;
+  /** `ticket` (its own date) or `milestone` (its open milestone's, earlier). */
+  source: 'ticket' | 'milestone';
+  time_zone: string;
+  /** The end of `due_on` in `time_zone`. */
+  at_ms: number;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * HS2-QY5YRN: the due date and how it moves the work's rank, by the scheduler's own bands (overdue, due within a
+ * day, within a week; docs/26 §26.17). The date is shown as written, so it reads the same in every device zone.
+ */
+function dueText(due: SchedulerDue, nowMs: number | undefined): string {
+  const dueYear = Number(due.due_on.slice(0, 4));
+  const sameYear = nowMs !== undefined && new Date(nowMs).getUTCFullYear() === dueYear;
+  const date = dueDateText(due.due_on, !sameYear);
+  const from = due.source === 'milestone' ? ', its milestone’s date' : '';
+  if (nowMs === undefined) return `${date}${from}`;
+  const left = due.at_ms - nowMs;
+  const band =
+    left <= 0
+      ? 'overdue, which raises its rank'
+      : left <= DAY_MS
+        ? 'due within a day, which raises its rank'
+        : left <= 7 * DAY_MS
+          ? 'due within a week, which raises its rank a little'
+          : 'more than a week away, so it does not change its rank yet';
+  return `${date}${from} (${band})`;
 }
 
 const words = (code: string) => code.replaceAll('_', ' ');
@@ -212,6 +252,8 @@ export function explanationRows(
   const rows = [
     { label: 'Scheduler', value: lastPassMs === undefined ? standing : `${standing} (last pass ${clock(lastPassMs)})` },
   ];
+  // HS2-QY5YRN: the due date the scheduler ranks it by.
+  if (explanation.due) rows.push({ label: 'Due', value: dueText(explanation.due, explanation.now_ms) });
   // HS2-ZY4Z4G: name the requirement the machine misses, such as `os:windows`.
   if (explanation.reason.startsWith('requirement_') && explanation.detail)
     rows.push({ label: 'Requirement', value: explanation.detail });
@@ -367,6 +409,22 @@ export function heldExplanation(value: Record<string, unknown> | undefined): Sch
   return explanation?.standing === 'not_placed' ? explanation : undefined;
 }
 
+/** HS2-QY5YRN: an explanation's `due`, or undefined when it is not that shape. */
+function parseDue(value: unknown): SchedulerDue | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const due = value as Record<string, unknown>;
+  if (
+    typeof due.due_on !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(due.due_on) ||
+    (due.source !== 'ticket' && due.source !== 'milestone') ||
+    typeof due.time_zone !== 'string' ||
+    typeof due.at_ms !== 'number' ||
+    !Number.isSafeInteger(due.at_ms)
+  )
+    return undefined;
+  return { due_on: due.due_on, source: due.source, time_zone: due.time_zone, at_ms: due.at_ms };
+}
+
 export function parseExplanation(value: Record<string, unknown> | undefined): SchedulerExplanation | undefined {
   if (!value || typeof value.standing !== 'string' || typeof value.reason !== 'string') return undefined;
   const placement = value.placement as Record<string, unknown> | undefined;
@@ -378,6 +436,8 @@ export function parseExplanation(value: Record<string, unknown> | undefined): Sc
     retry_at_ms: typeof value.retry_at_ms === 'number' ? value.retry_at_ms : undefined,
     resources: parseRequiredResources(value),
     site: typeof placement?.target_id === 'string' ? placement.target_id : undefined,
+    now_ms: typeof value.now_ms === 'number' && Number.isSafeInteger(value.now_ms) ? value.now_ms : undefined,
+    due: parseDue(value.due),
     sites: sites.flatMap((pass) =>
       typeof pass.target_id === 'string' && typeof pass.reason === 'string'
         ? [

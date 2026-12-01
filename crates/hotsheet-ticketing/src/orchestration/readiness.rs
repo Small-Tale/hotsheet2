@@ -385,6 +385,11 @@ pub struct TicketSeen {
     /// when the read did not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slug: Option<String>,
+    /// HS2-QY5YRN: what the read said about the ticket's due date, with its project's
+    /// time zone. Absent when the read did not say (a run's observation, an older
+    /// host); a read of a ticket without a date has one with no date in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due: Option<super::TicketDue>,
 }
 
 /// The last confirmed state of one target ticket and whether it can still be trusted.
@@ -414,6 +419,7 @@ impl TicketFacts {
                     newer.created_at_ms = newer.created_at_ms.or(older.created_at_ms);
                     newer.opted_out = newer.opted_out.or(older.opted_out);
                     newer.slug = newer.slug.or(older.slug);
+                    newer.due = newer.due.or(older.due);
                 }
                 Some(newer)
             }

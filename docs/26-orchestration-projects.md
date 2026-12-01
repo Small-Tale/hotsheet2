@@ -3956,8 +3956,31 @@ site's read covers the namespaces that site's own policy entry requires
 - The preferred model goes only with the preferred tool, or with any tool when no tool
   is preferred and that tool offers it. Another tool uses its own first listed model.
 
-A due date and a milestone date are inputs of the core that no ticket provider
-supplies yet: no provider exposes a due date and milestones do not exist (HS2-QY5YRN).
+**Due dates (HS2-QY5YRN, docs/38 §38.8).** `due_at_ms` is the deadline instant of
+the target ticket's effective due date: the earlier of its own `due_on` and its
+milestone's registry date while that milestone is open, ending at midnight in the
+target project's shared `time_zone` (`UTC` when unset). The target's own server
+answers the ticket read (`GET /checkouts/{id}/target-tickets`) with a `due` object
+(`due_on`, `milestone`, `milestone_due_on`, `time_zone`), so a remote target's
+registry and zone are read where they live and every machine computes the same
+instant. A provider without the `due_dates` or `milestones` capability reports none of
+that kind. The read is kept with the ticket's other facts (`TicketSeen.due`); a read
+that does not carry it (a run's observation, an older host) keeps the last one, and a
+read of a ticket without a date clears it. Ready work (`ReadyItem.due`), work placed
+again for an orphaned or returned run, and `scheduler explain` (`due`: date, `source`
+`ticket` or `milestone`, the milestone id, zone and `at_ms`) all carry it, and every
+score reports the instant behind its `due` term as `due_at_ms`. The unsigned score
+input uses zero for a deadline before the Unix epoch, which is already overdue.
+The explanation retains the exact signed instant. The Orchestration view's
+Why It Is Not Running section shows the calendar date and what it does to the rank.
+
+A change re-scores without polling: a ticket edit reaches the follower as a ticket
+event and is read again; a milestone write or a time-zone change through the settings
+route reaches it as `milestones_changed: true` on
+the target feed, which reads every planned ticket of that target again. A read whose
+effective due date moved wakes the owner's scheduling loop even when no readiness
+level changed. A time zone set by the CLI outside a running server is picked up at the
+ticket's next read.
 
 ### Policy section
 
@@ -3993,7 +4016,7 @@ Each piece of work gets a score in points, with every term reported:
 | ---------- | -------------------------------------------------------------------------------------------------- |
 | `priority` | 1000 per band: `lowest` 0, `low` 1, `default` or unknown 2, `high` 3, `highest` 4                  |
 | `up_next`  | 1500 when the target ticket is marked Up Next                                                      |
-| `due`      | 2000 overdue, 1000 due within a day, 300 due within a week                                         |
+| `due`      | 2000 overdue, 1000 due within a day, 300 due within a week (of the deadline instant `due_at_ms`)   |
 | `unblocks` | 200 per unfinished step waiting on it, at most five                                                |
 | `red_gate` | 2000 when a step is blocked by a failed gate of this ticket, plus 250 per such step up to eight    |
 | `aging`    | 1000 per `aging_minutes` since the work became ready, without a ceiling                            |

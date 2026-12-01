@@ -763,3 +763,298 @@ async fn hs2_pnca93_cli_policy_set_starts_the_running_servers_loop() {
 /// HS2-2FG91X: scheduling around claimable resources, on the same fixtures.
 #[path = "resources.rs"]
 mod resources;
+
+/// HS2-QY5YRN (docs/38 §38.8): on a real server, target tickets' effective due dates
+/// order the scheduler's ranking (the order work is dispatched in), the plan and
+/// explain answers name the date behind the `due` term, and a ticket edit and a
+/// milestone edit each re-score the work through the change feed, without polling.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hs2_qy5yrn_due_dates_order_dispatch_and_rescore_on_ticket_and_milestone_changes() {
+    assert!(hotsheet_aitools::test_permission_vault_available());
+    hotsheet_aitools::enable_test_permission_vault();
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let source = root.path().join("store");
+    let host = state(&source, &home);
+    let project = root.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let checkout = CheckoutRegistry::new(home.join("checkouts.json"))
+        .register(&project, None, None, vec![source.clone()])
+        .unwrap();
+    let connection = checkout.sources[0].connection_id.clone();
+    let store = FsStore::open(&source).unwrap();
+    let orchestration = ticket(&store, "Coordinate by due date");
+    let plain = ticket(&store, "Synthetic work without a date");
+    let overdue = ticket(&store, "Synthetic overdue work");
+    let release = ticket(&store, "Synthetic release work");
+    let router = app(host.clone());
+    let base = format!("/checkouts/{}/orchestration", checkout.id);
+    let added = api(
+        router.clone(),
+        "POST",
+        &format!("{base}/targets"),
+        json!({"target_id":TARGET,"label":"Self","expected_revision":null}),
+        true,
+    )
+    .await
+    .1;
+    let candidate = api(
+        router.clone(),
+        "POST",
+        &format!("{base}/inspect"),
+        json!({"destination":{"kind":"local","checkout_id":checkout.id}}),
+        true,
+    )
+    .await
+    .1;
+    api(
+        router.clone(),
+        "PUT",
+        &format!("{base}/targets/{TARGET}/binding"),
+        json!({"target":{"owner_checkout_id":checkout.id,"target_id":TARGET},
+            "expected_manifest_revision":added["revision"],"expected_binding_revision":0,
+            "previous_destination":null,"destination":candidate["destination"]}),
+        true,
+    )
+    .await;
+    let expires = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        + 3_600_000;
+    super::orchestration::remember_rules(
+        router.clone(),
+        &format!("{base}/targets/{TARGET}"),
+        json!({"actor_id":"scheduler-1","actions":["tickets_read","gates_observe"],
+            "expires_at_ms":expires,"actor":{"role":"human","id":"maintainer"}}),
+    )
+    .await;
+    // Dates relative to today in UTC (the project's zone, unset): one long past, one
+    // within the week.
+    let today = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .date();
+    let soon = today
+        .checked_add(jiff::Span::new().days(2))
+        .unwrap()
+        .to_string();
+    let patch =
+        |id: String, body: Value| call(router.clone(), "PATCH", format!("/tickets/{id}"), body);
+    let (status, body) = patch(overdue.id.to_string(), json!({"due_on": "2020-01-02"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, created) = call(
+        router.clone(),
+        "POST",
+        format!("/checkouts/{}/milestones", checkout.id),
+        json!({"title": "Synthetic release", "due_on": soon.as_str()}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let milestone = created["milestone"]["id"].as_str().unwrap().to_owned();
+    let (status, body) = patch(release.id.to_string(), json!({"milestone": milestone})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let actor = json!({"role":"ai","id":"scheduler-1"});
+    let ticket_ref = json!({"native_id": orchestration.slug});
+    let mut steps = std::collections::BTreeMap::new();
+    for (name, work) in [
+        ("plain", &plain),
+        ("overdue", &overdue),
+        ("release", &release),
+    ] {
+        let (status, step) = call(
+            router.clone(),
+            "POST",
+            format!("{base}/readiness/define"),
+            json!({"actor":actor,"ticket":ticket_ref,"target_id":TARGET,
+                "connection_id":connection,"native_id":work.slug}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{step}");
+        steps.insert(step["step"]["step_id"].as_str().unwrap().to_owned(), name);
+    }
+    let (status, stored) = call(
+        router.clone(),
+        "PUT",
+        format!("{base}/policy"),
+        json!({"expected_revision":null,"policy":policy(false, true),
+            "actor":{"role":"human","id":"maintainer"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{stored}");
+    let send = |operation: &'static str, body: Value| {
+        call(
+            router.clone(),
+            "POST",
+            format!("{base}/scheduler/{operation}"),
+            body,
+        )
+    };
+    let step_of = |name: &str| {
+        steps
+            .iter()
+            .find(|(_, named)| **named == name)
+            .unwrap()
+            .0
+            .clone()
+    };
+
+    // The overdue ticket first, then the one its milestone makes due this week, then
+    // the undated one; the `due` term carries the instant it was scored from.
+    let (status, plan) = send("plan", json!({"actor":actor})).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(
+        ranks(&plan, &steps),
+        ["overdue", "release", "plain"],
+        "{plan}"
+    );
+    assert_eq!(plan["ranking"][0]["score"]["due"], 2000);
+    assert_eq!(plan["ranking"][1]["score"]["due"], 300);
+    assert!(plan["ranking"][2]["score"].get("due_at_ms").is_none());
+    // Unplaced work is reported in the same order it would be dispatched.
+    let unplaced: Vec<&str> = plan["unplaced"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| steps[entry["step_id"].as_str().unwrap()])
+        .collect();
+    assert_eq!(unplaced, ["overdue", "release", "plain"], "{plan}");
+    // Explain names the date, where it comes from, the zone and the instant.
+    let (_, explained) = send(
+        "explain",
+        json!({"actor":actor,"step_id":step_of("overdue")}),
+    )
+    .await;
+    assert_eq!(
+        explained["due"],
+        json!({"due_on":"2020-01-02","source":"ticket","time_zone":"UTC",
+            "at_ms": 1_578_009_599_999u64}),
+        "{explained}"
+    );
+    assert_eq!(explained["score"]["due_at_ms"], 1_578_009_599_999u64);
+    let (_, explained) = send(
+        "explain",
+        json!({"actor":actor,"step_id":step_of("release")}),
+    )
+    .await;
+    assert_eq!(explained["due"]["source"], "milestone", "{explained}");
+    assert_eq!(explained["due"]["milestone"], milestone.as_str());
+    assert_eq!(explained["due"]["due_on"], soon.as_str());
+    let (_, explained) = send("explain", json!({"actor":actor,"step_id":step_of("plain")})).await;
+    assert!(explained.get("due").is_none(), "{explained}");
+
+    // The overdue date is cleared on the ticket: the follower reads it again and the
+    // next plan scores it as plain work, behind this week's release.
+    let (status, body) = patch(overdue.id.to_string(), json!({"due_on": null})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    plan_until(router.clone(), &base, &home, |plan| {
+        ranks(plan, &steps).first() == Some(&"release")
+            && score_of(plan, &steps, "overdue")["due"] == 0
+            && score_of(plan, &steps, "overdue").get("due_at_ms").is_none()
+    })
+    .await;
+    // The milestone's date moves into the past through its own route: no ticket
+    // changed, and the milestone change alone re-scores its ticket as overdue.
+    let (status, body) = call(
+        router.clone(),
+        "PATCH",
+        format!("/checkouts/{}/milestones/{milestone}", checkout.id),
+        json!({"due_on": "2020-01-01"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    plan_until(router.clone(), &base, &home, |plan| {
+        ranks(plan, &steps).first() == Some(&"release")
+            && score_of(plan, &steps, "release")["due"] == 2000
+            && score_of(plan, &steps, "release")["due_at_ms"] == 1_577_923_199_999u64
+    })
+    .await;
+    // The undated work is set due within the week: it passes the cleared one.
+    let (status, body) = patch(plain.id.to_string(), json!({"due_on": soon.as_str()})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    plan_until(router.clone(), &base, &home, |plan| {
+        ranks(plan, &steps) == ["release", "plain", "overdue"]
+    })
+    .await;
+    // The project's time zone changes through its settings route: the same date now
+    // ends at midnight in UTC+14, and the change alone re-scores the work.
+    let (status, body) = call(
+        router.clone(),
+        "PUT",
+        format!("/checkouts/{}/time-zone-settings", checkout.id),
+        json!({"time_zone": "Pacific/Kiritimati"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    plan_until(router.clone(), &base, &home, |plan| {
+        score_of(plan, &steps, "release")["due_at_ms"] == 1_577_872_799_999u64
+    })
+    .await;
+    let (_, explained) = send(
+        "explain",
+        json!({"actor":actor,"step_id":step_of("release")}),
+    )
+    .await;
+    assert_eq!(
+        explained["due"]["time_zone"], "Pacific/Kiritimati",
+        "{explained}"
+    );
+}
+
+/// HS2-QY5YRN: the plan's ranking by the names the test gave its steps.
+fn ranks<'a>(plan: &Value, steps: &std::collections::BTreeMap<String, &'a str>) -> Vec<&'a str> {
+    plan["ranking"]
+        .as_array()
+        .map(|ranking| {
+            ranking
+                .iter()
+                .filter_map(|ranked| steps.get(ranked["step_id"].as_str()?).copied())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// HS2-QY5YRN: the score of the step the test named `name` in a plan's ranking.
+fn score_of(plan: &Value, steps: &std::collections::BTreeMap<String, &str>, name: &str) -> Value {
+    plan["ranking"]
+        .as_array()
+        .and_then(|ranking| {
+            ranking.iter().find(|ranked| {
+                ranked["step_id"]
+                    .as_str()
+                    .and_then(|step| steps.get(step))
+                    .is_some_and(|named| *named == name)
+            })
+        })
+        .map_or(Value::Null, |ranked| ranked["score"].clone())
+}
+
+/// HS2-QY5YRN: waits, woken by this machine's records changing, until a fresh plan
+/// satisfies `check`, and returns it.
+async fn plan_until(
+    router: axum::Router,
+    base: &str,
+    home: &std::path::Path,
+    check: impl Fn(&Value) -> bool,
+) -> Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let waiter = hotsheet_jobs::ChangeWaiter::starting(&[home]).unwrap();
+    loop {
+        let (_, plan) = call(
+            router.clone(),
+            "POST",
+            format!("{base}/scheduler/plan"),
+            json!({"actor":{"role":"ai","id":"scheduler-1"}}),
+        )
+        .await;
+        if check(&plan) {
+            return plan;
+        }
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "the plan never changed as expected: {plan}"
+        );
+        tokio::task::block_in_place(|| waiter.wait(remaining));
+    }
+}

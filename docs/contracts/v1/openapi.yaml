@@ -22539,6 +22539,56 @@ components:
         created:
           description: False when an earlier request with the same operation id already created it.
           type: boolean
+        due:
+          $ref: '#/components/schemas/OrchestrationTicketDue'
+      additionalProperties: false
+    OrchestrationTicketDue:
+      description:
+        HS2-QY5YRN (docs/38 §38.8). With a read, what the scheduler needs of the ticket's due date. `due_on` and
+        `milestone` are present only when the ticket's provider has the `due_dates` and `milestones` capabilities;
+        `milestone_due_on` is the milestone's registry date while the milestone is open; `time_zone` is the hosting
+        project's shared zone (`UTC` when unset or unknown). Absent from writes and from an older host.
+      type: object
+      required:
+        - time_zone
+      properties:
+        due_on:
+          type: string
+          format: date
+        milestone:
+          type: string
+        milestone_due_on:
+          type: string
+          format: date
+        time_zone:
+          type: string
+      additionalProperties: false
+    OrchestrationEffectiveDue:
+      description:
+        HS2-QY5YRN (docs/38 §38.3). A target ticket's effective due date, the earlier of its own and its open
+        milestone's (`source` names which; the same date counts as the ticket's own), and its deadline instant `at_ms`,
+        the end of that day in `time_zone` in signed Unix milliseconds.
+      type: object
+      required:
+        - due_on
+        - source
+        - time_zone
+        - at_ms
+      properties:
+        due_on:
+          type: string
+          format: date
+        source:
+          enum:
+            - ticket
+            - milestone
+        milestone:
+          type: string
+        time_zone:
+          type: string
+        at_ms:
+          type: integer
+          format: int64
       additionalProperties: false
     CreateHostedTargetTicket:
       type: object
@@ -23272,7 +23322,9 @@ components:
             ref or commit. Omitted when false and by an older host.
           type: boolean
         milestones_changed:
-          description: The checkout's milestone registry changed after `since`. Omitted when false and by an older host.
+          description:
+            The checkout's milestone registry or project time zone changed after `since`. A follower refreshes milestone
+            prerequisites and the due facts of its planned tickets. Omitted when false and by an older host.
           type: boolean
       additionalProperties: false
     HostedSpeculation:
@@ -25397,6 +25449,8 @@ components:
         ticket_created_at_ms:
           type: integer
           minimum: 0
+        due:
+          $ref: '#/components/schemas/OrchestrationEffectiveDue'
         ready_since_ms:
           type: integer
           minimum: 0
@@ -26125,6 +26179,12 @@ components:
         due:
           type: integer
           minimum: 0
+        due_at_ms:
+          description:
+            The deadline instant the `due` term was scored from (HS2-QY5YRN), the end of the target ticket's effective
+            due date in its project's time zone. Absent when it has none.
+          type: integer
+          minimum: 0
         unblocks:
           type: integer
           minimum: 0
@@ -26598,6 +26658,8 @@ components:
           minimum: 1
         score:
           $ref: '#/components/schemas/SchedulerScore'
+        due:
+          $ref: '#/components/schemas/OrchestrationEffectiveDue'
         retry_at_ms:
           type: integer
           minimum: 0

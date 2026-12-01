@@ -1163,6 +1163,7 @@ fn hs2_eprwb6_one_checked_in_step_whichever_machine_defines_it() {
             created_at_ms: None,
             opted_out: None,
             slug: None,
+            due: None,
         }),
         unreachable: Some(None),
     };
