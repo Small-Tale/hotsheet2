@@ -85,6 +85,7 @@ export interface SettingsWorkspaceProps {
     rulesMessage?: string;
     locked?: boolean;
     rulesRefreshFailed?: boolean;
+    rulesLoading?: boolean;
     legacy?: PermissionRulesSettingsProps['legacy'];
     /**
      * The pending permission request's popup, laid out in flow above the automation controls while this
@@ -218,6 +219,7 @@ export function SettingsWorkspace({
                   legacy={permissions.legacy}
                   locked={permissions.locked}
                   refreshFailed={permissions.rulesRefreshFailed}
+                  loading={permissions.rulesLoading}
                 />
               </List>
             </List>

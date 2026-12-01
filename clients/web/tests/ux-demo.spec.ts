@@ -689,8 +689,8 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['settings-workspace', 1],
     ['trash-settings', 3],
     ['terminal-memory-settings', 7],
-    // HS2-4K43DK adds Locked, with Orchestrator Answers.
-    ['permission-rules-settings', 6],
+    // HS2-4K43DK adds Locked, with Orchestrator Answers. HS2-7PW7R2 adds loading and a failed initial read.
+    ['permission-rules-settings', 8],
     ['project-sidebar', 1],
     ['command-settings-editor', 4], // HS2-BZKTDC adds the loading and failed-load examples; HS2-MA31ZN adds the scheduled AI command
     ['ai-tool-settings', 2], // HS2-RWA8V6 adds the ordered-backup specimen.

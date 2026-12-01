@@ -1440,7 +1440,7 @@ export async function startHotSheetWebClient() {
         frame?: number;
       }
     | undefined;
-  const permissionsController = createPermissionsController({ projects, selectedProjectId });
+  const permissionsController = createPermissionsController({ projects, selectedProjectId, showToast });
   const {
     loadPermissionAutomation,
     permissionRevision,
@@ -1469,6 +1469,7 @@ export async function startHotSheetWebClient() {
     changePermissionRuleEditorExpression,
     savePermissionRuleEditor,
     permissionRules,
+    permissionRulesLoading,
     permissionRulesDialogFor,
     permissionRuleEditorFor,
     permissionRulesPreviewFor,
@@ -6412,6 +6413,7 @@ export async function startHotSheetWebClient() {
     }),
     permissionAutomation,
     permissionRules,
+    permissionRulesLoading,
     permissionRulesDialogFor,
     permissionRuleEditorFor,
     permissionRulesPreviewFor,

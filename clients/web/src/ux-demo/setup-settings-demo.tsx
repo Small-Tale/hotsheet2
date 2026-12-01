@@ -442,6 +442,12 @@ export function PermissionRulesSettingsDemo() {
       <CatalogExample label="No Remembered Answers">
         <PermissionRulesSettings rules={[]} />
       </CatalogExample>
+      <CatalogExample label="Loading Remembered Answers">
+        <PermissionRulesSettings rules={[]} loading />
+      </CatalogExample>
+      <CatalogExample label="Failed Initial Read and Retry">
+        <PermissionRulesSettings rules={[]} message="Could not load remembered answers." refreshFailed />
+      </CatalogExample>
       <CatalogExample label="Command Titles, Flowing Badges, and a Dedicated Reviewed-Match Dialog">
         <div data-demo-permission-rules>
           <PermissionRulesSettings
@@ -465,7 +471,7 @@ export function PermissionRulesSettingsDemo() {
         <PermissionRulesSettings
           rules={PERMISSION_RULES_DEMO}
           owner={{ id: 'demo', name: 'Demo Code Project', root: '/work/demo-code' }}
-          message="Reviewed match updated, but the list could not be refreshed. The server is unavailable."
+          message="The list could not be refreshed. The server is unavailable."
           refreshFailed
         />
       </CatalogExample>

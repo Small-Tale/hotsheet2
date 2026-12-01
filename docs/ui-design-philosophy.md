@@ -89,6 +89,10 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   `clients/web/src/eslint-policy.test.ts` fails on a new inline success line and pins
   the remaining inline message regions in a list that only shrinks (`HS2-M4P3QM`). The
   toast stays the app's own host until `HS2-E4F1WM` moves it to Kerf's toast.
+  Permission Rules retains the bulk counts and any failed selection through list
+  refresh and its list-only Retry (HS2-HBAEMM, HS2-9YVX6Q, HS2-7PW7R2).
+  An action is announced once when the write settles. A later list read reports
+  failures inline and keeps the last confirmed answers visible.
 
 - A question before an action that undo cannot cover uses the shared in-app
   `ConfirmationDialog` through `createConfirmation().request(...)` (HS2-6S1346), never a

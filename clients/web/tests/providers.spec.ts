@@ -20350,6 +20350,7 @@ for (const width of [1280, 390]) {
     await pattern.fill('.*');
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
     await expect(editor).toContainText('invalid permission rule change');
+    await expect(page.locator('.app-toast')).toHaveText('Could not update the match. invalid permission rule change');
     await expect(pattern).toHaveValue('.*');
     await expect(pattern).toHaveAttribute('aria-invalid', 'true');
     await editor.screenshot({
@@ -20361,7 +20362,7 @@ for (const width of [1280, 390]) {
     await expect.poll(() => Boolean(releaseSave)).toBe(true);
     await expect(editor.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
     await expect(pattern).toBeDisabled();
-    await editor.getByRole('button', { name: 'Close', exact: true }).click();
+    await editor.locator('[data-dialog-close]').click();
     await page.keyboard.press('Escape');
     await expect(editor).toBeVisible();
     expect(edits).toHaveLength(2);
@@ -20452,7 +20453,8 @@ for (const width of [1280, 390]) {
     await editor.getByLabel('Pattern for Bash').fill('^npm test --token=[a-z]+$');
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    await expect(status).toHaveText('Reviewed match updated, but the list could not be refreshed. rule store busy');
+    await expect(page.locator('.app-toast')).toHaveText('Reviewed match updated.');
+    await expect(status).toHaveText('The list could not be refreshed. rule store busy');
     // The last good list stays visible instead of a false "No Remembered Answers".
     await expect(preview).toContainText(action);
     await expect(preview).not.toContainText('No Remembered Answers');
@@ -20482,7 +20484,7 @@ for (const width of [1280, 390]) {
           )
           .toBe(true);
         await expect(retry).toBeVisible();
-        await expect(status).toContainText('Reviewed match updated, but the list could not be refreshed.');
+        await expect(status).toContainText('The list could not be refreshed.');
         if (size !== 1280)
           await page.screenshot({ path: `target/visual-captures/hs2-9yvx6q-refresh-failed-transition-${size}.png` });
       }
@@ -20497,6 +20499,61 @@ for (const width of [1280, 390]) {
     await preview.screenshot({ path: `target/visual-captures/hs2-9yvx6q-recovered-${width}.png` });
   });
 }
+
+test('distinguishes loading, failed read, and empty Permission Rules (HS2-7PW7R2)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await mockProject(page);
+  let releaseFirstRead!: () => void;
+  const firstRead = new Promise<void>((resolve) => {
+    releaseFirstRead = resolve;
+  });
+  const requests: string[] = [];
+  await page.route('**/permissions/rules', async (route) => {
+    requests.push(route.request().method());
+    if (requests.length === 1) {
+      await firstRead;
+      return route.fulfill({ status: 500, json: { error: 'rule store unavailable' } });
+    }
+    return route.fulfill({ json: [] });
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByLabel('Settings View').click();
+  await page.getByRole('button', { name: 'Permissions', exact: true }).click();
+  const rules = page.getByRole('region', { name: 'Remembered Permission Answers' });
+  const status = rules.getByRole('status');
+  const retry = rules.getByRole('button', { name: 'Retry', exact: true });
+  const empty = rules.getByText('No Remembered Answers', { exact: true });
+  const toast = page.locator('.app-toast');
+
+  await expect(status).toHaveText('Loading remembered answers…');
+  await expect(empty).toHaveCount(0);
+  await page.screenshot({ path: 'target/visual-captures/hs2-7pw7r2-rules-loading-wide.png', animations: 'disabled' });
+  releaseFirstRead();
+  await expect(status).toHaveText('Could not load remembered answers. rule store unavailable');
+  await expect(empty).toHaveCount(0);
+  await expect(toast).toHaveCount(0);
+  for (const [size, width] of [
+    ['wide', 1440],
+    ['medium', 1100],
+    ['narrow', 390],
+    ['wide-return', 1440],
+  ] as const) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(retry).toBeVisible();
+    await expect(status).toHaveText('Could not load remembered answers. rule store unavailable');
+    await page.screenshot({
+      path: `target/visual-captures/hs2-7pw7r2-rules-read-failed-${size}.png`,
+      animations: 'disabled',
+    });
+  }
+  await retry.click();
+  await expect(empty).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await expect(toast).toHaveCount(0);
+  expect(requests).toEqual(['GET', 'GET']);
+  await page.screenshot({ path: 'target/visual-captures/hs2-7pw7r2-rules-empty-wide.png', animations: 'disabled' });
+});
 
 test('reports a lock found by the refresh after a saved reviewed match (HS2-9YVX6Q)', async ({ page }) => {
   await mockProject(page);
@@ -20529,9 +20586,8 @@ test('reports a lock found by the refresh after a saved reviewed match (HS2-9YVX
   await editor.getByRole('button', { name: 'Exact Action', exact: true }).click();
   await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
   await expect(editor).toHaveCount(0);
-  await expect(preview.getByRole('status').filter({ hasText: 'Reviewed match updated' })).toHaveText(
-    /^Reviewed match updated\. Remembered answers are locked\./,
-  );
+  await expect(page.locator('.app-toast')).toHaveText('Reviewed match updated.');
+  await expect(preview.getByRole('status').filter({ hasText: /^Remembered answers are locked\./ })).toBeVisible();
   await expect(preview).toContainText('Remembered Answers Locked');
   await expect(preview.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
 });
@@ -20631,6 +20687,7 @@ for (const width of [1280, 390]) {
     state.getFailures.push(500);
     await bulk(['npm test', 'npm run lint'], 'Deny Selected');
     const summary = 'Updated 1 of 2 answers. 1 failed and remain selected for retry.';
+    await expect(page.locator('.app-toast')).toHaveText('Updated 1 of 2 answers. 1 failed.');
     await expect(status).toHaveText(`${summary} The list could not be refreshed. rule store busy 500`);
     await expect(retry).toBeVisible();
     // The last good list stays, with the saved change, and the failed row stays selected.
@@ -21132,6 +21189,7 @@ test('previews three recent permission answers and searches the scrollable full 
   await page.getByRole('menuitem', { name: 'Delete Selected' }).click();
   await dialog.getByRole('button', { name: 'Confirm Delete' }).click();
   await expect(all.locator('[data-permission-rule]')).toHaveCount(5);
+  await expect(page.locator('.app-toast')).toHaveText('Deleted 1 of 1 answers.');
   await search.fill('not-a-visible-label');
   await expect(dialog).toContainText('No Matching Answers');
   await dialog.getByRole('button', { name: 'Clear' }).click();
@@ -21146,7 +21204,7 @@ test('previews three recent permission answers and searches the scrollable full 
   await dialog.screenshot({ path: 'target/visual-captures/hs2-16xphh-dialog-phone.png' });
   await dialog.screenshot({ path: 'target/visual-captures/hs2-q40bbv-dialog-phone.png' });
   await dialog.screenshot({ path: 'target/visual-captures/hs2-1q8ef7-dialog-phone.png' });
-  await dialog.getByRole('button', { name: 'Close' }).click();
+  await dialog.locator('[data-dialog-close]').click();
   await expect(dialog).toHaveCount(0);
   await preview.screenshot({ path: 'target/visual-captures/hs2-16xphh-preview-phone.png' });
   await preview.screenshot({ path: 'target/visual-captures/hs2-q40bbv-preview-phone.png' });

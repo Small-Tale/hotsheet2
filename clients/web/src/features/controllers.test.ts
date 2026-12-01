@@ -2747,26 +2747,89 @@ describe('remembered-rule refresh after a saved reviewed match (HS2-9YVX6Q)', ()
       ([url, options]) => url === '/api/a/permissions/rules' && (options?.method ?? 'GET') === method,
     ).length;
   async function loaded(initial: unknown[]) {
-    const owner = createPermissionsController({ projects: signal([project('a')]), selectedProjectId: signal('a') });
+    const showToast = vi.fn();
+    const owner = createPermissionsController({
+      projects: signal([project('a')]),
+      selectedProjectId: signal('a'),
+      showToast,
+    });
     fetchMock.mockResolvedValueOnce(json(initial));
     let shown: string[] = [];
     const stop = effect(() => {
       shown = owner.permissionRules('a').map((value) => value.action);
     });
     await flush();
-    return { owner, stop, shown: () => shown };
+    return { owner, stop, shown: () => shown, showToast };
   }
 
+  it('distinguishes loading, a failed first read and an empty reply (HS2-7PW7R2)', async () => {
+    const showToast = vi.fn();
+    const owner = createPermissionsController({
+      projects: signal([project('a')]),
+      selectedProjectId: signal('a'),
+      showToast,
+    });
+    const first = deferred<Response>();
+    fetchMock.mockReturnValueOnce(first.promise);
+    expect(owner.permissionRules('a')).toEqual([]);
+    expect(owner.permissionRulesLoading('a')).toBe(true);
+    first.resolve(failure(500));
+    await flush();
+    expect(owner.permissionRulesLoading('a')).toBe(false);
+    expect(owner.permissionRulesMessage.value).toBe('Could not load remembered answers. status 500');
+    expect(owner.unrefreshedPermissionRules.value.has('a')).toBe(true);
+
+    const retry = deferred<Response>();
+    fetchMock.mockReturnValueOnce(retry.promise);
+    const retried = owner.retryPermissionRules('a');
+    expect(owner.permissionRulesLoading('a')).toBe(true);
+    retry.resolve(json([]));
+    await retried;
+    expect(owner.permissionRulesLoading('a')).toBe(false);
+    expect(owner.permissionRules('a')).toEqual([]);
+    expect(owner.permissionRulesMessage.value).toBe('');
+    expect(showToast).not.toHaveBeenCalled();
+    expect(calls('GET')).toBe(2);
+    owner.dispose();
+  });
+
+  it('toasts active mutations once and suppresses a late result from another project (HS2-7PW7R2)', async () => {
+    const showToast = vi.fn();
+    const selectedProjectId = signal('a');
+    const owner = createPermissionsController({
+      projects: signal([project('a'), project('b')]),
+      selectedProjectId,
+      showToast,
+    });
+    fetchMock.mockResolvedValueOnce(json([rule('npm test')]));
+    owner.permissionRules('a');
+    await flush();
+    const key = permissionRuleKey(rule('npm test'));
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await owner.changePermissionRuleDecision('a', key, 'deny');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith('Answer set to Disallow.');
+    expect(owner.permissionRulesMessage.value).toBe('');
+
+    const reject = deferred<Response>();
+    fetchMock.mockReturnValueOnce(reject.promise);
+    const changing = owner.changePermissionRuleScope('a', key, 'session');
+    selectedProjectId.value = 'b';
+    reject.resolve(failure(400));
+    await changing;
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(owner.permissionRulesMessage.value).toBe('');
+    owner.dispose();
+  });
+
   it('reports the saved match separately when the refresh GET fails, keeps the list, and recovers on retry', async () => {
-    const { owner, stop, shown } = await loaded([rule('npm test')]);
+    const { owner, stop, shown, showToast } = await loaded([rule('npm test')]);
     const key = permissionRuleKey(rule('npm test'));
     owner.openPermissionRuleEditor('a', key);
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(failure(500));
     await owner.changePermissionRulePattern('a', key, regex);
     await flush();
-    expect(owner.permissionRulesMessage.value).toBe(
-      'Reviewed match updated, but the list could not be refreshed. status 500',
-    );
+    expect(owner.permissionRulesMessage.value).toBe('The list could not be refreshed. status 500');
+    expect(showToast).toHaveBeenLastCalledWith('Reviewed match updated.');
     expect(shown()).toEqual(['npm test']);
     expect(owner.unrefreshedPermissionRules.value.has('a')).toBe(true);
     expect(owner.lockedPermissionRules.value.has('a')).toBe(false);
@@ -2788,13 +2851,14 @@ describe('remembered-rule refresh after a saved reviewed match (HS2-9YVX6Q)', ()
   });
 
   it('a retry that fails again stays truthful, and a later rules-change refetch recovers', async () => {
-    const { owner, stop, shown } = await loaded([rule('npm test')]);
+    const { owner, stop, shown, showToast } = await loaded([rule('npm test')]);
     const key = permissionRuleKey(rule('npm test'));
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(failure(500));
     await owner.changePermissionRulePattern('a', key, regex);
     fetchMock.mockResolvedValueOnce(failure(502));
     await owner.retryPermissionRules('a');
-    expect(owner.permissionRulesMessage.value).toBe('Could not load remembered answers. status 502');
+    expect(owner.permissionRulesMessage.value).toBe('The list could not be refreshed. status 502');
+    expect(showToast).toHaveBeenCalledTimes(1);
     expect(shown()).toEqual(['npm test']);
     expect(owner.unrefreshedPermissionRules.value.has('a')).toBe(true);
     fetchMock.mockResolvedValueOnce(json([rule('npm test (regex)', regex)]));
@@ -2808,11 +2872,12 @@ describe('remembered-rule refresh after a saved reviewed match (HS2-9YVX6Q)', ()
   });
 
   it('reports a lock found by the refresh without calling the saved match a failure', async () => {
-    const { owner, stop, shown } = await loaded([rule('npm test')]);
+    const { owner, stop, shown, showToast } = await loaded([rule('npm test')]);
     const key = permissionRuleKey(rule('npm test'));
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(failure(503));
     await owner.changePermissionRulePattern('a', key, regex);
-    expect(owner.permissionRulesMessage.value).toMatch(/^Reviewed match updated\. Remembered answers are locked\./);
+    expect(owner.permissionRulesMessage.value).toMatch(/^Remembered answers are locked\./);
+    expect(showToast).toHaveBeenCalledExactlyOnceWith('Reviewed match updated.');
     expect(owner.lockedPermissionRules.value.has('a')).toBe(true);
     expect(owner.unrefreshedPermissionRules.value.has('a')).toBe(false);
     expect(shown()).toEqual([]);
@@ -2884,7 +2949,7 @@ describe('remembered-rule refresh after a saved reviewed match (HS2-9YVX6Q)', ()
   });
 
   it('waits for a load that started after the save instead of an overlapping older one', async () => {
-    const { owner, stop, shown } = await loaded([rule('npm test')]);
+    const { owner, stop, shown, showToast } = await loaded([rule('npm test')]);
     const key = permissionRuleKey(rule('npm test'));
     // A rules-change event starts a load, and the save lands while that load is still in flight.
     const overlapping = deferred<Response>(),
@@ -2909,33 +2974,43 @@ describe('remembered-rule refresh after a saved reviewed match (HS2-9YVX6Q)', ()
     expect(calls('GET')).toBe(3);
     newer.resolve(json([rule('npm test (regex)', regex)]));
     await saving;
-    expect(owner.permissionRulesMessage.value).toBe('Reviewed match updated.');
+    expect(owner.permissionRulesMessage.value).toBe('');
+    expect(showToast).toHaveBeenLastCalledWith('Reviewed match updated.');
     expect(shown()).toEqual(['npm test (regex)']);
     stop();
     owner.dispose();
   });
 
   it('reports each of repeated saves truthfully across failed and successful refreshes', async () => {
-    const { owner, stop, shown } = await loaded([rule('one'), rule('two')]);
+    const { owner, stop, shown, showToast } = await loaded([rule('one'), rule('two')]);
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(failure(500));
     await owner.changePermissionRulePattern('a', permissionRuleKey(rule('one')), regex);
-    expect(owner.permissionRulesMessage.value).toBe(
-      'Reviewed match updated, but the list could not be refreshed. status 500',
-    );
+    expect(owner.permissionRulesMessage.value).toBe('The list could not be refreshed. status 500');
+    expect(showToast).toHaveBeenLastCalledWith('Reviewed match updated.');
     expect(shown()).toEqual(['one', 'two']);
     fetchMock
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(json([rule('one (regex)', regex), rule('two (regex)', regex)]));
     await owner.changePermissionRulePattern('a', permissionRuleKey(rule('two')), regex);
-    expect(owner.permissionRulesMessage.value).toBe('Reviewed match updated.');
+    expect(owner.permissionRulesMessage.value).toBe('');
+    expect(showToast).toHaveBeenLastCalledWith('Reviewed match updated.');
     expect(owner.unrefreshedPermissionRules.value.has('a')).toBe(false);
     expect(shown()).toEqual(['one (regex)', 'two (regex)']);
     // A rejected save after a recovered list reports the save failure, not a refresh.
     fetchMock.mockResolvedValueOnce(failure(400));
     await owner.changePermissionRulePattern('a', permissionRuleKey(rule('one (regex)', regex)), 'exact');
     expect(owner.permissionRulesMessage.value).toBe('Could not update the match. status 400');
+    expect(showToast.mock.calls).toEqual([
+      ['Reviewed match updated.'],
+      ['Reviewed match updated.'],
+      ['Could not update the match. status 400'],
+    ]);
+    fetchMock.mockResolvedValueOnce(json([rule('one (regex)', regex), rule('two (regex)', regex)]));
+    await owner.retryPermissionRules('a');
+    expect(owner.permissionRulesMessage.value).toBe('Could not update the match. status 400');
+    expect(showToast).toHaveBeenCalledTimes(3);
     expect(calls('PATCH')).toBe(3);
-    expect(calls('GET')).toBe(3);
+    expect(calls('GET')).toBe(4);
     stop();
     owner.dispose();
   });
@@ -2963,7 +3038,12 @@ describe('bulk remembered-answer summary across list refreshes (HS2-HBAEMM)', ()
     ).length;
   // A Settings → Permissions view: it re-renders, and so queues any stale load, when what it read changes.
   async function shown(initial: unknown[]) {
-    const owner = createPermissionsController({ projects: signal([project('a')]), selectedProjectId: signal('a') });
+    const showToast = vi.fn();
+    const owner = createPermissionsController({
+      projects: signal([project('a')]),
+      selectedProjectId: signal('a'),
+      showToast,
+    });
     fetchMock.mockResolvedValueOnce(json(initial));
     let rows: string[] = [];
     const stop = effect(() => {
@@ -2972,11 +3052,11 @@ describe('bulk remembered-answer summary across list refreshes (HS2-HBAEMM)', ()
     await flush();
     owner.openPermissionRules('a');
     owner.selectVisiblePermissionRules('a');
-    return { owner, stop, rows: () => rows };
+    return { owner, stop, rows: () => rows, showToast };
   }
 
   it('keeps the bulk summary through a failed refresh, retries the list only, and keeps it after recovery', async () => {
-    const { owner, stop, rows } = await shown([rule('one'), rule('two')]);
+    const { owner, stop, rows, showToast } = await shown([rule('one'), rule('two')]);
     fetchMock
       .mockResolvedValueOnce(noContent())
       .mockResolvedValueOnce(failure(503))
@@ -3005,6 +3085,7 @@ describe('bulk remembered-answer summary across list refreshes (HS2-HBAEMM)', ()
     expect(calls('GET')).toBe(4);
     expect(owner.unrefreshedPermissionRules.value.has('a')).toBe(false);
     expect(owner.permissionRulesMessage.value).toBe('Updated 1 of 2 answers. 1 failed and remain selected for retry.');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith('Updated 1 of 2 answers. 1 failed.');
     expect(rows()).toEqual(['one:deny', 'two:allow']);
     stop();
     owner.dispose();
@@ -3091,7 +3172,7 @@ describe('bulk remembered-answer summary across list refreshes (HS2-HBAEMM)', ()
     // Another status replaces the bulk result, and a later refetch does not bring it back.
     fetchMock.mockResolvedValueOnce(noContent());
     await owner.changePermissionRuleDecision('a', permissionRuleKey(rule('two')), 'deny');
-    expect(owner.permissionRulesMessage.value).toBe('Answer set to Disallow.');
+    expect(owner.permissionRulesMessage.value).toBe('');
     fetchMock.mockResolvedValueOnce(json([rule('one', 'deny'), rule('two', 'deny')]));
     owner.permissionRulesChanged('a');
     await flush();

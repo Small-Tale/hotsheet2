@@ -53,10 +53,11 @@ const PERMISSION_RULES_LOCKED_MESSAGE =
 export interface PermissionsDependencies {
   projects: Signal<Project[]>;
   selectedProjectId: Signal<string>;
+  showToast?: (message: string) => void;
 }
 
 export function createPermissionsController(dependencies: PermissionsDependencies) {
-  const { projects, selectedProjectId } = dependencies;
+  const { projects, selectedProjectId, showToast } = dependencies;
   function loadPermissionHistory() {
     try {
       return parsePermissionHistory(JSON.parse(localStorage.getItem('hotsheet.permission-history') || '[]'));
@@ -144,7 +145,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     >(undefined);
   // In-flight rule loads per project, each stamped with the order it started in, so a mutation can
   // wait for a load that began after it changed the server (HS2-9YVX6Q).
-  const loadingPermissionRules = new Map<string, { seq: number; outcome: Promise<PermissionRulesLoad> }>();
+  const loadingPermissionRules = signal(new Map<string, { seq: number; outcome: Promise<PermissionRulesLoad> }>());
   const settledPermissionRules = new Map<string, { seq: number; outcome: PermissionRulesLoad }>();
   let permissionRulesLoadSeq = 0;
   // Projects whose last rule load failed without a lock: the list on screen is the last good copy,
@@ -447,9 +448,16 @@ export function createPermissionsController(dependencies: PermissionsDependencie
 
   function permissionRules(projectId = selectedProjectId.value) {
     const project = projects.value.find((value) => value.id === projectId);
-    if (project && !freshPermissionRules.value.has(projectId) && !loadingPermissionRules.has(projectId))
+    if (project && !freshPermissionRules.value.has(projectId) && !loadingPermissionRules.peek().has(projectId))
       queueMicrotask(() => void loadPermissionRules(project));
     return permissionRulesByProject.value[projectId] ?? [];
+  }
+
+  function permissionRulesLoading(projectId: string) {
+    return (
+      loadingPermissionRules.value.has(projectId) ||
+      (!Object.hasOwn(permissionRulesByProject.value, projectId) && !unrefreshedPermissionRules.value.has(projectId))
+    );
   }
 
   function permissionRuleEditorFor(projectId: string, visible: boolean) {
@@ -762,12 +770,13 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       ),
       api = new Api(project.apiPath, '', { trackBusy: false });
     if (!targets.length) {
-      if (scopeChange) permissionRulesMessage.value = 'No selected answers need that duration change.';
+      if (scopeChange && selectedProjectId.value === projectId)
+        showToast?.('No selected answers need that duration change.');
       return;
     }
     if (surface === 'preview') permissionRulesPreview.value = { ...preview!, busy: true, confirmingDelete: false };
     else permissionRulesDialog.value = { ...dialog!, busy: true, confirmingDelete: false };
-    permissionRulesMessage.value = '';
+    startPermissionRuleAction(projectId);
     const succeeded = new Set<string>(),
       failed = new Set<string>();
     for (const rule of targets) {
@@ -793,6 +802,8 @@ export function createPermissionsController(dependencies: PermissionsDependencie
           : [{ ...rule, decision: operation }];
       }),
     };
+    const summary = `${operation === 'delete' ? 'Deleted' : 'Updated'} ${succeeded.size} of ${targets.length} answers.`;
+    if (selectedProjectId.value === projectId) showToast?.(failed.size ? `${summary} ${failed.size} failed.` : summary);
     // Share the post-mutation reload, so an older in-flight load cannot win and a settled refresh
     // leaves the list fresh instead of queueing a view refetch that would erase the result (HS2-HBAEMM).
     const refreshed = await reloadPermissionRules(project);
@@ -824,7 +835,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     if (finishSelection() && selectedProjectId.value === projectId)
       showPermissionRulesSummary(
         projectId,
-        `${operation === 'delete' ? 'Deleted' : 'Updated'} ${succeeded.size} of ${targets.length} answers.${failed.size ? ` ${failed.size} failed and remain selected for retry.` : ''}`,
+        failed.size ? `${summary} ${failed.size} failed and remain selected for retry.` : summary,
         refreshed,
       );
   }
@@ -839,6 +850,22 @@ export function createPermissionsController(dependencies: PermissionsDependencie
           : summary;
     keptPermissionRulesSummary = { projectId, summary, shown };
     permissionRulesMessage.value = shown;
+  }
+
+  function startPermissionRuleAction(projectId: string) {
+    if (selectedProjectId.value !== projectId) return;
+    permissionRulesMessage.value = '';
+    reportPermissionRulesLoad(projectId, settledPermissionRules.get(projectId)?.outcome ?? { status: 'loaded' });
+  }
+
+  function failPermissionRuleAction(projectId: string, message: string) {
+    if (selectedProjectId.value !== projectId) return;
+    showPermissionRulesSummary(
+      projectId,
+      message,
+      settledPermissionRules.get(projectId)?.outcome ?? { status: 'loaded' },
+    );
+    showToast?.(message);
   }
 
   /** The mutation result still shown for `projectId`, if no other status has replaced it (HS2-HBAEMM). */
@@ -857,7 +884,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     else
       permissionRulesMessage.value =
         outcome.status === 'failed'
-          ? `Could not load remembered answers. ${outcome.reason}`
+          ? `${Object.hasOwn(permissionRulesByProject.peek(), projectId) ? 'The list could not be refreshed.' : 'Could not load remembered answers.'} ${outcome.reason}`
           : outcome.status === 'locked'
             ? PERMISSION_RULES_LOCKED_MESSAGE
             : '';
@@ -874,12 +901,12 @@ export function createPermissionsController(dependencies: PermissionsDependencie
    * view does not retry in a loop: only an explicit retry or a rules-change event refetches.
    */
   function loadPermissionRules(project: Project): Promise<PermissionRulesLoad> {
-    const inFlight = loadingPermissionRules.get(project.id);
+    const inFlight = loadingPermissionRules.peek().get(project.id);
     if (inFlight) return inFlight.outcome;
     if (freshPermissionRules.peek().has(project.id)) return Promise.resolve({ status: 'skipped' });
     const seq = ++permissionRulesLoadSeq,
       outcome = fetchPermissionRules(project, seq);
-    loadingPermissionRules.set(project.id, { seq, outcome });
+    loadingPermissionRules.value = new Map(loadingPermissionRules.peek()).set(project.id, { seq, outcome });
     return outcome;
   }
 
@@ -891,7 +918,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     const changedAt = permissionRulesLoadSeq;
     markPermissionRulesStale(project.id);
     for (;;) {
-      const inFlight = loadingPermissionRules.get(project.id);
+      const inFlight = loadingPermissionRules.peek().get(project.id);
       if (inFlight && inFlight.seq > changedAt) return inFlight.outcome;
       if (inFlight) {
         await inFlight.outcome;
@@ -920,7 +947,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
             .orchestratorPermissionRules()
             .catch((): PermissionRule[] => [])
         : [];
-      loadingPermissionRules.delete(project.id);
+      finishPermissionRulesLoad(project.id);
       let outcome: PermissionRulesLoad;
       if (locked) {
         permissionRulesByProject.value = {
@@ -938,7 +965,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       settledPermissionRules.set(project.id, { seq, outcome });
       return outcome;
     }
-    loadingPermissionRules.delete(project.id);
+    finishPermissionRulesLoad(project.id);
     settledPermissionRules.set(project.id, { seq, outcome: { status: 'loaded' } });
     lockedPermissionRules.value = new Set([...lockedPermissionRules.value].filter((id) => id !== project.id));
     setUnrefreshedPermissionRules(project.id, false);
@@ -961,6 +988,12 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     return { status: 'loaded' };
   }
 
+  function finishPermissionRulesLoad(projectId: string) {
+    const current = new Map(loadingPermissionRules.peek());
+    current.delete(projectId);
+    loadingPermissionRules.value = current;
+  }
+
   function setUnrefreshedPermissionRules(projectId: string, failed: boolean) {
     const current = unrefreshedPermissionRules.peek();
     if (current.has(projectId) === failed) return;
@@ -972,7 +1005,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
   /** Retry a failed list refresh from Settings → Permissions; never resubmits a change (HS2-9YVX6Q). */
   async function retryPermissionRules(projectId: string) {
     const project = projects.value.find((value) => value.id === projectId);
-    if (!project || loadingPermissionRules.has(projectId)) return;
+    if (!project || loadingPermissionRules.peek().has(projectId)) return;
     if (selectedProjectId.value === projectId) {
       // Keep a shown mutation result; drop only the failed-refresh text the retry is about to replace.
       const summary = shownPermissionRulesSummary(projectId);
@@ -995,7 +1028,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     )
       return;
     revokingPermissionRules.value = [...revokingPermissionRules.value, key];
-    permissionRulesMessage.value = '';
+    startPermissionRuleAction(projectId);
     try {
       await new Api(project.apiPath).updatePermissionRule(rule, decision);
       permissionRulesByProject.value = {
@@ -1005,10 +1038,12 @@ export function createPermissionsController(dependencies: PermissionsDependencie
         ),
       };
       if (selectedProjectId.value === projectId)
-        permissionRulesMessage.value = `Answer set to ${decision === 'allow' ? 'Allow' : 'Disallow'}.`;
+        showToast?.(`Answer set to ${decision === 'allow' ? 'Allow' : 'Disallow'}.`);
     } catch (reason) {
-      if (selectedProjectId.value === projectId)
-        permissionRulesMessage.value = `Could not change the answer. ${reason instanceof Error ? reason.message : String(reason)}`;
+      failPermissionRuleAction(
+        projectId,
+        `Could not change the answer. ${reason instanceof Error ? reason.message : String(reason)}`,
+      );
     } finally {
       revokingPermissionRules.value = revokingPermissionRules.value.filter((value) => value !== key);
     }
@@ -1028,7 +1063,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     )
       return;
     revokingPermissionRules.value = [...revokingPermissionRules.value, key];
-    permissionRulesMessage.value = '';
+    startPermissionRuleAction(projectId);
     try {
       await new Api(project.apiPath).updatePermissionRuleScope(rule, scope);
       permissionRulesByProject.value = {
@@ -1038,10 +1073,12 @@ export function createPermissionsController(dependencies: PermissionsDependencie
         ),
       };
       if (selectedProjectId.value === projectId)
-        permissionRulesMessage.value = `Answer set to ${scope === 'always' ? 'Persistent' : 'Until Hot Sheet restarts'}.`;
+        showToast?.(`Answer set to ${scope === 'always' ? 'Persistent' : 'Until Hot Sheet restarts'}.`);
     } catch (reason) {
-      if (selectedProjectId.value === projectId)
-        permissionRulesMessage.value = `Could not change how long the answer is remembered. ${reason instanceof Error ? reason.message : String(reason)}`;
+      failPermissionRuleAction(
+        projectId,
+        `Could not change how long the answer is remembered. ${reason instanceof Error ? reason.message : String(reason)}`,
+      );
     } finally {
       revokingPermissionRules.value = revokingPermissionRules.value.filter((value) => value !== key);
     }
@@ -1052,27 +1089,20 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       rule = permissionRules(projectId).find((value) => permissionRuleKey(value) === key);
     if (!project || !rule || revokingPermissionRules.value.includes(key)) return;
     revokingPermissionRules.value = [...revokingPermissionRules.value, key];
-    permissionRulesMessage.value = '';
+    startPermissionRuleAction(projectId);
     const currentEditor = permissionRuleEditor.value;
     if (currentEditor?.projectId === projectId && currentEditor.ruleKey === key)
       permissionRuleEditor.value = { ...currentEditor, busy: true, error: undefined };
     try {
       await new Api(project.apiPath).updatePermissionRulePattern(rule, pattern);
-      // The change is saved; report the list refresh separately so a failed GET neither erases the
-      // list nor reads as a failed save, and never resubmit the PATCH to recover (HS2-9YVX6Q).
-      const refreshed = await reloadPermissionRules(project);
-      if (selectedProjectId.value === projectId)
-        permissionRulesMessage.value =
-          refreshed.status === 'failed'
-            ? `Reviewed match updated, but the list could not be refreshed. ${refreshed.reason}`
-            : refreshed.status === 'locked'
-              ? `Reviewed match updated. ${PERMISSION_RULES_LOCKED_MESSAGE}`
-              : 'Reviewed match updated.';
+      // The write has settled. A later list read reports its own outcome and can be retried alone (HS2-9YVX6Q).
+      if (selectedProjectId.value === projectId) showToast?.('Reviewed match updated.');
+      await reloadPermissionRules(project);
       const editor = permissionRuleEditor.value;
       if (editor?.projectId === projectId && editor.ruleKey === key) permissionRuleEditor.value = undefined;
     } catch (reason) {
       const message = `Could not update the match. ${reason instanceof Error ? reason.message : String(reason)}`;
-      if (selectedProjectId.value === projectId) permissionRulesMessage.value = message;
+      failPermissionRuleAction(projectId, message);
       const editor = permissionRuleEditor.value;
       if (editor?.projectId === projectId && editor.ruleKey === key)
         permissionRuleEditor.value = { ...editor, busy: false, error: message };
@@ -1088,23 +1118,23 @@ export function createPermissionsController(dependencies: PermissionsDependencie
   async function revokePermissionRule(projectId: string, key: string) {
     const project = projects.value.find((value) => value.id === projectId),
       rule = permissionRules(projectId).find((value) => permissionRuleKey(value) === key);
-    if (!project || !rule) return;
+    if (!project || !rule || revokingPermissionRules.value.includes(key)) return;
     revokingPermissionRules.value = [...revokingPermissionRules.value, key];
-    permissionRulesMessage.value = '';
+    startPermissionRuleAction(projectId);
     try {
-      await new Api(project.apiPath).revokePermissionRule(rule);
+      await new Api(project.apiPath).revokePermissionRule(rule).catch((reason: unknown) => {
+        if (!(reason instanceof ApiHttpError && reason.status === 404)) throw reason;
+      });
       permissionRulesByProject.value = {
         ...permissionRulesByProject.value,
         [projectId]: permissionRules(projectId).filter((value) => permissionRuleKey(value) !== key),
       };
+      if (selectedProjectId.value === projectId) showToast?.('Remembered answer revoked.');
     } catch (reason) {
-      if (reason instanceof ApiHttpError && reason.status === 404)
-        permissionRulesByProject.value = {
-          ...permissionRulesByProject.value,
-          [projectId]: permissionRules(projectId).filter((value) => permissionRuleKey(value) !== key),
-        };
-      else
-        permissionRulesMessage.value = `Could not revoke the rule. ${reason instanceof Error ? reason.message : String(reason)}`;
+      failPermissionRuleAction(
+        projectId,
+        `Could not revoke the rule. ${reason instanceof Error ? reason.message : String(reason)}`,
+      );
     } finally {
       const dialog = permissionRulesDialog.value;
       if (dialog?.projectId === projectId)
@@ -1131,6 +1161,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
   return {
     dispose,
     permissionRules,
+    permissionRulesLoading,
     permissionRulesChanged,
     permissionRulesMessage,
     unrefreshedPermissionRules,

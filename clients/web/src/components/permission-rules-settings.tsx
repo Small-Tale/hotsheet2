@@ -64,6 +64,7 @@ export interface PermissionRulesSettingsProps {
   locked?: boolean;
   /** The last list refresh failed; the rows are the last good copy and Retry reloads them (HS2-9YVX6Q). */
   refreshFailed?: boolean;
+  loading?: boolean;
   legacy?: {
     sources: readonly { id: string; name: string; locator: string }[];
     review?: {
@@ -162,6 +163,7 @@ export function PermissionRulesSettings({
   message = '',
   locked = false,
   refreshFailed = false,
+  loading = false,
   legacy,
 }: PermissionRulesSettingsProps) {
   const editingRule = editor && rules.find((rule) => permissionRuleKey(rule) === editor.ruleKey);
@@ -397,7 +399,7 @@ export function PermissionRulesSettings({
           emphasis="plain"
           icon={<LucideIcon icon={RefreshCw} name="refresh-cw" />}
           action={NOTIFICATIONS_AND_LINKS_ACTIONS.retryPermissionRules.value}
-          disabled={busy}
+          disabled={busy || loading}
         >
           Retry
         </Button>
@@ -423,7 +425,7 @@ export function PermissionRulesSettings({
             }
           />
         )}
-        {locked && rules.length === 0 ? null : rules.length === 0 ? (
+        {rules.length === 0 && (locked || loading || refreshFailed) ? null : rules.length === 0 ? (
           <EmptyState
             icon={<LucideIcon size="xl" icon={ShieldCheck} name="shield-check" />}
             title="No Remembered Answers"
@@ -494,7 +496,7 @@ export function PermissionRulesSettings({
             )}
           </>
         )}
-        {status(message, false)}
+        {status(message || (loading && rules.length === 0 ? 'Loading remembered answers…' : ''))}
       </List>
       {legacy && legacy.sources.length > 0 && (
         <section class="permission-rules-settings__migration" aria-label="Legacy Permission Answers">
@@ -660,14 +662,17 @@ export function PermissionRulesSettings({
                   </Button>
                 </Row>
               )}
-              {status(dialog?.busy ? 'Updating selected answers…' : message, dialog?.busy)}
+              {status(
+                dialog?.busy ? 'Updating selected answers…' : message || (loading ? 'Loading remembered answers…' : ''),
+                dialog?.busy,
+              )}
               {list.rows.length ? (
                 <div class="permission-rules-settings__all" tabindex="0" aria-label="Scrollable Remembered Answers">
                   <List gap="xs" rootAttributes={{ role: 'list', 'aria-label': 'All Remembered Answers' }}>
                     {ruleRows(list.rows, 'dialog')}
                   </List>
                 </div>
-              ) : (
+              ) : loading || refreshFailed || locked ? null : (
                 <EmptyState
                   title="No Matching Answers"
                   detail="Try a tool or visible fingerprint, or change the filters."

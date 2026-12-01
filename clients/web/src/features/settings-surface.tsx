@@ -67,6 +67,7 @@ export interface SettingsSurfaceDependencies {
   orchestration?: (current: Project) => Props['orchestration'];
   permissionAutomation: (projectId: string) => Props['permissions']['automation'];
   permissionRules: (projectId: string) => Props['permissions']['rules'];
+  permissionRulesLoading: (projectId: string) => boolean;
   permissionRuleEditorFor: (projectId: string, visible: boolean) => Props['permissions']['editor'];
   permissionRulesDialogFor: (projectId: string, visible: boolean) => Props['permissions']['dialog'];
   permissionRulesPreviewFor: (projectId: string, visible: boolean) => Props['permissions']['preview'];
@@ -142,6 +143,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
     orchestration,
     permissionAutomation,
     permissionRules,
+    permissionRulesLoading,
     permissionRulesDialogFor,
     permissionRuleEditorFor,
     permissionRulesPreviewFor,
@@ -250,6 +252,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
           owner: { id: current.id, name: current.name, root: current.root },
           // Loaded only while the Permissions category shows (HS2-JNHAYB).
           rules: settingsCategory() === 'permissions' ? permissionRules(current.id) : [],
+          rulesLoading: settingsCategory() === 'permissions' && permissionRulesLoading(current.id),
           editor: permissionRuleEditorFor(current.id, settingsCategory() === 'permissions'),
           dialog: permissionRulesDialogFor(current.id, settingsCategory() === 'permissions'),
           preview: permissionRulesPreviewFor(current.id, settingsCategory() === 'permissions'),
