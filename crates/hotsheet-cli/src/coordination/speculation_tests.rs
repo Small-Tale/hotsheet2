@@ -1231,16 +1231,17 @@ fn hs2_j77xja_plan_dispatch_uses_provisional_readiness_only_when_enabled() {
             .collect::<Vec<_>>()
     };
     let held = (vec!["dependency_open_or_unknown".to_owned()], false);
+    let precise_clock = || time::OffsetDateTime::from_unix_timestamp(NOW).unwrap();
     // Off: exactly the confirmed-only answers, and nothing is serialized for it.
     assert_eq!(rows(&c), [held.clone(), held.clone()]);
     let off = serde_json::to_value(c.snapshot_probed(NOW, Some(&facts)).unwrap()).unwrap();
     assert!(off["planned"][0].get("provisional").is_none());
     let refused = c
-        .dispatch_next_plan_probed("i", GEN, &|| NOW, 1, "plan-1", BASE, Some(&facts))
+        .dispatch_next_plan_probed("i", GEN, &precise_clock, 1, "plan-1", BASE, Some(&facts))
         .unwrap_err()
         .to_string();
     assert!(
-        refused.contains("open or unavailable dependency"),
+        refused.contains(&format!("depends on {}", prerequisite.slug)),
         "{refused}"
     );
     assert!(!c.directory.join(LEDGER_FILE).exists());
@@ -1250,13 +1251,13 @@ fn hs2_j77xja_plan_dispatch_uses_provisional_readiness_only_when_enabled() {
     assert_eq!(rows(&c), [provisional.clone(), provisional.clone()]);
     // A base that does not contain the pushed gate commit is refused; nothing changes.
     let refused = c
-        .dispatch_next_plan_probed("i", GEN, &|| NOW, 1, "plan-1", OTHER, Some(&facts))
+        .dispatch_next_plan_probed("i", GEN, &precise_clock, 1, "plan-1", OTHER, Some(&facts))
         .unwrap_err()
         .to_string();
     assert!(refused.contains("does not contain"), "{refused}");
     assert_eq!(c.state().unwrap().plan_revision, 1);
     let assigned = c
-        .dispatch_next_plan_probed("i", GEN, &|| NOW, 1, "plan-1", BASE, Some(&facts))
+        .dispatch_next_plan_probed("i", GEN, &precise_clock, 1, "plan-1", BASE, Some(&facts))
         .unwrap();
     assert_eq!(assigned.id, "plan-1");
     let ledger = c.speculation_ledger().unwrap().unwrap();
@@ -1266,7 +1267,7 @@ fn hs2_j77xja_plan_dispatch_uses_provisional_readiness_only_when_enabled() {
     );
     assert_eq!(ledger.records["plan-1"].gates[0].commit, GATE_A);
     // A replayed dispatch keeps the one record.
-    c.dispatch_next_plan_probed("i", GEN, &|| NOW, 1, "plan-1", BASE, Some(&facts))
+    c.dispatch_next_plan_probed("i", GEN, &precise_clock, 1, "plan-1", BASE, Some(&facts))
         .unwrap();
     assert_eq!(c.speculation_ledger().unwrap().unwrap().records.len(), 1);
     // A red base gate: the repair comes first, so the other row is held again.
@@ -1283,7 +1284,7 @@ fn hs2_j77xja_plan_dispatch_uses_provisional_readiness_only_when_enabled() {
     .unwrap();
     assert_eq!(rows(&c), std::slice::from_ref(&held));
     assert!(
-        c.dispatch_next_plan_probed("i", GEN, &|| NOW, 2, "plan-2", BASE_2, Some(&facts))
+        c.dispatch_next_plan_probed("i", GEN, &precise_clock, 2, "plan-2", BASE_2, Some(&facts))
             .is_err()
     );
 }

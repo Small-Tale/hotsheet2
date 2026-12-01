@@ -1612,9 +1612,12 @@ ancestry and root-gate receipt checks (HS2-2D3099), recovery,
 and terminal outcomes through
 `hotsheet-cli coordination`. The shared code Git common directory stores the local
 registry; it is separate from ticket-provider identity. Existing ticket claims remain
-authoritative. Private `dispatch/coordination_claims.rs` checks assignment eligibility,
-worker acceptance and recovery using fresh full-precision timestamps after ticket reads;
-integer mailbox availability/wake deadlines remain advisory (HS2-35R7M3).
+authoritative. `coordination/assignment.rs` verifies direct reservations and their optional
+route evidence inside the coordinator. `coordination/eligibility.rs` checks ticket and worker
+eligibility for direct assignment and plan dispatch (HS2-DFGCY5).
+`dispatch/coordination_claims.rs` checks worker acceptance and recovery. All three ticket
+claim checks use full-precision timestamps after fresh reads. Integer mailbox availability
+and wake deadlines remain advisory (HS2-35R7M3).
 `crates/hotsheet-cli/tests/coordination.rs` drives separate CLI
 processes and real synthetic worktrees; `tests/coordination_suspended_integration.rs`
 pins the failed-gate pause, prerequisite serial integration and gated resume.

@@ -3152,7 +3152,10 @@ priority changes, claims, open dependencies, source limitations, worker replacem
 active assignments, overlapping scopes, and integration state. Planning does not
 claim tickets or create assignment cards. `plan-dispatch`, authenticated
 `POST .../worker-plan/dispatch`, and MCP `hotsheet_worker_plan_dispatch` promote
-one row through the existing serialized assignment checks. A manual assignment of
+one row through the same serialized ticket eligibility checks as direct `assign`
+(HS2-DFGCY5). Both check live claims at full precision. With speculation off, a
+refusal names all open dependencies by slug and status and identifies missing
+dependencies by id. A manual assignment of
 the same ticket consumes its planned row and emits an event. The worker still takes
 its own ticket claim after accepting an offer. External provider dispatch remains
 explicitly unsupported until its source can be verified at the transaction boundary.

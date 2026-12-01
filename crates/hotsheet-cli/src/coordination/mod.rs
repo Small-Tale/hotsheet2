@@ -1,6 +1,7 @@
 //! Durable, same-project local mailboxes and event waits (HS2-76VMYG).
 //! Assignment is a reservation, not a ticket claim or permission to integrate.
 
+mod assignment;
 mod authority;
 #[cfg(test)]
 mod authority_tests;
@@ -14,6 +15,7 @@ pub mod contract;
 pub mod development_strategy;
 #[cfg(test)]
 mod development_strategy_tests;
+mod eligibility;
 #[cfg(test)]
 mod findings_review_return_tests;
 mod identity;
@@ -59,6 +61,7 @@ use anyhow::{Result, bail, ensure};
 use hotsheet_ticketing::{FileLock, FsStore, TicketRef, checkouts, git_connection_id, ops};
 use sha2::{Digest, Sha256};
 
+pub use assignment::DirectAssignment;
 pub use authority::{CAPABILITIES, Capabilities};
 pub use contract::{
     Assignment, AssignmentTransition, Authority, CoverageGap, CoverageGapReason, HandoffEvidence,

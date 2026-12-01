@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
-use hotsheet_model::Timestamp;
-use hotsheet_ticketing::{FsStore, TicketRef, git_connection_id, ops};
+use hotsheet_ticketing::{FsStore, TicketRef, git_connection_id};
+use time::OffsetDateTime;
 
 use super::contract::{NextPlanEntry, PlanEvent, PlanEventKind};
-use super::{Assignment, Coordinator, Phase, ReservationCheck, State, scope};
+use super::{Assignment, Coordinator, Phase, ReservationCheck, State, eligibility, scope};
 
 const MAX_PLAN: usize = 128;
 const MAX_EVENTS: usize = 128;
@@ -160,7 +160,7 @@ impl Coordinator {
         &self,
         authority: &str,
         generation: &str,
-        clock: &dyn Fn() -> i64,
+        clock: &dyn Fn() -> OffsetDateTime,
         expected_revision: u64,
         operation: &str,
         base: &str,
@@ -188,7 +188,7 @@ impl Coordinator {
         &self,
         authority: &str,
         generation: &str,
-        clock: &dyn Fn() -> i64,
+        clock: &dyn Fn() -> OffsetDateTime,
         expected_revision: u64,
         operation: &str,
         base: &str,
@@ -277,58 +277,22 @@ impl Coordinator {
             }
             if replayed.is_none() {
                 let tickets = store.list_tickets()?;
-                let now = time::OffsetDateTime::from_unix_timestamp(clock())?;
-                let at = Timestamp::from_datetime(now);
-                ensure!(
-                    !tickets
-                        .iter()
-                        .any(|candidate| candidate.claimed_by.as_deref()
-                            == Some(&check_entry.worker)
-                            && !ops::claim_available(candidate, &at)),
-                    "worker already holds a live ticket claim"
-                );
-                ensure!(
-                    ticket.up_next
-                        && ops::auto_selectable(&ticket)
-                        && ticket
-                            .blocked_reason
-                            .as_ref()
-                            .is_none_or(|reason| reason.trim().is_empty())
-                        && ops::claim_available(&ticket, &at),
-                    "ticket is not eligible for a new assignment"
-                );
-                ensure!(
-                    check_entry
-                        .priority_at_plan
-                        .is_none_or(|priority| priority == ticket.priority),
-                    "ticket priority changed; replace the next plan before dispatch"
-                );
-                ensure!(
-                    ticket.slug == check_entry.slug,
-                    "ticket slug changed; replace the next plan before dispatch"
-                );
-                match probe {
-                    // Confirmed, or provisional on a pushed prerequisite awaiting CI.
-                    Some(probe) => {
-                        *reserved_at.borrow_mut() = self.speculation_reservation(
-                            speculation_at,
-                            probe,
-                            &ticket,
-                            &tickets,
-                            base,
-                        )?;
-                    }
-                    None => {
-                        for dependency in &ticket.blocked_by {
-                            ensure!(
-                                tickets
-                                    .iter()
-                                    .find(|candidate| candidate.id == *dependency)
-                                    .is_some_and(|candidate| !ops::is_open(candidate)),
-                                "ticket has an open or unavailable dependency {dependency}"
-                            );
-                        }
-                    }
+                eligibility::check(
+                    &ticket,
+                    &tickets,
+                    &check_entry.worker,
+                    clock(),
+                    Some(&check_entry),
+                    probe.is_none(),
+                )?;
+                if let Some(probe) = probe {
+                    *reserved_at.borrow_mut() = self.speculation_reservation(
+                        speculation_at,
+                        probe,
+                        &ticket,
+                        &tickets,
+                        base,
+                    )?;
                 }
             }
             Ok(())
@@ -346,7 +310,7 @@ impl Coordinator {
                         reservation.depth,
                         integration,
                         reservation.gates.clone(),
-                        clock(),
+                        clock().unix_timestamp(),
                     )
                 })?;
             }
@@ -355,7 +319,7 @@ impl Coordinator {
         let assigned = self.assign_recorded(
             authority,
             generation,
-            clock,
+            &|| clock().unix_timestamp(),
             Assignment {
                 id: entry.operation,
                 worker: entry.worker,

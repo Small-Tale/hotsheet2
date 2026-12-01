@@ -164,7 +164,7 @@ fn hs2_xcmavt_restart_replacement_and_dispatch_preserve_exact_plan() {
             .dispatch_next_plan(
                 "integrator",
                 "generation-1",
-                &|| now,
+                &|| time::OffsetDateTime::from_unix_timestamp(now).unwrap(),
                 0,
                 "planned-op",
                 tests::SHA
@@ -175,7 +175,7 @@ fn hs2_xcmavt_restart_replacement_and_dispatch_preserve_exact_plan() {
         .dispatch_next_plan(
             "integrator",
             "generation-1",
-            &|| now,
+            &|| time::OffsetDateTime::from_unix_timestamp(now).unwrap(),
             1,
             "planned-op",
             tests::SHA,
@@ -189,7 +189,7 @@ fn hs2_xcmavt_restart_replacement_and_dispatch_preserve_exact_plan() {
             .dispatch_next_plan(
                 "integrator",
                 "generation-1",
-                &|| now,
+                &|| time::OffsetDateTime::from_unix_timestamp(now).unwrap(),
                 1,
                 "planned-op",
                 tests::SHA
@@ -251,7 +251,7 @@ fn hs2_xcmavt_disconnected_and_replaced_worker_retain_blocked_intent() {
             .dispatch_next_plan(
                 "integrator",
                 "generation-1",
-                &|| now,
+                &|| time::OffsetDateTime::from_unix_timestamp(now).unwrap(),
                 1,
                 "retained-op",
                 tests::SHA

@@ -526,7 +526,7 @@ pub(crate) async fn dispatch_worker_plan(
             .dispatch_next_plan(
                 &body.authority,
                 &body.generation,
-                &|| time::OffsetDateTime::now_utc().unix_timestamp(),
+                &time::OffsetDateTime::now_utc,
                 body.expected_revision,
                 &body.operation,
                 &body.base,

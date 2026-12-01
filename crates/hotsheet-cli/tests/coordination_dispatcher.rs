@@ -1242,6 +1242,126 @@ fn hs2_twzw7x_full_original_route_replay_survives_authority_and_identity_changes
     );
 }
 
+#[test]
+fn hs2_dfgcy5_direct_and_planned_assignment_share_eligibility() {
+    let f = Fixture::new();
+    let dependency = f.ticket();
+    let mut dependent = f.ticket();
+    let missing = hotsheet_model::Ulid::new();
+    dependent.blocked_by = vec![dependency.id, missing];
+    f.store.write_ticket(&dependent).unwrap();
+    let base = git(&f.project, &["rev-parse", "HEAD"]);
+    register_integrator(&f);
+    f.run(&[
+        "register",
+        "--role",
+        "worker",
+        "--id",
+        "worker",
+        "--session",
+        "worker-session",
+        "--lease-seconds",
+        "600",
+    ]);
+
+    let connection = git_connection_id(&f.store);
+    let native = dependent.id.to_string();
+    let entries = f.root.path().join("parity-plan.json");
+    fs::write(
+        &entries,
+        serde_json::json!([{
+            "operation": "parity-op",
+            "worker": "worker",
+            "generation": "worker-session",
+            "ticket": {"connection_id": connection, "native_id": native},
+            "slug": dependent.slug,
+            "scope": [],
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    let replace = f.coord(&[
+        "plan-replace",
+        "--id",
+        "integrator",
+        "--session",
+        "root-one",
+        "--expected-revision",
+        "0",
+        "--entries-file",
+        entries.to_str().unwrap(),
+        "--all-participants-upgraded",
+    ]);
+    f.cli(&replace.iter().map(String::as_str).collect::<Vec<_>>());
+
+    let run = |subcommand, extra: &[&str]| {
+        let mut args = vec![
+            subcommand,
+            "--id",
+            "integrator",
+            "--session",
+            "root-one",
+            "--operation",
+            "parity-op",
+            "--base",
+            &base,
+        ];
+        args.extend_from_slice(extra);
+        let args = f.coord(&args);
+        f.command(&args.iter().map(String::as_str).collect::<Vec<_>>())
+            .output()
+            .unwrap()
+    };
+    let direct = || {
+        run(
+            "assign",
+            &[
+                "--worker",
+                "worker",
+                "--worker-session",
+                "worker-session",
+                "--connection",
+                &connection,
+                "--native-id",
+                &native,
+                "--slug",
+                &dependent.slug,
+            ],
+        )
+    };
+    let planned = || run("plan-dispatch", &["--expected-revision", "1"]);
+    let both_refuse = |reason| {
+        let direct = direct();
+        let planned = planned();
+        refused(&direct, reason);
+        refused(&planned, reason);
+        assert_eq!(direct.stderr, planned.stderr);
+        assert!(f.run(&["status"]).state.assignments.is_empty());
+        String::from_utf8(direct.stderr).unwrap()
+    };
+
+    let refusal = both_refuse("depends on");
+    assert!(refusal.contains(&format!(
+        "{} ({}, not_started)",
+        dependency.slug, dependency.id
+    )));
+    assert!(refusal.contains(&format!("{missing} (not in this source)")));
+    f.cli(&["claim", &dependency.slug, "--worker", "worker"]);
+    both_refuse("worker already holds a live ticket claim");
+    f.cli(&["release", &dependency.slug, "--worker", "worker"]);
+    f.cli(&["claim", &dependent.slug, "--worker", "different"]);
+    both_refuse("ticket is not eligible for a new assignment");
+    f.cli(&["release", &dependent.slug, "--worker", "different"]);
+    f.cli(&["edit", &dependent.slug, "--blocked-by", &dependency.slug]);
+    f.cli(&["edit", &dependency.slug, "--status", "completed"]);
+    succeeded(&planned());
+    succeeded(&direct()); // The exact same reservation is safe to replay through direct assign.
+    let state = f.run(&["status"]).state;
+    assert_eq!(state.assignments.len(), 1);
+    assert_eq!(state.assignments["parity-op"].ticket.native_id, native);
+    assert!(state.next_plan.is_empty());
+}
+
 /// HS2-PWDXB6 (the HS2-M6TZB5 case): with legacy integrator authority, `assign` refused
 /// nothing about open `blocked_by` dependencies, so an Up Next ticket waiting on two Not
 /// Started tickets was offered, accepted and claimed. It is now refused under either

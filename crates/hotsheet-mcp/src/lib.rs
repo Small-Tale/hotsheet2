@@ -3479,7 +3479,7 @@ mod core_backend {
                         .dispatch_next_plan(
                             &authority,
                             &generation,
-                            &|| OffsetDateTime::now_utc().unix_timestamp(),
+                            &OffsetDateTime::now_utc,
                             expected_revision,
                             &operation,
                             &base,

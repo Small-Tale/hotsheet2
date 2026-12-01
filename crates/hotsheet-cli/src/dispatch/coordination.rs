@@ -7,8 +7,8 @@ use clap::{Args, Subcommand};
 use hotsheet_cli::coordination::development_strategy::CustomDevelopmentStrategy;
 use hotsheet_cli::coordination::{
     Assignment, Authority, CAPABILITIES, Coordinator, DevelopmentPolicy, DevelopmentPreset,
-    HandoffEvidence, IdentityStatus, IntegrationStrategy, IntegrationSuspension, NextPlanEntry,
-    Phase, PreferenceRequest, PrerequisiteGate, RefusalReason, ReservationCheck, ReturnRoute, Role,
+    DirectAssignment, HandoffEvidence, IdentityStatus, IntegrationStrategy, IntegrationSuspension,
+    NextPlanEntry, Phase, PreferenceRequest, PrerequisiteGate, RefusalReason, ReturnRoute, Role,
     StrategyPolicy, StrategyRequest, TicketFilter, WaitRequest, WorkerPreferences,
 };
 use hotsheet_ticketing::TicketRef;
@@ -906,7 +906,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             let assigned = coordinator.dispatch_next_plan(
                 &authority.id,
                 &authority.session,
-                &|| time::OffsetDateTime::now_utc().unix_timestamp(),
+                &time::OffsetDateTime::now_utc,
                 expected_revision,
                 &operation,
                 &base,
@@ -1209,158 +1209,23 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             route_evidence_note,
             scope,
         } => {
-            let state = coordinator.state()?;
-            anyhow::ensure!(
-                ctx.path
-                    .join(hotsheet_ticketing::STORE_METADATA_FILE)
-                    .exists(),
-                "provider dispatch verification is unsupported for this selected source (HS2-3ETJ26)"
-            );
-            let store = FsStore::open_without_maintenance(&ctx.path)?;
-            anyhow::ensure!(
-                connection == git_connection_id(&store),
-                "provider dispatch verification is unsupported for this connection (HS2-3ETJ26); {}",
-                coordinator.unsupported_source(&connection)?
-            );
-            let existing = state.assignments.get(&operation);
-            let ticket_id: hotsheet_model::Ulid = native_id.parse()?;
-            let connection_for_watch = connection.clone();
-            let (author, checked_worker, checked_generation, checked_operation) = (
-                i.id.clone(),
-                worker.clone(),
-                worker_session.clone(),
-                operation.clone(),
-            );
-            let evidence = route_override.clone().zip(route_evidence_note.clone());
-            // HS2-2SJPCH: the project's opt-in. Disabled, the dependency check below is
-            // exactly the one that ran before the policy existed.
-            let speculation = hotsheet_ticketing::provisional::SpeculationPolicy::read(
-                &hotsheet_ticketing::Settings::for_project(&args.project),
-            )?;
-            let probe = speculation
-                .enabled
-                .then(|| coordinator.speculation_probe(&speculation));
-            let reserved = std::cell::RefCell::new(None);
-            let (reserved_at, probe_at, coordinator_at, speculation_at, checked_base) =
-                (&reserved, &probe, &coordinator, &speculation, base.clone());
-            // HS2-TWZW7X: eligibility, dependencies and route evidence are checked at the
-            // serialized reservation boundary, after the current authority is verified, from
-            // fresh ticket reads. The evidence author is therefore the active assignment
-            // authority: the dispatcher with dispatcher authority, otherwise the integrator.
-            let check: ReservationCheck<'_> = Box::new(move |_current, replayed| {
-                let ticket = store.read_ticket(&ticket_id)?;
-                if replayed.is_none() {
-                    let tickets = store.list_tickets()?;
-                    claims::assignable(
-                        &ticket,
-                        &tickets,
-                        &checked_worker,
-                        time::OffsetDateTime::now_utc(),
-                    )?;
-                    match probe_at {
-                        // Confirmed, or provisional on a pushed prerequisite awaiting CI.
-                        Some(probe) => {
-                            *reserved_at.borrow_mut() = coordinator_at.speculation_reservation(
-                                speculation_at,
-                                probe,
-                                &ticket,
-                                &tickets,
-                                &checked_base,
-                            )?;
-                        }
-                        // Under either authority, as automatic selection does (HS2-PWDXB6).
-                        None => claims::dependencies_closed(&ticket, &tickets)?,
-                    }
-                } else if let Some(probe) = probe_at {
-                    // A replay repairs a ledger write interrupted after the reservation;
-                    // it never refuses the durable reservation it acknowledges.
-                    let tickets = store.list_tickets()?;
-                    *reserved_at.borrow_mut() = coordinator_at
-                        .speculation_reservation(
-                            speculation_at,
-                            probe,
-                            &ticket,
-                            &tickets,
-                            &checked_base,
-                        )
-                        .ok()
-                        .flatten();
-                }
-                if let Some((route, note_id)) = &evidence {
-                    // New operations require evidence authored by the active assignment
-                    // authority. A replay only acknowledges the durable reservation: its
-                    // original evidence still has to address this exact operation, worker,
-                    // generation and route, and the reservation itself must be identical,
-                    // but it need not be re-authored after an authority or identity change.
-                    verify_addressed_route(
-                        &ticket,
-                        note_id,
-                        &checked_operation,
-                        &checked_worker,
-                        &checked_generation,
-                        route,
-                        replayed.is_none().then_some(author.as_str()),
-                    )?;
-                }
-                Ok(())
-            });
-            let default_route = state
-                .integrator
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("register integrator first"))?
-                .return_route
-                .clone();
-            // A retry without an override keeps the original operation's route even
-            // when the integrator has since registered a different default (HS2-HM9FRV).
-            let return_route = route_override.unwrap_or_else(|| {
-                existing
-                    .map(|assignment| assignment.return_route.clone())
-                    .unwrap_or(default_route)
-            });
-            // HS2-26JAEN: the ledger record is written in the reservation's own lock
-            // session, so no reader sees the reservation without it.
-            let integration = speculation.integration;
-            let record: hotsheet_cli::coordination::ReservationRecord<'_> =
-                Box::new(move |c, state, assigned| {
-                    if let Some(reservation) = reserved_at.borrow().as_ref() {
-                        c.record_reserved(state, assigned, reservation, integration, now)?;
-                    }
-                    Ok(())
-                });
-            coordinator.assign_recorded(
+            coordinator.assign_ticket(
                 &i.id,
                 &i.session,
-                &|| time::OffsetDateTime::now_utc().unix_timestamp(),
-                Assignment {
-                    id: operation.clone(),
+                DirectAssignment {
+                    operation,
                     worker,
-                    generation: worker_session,
+                    worker_generation: worker_session,
                     ticket: TicketRef {
                         connection_id: connection,
                         native_id,
                     },
                     slug,
                     base,
-                    phase: Phase::Offered,
-                    commit: None,
-                    handoff: None,
-                    return_route,
-                    recovery_note: None,
-                    suspension: None,
-                    suspension_history: Vec::new(),
+                    route_override: route_override.zip(route_evidence_note),
                     scope,
-                    transitions: Vec::new(),
-                    retirement_note: None,
-                    worktree: None,
                 },
-                check,
-                record,
             )?;
-            if let Some(reservation) = reserved.into_inner() {
-                let gates = reservation.gates;
-                // HS2-X6FB9V: follow the pending gates from now on.
-                coordinator.speculation_watch_reserved(&speculation, &connection_for_watch, &gates);
-            }
         }
         CoordinationCmd::Worker {
             worker: w,
@@ -1871,56 +1736,6 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
     }
     println!("{}", serde_json::to_string_pretty(&policy.report())?);
     Ok(true)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AddressedRouteEvidence {
-    operation: String,
-    worker: String,
-    generation: String,
-    route: String,
-}
-
-fn verify_addressed_route(
-    ticket: &hotsheet_model::Ticket,
-    note_id: &str,
-    operation: &str,
-    worker: &str,
-    generation: &str,
-    route: &ReturnRoute,
-    author: Option<&str>,
-) -> Result<()> {
-    let id = hotsheet_model::Ulid::from_string(note_id)?;
-    let note = ticket
-        .notes
-        .iter()
-        .find(|note| note.id == id)
-        .ok_or_else(|| anyhow::anyhow!("route evidence note is absent from this exact ticket"))?;
-    anyhow::ensure!(
-        note.kind == hotsheet_model::NoteKind::Regular,
-        "route evidence must be a regular note"
-    );
-    if let Some(author) = author {
-        anyhow::ensure!(
-            note.actor.as_ref().and_then(|actor| actor.id.as_deref()) == Some(author),
-            "route evidence must be a regular note authored by the exact active assignment authority"
-        );
-    }
-    let body = note
-        .text
-        .strip_prefix("## Assignment return route\n")
-        .ok_or_else(|| anyhow::anyhow!("route evidence must start with the exact heading"))?;
-    let evidence: AddressedRouteEvidence = serde_json::from_str(body.trim())?;
-    let addressed_route: ReturnRoute = evidence.route.parse().map_err(anyhow::Error::msg)?;
-    anyhow::ensure!(
-        evidence.operation == operation
-            && evidence.worker == worker
-            && evidence.generation == generation
-            && addressed_route == *route,
-        "route evidence must address this exact operation, worker, generation and route"
-    );
-    Ok(())
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]

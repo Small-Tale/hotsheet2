@@ -479,7 +479,7 @@ fn hs2_j77xja_plan_dispatch_reserves_provisionally_only_with_the_opt_in() {
         serde_json::json!(["dependency_open_or_unknown"])
     );
     assert!(held.get("provisional").is_none());
-    refused(&f, &dispatch, "open or unavailable dependency");
+    refused(&f, &dispatch, &format!("depends on {}", blocker.slug));
     // On: provisional, dispatched, recorded.
     json(
         &f,
