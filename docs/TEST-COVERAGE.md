@@ -322,7 +322,10 @@ blocked hook. The Codex case connects the terminal as a Codex session with a tem
 tab's snapshot, `terminal_question` event, a same-session permission ask leaving the question
 open, and the answer queued through a stand-in `codex queue`. HS2-35G9QN replies to
 FEEDBACK NEEDED through each tab's checkout API and proves delivery to the claiming
-broker session while the primary stays quiet. The fixture also remembers an answer,
+broker session while the primary stays quiet. HS2-2RVHHX uses two synthetic client
+drives on the real host to verify queued replies wait for an idle claimant, a chooser
+reply reaches the selected drive, and a duplicate notification is refused in both tabs.
+The fixture also remembers an answer,
 checks Settings ownership, updates the native rule slot, observes the new decision
 at the permission hook, and revokes the rule through either tab.
 `clients/web/src/remote-projects/permissions.test.ts` covers the

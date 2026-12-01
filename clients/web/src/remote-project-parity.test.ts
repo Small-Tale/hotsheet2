@@ -27,8 +27,65 @@ vi.mock('./remote-projects/host', async (importOriginal) => ({
 
 const BINDING = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const PEER_ORIGIN = 'http://127.0.0.1:4999';
+const FEEDBACK_DRIVES = ['synthetic-feedback-a', 'synthetic-feedback-b'] as const;
 
 type Host = Awaited<ReturnType<typeof realTicketServer>>;
+
+/** Real client drives with synthetic subprocesses, one log per tool and an event-driven busy turn. */
+async function seedFeedbackDrives(home: string) {
+  await mkdir(home, { recursive: true });
+  const script = join(home, 'feedback-drive-fixture.cjs');
+  await writeFile(
+    script,
+    `const { appendFileSync, existsSync, watch } = require('node:fs');
+const { dirname, join } = require('node:path');
+const [log, prompt] = process.argv.slice(2);
+appendFileSync(log, JSON.stringify(prompt) + '\\n');
+if (prompt.startsWith('hold-')) {
+  const release = join(dirname(log), prompt);
+  if (!existsSync(release)) {
+    const watcher = watch(dirname(release), () => {
+      if (existsSync(release)) watcher.close();
+    });
+    if (existsSync(release)) watcher.close();
+  }
+}
+`,
+  );
+  for (const id of FEEDBACK_DRIVES) {
+    const plugin = join(home, 'plugins', id);
+    const log = join(home, `${id}.jsonl`);
+    await mkdir(plugin, { recursive: true });
+    await writeFile(log, '');
+    await writeFile(join(plugin, 'instructions.md'), 'Synthetic feedback drive\n');
+    await writeFile(
+      join(plugin, 'manifest.toml'),
+      [
+        `id = "${id}"`,
+        `display_name = "${id}"`,
+        `product_name = "${id}"`,
+        'tier = "cli-agent"',
+        '[detection]',
+        'binaries = ["node"]',
+        '[drive]',
+        'transport = "spawn"',
+        `program = ${JSON.stringify(process.execPath)}`,
+        `args = ${JSON.stringify([script, log])}`,
+        'content = "arg"',
+        '[instructions]',
+        'target = "AGENTS.md"',
+        'section = "instructions.md"',
+        '[mcp]',
+        'target = ".mcp.json"',
+        'format = "claude-json"',
+        'server_name = "hotsheet"',
+        'command = "hotsheet-mcp"',
+        'args = ["--path", "{store}"]',
+        '',
+      ].join('\n'),
+    );
+  }
+}
 
 interface TerminalView {
   id: string;
@@ -71,6 +128,7 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
   let otherRemoteId = '';
   let otherCheckoutId = '';
   let localId = '';
+  let feedbackDriveHome = '';
   // A stand-in `codex` on the hosting server's PATH: `codex queue` records its arguments under
   // the session's CODEX_HOME and confirms like codex-cli does (HS2-FKM97G).
   let fakeCodexBin = '';
@@ -96,6 +154,14 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
       canonicalRoot: true,
       terminalBroker: true,
       env: { PATH: `${fakeCodexBin}:${process.env.PATH ?? ''}` },
+      seed: async ({ env, root, store }) => {
+        feedbackDriveHome = env.HOTSHEET_HOME!;
+        await seedFeedbackDrives(feedbackDriveHome);
+        await writeFile(
+          join(root, '.mcp.json'),
+          JSON.stringify({ mcpServers: { hotsheet: { command: 'hotsheet-mcp', args: ['--path', store] } } }),
+        );
+      },
     });
     // This machine (the bridge) keeps its own home: only its reviewed-server registry lives here.
     previousHome = process.env.HOTSHEET_HOME;
@@ -171,6 +237,123 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
       method,
       headers: { 'content-type': 'application/json', 'x-hotsheet-secret': host.secret },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+  for (const tab of ['local', 'remote'] as const)
+    it(`queues or routes client-drive feedback replies from a ${tab} tab (HS2-2RVHHX)`, async () => {
+      const projectId = tab === 'local' ? localId : remoteId;
+      const [first, second] = FEEDBACK_DRIVES.map((tool) => ({ tool, id: `${tool}-${tab}` }));
+      const hold = `hold-${tab}`;
+      const releasePath = join(feedbackDriveHome, hold);
+      const hostCheckout = `/checkouts/${encodeURIComponent(host.checkoutId)}`;
+      const tabCheckout = `/checkouts/${encodeURIComponent(projectId)}`;
+      const turns = async (slug: string) =>
+        Promise.all(
+          [first, second].map(async ({ tool }) => {
+            const log = await readFile(join(feedbackDriveHome, `${tool}.jsonl`), 'utf8');
+            return log
+              .split('\n')
+              .filter(Boolean)
+              .map((line) => JSON.parse(line) as string)
+              .filter((prompt) => prompt.includes(`answered FEEDBACK NEEDED on ${slug}.`)).length;
+          }),
+        );
+      const ask = async (route: 'queued' | 'choose') => {
+        const ticket = await host.request<{ slug: string; connection_id: string; native_id: string }>(
+          '/tickets',
+          'POST',
+          { title: `Synthetic feedback ${route} ${tab}` },
+        );
+        const ref = encodeURIComponent(`${ticket.connection_id}:${ticket.native_id}`);
+        const hostPath = `${hostCheckout}/tickets/${ref}`;
+        const tabPath = `${tabCheckout}/tickets/${ref}`;
+        const question = await hook(hostPath, 'PATCH', {
+          ...(route === 'choose' ? { status: 'started' } : {}),
+          note: 'Which synthetic option should the drive take?',
+          note_kind: 'feedback_needed',
+          actor: { role: 'ai', id: 'synthetic-absent-worker' },
+        });
+        expect(question.status).toBe(200);
+        const { notes } = (await question.json()) as { notes: Array<{ id: string; kind: string }> };
+        const requested = notes.find((note) => note.kind === 'feedback_needed')!;
+        expect(requested).toBeDefined();
+        return { ...ticket, hostPath, tabPath, requestId: requested.id };
+      };
+      const reply = async (ticket: Awaited<ReturnType<typeof ask>>) => {
+        const text = 'Take synthetic option one.';
+        const response = await browser(projectId, ticket.tabPath, 'PATCH', {
+          note: text,
+          response_to: ticket.requestId,
+          actor: { role: 'human', id: 'synthetic-person' },
+        });
+        expect(response.status, await response.clone().text()).toBe(200);
+        const result = (await response.json()) as {
+          feedback_delivery: { status: string; note_id: string; connection_id?: string; sessions?: unknown[] };
+        };
+        const delivery = result.feedback_delivery;
+        const saved = await hook(ticket.hostPath);
+        expect(await saved.json()).toMatchObject({
+          notes: expect.arrayContaining([
+            expect.objectContaining({ id: delivery.note_id, text, response_to: ticket.requestId }),
+          ]),
+        });
+        return delivery;
+      };
+      const notify = (ticket: Awaited<ReturnType<typeof ask>>, note: string, connection: string) =>
+        browser(projectId, `${ticket.tabPath}/notes/${note}/notify`, 'POST', { connection_id: connection });
+      const isBusy = async (id: string) => {
+        const response = await browser(projectId, '/connections');
+        expect(response.status).toBe(200);
+        const items = (await response.json()) as Array<{ id: string; busy: boolean }>;
+        return items.find((item) => item.id === id)?.busy;
+      };
+      try {
+        for (const drive of [first, second]) {
+          const created = await browser(projectId, '/drive/connections', 'POST', {
+            checkout: projectId,
+            tool: drive.tool,
+            connection_id: drive.id,
+          });
+          expect(created.status, await created.clone().text()).toBe(201);
+          expect(await created.json()).toMatchObject({ id: drive.id, busy: false });
+        }
+
+        const queued = await ask('queued');
+        const worker = `${first.tool}-${first.id}`;
+        const claimed = await hook(`${queued.hostPath}/claim`, 'POST', { worker });
+        expect(await claimed.json()).toMatchObject({ claimed_by: worker });
+        const holding = await browser(projectId, `/drive/connections/${first.id}/turns`, 'POST', { content: hold });
+        expect(holding.status, await holding.clone().text()).toBe(202);
+        await expect.poll(() => isBusy(first.id)).toBe(true);
+        const queuedDelivery = await reply(queued);
+        expect(queuedDelivery).toEqual({ status: 'queued', note_id: expect.any(String), connection_id: first.id });
+        expect(await turns(queued.slug)).toEqual([0, 0]);
+        await writeFile(releasePath, '');
+        await expect.poll(() => turns(queued.slug)).toEqual([1, 0]);
+        await expect.poll(() => isBusy(first.id)).toBe(false);
+        expect((await notify(queued, queuedDelivery.note_id, second.id)).status).toBe(409);
+        expect(await turns(queued.slug)).toEqual([1, 0]);
+
+        const choose = await ask('choose');
+        const chooser = await reply(choose);
+        expect(chooser.status).toBe('choose');
+        expect(chooser.sessions).toHaveLength(2);
+        expect(chooser.sessions).toEqual(
+          expect.arrayContaining([first, second].map(({ id, tool }) => ({ id, tool, worker: `${tool}-${id}` }))),
+        );
+        expect(await turns(choose.slug)).toEqual([0, 0]);
+        const selected = await notify(choose, chooser.note_id, second.id);
+        expect(selected.status, await selected.clone().text()).toBe(200);
+        expect(await selected.json()).toEqual({ status: 'sent', note_id: chooser.note_id, connection_id: second.id });
+        await expect.poll(() => turns(choose.slug)).toEqual([0, 1]);
+        await expect.poll(() => isBusy(second.id)).toBe(false);
+        expect((await notify(choose, chooser.note_id, first.id)).status).toBe(409);
+        expect(await turns(choose.slug)).toEqual([0, 1]);
+      } finally {
+        await writeFile(releasePath, '');
+        for (const { id } of [first, second])
+          await browser(projectId, `${tabCheckout}/drive/connections/${id}`, 'DELETE');
+      }
     });
 
   for (const tab of ['local', 'remote'] as const)
