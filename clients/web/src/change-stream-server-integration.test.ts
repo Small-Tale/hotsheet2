@@ -49,7 +49,11 @@ it(
       let active = original;
       const polls: { server: string; since?: number; page: PollResponse }[] = [];
       const titles: string[] = [];
+      // HS2-7S8NBS: separate ordinary invalidations may reread the same title.
+      const titleTransitions = () => titles.filter((title, index) => index === 0 || title !== titles[index - 1]);
+      const offlineReads = () => titles.filter((title) => title === 'Offline edit').length;
       const resyncs: ProjectChangeResync[] = [];
+      let lastEditUpdate: Pick<PollResponse, 'cursor' | 'epoch'> | undefined;
       stop = startProjectChangeStream({
         client: {
           pollEvents: async (since, signal, timeoutMs) => {
@@ -94,6 +98,10 @@ it(
         retryMs: 50,
         onEvents: async (page) => {
           record('delivered', () => pageEvidence(page));
+          if (tracePhase === 'lastEdit') {
+            const update = page.events.find((event) => event.kind === 'updated' && event.id === ticket.id);
+            if (update) lastEditUpdate = { cursor: update.cursor ?? page.cursor, epoch: page.epoch };
+          }
         },
         refresh: async () => {
           const phase = tracePhase;
@@ -115,7 +123,7 @@ it(
       await original.request(path, 'PATCH', { title: 'Before shutdown' });
       await vi.waitFor(
         () => {
-          expect(titles, diagnostic()).toEqual(['Before shutdown']);
+          expect(titleTransitions(), diagnostic()).toEqual(['Before shutdown']);
         },
         { timeout: 10_000 },
       );
@@ -148,7 +156,8 @@ it(
       await original.stop();
       await vi.waitFor(
         () => {
-          expect(titles, diagnostic()).toEqual(['Before shutdown', 'Offline edit']);
+          expect(titleTransitions(), diagnostic()).toEqual(['Before shutdown', 'Offline edit']);
+          expect(offlineReads(), diagnostic()).toBe(1);
         },
         { timeout: 10_000 },
       );
@@ -162,7 +171,14 @@ it(
       await replacement.request(path, 'PATCH', { title: 'Live edit after restart' });
       await vi.waitFor(
         () => {
-          expect(titles, diagnostic()).toEqual(['Before shutdown', 'Offline edit', 'Live edit after restart']);
+          expect(titleTransitions(), diagnostic()).toEqual([
+            'Before shutdown',
+            'Offline edit',
+            'Live edit after restart',
+          ]);
+          expect(offlineReads(), diagnostic()).toBe(1);
+          expect(lastEditUpdate?.epoch, diagnostic()).toBe(after.epoch);
+          expect(lastEditUpdate?.cursor ?? 0, diagnostic()).toBeGreaterThan(after.cursor);
         },
         {
           timeout: 10_000,
