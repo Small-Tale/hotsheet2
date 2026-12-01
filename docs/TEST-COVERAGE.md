@@ -4550,8 +4550,9 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
 - `remote_servers/session_work.rs # hs2_2dpgdy` runs the fake agent as a
   push-capable tool: it serves the OpenCode session API 1.5 seconds after its launch
   and then ends a turn. The start answers `pending`; the turn end alone delivers the
-  prompt, which names the skill and the worker id; it is delivered once; the session's
-  environment names its role; after the worker id registers in the target's pool,
+  prompt, which names the skill and the worker id. The host persists one delivery
+  before sync confirms it (HS2-CYTED7). The session's environment names its role.
+  After the worker id registers in the target's pool,
   the next sync records the join once. A second test declares `prompt_args` and sees
   the prompt arrive on the command line as `at_launch`.
 - HS2-NDX3WF: the busy feed is sampled every 500 ms, so a loaded machine could read a
@@ -5058,8 +5059,8 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
      it, and the step is in progress with the ticket Up Next;
   3. the session's launch shows the checkout, its instructions, its MCP config, its
      worker id and its role;
-  4. the role prompt is delivered when the tool comes up and asks for the exact
-     ticket;
+  4. the role prompt asks for the exact worker and ticket, and sync reports it
+     delivered after the host persists the tool's acknowledgment (HS2-CYTED7);
   5. the session joins the pool;
   6. a claim under its worker id through the server makes the run `dispatched` to
      that worker from the change feed alone;

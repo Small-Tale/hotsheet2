@@ -8,6 +8,7 @@ use super::sessions::{commit_all, drawer, git_project};
 use super::*;
 use hotsheet_server::AppState;
 use hotsheet_ticketing::checkouts::{Checkout, CheckoutRegistry};
+use hotsheet_ticketing::orchestration::{HostedSessionRegistry, RolePrompt};
 use hotsheet_ticketing::{NewTicket, StoreMetadata, ops};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -418,6 +419,29 @@ pub(super) fn received_prompt(reports: &Path, terminal_id: &str, wanted: &str) -
     }
 }
 
+/// HS2-CYTED7: the fake tool reports the prompt before it sends its success response.
+/// Wait for the host to record that response before checking synced standing.
+fn wait_for_role_delivery(world: &World, terminal: &str, within: std::time::Duration) {
+    let registry = HostedSessionRegistry::new(&world.home);
+    let waiter = hotsheet_jobs::ChangeWaiter::starting(&[&world.home]).unwrap();
+    let deadline = std::time::Instant::now() + within;
+    loop {
+        let hosted = registry.by_session(terminal).unwrap().unwrap();
+        let delivery = hosted.role_delivery;
+        if delivery.prompt.is_some_and(RolePrompt::is_settled) {
+            assert_eq!(delivery.prompt, Some(RolePrompt::Delivered));
+            assert!(delivery.delivered_at_ms.is_some(), "{delivery:?}");
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "host never recorded delivery: {delivery:?}"
+        );
+        tokio::task::block_in_place(|| waiter.wait(remaining));
+    }
+}
+
 /// HS2-2DPGDY: an OpenCode-style session API that comes up after the launch.
 pub(super) const PUSH_AGENT: &str = r#""--busy", "--serve-opencode", "1500","#;
 pub(super) const PUSH_PLUGIN: &str = r#"
@@ -470,6 +494,7 @@ async fn hs2_2dpgdy_a_role_prompt_waits_for_the_tool_and_joining_is_confirmed_by
     // The tool comes up and ends a turn. That event, not a timer, delivers the prompt.
     let prompt = received_prompt(&world.reports, &terminal, "`hotsheet-worker`");
     assert!(prompt.contains(&worker), "{prompt}");
+    wait_for_role_delivery(&world, &terminal, std::time::Duration::from_secs(60));
     let synced = world.sync(&started).await;
     assert_eq!(synced["role_prompt"], "delivered", "{synced}");
     assert_eq!(synced.get("joined_at_ms"), None, "{synced}");
@@ -832,6 +857,7 @@ async fn hs2_yc2p7k_an_orchestrator_started_session_works_its_step_end_to_end() 
     let prompt = received_prompt(&world.reports, &terminal, "`hotsheet-worker`");
     assert!(prompt.contains(&worker), "{prompt}");
     assert!(prompt.contains(&format!("`{}`", work.slug)), "{prompt}");
+    wait_for_role_delivery(&world, &terminal, minute);
     let synced = world.sync(&session).await;
     assert_eq!(synced["role_prompt"], "delivered", "{synced}");
 
