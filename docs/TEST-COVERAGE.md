@@ -4497,8 +4497,9 @@ HS2-Y3N3PH` opens an added project's detail in the real shell against the real
   of loads proves no schedule passes a cap. Sequences apply each schedule like an
   executor would: an empty queue that refills without a second session, work that
   comes and goes for an hour without a restart, the cooldown in both directions, and
-  the same answer for repeated, reordered and duplicated inputs. The decision
-  journal, the placement memory (per owner, never created by a read, damaged or
+  the same answer for repeated, reordered and duplicated inputs. HS2-V6T8SF checks
+  that a shared session ID keeps separate fates and counts on different targets.
+  The decision journal, the placement memory (per owner, never created by a read, damaged or
   newer data left alone) and the session view are checked to hold identifiers only.
 - `tests/scheduler.rs` drives the shared runtime against real git stores, a scripted
   capacity probe and the recording executor: nothing scheduled without a policy; a

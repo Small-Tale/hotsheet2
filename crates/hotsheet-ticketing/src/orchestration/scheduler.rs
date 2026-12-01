@@ -1714,56 +1714,56 @@ fn try_site<'a>(cx: &SiteContext<'_, 'a>) -> SiteTry<'a> {
     });
 }
 
-/// Decide every placement for one owner. See the module documentation.
-pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) -> Schedule {
-    use PlacementAction as A;
-    use PlacementReason as R;
-    let now = input.now_ms;
-    let policy = input.policy;
-    let cooldown_ms = u64::from(policy.placement.cooldown_minutes) * 60 * 1000;
-    let idle_ms = u64::from(policy.wind_down.idle_minutes) * 60 * 1000;
-    let memory = |target: &str| input.memory.iter().find(|entry| entry.target_id == target);
-    let mut retry_at = None;
-
-    let mut sessions: Vec<&ScheduledSession> = input.sessions.iter().collect();
+/// Keep one ordered entry per target and session, aligned with its fate row.
+fn ordered_sessions(existing: &[ScheduledSession]) -> Vec<&ScheduledSession> {
+    let mut sessions: Vec<&ScheduledSession> = existing.iter().collect();
     sessions.sort_by(|a, b| (&a.target_id, &a.session_id).cmp(&(&b.target_id, &b.session_id)));
     sessions.dedup_by(|a, b| a.session_id == b.session_id && a.target_id == b.target_id);
+    sessions
+}
 
-    // ---- What each running session is, before any work is considered ----
-    let mut fates: Vec<Fate> = sessions
-        .iter()
-        .map(|session| {
-            if session.owner_id.as_deref() != Some(input.owner_id) {
-                return Fate::Decided(A::Keep, R::NotOwned, None, None);
-            }
-            if session.human_takeover {
-                return Fate::Decided(A::Keep, R::HumanTakeover, None, None);
-            }
-            if session.winding_down {
-                return Fate::Decided(A::Keep, R::WindingDown, None, None);
-            }
-            if let Some(denial) = session_denial(policy, session) {
-                let detail = Some(denial.code().to_owned());
-                return if session.safe_point {
-                    Fate::Decided(A::WindDown, R::PolicyNotPermitted, detail, None)
-                } else {
-                    Fate::Decided(A::Keep, R::AwaitingSafePoint, detail, None)
-                };
-            }
-            if !is_worker(session) {
-                return Fate::Role;
-            }
-            match session.activity {
-                SessionActivity::Busy if session.run_id.is_some() => {
-                    Fate::Decided(A::Keep, R::Busy, None, None)
-                }
-                _ => Fate::Free,
-            }
-        })
-        .collect();
+fn initial_session_fate(policy: &PolicyBody, owner_id: &str, session: &ScheduledSession) -> Fate {
+    use PlacementAction as A;
+    use PlacementReason as R;
 
-    // ---- A cap lowered below what runs: the freest sessions leave first ----
-    let mut on_target: BTreeMap<&str, u32> = BTreeMap::new();
+    if session.owner_id.as_deref() != Some(owner_id) {
+        return Fate::Decided(A::Keep, R::NotOwned, None, None);
+    }
+    if session.human_takeover {
+        return Fate::Decided(A::Keep, R::HumanTakeover, None, None);
+    }
+    if session.winding_down {
+        return Fate::Decided(A::Keep, R::WindingDown, None, None);
+    }
+    if let Some(denial) = session_denial(policy, session) {
+        let detail = Some(denial.code().to_owned());
+        return if session.safe_point {
+            Fate::Decided(A::WindDown, R::PolicyNotPermitted, detail, None)
+        } else {
+            Fate::Decided(A::Keep, R::AwaitingSafePoint, detail, None)
+        };
+    }
+    if !is_worker(session) {
+        return Fate::Role;
+    }
+    match session.activity {
+        SessionActivity::Busy if session.run_id.is_some() => {
+            Fate::Decided(A::Keep, R::Busy, None, None)
+        }
+        _ => Fate::Free,
+    }
+}
+
+/// Mark excess sessions to wind down, leaving the original target counts for admission.
+fn apply_reduced_caps<'session>(
+    policy: &PolicyBody,
+    sessions: &[&'session ScheduledSession],
+    fates: &mut [Fate],
+) -> BTreeMap<&'session str, u32> {
+    use PlacementAction as A;
+    use PlacementReason as R;
+
+    let mut on_target = BTreeMap::new();
     for session in sessions.iter().copied() {
         *on_target.entry(session.target_id.as_str()).or_default() += 1;
     }
@@ -1790,7 +1790,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                         && !session.winding_down
                 }),
         );
-        while staying(&fates) > (cap + allowance) as usize {
+        while staying(fates) > (cap + allowance) as usize {
             let pick = sessions
                 .iter()
                 .enumerate()
@@ -1813,10 +1813,15 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
             fates[index] = Fate::Decided(A::WindDown, R::OverCap, None, None);
         }
     }
+    on_target
+}
 
-    // ---- Rank the work ----
-    let mut ranked: Vec<(ScoreParts, &WorkItem)> = input
-        .work
+fn rank_work<'work>(
+    work: &'work [WorkItem],
+    policy: &PolicyBody,
+    now: u64,
+) -> Vec<(ScoreParts, &'work WorkItem)> {
+    let mut ranked: Vec<(ScoreParts, &WorkItem)> = work
         .iter()
         .take(MAX_SCHEDULE_WORK)
         .map(|item| (score(item, policy, now), item))
@@ -1840,6 +1845,27 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
             .then_with(|| x.step_id.cmp(&y.step_id))
     });
     ranked.dedup_by(|(_, a), (_, b)| a.step_id == b.step_id);
+    ranked
+}
+
+/// Decide every placement for one owner. See the module documentation.
+pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) -> Schedule {
+    use PlacementAction as A;
+    use PlacementReason as R;
+    let now = input.now_ms;
+    let policy = input.policy;
+    let cooldown_ms = u64::from(policy.placement.cooldown_minutes) * 60 * 1000;
+    let idle_ms = u64::from(policy.wind_down.idle_minutes) * 60 * 1000;
+    let memory = |target: &str| input.memory.iter().find(|entry| entry.target_id == target);
+    let mut retry_at = None;
+
+    let sessions = ordered_sessions(input.sessions);
+    let mut fates: Vec<_> = sessions
+        .iter()
+        .map(|session| initial_session_fate(policy, input.owner_id, session))
+        .collect();
+    let on_target = apply_reduced_caps(policy, &sessions, &mut fates);
+    let ranked = rank_work(input.work, policy, now);
 
     // ---- Place it: a free session first, a new one only when every limit allows ----
     let mut load: Vec<SessionCount> = Vec::new();

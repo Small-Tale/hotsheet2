@@ -1360,6 +1360,36 @@ fn hs2_ecwg50_the_same_inputs_give_the_same_schedule_in_any_order() {
 }
 
 #[test]
+fn hs2_v6t8sf_shared_session_ids_stay_independent_across_targets() {
+    let mut world = World::new(&[(1, 1), (2, 1)]);
+    world.policy.wind_down.keep_warm = 1;
+    let idle = session("shared", 2, SessionActivity::Idle);
+    let waiting = session("shared", 1, SessionActivity::WaitingOnGate);
+    world.sessions = vec![idle.clone(), waiting, idle];
+
+    let placements = world.now().placements;
+    assert_eq!(placements.len(), 2);
+    let accounted: Vec<_> = placements
+        .iter()
+        .map(|placement| {
+            assert_eq!(placement.session_id.as_deref(), Some("shared"));
+            (
+                placement.target_id.clone(),
+                placement.reason,
+                placement.inputs.target_sessions,
+            )
+        })
+        .collect();
+    assert_eq!(
+        accounted,
+        [
+            (target(1), PlacementReason::WaitingOnGate, 1),
+            (target(2), PlacementReason::KeepWarm, 1),
+        ]
+    );
+}
+
+#[test]
 fn hs2_ecwg50_a_session_started_for_work_takes_it_before_any_run_exists() {
     // A pass started a session for step 1. Until the target's dispatcher assigns the
     // ticket there is no run, and the step is still ready work.
