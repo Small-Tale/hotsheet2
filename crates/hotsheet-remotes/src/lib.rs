@@ -15,6 +15,7 @@ use hotsheet_ticketing::remote_servers::{
 use hotsheet_ticketing::{OsKeychain, SecretStore};
 use serde::de::DeserializeOwned;
 
+pub mod machine;
 mod pairing;
 
 pub struct RemoteRuntime {
@@ -785,9 +786,5 @@ fn remote_auth_headers(
     headers
 }
 
-#[path = "remote_servers/machine.rs"]
-pub mod machine;
-
 #[cfg(test)]
-#[path = "remote_servers/tests.rs"]
 mod tests;

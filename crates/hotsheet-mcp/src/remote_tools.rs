@@ -44,10 +44,8 @@ pub(crate) fn is_registry_path(path: &str) -> bool {
     path == "/remotes" || path.starts_with("/remotes/") || path == "/remote-identity"
 }
 
-pub(crate) fn backend_error(
-    error: hotsheet_cli::remote_servers::machine::MachineError,
-) -> BackendError {
-    use hotsheet_cli::remote_servers::machine::MachineError;
+pub(crate) fn backend_error(error: hotsheet_remotes::machine::MachineError) -> BackendError {
+    use hotsheet_remotes::machine::MachineError;
     use hotsheet_ticketing::remote_servers::RemoteError;
     let status = match &error {
         MachineError::Remote(error) => match error {
@@ -146,7 +144,7 @@ pub(crate) fn dispatch(args: &Value, backend: &dyn Backend) -> Result<Value, Str
         }
         let input = std::fs::File::open(file)
             .map_err(|_| "could not read local credential file".to_string())?;
-        let input = hotsheet_cli::remote_servers::read_remote_credential_input(input)
+        let input = hotsheet_remotes::read_remote_credential_input(input)
             .map_err(|error| error.to_string())?;
         // HS2-FZXXTG: a pairing bundle fills the server id and, for a registration, the
         // origin the arguments leave out; a different explicit server id is refused.
@@ -354,7 +352,7 @@ mod tests {
     /// HS2-SW03MK: a machine read's own refusals keep their status and code.
     #[test]
     fn hs2_sw03mk_machine_refusals_keep_their_status_and_code() {
-        use hotsheet_cli::remote_servers::machine::MachineError;
+        use hotsheet_remotes::machine::MachineError;
         use hotsheet_ticketing::remote_servers::RemoteError;
         for (error, status, text) in [
             (MachineError::Changed, 409, "remote_changed"),

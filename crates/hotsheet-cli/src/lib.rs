@@ -34,7 +34,8 @@ pub use hotsheet_aitools::launch_safety;
 pub mod permission_hook;
 pub mod plugin;
 pub mod provisional_claims;
-pub mod remote_servers;
+// Keep the CLI library path available for existing consumers.
+pub use hotsheet_remotes as remote_servers;
 pub mod setup;
 #[path = "../../hotsheet-server/src/source_revision.rs"]
 #[allow(

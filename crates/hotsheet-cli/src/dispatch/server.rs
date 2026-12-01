@@ -236,7 +236,7 @@ fn issue_pairing_bundle(
     if let Some(role) = role {
         hotsheet_tls::set_device_role(paths, name, role)?;
     }
-    let contents = serde_json::to_string_pretty(&hotsheet_cli::remote_servers::pairing_bundle(
+    let contents = serde_json::to_string_pretty(&hotsheet_remotes::pairing_bundle(
         &device,
         identity.server_id.clone(),
         origin,

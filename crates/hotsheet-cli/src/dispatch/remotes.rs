@@ -2,10 +2,8 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
-use hotsheet_cli::remote_servers::machine::{MachineQuery, MachineRead};
-use hotsheet_cli::remote_servers::{
-    RemoteCredentialInput, RemoteRuntime, read_remote_credential_input,
-};
+use hotsheet_remotes::machine::{MachineQuery, MachineRead};
+use hotsheet_remotes::{RemoteCredentialInput, RemoteRuntime, read_remote_credential_input};
 use hotsheet_ticketing::remote_servers::{RegisterRemote, ReviewRemote, ReviewedRemoteIdentity};
 
 use super::Ctx;

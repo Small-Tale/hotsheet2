@@ -18,6 +18,7 @@ members = [
     "crates/hotsheet-resource-claims",
     "crates/hotsheet-jobs",
     "crates/hotsheet-http",
+    "crates/hotsheet-remotes",
 ]
 
 [workspace.package]
@@ -111,3 +112,4 @@ hotsheet-notify = { path = "crates/hotsheet-notify" }
 hotsheet-resource-claims = { path = "crates/hotsheet-resource-claims" }
 hotsheet-jobs = { path = "crates/hotsheet-jobs" }
 hotsheet-http = { path = "crates/hotsheet-http" }
+hotsheet-remotes = { path = "crates/hotsheet-remotes" }

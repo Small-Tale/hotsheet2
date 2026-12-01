@@ -1780,7 +1780,7 @@ mod core_backend {
     /// server's watcher still picks up whatever this writes. Time + id minting go
     /// through injected closures so tests can be deterministic.
     pub struct CoreBackend {
-        remote_runtime: Option<Arc<hotsheet_cli::remote_servers::RemoteRuntime>>,
+        remote_runtime: Option<Arc<hotsheet_remotes::RemoteRuntime>>,
         orchestration_runtime: Option<Arc<hotsheet_cli::orchestration::OrchestrationRuntime>>,
         store: FsStore,
         /// Explicit project identity for checkout-scoped calls. Store-only/serverless
@@ -1925,17 +1925,12 @@ mod core_backend {
             self
         }
 
-        pub fn with_remote_runtime(
-            mut self,
-            runtime: hotsheet_cli::remote_servers::RemoteRuntime,
-        ) -> Self {
+        pub fn with_remote_runtime(mut self, runtime: hotsheet_remotes::RemoteRuntime) -> Self {
             self.remote_runtime = Some(Arc::new(runtime));
             self
         }
 
-        fn remote_runtime(
-            &self,
-        ) -> Result<Arc<hotsheet_cli::remote_servers::RemoteRuntime>, BackendError> {
+        fn remote_runtime(&self) -> Result<Arc<hotsheet_remotes::RemoteRuntime>, BackendError> {
             if let Some(runtime) = &self.remote_runtime {
                 return Ok(Arc::clone(runtime));
             }
@@ -1948,9 +1943,7 @@ mod core_backend {
                     status: Some(500),
                     message: "machine registry home is unavailable".into(),
                 })?;
-            Ok(Arc::new(hotsheet_cli::remote_servers::RemoteRuntime::live(
-                home,
-            )))
+            Ok(Arc::new(hotsheet_remotes::RemoteRuntime::live(home)))
         }
 
         pub fn with_orchestration_runtime(

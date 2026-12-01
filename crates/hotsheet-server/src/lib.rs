@@ -281,7 +281,7 @@ type LiveProviderCache = Arc<
 pub struct AppState {
     /// Wakes the checkout-local command recurrence loop after schedule edits.
     pub(crate) command_schedule_kick: Arc<tokio::sync::Notify>,
-    remote_runtime: Option<Arc<hotsheet_cli::remote_servers::RemoteRuntime>>,
+    remote_runtime: Option<Arc<hotsheet_remotes::RemoteRuntime>>,
     orchestration_runtime: Option<Arc<hotsheet_cli::orchestration::OrchestrationRuntime>>,
     /// HS2-H1CSSN: this server's orchestration loops and threads, stopped and joined at
     /// shutdown. Every runtime the server builds starts its threads under it.
@@ -1008,10 +1008,7 @@ impl AppState {
     }
 
     /// Explicit remote ports for isolated credential/transport tests (HS2-1Y45MZ).
-    pub fn with_remote_runtime(
-        mut self,
-        runtime: hotsheet_cli::remote_servers::RemoteRuntime,
-    ) -> Self {
+    pub fn with_remote_runtime(mut self, runtime: hotsheet_remotes::RemoteRuntime) -> Self {
         self.remote_runtime = Some(Arc::new(runtime));
         self
     }

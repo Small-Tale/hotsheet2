@@ -42,6 +42,18 @@ Key modules:
   manager and permission bridge. [05-ai-tool-plugins.md](05-ai-tool-plugins.md).
 - **coord** — claim/lease primitive for distributed drain.
 
+### hotsheet-remotes (shared library)
+
+The CLI, HTTP service, and serverless MCP call the same live remote adapter
+(HS2-NSA1V8). It owns authenticated HTTP and TLS transport, remote discovery,
+pairing, and machine reads. The registry, credential and identity types, and
+transport contracts live in the network-free `hotsheet-ticketing` crate.
+Clap dispatch, HTTP routing, MCP routing, and the host's pairing authority
+live in their own adapters.
+
+The CLI library retains its public `remote_servers` re-export while remaining
+workflows move to their shared owners under HS2-JK8Z75.
+
 ### hotsheet-server (binary)
 
 A thin `axum`/`tokio` process that wraps the core and exposes:

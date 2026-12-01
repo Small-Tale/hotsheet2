@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use hotsheet_cli::remote_servers::{MtlsRemoteTransport, RemoteRuntime};
+use hotsheet_remotes::{MtlsRemoteTransport, RemoteRuntime};
 use hotsheet_server::{AppState, app};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::remote_servers::{RemoteCredentials, RemoteIdentity, RemoteRegistry};

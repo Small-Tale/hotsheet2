@@ -6,7 +6,7 @@ mod support;
 mod fixture_program;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use hotsheet_cli::remote_servers::MtlsRemoteTransport;
+use hotsheet_remotes::MtlsRemoteTransport;
 use hotsheet_server::app;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::FsStore;

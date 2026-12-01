@@ -4,7 +4,7 @@
 //! not have open is refused; a repeat is the same project. Synthetic projects only.
 use super::orchestration::{api, configured_owner, shared_runtime};
 use super::*;
-use hotsheet_cli::remote_servers::MtlsRemoteTransport;
+use hotsheet_remotes::MtlsRemoteTransport;
 use hotsheet_ticketing::remote_servers::{RemoteCheckoutTransport, RemoteCredentials};
 use hotsheet_tls::{DeviceRole, init_ca, issue_device, set_device_role};
 

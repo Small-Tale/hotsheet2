@@ -5,8 +5,8 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use hotsheet_cli::remote_servers::machine::{MachineError, MachineQuery};
-use hotsheet_cli::remote_servers::{PeerSession, RemoteRuntime};
+use hotsheet_remotes::machine::{MachineError, MachineQuery};
+use hotsheet_remotes::{PeerSession, RemoteRuntime};
 use hotsheet_ticketing::remote_servers::{
     MAX_REMOTE_CHECKOUTS, RegisterRemote, RemoteCheckout, RemoteCheckoutState, RemoteDiscovery,
     RemoteError, RemoteIdentity, RemoteSource, RemoteView, ReviewRemote, RevokeRemote,

@@ -506,7 +506,7 @@ impl OrchestrationRuntime {
             checkouts,
             providers,
             Arc::new(hotsheet_ticketing::OsKeychain::at(home)),
-            Arc::new(crate::remote_servers::MtlsRemoteTransport),
+            Arc::new(hotsheet_remotes::MtlsRemoteTransport),
             identity.server_id,
         )
         // HS2-J8PRTV: a headless process asks the server running on this machine.

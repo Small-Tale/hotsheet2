@@ -1117,6 +1117,7 @@ dependencies = [
  "hotsheet-notify",
  "hotsheet-plugins",
  "hotsheet-process-journal",
+ "hotsheet-remotes",
  "hotsheet-resource-claims",
  "hotsheet-sync",
  "hotsheet-terminals",
@@ -1218,6 +1219,7 @@ dependencies = [
  "hotsheet-http",
  "hotsheet-model",
  "hotsheet-plugins",
+ "hotsheet-remotes",
  "hotsheet-resource-claims",
  "hotsheet-sync",
  "hotsheet-ticketing",
@@ -1306,6 +1308,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotsheet-remotes"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "hotsheet-http",
+ "hotsheet-sync",
+ "hotsheet-ticketing",
+ "hotsheet-tls",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ulid",
+ "ureq",
+ "webpki-roots 1.0.12",
+]
+
+[[package]]
 name = "hotsheet-resource-claims"
 version = "0.0.0"
 dependencies = [
@@ -1350,6 +1371,7 @@ dependencies = [
  "hotsheet-notify",
  "hotsheet-plugins",
  "hotsheet-process-journal",
+ "hotsheet-remotes",
  "hotsheet-resource-claims",
  "hotsheet-sync",
  "hotsheet-terminals",
