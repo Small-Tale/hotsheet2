@@ -17,6 +17,26 @@ it(
     vi.stubEnv('HOTSHEET_NATIVE_SECRETS', 'deny');
     const servers: Awaited<ReturnType<typeof realTicketServer>>[] = [];
     let stop: (() => void) | undefined;
+    const trace: Record<'startup' | 'firstEdit' | 'restart' | 'lastEdit', Record<string, unknown>[]> = {
+      startup: [],
+      firstEdit: [],
+      restart: [],
+      lastEdit: [],
+    };
+    let tracePhase: keyof typeof trace = 'startup';
+    const epochs = new Map<string, number>();
+    const record = (route: string, fields: () => Record<string, unknown>, phase: keyof typeof trace = tracePhase) => {
+      if (trace[phase].length < 16) trace[phase].push({ route, ...fields() });
+    };
+    const pageEvidence = ({ cursor, epoch, events }: PollResponse) => {
+      if (epoch !== undefined && !epochs.has(epoch)) epochs.set(epoch, epochs.size + 1);
+      return {
+        cursor,
+        epoch: epoch === undefined ? null : epochs.get(epoch),
+        events: events.slice(0, 8).map(({ kind, cursor }) => ({ kind, cursor })),
+      };
+    };
+    const diagnostic = () => `Restart refresh trace (up to 16 observations per phase) ${JSON.stringify(trace)}`;
     try {
       const original = await realTicketServer({ features: 'defaults' });
       servers.push(original);
@@ -41,6 +61,7 @@ it(
             if (!response.ok) throw new Error(`Fixture poll failed with ${response.status}`);
             const page = parsePollResponse(await response.json());
             polls.push({ server: url, since, page });
+            record('poll', () => ({ since, ...pageEvidence(page) }));
             return page;
           },
           changeWebSocketUrl: () => {
@@ -50,13 +71,38 @@ it(
             return socket.toString();
           },
         },
-        openWebSocket: (url) => new Socket(url) as unknown as WebSocket,
-        retryMs: 50,
-        refresh: async () => {
-          titles.push((await active.request<{ title: string }>(path)).title);
+        openWebSocket: (url) => {
+          const socket = new Socket(url);
+          socket.on('message', (data) => {
+            record('socket', () => {
+              const raw = Buffer.isBuffer(data) ? data.toString('utf8') : data;
+              if (typeof raw !== 'string') return { kind: 'unparsed' };
+              if (raw === 'overflow') return { kind: 'overflow' };
+              try {
+                const { kind, cursor } = JSON.parse(raw) as Pick<PollResponse['events'][number], 'kind' | 'cursor'>;
+                return {
+                  kind: typeof kind === 'string' ? kind : 'unknown',
+                  cursor: Number.isSafeInteger(cursor) ? cursor : null,
+                };
+              } catch {
+                return { kind: 'unparsed' };
+              }
+            });
+          });
+          return socket as unknown as WebSocket;
         },
-        onResync: (reason) => {
+        retryMs: 50,
+        onEvents: async (page) => {
+          record('delivered', () => pageEvidence(page));
+        },
+        refresh: async () => {
+          const phase = tracePhase;
+          titles.push((await active.request<{ title: string }>(path)).title);
+          record('refresh', () => ({ count: titles.length }), phase);
+        },
+        onResync: (reason, cursor) => {
           resyncs.push(reason);
+          record('resync', () => ({ reason, cursor }));
         },
       });
       await vi.waitFor(
@@ -65,16 +111,18 @@ it(
         },
         { timeout: 10_000 },
       );
+      tracePhase = 'firstEdit';
       await original.request(path, 'PATCH', { title: 'Before shutdown' });
       await vi.waitFor(
         () => {
-          expect(titles).toEqual(['Before shutdown']);
+          expect(titles, diagnostic()).toEqual(['Before shutdown']);
         },
         { timeout: 10_000 },
       );
       const before = await original.request<PollResponse>('/ws/poll?timeout_ms=0');
 
       // Start a fresh process over the same ticket files with a mutation made before startup.
+      tracePhase = 'restart';
       const replacement = await realTicketServer({
         features: 'defaults',
         seed: async ({ cli, env, root, store }) => {
@@ -100,7 +148,7 @@ it(
       await original.stop();
       await vi.waitFor(
         () => {
-          expect(titles).toEqual(['Before shutdown', 'Offline edit']);
+          expect(titles, diagnostic()).toEqual(['Before shutdown', 'Offline edit']);
         },
         { timeout: 10_000 },
       );
@@ -108,18 +156,19 @@ it(
       expect(firstReplay).toMatchObject({ page: { epoch: after.epoch, events: [] } });
       // The old socket can still deliver shutdown events after the earlier snapshot.
       expect(firstReplay?.since).toBeGreaterThanOrEqual(before.cursor);
-      expect(resyncs).toEqual(['initial', 'overflow']);
+      expect(resyncs, diagnostic()).toEqual(['initial', 'overflow']);
 
+      tracePhase = 'lastEdit';
       await replacement.request(path, 'PATCH', { title: 'Live edit after restart' });
       await vi.waitFor(
         () => {
-          expect(titles).toEqual(['Before shutdown', 'Offline edit', 'Live edit after restart']);
+          expect(titles, diagnostic()).toEqual(['Before shutdown', 'Offline edit', 'Live edit after restart']);
         },
         {
           timeout: 10_000,
         },
       );
-      expect(resyncs).toEqual(['initial', 'overflow']);
+      expect(resyncs, diagnostic()).toEqual(['initial', 'overflow']);
     } finally {
       stop?.();
       try {
