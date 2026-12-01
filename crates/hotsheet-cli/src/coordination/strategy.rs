@@ -10,9 +10,34 @@
 //! ([`STRATEGY_POLICY_SETTING`]); every non-default strategy carries a recorded reason,
 //! because such strategies deviate from shared rules such as `push-per-ticket`.
 
-use anyhow::{Result, bail, ensure};
-use hotsheet_ticketing::{Scope, Settings};
+use std::io;
+
+use hotsheet_ticketing::{Scope, Settings, settings::SettingsError};
 use serde::{Deserialize, Serialize};
+
+/// Failures shared by integration and development strategy policy (HS2-KT24W3).
+#[derive(Debug, thiserror::Error)]
+pub enum StrategyPolicyError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("{0}")]
+    Unsupported(String),
+    #[error("invalid {key} setting: {error}")]
+    InvalidSetting {
+        key: &'static str,
+        error: serde_json::Error,
+    },
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Serialization(#[from] serde_json::Error),
+}
+
+pub(super) type PolicyResult<T> = Result<T, StrategyPolicyError>;
 
 /// Shared project settings key holding the [`StrategyPolicy`].
 pub const STRATEGY_POLICY_SETTING: &str = "integration_strategies";
@@ -129,15 +154,15 @@ impl IntegrationStrategy {
         *self == Self::Serial
     }
 
-    pub fn parse(raw: &str) -> Result<Self> {
+    pub fn parse(raw: &str) -> PolicyResult<Self> {
         Self::ALL
             .into_iter()
             .find(|strategy| strategy.name() == raw)
             .ok_or_else(|| {
-                anyhow::anyhow!(
+                StrategyPolicyError::Invalid(format!(
                     "unknown integration strategy {raw}; known strategies: {}",
                     Self::ALL.map(Self::name).join(", ")
-                )
+                ))
             })
     }
 }
@@ -176,28 +201,31 @@ pub const DEFAULT_STAGING_BRANCH: &str = "integration";
 
 /// A staging branch is one plain, integrator-owned branch name: never `main`, and nothing
 /// Git would read as a revision expression.
-pub fn validate_staging_branch(name: &str) -> Result<()> {
-    ensure!(
-        !name.is_empty()
-            && name.len() <= 100
-            && name
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_alphanumeric())
-            && name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
-            && !name.contains("..")
-            && !name.contains("//")
-            && !name.ends_with('/')
-            && !name.ends_with('.')
-            && !name.ends_with(".lock"),
-        "staging branch must be a plain branch name of ASCII letters, digits, '-', '_', '.' or '/'"
-    );
-    ensure!(
-        name != "main" && name != "HEAD",
-        "the staging branch must not be main"
-    );
+pub fn validate_staging_branch(name: &str) -> PolicyResult<()> {
+    if name.is_empty()
+        || name.len() > 100
+        || !name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+        || name.contains("..")
+        || name.contains("//")
+        || name.ends_with('/')
+        || name.ends_with('.')
+        || name.ends_with(".lock")
+    {
+        return Err(StrategyPolicyError::Invalid(
+            "staging branch must be a plain branch name of ASCII letters, digits, '-', '_', '.' or '/'".into(),
+        ));
+    }
+    if name == "main" || name == "HEAD" {
+        return Err(StrategyPolicyError::Invalid(
+            "the staging branch must not be main".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -221,15 +249,17 @@ impl Default for CircuitBreaker {
 }
 
 impl CircuitBreaker {
-    pub fn validate(&self) -> Result<()> {
-        ensure!(
-            (1..=100).contains(&self.max_red_batches),
-            "circuit breaker max_red_batches must be 1-100"
-        );
-        ensure!(
-            (1..=10_080).contains(&self.max_red_minutes),
-            "circuit breaker max_red_minutes must be 1-10080"
-        );
+    pub fn validate(&self) -> PolicyResult<()> {
+        if !(1..=100).contains(&self.max_red_batches) {
+            return Err(StrategyPolicyError::Invalid(
+                "circuit breaker max_red_batches must be 1-100".into(),
+            ));
+        }
+        if !(1..=10_080).contains(&self.max_red_minutes) {
+            return Err(StrategyPolicyError::Invalid(
+                "circuit breaker max_red_minutes must be 1-10080".into(),
+            ));
+        }
         Ok(())
     }
 }
@@ -260,44 +290,50 @@ impl StrategyPolicy {
         }
     }
 
-    pub fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> PolicyResult<()> {
         let mut seen = std::collections::BTreeSet::new();
         for entry in &self.allowed {
-            ensure!(
-                !entry.strategy.is_serial(),
-                "serial is always allowed; do not list it"
-            );
-            ensure!(
-                seen.insert(entry.strategy),
-                "integration strategy {} is listed more than once",
-                entry.strategy
-            );
+            if entry.strategy.is_serial() {
+                return Err(StrategyPolicyError::Invalid(
+                    "serial is always allowed; do not list it".into(),
+                ));
+            }
+            if !seen.insert(entry.strategy) {
+                return Err(StrategyPolicyError::Invalid(format!(
+                    "integration strategy {} is listed more than once",
+                    entry.strategy
+                )));
+            }
             let reason = entry.reason.trim();
-            ensure!(
-                !reason.is_empty() && reason.chars().count() <= MAX_REASON_CHARS,
-                "allowing integration strategy {} requires a reason of 1-{MAX_REASON_CHARS} characters",
-                entry.strategy
-            );
+            if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+                return Err(StrategyPolicyError::Invalid(format!(
+                    "allowing integration strategy {} requires a reason of 1-{MAX_REASON_CHARS} characters",
+                    entry.strategy
+                )));
+            }
             if let Some(breaker) = &entry.circuit_breaker {
-                ensure!(
-                    entry.strategy.rules().batch_integration,
-                    "only the batch and ci-staged strategies have a circuit breaker"
-                );
+                if !entry.strategy.rules().batch_integration {
+                    return Err(StrategyPolicyError::Invalid(
+                        "only the batch and ci-staged strategies have a circuit breaker".into(),
+                    ));
+                }
                 breaker.validate()?;
             }
             if let Some(branch) = &entry.staging_branch {
-                ensure!(
-                    entry.strategy.rules().staged_integration,
-                    "only the ci-staged strategy has a staging branch"
-                );
+                if !entry.strategy.rules().staged_integration {
+                    return Err(StrategyPolicyError::Invalid(
+                        "only the ci-staged strategy has a staging branch".into(),
+                    ));
+                }
                 validate_staging_branch(branch)?;
             }
         }
-        ensure!(
-            self.is_allowed(self.default),
-            "default integration strategy {} must be serial or an allowed strategy",
-            self.default
-        );
+        if !self.is_allowed(self.default) {
+            return Err(StrategyPolicyError::Invalid(format!(
+                "default integration strategy {} must be serial or an allowed strategy",
+                self.default
+            )));
+        }
         Ok(())
     }
 
@@ -332,38 +368,44 @@ impl StrategyPolicy {
     /// The strategy a new integrator generation runs under: the explicit request, else the
     /// project default. Refused when the project does not allow it or this executable does
     /// not implement it.
-    pub fn resolve(&self, requested: Option<IntegrationStrategy>) -> Result<IntegrationStrategy> {
+    pub fn resolve(
+        &self,
+        requested: Option<IntegrationStrategy>,
+    ) -> PolicyResult<IntegrationStrategy> {
         let strategy = requested.unwrap_or(self.default);
-        ensure!(
-            self.is_allowed(strategy),
-            "integration strategy {strategy} is not allowed by this project; allow it with \
-             `coordination strategy-allow --strategy {strategy} --reason <why>`"
-        );
+        if !self.is_allowed(strategy) {
+            return Err(StrategyPolicyError::Conflict(format!(
+                "integration strategy {strategy} is not allowed by this project; allow it with \
+                 `coordination strategy-allow --strategy {strategy} --reason <why>`"
+            )));
+        }
         let descriptor = strategy.descriptor();
         if !descriptor.implemented {
-            bail!(
+            return Err(StrategyPolicyError::Unsupported(format!(
                 "integration strategy {strategy} is not implemented by this executable yet ({}); use serial",
                 descriptor.ticket
-            );
+            )));
         }
         Ok(strategy)
     }
 
     /// Read the committed project policy. Strategies are a project decision, so a
     /// machine-local or global value is never consulted.
-    pub fn read(settings: &Settings) -> Result<Self> {
+    pub fn read(settings: &Settings) -> PolicyResult<Self> {
         let Some(value) = settings.get(STRATEGY_POLICY_SETTING, Scope::Shared)? else {
             return Ok(Self::default());
         };
-        let policy: Self = serde_json::from_value(value).map_err(|error| {
-            anyhow::anyhow!("invalid {STRATEGY_POLICY_SETTING} setting: {error}")
-        })?;
+        let policy: Self =
+            serde_json::from_value(value).map_err(|error| StrategyPolicyError::InvalidSetting {
+                key: STRATEGY_POLICY_SETTING,
+                error,
+            })?;
         policy.validate()?;
         Ok(policy)
     }
 
     /// Validate and replace the committed project policy.
-    pub fn write(&self, settings: &Settings) -> Result<()> {
+    pub fn write(&self, settings: &Settings) -> PolicyResult<()> {
         self.validate()?;
         // HS2-BF79YX: changing the integration allowlist must not leave a
         // selected project development preset pointing at a forbidden mode.
@@ -382,7 +424,7 @@ impl StrategyPolicy {
     }
 
     /// Allow (or re-justify) a non-default strategy.
-    pub fn allow(&mut self, strategy: IntegrationStrategy, reason: &str) -> Result<()> {
+    pub fn allow(&mut self, strategy: IntegrationStrategy, reason: &str) -> PolicyResult<()> {
         self.allow_with_breaker(strategy, reason, None)
     }
 
@@ -394,7 +436,7 @@ impl StrategyPolicy {
         reason: &str,
         circuit_breaker: Option<CircuitBreaker>,
         staging_branch: Option<String>,
-    ) -> Result<()> {
+    ) -> PolicyResult<()> {
         self.allow_with_breaker(strategy, reason, circuit_breaker)?;
         if staging_branch.is_some()
             && let Some(entry) = self.allowed.iter_mut().find(|e| e.strategy == strategy)
@@ -411,11 +453,12 @@ impl StrategyPolicy {
         strategy: IntegrationStrategy,
         reason: &str,
         circuit_breaker: Option<CircuitBreaker>,
-    ) -> Result<()> {
-        ensure!(
-            !strategy.is_serial(),
-            "serial is always allowed; do not list it"
-        );
+    ) -> PolicyResult<()> {
+        if strategy.is_serial() {
+            return Err(StrategyPolicyError::Invalid(
+                "serial is always allowed; do not list it".into(),
+            ));
+        }
         let existing = self.allowed.iter().find(|entry| entry.strategy == strategy);
         let kept = existing.and_then(|entry| entry.circuit_breaker);
         let kept_branch = existing.and_then(|entry| entry.staging_branch.clone());
@@ -430,20 +473,22 @@ impl StrategyPolicy {
     }
 
     /// Withdraw a strategy. The current default cannot be withdrawn.
-    pub fn disallow(&mut self, strategy: IntegrationStrategy) -> Result<()> {
-        ensure!(
-            !strategy.is_serial(),
-            "serial is always allowed and cannot be withdrawn"
-        );
-        ensure!(
-            self.default != strategy,
-            "{strategy} is the project default; set another default first"
-        );
+    pub fn disallow(&mut self, strategy: IntegrationStrategy) -> PolicyResult<()> {
+        if strategy.is_serial() {
+            return Err(StrategyPolicyError::Invalid(
+                "serial is always allowed and cannot be withdrawn".into(),
+            ));
+        }
+        if self.default == strategy {
+            return Err(StrategyPolicyError::Conflict(format!(
+                "{strategy} is the project default; set another default first"
+            )));
+        }
         self.allowed.retain(|entry| entry.strategy != strategy);
         self.validate()
     }
 
-    pub fn set_default(&mut self, strategy: IntegrationStrategy) -> Result<()> {
+    pub fn set_default(&mut self, strategy: IntegrationStrategy) -> PolicyResult<()> {
         self.default = strategy;
         self.validate()
     }
@@ -467,7 +512,7 @@ impl StrategyRequest {
         policy: &StrategyPolicy,
         requested: Option<IntegrationStrategy>,
         all_participants_upgraded: bool,
-    ) -> Result<Self> {
+    ) -> PolicyResult<Self> {
         Ok(Self {
             requested: requested.map(|s| policy.resolve(Some(s))).transpose()?,
             default: policy.resolve(None)?,

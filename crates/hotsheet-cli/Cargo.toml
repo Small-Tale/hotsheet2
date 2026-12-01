@@ -32,6 +32,7 @@ hotsheet-tls.workspace = true
 hotsheet-terminals.workspace = true
 clap.workspace = true
 anyhow.workspace = true
+thiserror.workspace = true
 ulid.workspace = true
 semver = "1.0"
 serde.workspace = true

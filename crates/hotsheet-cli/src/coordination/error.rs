@@ -3,6 +3,8 @@
 use hotsheet_ticketing::{StoreError, settings::SettingsError};
 use std::{fmt, io};
 
+use super::strategy::StrategyPolicyError;
+
 #[derive(Debug)]
 pub enum CoordinationError {
     Invalid(String),
@@ -73,6 +75,31 @@ impl CoordinationError {
             _ => Self::Conflict(message),
         }
     }
+
+    fn settings(error: &SettingsError, message: String) -> Self {
+        match error {
+            SettingsError::Io(_) => Self::Storage(message),
+            SettingsError::Parse { .. } | SettingsError::Invalid { .. } => Self::Corrupt(message),
+            SettingsError::UpgradeRequired { .. } => Self::UnsupportedVersion(message),
+            SettingsError::Refused { .. } => Self::Conflict(message),
+        }
+    }
+
+    fn io(error: &io::Error, message: String) -> Self {
+        if error.kind() == io::ErrorKind::NotFound {
+            Self::NotFound(message)
+        } else {
+            Self::Storage(message)
+        }
+    }
+
+    fn json(error: &serde_json::Error, message: String) -> Self {
+        if error.is_io() {
+            Self::Storage(message)
+        } else {
+            Self::Corrupt(message)
+        }
+    }
 }
 
 impl From<StoreError> for CoordinationError {
@@ -91,29 +118,28 @@ impl From<anyhow::Error> for CoordinationError {
         if let Some(error) = error.downcast_ref::<StoreError>() {
             return Self::store(error, message);
         }
-        if let Some(error) = error.downcast_ref::<SettingsError>() {
+        // HS2-KT24W3: the Worker snapshot still crosses this adapter. Its older
+        // strategy policy refusals surfaced as conflicts, while source errors
+        // retained their store-specific transport classifications.
+        if let Some(error) = error.downcast_ref::<StrategyPolicyError>() {
             return match error {
-                SettingsError::Io(_) => Self::Storage(message),
-                SettingsError::Parse { .. } | SettingsError::Invalid { .. } => {
-                    Self::Corrupt(message)
-                }
-                SettingsError::UpgradeRequired { .. } => Self::UnsupportedVersion(message),
-                _ => Self::Conflict(message),
+                StrategyPolicyError::Settings(error) => Self::settings(error, message),
+                StrategyPolicyError::Io(error) => Self::io(error, message),
+                StrategyPolicyError::Serialization(error) => Self::json(error, message),
+                StrategyPolicyError::Invalid(_)
+                | StrategyPolicyError::Conflict(_)
+                | StrategyPolicyError::Unsupported(_)
+                | StrategyPolicyError::InvalidSetting { .. } => Self::Conflict(message),
             };
+        }
+        if let Some(error) = error.downcast_ref::<SettingsError>() {
+            return Self::settings(error, message);
         }
         if let Some(error) = error.downcast_ref::<io::Error>() {
-            return if error.kind() == io::ErrorKind::NotFound {
-                Self::NotFound(message)
-            } else {
-                Self::Storage(message)
-            };
+            return Self::io(error, message);
         }
         if let Some(error) = error.downcast_ref::<serde_json::Error>() {
-            return if error.is_io() {
-                Self::Storage(message)
-            } else {
-                Self::Corrupt(message)
-            };
+            return Self::json(error, message);
         }
         // HS2-R745NB: private coordination still contains untyped policy refusals.
         // Preserve their current conflict response until each producer is migrated.
@@ -175,6 +201,54 @@ mod tests {
             assert_eq!(error.code(), code);
             assert_eq!(error.status(), status);
             assert!(!error.to_string().starts_with(&format!("{code}:")));
+        }
+    }
+
+    #[test]
+    fn hs2_kt24w3_worker_strategy_failures_keep_the_existing_status_and_text() {
+        let cases = [
+            (
+                StrategyPolicyError::Invalid("unknown development strategy synthetic".into()),
+                "conflict",
+                409,
+            ),
+            (
+                StrategyPolicyError::Unsupported("unsupported strategy version".into()),
+                "conflict",
+                409,
+            ),
+            (
+                StrategyPolicyError::InvalidSetting {
+                    key: "development_strategy",
+                    error: serde_json::from_slice::<serde_json::Value>(b"{").unwrap_err(),
+                },
+                "conflict",
+                409,
+            ),
+            (
+                StrategyPolicyError::Settings(SettingsError::UpgradeRequired {
+                    scope: "shared",
+                    found: "999".into(),
+                    supported: 2,
+                }),
+                "unsupported_version",
+                426,
+            ),
+            (
+                StrategyPolicyError::Io(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "synthetic launch denial",
+                )),
+                "storage",
+                503,
+            ),
+        ];
+        for (error, code, status) in cases {
+            let diagnostic = error.to_string();
+            let mapped = CoordinationError::from(anyhow::Error::from(error));
+            assert_eq!(mapped.to_string(), diagnostic);
+            assert_eq!(mapped.code(), code);
+            assert_eq!(mapped.status(), status);
         }
     }
 }

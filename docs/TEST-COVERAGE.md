@@ -4093,6 +4093,12 @@ HS2-F6JFZ3 pins the status and code mapping in
 `crates/hotsheet-cli/src/coordination/error.rs # hs2_f6jfz3_codes_and_statuses_preserve_the_original_diagnostic`.
 The authenticated router and serverless MCP cases above distinguish malformed plan
 input, stale revision, missing source, newer state, corrupt state and storage I/O.
+HS2-KT24W3 adds typed strategy failures and preserves Worker status and diagnostics.
+`crates/hotsheet-cli/src/coordination/development_strategy_tests.rs # hs2_kt24w3_strategy_choices_and_settings_keep_typed_diagnostics`
+covers unknown and incompatible choices, unsupported versions and malformed settings.
+`crates/hotsheet-cli/src/coordination/error.rs # hs2_kt24w3_worker_strategy_failures_keep_the_existing_status_and_text`
+pins the existing Worker mapping. `crates/hotsheet-cli/tests/development_strategy.rs`
+exercises the same policy with the headless CLI.
 
 ### Pruning merge-pending branches (HS2-ZTG8FD)
 

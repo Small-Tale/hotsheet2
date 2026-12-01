@@ -6,11 +6,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use anyhow::{Result, ensure};
 use hotsheet_ticketing::{Scope, Settings};
 use serde::{Deserialize, Serialize};
 
-use super::strategy::{IntegrationStrategy, StrategyPolicy, validate_staging_branch};
+use super::strategy::{
+    IntegrationStrategy, PolicyResult, StrategyPolicy, StrategyPolicyError, validate_staging_branch,
+};
 
 pub const DEVELOPMENT_POLICY_SETTING: &str = "development_strategy";
 pub const DEVELOPMENT_POLICY_VERSION: u32 = 2;
@@ -125,61 +126,75 @@ pub struct CustomDevelopmentStrategy {
 }
 
 impl CustomDevelopmentStrategy {
-    fn validate(&self, integration_policy: &StrategyPolicy) -> Result<()> {
-        ensure!(
-            self.local_gate != LocalGate::BestEffort,
-            "the best-effort local gate belongs to the CI First preset; select --preset ci-first"
-        );
-        ensure!(
-            self.ci_gate == "CI",
-            "custom development strategy requires the connected CI gate; this checkout supports only CI"
-        );
-        ensure!(
-            self.budget_minutes
-                .is_none_or(|minutes| (1..=1_440).contains(&minutes)),
-            "custom local budget must be 1-1440 minutes"
-        );
-        ensure!(
-            self.minimum_tier != RiskTier::T2 || self.budget_minutes.is_none(),
-            "a T2 minimum cannot have a local time budget"
-        );
-        ensure!(
-            self.local_gate != LocalGate::FullLocal || self.budget_minutes.is_none(),
-            "a full local gate cannot have a time budget"
-        );
-        ensure!(
-            self.green_main_goal_minutes
-                .is_none_or(|minutes| (1..=10_080).contains(&minutes)),
-            "custom green-main goal must be 1-10080 minutes"
-        );
+    fn validate(&self, integration_policy: &StrategyPolicy) -> PolicyResult<()> {
+        if self.local_gate == LocalGate::BestEffort {
+            return Err(StrategyPolicyError::Invalid(
+                "the best-effort local gate belongs to the CI First preset; select --preset ci-first".into(),
+            ));
+        }
+        if self.ci_gate != "CI" {
+            return Err(StrategyPolicyError::Invalid(
+                "custom development strategy requires the connected CI gate; this checkout supports only CI".into(),
+            ));
+        }
+        if self
+            .budget_minutes
+            .is_some_and(|minutes| !(1..=1_440).contains(&minutes))
+        {
+            return Err(StrategyPolicyError::Invalid(
+                "custom local budget must be 1-1440 minutes".into(),
+            ));
+        }
+        if self.minimum_tier == RiskTier::T2 && self.budget_minutes.is_some() {
+            return Err(StrategyPolicyError::Invalid(
+                "a T2 minimum cannot have a local time budget".into(),
+            ));
+        }
+        if self.local_gate == LocalGate::FullLocal && self.budget_minutes.is_some() {
+            return Err(StrategyPolicyError::Invalid(
+                "a full local gate cannot have a time budget".into(),
+            ));
+        }
+        if self
+            .green_main_goal_minutes
+            .is_some_and(|minutes| !(1..=10_080).contains(&minutes))
+        {
+            return Err(StrategyPolicyError::Invalid(
+                "custom green-main goal must be 1-10080 minutes".into(),
+            ));
+        }
         if self.integration == IntegrationStrategy::CiStaged {
             let branch = self.staging_branch.as_deref().ok_or_else(|| {
-                anyhow::anyhow!("ci-staged custom strategy requires a staging branch")
+                StrategyPolicyError::Invalid(
+                    "ci-staged custom strategy requires a staging branch".into(),
+                )
             })?;
             validate_staging_branch(branch)?;
-            ensure!(
-                branch == integration_policy.staging_branch(),
-                "custom staging branch must match the allowed integration strategy branch"
-            );
-        } else {
-            ensure!(
-                self.staging_branch.is_none(),
-                "only ci-staged custom strategies have a staging branch"
-            );
+            if branch != integration_policy.staging_branch() {
+                return Err(StrategyPolicyError::Conflict(
+                    "custom staging branch must match the allowed integration strategy branch"
+                        .into(),
+                ));
+            }
+        } else if self.staging_branch.is_some() {
+            return Err(StrategyPolicyError::Invalid(
+                "only ci-staged custom strategies have a staging branch".into(),
+            ));
         }
-        ensure!(
-            matches!(
-                (self.integration, self.red_ci_recovery),
-                (
-                    IntegrationStrategy::Serial,
-                    RedCiRecovery::AttributeAndRetry
-                ) | (
-                    IntegrationStrategy::Batch | IntegrationStrategy::CiStaged,
-                    RedCiRecovery::FallbackToSerial
-                )
-            ),
-            "custom red-CI recovery must match the integration strategy: serial attributes and retries; batch and ci-staged fall back to serial through their circuit breaker"
-        );
+        if !matches!(
+            (self.integration, self.red_ci_recovery),
+            (
+                IntegrationStrategy::Serial,
+                RedCiRecovery::AttributeAndRetry
+            ) | (
+                IntegrationStrategy::Batch | IntegrationStrategy::CiStaged,
+                RedCiRecovery::FallbackToSerial
+            )
+        ) {
+            return Err(StrategyPolicyError::Invalid(
+                "custom red-CI recovery must match the integration strategy: serial attributes and retries; batch and ci-staged fall back to serial through their circuit breaker".into(),
+            ));
+        }
         integration_policy.resolve(Some(self.integration))?;
         Ok(())
     }
@@ -262,50 +277,60 @@ pub struct DevelopmentReport {
 }
 
 impl DevelopmentPolicy {
-    pub fn validate(&self) -> Result<()> {
-        ensure!(
-            self.version == 1 || self.version == DEVELOPMENT_POLICY_VERSION,
-            "development strategy version {} is unsupported; expected 1 or {}",
-            self.version,
-            DEVELOPMENT_POLICY_VERSION
-        );
-        ensure!(
-            (1..=10_080).contains(&self.green_main_goal_minutes),
-            "green-main goal must be 1-10080 minutes"
-        );
-        ensure!(
-            self.best_effort_budget_minutes
-                .is_none_or(|minutes| (1..=1_440).contains(&minutes)),
-            "best-effort local budget must be 1-1440 minutes"
-        );
-        ensure!(
-            self.version != 1 || (self.default_custom.is_none() && self.custom.is_empty()),
-            "version 1 development policy cannot contain custom strategies; use version 2"
-        );
-        ensure!(
-            self.custom.len() <= 20,
-            "at most 20 custom strategies are supported"
-        );
-        for name in self.custom.keys() {
-            ensure!(
-                (1..=40).contains(&name.len())
-                    && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-                    && name
-                        .bytes()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-                    && !name.ends_with('-')
-                    && !name.contains("--")
-                    && !DevelopmentPreset::ALL
-                        .iter()
-                        .any(|preset| preset.name() == name),
-                "custom strategy name {name:?} must be unique lower-case kebab-case, 1-40 characters"
-            );
+    pub fn validate(&self) -> PolicyResult<()> {
+        if self.version != 1 && self.version != DEVELOPMENT_POLICY_VERSION {
+            return Err(StrategyPolicyError::Unsupported(format!(
+                "development strategy version {} is unsupported; expected 1 or {}",
+                self.version, DEVELOPMENT_POLICY_VERSION
+            )));
         }
-        if let Some(name) = &self.default_custom {
-            ensure!(
-                self.custom.contains_key(name),
+        if !(1..=10_080).contains(&self.green_main_goal_minutes) {
+            return Err(StrategyPolicyError::Invalid(
+                "green-main goal must be 1-10080 minutes".into(),
+            ));
+        }
+        if self
+            .best_effort_budget_minutes
+            .is_some_and(|minutes| !(1..=1_440).contains(&minutes))
+        {
+            return Err(StrategyPolicyError::Invalid(
+                "best-effort local budget must be 1-1440 minutes".into(),
+            ));
+        }
+        if self.version == 1 && (self.default_custom.is_some() || !self.custom.is_empty()) {
+            return Err(StrategyPolicyError::Invalid(
+                "version 1 development policy cannot contain custom strategies; use version 2"
+                    .into(),
+            ));
+        }
+        if self.custom.len() > 20 {
+            return Err(StrategyPolicyError::Invalid(
+                "at most 20 custom strategies are supported".into(),
+            ));
+        }
+        for name in self.custom.keys() {
+            if !(1..=40).contains(&name.len())
+                || !name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                || !name
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+                || name.ends_with('-')
+                || name.contains("--")
+                || DevelopmentPreset::ALL
+                    .iter()
+                    .any(|preset| preset.name() == name)
+            {
+                return Err(StrategyPolicyError::Invalid(format!(
+                    "custom strategy name {name:?} must be unique lower-case kebab-case, 1-40 characters"
+                )));
+            }
+        }
+        if let Some(name) = &self.default_custom
+            && !self.custom.contains_key(name)
+        {
+            return Err(StrategyPolicyError::Invalid(format!(
                 "unknown default custom strategy {name}"
-            );
+            )));
         }
         Ok(())
     }
@@ -318,7 +343,7 @@ impl DevelopmentPolicy {
         integration_policy: &StrategyPolicy,
         session: Option<DevelopmentPreset>,
         ticket: Option<DevelopmentPreset>,
-    ) -> Result<DevelopmentSelection> {
+    ) -> PolicyResult<DevelopmentSelection> {
         self.resolve_named(
             integration_policy,
             session.map(DevelopmentPreset::name),
@@ -331,7 +356,7 @@ impl DevelopmentPolicy {
         integration_policy: &StrategyPolicy,
         session: Option<&str>,
         ticket: Option<&str>,
-    ) -> Result<DevelopmentSelection> {
+    ) -> PolicyResult<DevelopmentSelection> {
         self.validate()?;
         let (name, source) = match (ticket, session) {
             (Some(preset), _) => (preset, SelectionSource::Ticket),
@@ -351,11 +376,9 @@ impl DevelopmentPolicy {
             .copied()
             .find(|preset| preset.name() == name);
         let custom = if builtin.is_none() {
-            Some(
-                self.custom
-                    .get(name)
-                    .ok_or_else(|| anyhow::anyhow!("unknown development strategy {name}"))?,
-            )
+            Some(self.custom.get(name).ok_or_else(|| {
+                StrategyPolicyError::Invalid(format!("unknown development strategy {name}"))
+            })?)
         } else {
             None
         };
@@ -370,10 +393,10 @@ impl DevelopmentPolicy {
             integration_policy
                 .resolve(Some(builtin.expect("built-in selection").integration()))
                 .map_err(|error| {
-                    anyhow::anyhow!(
+                    StrategyPolicyError::Conflict(format!(
                         "development preset {} conflicts with project integration policy: {error}",
                         name
-                    )
+                    ))
                 })?
         };
         let ci_first = source != SelectionSource::UnconfiguredProject
@@ -406,7 +429,7 @@ impl DevelopmentPolicy {
         })
     }
 
-    pub fn report(&self, integration_policy: &StrategyPolicy) -> Result<DevelopmentReport> {
+    pub fn report(&self, integration_policy: &StrategyPolicy) -> PolicyResult<DevelopmentReport> {
         Ok(DevelopmentReport {
             policy: self.clone(),
             effective: self.resolve(integration_policy, None, None)?,
@@ -414,7 +437,7 @@ impl DevelopmentPolicy {
         })
     }
 
-    pub fn validate_against(&self, integration_policy: &StrategyPolicy) -> Result<()> {
+    pub fn validate_against(&self, integration_policy: &StrategyPolicy) -> PolicyResult<()> {
         self.resolve(integration_policy, None, None)?;
         for custom in self.custom.values() {
             custom.validate(integration_policy)?;
@@ -424,44 +447,50 @@ impl DevelopmentPolicy {
 
     /// The checked-in CI adapter supports only the GitHub `CI` workflow on a
     /// project with an origin. The staging branch is scratch and need not exist.
-    pub fn validate_project_capabilities(&self, project: &Path) -> Result<()> {
+    pub fn validate_project_capabilities(&self, project: &Path) -> PolicyResult<()> {
         if self.custom.is_empty() {
             return Ok(());
         }
         let workflow = project.join(".github/workflows/ci.yml");
         let source = std::fs::read_to_string(&workflow).map_err(|_| {
-            anyhow::anyhow!("custom development strategy requires a configured .github/workflows/ci.yml CI workflow")
+            StrategyPolicyError::Invalid(
+                "custom development strategy requires a configured .github/workflows/ci.yml CI workflow".into()
+            )
         })?;
-        ensure!(
-            source.lines().any(|line| line.trim() == "name: CI"),
-            "custom development strategy requires a CI workflow named CI"
-        );
+        if !source.lines().any(|line| line.trim() == "name: CI") {
+            return Err(StrategyPolicyError::Invalid(
+                "custom development strategy requires a CI workflow named CI".into(),
+            ));
+        }
         let origin = hotsheet_ticketing::git::launch("git")
             .current_dir(project)
             .args(["remote", "get-url", "origin"])
             .output()?;
-        ensure!(
-            origin.status.success() && !origin.stdout.is_empty(),
-            "custom development strategy requires a configured origin remote for CI"
-        );
+        if !origin.status.success() || origin.stdout.is_empty() {
+            return Err(StrategyPolicyError::Invalid(
+                "custom development strategy requires a configured origin remote for CI".into(),
+            ));
+        }
         Ok(())
     }
 
     /// An unset project retains its existing integration policy and risk-tier gate. A value is
     /// shared with all linked clients; machine-local settings never select policy.
-    pub fn read(settings: &Settings) -> Result<Self> {
+    pub fn read(settings: &Settings) -> PolicyResult<Self> {
         let Some(value) = settings.get(DEVELOPMENT_POLICY_SETTING, Scope::Shared)? else {
             return Ok(Self::default());
         };
-        let mut policy: Self = serde_json::from_value(value).map_err(|error| {
-            anyhow::anyhow!("invalid {DEVELOPMENT_POLICY_SETTING} setting: {error}")
-        })?;
+        let mut policy: Self =
+            serde_json::from_value(value).map_err(|error| StrategyPolicyError::InvalidSetting {
+                key: DEVELOPMENT_POLICY_SETTING,
+                error,
+            })?;
         policy.configured = true;
         policy.validate_against(&StrategyPolicy::read(settings)?)?;
         Ok(policy)
     }
 
-    pub fn write(&self, settings: &Settings) -> Result<()> {
+    pub fn write(&self, settings: &Settings) -> PolicyResult<()> {
         let integration_policy = StrategyPolicy::read(settings)?;
         let mut configured = self.clone();
         configured.configured = true;

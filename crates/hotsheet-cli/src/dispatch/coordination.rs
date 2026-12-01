@@ -175,6 +175,7 @@ impl Registration {
             selected,
             self.all_participants_upgraded,
         )
+        .map_err(Into::into)
     }
 }
 

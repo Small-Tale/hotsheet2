@@ -1,8 +1,75 @@
 //! Versioned project development policy and override precedence (HS2-BF79YX).
 
 use super::development_strategy::*;
-use super::strategy::{IntegrationStrategy, StrategyPolicy};
+use super::strategy::{IntegrationStrategy, StrategyPolicy, StrategyPolicyError};
 use hotsheet_ticketing::{Scope, Settings};
+
+#[test]
+fn hs2_kt24w3_strategy_choices_and_settings_keep_typed_diagnostics() {
+    let integration = StrategyPolicy::default();
+    let development = DevelopmentPolicy::default();
+    let unknown = IntegrationStrategy::parse("merge-queue").unwrap_err();
+    assert!(matches!(unknown, StrategyPolicyError::Invalid(_)));
+    assert_eq!(
+        unknown.to_string(),
+        "unknown integration strategy merge-queue; known strategies: serial, batch, ci-staged"
+    );
+    assert!(matches!(
+        development.resolve_named(&integration, None, Some("unknown")),
+        Err(StrategyPolicyError::Invalid(_))
+    ));
+    let incompatible = development
+        .resolve(&integration, None, Some(DevelopmentPreset::SteadyMain))
+        .unwrap_err();
+    assert!(matches!(incompatible, StrategyPolicyError::Conflict(_)));
+    assert!(
+        incompatible.to_string().starts_with(
+            "development preset steady-main conflicts with project integration policy: "
+        )
+    );
+
+    let project = tempfile::tempdir().unwrap();
+    let settings = Settings::for_project(project.path());
+    settings
+        .set(
+            DEVELOPMENT_POLICY_SETTING,
+            serde_json::json!({"version": 999}),
+            Scope::Shared,
+        )
+        .unwrap();
+    assert!(matches!(
+        DevelopmentPolicy::read(&settings),
+        Err(StrategyPolicyError::Unsupported(_))
+    ));
+    settings
+        .set(
+            DEVELOPMENT_POLICY_SETTING,
+            serde_json::json!({"version": "bad"}),
+            Scope::Shared,
+        )
+        .unwrap();
+    let invalid = DevelopmentPolicy::read(&settings).unwrap_err();
+    assert!(matches!(
+        invalid,
+        StrategyPolicyError::InvalidSetting {
+            key: DEVELOPMENT_POLICY_SETTING,
+            ..
+        }
+    ));
+    assert!(
+        invalid
+            .to_string()
+            .starts_with("invalid development_strategy setting: ")
+    );
+
+    std::fs::write(project.path().join(".hotsheet2/settings.json"), b"{").unwrap();
+    let malformed = DevelopmentPolicy::read(&settings).unwrap_err();
+    assert!(matches!(
+        malformed,
+        StrategyPolicyError::Settings(hotsheet_ticketing::settings::SettingsError::Parse { .. })
+    ));
+    assert!(std::error::Error::source(&malformed).is_some());
+}
 
 fn custom(
     integration: IntegrationStrategy,
