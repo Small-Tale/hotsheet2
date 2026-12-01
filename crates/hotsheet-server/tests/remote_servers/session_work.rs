@@ -395,6 +395,21 @@ impl World {
 /// Waits, woken by the directory changing, for the prompts the session with this
 /// terminal id has received to include one containing `wanted`.
 pub(super) fn received_prompt(reports: &Path, terminal_id: &str, wanted: &str) -> String {
+    wait_for_prompt(reports, terminal_id, wanted).unwrap_or_else(|path| {
+        panic!(
+            "no prompt with {wanted} at {}; received: {:?}",
+            path.display(),
+            std::fs::read_to_string(&path).unwrap_or_default()
+        );
+    })
+}
+
+/// The same wait, with the report path available for a caller's timeout evidence.
+pub(super) fn wait_for_prompt(
+    reports: &Path,
+    terminal_id: &str,
+    wanted: &str,
+) -> Result<String, PathBuf> {
     let waiter = hotsheet_jobs::ChangeWaiter::starting(&[reports]).unwrap();
     let path = reports.join(format!("{terminal_id}.prompts"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -406,15 +421,12 @@ pub(super) fn received_prompt(reports: &Path, terminal_id: &str, wanted: &str) -
             .filter_map(|line| line["text"].as_str().map(str::to_owned))
             .find(|text| text.contains(wanted));
         if let Some(text) = found {
-            return text;
+            return Ok(text);
         }
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        assert!(
-            !remaining.is_zero(),
-            "no prompt with {wanted} at {}; received: {:?}",
-            path.display(),
-            std::fs::read_to_string(&path).unwrap_or_default()
-        );
+        if remaining.is_zero() {
+            return Err(path);
+        }
         tokio::task::block_in_place(|| waiter.wait(remaining));
     }
 }

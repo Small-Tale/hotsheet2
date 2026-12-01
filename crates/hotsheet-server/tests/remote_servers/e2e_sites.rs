@@ -17,12 +17,13 @@ use super::e2e::{
     ACTIONS, ACTOR, Fleet, SchedulerClock, Side, TARGET_A, TARGET_B, TOOL_A, edit_pool_state,
 };
 use super::orchestration::api;
-use super::session_work::{launch_report, now_ms, received_prompt};
+use super::session_work::{launch_report, now_ms, received_prompt, wait_for_prompt};
 use super::*;
 use hotsheet_cli::coordination::{
     Assignment, Authority, Coordinator, Phase, ReturnRoute, Role, State,
 };
 use hotsheet_model::ClaimEventKind;
+use hotsheet_ticketing::orchestration::HostedSessionRegistry;
 use std::path::Path;
 use std::time::Duration;
 
@@ -1263,6 +1264,64 @@ async fn hs2_9g7bpd_a_note_still_recovers_a_third_clone_push_without_a_hook() {
     late_handoff_push(LatePush::Manual).await;
 }
 
+fn prompt_report_state(path: &Path) -> (&'static str, usize) {
+    match std::fs::read_to_string(path) {
+        Ok(text) if text.is_empty() => ("empty", 0),
+        Ok(text) => (
+            "nonempty",
+            text.lines().filter(|line| !line.trim().is_empty()).count(),
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => ("missing", 0),
+        Err(_) => ("unreadable", 0),
+    }
+}
+
+/// HS2-64Y4MN: sample the peer only after the first prompt wait expires.
+async fn first_worker_prompt_evidence(fleet: &Fleet, terminal_id: &str, report: &Path) -> Value {
+    let (report_state, report_lines) = prompt_report_state(report);
+    let delivery = match HostedSessionRegistry::new(&fleet.peer_home).by_session(terminal_id) {
+        Ok(Some(session)) => json!(session.role_delivery),
+        Ok(None) => json!({"status":"missing"}),
+        Err(_) => json!({"status":"unreadable"}),
+    };
+    let path = format!("/terminals/{terminal_id}");
+    let terminal = match tokio::time::timeout(
+        Duration::from_secs(1),
+        api(
+            fleet.side_router(Side::Peer),
+            "GET",
+            &path,
+            Value::Null,
+            true,
+        ),
+    )
+    .await
+    {
+        Ok((status, body)) => {
+            let scrollback = body["scrollback"].as_str();
+            json!({
+                "http_status": status.as_u16(),
+                "alive": body["alive"].as_bool(),
+                "busy": body["busy"].as_bool(),
+                "idle_since_ms": body["idle_since_ms"].as_u64(),
+                "listening": scrollback.map(|text| text.contains("listening")),
+                "bind_failed": scrollback.map(|text| text.contains("cannot listen on")),
+                "ready_turn_marker": scrollback.map(|text| text.contains("\x1b]133;D\x07")),
+            })
+        }
+        Err(_) => json!({"timed_out":true}),
+    };
+    json!({
+        "target_id": TARGET_B,
+        "tool": TOOL_A,
+        "launch_mechanism": "opencode-http",
+        "launch_report_validated": true,
+        "terminal": terminal,
+        "role_delivery": delivery,
+        "prompt_report": {"state": report_state, "nonempty_lines": report_lines},
+    })
+}
+
 async fn late_handoff_push(signal: LatePush) {
     const ASSIGNMENT: &str = "assign-late";
     const BRANCH: &str = "site/late-handoff";
@@ -1340,7 +1399,10 @@ async fn late_handoff_push(signal: LatePush) {
     .unwrap();
     let worker = placed_step(&fleet, step, TARGET_B, "os:windows").await;
     let run_id = worker.run_id.as_deref().unwrap();
-    received_prompt(&fleet.reports, &worker.terminal, "`hotsheet-worker`");
+    if let Err(report) = wait_for_prompt(&fleet.reports, &worker.terminal, "`hotsheet-worker`") {
+        let evidence = first_worker_prompt_evidence(&fleet, &worker.terminal, &report).await;
+        panic!("no prompt with `hotsheet-worker`; late-handoff evidence: {evidence}");
+    }
     pool_until(&fleet, "joined by the site's worker", |state| {
         state
             .workers
