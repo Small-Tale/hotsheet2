@@ -1500,8 +1500,7 @@ async fn late_handoff_push(signal: LatePush) {
             git(peer, &["push", "-q", "origin", BRANCH]);
         }
         LatePush::Webhook => {
-            third_clone_push(&fleet, BRANCH, &commit);
-            signed_handoff_push(&fleet, BRANCH).await;
+            signed_handoff_push(&fleet, BRANCH, &commit, &change.id.to_string()).await;
         }
         LatePush::Manual => {
             third_clone_push(&fleet, BRANCH, &commit);
@@ -1610,7 +1609,7 @@ fn prepare_handoff_webhook(fleet: &Fleet) {
 }
 
 /// The loopback ingress receives the signed fixture through the real HTTP route.
-async fn signed_handoff_push(fleet: &Fleet, branch: &str) {
+async fn signed_handoff_push(fleet: &Fleet, branch: &str, commit: &str, native_id: &str) {
     use sha2::{Digest, Sha256};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!(
@@ -1662,10 +1661,18 @@ async fn signed_handoff_push(fleet: &Fleet, branch: &str) {
     };
     let event_ref = format!("refs/heads/{branch}");
     let feed = format!("/checkouts/{}/target-events", fleet.a_checkout.id);
+    let read = |since, wait_ms| {
+        let path = format!("{feed}?since={since}&wait_ms={wait_ms}");
+        async move {
+            let (status, page) = api(fleet.router.clone(), "GET", &path, Value::Null, true).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            assert_eq!(page["overflow"], false, "{page}");
+            page
+        }
+    };
     let (status, initial) = api(fleet.router.clone(), "GET", &feed, Value::Null, true).await;
     assert_eq!(status, StatusCode::OK, "{initial}");
-    let after = initial["cursor"].as_u64().unwrap();
-    let cursor_path = format!("{feed}?since={after}&wait_ms=0");
+    let mut cursor = initial["cursor"].as_u64().unwrap();
 
     // Same repo label on a linked issue source is insufficient without matching origin.
     let (status, ignored) = send("wrong-origin", WEBHOOK_REPOSITORY, &event_ref, false, true);
@@ -1728,23 +1735,62 @@ async fn signed_handoff_push(fleet: &Fleet, branch: &str) {
             assert_eq!(receipt["accepted"], false, "{delivery}: {receipt}");
         }
     }
-    let (status, quiet) = api(fleet.router.clone(), "GET", &cursor_path, Value::Null, true).await;
-    assert_eq!(status, StatusCode::OK, "{quiet}");
-    assert!(quiet.get("handoffs").is_none(), "{quiet}");
-    assert!(quiet.get("remote_refs_changed").is_none(), "{quiet}");
+    // HS2-QW5S5Z: a real independent ref change can share the target feed with
+    // the rejected deliveries. Assert the rejected deliveries emitted no handoff.
+    git(
+        &fleet.a_project,
+        &[
+            "update-ref",
+            "refs/remotes/origin/fixture-background",
+            "HEAD",
+        ],
+    );
+    let deadline = std::time::Instant::now() + MINUTE;
+    loop {
+        let page = read(cursor, 8_000).await;
+        assert!(page.get("handoffs").is_none(), "{page}");
+        cursor = page["cursor"].as_u64().unwrap();
+        if page["remote_refs_changed"] == true {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{page}");
+    }
+
+    // Keep a scheduler pass from consuming the newly published branch before the
+    // webhook has proved it wakes the exact still-accepted assignment.
+    let pass = tokio::task::block_in_place(|| {
+        hotsheet_ticketing::orchestration::scheduler_pass_lock(&fleet.home, &fleet.owner.id)
+            .unwrap()
+    });
+    assert!(
+        home_pool(fleet)
+            .state()
+            .unwrap()
+            .assignments
+            .values()
+            .any(|assignment| {
+                assignment.ticket.native_id == native_id && assignment.phase == Phase::Accepted
+            })
+    );
+    third_clone_push(fleet, branch, commit);
     let (status, receipt) = send("code-push", WEBHOOK_REPOSITORY, &event_ref, false, true);
     assert_eq!(status, StatusCode::OK, "{receipt}");
     assert_eq!(receipt["accepted"], true, "{receipt}");
     let (status, duplicate) = send("code-push", WEBHOOK_REPOSITORY, &event_ref, false, true);
     assert_eq!(status, StatusCode::OK, "{duplicate}");
+    assert_eq!(duplicate["accepted"], false, "{duplicate}");
     assert_eq!(duplicate["duplicate"], true, "{duplicate}");
-    let (status, events) = api(fleet.router.clone(), "GET", &cursor_path, Value::Null, true).await;
-    assert_eq!(status, StatusCode::OK, "{events}");
+    let events = read(cursor, 0).await;
     assert_eq!(events["handoffs"].as_array().unwrap().len(), 1, "{events}");
-    assert_eq!(
-        events["handoffs"][0]["connection_id"],
-        fleet.connection(Side::Controller)
+    let handoff = &events["handoffs"][0];
+    assert_eq!(handoff["connection_id"], fleet.connection(Side::Controller));
+    assert_eq!(handoff["native_id"], native_id);
+    let emitted = handoff["cursor"].as_u64().unwrap();
+    assert!(
+        emitted > cursor && emitted <= receipt["cursor"].as_u64().unwrap(),
+        "{events}"
     );
+    drop(pass);
     let setup_path = format!("/providers/{WEBHOOK_CONNECTION}/webhook");
     let (status, setup) = api(fleet.router.clone(), "GET", &setup_path, Value::Null, true).await;
     assert_eq!(status, StatusCode::OK, "{setup}");
