@@ -23,6 +23,16 @@ async function hideIfShown(hide: Locator) {
   }).toPass();
 }
 
+/** A project row pushes its detail on a phone, even if already selected on desktop. */
+async function openPhoneProjectDetail(page: Page, row: Locator) {
+  await expect(page.locator('section#app')).toHaveAttribute('data-compact-navigation-active', 'true');
+  await hideIfShown(page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true }));
+  await row.click({ timeout: 10_000 });
+  const top = phoneTopView(page);
+  await expect(top).toHaveAttribute('data-nav-key', 'inspector');
+  await expect(top.locator('[data-component="orchestration-project-detail"]')).toBeVisible();
+}
+
 /**
  * HS2-W27N1D: Project Type and Settings → Orchestration through the real shell, against a real
  * isolated server with three registered checkouts. Only the bridge's project-open answer is
@@ -333,16 +343,13 @@ test('HS2-W27N1D captures Project Type, Orchestration, the Add Project menu and 
         await expect(page.getByRole('menu')).toBeHidden();
       }
       await page.setViewportSize(wide);
-      await settings.locator('[data-orchestration-project]').filter({ hasText: 'Web' }).click();
+      const webRow = settings.locator('[data-orchestration-project]').filter({ hasText: 'Web' });
+      await webRow.click();
       const detail = page.locator('[data-component="orchestration-project-detail"]');
       await expect(detail.getByRole('region', { name: 'Binding' })).toContainText('Connected');
       for (const size of sizes) {
         await page.setViewportSize(size);
-        if (size.width === 390) {
-          await hideRails(['Hide Settings Sidebar']);
-          const show = page.getByRole('button', { name: 'Show Project Detail', exact: true });
-          if (await show.isVisible()) await show.click();
-        }
+        if (size.width === 390) await openPhoneProjectDetail(page, webRow);
         await expect(detail).toBeVisible();
         await fits();
         await capture(`project-detail-${String(size.width)}-${scheme}`);
@@ -404,8 +411,9 @@ test('HS2-Y3N3PH the project detail reads capacity and admission for an added pr
     await orchestrationNav(page).click();
     const settings = page.locator('[data-component="orchestration-settings"]');
     const detail = page.locator('[data-component="orchestration-project-detail"]');
+    const projectRow = (label: string) => settings.locator('[data-orchestration-project]').filter({ hasText: label });
     const open = async (label: string) => {
-      await settings.locator('[data-orchestration-project]').filter({ hasText: label }).click();
+      await projectRow(label).click();
       await expect(detail).toHaveAttribute('data-target-id', targets[label]);
     };
     await open('Web');
@@ -434,12 +442,7 @@ test('HS2-Y3N3PH the project detail reads capacity and admission for an added pr
     await mkdir(directory, { recursive: true });
     for (const [index, size] of [wide, { width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
-      if (size.width === 390) {
-        const hide = page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true });
-        await hideIfShown(hide);
-        const show = page.getByRole('button', { name: 'Show Project Detail', exact: true });
-        if (await show.isVisible()) await show.click();
-      }
+      if (size.width === 390) await openPhoneProjectDetail(page, projectRow('Web'));
       await expect(capacity.getByText('Codex', { exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await page.screenshot({
@@ -530,7 +533,8 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
     );
     await orchestrationNav(page).click();
     const settings = page.locator('[data-component="orchestration-settings"]');
-    await settings.locator('[data-orchestration-project]').filter({ hasText: 'Web' }).click();
+    const webRow = settings.locator('[data-orchestration-project]').filter({ hasText: 'Web' });
+    await webRow.click();
     const limits = page.locator('[data-component="orchestration-project-limits"]');
     // HS2-N5BDE4: an unlisted project is Auto: no tool checked, Sessions Here shows Auto, and admission
     // is asked for every usable tool.
@@ -604,12 +608,7 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
     expect(await chosenValues(page, 'limits.models.codex')).toEqual(['gpt-5-codex', 'gpt-5']);
     for (const [index, size] of [{ width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
-      if (size.width === 390) {
-        const hide = page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true });
-        await hideIfShown(hide);
-        const show = page.getByRole('button', { name: 'Show Project Detail', exact: true });
-        if (await show.isVisible()) await show.click();
-      }
+      if (size.width === 390) await openPhoneProjectDetail(page, webRow);
       await openAdvancedLimits(page);
       await expect(resources).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -636,12 +635,7 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
 
     for (const [index, size] of [wide, { width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
-      if (size.width === 390) {
-        const hide = page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true });
-        await hideIfShown(hide);
-        const show = page.getByRole('button', { name: 'Show Project Detail', exact: true });
-        if (await show.isVisible()) await show.click();
-      }
+      if (size.width === 390) await openPhoneProjectDetail(page, webRow);
       await limits.scrollIntoViewIfNeeded();
       await expect(limits.getByRole('button', { name: 'Apply Limits' })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -653,10 +647,7 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
       { width: 390, height: 844 },
     ]) {
       await page.setViewportSize(size);
-      if (size.width === 390) {
-        const hide = page.getByRole('button', { name: 'Hide Project Detail', exact: true });
-        await hideIfShown(hide);
-      }
+      await expect(account).toBeVisible();
       await account.scrollIntoViewIfNeeded();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       // The tool rows hold their content, whatever wraps inside them: nothing spills into the next row.
@@ -792,7 +783,8 @@ test('HS2-TK9ADC turns a project coordination sessions on and off through the re
     await showProjectSettings(page, 'General');
     await orchestrationNav(page).click();
     const settings = page.locator('[data-component="orchestration-settings"]');
-    await settings.locator('[data-orchestration-project]').filter({ hasText: 'Docs' }).click();
+    const docsRow = settings.locator('[data-orchestration-project]').filter({ hasText: 'Docs' });
+    await docsRow.click();
     const limits = page.locator('[data-component="orchestration-project-limits"]');
     await openAdvancedLimits(page);
     const dispatcher = limits.getByRole('checkbox', { name: 'Dispatcher' }),
@@ -815,12 +807,8 @@ test('HS2-TK9ADC turns a project coordination sessions on and off through the re
     await expect(integrator).not.toBeChecked();
     for (const [index, size] of [{ width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
-      if (size.width === 390) {
-        const hide = page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true });
-        await hideIfShown(hide);
-        const show = page.getByRole('button', { name: 'Show Project Detail', exact: true });
-        if (await show.isVisible()) await show.click();
-      }
+      if (size.width === 390) await openPhoneProjectDetail(page, docsRow);
+      await openAdvancedLimits(page);
       await expect(integrator).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await capture(`limits-${String(size.width)}${index === 2 ? '-after-390' : ''}`);
@@ -1637,12 +1625,9 @@ test('HS2-SYZB33 a site Limits point Coordination Sessions at the project home',
     await openOrchestrationProject(page);
     await showProjectSettings(page, 'Orchestration');
     const settings = page.locator('[data-component="orchestration-settings"]');
-    const open = (label: string) =>
-      settings
-        .locator('[data-orchestration-project]')
-        .filter({ has: page.getByText(label, { exact: true }) })
-        .click();
-    await open('Widgets second clone');
+    const projectRow = (label: string) =>
+      settings.locator('[data-orchestration-project]').filter({ has: page.getByText(label, { exact: true }) });
+    await projectRow('Widgets second clone').click();
     const limits = page.locator('[data-component="orchestration-project-limits"]');
     await openAdvancedLimits(page);
     const dispatcher = limits.getByRole('checkbox', { name: 'Dispatcher' }),
@@ -1670,12 +1655,8 @@ test('HS2-SYZB33 a site Limits point Coordination Sessions at the project home',
     await expect(integrator).toBeDisabled();
     for (const [index, size] of [{ width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
-      if (size.width === 390) {
-        const hide = page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true });
-        await hideIfShown(hide);
-        const show = page.getByRole('button', { name: 'Show Project Detail', exact: true });
-        if (await show.isVisible()) await show.click();
-      }
+      if (size.width === 390) await openPhoneProjectDetail(page, projectRow('Widgets second clone'));
+      await openAdvancedLimits(page);
       await expect(integrator).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await capture(`site-${String(size.width)}${index === 2 ? '-after-390' : ''}`);
@@ -1685,7 +1666,7 @@ test('HS2-SYZB33 a site Limits point Coordination Sessions at the project home',
     await page.emulateMedia({ colorScheme: 'light' });
 
     // The home's choice is as before.
-    await open('Widgets');
+    await projectRow('Widgets').click();
     await expect(limits).toContainText('Auto: follows placement, both when they help.');
     await expect(dispatcher).toBeEnabled();
     // HS2-R2N33M: the home is Auto (both); choosing the dispatcher only stores it.
@@ -1789,13 +1770,11 @@ test('HS2-D4G81Q Settings shows each site OS and tools', async ({ page, browserN
         if (size.width === 390) {
           const hide = page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true });
           await hideIfShown(hide);
-          const hideInspector = page.getByRole('button', { name: 'Hide Project Detail', exact: true });
-          await hideIfShown(hideInspector);
+          await expect(rows.nth(1)).toBeVisible();
           await expect(rows.nth(1)).toContainText(system);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
           await page.screenshot({ path: join(directory, `hs2-d4g81q-rows-${name}.png`), animations: 'disabled' });
-          const show = page.getByRole('button', { name: 'Show Project Detail', exact: true });
-          if (await show.isVisible()) await show.click();
+          await openPhoneProjectDetail(page, rows.nth(0));
         } else {
           await expect(rows.nth(1)).toContainText(system);
           await page.screenshot({ path: join(directory, `hs2-d4g81q-rows-${name}.png`), animations: 'disabled' });
