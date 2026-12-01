@@ -43,6 +43,7 @@ pub fn enable_test_permission_vault() {
 pub mod ports;
 pub mod probe;
 mod procio;
+pub mod provider_usage;
 pub mod registry;
 pub mod safe_trigger;
 pub mod session_push;

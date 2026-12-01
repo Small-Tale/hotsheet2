@@ -3723,6 +3723,19 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - End to end: `crates/hotsheet-cli/tests/cli.rs` releases a real claim against a sanitized local rollout and checks stored numeric events; `crates/hotsheet-server/tests/http.rs` covers the ticket usage API that the Timeline reads, and `clients/web/tests/ticket-timeline-usage.spec.ts` covers the rendered breakdown.
 - Manual: `docs/manual-test-plan.md` exercises a live Codex Work session, unclaimed and overlapping turns, repeated release, and the local privacy boundary.
 
+### Provider subscription allowances (HS2-81BSTR)
+
+- Pure provider fixtures cover primary and secondary windows, metered buckets, native
+  credits, 0% and 100% remaining, malformed or absent fields, stale/reset timing, sparse
+  updates and exclusion of identity and payload text. Antigravity fixtures exercise its
+  reused typed quota mapping without changing capacity recovery.
+- Scripted App Server tests cover the read/update boundary, a provider auth change
+  in flight, API-key auth, reader ordering and cancellation without sending a turn.
+- Plugin declaration tests reject a source without the matching declared drive. The
+  server route test covers host identity, authorization, stale and unsupported values,
+  and one shared live invalidation for each changed sample. An injected lifecycle test
+  covers the idle probe before the daemon starts, its first subsequent reading, and shutdown.
+
 ### Active Codex Work usage (HS2-NFQ1NK)
 
 - Behavior: exact-session CLI refresh and CLI/MCP renewal capture numeric usage before release; opening the Timeline refetches it. Response checkpoints preserve idempotence across refresh, release, and restart, while ambiguous or expired claim windows fail closed.

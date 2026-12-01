@@ -33,6 +33,11 @@ use crate::ports::{
 };
 use crate::procio::StreamChild;
 
+mod allowance;
+pub use allowance::{
+    CodexAllowanceEvent, CodexAllowanceEventKind, CodexAllowanceReading, CodexAllowanceUpdates,
+};
+
 /// How a Codex approval ServerRequest is decided (`docs/05` §5.7, HS2-0QGW07 → HS2-Q1F6HV):
 /// the shared [`SharedPermissionBridge`] answers from its allow-rules; anything it can't
 /// auto-resolve **blocks the turn** for a human answering over the server's route-back
@@ -66,7 +71,8 @@ struct Inner {
     request_timeout: Duration,
     next_id: AtomicI64,
     /// In-flight requests awaiting a response, keyed by request id.
-    pending: Mutex<HashMap<i64, Sender<Value>>>,
+    pending: Mutex<HashMap<i64, Sender<RpcReply>>>,
+    allowance_observations: allowance::ObserverState,
     /// The running notification log; turns scan it from their own cursor.
     notes: Mutex<Vec<Value>>,
     cvar: Condvar,
@@ -81,6 +87,11 @@ struct Inner {
     active_approval: AtomicU64,
 }
 
+struct RpcReply {
+    body: Value,
+    allowance_sequence: u64,
+}
+
 impl Inner {
     fn send_raw(&self, msg: &str) -> Result<(), AppServerError> {
         self.writer
@@ -91,6 +102,10 @@ impl Inner {
 
     /// Send a request and block for its response (or a timeout / closed connection).
     fn request(&self, method: &str, params: Value) -> Result<Value, AppServerError> {
+        self.request_reply(method, params).map(|reply| reply.body)
+    }
+
+    fn request_reply(&self, method: &str, params: Value) -> Result<RpcReply, AppServerError> {
         if self.closed.load(Ordering::SeqCst) {
             return Err(AppServerError::Unavailable("connection closed".into()));
         }
@@ -111,11 +126,16 @@ impl Inner {
         }
 
         match rx.recv_timeout(self.request_timeout) {
-            Ok(resp) => {
-                if let Some(err) = resp.get("error") {
+            Ok(mut reply) => {
+                if let Some(err) = reply.body.get("error") {
                     return Err(AppServerError::Protocol(format!("{method}: {err}")));
                 }
-                Ok(resp.get("result").cloned().unwrap_or(Value::Null))
+                reply.body = reply
+                    .body
+                    .get_mut("result")
+                    .map(Value::take)
+                    .unwrap_or(Value::Null);
+                Ok(reply)
             }
             Err(_) => {
                 self.pending.lock_or_recover().remove(&id);
@@ -150,12 +170,18 @@ impl Inner {
         if has_method && has_id {
             self.auto_answer_server_request(&v);
         } else if has_method {
+            if self.observe_allowance_message(&v) {
+                return;
+            }
             let mut notes = self.notes.lock_or_recover();
             notes.push(v);
             self.cvar.notify_all();
         } else if let Some(id) = v.get("id").and_then(Value::as_i64) {
             if let Some(tx) = self.pending.lock_or_recover().remove(&id) {
-                let _ = tx.send(v);
+                let _ = tx.send(RpcReply {
+                    body: v,
+                    allowance_sequence: self.next_allowance_sequence(),
+                });
             }
         }
     }
@@ -197,6 +223,7 @@ impl Inner {
 
     fn mark_closed(&self) {
         self.closed.store(true, Ordering::SeqCst);
+        self.disconnect_allowance_observer();
         if self.fail_pending_on_close {
             // Dropping each sender wakes its waiting request with a closed connection.
             self.pending.lock_or_recover().clear();
@@ -209,6 +236,7 @@ impl Inner {
 
     fn close(&self) {
         if !self.closed.swap(true, Ordering::SeqCst) {
+            self.disconnect_allowance_observer();
             self.cancel_active_approval();
             {
                 let mut writer = self.writer.lock_or_recover();
@@ -330,6 +358,7 @@ impl CodexRpc {
             request_timeout,
             next_id: AtomicI64::new(1),
             pending: Mutex::new(HashMap::new()),
+            allowance_observations: Default::default(),
             notes: Mutex::new(Vec::new()),
             cvar: Condvar::new(),
             closed: AtomicBool::new(false),
@@ -1141,6 +1170,11 @@ impl UdsWsTransport {
     /// daemon over a temp UDS.
     #[cfg(unix)]
     pub fn connect(socket_path: &Path) -> std::io::Result<Box<Self>> {
+        Self::connect_before(socket_path, REQUEST_TIMEOUT)
+    }
+
+    #[cfg(unix)]
+    fn connect_before(socket_path: &Path, timeout: Duration) -> std::io::Result<Box<Self>> {
         use std::sync::mpsc::channel as std_channel;
 
         let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -1164,18 +1198,24 @@ impl UdsWsTransport {
                 use futures_util::{SinkExt, StreamExt};
                 use tokio_tungstenite::tungstenite::Message;
 
-                let stream = match tokio::net::UnixStream::connect(&path).await {
-                    Ok(s) => s,
-                    Err(e) => {
+                // Plain WS upgrade; the local UDS server ignores host/path/origin.
+                let ws = match tokio::time::timeout(timeout, async {
+                    let stream = tokio::net::UnixStream::connect(&path).await?;
+                    tokio_tungstenite::client_async("ws://localhost/rpc", stream)
+                        .await
+                        .map(|(ws, _)| ws)
+                        .map_err(std::io::Error::other)
+                })
+                .await
+                {
+                    Ok(Ok(ws)) => ws,
+                    Ok(Err(e)) => {
                         let _ = ready_tx.send(Err(e));
                         return;
                     }
-                };
-                // Plain WS upgrade; the local UDS server ignores host/path/origin.
-                let ws = match tokio_tungstenite::client_async("ws://localhost/rpc", stream).await {
-                    Ok((ws, _resp)) => ws,
                     Err(e) => {
-                        let _ = ready_tx.send(Err(std::io::Error::other(e)));
+                        let _ = ready_tx
+                            .send(Err(std::io::Error::new(std::io::ErrorKind::TimedOut, e)));
                         return;
                     }
                 };
@@ -1229,6 +1269,11 @@ impl UdsWsTransport {
             std::io::ErrorKind::Unsupported,
             "Codex shared-daemon Unix sockets are unavailable on this platform",
         ))
+    }
+
+    #[cfg(not(unix))]
+    fn connect_before(socket_path: &Path, _timeout: Duration) -> std::io::Result<Box<Self>> {
+        Self::connect(socket_path)
     }
 }
 
@@ -1435,11 +1480,24 @@ pub(crate) mod scripted {
     pub struct ScriptedDaemon {
         mode: TurnMode,
         log: Option<Arc<Mutex<Vec<Value>>>>,
+        allowance_mode: AllowanceMode,
+    }
+
+    #[derive(Clone, Copy, Default)]
+    pub enum AllowanceMode {
+        #[default]
+        ChatGpt,
+        ApiKey,
+        SwitchDuringRead,
     }
 
     impl ScriptedDaemon {
         pub fn new(mode: TurnMode) -> Box<Self> {
-            Box::new(Self { mode, log: None })
+            Box::new(Self {
+                mode,
+                log: None,
+                allowance_mode: AllowanceMode::ChatGpt,
+            })
         }
 
         /// A daemon that also records every request the client sends, so a test can assert
@@ -1450,9 +1508,16 @@ pub(crate) mod scripted {
                 Box::new(Self {
                     mode,
                     log: Some(log.clone()),
+                    allowance_mode: AllowanceMode::ChatGpt,
                 }),
                 log,
             )
+        }
+
+        pub fn recording_allowance(mode: AllowanceMode) -> (Box<Self>, Arc<Mutex<Vec<Value>>>) {
+            let (mut transport, log) = Self::recording(TurnMode::AutoComplete);
+            transport.allowance_mode = mode;
+            (transport, log)
         }
     }
 
@@ -1464,6 +1529,7 @@ pub(crate) mod scripted {
                     out: Some(tx),
                     mode: self.mode,
                     log: self.log,
+                    allowance_mode: self.allowance_mode,
                 }),
                 Box::new(ScriptReader { inbox: rx }),
             )
@@ -1475,6 +1541,7 @@ pub(crate) mod scripted {
         out: Option<Sender<String>>,
         mode: TurnMode,
         log: Option<Arc<Mutex<Vec<Value>>>>,
+        allowance_mode: AllowanceMode,
     }
 
     impl ScriptWriter {
@@ -1506,6 +1573,34 @@ pub(crate) mod scripted {
                             "platformFamily": "unix", "platformOs": "macos" }),
                 ),
                 "initialized" => {} // client notification; nothing to answer
+                "account/read" => {
+                    let account_type = match self.allowance_mode {
+                        AllowanceMode::ApiKey => "apiKey",
+                        _ => "chatgpt",
+                    };
+                    respond(
+                        self,
+                        json!({"account":{"type":account_type,"email":"synthetic@example.invalid"}}),
+                    );
+                }
+                "account/rateLimits/read" => {
+                    let update = |percent| {
+                        json!({"method":"account/rateLimits/updated","params":{"rateLimits":{
+                            "limitId":"codex","primary":{"usedPercent":percent}
+                        }}})
+                    };
+                    self.push(update(5));
+                    if matches!(self.allowance_mode, AllowanceMode::SwitchDuringRead) {
+                        self.push(
+                            json!({"method":"account/updated","params":{"authMode":"apiKey"}}),
+                        );
+                    }
+                    respond(
+                        self,
+                        json!({"rateLimits":{"limitId":"codex","primary":{"usedPercent":10}}}),
+                    );
+                    self.push(update(25));
+                }
                 "model/list" => {
                     if params.get("cursor").and_then(Value::as_str) == Some("next") {
                         respond(
@@ -1737,6 +1832,7 @@ mod approval_tests {
             request_timeout: REQUEST_TIMEOUT,
             next_id: AtomicI64::new(1),
             pending: Mutex::new(HashMap::new()),
+            allowance_observations: Default::default(),
             notes: Mutex::new(Vec::new()),
             cvar: Condvar::new(),
             closed: AtomicBool::new(false),
@@ -1962,6 +2058,7 @@ mod approval_tests {
             request_timeout: REQUEST_TIMEOUT,
             next_id: AtomicI64::new(1),
             pending: Mutex::new(HashMap::new()),
+            allowance_observations: Default::default(),
             notes: Mutex::new(Vec::new()),
             cvar: Condvar::new(),
             closed: AtomicBool::new(false),
@@ -2127,6 +2224,7 @@ mod failure_tests {
                 request_timeout: REQUEST_TIMEOUT,
                 next_id: AtomicI64::new(1),
                 pending: Mutex::default(),
+                allowance_observations: Default::default(),
                 notes: Mutex::default(),
                 cvar: Condvar::new(),
                 closed: AtomicBool::new(false),

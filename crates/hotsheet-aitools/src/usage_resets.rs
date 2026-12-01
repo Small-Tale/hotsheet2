@@ -107,6 +107,20 @@ pub fn query_reset(
     cwd: &Path,
     limited_at: OffsetDateTime,
 ) -> Option<OffsetDateTime> {
+    exhausted_reset(
+        &query_buckets(program, args, identity_policy, cwd)?,
+        limited_at,
+    )
+}
+
+/// Read the plugin's typed usage buckets once. The subprocess setup remains the same
+/// as the scheduler's reset observation, and no raw output leaves this wrapper.
+pub fn query_buckets(
+    program: &str,
+    args: &[String],
+    identity_policy: Option<&str>,
+    cwd: &Path,
+) -> Option<Vec<QuotaBucket>> {
     let program = crate::model_catalog::trusted_program(program, identity_policy).ok()?;
     let mut command = hotsheet_ticketing::git::launch_resolved(
         &program,
@@ -118,7 +132,7 @@ pub fn query_reset(
     if !output.status.success() {
         return None;
     }
-    exhausted_reset(&parse_buckets(&output.stdout), limited_at)
+    Some(parse_buckets(&output.stdout))
 }
 
 #[cfg(test)]

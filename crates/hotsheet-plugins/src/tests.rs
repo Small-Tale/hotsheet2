@@ -2304,6 +2304,47 @@ fn hs2_ahg7hw_a_capacity_section_is_strictly_validated() {
     }
 }
 
+#[test]
+fn hs2_81bstr_provider_usage_requires_a_supported_declared_source() {
+    use SubscriptionAllowanceSource::{AntigravityUsage, CodexAppServer};
+
+    for (id, expected) in [
+        ("codex", Some(CodexAppServer)),
+        ("antigravity", Some(AntigravityUsage)),
+        ("claude", None),
+        ("opencode", None),
+    ] {
+        let plugin = find_in(id, &[]).unwrap();
+        assert_eq!(
+            plugin
+                .manifest
+                .provider_usage
+                .map(|usage| usage.subscription),
+            expected
+        );
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    write_plugin(tmp.path(), "acme", "Acme Agent");
+    let dir = tmp.path().join("acme");
+    let base = std::fs::read_to_string(dir.join("manifest.toml")).unwrap();
+    let load = |source: &str| {
+        std::fs::write(
+            dir.join("manifest.toml"),
+            format!("{base}\n[provider_usage]\nsubscription = \"{source}\"\n"),
+        )
+        .unwrap();
+        Plugin::from_fs_dir(&dir)
+    };
+    assert!(matches!(load("made_up"), Err(PluginError::Toml(_))));
+    for source in ["codex_app_server", "antigravity_usage"] {
+        assert!(matches!(
+            load(source),
+            Err(PluginError::InvalidProviderUsage { .. })
+        ));
+    }
+}
+
 // ---- structured call (HS2-17NWC1) ------------------------------------------------
 
 /// HS2-17NWC1: only whole-argument placeholders are replaced, each once, so a prompt that

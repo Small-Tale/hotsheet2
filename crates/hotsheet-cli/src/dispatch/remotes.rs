@@ -115,6 +115,9 @@ struct MachineArgs {
     /// The latest evaluated host sample (`GET /host-health`).
     #[arg(long)]
     health: bool,
+    /// The selected host's cached provider allowances (`GET /host-health/provider-usage`).
+    #[arg(long)]
+    provider_usage: bool,
     /// The live CPU frame (`GET /host-health/cpu`).
     #[arg(long)]
     cpu: bool,
@@ -144,6 +147,7 @@ impl MachineArgs {
     fn query(&self) -> MachineQuery {
         MachineQuery {
             health: self.health,
+            provider_usage: self.provider_usage,
             cpu: self.cpu,
             capacity: self.capacity,
             claim_namespaces: self.claims.clone(),
@@ -388,6 +392,7 @@ mod tests {
         MachineArgs {
             id: "01ARZ3NDEKTSV4RRFFQ69G5FAV".into(),
             health: flags.0,
+            provider_usage: false,
             cpu: flags.1,
             capacity: flags.2,
             claims: Vec::new(),
@@ -432,6 +437,19 @@ mod tests {
         assert!(machine((false, false, false), Some("7")).reads().is_err());
         assert!(machine((false, true, true), Some("7")).reads().is_err());
         assert!(machine((false, true, false), Some("v1")).reads().is_err());
+    }
+
+    #[test]
+    fn hs2_81bstr_provider_usage_reads_only_the_named_host() {
+        let mut arguments = machine((false, false, false), None);
+        arguments.provider_usage = true;
+        let (reads, optional_capacity) = arguments.reads().unwrap();
+        assert!(!optional_capacity);
+        assert_eq!(reads, [MachineRead::ProviderUsage]);
+        assert_eq!(
+            reads[0].server_path(None).as_deref(),
+            Some("/host-health/provider-usage")
+        );
     }
 
     #[test]

@@ -21,6 +21,7 @@ pub(crate) fn definition() -> Value {
             "health": { "type": "boolean", "description": "machine: read the latest host sample" },
             "cpu": { "type": "boolean", "description": "machine: read the live CPU frame" },
             "capacity": { "type": "boolean", "description": "machine: read the capacity through the first available project" },
+            "provider_usage": { "type": "boolean", "description": "machine: read the selected host's cached provider allowances" },
             "claim_namespaces": { "type": "array", "items": { "type": "string" }, "description": "machine with capacity: also list live claims of these resource-claim namespaces" },
             "after": { "type": ["string", "integer"], "description": "machine: the cpu frame seq or capacity version you have; with wait_ms answer when a newer one arrives" },
             "wait_ms": { "type": "integer", "minimum": 0, "maximum": 8000, "description": "machine with after: how long to wait for a newer reading" }
@@ -29,8 +30,9 @@ pub(crate) fn definition() -> Value {
 }
 
 /// The arguments of the `machine` action that name the readings (HS2-SW03MK).
-const MACHINE_FIELDS: [&str; 6] = [
+const MACHINE_FIELDS: [&str; 7] = [
     "health",
+    "provider_usage",
     "cpu",
     "capacity",
     "claim_namespaces",

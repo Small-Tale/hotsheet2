@@ -546,6 +546,8 @@ enum Cmd {
     },
     /// Read the selected store's current ticket-flow summary from the local server.
     TicketFlow,
+    /// Read the running host's provider allowance snapshots without making a provider request.
+    ProviderUsage,
     /// Read the selected store's live state (state word, claims, waiting on you, rates,
     /// and 24-hour peaks) from the local server, as glance surfaces see it
     /// (HS2-JTTQMY). `--all` prints every store the server hosts.

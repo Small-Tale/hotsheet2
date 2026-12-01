@@ -2,9 +2,8 @@
  * HS2-CMXKK2: machine-level reads of a paired remote server, for the Systems screen, without an open
  * project tab. They ride the same private remote connection a remote tab uses (docs/08): the session
  * cookie and TLS material stay in this Node host, the binding is re-checked on every request, and a
- * request needs the same local grant as a remote tab. Only three read-only machine routes pass, with
- * only their own query parameters: host health, the live CPU long poll, and the hosted capacity long
- * poll, read through one checkout the binding's discovery reports as available.
+ * request needs the same local grant as a remote tab. The allowlist covers health, live CPU,
+ * provider usage (HS2-81BSTR), and hosted capacity through an available checkout.
  */
 import type { PrivateRemoteConnection, RemoteDiscoveryView } from './host';
 import type { RemoteTls } from './transport';
@@ -15,16 +14,17 @@ export const REMOTE_MACHINE_SEGMENT = 'machine';
 /** The checkout segment the browser sends for the capacity read; the bridge supplies the real one. */
 export const REMOTE_MACHINE_CHECKOUT = 'machine';
 
-const QUERY: Readonly<Record<string, readonly string[]>> = {
+const QUERY = {
   '/host-health': [],
   '/host-health/cpu': ['after', 'timeout_ms'],
+  '/host-health/provider-usage': [],
   // HS2-P2TCQS: Systems asks the machine to re-check AI tool sign-in when it opens.
   '/target-capacity': ['after', 'wait_ms', 'claim_namespaces', 'sign_in_recheck'],
-};
+} as const;
 
-export type RemoteMachineRoute =
-  | { route: '/host-health' | '/host-health/cpu' | '/target-capacity'; search: string }
-  | { error: string; status: number };
+type MachinePath = keyof typeof QUERY;
+
+export type RemoteMachineRoute = { route: MachinePath; search: string } | { error: string; status: number };
 
 /**
  * Which machine route a browser path names, with only that route's query parameters kept. The
@@ -36,7 +36,8 @@ export function remoteMachineRoute(method: string, path: string): RemoteMachineR
   const [rawPath = '', query = ''] = path.split('?', 2);
   const pathname = rawPath === `/checkouts/${REMOTE_MACHINE_CHECKOUT}/target-capacity` ? '/target-capacity' : rawPath;
   if (!Object.hasOwn(QUERY, pathname)) return { error: 'This remote machine read is not available.', status: 404 };
-  const allowed = QUERY[pathname];
+  const route = pathname as MachinePath;
+  const allowed = QUERY[route];
   const incoming = new URLSearchParams(query);
   const kept = new URLSearchParams();
   for (const name of allowed) {
@@ -44,12 +45,12 @@ export function remoteMachineRoute(method: string, path: string): RemoteMachineR
     if (value !== null) kept.set(name, value);
   }
   const search = kept.toString();
-  return { route: pathname as '/host-health' | '/host-health/cpu' | '/target-capacity', search };
+  return { route, search };
 }
 
 /** The server path one machine route reaches on the remote, through `checkoutId` for capacity. */
 export function remoteMachineServerPath(
-  route: '/host-health' | '/host-health/cpu' | '/target-capacity',
+  route: MachinePath,
   search: string,
   checkoutId: string | undefined,
 ): string | undefined {

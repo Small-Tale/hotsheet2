@@ -160,6 +160,7 @@ impl Cmd {
             | Terminal { .. }
             | Lifecycle { .. }
             | TicketFlow
+            | ProviderUsage
             | LiveState { .. }
             | Ci { .. }
             | LiveHistory { .. }
@@ -240,6 +241,7 @@ impl Cmd {
                 | Cmd::Terminal { .. }
                 | Cmd::Lifecycle { .. }
                 | Cmd::TicketFlow
+                | Cmd::ProviderUsage
                 | Cmd::LiveState { .. }
                 | Cmd::Ci { .. }
                 | Cmd::LiveHistory { .. }

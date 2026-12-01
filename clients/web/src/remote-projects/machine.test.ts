@@ -56,7 +56,7 @@ function harness(options: { discovery?: RemoteDiscoveryView; connection?: Privat
 }
 
 describe('HS2-CMXKK2 remote machine routes', () => {
-  it('allows only the three machine reads, keeping only their own query parameters', () => {
+  it('allows the known machine reads, keeping only their own query parameters', () => {
     expect(remoteMachineRoute('GET', '/host-health?secret=x')).toEqual({ route: '/host-health', search: '' });
     expect(remoteMachineRoute('GET', '/host-health/cpu?timeout_ms=10000&after=7&checkout=x')).toEqual({
       route: '/host-health/cpu',
@@ -155,6 +155,16 @@ describe('HS2-CMXKK2 remote machine bridge', () => {
     expect((await h.bridge.proxy(BINDING, 'GET', '/host-health')).status).toBe(200);
     const none = harness({ discovery: view(1, null) });
     expect((await none.bridge.proxy(BINDING, 'GET', '/checkouts/machine/target-capacity')).status).toBe(409);
+  });
+
+  it('reads provider usage on the selected paired host without an open checkout (HS2-81BSTR)', async () => {
+    const h = harness({ discovery: view(1, null) });
+    const path = '/host-health/provider-usage';
+    expect(remoteMachineRoute('GET', `${path}?account=untrusted`)).toEqual({ route: path, search: '' });
+    expect((await h.bridge.proxy(BINDING, 'POST', path)).status).toBe(405);
+    expect((await h.bridge.proxy(BINDING, 'GET', path)).status).toBe(200);
+    expect(h.calls.map((call) => call.url)).toEqual([`https://build.example.test${path}`]);
+    expect(h.dependencies.requireCurrent).toHaveBeenCalledTimes(1);
   });
 
   it('finds the connection again after the remote refuses the session or goes away, and after forget', async () => {

@@ -1393,6 +1393,24 @@ and Codex declare all five (Codex's request-rate limits since HS2-2BAVAM); OpenC
 ([26](26-orchestration-projects.md) §26.11). A plugin changes its declaration in the same change
 that adds or removes the detection it describes.
 
+The optional **`[provider_usage]`** declaration selects a read-only subscription observation
+source (HS2-81BSTR). `subscription = "codex_app_server"` requires an App Server drive and
+uses the current profile's authenticated `account/rateLimits/read` snapshot and sparse
+`account/rateLimits/updated` notifications. `subscription = "antigravity_usage"` requires
+the typed `usage_query_args` and reads the compatible quota buckets once. Undeclared tools
+report unsupported subscription observations. These readings leave scheduling, limit
+signals, and recovery decisions in `[capacity]`.
+
+The native default credential context is reported under the local `default` binding.
+Unavailable credential contexts never inherit this reading. The source retains bounded
+bucket identifiers, observed percentages, window durations and resets, and native credit
+amounts or a reset-credit count. It preserves independently missing or aged observations.
+Provider account identity, credentials, raw errors, labels and payloads do not cross the
+binding. The host honors `HOTSHEET_AI_TOOL_PROBES=off`. See the cached headless read in
+[Host health](host-health.md#provider-allowances).
+
+[Codex App Server allowance API](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
+
 Use `hotsheet-cli terminal message <terminal-id> --text "Your message"` against the local
 server to message a capable session (HS2-NN6EXP). It uses the authenticated
 `POST /connections/{id}/message` operation and reports unavailable or unreachable sessions.

@@ -48,6 +48,7 @@ mod presence;
 pub mod project_activity;
 pub mod provider_advisory_claims;
 mod provider_overlay;
+mod provider_usage;
 pub mod provider_write_behind;
 pub mod remote_auth;
 pub mod repository_browser;
@@ -331,6 +332,7 @@ pub struct AppState {
     mcp_presence: Arc<Mutex<mcp_presence::McpPresenceRegistry>>,
     /// The host health monitor the sampler feeds (HS2-DTAVQA).
     host_health: Arc<host_health::HostHealth>,
+    provider_usage: Arc<provider_usage::ProviderUsage>,
     /// On-demand capacity readings for orchestration (HS2-J8PRTV).
     capacity: Arc<host_health::capacity::Capacity>,
     /// Stores hosted because a project opened them: the only ones unhosted again once no open
@@ -700,6 +702,7 @@ impl AppState {
             presence: presence::Presence::default(),
             mcp_presence: Arc::default(),
             host_health: Arc::default(),
+            provider_usage: Arc::default(),
             capacity: Arc::default(),
             project_hosted: Arc::default(),
             unhost_sweep: Arc::default(),
@@ -2986,6 +2989,7 @@ pub fn app(state: AppState) -> Router {
         // The server host's health and its machine-wide thresholds (HS2-DTAVQA). Crossings
         // push as `host_health` change events; clients re-read this on each one.
         .route("/host-health", get(host_health::routes::get_host_health))
+        .route("/host-health/provider-usage", get(provider_usage::snapshot))
         // The live CPU long poll (HS2-CPFBWP): answers when the fast sampler has a newer frame.
         .route("/host-health/cpu", get(host_health::live_cpu::get_live_cpu))
         // Include or ignore a detected disk (HS2-NHK8V8).

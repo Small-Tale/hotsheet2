@@ -311,6 +311,29 @@ version. The pure parsers (`parse_version`, `parse_os_release`, `parse_cpuinfo_m
 `pci_gpu_vendor`, `display_adapter_vendor`, `windows_version`, `find_program`) are tested on every
 host; each platform's readers are tested on that platform.
 
+## Provider allowances
+
+`GET /host-health/provider-usage` reads the connected host's cached allowance snapshot
+(HS2-81BSTR). `hotsheet-cli provider-usage` and `hotsheet_provider_usage` read that same
+snapshot. The endpoint requires the host's existing authentication. It sends no provider
+requests. Host and local account binding identify the source. Timestamps are Unix
+milliseconds, window duration is in minutes, and the amount of native credits retains
+the precision reported by the provider.
+
+The server takes a bounded initial observation through the provider's declared source.
+Codex uses its documented read-only RPC and follows typed updates on an existing local
+daemon, including one that starts after the host. Account changes invalidate the old
+observation before rereading. A disconnected observer retains stale data and reconnects
+with bounded backoff. An observation also
+becomes stale at its reset or after 15 minutes, whichever comes first. An available
+0% is exhausted. Missing measurements remain null. `provider_usage` on the shared
+change stream signals a new cached snapshot. No model turns or repeating browser requests
+are required.
+
+This slice covers the default native credential binding. Claude status-line data
+(HS2-B93V1H), API-key billing and throughput (HS2-CAJY7Q), and independently bound
+profiles (HS2-62M866) remain tracked under HS2-YF1NRT.
+
 ## Thresholds
 
 Thresholds are machine-wide settings in `${HOTSHEET_HOME}/settings.json`, and each has a default.

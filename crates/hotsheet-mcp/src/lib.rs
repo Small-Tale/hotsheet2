@@ -152,6 +152,11 @@ fn base_tools_list() -> Value {
         orchestration_tools::definition(),
         resource_claim_tools::definition(),
         {
+            "name": "hotsheet_provider_usage",
+            "description": "Read the running host's sanitized AI provider allowance snapshot. This does not start a turn or query a provider.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
             "name": "hotsheet_providers",
             "description": "List configured ticket-provider connections and their structured capabilities.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -643,7 +648,7 @@ fn call_tool(
         .unwrap_or_else(|| json!({}));
     // HS2-1Y45MZ: machine-wide enrollment is independent of a project selector.
     if let (Some(checkout), Some(object)) = (
-        checkout.filter(|_| name != "hotsheet_remotes"),
+        checkout.filter(|_| !matches!(name, "hotsheet_remotes" | "hotsheet_provider_usage")),
         args.as_object_mut(),
     ) {
         if !object.contains_key("checkout") && !object.contains_key("connection") {
@@ -809,6 +814,9 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
         "hotsheet_remotes" => remote_tools::dispatch(args, backend),
         "hotsheet_targets" => orchestration_tools::dispatch(args, backend),
         "hotsheet_resource_claim" => resource_claim_tools::dispatch(args, backend),
+        "hotsheet_provider_usage" => backend
+            .get("/host-health/provider-usage", &[])
+            .map_err(be_msg),
         "hotsheet_annotate_attachment" => {
             if args.get("connection").is_some() {
                 return Err("media annotations require a git-backed ticket".into());
@@ -2855,6 +2863,21 @@ mod core_backend {
             hotsheet_cli::sync_kick::kick_after_writes(home, stores)
         }
         fn get(&self, path: &str, query: &[(String, String)]) -> Result<Value, BackendError> {
+            if path == "/host-health/provider-usage" {
+                let unavailable = || BackendError {
+                    status: Some(503),
+                    message: "provider usage needs a running Hot Sheet host".into(),
+                };
+                let home = self.host_sync_home.as_ref().ok_or_else(unavailable)?;
+                let instance = hotsheet_cli::external_launch::discover_local_host(
+                    self.store.root(),
+                    home,
+                    hotsheet_cli::external_launch::HostScope::Machine,
+                )
+                .map_err(|_| unavailable())?;
+                return crate::HttpBackend::new(instance.url, instance.secret.into_inner())
+                    .get(path, &[]);
+            }
             if let Some((reference, operation)) = crate::speculation_path(path) {
                 let mut body = serde_json::Map::new();
                 for (key, value) in query {
@@ -5599,6 +5622,7 @@ mod tests {
             .map(|t| t["name"].as_str().unwrap())
             .collect();
         for want in [
+            "hotsheet_provider_usage",
             "hotsheet_providers",
             "hotsheet_query",
             "hotsheet_get",
@@ -5611,6 +5635,29 @@ mod tests {
         ] {
             assert!(names.contains(&want), "missing {want}");
         }
+    }
+
+    #[test]
+    fn hs2_81bstr_mcp_reads_the_host_snapshot_without_project_routing() {
+        let backend = FakeBackend::default();
+        dispatch(
+            "hotsheet_provider_usage",
+            &json!({"checkout":"synthetic-project"}),
+            &backend,
+        )
+        .unwrap();
+        assert_eq!(
+            backend.calls.into_inner(),
+            ["GET /host-health/provider-usage []"]
+        );
+
+        let (_dir, offline) = core();
+        let result = dispatch("hotsheet_provider_usage", &json!({}), &offline);
+        assert!(
+            result
+                .unwrap_err()
+                .contains("needs a running Hot Sheet host")
+        );
     }
 
     #[test]

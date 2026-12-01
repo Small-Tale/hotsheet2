@@ -1,5 +1,10 @@
 # Codebase Map
 
+Provider subscription readings are defined in `crates/hotsheet-ticketing/src/provider_usage.rs`.
+`crates/hotsheet-aitools/src/provider_usage.rs` maps sanitized provider values, and
+`codex/allowance.rs` handles the read/update RPC sequence. The server cache and live
+invalidation are in `crates/hotsheet-server/src/provider_usage.rs` (HS2-81BSTR).
+
 `scripts/check.sh` runs `scripts/local-gate.mjs`, reusing the HS2-FCCRCK
 `scripts/gate-plan.mjs` dependency plan and exact-input stage receipts. The
 HS2-GN06JT `scripts/gate-budget.mjs` selects measured optional stages under the

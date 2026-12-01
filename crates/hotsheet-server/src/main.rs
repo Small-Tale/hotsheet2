@@ -629,6 +629,7 @@ async fn main() -> Result<()> {
     state.prewarm_ai_catalog();
     // Sample this host's health on a server-local cadence (HS2-DTAVQA).
     state.spawn_host_health_sampler();
+    state.spawn_provider_usage();
     // Follow and reconcile orchestration runs left unfinished by the last run of this
     // server (HS2-WBREDM). Idle when there are none.
     state.spawn_run_recovery();

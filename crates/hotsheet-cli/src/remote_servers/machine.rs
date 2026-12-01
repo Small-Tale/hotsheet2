@@ -19,6 +19,8 @@ pub const MAX_MACHINE_WAIT_MS: u64 = 8_000;
 pub enum MachineRead {
     /// `GET /host-health`: the latest evaluated host sample.
     Health,
+    /// `GET /host-health/provider-usage`: the cached provider allowance snapshot.
+    ProviderUsage,
     /// `GET /host-health/cpu`: the live CPU frame; with `after` (a frame `seq`) and a wait,
     /// the first newer frame.
     Cpu {
@@ -39,6 +41,7 @@ impl MachineRead {
     pub fn key(&self) -> &'static str {
         match self {
             Self::Health => "health",
+            Self::ProviderUsage => "provider_usage",
             Self::Cpu { .. } => "cpu",
             Self::Capacity { .. } => "capacity",
         }
@@ -50,6 +53,7 @@ impl MachineRead {
         let mut query = Vec::new();
         let path = match self {
             Self::Health => "/host-health".to_owned(),
+            Self::ProviderUsage => "/host-health/provider-usage".to_owned(),
             Self::Cpu { after, wait_ms } => {
                 if let Some(after) = after {
                     query.push(format!("after={after}"));
@@ -99,6 +103,9 @@ pub struct MachineQuery {
     /// The latest evaluated host sample.
     #[serde(default)]
     pub health: bool,
+    /// The cached provider allowance snapshot. Always explicitly selected.
+    #[serde(default)]
+    pub provider_usage: bool,
     /// The live CPU frame.
     #[serde(default)]
     pub cpu: bool,
@@ -162,10 +169,13 @@ impl MachineQuery {
             ),
             _ => None,
         };
-        let all = !(self.health || self.cpu || self.capacity);
+        let all = !(self.health || self.cpu || self.capacity || self.provider_usage);
         let mut reads = Vec::new();
         if all || self.health {
             reads.push(MachineRead::Health);
+        }
+        if self.provider_usage {
+            reads.push(MachineRead::ProviderUsage);
         }
         if all || self.cpu {
             reads.push(MachineRead::Cpu {

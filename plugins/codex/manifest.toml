@@ -111,6 +111,10 @@ reset_times = "reported"
 usage_events = "reported"
 cost = "reported"
 
+[provider_usage]
+# HS2-81BSTR: the read-only ChatGPT allowance snapshot and live rolling updates.
+subscription = "codex_app_server"
+
 [hooks]
 # Interactive Codex emits PermissionRequest only when its native permission policy would
 # show a prompt. The project-local hooks file participates in Codex's hash-based `/hooks`

@@ -446,6 +446,11 @@ the Rust server separate. Developer ID signing instructions are in
 
 ## Requirements summary (synthesized status view)
 
+Provider allowances have a shared authenticated host snapshot and headless read.
+Codex and Antigravity cover the default native credential context in the first slice
+(HS2-81BSTR, [Host health](host-health.md#provider-allowances)). Claude, API billing and
+multiple bound profiles remain in scope for HS2-YF1NRT.
+
 Scheduled AI command delivery uses a durable retry budget for the exact occurrence.
 Invalid configurations stop delivery, and unconfirmed accepted turns await
 reconciliation without automatic replay (HS2-NAB1DA, [client behavior](06-clients.md)).

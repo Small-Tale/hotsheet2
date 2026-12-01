@@ -84,3 +84,7 @@ usage_limit_errors = "reported"
 reset_times = "reported"
 usage_events = "unknown"
 cost = "unknown"
+
+[provider_usage]
+# HS2-81BSTR: use the same typed /usage response as the reset observer.
+subscription = "antigravity_usage"

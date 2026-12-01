@@ -62,6 +62,7 @@ pub mod project_time_zone;
 pub mod provider;
 pub mod provider_outbox;
 pub mod provider_trash;
+pub mod provider_usage;
 pub mod provisional;
 pub mod registry;
 pub mod remote_servers;

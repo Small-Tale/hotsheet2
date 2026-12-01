@@ -61,6 +61,8 @@ pub enum PluginError {
     /// HS2-AHG7HW: a `[capacity]` declaration that contradicts itself.
     #[error("plugin '{id}' has an invalid capacity declaration: {reason}")]
     InvalidCapacity { id: String, reason: &'static str },
+    #[error("provider usage declaration for '{id}' is invalid: {reason}")]
+    InvalidProviderUsage { id: String, reason: &'static str },
     /// HS2-80JHZD: an id that is not a safe single path segment (see
     /// [`is_valid_plugin_id`]). The id names the install directory, so it must never
     /// carry `/`, `..`, or other characters that could escape the plugin root.
@@ -138,6 +140,40 @@ pub struct Manifest {
     /// limit".
     #[serde(default)]
     pub capacity: Option<CapacitySpec>,
+    /// Read-only provider measurements (HS2-81BSTR), independent of capacity signals.
+    #[serde(default)]
+    pub provider_usage: Option<ProviderUsageSpec>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderUsageSpec {
+    pub subscription: SubscriptionAllowanceSource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubscriptionAllowanceSource {
+    CodexAppServer,
+    AntigravityUsage,
+}
+
+impl ProviderUsageSpec {
+    fn problem(self, drive: Option<&DriveSpec>) -> Option<&'static str> {
+        match self.subscription {
+            SubscriptionAllowanceSource::CodexAppServer
+                if !drive.is_some_and(|drive| drive.transport == "app-server") =>
+            {
+                Some("codex_app_server needs an app-server drive")
+            }
+            SubscriptionAllowanceSource::AntigravityUsage
+                if !drive.is_some_and(|drive| !drive.usage_query_args.is_empty()) =>
+            {
+                Some("antigravity_usage needs a declared usage query")
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Whether the host can observe one kind of signal from a tool (HS2-AHG7HW). There is no
@@ -637,6 +673,16 @@ impl Plugin {
         plugin.require(&plugin.manifest.instructions.section)?;
         if let Some(reason) = plugin.manifest.capacity.and_then(CapacitySpec::problem) {
             return Err(PluginError::InvalidCapacity {
+                id: plugin.manifest.id.clone(),
+                reason,
+            });
+        }
+        if let Some(reason) = plugin
+            .manifest
+            .provider_usage
+            .and_then(|usage| usage.problem(plugin.manifest.drive.as_ref()))
+        {
+            return Err(PluginError::InvalidProviderUsage {
                 id: plugin.manifest.id.clone(),
                 reason,
             });
