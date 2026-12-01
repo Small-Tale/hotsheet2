@@ -1,8 +1,13 @@
 #!/bin/bash
 # Verify the screen saver bundle and its hosting (HS2-MZM988): bundle structure, the principal class
 # loads from the built bundle, and the saver view renders the page, takes snapshots, and resizes.
-#   check.sh [work-dir] [web-dist-dir]
+#   check.sh [--headless] [work-dir] [web-dist-dir]
 set -euo pipefail
+headless=false
+if [[ "${1:-}" == --headless ]]; then
+  headless=true
+  shift
+fi
 root="$(cd "$(dirname "$0")" && pwd)"
 work="${1:-$(mktemp -d)}"
 web="${2:-$root/../web/dist-saver}"
@@ -14,6 +19,20 @@ plutil -lint "$bundle/Contents/Info.plist" >/dev/null
 test "$(plutil -extract NSPrincipalClass raw "$bundle/Contents/Info.plist")" = HotSheetSaverView
 test "$(lipo -archs "$bundle/Contents/MacOS/HotSheetSaver" | tr ' ' '\n' | sort | tr '\n' ' ')" = "arm64 x86_64 "
 codesign --verify --strict "$bundle"
+
+# Exercise the lifecycle and the coalescing used by the production view without AppKit.
+swiftc -swift-version 5 -o "$work/presentation" \
+  "$root/Sources/SaverPresentation.swift" "$root/Harness/Presentation/main.swift"
+"$work/presentation"
+
+# Compile the real hosting harness even in headless mode.
+swiftc -swift-version 5 -o "$work/harness" \
+  -framework AppKit -framework WebKit -framework ScreenSaver \
+  "$root"/Sources/*.swift "$root/Harness/main.swift"
+if "$headless"; then
+  echo "OK: signed universal saver bundle and compiled hosting harness"
+  exit 0
+fi
 
 # The principal class is found by the name the engine reads from Info.plist.
 cat > "$work/load.swift" <<'SWIFT'
@@ -30,7 +49,4 @@ swiftc -o "$work/load" "$work/load.swift"
 # point the snapshot lookup at a temporary home; the page comes from the built bundle's resources.
 mkdir -p "$work/home"
 node --experimental-strip-types --no-warnings "$root/../web/scripts/write-standby-saver-fixture.mts" "$work/snapshot.json"
-swiftc -swift-version 5 -o "$work/harness" \
-  -framework AppKit -framework WebKit -framework ScreenSaver \
-  "$root/Sources/HotSheetSaverView.swift" "$root/Harness/main.swift" 2>&1 | grep -v "^$" || true
 "$work/harness" "$bundle/Contents/Resources/standby" "$work/home" "$work/snapshot.json" ${CAPTURE_PREFIX:+"$CAPTURE_PREFIX"}

@@ -755,7 +755,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/components/*.tsx     #   Production web components; each imports its colocated component CSS
     src/components/*.css     #   Production styles exercised unchanged by /ux-demo and the real app
     tests/ux-demo.spec.ts    #   Real-browser catalog/component contracts
-  clients/macos-screensaver/ # macOS screen saver bundle (HS2-MZM988, docs/34 §34.12): Sources/HotSheetSaverView.swift (a `ScreenSaverView` hosting the standby page in a `WKWebView`, watching the snapshot file), Resources/standby/index.html, Info.plist, build.sh (universal ad hoc signed `HotSheet.saver`), Harness/ and check.sh (hosting check without the real engine)
+  clients/macos-screensaver/ # macOS screen saver bundle (HS2-MZM988, docs/34 §34.12): Sources/HotSheetSaverView.swift (snapshot watcher, WebKit page and native presentation), Sources/SaverPresentation.swift (lifecycle and capture coalescing, HS2-5MV3PJ), Resources/standby/index.html, Info.plist, build.sh (universal ad hoc signed `HotSheet.saver`), Harness/ and check.sh (headless and hosted checks)
   crates/
     test-support/first_launch.rs # not a crate: integration tests include it by #[path]; launches a fresh or copied binary once before any timed window (macOS first-launch assessment, HS2-04D6DW); Node twin is clients/web/scripts/first-launch.mjs
     test-support/workspace_bin.rs # not a crate: the only way integration tests locate workspace binaries; per-build snapshot of private copies (APFS clones) of the profile's executables, built by exactly one process under test-bin-snapshots/.lock so a concurrent Cargo command's uplift cannot remove them mid-test (HS2-4TCTEW; pinned by hotsheet-cli/tests/workspace_bin_policy.rs)

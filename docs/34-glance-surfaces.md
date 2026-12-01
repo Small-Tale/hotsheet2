@@ -653,14 +653,18 @@ without a device-management profile, so Hot Sheet reports the setting's state an
   `standbyModel` from the same live state list the app uses, so the saver cannot drift from standby. It is
   built by `npm run build:saver` into one classic script and one stylesheet, because WebKit refuses module
   scripts over `file://`.
-- **Native host.** `clients/macos-screensaver/` holds a `ScreenSaverView` subclass that hosts the page in a
-  `WKWebView` (universal binary, macOS 12 and later, ad hoc signed locally; `build.sh`). The host is the
-  system's sandboxed `legacyScreenSaver` engine.
+- **Native host.** `clients/macos-screensaver/` holds a `ScreenSaverView` subclass that renders the page in
+  `WKWebView` and presents the resulting image through a native view (universal binary, macOS 12 and
+  later, ad hoc signed locally; `build.sh`). The sandboxed `legacyScreenSaver` engine can attach the view
+  before it calls animation startup. Either starts delivery once, and stop or detach ends it. The host
+  buffers messages through page readiness and limits page recovery attempts. It replaces a failed
+  renderer without waiting for a capture callback from the removed view (HS2-5MV3PJ).
 - **No secret, no network.** The saver holds no server credential and opens no connection. The Hot Sheet
   server leaves one JSON snapshot in the engine's container
   (`~/Library/Containers/com.apple.ScreenSaver.Engine.legacyScreenSaver/Data/Library/Application Support/HotSheet/standby-snapshot.json`),
-  written atomically by rename. The saver watches that directory and reads the file when it changes; an idle
-  machine does no work.
+  written atomically by rename. The saver watches that directory and reads the file when it changes.
+  While attached, it coalesces native image updates after data changes, resizes and local clock and
+  freshness ticks. It keeps one capture in flight.
 - **Snapshot.** `{version: 1, written_at_ms, valid_until_ms, live}` where `live` is the `GET /live-state`
   list. The saver ignores a file that is not valid JSON, and the page ignores JSON that is not a snapshot, so a
   half-written or foreign file leaves the last good display. `valid_until_ms` is how long the server vouches for
@@ -687,8 +691,9 @@ without a device-management profile, so Hot Sheet reports the setting's state an
   took minutes to start a watch or reported a write after the test's deadline (HS2-VZ194K).
 - **Content.** The same as standby: project names and states are visible while the screen is locked. A
   counts-only mode is HS2-R7CXD5.
-- **Verification.** `clients/macos-screensaver/check.sh` builds the bundle, loads its principal class, hosts
-  the view in a window, and proves the page renders, a snapshot written by rename reaches it, invalid input is
-  ignored, and the screen fills the view wide to narrow to wide. It cannot show what the real engine's sandbox
-  allows; that is HS2-P01KTG. Signing for distribution is HS2-XB5EME; running the check in the macOS job is
-  HS2-CWP7G0.
+- **Verification.** `clients/macos-screensaver/check.sh --headless` builds and checks the signed universal
+  bundle, exercises capture scheduling with synthetic inputs and compiles the hosted harness. Without
+  `--headless` the harness loads the bundle in a window and checks attachment before animation, nonzero
+  startup, rename delivery, idle expiry, recovery, invalid snapshots and resizing. The separate real
+  engine checklist is HS2-P01KTG. Signing for distribution is HS2-XB5EME. Running the check in the macOS
+  job is HS2-CWP7G0.
