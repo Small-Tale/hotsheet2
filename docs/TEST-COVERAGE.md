@@ -794,6 +794,9 @@ HS2-55MWQ9 previews proven private Rust and web test edges without changing the
 required gate. `scripts/gate-edge-plan.test.mjs` checks live Cargo reverse
 consumers, private-body edits, public API mutations, mixed/generated/cross-package
 fallbacks, and a real synthetic Git baseline with a missing-boundary case.
+HS2-A9KKS6 verifies smaller and larger complete Cargo workspaces and rejects
+missing packages, duplicate IDs and names, malformed records and dangling
+regular internal dependencies in that same test file.
 `scripts/local-gate.test.mjs` verifies the preview appears beside the existing
 affected plan and leaves receipt selection unchanged. The required gate still
 runs its existing stages; HS2-DAA8AB owns selected-versus-full validation before

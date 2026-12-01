@@ -61,18 +61,20 @@ carries this hook.
 `scripts/check.sh --plan` also reports an `edgePreview`. This is a candidate
 selection for two exact private paths from HS2-D461XW: the Rust CLI broken-pipe
 parser body and the web trailing-task timer module created by HS2-K5E2KF. The
-Rust preview reads `cargo metadata --no-deps`, walks reverse regular dependencies,
-and names direct parser/CLI tests plus compilation of every reached crate. It
-checks that every byte outside the private parser body is unchanged against the
-Git base. The web preview requires the public-import lint boundary, public
-contract tests, and shipped provider composition case, then names the focused
+Rust preview reads `cargo metadata --no-deps` and verifies that every declared
+workspace member has one uniquely named package (HS2-A9KKS6). It walks reverse
+regular dependencies and names direct parser/CLI tests plus compilation of every
+reached crate. It checks that every byte outside the private parser body is
+unchanged against the Git base. The web preview requires the public-import lint
+boundary, public contract tests, and shipped provider composition case, then names the focused
 Vitest and browser commands. These commands are candidates alongside the
 existing global floor, lint, typecheck, build, and cross-package checks; the
 preview does not execute or issue receipts for them.
 
 A public signature, generated contract, router, shared input, mixed path set,
-missing baseline, missing consumer, or ambiguous read reports `mode: broad` and
-keeps the existing gate. The `requiredGate` field explicitly says `unchanged
+missing baseline, missing consumer, unresolved internal edge, or incomplete or
+ambiguous metadata reports `mode: broad` and keeps the existing gate.
+The `requiredGate` field explicitly says `unchanged
 pending HS2-DAA8AB`; `scripts/check.sh`, the push hook, and exact-input receipts
 still use the same required stage selection. Synthetic mutation tests pin both
 candidate paths and compare private, public-contract, and cross-package plans

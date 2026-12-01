@@ -16,6 +16,82 @@ const rustPath = 'crates/hotsheet-cli/src/broken_pipe.rs';
 const webPath = 'clients/web/src/trailing-task-internal.ts';
 const fullStages = parseCheckScript(readFileSync(join(root, 'scripts/check-full.sh'), 'utf8'));
 
+function cargoMetadataFixture(extraPackages = []) {
+  const packages = [
+    { id: 'local:cli', name: 'hotsheet-cli', dependencies: [] },
+    {
+      id: 'local:server',
+      name: 'hotsheet-server',
+      dependencies: [
+        { name: 'hotsheet-cli', kind: null },
+        { name: 'serde', kind: null },
+      ],
+    },
+    {
+      id: 'local:mcp',
+      name: 'hotsheet-mcp',
+      dependencies: [
+        { name: 'hotsheet-server', kind: null },
+        { name: 'hotsheet-dev-only', kind: 'dev' },
+      ],
+    },
+    ...extraPackages,
+  ];
+  return { workspace_members: packages.map(({ id }) => id), packages };
+}
+
+test('HS2-A9KKS6 validates the declared Cargo graph in smaller and larger workspaces', () => {
+  const small = cargoMetadataFixture();
+  small.packages.push({ id: 'registry:serde', name: 'serde', dependencies: [] });
+  assert.deepEqual(rustConsumersFromMetadata(small, 'hotsheet-cli'), [
+    'hotsheet-cli',
+    'hotsheet-mcp',
+    'hotsheet-server',
+  ]);
+
+  const extraPackages = Array.from({ length: 18 }, (_, index) => ({
+    id: `local:extra-${index}`,
+    name: `hotsheet-extra-${index}`,
+    dependencies: index === 17 ? [{ name: 'hotsheet-mcp', kind: null }] : [],
+  }));
+  const large = cargoMetadataFixture(extraPackages);
+  assert.deepEqual(rustConsumersFromMetadata(large, 'hotsheet-cli'), [
+    'hotsheet-cli',
+    'hotsheet-extra-17',
+    'hotsheet-mcp',
+    'hotsheet-server',
+  ]);
+});
+
+test('HS2-A9KKS6 refuses missing, duplicate and dangling Cargo graph records', () => {
+  const cases = [
+    ['missing lists', {}],
+    [
+      'duplicate member',
+      { ...cargoMetadataFixture(), workspace_members: ['local:cli', 'local:server', 'local:server'] },
+    ],
+    ['invalid member ID', { ...cargoMetadataFixture(), workspace_members: ['local:cli', 'local:server', null] }],
+  ];
+  const changes = [
+    ['missing package', (graph) => graph.packages.pop()],
+    ['duplicate package ID replaces another member', (graph) => (graph.packages[2].id = graph.packages[1].id)],
+    ['duplicate package name', (graph) => (graph.packages[2].name = graph.packages[1].name)],
+    ['invalid package name', (graph) => (graph.packages[2].name = '')],
+    ['missing dependency list', (graph) => delete graph.packages[2].dependencies],
+    ['malformed dependency', (graph) => graph.packages[2].dependencies.push({ name: 'hotsheet-cli' })],
+    [
+      'dangling regular internal edge',
+      (graph) => graph.packages[2].dependencies.push({ name: 'hotsheet-missing', kind: null }),
+    ],
+  ];
+  for (const [reason, change] of changes) {
+    const graph = cargoMetadataFixture();
+    change(graph);
+    cases.push([reason, graph]);
+  }
+  for (const [reason, graph] of cases) assert.equal(rustConsumersFromMetadata(graph, 'hotsheet-cli'), null, reason);
+});
+
 test('HS2-55MWQ9 private Rust body changes name direct tests and all Cargo consumers', () => {
   const before = readFileSync(join(root, rustPath), 'utf8');
   const after = before.replace('message.contains("Broken pipe")', 'message.contains("broken pipe")');
@@ -99,7 +175,8 @@ test('HS2-55MWQ9 repository proof requires an existing changed private file and 
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), body);
   };
-  const git = (...args) => execFileSync('git', args, { cwd: repo, env: withoutGitRepositoryEnv(process.env), encoding: 'utf8' }).trim();
+  const git = (...args) =>
+    execFileSync('git', args, { cwd: repo, env: withoutGitRepositoryEnv(process.env), encoding: 'utf8' }).trim();
   git('init', '--quiet', '-b', 'main');
   git('config', 'user.name', 'Synthetic');
   git('config', 'user.email', 'synthetic@invalid.example');

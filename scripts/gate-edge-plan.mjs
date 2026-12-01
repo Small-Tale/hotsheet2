@@ -28,17 +28,39 @@ export function rustPrivateBodyOnly(before, after) {
 
 /** Use Cargo's current regular dependency graph, not a copied package list. */
 export function rustConsumersFromMetadata(metadata, crate) {
+  if (!Array.isArray(metadata?.workspace_members) || !Array.isArray(metadata.packages)) return null;
   const members = new Set(metadata.workspace_members);
-  const packages = metadata.packages.filter((item) => members.has(item.id));
-  const names = new Set(packages.map((item) => item.name));
-  // 17 workspace crates since hotsheet-jobs (HS2-GCHX8V) and hotsheet-http (HS2-9ABVDW).
-  if (!names.has(crate) || names.size !== 17) return null;
-  const reverse = new Map([...names].map((name) => [name, new Set()]));
+  if (
+    members.size !== metadata.workspace_members.length ||
+    metadata.workspace_members.some((id) => typeof id !== 'string' || !id.trim())
+  )
+    return null;
+
+  const packages = metadata.packages.filter((item) => members.has(item?.id));
+  const seenIds = new Set();
+  const reverse = new Map();
+  for (const { id, name, dependencies } of packages) {
+    if (
+      seenIds.has(id) ||
+      typeof name !== 'string' ||
+      !name.trim() ||
+      reverse.has(name) ||
+      !Array.isArray(dependencies)
+    )
+      return null;
+    seenIds.add(id);
+    reverse.set(name, new Set());
+  }
+  // HS2-A9KKS6: prove all declared members are represented and uniquely named.
+  if (seenIds.size !== members.size || !reverse.has(crate)) return null;
+
   for (const pkg of packages) {
     for (const dep of pkg.dependencies) {
-      if (dep.kind !== null || !dep.name.startsWith('hotsheet-')) continue;
-      if (!names.has(dep.name)) return null;
-      reverse.get(dep.name).add(pkg.name);
+      if (typeof dep?.name !== 'string' || !dep.name.trim() || ![null, 'build', 'dev'].includes(dep.kind)) return null;
+      if (dep.kind !== null) continue;
+      const consumers = reverse.get(dep.name);
+      if (consumers) consumers.add(pkg.name);
+      else if (dep.name.startsWith('hotsheet-')) return null;
     }
   }
   const reached = new Set([crate]);
