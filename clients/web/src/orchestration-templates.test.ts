@@ -27,6 +27,28 @@ import {
 } from './orchestration-templates';
 import { demoTemplateApply, demoTemplatePreview, demoTemplates } from './ux-demo/orchestration-fixtures';
 
+it('HS2-QPY06D previews both milestone rules with the resolved project label', () => {
+  const preview = parseTemplatePreview({
+    steps: [
+      {
+        key: 'ship',
+        target_id: 'web',
+        title: 'Ship the page',
+        milestones: [
+          { target: 'api', milestone_id: 'API stable', rule: 'members_finished', gates: 'review' },
+          { target: 'web', milestone_id: 'Preview check', rule: 'closed' },
+        ],
+      },
+    ],
+  });
+  const line = stepText(preview.steps[0], {}, [
+    { target_id: 'api', label: 'API' },
+    { target_id: 'web', label: 'Web' },
+  ]);
+  expect(line).toContain('after all members of milestone “API stable” in API finish and pass CI and review');
+  expect(line).toContain('after milestone “Preview check” in Web closes as completed');
+});
+
 /** The wire shape the server answers (`templates/list`), synthetic. */
 const wire = {
   revision: 'R1',

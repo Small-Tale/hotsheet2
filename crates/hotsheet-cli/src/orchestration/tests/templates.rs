@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
-    ApplyGoal, ApplyState, AuditOutcome, PermissionAnswer, PlanUpdateState, SHARED_PLAN_PATH,
-    StepTicket, TEMPLATE_GOAL_TAG, TEMPLATES_PATH, TargetAction, Template, TemplateApply,
-    TemplateApplyStore, TemplateState,
+    ApplyGoal, ApplyState, AuditOutcome, MilestoneRule, PermissionAnswer, PlanUpdateState,
+    SHARED_PLAN_PATH, StepMilestone, StepTicket, TEMPLATE_GOAL_TAG, TEMPLATES_PATH, TargetAction,
+    Template, TemplateApply, TemplateApplyStore, TemplateState,
 };
 use hotsheet_ticketing::{NewTicket, ops};
 use serde_json::{Value, json};
@@ -1102,6 +1102,18 @@ fn hs2_a4rvya_an_interrupted_apply_resumes_under_the_recorded_ids() {
     });
     record.proposal_id = Some("op-c.p7".into());
     record.reason = None;
+    // HS2-QPY06D: the original title stopped resolving after this apply reserved its goal.
+    let milestone_id = "7K3M9P2QXA";
+    let step = &mut record.snapshot.steps[0];
+    step.milestones.push(StepMilestone {
+        target: step.target.clone(),
+        milestone_id: "Pre-rename title".into(),
+        rule: MilestoneRule::Closed,
+        gates: None,
+    });
+    record
+        .resolved_milestones
+        .insert(step.key.clone(), vec![milestone_id.into()]);
     store.write(&record).unwrap();
 
     f.host.set_busy(&terminal, false);
@@ -1120,11 +1132,13 @@ fn hs2_a4rvya_an_interrupted_apply_resumes_under_the_recorded_ids() {
         "created under the recorded id"
     );
     assert!(goal.created);
-    assert!(
-        f.goals()
-            .iter()
-            .any(|ticket| ticket.id.to_string() == recorded_goal)
-    );
+    let goals = f.goals();
+    let restored = goals
+        .iter()
+        .find(|ticket| ticket.id.to_string() == recorded_goal)
+        .unwrap();
+    assert!(restored.details.contains(milestone_id));
+    assert!(!restored.details.contains("Pre-rename title"));
     // The planner was asked under the proposal id recorded before the crash; a
     // second resume finds it Planning and changes nothing.
     assert_eq!(resumed.apply.state, ApplyState::Planning);

@@ -28290,6 +28290,12 @@ components:
                         - ci
                         - deployment
                         - review
+              milestones:
+                description: Milestone prerequisites (HS2-QPY06D). Together with after, at most 16 per step.
+                type: array
+                maxItems: 16
+                items:
+                  $ref: '#/components/schemas/TemplateStepMilestone'
               validation:
                 type: array
                 items:
@@ -28312,6 +28318,31 @@ components:
           type: integer
         updated_by:
           type: string
+    TemplateStepMilestone:
+      type: object
+      required:
+        - target
+        - milestone_id
+      properties:
+        target:
+          description: The target project id or a whole Project input reference. The preview resolves the input.
+          type: string
+        milestone_id:
+          description: The target's milestone id or title.
+          type: string
+          maxLength: 256
+        rule:
+          enum:
+            - members_finished
+            - closed
+          default: members_finished
+        gates:
+          description: Gates for members_finished only. Defaults to ci.
+          enum:
+            - none
+            - ci
+            - deployment
+            - review
     TemplatesFile:
       description: The checked-in templates document `.hotsheet2/orchestration-templates.json` (HS2-A4RVYA).
       type: object
@@ -28321,10 +28352,12 @@ components:
         - templates
       properties:
         schema_version:
-          description: 1, or 2 while a template sets `wait_for_accept` false (HS2-36XDDX).
+          description:
+            3 while a template names a milestone (HS2-QPY06D), 2 while one sets wait_for_accept false, otherwise 1.
           enum:
             - 1
             - 2
+            - 3
         revision:
           type: string
         templates:
@@ -28404,6 +28437,11 @@ components:
           type: array
           items:
             type: object
+            properties:
+              milestones:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TemplateStepMilestone'
         skipped:
           type: array
           items:
@@ -28439,6 +28477,13 @@ components:
           type: string
         snapshot:
           $ref: '#/components/schemas/PlanTemplate'
+        resolved_milestones:
+          description: The canonical milestone IDs in prerequisite order, keyed by active step.
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
         inputs:
           type: object
         choices:

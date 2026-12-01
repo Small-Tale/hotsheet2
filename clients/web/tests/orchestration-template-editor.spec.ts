@@ -97,13 +97,13 @@ async function showTemplatesSettings(page: Page) {
   return section;
 }
 
-const capture = async (page: Page, name: string) => {
+const capture = async (page: Page, name: string, ticket = 'hs2-1xcw6n') => {
   await page.waitForFunction(() =>
     document
       .getAnimations()
       .every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity),
   );
-  await page.screenshot({ path: test.info().outputPath(`hs2-1xcw6n-${name}.png`) });
+  await page.screenshot({ path: test.info().outputPath(`${ticket}-${name}.png`) });
 };
 
 const editorOf = (page: Page) => page.locator('dialog[data-dialog-component="orchestration-template-editor"]');
@@ -147,6 +147,104 @@ async function expectSelectError(editor: Locator, suffix: string, words: string)
 }
 
 const toast = (page: Page, text: string) => page.locator('.app-toast').filter({ hasText: text });
+
+test('HS2-QPY06D edits both milestone rules through Settings and keeps them after resize and save', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    await orchestrateSelf(server);
+    await send(server, 'POST', `/checkouts/${server.checkoutId}/orchestration/templates/set`, {
+      actor: person,
+      templates: [
+        {
+          name: 'Release checklist',
+          inputs: [{ key: 'project', label: 'Release Project', kind: 'target', required: true, default: TARGET }],
+          goal: { title: 'Release a feature' },
+          steps: [{ key: 'check', target: '{{project}}', title: 'Check the release' }],
+        },
+      ],
+    });
+    await resizeTo(page, { width: 1440, height: 900 });
+    await openProject(page, server);
+    const section = await showTemplatesSettings(page);
+    const row = section.locator('[data-orchestration-template]').filter({ hasText: 'Release checklist' });
+    await row.dblclick();
+    const editor = editorOf(page);
+    await partOf(editor, '1 · Check the release').click();
+    const first = editor.locator('[data-template-milestone="0"]');
+    const second = editor.locator('[data-template-milestone="1"]');
+    const add = editor.getByRole('button', { name: 'Wait for a Milestone' });
+    await add.click();
+    await expect(first).toContainText('Input: Release Project');
+    await fill(first.locator('[data-template-field$=".milestone_id"]'), 'Review checkpoint');
+    await choose(page, first.locator('[data-template-field$=".gates"]'), 'Review Approved');
+    await add.click();
+    await fill(second.locator('[data-template-field$=".milestone_id"]'), 'Launch readiness');
+    await choose(page, second.locator('[data-template-field$=".rule"]'), 'Closed as Completed');
+    await expect(second.getByText('Member Gates', { exact: true })).toHaveCount(0);
+    const sizes = [
+      [1440, 900, 'wide'],
+      [1100, 900, 'medium'],
+      [390, 844, 'narrow'],
+      [1440, 900, 'wide-return'],
+    ] as const;
+    for (const [width, height, suffix] of sizes) {
+      await resizeTo(page, { width, height });
+      await editor.locator('[data-template-waits]').scrollIntoViewIfNeeded();
+      await expect(first.getByRole('textbox')).toHaveValue('Review checkpoint');
+      await expect(second.getByRole('textbox')).toHaveValue('Launch readiness');
+      const bounds = await first.evaluate((element) => {
+        const row = element.getBoundingClientRect();
+        return row.left >= 0 && row.right <= window.innerWidth;
+      });
+      expect(bounds).toBe(true);
+      await capture(page, `milestone-waits-${suffix}`, 'hs2-qpy06d');
+    }
+
+    await editor.getByRole('button', { name: 'Save Template' }).click();
+    await expect(toast(page, 'Saved Release checklist.')).toBeVisible();
+    await expect(editor).toBeHidden();
+    await page
+      .locator('wa-toast-item')
+      .filter({ hasText: 'Saved Release checklist.' })
+      .getByRole('button', { name: 'Close', exact: true })
+      .click();
+    expect((await list(server)).templates[0]).toMatchObject({
+      steps: [
+        {
+          milestones: [
+            { target: '{{project}}', milestone_id: 'Review checkpoint', rule: 'members_finished', gates: 'review' },
+            { target: '{{project}}', milestone_id: 'Launch readiness', rule: 'closed' },
+          ],
+        },
+      ],
+    });
+    await row.dblclick();
+    await partOf(editor, '1 · Check the release').click();
+    await expect(first.getByRole('textbox')).toHaveValue('Review checkpoint');
+    await expect(second.getByRole('textbox')).toHaveValue('Launch readiness');
+
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('group', { name: 'View mode' }).getByRole('button', { name: 'Orchestration View' }).click();
+    await page.locator('[data-orchestration-toolbar="no_plan"]').getByRole('button', { name: 'Use Template…' }).click();
+    const preview = page.locator('dialog[data-dialog-component="orchestration-template-dialog"]');
+    const planned = preview.locator('[data-template-step="check"]');
+    for (const [width, height, suffix] of sizes) {
+      await resizeTo(page, { width, height });
+      if (width === 390) await preview.getByRole('button', { name: /Release checklist/ }).click();
+      await expect(planned).toContainText(
+        'all members of milestone “Review checkpoint” in Self finish and pass CI and review',
+      );
+      await expect(planned).toContainText('“Launch readiness” in Self closes as completed');
+      await planned.scrollIntoViewIfNeeded();
+      await capture(page, `milestone-preview-${suffix}`, 'hs2-qpy06d');
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
 
 test('HS2-1XCW6N builds a new template part by part, shows its problems in place and saves it', async ({ page }) => {
   test.setTimeout(120_000);

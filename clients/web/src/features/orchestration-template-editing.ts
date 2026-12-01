@@ -5,6 +5,7 @@ import { describeRefusal } from '../orchestration-refusals';
 import {
   addAfter,
   addInput,
+  addMilestone,
   addStep,
   draftChanged,
   draftFromTemplate,
@@ -16,6 +17,7 @@ import {
   partExists,
   removeAfter,
   removeInput,
+  removeMilestone,
   removeStep,
   type TemplateDraft,
   templateFromDraft,
@@ -407,6 +409,12 @@ export function createOrchestrationTemplateEditing(dependencies: TemplateEditing
     move,
     addPrerequisite,
     removePrerequisite,
+    addMilestone: (stepId: string) => {
+      structural((draft) => addMilestone(draft, stepId));
+    },
+    removeMilestone: (stepId: string, index: number) => {
+      structural((draft) => removeMilestone(draft, stepId, index));
+    },
     save,
     reload,
     close,

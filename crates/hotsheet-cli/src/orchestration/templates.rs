@@ -14,18 +14,18 @@
 //! actor A under operation id O". It is idempotent by the operation id: the goal's id
 //! and the planner's proposal id are recorded before they are acted on, so a repeat,
 //! even after a crash, creates no second goal and starts no second planner.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
-    AcceptWait, ApplyDecision, ApplyGoal, ApplyState, AuditOutcome, AuditRecord, DeclarationState,
-    DenialReason, GateRequirement, InputKind, MAX_APPLY_OPERATION_ID, PermissionAction,
-    PermissionKey, PlanHold, Prerequisite, ReadinessError, StepAfter, StepTicket,
+    AcceptWait, ApplyDecision, ApplyGoal, ApplyState, AuditOutcome, AuditRecord, Brief,
+    DeclarationState, DenialReason, InputKind, MAX_APPLY_OPERATION_ID, PermissionAction,
+    PermissionKey, PlanHold, Prerequisite, ReadinessError, StepAfter, StepMilestone, StepTicket,
     TEMPLATE_GOAL_TAG, TargetAction, Template, TemplateApply, TemplateApplyStore, TemplateError,
     TemplateGoal, TemplateInput, TemplateProblem, TemplateState, TemplateStep, TemplateStore,
-    TemplatesFile, TicketKey, decide_apply, held_template_steps, render_brief, resolve_inputs,
-    validate_template,
+    TemplatesFile, TicketKey, decide_apply, held_template_steps, render_brief,
+    render_brief_with_milestones, resolve_inputs, validate_milestone_request, validate_template,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -415,19 +415,27 @@ impl OrchestrationRuntime {
         template: &Template,
     ) -> Result<Vec<TemplateProblem>, OrchestrationError> {
         let active = self.active_targets(owner_id)?;
-        Ok(template
-            .steps
-            .iter()
-            .enumerate()
-            .filter(|(_, step)| {
-                hotsheet_ticketing::orchestration::reference(&step.target).is_none()
-                    && !active.contains_key(&step.target)
-            })
-            .map(|(n, _)| TemplateProblem {
-                code: "target_unknown".into(),
-                at: format!("steps[{n}].target"),
-            })
-            .collect())
+        let is_unknown = |id: &str| {
+            hotsheet_ticketing::orchestration::reference(id).is_none() && !active.contains_key(id)
+        };
+        let mut problems = Vec::new();
+        for (n, step) in template.steps.iter().enumerate() {
+            if is_unknown(&step.target) {
+                problems.push(TemplateProblem {
+                    code: "target_unknown".into(),
+                    at: format!("steps[{n}].target"),
+                });
+            }
+            for (m, milestone) in step.milestones.iter().enumerate() {
+                if is_unknown(&milestone.target) {
+                    problems.push(TemplateProblem {
+                        code: "target_unknown".into(),
+                        at: format!("steps[{n}].milestones[{m}].target"),
+                    });
+                }
+            }
+        }
+        Ok(problems)
     }
 
     /// Add or replace templates, merged by template id. A changed definition gets the
@@ -606,28 +614,42 @@ impl OrchestrationRuntime {
         let mut target_inputs: BTreeMap<String, String> = BTreeMap::new();
         let mut inputs: Vec<TemplateInput> = Vec::new();
         if request.targets_as_inputs {
-            for step in &steps {
-                if target_inputs.contains_key(&step.target.target_id) {
+            let step_targets = steps.iter().map(|step| &step.target.target_id);
+            let milestone_targets = steps.iter().flat_map(|step| {
+                step.prerequisites
+                    .iter()
+                    .filter_map(|prerequisite| match prerequisite {
+                        Prerequisite::Milestone { target_id, .. } => Some(target_id),
+                        _ => None,
+                    })
+            });
+            for target_id in step_targets.chain(milestone_targets) {
+                if target_inputs.contains_key(target_id) {
                     continue;
                 }
                 let key = format!("project-{}", target_inputs.len() + 1);
                 let label = targets
                     .iter()
-                    .find(|target| target.target_id == step.target.target_id)
+                    .find(|target| target.target_id == *target_id)
                     .map_or_else(|| "Project".to_owned(), |target| target.label.clone());
                 inputs.push(TemplateInput {
                     key: key.clone(),
                     label: format!("{label} Project").chars().take(200).collect(),
                     kind: InputKind::Target,
                     required: true,
-                    default: Some(Value::String(step.target.target_id.clone())),
+                    default: Some(Value::String(target_id.clone())),
                     choices: Vec::new(),
                     max_len: None,
                     hint: None,
                 });
-                target_inputs.insert(step.target.target_id.clone(), key);
+                target_inputs.insert(target_id.clone(), key);
             }
         }
+        let target_expression = |target_id: &str| {
+            target_inputs
+                .get(target_id)
+                .map_or_else(|| target_id.to_owned(), |input| format!("{{{{{input}}}}}"))
+        };
         let template_steps: Vec<TemplateStep> = steps
             .iter()
             .map(|step| {
@@ -640,10 +662,7 @@ impl OrchestrationRuntime {
                     .unwrap_or_else(|| format!("Work on {}", step.target.native_id));
                 TemplateStep {
                     key: keys[&key].clone(),
-                    target: target_inputs.get(&step.target.target_id).map_or_else(
-                        || step.target.target_id.clone(),
-                        |input| format!("{{{{{input}}}}}"),
-                    ),
+                    target: target_expression(&step.target.target_id),
                     title: sanitize_line(&title),
                     details: None,
                     category: None,
@@ -658,20 +677,27 @@ impl OrchestrationRuntime {
                                 .and_then(|other| keys.get(&other))
                                 .map(|other| StepAfter {
                                     step: other.clone(),
-                                    gates: Some(
-                                        match gates {
-                                            GateRequirement::None => "none",
-                                            GateRequirement::Ci => "ci",
-                                            GateRequirement::Deployment => "deployment",
-                                            GateRequirement::Review => "review",
-                                        }
-                                        .into(),
-                                    ),
+                                    gates: Some(gates.code().into()),
                                 }),
-                            // HS2-QPY06D: templates carry no milestone prerequisite yet.
-                            Prerequisite::Validation { .. } | Prerequisite::Milestone { .. } => {
-                                None
-                            }
+                            _ => None,
+                        })
+                        .collect(),
+                    milestones: step
+                        .prerequisites
+                        .iter()
+                        .filter_map(|prerequisite| match prerequisite {
+                            Prerequisite::Milestone {
+                                target_id,
+                                milestone_id,
+                                rule,
+                                gates,
+                            } => Some(StepMilestone {
+                                target: target_expression(target_id),
+                                milestone_id: milestone_id.clone(),
+                                rule: *rule,
+                                gates: *gates,
+                            }),
+                            _ => None,
                         })
                         .collect(),
                     validation: Vec::new(),
@@ -778,6 +804,14 @@ impl OrchestrationRuntime {
                     code: "target_unknown".into(),
                     at: format!("steps[{n}].target"),
                 });
+            }
+            for (m, milestone) in step.milestones.iter().enumerate() {
+                if !active.contains_key(&milestone.target) {
+                    problems.push(TemplateProblem {
+                        code: "target_unknown".into(),
+                        at: format!("steps[{n}].milestones[{m}].target"),
+                    });
+                }
             }
         }
         for key in request.choices.keys() {
@@ -1451,6 +1485,7 @@ impl OrchestrationRuntime {
                     operation_id: request.operation_id.clone(),
                     template_id: template.template_id.clone(),
                     snapshot: template,
+                    resolved_milestones: BTreeMap::new(),
                     inputs,
                     choices: request.choices.clone(),
                     tool: request.tool.clone(),
@@ -1506,6 +1541,78 @@ impl OrchestrationRuntime {
         })
     }
 
+    /// Apply uses the same authenticated registry lookup as Plan Define. Read each
+    /// resolved target and milestone at most once, before opening the goal.
+    fn resolve_brief_milestones(
+        &self,
+        owner_id: &str,
+        active: &BTreeMap<String, String>,
+        brief: &Brief,
+        actor: Option<&MutationActor>,
+        tx: &mut Transaction<'_>,
+    ) -> Result<BTreeMap<String, Vec<String>>, OrchestrationError> {
+        let mut targets = BTreeMap::new();
+        let mut canonical_ids = BTreeMap::new();
+        let mut resolved = BTreeMap::new();
+        for step in &brief.steps {
+            let mut required = BTreeSet::new();
+            let mut ids = Vec::new();
+            for milestone in &step.milestones {
+                let target_id = milestone.target.as_str();
+                if !active.contains_key(target_id) {
+                    return Err(template_error(TemplateError::TargetUnknown));
+                }
+                validate_milestone_request(
+                    &milestone.milestone_id,
+                    milestone.rule,
+                    milestone.gates,
+                )?;
+                let (reference, authorized) = match targets.entry(target_id) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        let reference = Self::target_ref(owner_id, target_id)?;
+                        let authorized = self.authorize(
+                            &reference,
+                            actor,
+                            ActionRequest::new(TargetAction::TicketsRead),
+                            tx,
+                        )?;
+                        entry.insert((reference, authorized))
+                    }
+                };
+                let name = milestone.milestone_id.trim();
+                let canonical = match canonical_ids.entry((target_id, name)) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        let read = self
+                            .read_milestone_authorized(authorized, name, tx)
+                            .and_then(|(id, _)| {
+                                if hotsheet_model::is_milestone_id(&id) {
+                                    Ok(id)
+                                } else {
+                                    Err(OrchestrationError::Observation(
+                                        TargetFailure::InvalidResponse,
+                                    ))
+                                }
+                            });
+                        self.finish(reference, authorized, &read, tx)?;
+                        entry.insert(read?)
+                    }
+                };
+                if !required.insert((target_id, canonical.clone())) {
+                    return Err(OrchestrationError::Invalid(
+                        "a prerequisite is named once per step",
+                    ));
+                }
+                ids.push(canonical.clone());
+            }
+            if !ids.is_empty() {
+                resolved.insert(step.key.clone(), ids);
+            }
+        }
+        Ok(resolved)
+    }
+
     fn template_apply_steps(
         &self,
         owner: &Checkout,
@@ -1516,18 +1623,29 @@ impl OrchestrationRuntime {
     ) -> Result<(), OrchestrationError> {
         let owner_id = owner.id.as_str();
         let active = self.active_targets(owner_id)?;
-        let brief = render_brief(
-            &apply.snapshot,
-            &apply.inputs,
-            &apply.choices,
-            &apply.operation_id,
-            &active,
-        );
+        let render = |apply: &TemplateApply| {
+            render_brief_with_milestones(
+                &apply.snapshot,
+                &apply.inputs,
+                &apply.choices,
+                &apply.operation_id,
+                &active,
+                &apply.resolved_milestones,
+            )
+        };
+        let mut brief = render(apply);
         let targets = brief.targets();
         if targets.iter().any(|target| !active.contains_key(target)) {
             return Err(template_error(TemplateError::TargetUnknown));
         }
         let goal_created = apply.goal.as_ref().is_some_and(|goal| goal.created);
+        if !goal_created {
+            let resolved = self.resolve_brief_milestones(owner_id, &active, &brief, actor, tx)?;
+            if resolved != apply.resolved_milestones {
+                apply.resolved_milestones = resolved;
+                brief = render(apply);
+            }
+        }
         // 1. A non-person apply asks for ticket writes in each project, until the goal
         // exists (after that the decision was taken and used).
         let mut allowed: Vec<(TargetRef, Authorized)> = Vec::new();

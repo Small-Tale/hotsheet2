@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addAfter,
   addInput,
+  addMilestone,
   addStep,
   draftChanged,
   draftFromTemplate,
@@ -21,11 +22,34 @@ import {
   problemWords,
   removeAfter,
   removeInput,
+  removeMilestone,
   removeStep,
   shownFields,
   templateFromDraft,
   templateSummary,
 } from './orchestration-template-editor';
+
+it('HS2-QPY06D keeps milestone projects, rules and gates through edit and reopen', () => {
+  const opened = draftFromTemplate(CHECKED_IN);
+  const id = opened.steps[0].id;
+  const at = (field: string) => `step.${id}.milestones.0.${field}`;
+  let draft = addMilestone(opened, id);
+  draft = editDraft(draft, at('milestone_id'), 'API stable');
+  draft = editDraft(draft, at('target'), '{{api}}');
+  draft = editDraft(draft, at('gates'), 'review');
+  expect(draftFromTemplate(templateFromDraft(draft)).steps[0].milestones).toEqual([
+    { target: '{{api}}', milestone_id: 'API stable', rule: 'members_finished', gates: 'review' },
+  ]);
+  draft = editDraft(draft, `input.${draft.inputs[4].id}.key`, 'upstream');
+  draft = editDraft(draft, at('rule'), 'closed');
+  const reopened = draftFromTemplate(templateFromDraft(draft));
+  expect(reopened.steps[0].milestones).toEqual([
+    { target: '{{upstream}}', milestone_id: 'API stable', rule: 'closed', gates: '' },
+  ]);
+  expect(
+    (templateFromDraft(removeMilestone(reopened, id, 0)).steps as Array<Record<string, unknown>>)[0],
+  ).not.toHaveProperty('milestones');
+});
 
 /** A checked-in template with every field the editor edits (synthetic). */
 const CHECKED_IN = {

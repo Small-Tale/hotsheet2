@@ -7,7 +7,7 @@
  * draft's parts and fields, which keep stable local ids, so a renamed or reordered step keeps its
  * problems. Pure: it converts, edits and words, so the dialog and its controller stay thin.
  */
-import type { TemplateInputKind, TemplateProblem } from './orchestration-templates';
+import type { MilestoneRule, TemplateInputKind, TemplateProblem } from './orchestration-templates';
 
 export const INPUT_KINDS: readonly TemplateInputKind[] = [
   'text',
@@ -26,6 +26,7 @@ export const MAX_STEPS = 64;
 export const MAX_LINE = 200;
 export const MAX_TEXT = 4000;
 export const MAX_INPUT_TEXT = 500;
+export const MAX_STEP_PREREQUISITES = 16;
 
 /** One input being edited. `id` is local and stable; `key` is what placeholders name. */
 export interface InputDraft {
@@ -49,6 +50,15 @@ export interface AfterDraft {
   gates: string;
 }
 
+export interface MilestoneDraft {
+  target: string;
+  milestone_id: string;
+  rule: MilestoneRule;
+  gates: string;
+}
+
+const milestoneRule = (rule: unknown): MilestoneRule => (rule === 'closed' ? 'closed' : 'members_finished');
+
 /** One step being edited. `target`, `priority`, `tool` and `when` may be `{{key}}` of an input. */
 export interface StepDraft {
   id: string;
@@ -60,6 +70,7 @@ export interface StepDraft {
   priority: string;
   ticket: 'search' | 'create';
   after: AfterDraft[];
+  milestones: MilestoneDraft[];
   /** Test profile names, separated by commas. */
   validation: string;
   tool: string;
@@ -133,6 +144,12 @@ export function draftFromTemplate(value: unknown): TemplateDraft {
     priority: text(step.priority),
     ticket: step.ticket === 'create' ? 'create' : 'search',
     after: records(step.after).map((after) => ({ step: text(after.step), gates: text(after.gates) })),
+    milestones: records(step.milestones).map((milestone) => ({
+      target: text(milestone.target),
+      milestone_id: text(milestone.milestone_id),
+      rule: milestoneRule(milestone.rule),
+      gates: text(milestone.gates),
+    })),
     validation: texts(step.validation).join(', '),
     tool: text(step.tool),
     when: text(step.when),
@@ -185,6 +202,7 @@ function blankStep(id: string, key: string, target: string): StepDraft {
     priority: '',
     ticket: 'search',
     after: [],
+    milestones: [],
     validation: '',
     tool: '',
     when: '',
@@ -255,6 +273,14 @@ export function templateFromDraft(draft: TemplateDraft): Raw {
       ...(step.after.length > 0
         ? { after: step.after.map((after) => ({ step: after.step, ...optional('gates', after.gates) })) }
         : {}),
+      ...(step.milestones.length > 0
+        ? {
+            milestones: step.milestones.map(({ gates, ...milestone }) => ({
+              ...milestone,
+              ...optional('gates', gates),
+            })),
+          }
+        : {}),
       ...(list(step.validation, /[,\s]+/).length > 0 ? { validation: list(step.validation, /[,\s]+/) } : {}),
       ...optional('tool', step.tool),
       ...optional('when', step.when),
@@ -279,6 +305,7 @@ function renameReferences(steps: StepDraft[], from: string, to: string): StepDra
   return steps.map((step) => ({
     ...step,
     target: swap(step.target),
+    milestones: step.milestones.map((milestone) => ({ ...milestone, target: swap(milestone.target) })),
     priority: swap(step.priority),
     tool: swap(step.tool),
     when: swap(step.when),
@@ -288,7 +315,7 @@ function renameReferences(steps: StepDraft[], from: string, to: string): StepDra
 /**
  * Set one field, named as the editor's controls name it: `name`, `description`, `instructions`, `wait_for_accept`,
  * `goal.title`, `goal.details`, `goal.tags`, `input.<id>.<field>`, `step.<id>.<field>` or
- * `step.<id>.after.<n>.step|gates`. Renaming an input's key or a step's key follows the references that
+ * `step.<id>.after.<n>.step|gates` or `step.<id>.milestones.<n>.<field>`. Renaming an input's key or a step's key follows the references that
  * name it whole; an unknown field changes nothing.
  */
 export function editDraft(draft: TemplateDraft, field: string, value: string | boolean): TemplateDraft {
@@ -353,6 +380,21 @@ export function editDraft(draft: TemplateDraft, field: string, value: string | b
       changed = {
         ...step,
         after: step.after.map((after, at) => (at === n ? { ...after, [sub]: textValue } : after)),
+      };
+    } else if (name === 'milestones') {
+      const n = Number(index);
+      if (!Number.isInteger(n) || n < 0 || n >= step.milestones.length) return draft;
+      if (sub !== 'target' && sub !== 'milestone_id' && sub !== 'rule' && sub !== 'gates') return draft;
+      changed = {
+        ...step,
+        milestones: step.milestones.map((milestone, at) => {
+          if (at !== n) return milestone;
+          if (sub === 'rule') {
+            const rule = milestoneRule(textValue);
+            return { ...milestone, rule, gates: rule === 'closed' ? '' : milestone.gates };
+          }
+          return { ...milestone, [sub]: textValue };
+        }),
       };
     } else {
       switch (name) {
@@ -479,7 +521,8 @@ export function movePart(draft: TemplateDraft, part: EditorPart, by: -1 | 1): Te
 /** Add a prerequisite to a step: the nearest earlier step it does not wait for yet, else any other. */
 export function addAfter(draft: TemplateDraft, id: string): TemplateDraft {
   const step = draft.steps.find((candidate) => candidate.id === id);
-  if (!step) return draft;
+  if (!step || (step.milestones.length > 0 && step.after.length + step.milestones.length >= MAX_STEP_PREREQUISITES))
+    return draft;
   const waited = new Set(step.after.map((after) => after.step)),
     index = draft.steps.indexOf(step),
     others = [...draft.steps.slice(0, index).reverse(), ...draft.steps.slice(index + 1)],
@@ -499,6 +542,32 @@ export function removeAfter(draft: TemplateDraft, id: string, index: number): Te
     ...draft,
     steps: draft.steps.map((step) =>
       step.id === id ? { ...step, after: step.after.filter((_after, at) => at !== index) } : step,
+    ),
+  };
+}
+
+export function addMilestone(draft: TemplateDraft, id: string): TemplateDraft {
+  return {
+    ...draft,
+    steps: draft.steps.map((step) =>
+      step.id === id && step.after.length + step.milestones.length < MAX_STEP_PREREQUISITES
+        ? {
+            ...step,
+            milestones: [
+              ...step.milestones,
+              { target: step.target, milestone_id: '', rule: 'members_finished', gates: '' },
+            ],
+          }
+        : step,
+    ),
+  };
+}
+
+export function removeMilestone(draft: TemplateDraft, id: string, index: number): TemplateDraft {
+  return {
+    ...draft,
+    steps: draft.steps.map((step) =>
+      step.id === id ? { ...step, milestones: step.milestones.filter((_milestone, at) => at !== index) } : step,
     ),
   };
 }
@@ -531,7 +600,9 @@ export function placeProblems(draft: TemplateDraft, problems: readonly TemplateP
       const field =
         name === 'after' && subIndex !== undefined
           ? `${kind}.${item.id}.after.${subIndex}.${sub ?? 'step'}`
-          : `${kind}.${item.id}.${name === 'max_len' ? 'maxLen' : name}`;
+          : name === 'milestones' && subIndex !== undefined
+            ? `${kind}.${item.id}.milestones.${subIndex}.${sub ?? 'milestone_id'}`
+            : `${kind}.${item.id}.${name === 'max_len' ? 'maxLen' : name}`;
       return { ...base, part, field };
     }
     const cycle = /^steps\.(.+)$/.exec(problem.at);
@@ -588,6 +659,9 @@ const WORDS: Readonly<Record<string, string>> = {
   step_after_self: 'A step cannot wait for itself.',
   step_after_unknown: 'Choose a step of this template.',
   step_gates_invalid: 'Choose what to wait for.',
+  step_milestone_invalid: 'Enter a milestone ID or title. Gates only apply to finished members.',
+  step_milestone_duplicate: 'Name this milestone once per step.',
+  step_prerequisites_limit: 'A step can wait for up to 16 prerequisites.',
   step_cycle: 'The steps wait for each other in a circle.',
 };
 
@@ -628,6 +702,11 @@ export function shownFields(part: EditorPart, draft: TemplateDraft): string[] {
     'when',
     'validation',
     ...step.after.flatMap((_after, index) => [`after.${index}.step`, `after.${index}.gates`]),
+    ...step.milestones.flatMap((milestone, index) => {
+      const fields = ['target', 'milestone_id', 'rule'];
+      if (milestone.rule === 'members_finished') fields.push('gates');
+      return fields.map((field) => `milestones.${index}.${field}`);
+    }),
   ].map((field) => `step.${id}.${field}`);
 }
 

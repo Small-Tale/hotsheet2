@@ -1791,6 +1791,15 @@ never defined. Step 4 failed: the answer was not pushed because the goal stays N
 `tpl-<operation id>-api` and moved the step. The Codex half is still open: it needs a
 person to answer Codex's permission prompts.
 
+### Milestone prerequisites in templates (HS2-QPY06D)
+
+Use synthetic milestones in the bound Alpha and Beta projects. Author a template
+step that waits for Alpha's members to finish with CI and for Beta's milestone to
+close as completed. Change the Project input and check the new project in the
+preview. Apply with a real planner and verify it defines both plan prerequisites with
+the same projects, rules and gates. Save that goal as a template with Project inputs,
+then verify the preview and reopened editor preserve both milestones.
+
 ## Triggers with a real CI provider and a second machine (HS2-KXKA7X)
 
 Automated tests fire schedules at chosen instants, judge watch Jobs by hand and run the

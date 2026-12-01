@@ -17,7 +17,7 @@ use hotsheet_ticketing::orchestration::{
     ReadinessReason, ResourceNeed, RunEvent, RunEventJournal, RunEventKind, RunEventSource,
     RunTarget, RunTicket, RunUnreachable, StepReadiness, StepRequirements, TargetAction,
     TargetOpError, TicketFacts, TicketKey, TicketSeen, TicketUpdate, ValidationRegistry,
-    evaluate_plan, summarize, ticket_key, validate_needs,
+    evaluate_plan, summarize, ticket_key, validate_milestone_request, validate_needs,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -845,16 +845,7 @@ impl OrchestrationRuntime {
                 ..
             } = prerequisite
             {
-                if milestone_id.trim().is_empty() || milestone_id.len() > 256 {
-                    return Err(OrchestrationError::Invalid(
-                        "milestone id or title required",
-                    ));
-                }
-                if *rule == MilestoneRule::Closed && gates.is_some() {
-                    return Err(OrchestrationError::Invalid(
-                        "gates apply to the members_finished milestone rule only",
-                    ));
-                }
+                validate_milestone_request(milestone_id, *rule, *gates)?;
             }
         }
         let opt_out_tag = self.opt_out_tag(owner_id);

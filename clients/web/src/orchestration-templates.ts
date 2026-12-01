@@ -13,6 +13,7 @@ export type TemplateInputKind = 'text' | 'number' | 'boolean' | 'choice' | 'prio
 export type StepTicketChoice = 'search' | 'create';
 export type AccessNeed = 'person' | 'remembered' | 'asks';
 export type ApplyState = 'waiting_permission' | 'waiting_planner' | 'planning' | 'denied';
+export type MilestoneRule = 'members_finished' | 'closed';
 
 export interface TemplateInput {
   key: string;
@@ -26,6 +27,13 @@ export interface TemplateInput {
 
 export interface TemplateStepAfter {
   step: string;
+  gates?: string;
+}
+
+interface BriefMilestone {
+  target: string;
+  milestone_id: string;
+  rule: MilestoneRule;
   gates?: string;
 }
 
@@ -65,6 +73,7 @@ export interface BriefStep {
   title: string;
   ticket: StepTicketChoice;
   after: TemplateStepAfter[];
+  milestones?: BriefMilestone[];
   priority?: string;
   tool?: string;
   validation: string[];
@@ -264,6 +273,20 @@ export function parseTemplatePreview(value: unknown): TemplatePreview {
         target = text(step.target_id),
         title = text(step.title);
       if (!key || !target || !title) return [];
+      const milestones = records(step.milestones).flatMap((milestone): BriefMilestone[] => {
+        const target = text(milestone.target);
+        const milestoneId = text(milestone.milestone_id);
+        const rule = milestone.rule;
+        if (!target || !milestoneId || (rule !== 'members_finished' && rule !== 'closed')) return [];
+        return [
+          {
+            target,
+            milestone_id: milestoneId,
+            rule,
+            ...(text(milestone.gates) ? { gates: text(milestone.gates) } : {}),
+          },
+        ];
+      });
       return [
         {
           key,
@@ -271,6 +294,7 @@ export function parseTemplatePreview(value: unknown): TemplatePreview {
           title,
           ticket: ticketChoice(step.ticket),
           after: after(step.after),
+          ...(milestones.length > 0 ? { milestones } : {}),
           ...(text(step.priority) ? { priority: text(step.priority) } : {}),
           ...(text(step.tool) ? { tool: text(step.tool) } : {}),
           validation: texts(step.validation),
@@ -427,7 +451,11 @@ const GATES: Readonly<Record<string, string>> = {
  * What one step of the brief asks the planner, in words, such as "Find or create “X” · after step 1 once its CI
  * passes". `numbers` names steps by their place in the brief; a step it does not number is named by its key.
  */
-export function stepText(step: BriefStep, numbers: Readonly<Partial<Record<string, number>>> = {}): string {
+export function stepText(
+  step: BriefStep,
+  numbers: Readonly<Partial<Record<string, number>>> = {},
+  projects: ReadonlyArray<{ target_id: string; label: string }> = [],
+): string {
   const parts = [`${step.ticket === 'create' ? 'Create' : 'Find or create'} “${step.title}”`];
   if (step.priority) parts.push(`${step.priority} priority`);
   if (step.tool) parts.push(`prefers ${step.tool}`);
@@ -436,9 +464,24 @@ export function stepText(step: BriefStep, numbers: Readonly<Partial<Record<strin
     const name = number === undefined ? previous.step : `step ${number}`;
     parts.push(`after ${name} ${GATES[previous.gates ?? 'ci'] ?? ''}`.trim());
   }
+  for (const milestone of step.milestones ?? []) {
+    const project = projects.find((project) => project.target_id === milestone.target)?.label;
+    const name = `“${milestone.milestone_id}”${project ? ` in ${project}` : ''}`;
+    parts.push(
+      milestone.rule === 'closed'
+        ? `after milestone ${name} closes as completed`
+        : `after all members of milestone ${name} finish${MILESTONE_GATES[milestone.gates ?? 'ci'] ?? ''}`,
+    );
+  }
   for (const profile of step.validation) parts.push(`validated by ${profile}`);
   return parts.join(' · ');
 }
+
+const MILESTONE_GATES: Readonly<Record<string, string>> = {
+  ci: ' and pass CI',
+  deployment: ' and pass CI and deployment',
+  review: ' and pass CI and review',
+};
 
 /** The brief's steps by key, numbered from 1 in the order the planner gets them. */
 export function stepNumbers(steps: readonly { key: string }[]): Partial<Record<string, number>> {

@@ -128,6 +128,19 @@ export function wireOrchestrationTemplateEditor(
     }),
   );
   lifetime.add(
+    delegate(root, 'click', ACTIONS.addTemplateMilestone.selector, (_event, target) => {
+      const step = target.getAttribute('data-step-id');
+      if (step) editing.addMilestone(step);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.removeTemplateMilestone.selector, (_event, target) => {
+      const step = target.getAttribute('data-step-id');
+      const index = Number(target.getAttribute('data-index'));
+      if (step && Number.isInteger(index)) editing.removeMilestone(step, index);
+    }),
+  );
+  lifetime.add(
     delegate(root, 'click', ACTIONS.saveTemplate.selector, () => {
       void editing.save();
     }),

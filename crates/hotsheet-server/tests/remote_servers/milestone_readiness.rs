@@ -220,6 +220,195 @@ fn code(view: &Value) -> &str {
     view["reasons"][0]["code"].as_str().unwrap_or("")
 }
 
+#[tokio::test]
+async fn hs2_qpy06d_saved_milestones_round_trip_through_template_preview_and_apply() {
+    let world = World::new(&["tickets_read"]).await;
+    let milestone = |title| json!({"title": title});
+    let milestone_path = format!("/checkouts/{}/milestones", world.owner);
+    let members = world
+        .ok("POST", &milestone_path, milestone("Member work"))
+        .await;
+    let closed = world
+        .ok("POST", &milestone_path, milestone("Release close"))
+        .await;
+    let members_id = &members["milestone"]["id"];
+    let closed_id = &closed["milestone"]["id"];
+    let goal = world.ticket("Synthetic template goal").await;
+    let work = world.ticket("Synthetic step").await;
+    let (status, defined) = world.plan("define", json!({
+        "ticket":{"native_id":goal["slug"]},"target_id":TARGET,
+        "connection_id":world.connection,"native_id":work["slug"],
+        "prerequisites":[
+            {"kind":"milestone","target_id":TARGET,"milestone_id":"Member work","gates":"review"},
+            {"kind":"milestone","target_id":TARGET,"milestone_id":"Release close","rule":"closed"}
+        ]
+    })).await;
+    assert_eq!(status, StatusCode::OK, "{defined}");
+    let base = format!("/checkouts/{}/orchestration/templates", world.owner);
+    let person = json!({"role":"human","id":"maintainer"});
+    let saved = world.ok("POST", &format!("{base}/save_goal"), json!({
+        "goal":{"native_id":goal["slug"]},"name":"Milestone work","targets_as_inputs":true,"actor":person
+    })).await;
+    assert_eq!(
+        saved["steps"][0]["milestones"],
+        json!([
+            {"target":"{{project-1}}","milestone_id":members_id,"rule":"members_finished","gates":"review"},
+            {"target":"{{project-1}}","milestone_id":closed_id,"rule":"closed"}
+        ])
+    );
+    let preview = world
+        .ok(
+            "POST",
+            &format!("{base}/preview"),
+            json!({
+                "template_id":saved["template_id"],"actor":person
+            }),
+        )
+        .await;
+    assert_eq!(preview["problems"], json!([]));
+    assert_eq!(preview["steps"][0]["milestones"][0]["target"], TARGET);
+
+    let mut bad = saved.clone();
+    bad.as_object_mut().unwrap().remove("template_id");
+    let mut named = bad.clone();
+    named["name"] = json!("Milestone titles");
+    named["steps"][0]["milestones"][0]["milestone_id"] = json!("Member work");
+    named["steps"][0]["milestones"][1]["milestone_id"] = json!("Release close");
+    bad["name"] = json!("An unknown milestone");
+    bad["steps"][0]["milestones"][0]["milestone_id"] = json!("No matching milestone title");
+    let set = world
+        .ok(
+            "POST",
+            &format!("{base}/set"),
+            json!({"templates":[bad,named],"actor":person}),
+        )
+        .await;
+    let named_id = |name| {
+        &set["templates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|template| template["name"] == name)
+            .unwrap()["template_id"]
+    };
+    let (status, refused) = api(
+        world.router.clone(),
+        "POST",
+        &format!("{base}/apply"),
+        json!({
+            "template_id":named_id("An unknown milestone"),"tool":"codex","operation_id":"bad-milestone",
+            "actor":person
+        }),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+    assert_eq!(
+        world.ok("POST", &format!("{base}/list"), json!({})).await["applies"],
+        json!([])
+    );
+
+    let template_id = named_id("Milestone titles");
+    let preview = world
+        .ok(
+            "POST",
+            &format!("{base}/preview"),
+            json!({
+                "template_id":template_id, "actor":person
+            }),
+        )
+        .await;
+    assert_eq!(
+        preview["steps"][0]["milestones"][0]["milestone_id"],
+        "Member work"
+    );
+    let request = json!({
+        "template_id":template_id,"tool":"codex","operation_id":"good-milestones",
+        "actor":{"role":"ai","id":"scheduler-1"}
+    });
+    let apply_path = format!("{base}/apply");
+    let (status, asked) = api(
+        world.router.clone(),
+        "POST",
+        &apply_path,
+        request.clone(),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{asked}");
+    assert_eq!(asked["code"], "permission_required", "{asked}");
+    let permission = asked["request_id"].as_str().unwrap();
+    let pending = world
+        .ok(
+            "POST",
+            &format!("{base}/apply_show"),
+            json!({
+                "operation_id":"good-milestones"
+            }),
+        )
+        .await;
+    assert_eq!(pending["state"], "waiting_permission");
+    assert!(pending["goal"].is_null());
+    assert_eq!(
+        pending["resolved_milestones"]["step-1"],
+        json!([members_id, closed_id])
+    );
+    assert_eq!(
+        pending["snapshot"]["steps"][0]["milestones"][0]["milestone_id"],
+        "Member work"
+    );
+
+    // The title can now point at another milestone before the planner sees the goal.
+    let former_id = members_id.as_str().unwrap();
+    world
+        .ok(
+            "PATCH",
+            &format!("{milestone_path}/{former_id}"),
+            milestone("Renamed member work"),
+        )
+        .await;
+    let replacement = world
+        .ok("POST", &milestone_path, milestone("Member work"))
+        .await;
+    let replacement_id = replacement["milestone"]["id"].as_str().unwrap();
+    assert_ne!(replacement_id, former_id);
+    world
+        .ok(
+            "POST",
+            &format!(
+                "/checkouts/{}/orchestration/permissions/{permission}",
+                world.owner
+            ),
+            json!({"answer":"allow_once","actor":person}),
+        )
+        .await;
+    let applied = world.ok("POST", &apply_path, request.clone()).await;
+    assert_eq!(applied["goal"]["created"], true);
+    let ticket = world
+        .ok(
+            "GET",
+            &format!(
+                "/checkouts/{}/tickets/{}:{}",
+                world.owner,
+                world.connection,
+                applied["goal"]["native_id"].as_str().unwrap()
+            ),
+            Value::Null,
+        )
+        .await;
+    let details = ticket.get("ticket").unwrap_or(&ticket)["details"]
+        .as_str()
+        .unwrap();
+    assert!(details.contains("rule: members_finished, gates: review"));
+    assert!(details.contains("rule: closed)"));
+    assert!(details.contains(former_id));
+    assert!(details.contains(closed_id.as_str().unwrap()));
+    assert!(!details.contains(replacement_id));
+    assert!(!details.contains("Member work"));
+    let repeat = world.ok("POST", &apply_path, request).await;
+    assert_eq!(repeat["goal"], applied["goal"]);
+}
+
 /// Both rules follow the milestone and its members live on a real server.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hs2_2cr7h3_server_follows_a_milestone_under_both_rules() {

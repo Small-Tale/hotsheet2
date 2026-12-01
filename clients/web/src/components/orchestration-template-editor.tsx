@@ -28,6 +28,7 @@ import {
   MAX_INPUT_TEXT,
   MAX_INPUTS,
   MAX_LINE,
+  MAX_STEP_PREREQUISITES,
   MAX_STEPS,
   MAX_TEXT,
   partLabel,
@@ -285,6 +286,15 @@ function StepPart({ context, step }: { context: Context; step: StepDraft }) {
     others = draft.steps.filter((other) => other.id !== step.id && other.key);
   const withCurrent = (choices: Array<{ value: string; label: string }>, value: string) =>
     value && !choices.some((choice) => choice.value === value) ? [...choices, { value, label: value }] : choices;
+  const projectChoices = [
+    ...context.projects.map((project) => ({ value: project.target_id, label: project.label })),
+    ...inputReferences(draft, 'target'),
+  ];
+  const gateChoices = [
+    { value: '', label: 'CI Passed (Default)' },
+    ...STEP_GATES.map((gate) => ({ value: gate, label: GATE_LABELS[gate] ?? gate })),
+  ];
+  const atPrerequisiteLimit = step.after.length + step.milestones.length >= MAX_STEP_PREREQUISITES;
   return (
     <>
       <List gap="m" controlInsets="rl">
@@ -302,13 +312,7 @@ function StepPart({ context, step }: { context: Context; step: StepDraft }) {
           label="Project"
           value={step.target}
           placeholderText="Choose a project"
-          choices={withCurrent(
-            [
-              ...context.projects.map((project) => ({ value: project.target_id, label: project.label })),
-              ...inputReferences(draft, 'target'),
-            ],
-            step.target,
-          )}
+          choices={withCurrent(projectChoices, step.target)}
           error={fieldError(context.placed, at('target'))}
         />
         <Select
@@ -392,10 +396,10 @@ function StepPart({ context, step }: { context: Context; step: StepDraft }) {
       </List>
       <List gap="xs" rootAttributes={{ 'data-template-waits': step.id }}>
         <ListHeader label="Waits For" />
-        {step.after.length === 0 ? (
+        {step.after.length === 0 && step.milestones.length === 0 ? (
           <List textInsets="rl">
             <Text tone="quiet" size="compact" flush>
-              Starts without waiting for another step.
+              Starts without waiting for a step or milestone.
             </Text>
           </List>
         ) : undefined}
@@ -433,16 +437,7 @@ function StepPart({ context, step }: { context: Context; step: StepDraft }) {
                 {...field(context, at(`after.${index}.gates`))}
                 label="Once"
                 value={after.gates}
-                choices={withCurrent(
-                  [
-                    { value: '', label: 'CI Passed (Default)' },
-                    ...STEP_GATES.map((gate): { value: string; label: string } => ({
-                      value: gate,
-                      label: GATE_LABELS[gate] ?? gate,
-                    })),
-                  ],
-                  after.gates,
-                )}
+                choices={withCurrent(gateChoices, after.gates)}
                 error={fieldError(context.placed, at(`after.${index}.gates`))}
               />
               <Button
@@ -455,16 +450,73 @@ function StepPart({ context, step }: { context: Context; step: StepDraft }) {
               />
             </Row>
           ))}
-          <Row>
+          {step.milestones.map((milestone, index) => {
+            const fieldAt = (name: string) => at(`milestones.${index}.${name}`);
+            return (
+              <Row gap="xs" vAlign="top" wrap rootAttributes={{ 'data-template-milestone': String(index) }}>
+                <Select
+                  {...field(context, fieldAt('target'))}
+                  label="Milestone Project"
+                  value={milestone.target}
+                  placeholderText="Choose a project"
+                  choices={withCurrent(projectChoices, milestone.target)}
+                  error={fieldError(context.placed, fieldAt('target'))}
+                />
+                <TextField
+                  {...field(context, fieldAt('milestone_id'))}
+                  label="Milestone ID or Title"
+                  value={milestone.milestone_id}
+                  maxLength={256}
+                  error={fieldError(context.placed, fieldAt('milestone_id'))}
+                />
+                <Select
+                  {...field(context, fieldAt('rule'))}
+                  label="Once"
+                  value={milestone.rule}
+                  choices={[
+                    { value: 'members_finished', label: 'All Members Finish' },
+                    { value: 'closed', label: 'Closed as Completed' },
+                  ]}
+                />
+                {milestone.rule === 'members_finished' ? (
+                  <Select
+                    {...field(context, fieldAt('gates'))}
+                    label="Member Gates"
+                    value={milestone.gates}
+                    choices={withCurrent(gateChoices, milestone.gates)}
+                  />
+                ) : undefined}
+                <Button
+                  ariaLabel={`Stop Waiting for Milestone ${index + 1}`}
+                  emphasis="plain"
+                  icon={<LucideIcon size="s" icon={Trash2} name="trash-2" />}
+                  action={ACTIONS.removeTemplateMilestone.value}
+                  disabled={context.disabled}
+                  rootAttributes={{ 'data-step-id': step.id, 'data-index': String(index) }}
+                />
+              </Row>
+            );
+          })}
+          <Row gap="xs" wrap>
             <Button
               emphasis="secondary"
               size="compact"
               icon={<LucideIcon size="s" icon={Plus} name="plus" />}
               action={ACTIONS.addTemplateAfter.value}
-              disabled={context.disabled || others.length === 0}
+              disabled={context.disabled || others.length === 0 || (step.milestones.length > 0 && atPrerequisiteLimit)}
               rootAttributes={{ 'data-step-id': step.id }}
             >
               Wait for a Step
+            </Button>
+            <Button
+              emphasis="secondary"
+              size="compact"
+              icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+              action={ACTIONS.addTemplateMilestone.value}
+              disabled={context.disabled || atPrerequisiteLimit}
+              rootAttributes={{ 'data-step-id': step.id }}
+            >
+              Wait for a Milestone
             </Button>
           </Row>
         </List>

@@ -54,6 +54,8 @@ pub const TEMPLATE_GOAL_TAG: &str = "orchestration-template";
 /// templates all wait (the default) and answers `upgrade_required` for one that does
 /// not, before it could misread or overwrite it.
 pub const TEMPLATES_ACCEPT_VERSION: u32 = 2;
+/// HS2-QPY06D: the file version while any template names a milestone prerequisite.
+const TEMPLATES_MILESTONE_VERSION: u32 = 3;
 /// HS2-36XDDX: why the scheduler leaves a step of a template's goal unplaced.
 pub const TEMPLATE_PLAN_NOT_ACCEPTED: &str = "template_plan_not_accepted";
 
@@ -204,6 +206,19 @@ pub const STEP_GATES: [&str; 4] = ["none", "ci", "deployment", "review"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct StepMilestone {
+    /// A declared target id, or `{{key}}` naming a target input in a definition.
+    pub target: String,
+    /// The target's milestone id or title.
+    pub milestone_id: String,
+    #[serde(default)]
+    pub rule: MilestoneRule,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gates: Option<GateRequirement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TemplateStep {
     pub key: String,
     /// A declared target id, or `{{key}}` naming a `target` input.
@@ -221,6 +236,8 @@ pub struct TemplateStep {
     pub ticket: StepTicket,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<StepAfter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub milestones: Vec<StepMilestone>,
     /// Test profiles the target defines (§26.12) to validate this step's work.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub validation: Vec<String>,
@@ -518,6 +535,31 @@ pub fn validate_template(template: &Template) -> Vec<TemplateProblem> {
                 problems.push(problem("step_gates_invalid", format!("{here}.gates")));
             }
         }
+        if !step.milestones.is_empty()
+            && step.after.len() + step.milestones.len() > MAX_STEP_PLAN_PREREQUISITES
+        {
+            problems.push(problem(
+                "step_prerequisites_limit",
+                format!("{at}.milestones"),
+            ));
+        }
+        let mut milestones = BTreeSet::new();
+        for (m, milestone) in step.milestones.iter().enumerate() {
+            let here = format!("{at}.milestones[{m}]");
+            if !(valid_token(&milestone.target).is_ok()
+                || names_input(&milestone.target, InputKind::Target))
+            {
+                problems.push(problem("step_target_invalid", format!("{here}.target")));
+            }
+            if validate_milestone_request(&milestone.milestone_id, milestone.rule, milestone.gates)
+                .is_err()
+            {
+                problems.push(problem("step_milestone_invalid", here.clone()));
+            }
+            if !milestones.insert((&milestone.target, milestone.milestone_id.trim())) {
+                problems.push(problem("step_milestone_duplicate", here));
+            }
+        }
     }
     if let Some(cycle) = first_cycle(template) {
         problems.push(problem("step_cycle", format!("steps.{cycle}")));
@@ -698,6 +740,8 @@ pub struct BriefStep {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<StepAfter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub milestones: Vec<StepMilestone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub validation: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
@@ -732,6 +776,26 @@ pub fn render_brief(
     choices: &BTreeMap<String, StepTicket>,
     operation_id: &str,
     target_names: &BTreeMap<String, String>,
+) -> Brief {
+    render_brief_with_milestones(
+        template,
+        inputs,
+        choices,
+        operation_id,
+        target_names,
+        &BTreeMap::new(),
+    )
+}
+
+/// Render an applied brief with the canonical milestone ids confirmed by the registry.
+/// The authored template and the ordinary preview keep their original selectors.
+pub fn render_brief_with_milestones(
+    template: &Template,
+    inputs: &BTreeMap<String, Value>,
+    choices: &BTreeMap<String, StepTicket>,
+    operation_id: &str,
+    target_names: &BTreeMap<String, String>,
+    resolved_milestones: &BTreeMap<String, Vec<String>>,
 ) -> Brief {
     let resolve = |text: &str| -> String {
         reference(text)
@@ -777,6 +841,20 @@ pub fn render_brief(
                 .iter()
                 .filter(|after| !skipped.contains(&after.step))
                 .cloned()
+                .collect(),
+            milestones: step
+                .milestones
+                .iter()
+                .enumerate()
+                .map(|(index, milestone)| StepMilestone {
+                    target: resolve(&milestone.target),
+                    milestone_id: resolved_milestones
+                        .get(&step.key)
+                        .and_then(|ids| ids.get(index))
+                        .unwrap_or(&milestone.milestone_id)
+                        .clone(),
+                    ..milestone.clone()
+                })
                 .collect(),
             validation: step.validation.clone(),
             tool: step
@@ -850,6 +928,21 @@ pub fn render_brief(
                 after.gates.as_deref().unwrap_or("ci")
             ));
         }
+        for milestone in &step.milestones {
+            line.push_str(&format!(
+                " · after milestone `{}` in {} (rule: {}",
+                milestone.milestone_id,
+                name(&milestone.target),
+                milestone.rule.code()
+            ));
+            if milestone.rule == MilestoneRule::MembersFinished {
+                line.push_str(&format!(
+                    ", gates: {}",
+                    milestone.gates.unwrap_or_default().code()
+                ));
+            }
+            line.push(')');
+        }
         for profile in &step.validation {
             line.push_str(&format!(" · validate with the profile `{profile}`"));
         }
@@ -884,6 +977,9 @@ pub fn render_brief(
     text.push_str(&format!(
         "\n### Rules\n\n- A step marked \"find or create\" searches its project's open tickets (`ticket list`) first. When one matches, reuse it (`ticket link`), name it in the `## Proposed plan` note as found by search, and ask once, in one `FEEDBACK NEEDED` note on this goal with a `CHOICE` per reused step, whether to keep reusing it or create a new ticket for that step; plan the rest meanwhile.\n- A step marked \"create a new ticket\" creates one without reusing a match.\n- Create a step's ticket under the operation id `tpl-{operation_id}-<step key>`, so proposing again never creates a second ticket.\n- Define one plan step per target ticket for this goal, with the `after` steps as prerequisites (their gates as written) and the preferred tool.\n- Attach each named validation profile to this goal as a validation step for that step's project.\n"
     ));
+    if steps.iter().any(|step| !step.milestones.is_empty()) {
+        text.push_str("- Include every milestone named for a step as a plan prerequisite of kind `milestone`, with its project, id or title, and the rule and gates shown.\n");
+    }
     // HS2-36XDDX: the planner says in its proposal that the plan waits for a person.
     if template.wait_for_accept {
         text.push_str("- This template waits for an accept: the steps you define for this goal start only after a person accepts the proposed plan in the Orchestration view, so finish as usual with the `## Proposed plan` note and do not ask anyone to start them.\n");
@@ -935,10 +1031,16 @@ pub fn merge_templates(
     }
 }
 
-/// HS2-36XDDX: version 1 while every template waits for an accept (the default);
-/// [`TEMPLATES_ACCEPT_VERSION`] once one does not.
+/// The oldest template schema that can represent every checked-in definition.
 pub fn templates_version(templates: &[Template]) -> u32 {
-    if templates.iter().any(|template| !template.wait_for_accept) {
+    if templates.iter().any(|template| {
+        template
+            .steps
+            .iter()
+            .any(|step| !step.milestones.is_empty())
+    }) {
+        TEMPLATES_MILESTONE_VERSION
+    } else if templates.iter().any(|template| !template.wait_for_accept) {
         TEMPLATES_ACCEPT_VERSION
     } else {
         ORCHESTRATION_VERSION
@@ -952,7 +1054,10 @@ fn decode_templates(bytes: &[u8]) -> Result<TemplatesFile, OrchestrationError> {
         .get("schema_version")
         .and_then(Value::as_u64)
         .ok_or(OrchestrationError::Corrupt)?;
-    if found != u64::from(ORCHESTRATION_VERSION) && found != u64::from(TEMPLATES_ACCEPT_VERSION) {
+    if found != u64::from(ORCHESTRATION_VERSION)
+        && found != u64::from(TEMPLATES_ACCEPT_VERSION)
+        && found != u64::from(TEMPLATES_MILESTONE_VERSION)
+    {
         return Err(OrchestrationError::UnsupportedVersion { found });
     }
     serde_json::from_value(value).map_err(|_| OrchestrationError::Corrupt)
@@ -980,7 +1085,7 @@ impl TemplateStore {
         };
         let document = decode_templates(&bytes)?;
         valid_token(&document.revision).map_err(|_| OrchestrationError::Corrupt)?;
-        // Version 1 never turns Wait for Accept off, so an older reader never ignores it.
+        // Make an older reader refuse rather than ignore a new requirement.
         if document.schema_version != templates_version(&document.templates) {
             return Err(OrchestrationError::Corrupt);
         }
@@ -1097,6 +1202,10 @@ pub struct TemplateApply {
     pub template_id: String,
     /// The template as applied: the snapshot a repeat uses, whatever changed since.
     pub snapshot: Template,
+    /// Canonical milestone ids in each active step's prerequisite order, saved
+    /// before asking for permission or reserving the goal.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resolved_milestones: BTreeMap<String, Vec<String>>,
     /// The resolved inputs.
     pub inputs: BTreeMap<String, Value>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

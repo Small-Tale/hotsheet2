@@ -44,6 +44,8 @@ export const ORCHESTRATION_SETTINGS_ACTIONS = {
   moveTemplatePartDown: action('move-orchestration-template-part-down'),
   addTemplateAfter: action('add-orchestration-template-after'),
   removeTemplateAfter: action('remove-orchestration-template-after'),
+  addTemplateMilestone: action('add-orchestration-template-milestone'),
+  removeTemplateMilestone: action('remove-orchestration-template-milestone'),
   saveTemplate: action('save-orchestration-template'),
   reloadTemplate: action('reload-orchestration-template'),
 } as const;

@@ -552,8 +552,21 @@ function templateState(change: Partial<OrchestrationTemplateDialogState> = {}): 
 }
 
 function OrchestrationTemplateDialogDemo() {
+  const milestonePreview = demoTemplatePreview();
+  milestonePreview.steps = milestonePreview.steps.map((step) =>
+    step.key === 'web'
+      ? {
+          ...step,
+          milestones: [
+            { target: 'api', milestone_id: 'API readiness', rule: 'members_finished', gates: 'ci' },
+            { target: 'web', milestone_id: 'Release checklist', rule: 'closed' },
+          ],
+        }
+      : step,
+  );
   const examples: Array<[string, OrchestrationTemplateDialogState, boolean]> = [
     ['Use Template…', templateState(), false],
+    ['Use Template…: Milestone Prerequisites', templateState({ preview: milestonePreview }), false],
     [
       'Use Template…: Problems',
       templateState({

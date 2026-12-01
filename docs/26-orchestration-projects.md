@@ -7907,17 +7907,23 @@ retired, not deleted); the same id with two definitions is `template_conflict`. 
 - **Steps** (at most 64): a `key`, the project, a `title`, optional `details`,
   `category`, `priority` and preferred `tool`, `ticket` (`search`, the default: find or
   create; or `create`), `after` (step keys with `gates` `none`, `ci` (default),
-  `deployment` or `review`) and `validation` (test profiles the project defines,
+  `deployment` or `review`), `milestones` (HS2-QPY06D) and `validation` (test profiles the project defines,
   §26.12). The validator names every problem with a code and where it is
   (`input_missing` at `inputs.feature`, `step_cycle`, `step_target_invalid` at
   `steps[1].target`, …).
 - `version` starts at 1 and grows with every changed definition; the bookkeeping fields
   are written by Hot Sheet.
 - `wait_for_accept` (HS2-36XDDX, below) is on unless it is `false`, and is written only
-  when `false`. The file stays `schema_version: 1` while every template waits and is
-  written as version 2 while one does not, so an older Hot Sheet answers
+  when `false`. Without milestone prerequisites, the file stays `schema_version: 1`
+  while every template waits and uses version 2 while one does not, so an older Hot Sheet answers
   `upgrade_required` instead of dropping the setting; a version-1 file with the field
   `false`, or a version-2 file without one, is damaged.
+- Each `milestones` entry names a `target` (a declared project id or a `{{key}}`
+  Project input), its `milestone_id` (id or title), and a `rule`. Use
+  `members_finished` (the default) with optional `gates` (CI by default), or
+  `closed` without gates. Together with `after`, a step may name up to 16 prerequisites
+  when it names a milestone. A checked-in file uses version 3 while any template
+  names a milestone, allowing older readers to report `upgrade_required`.
 
 Changing templates changes only the orchestration project (the "own records" row of
 §26.7), so `set`, `retire` and `save_goal` never ask; each is audited as `template_set`.
@@ -7927,6 +7933,15 @@ Changing templates changes only the orchestration project (the "own records" row
 `OrchestrationRuntime::template_apply(owner, ApplyTemplate { template_id, inputs,
 choices, tool, model, effort, operation_id }, actor, tx)` is the one way to apply a
 template, for a person, an AI session and a trigger (HS2-KXKA7X) alike. In order:
+
+Before opening a goal, apply resolves Project inputs and reads each named milestone
+through the same authorized target read as Plan Define (§26.15). An unrecognized title
+or ambiguous title is refused, as are duplicate references to a single milestone on a
+step. A stable id that the registry does not know follows Plan Define's unavailable
+milestone behavior. This checks the references without requiring the milestones to have
+reached the required standing yet. The preview shows the supplied selector. The applied
+brief uses canonical IDs so renaming a milestone or reusing its title cannot change the
+planner's prerequisite. Left-out steps name no milestones in the brief.
 
 1. **Permission.** A person's apply is their own act. Any other actor authorizes
    `tickets_write` in each project the brief names through `authorize` (one request per
@@ -7940,7 +7955,7 @@ template, for a person, an AI session and a trigger (HS2-KXKA7X) alike. In order
    the template's goal title and, as its details, the rendered **brief**: the template's
    name, id and version, the operation id, the inputs, the steps in order (project,
    "find or create" or "create a new ticket", priority, preferred tool, `after` with
-   gates, validation profiles), the steps the inputs left out, the instructions, and the
+   gates, milestones with their rules and member gates, validation profiles), the steps the inputs left out, the instructions, and the
    planner's rules (search first and ask once with a `CHOICE` per reused step; create
    under `tpl-<operation id>-<step key>`; one step per target ticket; attach the named
    validation profiles). The goal's id is recorded before it is created, so a repeat
@@ -7994,6 +8009,10 @@ the template as applied (`snapshot`), the resolved inputs and choices, the goal,
 proposal id, the attempts, the permission requests, the waiting `reason` and, for a
 refused admission, `admission` (optional: a record written before HS2-4BQACQ reads
 without it).
+For a step that waits for milestones, the apply also keeps their `resolved_milestones`
+IDs in prerequisite order before a permission wait or goal reservation, so an
+interrupted apply resumes with the same references and the original template remains
+available in `snapshot`.
 
 **Idempotency** is the pure `decide_apply`: the same operation id with the same template,
 inputs and choices answers a finished apply as recorded (`outcome: existing`) and
@@ -8138,9 +8157,11 @@ applied).
 `template_save_goal` turns an open goal's current plan steps into a new template, oldest
 step first: each becomes a `search` step keyed `step-<n>` titled from its target
 ticket's title where this machine can read it, with its preferred tool, and its ticket
-prerequisites on other steps of the goal become `after` with their gates. The goal's
-title and details become the template's goal. With `targets_as_inputs`, each project
-becomes a required `target` input (`project-<n>`) defaulting to it. A goal without steps
+prerequisites on other steps of the goal become `after` with their gates. Milestone
+prerequisites keep their project, canonical id, rule and gates. The goal's title and
+details become the template's goal. With `targets_as_inputs`, each project, including
+one named only by a milestone, becomes a required `target` input (`project-<n>`)
+defaulting to it. A goal without steps
 is `template_goal_empty`.
 
 The view's **Goal** select offers the open goals that have plan steps, each named by its
@@ -8198,11 +8219,12 @@ The editor (`clients/web/src/components/orchestration-template-editor.tsx`) is a
   Ticket First or Always Create a New Ticket, details, priority (or a Priority input),
   category, preferred AI tool (or an AI Tool input), Include (always, or when a Yes or No
   input is on), test profiles, and **Waits For**: each prerequisite step with what it
-  waits for (CI passed by default, finished, deployed or review approved), with **Move
-  Up**, **Move Down** and **Remove Step** (the last step cannot be removed).
+  waits for (CI passed by default, finished, deployed or review approved). **Wait for a Milestone**
+  adds its project, id or title and standing. **All Members Finish** also shows **Member Gates**.
+  The step has **Move Up**, **Move Down** and **Remove Step** (the last step cannot be removed).
 
 Inputs and steps keep stable local ids while edited. Renaming an input's key follows the
-fields that name it whole (`{{key}}` as a step's project, priority, tool or Include);
+fields that name it whole (`{{key}}` as a step's project, milestone project, priority, tool or Include);
 renaming a step's key follows the steps that wait for it; removing an input clears those
 fields and removing a step drops the prerequisites on it. Placeholders inside text are not
 rewritten; the validator names them.

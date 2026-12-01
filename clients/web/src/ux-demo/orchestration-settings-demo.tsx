@@ -10,6 +10,7 @@ import { projectCollapseKey } from '../orchestration-project-tree';
 import { addChoices, policyDraftFrom, projectRows, siteChoicesByProject } from '../orchestration-settings-model';
 import {
   addInput,
+  addMilestone,
   draftFromTemplate,
   editDraft,
   type EditorPart,
@@ -70,11 +71,17 @@ function TemplateEditorStates() {
     step: EditorPart = `step:${base.steps[0].id}`,
     input: EditorPart = `input:${base.inputs[0].id}`;
   const fresh = addInput(newTemplateDraft(DEMO_TARGETS.api)).draft;
+  const firstStep = base.steps[0].id;
+  const milestoneDraft = editDraft(
+    addMilestone(base, firstStep),
+    `step.${firstStep}.milestones.0.milestone_id`,
+    'API readiness',
+  );
   const examples: Array<[string, TemplateEditorState, boolean]> = [
     ['Template Editor: Template', editorState(), false],
     ['Template Editor: Goal', editorState({ part: 'goal' }), false],
     ['Template Editor: Input', editorState({ part: input }), false],
-    ['Template Editor: Step', editorState({ part: step }), false],
+    ['Template Editor: Step', editorState({ draft: milestoneDraft, part: step }), false],
     [
       'Template Editor: New Template With Problems',
       editorState(

@@ -49,6 +49,17 @@ pub enum GateRequirement {
     Review,
 }
 
+impl GateRequirement {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Ci => "ci",
+            Self::Deployment => "deployment",
+            Self::Review => "review",
+        }
+    }
+}
+
 /// Something that must be true before a step's work is dispatched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -102,6 +113,25 @@ impl MilestoneRule {
             Self::Closed => "closed",
         }
     }
+}
+
+/// Validate how a caller names a milestone before reading the target's registry.
+pub fn validate_milestone_request(
+    milestone_id: &str,
+    rule: MilestoneRule,
+    gates: Option<GateRequirement>,
+) -> Result<(), OrchestrationError> {
+    if milestone_id.trim().is_empty() || milestone_id.len() > 256 {
+        return Err(OrchestrationError::Invalid(
+            "milestone id or title required",
+        ));
+    }
+    if rule == MilestoneRule::Closed && gates.is_some() {
+        return Err(OrchestrationError::Invalid(
+            "gates apply to the members_finished milestone rule only",
+        ));
+    }
+    Ok(())
 }
 
 /// `(target_id, milestone_id)`: a milestone qualified by the target project whose

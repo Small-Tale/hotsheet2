@@ -152,7 +152,7 @@ pub use readiness::{
     MilestoneUpdate, NewPlanStep, PlanFacts, PlanHealth, PlanMigration, PlanRecord, PlanRegistry,
     PlanStep, Prerequisite, PublishedLevel, ReadinessError, ReadinessLevel, ReadinessReason,
     StepReadiness, TicketFacts, TicketKey, TicketRecord, TicketSeen, TicketUpdate, evaluate_plan,
-    ticket_key,
+    ticket_key, validate_milestone_request,
 };
 pub use reconcile::{
     Alignment, Assessment, Disposition, DispositionAction, ExternalSource, ExternalWork,
@@ -235,12 +235,12 @@ pub use templates::{
     ApplyDecision, ApplyGoal, ApplyState, Brief, BriefStep, InputKind, MAX_APPLY_OPERATION_ID,
     MAX_INPUT_TEXT, MAX_TEMPLATE_APPLIES, MAX_TEMPLATE_INPUTS, MAX_TEMPLATE_LINE,
     MAX_TEMPLATE_STEPS, MAX_TEMPLATE_TEXT, MAX_TEMPLATES, MAX_TEMPLATES_BYTES, PRIORITIES,
-    STEP_GATES, StepAfter, StepTicket, TEMPLATE_APPLY_DIR, TEMPLATE_GOAL_TAG,
+    STEP_GATES, StepAfter, StepMilestone, StepTicket, TEMPLATE_APPLY_DIR, TEMPLATE_GOAL_TAG,
     TEMPLATE_PLAN_NOT_ACCEPTED, TEMPLATES_ACCEPT_VERSION, TEMPLATES_PATH, Template, TemplateApply,
     TemplateApplyStore, TemplateError, TemplateGoal, TemplateInput, TemplateProblem, TemplateState,
     TemplateStep, TemplateStore, TemplatesFile, decide_apply, held_template_steps, input_value,
-    merge_templates, placeholders, reference, render_brief, resolve_inputs, substitute,
-    templates_version, validate_template,
+    merge_templates, placeholders, reference, render_brief, render_brief_with_milestones,
+    resolve_inputs, substitute, templates_version, validate_template,
 };
 pub use timeline::{
     AcceptWait, DEFAULT_WAVE_MINUTES, DecisionWait, EstimateBasis, ItemState, KickOff,

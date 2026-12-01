@@ -139,7 +139,7 @@ function TemplateDetail({ state, template }: { state: OrchestrationTemplateDialo
                 label={`${index + 1} · ${
                   preview.targets.find((target) => target.target_id === step.target_id)?.label ?? step.target_id
                 }`}
-                value={stepText(step, numbers)}
+                value={stepText(step, numbers, state.projects)}
                 rootAttributes={{ 'data-template-step': step.key }}
               />
             ))}

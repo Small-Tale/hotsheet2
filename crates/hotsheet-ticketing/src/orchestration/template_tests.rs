@@ -75,6 +75,100 @@ fn hs2_a4rvya_a_valid_template_has_no_problems() {
     assert_eq!(reference("{{a}}{{b}}"), None);
 }
 
+#[test]
+fn hs2_qpy06d_resolves_milestone_targets_and_preserves_the_rules_in_the_brief() {
+    let mut template = feature();
+    template.steps[1].milestones = serde_json::from_value(json!([
+        {"target":"{{api}}","milestone_id":"API stable","gates":"review"},
+        {"target":"{{web}}","milestone_id":"Web release","rule":"closed"}
+    ]))
+    .unwrap();
+    template.steps[2].milestones = template.steps[1].milestones.clone();
+    assert!(validate_template(&template).is_empty());
+    let (values, problems) = resolve_inputs(
+        &template,
+        &inputs(json!({"feature":"Rate limits","api":id(11),"web":id(12),"contract":false})),
+    );
+    assert!(problems.is_empty());
+    let brief = render_brief(
+        &template,
+        &values,
+        &BTreeMap::new(),
+        "milestones",
+        &BTreeMap::from([(id(11), "API".into()), (id(12), "Web".into())]),
+    );
+    assert_eq!(brief.skipped, ["contract"]);
+    assert_eq!(brief.steps[1].milestones[0].target, id(11));
+    assert_eq!(brief.steps[1].milestones[1].target, id(12));
+    assert!(
+        brief
+            .goal_details
+            .contains("rule: members_finished, gates: review")
+    );
+    assert!(brief.goal_details.contains("Web release"));
+    assert!(brief.goal_details.contains("rule: closed)"));
+
+    template.steps[1].milestones[0].target = "{{feature}}".into();
+    template.steps[1].milestones[1].gates = Some(GateRequirement::None);
+    let duplicate = template.steps[1].milestones[1].clone();
+    template.steps[1].milestones.push(duplicate);
+    let problems = codes(&validate_template(&template));
+    for (code, at) in [
+        ("step_target_invalid", "steps[1].milestones[0].target"),
+        ("step_milestone_invalid", "steps[1].milestones[1]"),
+        ("step_milestone_duplicate", "steps[1].milestones[2]"),
+    ] {
+        assert!(problems.contains(&(code.into(), at.into())), "{problems:?}");
+    }
+}
+
+#[test]
+fn hs2_qpy06d_the_template_document_versions_milestones_without_upgrading_old_templates() {
+    let root = tempfile::tempdir().unwrap();
+    let store = TemplateStore::new(root.path());
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let lock = store.lock().unwrap();
+    let legacy = feature();
+    let first = store
+        .write_locked(None, vec![legacy.clone()], &mut tx)
+        .unwrap();
+    assert_eq!(first.schema_version, 1);
+    assert_eq!(store.read().unwrap(), Some(first.clone()));
+    assert!(
+        serde_json::to_value(&legacy).unwrap()["steps"][0]
+            .get("milestones")
+            .is_none()
+    );
+    let mut off = legacy.clone();
+    off.wait_for_accept = false;
+    let second = store
+        .write_locked(Some(&first), vec![off.clone()], &mut tx)
+        .unwrap();
+    assert_eq!(second.schema_version, 2);
+    assert_eq!(store.read().unwrap(), Some(second.clone()));
+    let mut current = off;
+    current.steps[0].milestones.push(StepMilestone {
+        target: "{{api}}".into(),
+        milestone_id: "Ready for review".into(),
+        rule: MilestoneRule::Closed,
+        gates: None,
+    });
+    let third = store
+        .write_locked(Some(&second), vec![current], &mut tx)
+        .unwrap();
+    assert_eq!(third.schema_version, 3);
+    assert_eq!(store.read().unwrap(), Some(third.clone()));
+    let fourth = store
+        .write_locked(Some(&third), vec![legacy], &mut tx)
+        .unwrap();
+    assert_eq!(fourth.schema_version, 1);
+    drop(lock);
+}
+
 type Change = Box<dyn Fn(&mut Template)>;
 
 #[test]
@@ -448,11 +542,11 @@ fn hs2_a4rvya_the_checked_in_file_follows_the_plan_file_rules() {
 
     // A newer schema is refused, never overwritten.
     let mut newer = on_disk.clone();
-    newer["schema_version"] = json!(3);
+    newer["schema_version"] = json!(4);
     std::fs::write(&path, serde_json::to_vec(&newer).unwrap()).unwrap();
     assert!(matches!(
         store.read(),
-        Err(OrchestrationError::UnsupportedVersion { found: 3 })
+        Err(OrchestrationError::UnsupportedVersion { found: 4 })
     ));
     // Damaged content: merge markers, an unknown field, an invalid template, unsorted ids.
     let damaged: Vec<Vec<u8>> = vec![
@@ -502,6 +596,7 @@ fn apply(state: ApplyState) -> TemplateApply {
         operation_id: "op-1".into(),
         template_id: id(7),
         snapshot: feature(),
+        resolved_milestones: BTreeMap::new(),
         inputs: inputs(
             json!({"feature": "Rate limits", "api": "api-1", "web": "web-1", "priority": "high", "contract": true}),
         ),
