@@ -296,7 +296,7 @@ test('HS2-WTETE8 installs Playwright browsers before the web unit tests that lau
 });
 
 test(
-  'HS2-VK3FC7 chooses a working Ubuntu index before installing browser packages',
+  'HS2-VK3FC7 chooses a working Ubuntu index and bounds HTTPS package stalls',
   {
     skip: process.platform === 'win32',
   },
@@ -309,10 +309,12 @@ test(
       t.after(() => rmSync(apt, { recursive: true, force: true }));
       const selector = join(apt, 'prefer-ubuntu-archive.sh');
       const output = source ? join(apt, 'sources.list.d', 'ubuntu.sources') : join(apt, 'apt-mirrors.txt');
+      const timeoutConfig = join(apt, 'apt.conf.d', '99hotsheet-playwright-archive');
       writeFileSync(selector, script);
+      mkdirSync(join(apt, 'apt.conf.d'));
       if (source) mkdirSync(join(apt, 'sources.list.d'));
-      writeFileSync(output, source ?? '');
-      execFileSync(
+      if (source !== null) writeFileSync(output, source ?? '');
+      const configureArchive = () => execFileSync(
         'bash',
         [
           '-c',
@@ -342,6 +344,17 @@ test(
         ],
         { stdio: ['ignore', 'pipe', 'pipe'] },
       );
+      if (source === null) {
+        assert.throws(configureArchive, (error) => {
+          assert.equal(error.status, 1);
+          assert.match(error.stderr.toString(), /Ubuntu apt sources were not found/u);
+          return true;
+        });
+        assert.throws(() => readFileSync(timeoutConfig), { code: 'ENOENT' });
+        return;
+      }
+      configureArchive();
+      assert.equal(readFileSync(timeoutConfig, 'utf8'), 'Acquire::https::Timeout "8";\n');
       return {
         configuration: readFileSync(output, 'utf8'),
         probes: readFileSync(join(apt, 'probes'), 'utf8').trim().split('\n'),
@@ -359,6 +372,7 @@ test(
     const source = `Types: deb\nURIs: ${canonical}/\nSuites: resolute resolute-updates\nSigned-By: /usr/share/keyrings/ubuntu.gpg\n`;
     assert.equal(configure('unavailable', 'signed', source).configuration, source.replace(canonical, azure));
     assert.equal(configure('signed', 'signed', source.replace(canonical, azure)).configuration, source);
+    configure('signed', 'signed', null);
   },
 );
 

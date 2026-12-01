@@ -12,8 +12,8 @@ configure_ubuntu_archive() {
   local apt_dir=$1 suite=$2
   local canonical=https://archive.ubuntu.com/ubuntu azure=http://azure.archive.ubuntu.com/ubuntu
   local primary=$canonical fallback=$azure
-  # HS2-VK3FC7: a dead primary can cost its connection timeout on every
-  # package. Keep Canonical first when reachable and switch only to a working Azure mirror.
+  # HS2-VK3FC7: keep Canonical first when its index is reachable and switch
+  # only to a working Azure mirror.
   if [[ -n "$suite" ]] && ! ubuntu_index_reachable "$canonical" "$suite" && ubuntu_index_reachable "$azure" "$suite"; then
     primary=$azure
     fallback=$canonical
@@ -30,6 +30,8 @@ configure_ubuntu_archive() {
     echo '::error::Ubuntu apt sources were not found' >&2
     return 1
   fi
+  # A reachable index can still be followed by stalled HTTPS package requests.
+  printf '%s\n' 'Acquire::https::Timeout "8";' | sudo tee "$apt_dir/apt.conf.d/99hotsheet-playwright-archive" >/dev/null
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

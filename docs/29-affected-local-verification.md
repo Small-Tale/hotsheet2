@@ -750,7 +750,10 @@ is diagnostic evidence alongside the blob report.
 Before the Linux browser installation, a bounded InRelease probe ranks the
 Ubuntu archive mirrors for that runner (HS2-VK3FC7). Canonical remains first
 when its signed index is reachable. Azure goes first when it alone answers.
-APT verifies the indexes and packages, with the existing install deadline.
+The runner's APT configuration limits HTTPS connection and data inactivity
+to eight seconds per attempt, including when a reachable index is followed by
+stalled package downloads. APT verifies the indexes and packages within the
+existing install deadline.
 
 The import accepts `nextest-junit.xml`, `vitest-report.json`,
 `playwright-report.json`, `manifest.json`, and optional `jobs.json`. Failed
