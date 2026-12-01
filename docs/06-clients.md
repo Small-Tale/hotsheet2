@@ -2719,6 +2719,11 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   workspace. The existing local-mutation barrier,
   acknowledgement suppression, overflow recovery, and event consumers receive the same
   `PollResponse` batches regardless of which transport delivered them.
+  A changed server epoch triggers one authoritative refresh and establishes the new
+  replay position, even when the new server has reached the same cursor or a higher
+  one (HS2-BMBWF9). The main thread and change-stream worker preserve the epoch with
+  the last applied cursor on worker restart or fallback. With an older server that
+  omits the epoch, a cursor rewind also triggers a refresh.
   **Read-to-handshake continuity (HS2-SQKJYG).** A project's ticket reads and its stream's
   first handshake run in either order, and the handshake only reports the current cursor.
   Each ticket-collection read records the server's `X-Hotsheet-Change-Cursor` stamp. When

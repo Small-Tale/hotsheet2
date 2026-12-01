@@ -97,6 +97,14 @@ function napper(signal: AbortSignal, wake: ProjectChangeWake | undefined, reset:
 
 /** Why a change stream asked its owner to reconcile event-driven state. */
 export type ProjectChangeResync = 'initial' | 'reconnect' | 'overflow';
+export type ProjectChangeResume = Partial<Pick<PollResponse, 'cursor' | 'epoch'>>;
+
+/** A different ring, or a legacy server whose cursor has gone backwards (HS2-BMBWF9). */
+export const projectChangeCursorReset = (
+  cursor: number | undefined,
+  epoch: string | undefined,
+  response: Pick<PollResponse, 'cursor' | 'epoch'>,
+): boolean => cursor !== undefined && (epoch !== response.epoch || response.cursor < cursor);
 
 export interface ProjectChangeStreamOptions extends Omit<ProjectChangePollOptions, 'client'> {
   client: Pick<Api, 'pollEvents'> & Partial<Pick<Api, 'changeWebSocketUrl'>>;
@@ -171,7 +179,7 @@ const resync = async (options: ProjectChangePollOptions, reason: ProjectChangeRe
  */
 export interface ProjectChangeSink {
   /** Continuity was (re)established; `cursor` is the replay position at that moment. */
-  resync(reason: ProjectChangeResync, cursor: number): Promise<void>;
+  resync(reason: ProjectChangeResync, cursor: number, epoch?: string): Promise<void>;
   /** A replayed or live page; `forceRefresh` reconciles ticket state even without ticket events. */
   deliver(response: PollResponse, forceRefresh: boolean): Promise<void>;
 }
@@ -197,11 +205,10 @@ export interface ProjectChangeTransportOptions {
   webSocketStableMs?: number;
   now?: () => number;
   /**
-   * Resume a stream another owner already followed (a restarted worker, or the main-thread
-   * fallback taking over): `cursor` replays from the last acknowledged position, and an
-   * undefined cursor performs a fresh handshake that reconciles as a reconnect.
+   * Resume another owner's last acknowledged position, including its ring epoch. With an
+   * undefined cursor, a fresh handshake reconciles as a reconnect.
    */
-  resume?: { cursor?: number };
+  resume?: ProjectChangeResume;
   /** Cuts a backoff short and resets it (HS2-ZTAJ1R). */
   wake?: ProjectChangeWake;
 }
@@ -244,6 +251,7 @@ export function runProjectChangePollTransport(options: ProjectChangeTransportOpt
   const { sink } = options;
   void (async () => {
     let cursor: number | undefined = options.resume?.cursor;
+    let epoch = options.resume?.epoch;
     let reconnecting = options.resume !== undefined && options.resume.cursor === undefined;
     let retryDelay = retryMs;
     const nap = napper(signal, options.wake, () => {
@@ -270,13 +278,15 @@ export function runProjectChangePollTransport(options: ProjectChangeTransportOpt
       if (signal.aborted) return;
       retryDelay = retryMs;
       const handshake = cursor === undefined;
+      const reset = projectChangeCursorReset(cursor, epoch, response);
       cursor = response.cursor;
+      epoch = response.epoch;
       if (handshake) {
-        await sink.resync(reconnecting ? 'reconnect' : 'initial', cursor);
+        await sink.resync(reconnecting ? 'reconnect' : 'initial', cursor, epoch);
         if (wasAborted(signal)) return;
         // A handshake's own page is not replay: only an outage forces the reconcile.
-        if (reconnecting) await sink.deliver({ cursor, events: [], overflow: false }, true);
-      } else await sink.deliver(response, false);
+        if (reconnecting) await sink.deliver({ ...response, events: [], overflow: false }, true);
+      } else await sink.deliver(reset ? { ...response, overflow: true } : response, reset);
       reconnecting = false;
       if (wasAborted(signal)) return;
     }
@@ -332,6 +342,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
 
   void (async () => {
     let cursor: number | undefined = options.resume?.cursor,
+      epoch = options.resume?.epoch,
       reconnecting = options.resume !== undefined,
       rebuildAfterOverflow = false,
       retryDelay = retryMs;
@@ -342,6 +353,16 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
       if (wasAborted(controller.signal)) return;
       await sink.deliver(response, forceRefresh);
     };
+    const consumeReplay = async (response: PollResponse) => {
+      if (wasAborted(controller.signal)) return false;
+      const reset = projectChangeCursorReset(cursor, epoch, response);
+      cursor = response.cursor;
+      epoch = response.epoch;
+      await consume(reset ? { ...response, overflow: true } : response, reset);
+      return reset;
+    };
+    const consumeLive = (event: ChangeEvent) =>
+      consume({ cursor: cursor!, events: [event], overflow: false, ...(epoch === undefined ? {} : { epoch }) });
     const poll = async (since: number | undefined, timeoutMs?: number, signal = controller.signal) =>
       options.client.pollEvents(since, signal, timeoutMs);
 
@@ -352,11 +373,12 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           const handshake = await poll(undefined);
           if (wasAborted(controller.signal)) return;
           cursor = handshake.cursor;
+          epoch = handshake.epoch;
           if (rebuildAfterOverflow) {
             await consume({ ...handshake, overflow: true }, true);
             rebuildAfterOverflow = false;
           } else {
-            await sink.resync(reconnecting ? 'reconnect' : 'initial', cursor);
+            await sink.resync(reconnecting ? 'reconnect' : 'initial', cursor, epoch);
             if (wasAborted(controller.signal)) return;
             if (reconnecting) await consume(handshake, true);
           }
@@ -374,12 +396,13 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
       }
 
       let liveSince: number | undefined;
-      const outcome = await new Promise<{ reason: unknown; overflowed: boolean }>((resolve) => {
+      const outcome = await new Promise<{ reason: unknown; overflowed: boolean; reopen: boolean }>((resolve) => {
         let activeSocket: WebSocket | undefined,
           ready = false,
           settled = false,
           failed = false,
-          overflowed = false;
+          overflowed = false,
+          reopen = false;
         const queued: unknown[] = [];
         let processing = Promise.resolve();
         const finish = (reason?: unknown) => {
@@ -388,7 +411,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           globalThis.clearTimeout(openTimer);
           controller.signal.removeEventListener('abort', abort);
           void processing.finally(() => {
-            resolve({ reason, overflowed });
+            resolve({ reason, overflowed, reopen });
           });
         };
         const fail = (reason: unknown) => {
@@ -404,7 +427,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           const event = await changeEventFromMessage(raw);
           if (event.cursor === undefined) {
             if (event.kind !== 'announce') throw new Error('Project change WebSocket event is not replayable.');
-            await consume({ cursor: cursor!, events: [event], overflow: false });
+            await consumeLive(event);
             return;
           }
           if (event.cursor <= cursor!) return;
@@ -412,7 +435,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
             throw new Error(`Project change WebSocket cursor jumped from ${cursor} to ${event.cursor}.`);
           cursor = event.cursor;
           retryDelay = retryMs;
-          await consume({ cursor, events: [event], overflow: false });
+          await consumeLive(event);
         };
         const enqueue = (raw: unknown) => {
           processing = processing.then(() => accept(raw)).catch(fail);
@@ -439,8 +462,15 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
               .then(async () => {
                 const catchup = await poll(cursor, 0);
                 if (overflowed) return;
-                cursor = catchup.cursor;
-                await consume(catchup);
+                const reset = await consumeReplay(catchup);
+                if (settled) return;
+                if (reset) {
+                  // Reopen against the known ring before accepting any events queued by this socket.
+                  reopen = true;
+                  finish();
+                  activeSocket.close();
+                  return;
+                }
                 ready = true;
                 liveSince = now();
                 for (const raw of queued.splice(0)) await accept(raw);
@@ -482,7 +512,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
         continue;
       }
       reconnecting = true;
-      if (!outcome.reason) options.onError?.(new Error('Project change WebSocket closed.'));
+      if (!outcome.reason && !outcome.reopen) options.onError?.(new Error('Project change WebSocket closed.'));
       // A socket that served live for a while was healthy: replay and reconnect promptly.
       if (liveSince !== undefined && now() - liveSince >= stableMs) retryDelay = retryMs;
       // HS2-Y0H2EE: use the same clock as socket stability so replay timing is testable.
@@ -501,8 +531,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           // invalidate ticket state; forcing a refresh here made every unsupported WebSocket
           // retry wake the entire workspace. Ticket events and overflow still reconcile through
           // consume(), while an actual poll outage falls back to the fresh-handshake path below.
-          cursor = replay.cursor;
-          await consume(replay);
+          await consumeReplay(replay);
           if (wasAborted(controller.signal)) return;
           if (replay.events.length === 0 || now() - fallbackStarted >= retryDelay || window.aborted) break;
         }

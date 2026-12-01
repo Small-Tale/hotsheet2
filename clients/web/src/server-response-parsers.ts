@@ -1818,11 +1818,16 @@ export const parseAiCommandRun = shape<AiCommandRun>(
   { reason: isString },
 );
 
-export const parsePollResponse = shape<PollResponse>('change poll', {
-  cursor: isNumber,
-  events: listOf((event) => isRecord(event) && isString(event.kind)),
-  overflow: isBoolean,
-});
+export const parsePollResponse = shape<PollResponse>(
+  'change poll',
+  {
+    cursor: isNumber,
+    events: listOf((event) => isRecord(event) && isString(event.kind)),
+    overflow: isBoolean,
+  },
+  {},
+  { epoch: isString },
+);
 
 /* ---- Project Type and Settings → Orchestration (HS2-W27N1D) ------------------------------- */
 

@@ -681,6 +681,10 @@ Responsibilities:
   literal text frame `overflow` before closing the socket (HS2-8H4ZTX). The frame
   carries no cursor or event data. The client obtains a fresh cursor from
   `/ws/poll`, rebuilds its projection, and then subscribes again.
+  Each poll response carries the opaque `epoch` of the server's in-memory ring.
+  A restarted server uses a fresh epoch even when its cursor reuses the old
+  number. The web client reconciles current state when it encounters a new epoch
+  during replay (HS2-BMBWF9).
   Every authenticated HTTP response carries `X-Hotsheet-Change-Cursor`, the replay
   cursor read before its handler ran (HS2-SQKJYG). A change after that cursor may be
   missing from the response, so a client whose read was stamped below its stream's

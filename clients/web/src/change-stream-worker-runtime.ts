@@ -162,8 +162,8 @@ export function createChangeStreamWorkerRuntime(options: ChangeStreamWorkerRunti
         sink: {
           // The transport never waits on the main thread: the queue owns back-pressure, so a slow
           // render cannot stall WebSocket reads or delay another project's delivery.
-          resync: (reason, cursor) => {
-            queue.push({ kind: 'resync', reason, cursor });
+          resync: (reason, cursor, epoch) => {
+            queue.push({ kind: 'resync', reason, cursor, ...(epoch === undefined ? {} : { epoch }) });
             return Promise.resolve();
           },
           deliver: (response, force) => {

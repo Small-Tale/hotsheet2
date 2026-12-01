@@ -90,7 +90,7 @@ use axum::middleware;
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use hotsheet_index::Index;
-use hotsheet_model::{Status, Timestamp};
+use hotsheet_model::{Status, Timestamp, Ulid};
 use hotsheet_ticketing::advisory_claim_ledger::AdvisoryClaimLedger;
 use hotsheet_ticketing::provider_outbox::{OutboxAdmission, OutboxError, ProviderOutbox};
 use hotsheet_ticketing::{
@@ -310,6 +310,8 @@ pub struct AppState {
     /// live push over `/ws/sync` is the primary transport; this replays "everything since
     /// cursor N" over plain HTTP.
     event_log: Arc<Mutex<EventLog>>,
+    /// Identity of this server's in-memory change ring (HS2-BMBWF9).
+    change_epoch: Ulid,
     /// Every store this machine server hosts (HS2-87). The primary `store` is registered
     /// here as the default entry; additional stores are added via `POST /stores`.
     host: StoreHost,
@@ -692,6 +694,7 @@ impl AppState {
             corrupt,
             freshness,
             event_log,
+            change_epoch: Ulid::new(),
             host,
             injected_providers: ProviderRegistry::default(),
             live_providers: Arc::default(),

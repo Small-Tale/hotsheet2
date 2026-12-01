@@ -2052,6 +2052,8 @@ export interface ClientNotification {
 }
 export interface PollResponse {
   cursor: number;
+  /** Identity of one server change ring. Older servers omit it. */
+  epoch?: string;
   events: ChangeEvent[];
   overflow: boolean;
 }
@@ -2065,7 +2067,7 @@ export class TurnStreamReplayGuard {
     return response.events.flatMap((event) => {
       if (event.kind !== 'turn_event' || !event.turn) return [];
       if (event.cursor === undefined) return [event.turn];
-      const key = `${event.store}\0${event.cursor}`;
+      const key = `${response.epoch ?? ''}\0${event.store}\0${event.cursor}`;
       if (this.seen.has(key)) return [];
       this.seen.add(key);
       this.order.push(key);

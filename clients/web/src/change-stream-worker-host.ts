@@ -6,6 +6,8 @@ import {
 } from './change-stream-worker-protocol';
 import {
   createProjectChangeConsumer,
+  projectChangeCursorReset,
+  type ProjectChangeResume,
   type ProjectChangeSink,
   type ProjectChangeStreamOptions,
   startProjectChangeStream,
@@ -52,6 +54,7 @@ interface HostedProject {
   consumer: ProjectChangeSink;
   /** Newest cursor the main thread finished processing; the replay point after a restart. */
   cursor?: number;
+  epoch?: string;
   /** Serializes this project's deliveries, across worker restarts, so order is preserved. */
   processing: Promise<void>;
   fallbackStop?: () => void;
@@ -86,13 +89,15 @@ export function createChangeStreamWorkerHost(options: ChangeStreamWorkerHostOpti
     nextGeneration = 1,
     disposed = false;
 
-  const resumeOf = (hosted: HostedProject): { cursor?: number } | undefined =>
-    hosted.cursor !== undefined ? { cursor: hosted.cursor } : undefined;
+  const resumeOf = (hosted: HostedProject): ProjectChangeResume | undefined =>
+    hosted.cursor === undefined
+      ? undefined
+      : { cursor: hosted.cursor, ...(hosted.epoch === undefined ? {} : { epoch: hosted.epoch }) };
 
   const post = (message: ChangeStreamMainMessage) => {
     worker?.postMessage(message);
   };
-  const openInWorker = (project: string, hosted: HostedProject, resume?: { cursor?: number }) => {
+  const openInWorker = (project: string, hosted: HostedProject, resume?: ProjectChangeResume) => {
     post({
       type: 'open',
       project,
@@ -167,17 +172,22 @@ export function createChangeStreamWorkerHost(options: ChangeStreamWorkerHostOpti
     hosted.processing = hosted.processing.then(async () => {
       if (hosted.controller.signal.aborted || hosted.generation !== generation) return;
       if (message.kind === 'resync') {
-        hosted.cursor = Math.max(hosted.cursor ?? 0, message.cursor);
+        const reset = projectChangeCursorReset(hosted.cursor, hosted.epoch, message);
         await hosted.consumer.resync(message.reason, message.cursor);
+        hosted.cursor = reset ? message.cursor : Math.max(hosted.cursor ?? 0, message.cursor);
+        hosted.epoch = message.epoch;
       } else {
-        const applied = hosted.cursor;
+        const { response } = message;
+        const reset = projectChangeCursorReset(hosted.cursor, hosted.epoch, response);
+        const applied = reset ? undefined : hosted.cursor;
         // Replay after a restart can repeat what was already applied; drop those events.
         const events =
           applied === undefined
-            ? message.response.events
-            : message.response.events.filter((item) => item.cursor === undefined || item.cursor > applied);
-        await hosted.consumer.deliver({ ...message.response, events }, message.force);
-        hosted.cursor = Math.max(hosted.cursor ?? 0, message.response.cursor);
+            ? response.events
+            : response.events.filter((item) => item.cursor === undefined || item.cursor > applied);
+        await hosted.consumer.deliver({ ...response, events }, message.force);
+        hosted.cursor = reset ? response.cursor : Math.max(hosted.cursor ?? 0, response.cursor);
+        hosted.epoch = response.epoch;
       }
       if (hosted.generation === generation && mode === 'worker')
         post({ type: 'ack', project: message.project, generation, seq });

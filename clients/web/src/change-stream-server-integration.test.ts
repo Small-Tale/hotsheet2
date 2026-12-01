@@ -1,0 +1,132 @@
+import { cp } from 'node:fs/promises';
+
+import { expect, it, vi } from 'vitest';
+import Socket from 'ws';
+
+import { realTicketServer } from '../tests/real-ticket-server';
+import type { PollResponse } from './api';
+import { execFileAsync } from './child-process';
+import { type ProjectChangeResync, startProjectChangeStream } from './project-change-poll';
+import { parsePollResponse } from './server-response-parsers';
+
+it(
+  'HS2-BMBWF9 refreshes the open client when a server restarts with an offline edit',
+  { timeout: 60_000 },
+  async () => {
+    vi.stubEnv('HOTSHEET_AI_TOOL_PROBES', 'off');
+    vi.stubEnv('HOTSHEET_NATIVE_SECRETS', 'deny');
+    const servers: Awaited<ReturnType<typeof realTicketServer>>[] = [];
+    let stop: (() => void) | undefined;
+    try {
+      const original = await realTicketServer({ features: 'defaults' });
+      servers.push(original);
+      const ticket = await original.request<{ id: string; slug: string }>('/tickets', 'POST', { title: 'Original' });
+      const path = `/tickets/${ticket.slug}`;
+      // Advance the first ring beyond the new server's startup events.
+      for (const title of ['First edit', 'Second edit', 'Third edit', 'Fourth edit'])
+        await original.request(path, 'PATCH', { title });
+
+      let active = original;
+      const polls: { server: string; since?: number; page: PollResponse }[] = [];
+      const titles: string[] = [];
+      const resyncs: ProjectChangeResync[] = [];
+      stop = startProjectChangeStream({
+        client: {
+          pollEvents: async (since, signal, timeoutMs) => {
+            const { url, secret } = active;
+            const poll = new URL('/ws/poll', url);
+            if (timeoutMs !== undefined) poll.searchParams.set('timeout_ms', String(timeoutMs));
+            if (since !== undefined) poll.searchParams.set('since', String(since));
+            const response = await fetch(poll, { headers: { 'x-hotsheet-secret': secret }, signal });
+            if (!response.ok) throw new Error(`Fixture poll failed with ${response.status}`);
+            const page = parsePollResponse(await response.json());
+            polls.push({ server: url, since, page });
+            return page;
+          },
+          changeWebSocketUrl: () => {
+            const socket = new URL('/ws/sync', active.url);
+            socket.protocol = 'ws:';
+            socket.searchParams.set('secret', active.secret);
+            return socket.toString();
+          },
+        },
+        openWebSocket: (url) => new Socket(url) as unknown as WebSocket,
+        retryMs: 50,
+        refresh: async () => {
+          titles.push((await active.request<{ title: string }>(path)).title);
+        },
+        onResync: (reason) => {
+          resyncs.push(reason);
+        },
+      });
+      await vi.waitFor(
+        () => {
+          expect(polls).toHaveLength(2);
+        },
+        { timeout: 10_000 },
+      );
+      await original.request(path, 'PATCH', { title: 'Before shutdown' });
+      await vi.waitFor(
+        () => {
+          expect(titles).toEqual(['Before shutdown']);
+        },
+        { timeout: 10_000 },
+      );
+      const before = await original.request<PollResponse>('/ws/poll?timeout_ms=0');
+
+      // Start a fresh process over the same ticket files with a mutation made before startup.
+      const replacement = await realTicketServer({
+        features: 'defaults',
+        seed: async ({ cli, env, root, store }) => {
+          await cp(original.store, store, { recursive: true });
+          await execFileAsync(
+            cli,
+            ['--test-fixture-credentials', '-C', store, 'edit', ticket.slug, '--title', 'Offline edit'],
+            {
+              cwd: root,
+              env,
+            },
+          );
+        },
+      });
+      servers.push(replacement);
+      expect(await replacement.request(path)).toMatchObject({ id: ticket.id, title: 'Offline edit' });
+      const after = await replacement.request<PollResponse>(`/ws/poll?since=${before.cursor}&timeout_ms=0`);
+      expect(after.cursor).toBeLessThan(before.cursor);
+      expect(after.events).toEqual([]);
+      expect(after.epoch).not.toBe(before.epoch);
+
+      active = replacement;
+      await original.stop();
+      await vi.waitFor(
+        () => {
+          expect(titles).toEqual(['Before shutdown', 'Offline edit']);
+        },
+        { timeout: 10_000 },
+      );
+      const firstReplay = polls.find((poll) => poll.server === replacement.url);
+      expect(firstReplay).toMatchObject({ page: { epoch: after.epoch, events: [] } });
+      // The old socket can still deliver shutdown events after the earlier snapshot.
+      expect(firstReplay?.since).toBeGreaterThanOrEqual(before.cursor);
+      expect(resyncs).toEqual(['initial', 'overflow']);
+
+      await replacement.request(path, 'PATCH', { title: 'Live edit after restart' });
+      await vi.waitFor(
+        () => {
+          expect(titles).toEqual(['Before shutdown', 'Offline edit', 'Live edit after restart']);
+        },
+        {
+          timeout: 10_000,
+        },
+      );
+      expect(resyncs).toEqual(['initial', 'overflow']);
+    } finally {
+      stop?.();
+      try {
+        await Promise.all(servers.map((server) => server.stop()));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  },
+);

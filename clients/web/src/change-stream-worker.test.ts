@@ -88,6 +88,9 @@ describe('change-stream worker protocol (HS2-SH9179)', () => {
     expect(parseChangeStreamMainMessage(open('a', 1, { resume: { cursor: 4 } }))).toMatchObject({
       resume: { cursor: 4 },
     });
+    expect(parseChangeStreamMainMessage(open('a', 1, { resume: { cursor: 4, epoch: 'ring-a' } }))).toMatchObject({
+      resume: { cursor: 4, epoch: 'ring-a' },
+    });
     expect(parseChangeStreamMainMessage(open('a', 1, { resume: {} }))).toMatchObject({ resume: {} });
     expect(parseChangeStreamMainMessage(open('a', 1, { changeMuxUrl: 'http://host/m' }))).toMatchObject({
       changeMuxUrl: 'http://host/m',
@@ -102,6 +105,7 @@ describe('change-stream worker protocol (HS2-SH9179)', () => {
       { ...open('a', 1), changeMuxUrl: 4 },
       { ...open('a', 1), resume: 'yes' },
       { ...open('a', 1), resume: { cursor: 1.5 } },
+      { ...open('a', 1), resume: { cursor: 4, epoch: 12 } },
       { type: 'ack', project: 'a', generation: 1 },
       { type: 'nope', project: 'a', generation: 1 },
     ])
@@ -202,6 +206,24 @@ describe('change-stream worker protocol (HS2-SH9179)', () => {
     queue.ack(1);
     expect(sent[1]).toEqual({ kind: 'deliver', response: { cursor: 5, events: [], overflow: true }, force: true });
     expect(queue.size).toBe(1);
+  });
+
+  it.each([2, 4])('HS2-BMBWF9 preserves the newest epoch behind a delayed ack at queue limit %i', (limit) => {
+    const sent: ChangeStreamDelivery[] = [];
+    const queue = new ChangeStreamDeliveryQueue((_seq, delivery) => sent.push(delivery), limit);
+    const oldPage = { ...page(11, [event(10), event(11)]), epoch: 'old-ring' };
+    const newPage = { ...page(2, [event(2)], true), epoch: 'new-ring' };
+    queue.push({ kind: 'resync', reason: 'initial', cursor: 9, epoch: oldPage.epoch });
+    queue.push({ kind: 'deliver', response: oldPage, force: false });
+    queue.push({ kind: 'deliver', response: newPage, force: true });
+    queue.ack(1);
+    if (limit === 4) {
+      expect(sent[1]).toEqual({ kind: 'deliver', response: oldPage, force: false });
+      queue.ack(2);
+      expect(sent[2]).toEqual({ kind: 'deliver', response: newPage, force: true });
+    } else {
+      expect(sent[1]).toEqual({ kind: 'deliver', response: { ...newPage, events: [] }, force: true });
+    }
   });
 });
 
@@ -741,6 +763,44 @@ describe('change-stream worker host (HS2-SH9179)', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(a.log.some((line) => line.includes('9'))).toBe(false);
     host.dispose();
+  });
+
+  it.each([0, 1])('HS2-BMBWF9 hands off the replacement epoch with %i worker restarts allowed', async (maxRestarts) => {
+    const transports = fakeTransports();
+    const workers: Array<ReturnType<typeof inMemoryWorker>> = [];
+    const startFallback = vi.fn(() => vi.fn());
+    const host = createChangeStreamWorkerHost({
+      createWorker: () => {
+        workers.push(inMemoryWorker(transports.runTransport));
+        return workers.at(-1)!.worker;
+      },
+      clientId: 'tab-1',
+      restartDelayMs: 1,
+      maxRestarts,
+      startFallback,
+    });
+    const a = consumerOptions();
+    host.start('a', a.options, { apiUrl: 'http://host/p/a' });
+    try {
+      await transports.runs[0].sink.resync('initial', 9, 'old-ring');
+      await transports.runs[0].sink.deliver({ ...page(2, [event(2)], true), epoch: 'new-ring' }, true);
+      await vi.waitFor(() => {
+        expect(a.log).toEqual(['resync:initial', 'resync:overflow', 'events:2', 'refresh']);
+      });
+      workers[0].crash();
+      const resume = { cursor: 2, epoch: 'new-ring' };
+      if (maxRestarts === 0) {
+        await vi.waitFor(() => {
+          expect(startFallback).toHaveBeenCalledWith(expect.objectContaining({ resume }));
+        });
+      } else {
+        await vi.waitFor(() => {
+          expect(transports.runs[1]?.options.resume).toEqual(resume);
+        });
+      }
+    } finally {
+      host.dispose();
+    }
   });
 
   it('falls back to the main-thread stream on crash loops, version skew, a missing worker, or no ready', async () => {

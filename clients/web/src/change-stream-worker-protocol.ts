@@ -1,6 +1,6 @@
 import type { PollResponse } from './api';
 import { validClientBuildId } from './client-build';
-import type { ProjectChangeResync } from './project-change-poll';
+import { projectChangeCursorReset, type ProjectChangeResume, type ProjectChangeResync } from './project-change-poll';
 
 /**
  * Message contract between the main thread and the shared change-stream worker (HS2-SH9179).
@@ -8,7 +8,8 @@ import type { ProjectChangeResync } from './project-change-poll';
  * carries the generation the main thread assigned when it opened that project, so a message
  * from a closed or restarted subscription can always be recognized and dropped.
  */
-export const CHANGE_STREAM_WORKER_PROTOCOL = 1;
+// HS2-BMBWF9: both sides must preserve the epoch in an acknowledged replay position.
+export const CHANGE_STREAM_WORKER_PROTOCOL = 2;
 
 /**
  * Version of the worker's `client-build` relay (HS2-WHW3M1). The message is additive: a page that
@@ -32,7 +33,7 @@ export interface ChangeStreamWorkerOpen {
   changeMuxUrl?: string;
   clientId: string;
   /** Present when the stream continues one another owner followed (see transport `resume`). */
-  resume?: { cursor?: number };
+  resume?: ProjectChangeResume;
 }
 
 export type ChangeStreamMainMessage =
@@ -44,7 +45,7 @@ export type ChangeStreamMainMessage =
   | { type: 'ack'; project: string; generation: number; seq: number };
 
 export type ChangeStreamDelivery =
-  | { kind: 'resync'; reason: ProjectChangeResync; cursor: number }
+  | ({ kind: 'resync'; reason: ProjectChangeResync } & Pick<PollResponse, 'cursor' | 'epoch'>)
   | { kind: 'deliver'; response: PollResponse; force: boolean };
 
 export type ChangeStreamWorkerMessage =
@@ -57,10 +58,15 @@ export type ChangeStreamWorkerMessage =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+const isEpoch = (value: unknown): value is string | undefined => value === undefined || typeof value === 'string';
 const RESYNC_REASONS = new Set<unknown>(['initial', 'reconnect', 'overflow']);
 
 const isPollResponse = (value: unknown): value is PollResponse =>
-  isRecord(value) && isCount(value.cursor) && typeof value.overflow === 'boolean' && Array.isArray(value.events);
+  isRecord(value) &&
+  isCount(value.cursor) &&
+  isEpoch(value.epoch) &&
+  typeof value.overflow === 'boolean' &&
+  Array.isArray(value.events);
 
 /** Validate a message the worker received; anything unrecognized is ignored, never thrown. */
 export function parseChangeStreamMainMessage(value: unknown): ChangeStreamMainMessage | undefined {
@@ -75,11 +81,12 @@ export function parseChangeStreamMainMessage(value: unknown): ChangeStreamMainMe
   if (value.type !== 'open' || typeof value.apiUrl !== 'string' || typeof value.clientId !== 'string') return undefined;
   if (value.webSocketUrl !== undefined && typeof value.webSocketUrl !== 'string') return undefined;
   if (value.changeMuxUrl !== undefined && typeof value.changeMuxUrl !== 'string') return undefined;
-  let resume: { cursor?: number } | undefined;
+  let resume: ProjectChangeResume | undefined;
   if (value.resume !== undefined) {
     if (!isRecord(value.resume)) return undefined;
-    if (value.resume.cursor !== undefined && !isCount(value.resume.cursor)) return undefined;
-    resume = value.resume.cursor === undefined ? {} : { cursor: value.resume.cursor };
+    const { cursor, epoch } = value.resume;
+    if ((cursor !== undefined && !isCount(cursor)) || !isEpoch(epoch)) return undefined;
+    resume = cursor === undefined ? {} : { cursor, ...(epoch === undefined ? {} : { epoch }) };
   }
   return {
     type: 'open',
@@ -110,7 +117,7 @@ export function parseChangeStreamWorkerMessage(value: unknown): ChangeStreamWork
   if (value.type !== 'batch' || !isCount(value.seq)) return undefined;
   const { seq } = value;
   if (value.kind === 'resync')
-    return RESYNC_REASONS.has(value.reason) && isCount(value.cursor)
+    return RESYNC_REASONS.has(value.reason) && isCount(value.cursor) && isEpoch(value.epoch)
       ? {
           type: 'batch',
           project,
@@ -119,6 +126,7 @@ export function parseChangeStreamWorkerMessage(value: unknown): ChangeStreamWork
           kind: 'resync',
           reason: value.reason as ProjectChangeResync,
           cursor: value.cursor,
+          ...(value.epoch === undefined ? {} : { epoch: value.epoch }),
         }
       : undefined;
   if (value.kind === 'deliver' && isPollResponse(value.response) && typeof value.force === 'boolean')
@@ -150,9 +158,13 @@ export class ChangeStreamDeliveryQueue {
 
   push(delivery: ChangeStreamDelivery): void {
     const last = this.queued.at(-1);
-    if (delivery.kind === 'deliver' && last?.kind === 'deliver') {
+    if (
+      delivery.kind === 'deliver' &&
+      last?.kind === 'deliver' &&
+      !projectChangeCursorReset(last.response.cursor, last.response.epoch, delivery.response)
+    ) {
       last.response = {
-        cursor: delivery.response.cursor,
+        ...delivery.response,
         overflow: last.response.overflow || delivery.response.overflow,
         events: [...last.response.events, ...delivery.response.events],
       };
@@ -172,15 +184,13 @@ export class ChangeStreamDeliveryQueue {
   }
 
   private collapse(): void {
-    let cursor = 0,
-      force = false;
-    for (const item of this.queued) {
-      cursor = Math.max(cursor, item.kind === 'deliver' ? item.response.cursor : item.cursor);
-      if (item.kind === 'deliver') force ||= item.force;
-    }
+    // The latest queued position may be numerically lower after a server restart.
+    const latest = this.queued.at(-1)!;
+    const { cursor, epoch } = latest.kind === 'deliver' ? latest.response : latest;
+    const force = this.queued.some((item) => item.kind === 'deliver' && item.force);
     this.queued.splice(0, this.queued.length, {
       kind: 'deliver',
-      response: { cursor, events: [], overflow: true },
+      response: { cursor, events: [], overflow: true, ...(epoch === undefined ? {} : { epoch }) },
       force,
     });
     this.queuedEvents = 0;

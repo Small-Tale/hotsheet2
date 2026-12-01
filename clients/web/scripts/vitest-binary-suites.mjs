@@ -11,6 +11,7 @@ export const BINARY_SUITES = [
   'scripts/stable-dev.e2e.test.mjs',
   'src/checkouts-server-integration.test.ts',
   'src/hs1-backup.test.ts',
+  'src/change-stream-server-integration.test.ts',
   'src/migration-server-integration.test.ts',
   'src/remote-auth-server-integration.test.ts',
   'src/remote-project-parity.test.ts',

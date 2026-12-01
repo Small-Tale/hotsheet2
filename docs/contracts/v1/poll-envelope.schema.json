@@ -6,6 +6,10 @@
   "required": ["cursor", "events", "overflow"],
   "properties": {
     "cursor": { "type": "integer", "minimum": 0 },
+    "epoch": {
+      "type": "string",
+      "description": "Opaque identity of the server's in-memory replay ring. A changed epoch requires a fresh projection even when the cursor is equal or larger. Older servers may omit this field."
+    },
     "events": {
       "type": "array",
       "items": { "$ref": "change-event.schema.json" }

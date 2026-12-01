@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createChangeStreamSharedHub } from './change-stream-shared-hub';
+import { CHANGE_STREAM_WORKER_PROTOCOL } from './change-stream-worker-protocol';
 import type { ProjectChangeTransportOptions } from './project-change-poll';
 
 class FakePort extends EventTarget {
@@ -102,8 +103,8 @@ describe('SharedWorker change-stream port hub', () => {
       b = new FakePort();
     hub.connect(a);
     hub.connect(b);
-    a.incoming({ type: 'hello', protocol: 1 });
-    b.incoming({ type: 'hello', protocol: 1 });
+    a.incoming({ type: 'hello', protocol: CHANGE_STREAM_WORKER_PROTOCOL });
+    b.incoming({ type: 'hello', protocol: CHANGE_STREAM_WORKER_PROTOCOL });
     const open = (clientId: string) => ({
       type: 'open',
       project: 'same',
@@ -172,7 +173,7 @@ describe('SharedWorker change-stream port hub', () => {
     const a = new FakePort(),
       b = new FakePort();
     hub.connect(a);
-    a.incoming({ type: 'hello', protocol: 1 });
+    a.incoming({ type: 'hello', protocol: CHANGE_STREAM_WORKER_PROTOCOL });
     a.incoming({
       type: 'open',
       project: 'one',
@@ -197,9 +198,9 @@ describe('SharedWorker change-stream port hub', () => {
     // A tab that connects later hears the build already announced, right after its ready.
     hub.connect(b);
     expect(relays(b)).toEqual([]);
-    b.incoming({ type: 'hello', protocol: 1 });
+    b.incoming({ type: 'hello', protocol: CHANGE_STREAM_WORKER_PROTOCOL });
     expect(b.sent).toEqual([
-      { type: 'ready', protocol: 1 },
+      { type: 'ready', protocol: CHANGE_STREAM_WORKER_PROTOCOL },
       { type: 'client-build', version: 1, build: 'bundle-aaaa' },
     ]);
     // A newer announcement on the shared socket reaches both ports once.

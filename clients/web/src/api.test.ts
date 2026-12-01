@@ -451,6 +451,10 @@ describe('change polling transport', () => {
     expect(guard.events({ cursor: 13, overflow: false, events: [{ ...event, cursor: 13 }] })).toHaveLength(1);
     expect(guard.events(response)).toHaveLength(1);
     expect(guard.events({ cursor: 14, overflow: false, events: [{ ...event, cursor: undefined }] })).toHaveLength(1);
+    // HS2-BMBWF9: a replacement ring can publish another turn event at the same number.
+    expect(guard.events({ ...response, epoch: 'first-ring' })).toHaveLength(1);
+    expect(guard.events({ ...response, epoch: 'second-ring' })).toHaveLength(1);
+    expect(guard.events({ ...response, epoch: 'second-ring' })).toHaveLength(0);
   });
 });
 

@@ -475,6 +475,7 @@ pub(crate) struct PollParams {
 #[derive(Debug, Serialize)]
 struct PollResponse {
     cursor: u64,
+    epoch: Ulid,
     events: Vec<ChangeEvent>,
     overflow: bool,
 }
@@ -512,6 +513,7 @@ pub(crate) async fn poll_events(
     let Some(since) = params.since else {
         return Json(PollResponse {
             cursor: state.event_cursor(),
+            epoch: state.change_epoch,
             events: Vec::new(),
             overflow: false,
         })
@@ -531,6 +533,7 @@ pub(crate) async fn poll_events(
         crate::routes::remote_auth::retain_visible_events(&state, &headers, local, &mut backlog);
         return Json(PollResponse {
             cursor: snapshot_cursor,
+            epoch: state.change_epoch,
             events: backlog,
             overflow,
         })
@@ -569,6 +572,7 @@ pub(crate) async fn poll_events(
         Ok(Err(broadcast::error::RecvError::Lagged(_))) => {
             return Json(PollResponse {
                 cursor: state.event_cursor(),
+                epoch: state.change_epoch,
                 events: Vec::new(),
                 overflow: true,
             })
@@ -583,6 +587,7 @@ pub(crate) async fn poll_events(
     crate::routes::remote_auth::retain_visible_events(&state, &headers, local, &mut events);
     Json(PollResponse {
         cursor,
+        epoch: state.change_epoch,
         events,
         overflow,
     })
@@ -705,7 +710,7 @@ mod poll_tests {
             );
             assert_eq!(
                 empty,
-                json!({ "cursor": cursor, "events": [], "overflow": false }),
+                json!({ "cursor": cursor, "epoch": state.change_epoch, "events": [], "overflow": false }),
                 "timeout_ms={timeout_ms}, stop={stop}"
             );
 
@@ -718,7 +723,7 @@ mod poll_tests {
             assert_eq!(events[0]["cursor"], cursor + 1);
             assert_eq!(
                 poll(&router, replay["cursor"].as_u64().unwrap(), 0).await,
-                json!({ "cursor": cursor + 1, "events": [], "overflow": false })
+                json!({ "cursor": cursor + 1, "epoch": state.change_epoch, "events": [], "overflow": false })
             );
         }
     }
@@ -743,7 +748,7 @@ mod poll_tests {
             .unwrap();
         assert_eq!(
             lagged,
-            json!({ "cursor": latest, "events": [], "overflow": true })
+            json!({ "cursor": latest, "epoch": state.change_epoch, "events": [], "overflow": true })
         );
 
         let backlog = poll(&router, cursor, 0).await;
@@ -752,6 +757,32 @@ mod poll_tests {
         assert_eq!(backlog["overflow"], true);
         assert!(events[0]["cursor"].as_u64().unwrap() > cursor + 1);
         assert_eq!(events.last().unwrap()["cursor"], latest);
+    }
+
+    #[tokio::test]
+    async fn hs2_bmbwf9_restarting_the_router_changes_the_epoch_at_a_reused_cursor() {
+        let (dir, state, original) = fixture();
+        state.emit(change_event());
+        let before = poll(&original, 0, 0).await;
+        assert_eq!(before["cursor"], 1);
+        assert_eq!(before["epoch"], json!(state.change_epoch));
+
+        let restarted = AppState::new(state.store.clone(), SECRET.into())
+            .unwrap()
+            .with_machine_home(dir.path().join("machine-home"));
+        let replacement = app(restarted.clone());
+        restarted.emit(change_event());
+        let after = poll(&replacement, 1, 0).await;
+        assert_eq!(after["cursor"], before["cursor"]);
+        assert_eq!(after["events"], json!([]));
+        assert_ne!(after["epoch"], before["epoch"]);
+        assert_eq!(after["epoch"], json!(restarted.change_epoch));
+
+        restarted.emit(change_event());
+        let next = poll(&replacement, 1, 0).await;
+        assert_eq!(next["cursor"], 2);
+        assert_eq!(next["epoch"], after["epoch"]);
+        assert_eq!(next["events"][0]["cursor"], 2);
     }
 }
 
