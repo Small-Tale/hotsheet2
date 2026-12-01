@@ -1309,12 +1309,16 @@ async fn hs2_1z49pz_a_late_push_recovers_the_site_handoff_after_retries_end() {
         claim(&fleet, Side::Peer, &change, &worker.worker).await,
         200
     );
-    sync_published(&fleet.b_store);
+    converge(&fleet);
     fleet
         .run_until(run_id, "seen the site's claim", |run| {
             run["state"] == "dispatched"
         })
         .await;
+    // HS2-XZ9A8Y: the dispatched run and the home pool's acceptance are separate.
+    pool_until(&fleet, "accepted the site's claim", |state| {
+        state.assignments[ASSIGNMENT].phase == Phase::Accepted
+    });
 
     // The site's note and release are published while the branch is still local.
     let peer = fleet.project(Side::Peer);
@@ -1324,16 +1328,18 @@ async fn hs2_1z49pz_a_late_push_recovers_the_site_handoff_after_retries_end() {
         "src/late/windows.txt",
         &format!("{} synthetic change", change.slug),
     );
+    let handoff_note =
+        format!("## Integration handoff\nBranch: {BRANCH}\nCommit: {commit}\nSite: {TARGET_B}");
     patch(
         &fleet,
         Side::Peer,
         &change,
-        json!({"note_kind":"regular","note":format!(
-        "## Integration handoff\nBranch: {BRANCH}\nCommit: {commit}\nSite: {TARGET_B}")}),
+        json!({"note_kind":"regular","note":handoff_note}),
     )
     .await;
     release(&fleet, Side::Peer, &change, &worker.worker).await;
     sync_published(&fleet.b_store);
+    sync_published(&fleet.a_store);
     let released = fleet
         .run_until(run_id, "seen the site's release", |run| {
             run["state"] == "intervened"
@@ -1348,6 +1354,18 @@ async fn hs2_1z49pz_a_late_push_recovers_the_site_handoff_after_retries_end() {
         .unwrap()["at_ms"]
         .as_u64()
         .unwrap();
+    // The run can see a release before the home pool's clone reads its evidence.
+    let home_ticket = ticket_in(&fleet.a_store, &change);
+    assert!(home_ticket.claimed_by.is_none());
+    let release_event = home_ticket.claim_history.last().unwrap();
+    assert_eq!(release_event.kind, ClaimEventKind::Release);
+    assert_eq!(release_event.worker, worker.worker);
+    assert!(
+        home_ticket
+            .notes
+            .iter()
+            .any(|note| note.text == handoff_note)
+    );
     let published_ref = format!("refs/heads/{BRANCH}");
     assert!(git(peer, &["ls-remote", "--heads", "origin", &published_ref]).is_empty());
 
