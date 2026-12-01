@@ -6578,8 +6578,9 @@ the type changes to Software while it shows.
 …/orchestration/inspect`, which binds nothing, and its `checkout_authority` is compared
   with the store a bound site of the project reaches. **Show All Projects**, a checked
   choice that keeps the submenu open, lists every open project not added yet for the
-  edge cases, each marked _Another ticket store_ or _Ticket store unknown_ where it
-  applies; the server's refusal (`site_store_mismatch` and the other site codes) is a
+  edge cases. Each choice shows its location below the project name, with _Another
+  ticket store_ or _Ticket store unknown_ where it applies (HS2-CR9J7B). The server's
+  refusal (`site_store_mismatch` and the other site codes) is a
   toast and stays in the message line until the next change (HS2-40CTDS). **Open Another Project…** there runs the regular open flow and adds
   the project it opens as a site. A site's actions have **Make <site> the Home Site**
   (HS2-NAA3HV, a Lucide house), which re-homes the project at the stored manifest

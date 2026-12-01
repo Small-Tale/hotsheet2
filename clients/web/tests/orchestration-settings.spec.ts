@@ -2001,13 +2001,18 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
         if (scheme === 'light') {
           // HS2-GJ6ADY: the same open submenu updates in both directions and keeps focus.
           const showAllProjects = submenu.getByRole('menuitemcheckbox', { name: 'Show All Projects' });
-          const otherProject = submenu.getByRole('menuitem', { name: /Other/ });
+          const otherProject = submenu.getByRole('menuitem', { name: 'Other', exact: true });
           await showAllProjects.click();
           await expect(submenu).toBeVisible();
           await expect(showAllProjects).toBeChecked();
           await expect(showAllProjects).toBeFocused();
-          await expect(otherProject).toContainText('Another ticket store');
-          await page.screenshot({ path: join(directory, `hs2-gj6ady-show-all-${name}.png`), animations: 'disabled' });
+          // HS2-CR9J7B: the project name and its warning occupy separate lines.
+          const metadata = 'Local · This Computer · Another ticket store';
+          await expect(otherProject).toHaveAccessibleDescription(metadata);
+          const labelBox = (await otherProject.getByText('Other', { exact: true }).boundingBox())!;
+          const metadataBox = (await otherProject.getByText(metadata, { exact: true }).boundingBox())!;
+          expect(metadataBox.y).toBeGreaterThanOrEqual(labelBox.y + labelBox.height - 1);
+          await page.screenshot({ path: join(directory, `hs2-cr9j7b-show-all-${name}.png`), animations: 'disabled' });
           await page.keyboard.press('Enter');
           await expect(showAllProjects).not.toBeChecked();
           await expect(showAllProjects).toBeFocused();

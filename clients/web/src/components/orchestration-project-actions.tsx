@@ -1,6 +1,5 @@
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import type { PopupMenuEntry } from '@kerfjs/ui/popup-menu';
-import { Text } from '@kerfjs/ui/text';
 import { Cloud, FolderOpen, Group, House, Laptop, SquareArrowOutUpRight, Trash2, Ungroup, Unlink } from 'lucide';
 
 import { ORCHESTRATION_SETTINGS_ACTIONS as ACTIONS } from '../interaction-attrs/orchestration-settings';
@@ -36,20 +35,16 @@ export function siteMenuItems(
           action: ACTIONS.addSite.value,
           icon: placeIcon(choice.location),
           disabled: busy,
-          details: (
-            <Text variant="span" tone="quiet" size="compact">
-              {[
-                `${choice.location === 'remote' ? 'Remote' : 'Local'} · ${choice.machine}`,
-                choice.sameStore === false
-                  ? 'Another ticket store'
-                  : choice.sameStore === undefined
-                    ? 'Ticket store unknown'
-                    : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-          ),
+          description: [
+            `${choice.location === 'remote' ? 'Remote' : 'Local'} · ${choice.machine}`,
+            choice.sameStore === false
+              ? 'Another ticket store'
+              : choice.sameStore === undefined
+                ? 'Ticket store unknown'
+                : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
           attributes: { ...attributes, 'data-project-id': choice.projectId },
         }))
       : [
