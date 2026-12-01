@@ -11,7 +11,7 @@ import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { hostCallouts, projectLiveSummary } from '../project-live-summary';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
-import { hostGaugeDemoReadings } from './host-gauge-fixtures';
+import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
 import {
   DEMO_LIVE_NOW_MS,
   type DemoCiScenario,
@@ -133,6 +133,12 @@ export function ProjectLiveSectionDemo() {
           )}
         </div>
         {projectLiveSectionCiMenu.value && <LiveCiContextMenu {...projectLiveSectionCiMenu.value} />}
+      </CatalogExample>
+
+      <CatalogExample label="Remote Host">
+        <div class="demo-sidebar-width">
+          <ProjectLiveSection host={remoteHostGaugeDemoReadings} hostIsRemote />
+        </div>
       </CatalogExample>
 
       <CatalogExample

@@ -304,6 +304,9 @@ test('dismissal holds through same-build reconnects and idle or visibility chang
   await expect.poll(() => host.answers, { timeout: 30_000 }).toBeGreaterThan(answers);
   await expect(notice).toHaveCount(0);
 
+  // HS2-EQFKM2: close the CPU gauge surface before measuring requests from the notice.
+  await page.getByRole('button', { name: 'Hide Project Sidebar' }).click();
+  await expect(page.getByRole('button', { name: 'Show Project Sidebar' })).toBeVisible();
   // Idle, and across hide/show, the notice issues no bridge requests and opens no new socket.
   await page.waitForTimeout(500);
   const before = host.requests.length,

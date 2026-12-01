@@ -3508,7 +3508,8 @@
       "responsive": {
         "owner": "component",
         "behaviors": [
-          "The CPU and memory readings wrap within the available sidebar width."
+          "The CPU and memory readings wrap within the available sidebar width.",
+          "Compact Project Live pairs each label and reading inline and keeps a visible caption for remote hosts."
         ]
       },
       "layout": {

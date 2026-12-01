@@ -39,6 +39,8 @@ export interface ProjectLiveSectionProps {
   /** Host conditions past a threshold; each is a full-width callout in both modes. */
   callouts?: readonly HostCallout[];
   host?: HostGaugeReadings;
+  /** Remote hosts retain a visible name even in the compact rail. */
+  hostIsRemote?: boolean;
   /** The expanded detail rows (`m1`) instead of the compact line (`r3`, the default). */
   expanded?: boolean;
 }
@@ -123,7 +125,13 @@ function detailRow(
  * (§34.4), except that the CI chip names itself and its elapsed time (`CI · 1:05`, HS2-505PHC); host
  * conditions past a threshold keep a full-width callout in both modes (§34.1).
  */
-export function ProjectLiveSection({ summary, callouts = [], host, expanded = false }: ProjectLiveSectionProps) {
+export function ProjectLiveSection({
+  summary,
+  callouts = [],
+  host,
+  hostIsRemote = false,
+  expanded = false,
+}: ProjectLiveSectionProps) {
   const chips = summary ? liveChips(summary) : [];
   return (
     <section
@@ -162,7 +170,12 @@ export function ProjectLiveSection({ summary, callouts = [], host, expanded = fa
         )}
         {host && (
           <List textInsets="rl">
-            <HostGauges readings={host} showTrend={expanded} />
+            <HostGauges
+              readings={host}
+              compact={!expanded}
+              showHostName={expanded || hostIsRemote}
+              showTrend={expanded}
+            />
           </List>
         )}
       </List>

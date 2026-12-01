@@ -103,7 +103,9 @@ export function createHostCpuFeed(transport: () => Transport, options: HostCpuFe
         }
       } catch (reason) {
         if (stopped()) return;
-        state.value = { ...state.peek(), error: reason instanceof Error ? reason.message : String(reason) };
+        const error = reason instanceof Error ? reason.message : String(reason);
+        const current = state.peek();
+        if (current.error !== error) state.value = { ...current, error };
         await wait(delay, abort);
         delay = Math.min(delay * 2, maxRetryMs);
       }

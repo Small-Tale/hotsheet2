@@ -28,6 +28,7 @@ import {
   projectDriveTarget,
 } from '../project-drive';
 import { hostCallouts, projectLiveSummary } from '../project-live-summary';
+import { isRemoteProjectId } from '../remote-projects/identity';
 import { ticketCompletionTrend } from '../ticket-completion-trend';
 import { isTicketDropTarget, viewTicketDropKey } from '../ticket-drop-target';
 import { customTicketViewId, type TicketScope, ticketSearchCountViews, type TicketView } from '../ticket-views';
@@ -166,7 +167,13 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
       callouts = hostCallouts(hostHealth?.(current.id)),
       host = dependencies.hostGauges?.(current);
     if (!summary && !callouts.length && !host) return undefined;
-    return { summary, callouts, host, expanded: liveSectionExpanded?.value ?? false };
+    return {
+      summary,
+      callouts,
+      host,
+      hostIsRemote: isRemoteProjectId(current.id),
+      expanded: liveSectionExpanded?.value ?? false,
+    };
   }
   function sidebarSurfaceProps(statsSelected = false): SidebarSurfaceProps {
     const current = project()!;

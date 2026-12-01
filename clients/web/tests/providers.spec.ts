@@ -17495,7 +17495,7 @@ test('runs grouped local commands, confirms stop, exposes history, and saves set
   await expect(page.getByRole('button', { name: 'Review' })).toBeVisible();
 });
 
-test('aligns project sidebar highlights, content, and icon hit targets to shared rails', async ({ page }) => {
+test('aligns project sidebar highlights, content, and icon hit targets to shared rails', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 760 });
   await mockProject(page);
   await page.goto('/');
@@ -17510,7 +17510,9 @@ test('aligns project sidebar highlights, content, and icon hit targets to shared
     hideLayer = sidebar
       .locator('.kui-pane__header > .kui-toolbar .kui-toolbar-control-group')
       .filter({ has: page.getByRole('button', { name: 'Hide Project Sidebar' }) }),
-    chat = sidebar.getByRole('button', { name: 'Open Codex Conversation' });
+    chat = sidebar.getByRole('button', { name: 'Open Codex Conversation' }),
+    command = sidebar.getByRole('button', { name: 'Run checks' }),
+    drive = sidebar.locator('[data-action="toggle-drive"]');
   const boxes = await Promise.all(
     [sidebar, queue, queueIcon, queueLabel, viewsTitle, viewActionLayer, hideLayer, chat].map((locator) =>
       locator.boundingBox(),
@@ -17551,9 +17553,25 @@ test('aligns project sidebar highlights, content, and icon hit targets to shared
   expect(chatBox.width).toBeCloseTo(44, 0);
   expect(hideBox.width).toBeCloseTo(44, 0);
   expect(viewActionBox.width).toBeCloseTo(36, 0);
+  await expect(command).toBeInViewport();
   await sidebar.screenshot({ path: 'target/visual-captures/hs2-2p8n8d-sidebar-rails-wide.png' });
   await page.setViewportSize({ width: 1024, height: 651 });
-  await expect(sidebar.getByRole('button', { name: 'Run checks' })).toBeInViewport();
+  const driveBefore = await drive.boundingBox();
+  expect(driveBefore).not.toBeNull();
+  await expect(sidebar.getByRole('region', { name: 'Server Host: This Computer' })).toBeInViewport();
+  await sidebar.screenshot({ path: testInfo.outputPath('hs2-eqfkm2-sidebar-rails-narrow-top.png') });
+  // HS2-EQFKM2: the short rail scrolls its content while the Drive footer stays anchored.
+  await command.scrollIntoViewIfNeeded();
+  await expect(command).toBeInViewport({ ratio: 1 });
+  await command.click({ trial: true });
+  const [narrowRail, narrowRow] = await Promise.all([sidebar.boundingBox(), queue.boundingBox()]);
+  expect(narrowRail).not.toBeNull();
+  expect(narrowRow).not.toBeNull();
+  rail(narrowRow!.x - narrowRail!.x);
+  rail(narrowRail!.x + narrowRail!.width - narrowRow!.x - narrowRow!.width);
+  expect(await drive.boundingBox()).toEqual(driveBefore);
+  await drive.click({ trial: true });
+  await sidebar.screenshot({ path: testInfo.outputPath('hs2-eqfkm2-sidebar-rails-narrow-scrolled.png') });
   await sidebar.screenshot({ path: 'target/visual-captures/hs2-2p8n8d-sidebar-rails-narrow.png' });
 });
 
@@ -28105,6 +28123,7 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
   await page.goto('/');
   await openMockedProject(page);
   const host = page.getByRole('region', { name: 'Server Host: studio' });
+  await expect(host.getByText('studio', { exact: true })).toHaveCount(0);
   await expect(host.getByRole('meter', { name: 'CPU' })).toHaveAttribute('aria-valuenow', '56');
   const memory = host.getByRole('meter', { name: 'Memory' });
   await expect(memory).toHaveAttribute('aria-valuenow', '50');
@@ -28138,6 +28157,12 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
   snapshot.signals.memory.available_bytes = 0;
   publish(101);
   await expect(memory).toHaveAttribute('aria-valuenow', '100');
+  await showProjectSidebarAt(page, 390);
+  const [cpuTop, memoryTop] = await host
+    .locator('[data-host-reading]')
+    .evaluateAll((readings) => readings.map((reading) => reading.getBoundingClientRect().top));
+  expect(Math.abs(cpuTop - memoryTop)).toBeLessThanOrEqual(1);
+  await showProjectSidebarAt(page, 1280);
   snapshot.valid_until_ms = now - 1;
   publish(102);
   await expect(host.locator('[data-host-reading="Memory"]')).toContainText('Stale');

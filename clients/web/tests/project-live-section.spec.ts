@@ -775,6 +775,7 @@ test('a remote project tab shows its own server host warnings, not the local mac
     await expect(live.locator('[data-host-callout="power"]')).toBeVisible({ timeout: 30_000 });
     await expect(live.locator('[data-host-callout="disk"]')).toHaveCount(0);
     const remoteHost = live.getByRole('region', { name: 'Server Host: Build host' });
+    await expect(remoteHost.getByText('Build host', { exact: true })).toBeVisible();
     await expect(remoteHost.getByRole('meter', { name: 'Memory' })).toHaveAttribute('aria-valuenow', '75');
     for (const width of [1280, 1120, 1280]) {
       await page.setViewportSize({ width, height: 900 });

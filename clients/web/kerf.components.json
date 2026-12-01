@@ -601,7 +601,10 @@
         "wiring": { "required": false, "helpers": [], "obligations": [] },
         "responsive": {
           "owner": "component",
-          "behaviors": ["The CPU and memory readings wrap within the available sidebar width."]
+          "behaviors": [
+            "The CPU and memory readings wrap within the available sidebar width.",
+            "Compact Project Live pairs each label and reading inline and keeps a visible caption for remote hosts."
+          ]
         },
         "layout": { "roles": ["feedback"], "geometry": { "margin": "none", "border": "none", "padding": "none" } }
       },

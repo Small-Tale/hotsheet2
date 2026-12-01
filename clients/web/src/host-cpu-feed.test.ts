@@ -92,10 +92,13 @@ describe('HS2-CPFBWP live CPU feed', () => {
     requests[0]?.reject(new Error('offline'));
     await settle();
     expect(feed.state.value.error).toBe('offline');
+    const offline = feed.state.value;
     requests[1]?.reject(new Error('offline'));
     await settle();
-    requests[2]?.reject(new Error('offline'));
+    expect(feed.state.value).toBe(offline);
+    requests[2]?.reject(new Error('still connecting'));
     await settle();
+    expect(feed.state.value.error).toBe('still connecting');
     requests[3]?.resolve(frame(1, 'unavailable'));
     await settle();
     expect(waits).toEqual([1000, 2000, 4000, 4000]);

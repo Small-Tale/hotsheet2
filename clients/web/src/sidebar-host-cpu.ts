@@ -1,9 +1,10 @@
 import { signal } from 'kerfjs';
 
 import type { HostCpuFeed } from './host-cpu-feed';
+import { afterBrowserPaint } from './project-activation';
 
 /** The only fast feed for the shown sidebar. A switch aborts and forgets the previous host. */
-export function createSidebarHostCpu(makeFeed: (apiPath: string) => HostCpuFeed) {
+export function createSidebarHostCpu(makeFeed: (apiPath: string) => HostCpuFeed, afterPaint = afterBrowserPaint) {
   const active = signal<{ apiPath: string; feed: HostCpuFeed } | undefined>(undefined);
 
   function select(apiPath: string | undefined) {
@@ -14,9 +15,12 @@ export function createSidebarHostCpu(makeFeed: (apiPath: string) => HostCpuFeed)
       active.value = undefined;
       return;
     }
-    const feed = makeFeed(apiPath);
-    active.value = { apiPath, feed };
-    feed.start();
+    const next = { apiPath, feed: makeFeed(apiPath) };
+    active.value = next;
+    // HS2-EQFKM2: let the cached project paint before starting its fast feed.
+    void afterPaint().then(() => {
+      if (active.peek() === next) next.feed.start();
+    });
   }
 
   function reading(apiPath: string) {

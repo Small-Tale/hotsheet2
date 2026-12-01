@@ -251,11 +251,11 @@ per-core CPU every 2 seconds:
   `/ws/poll`, so the threshold-crossing replay is unchanged.
 - **Client.** The web client (`clients/web/src/host-cpu-feed.ts`) long-polls while a Stats, Systems,
   or sidebar CPU surface shows on a visible page. Leaving the surface or hiding the page aborts
-  its request in flight. The sidebar starts fresh when it changes servers. After a
-  failure, or an `unavailable` frame, the client waits before asking again, starting at 1 second
-  and doubling to at most 30 seconds. A good frame resets the wait. The This Mac CPU card shows the
-  live busy percent, the core count, and a per-core meter (`CpuCoreMeter`). It falls back to the
-  snapshot whenever the feed has no live frame.
+  its request in flight. The sidebar starts fresh when it changes servers, after the selected
+  view has painted. After a failure or an `unavailable` frame, the client waits before asking
+  again, starting at 1 second and doubling to at most 30 seconds. A good frame resets the wait.
+  The This Mac CPU card shows the live busy percent, the core count, and a per-core meter
+  (`CpuCoreMeter`). It falls back to the snapshot whenever the feed has no live frame.
 
 ## Capacity readings
 

@@ -253,8 +253,9 @@ the default) and `m1-project-sidebar-live-{light,dark}` (expanded).
   host-health resource read through its bridge path, fed by that tab's `host_health` events and resync; until
   it has read once the tab shows no callouts rather than the local ones. The local resource, standby, and the
   away digest keep reading this machine.
-- **Server host gauges (HS2-EQFKM2).** A compact row in Live identifies the machine serving the
-  project, with CPU utilization and physical memory used on 0–100% scales. The fast CPU feed is
+- **Server host gauges (HS2-EQFKM2).** Live shows CPU utilization and physical memory used on
+  0–100% scales. Compact Live puts each reading next to its label and shows the host name for
+  remote projects. The accessible region identifies the host in both modes. The fast CPU feed is
   scoped to the shown host and falls back to the slower health snapshot. This snapshot also supplies
   available and total memory, and recent CPU history for the expanded Live section. Unavailable and
   stale values appear in text. Gauge updates use the existing host-health events and long poll.

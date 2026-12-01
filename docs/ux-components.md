@@ -390,9 +390,12 @@ covers anything past the button's end. The demo's Unread chat messages setting s
 
 - `HostGauges` — **shipped** (HS2-EQFKM2, `components/host-gauges.tsx`). Project Live and the
   Workspace Grid Gauges page share a compact server-host readout. Kerf `Gauge` renders named
-  CPU and memory meters, paired with visible values in `Text`. Missing and stale readings have
-  words in place of meters. The expanded Live section and the Gauges page show the latest recorded
-  CPU trend when available. The catalog includes current and stale or unavailable readings.
+  CPU and memory meters, paired with visible values in `Text`. Compact Live lays out each label
+  and value on one line and visibly names remote hosts. Missing and stale readings have words in
+  place of meters. At short heights, the command list stays in the sidebar's existing scroll
+  region and the Drive footer stays anchored. The expanded Live section and the Gauges page show
+  the latest recorded CPU trend when available. The catalog includes current and stale or
+  unavailable readings.
 
 - `GridSidebarGauges` — **demo built** (`components/grid-sidebar-gauges.tsx`, HS2-E1AQE8; mock
   `r4-grid-sidebar-page2`): the workspace grid sidebar's gauge-page body. Two medium bare
