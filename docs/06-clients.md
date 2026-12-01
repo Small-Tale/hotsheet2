@@ -6380,6 +6380,10 @@ until it can be delivered. See
   - **Optional** areas are on by default, so a person can turn them off for a quieter workspace.
   - Core areas are never listed. The foot of the page names them in one line.
   - Restore Defaults clears every choice.
+  - The app toast announces the latest switch or Restore Defaults result when its write settles
+    (HS2-76HTJ0). The latest refusal stays inline. Each refused switch restores its last confirmed
+    value unless a newer choice superseded that switch. A settings read failure appears inline
+    separately and clears when the next authoritative snapshot arrives.
 - **One machine-wide choice.** Each choice is a server setting, `features.<id>` in `${HOTSHEET_HOME}/settings.json`. It applies to every client of the host, phones included.
   - REST: `GET`/`PUT /feature-settings`. A PUT merges, and `null` clears a choice to its default. `POST /feature-settings/changed` announces a headless write.
   - CLI: `hotsheet-cli settings set features.<id> on|off|default` sets or clears a choice. Repeating it changes nothing. `settings get features.<id>` prints the effective `on` or `off`.

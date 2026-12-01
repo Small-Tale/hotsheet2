@@ -79,3 +79,123 @@ test('HS2-N3QBVG Features shows saved choices on open, after a reload, and after
     await server.stop();
   }
 });
+
+test('HS2-76HTJ0 Features toasts saves and keeps a refused switch at its confirmed value', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const server = await realTicketServer({ features: 'defaults' });
+  try {
+    await open(page, server);
+    let refuse = true;
+    await page.route(
+      (url) => url.pathname.endsWith('/feature-settings'),
+      async (route) => {
+        if (refuse && route.request().method() === 'PUT') {
+          refuse = false;
+          await route.fulfill({ status: 403, json: { error: 'settings are read-only' } });
+        } else {
+          await route.fallback();
+        }
+      },
+    );
+    await page.goto('/');
+    await openMockedProject(page);
+    const features = await showFeatures(page);
+    const drive = features.getByRole('switch', { name: 'Drive with AI' }),
+      toast = page.locator('.app-toast'),
+      refusal = features.getByRole('alert');
+    await expect(drive).not.toBeChecked();
+
+    await page.setViewportSize({ width: 820, height: 900 });
+    await drive.click();
+    await expect(toast).toHaveText('Could not enable Drive with AI. settings are read-only');
+    await expect(drive).not.toBeChecked();
+    await expect(refusal).toHaveText('settings are read-only');
+    await page.screenshot({
+      path: test.info().outputPath('hs2-76htj0-features-refused-medium.png'),
+      animations: 'disabled',
+    });
+
+    await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(toast).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 900 });
+    await refusal.scrollIntoViewIfNeeded();
+    await expect(refusal).toHaveText('settings are read-only');
+    await page.screenshot({ path: test.info().outputPath('hs2-76htj0-features-refused-phone.png') });
+
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await drive.check();
+    await expect(toast).toHaveText('Drive with AI enabled.');
+    await expect(drive).toBeChecked();
+    await expect(refusal).toHaveCount(0);
+    await page.screenshot({
+      path: test.info().outputPath('hs2-76htj0-features-enabled-wide.png'),
+      animations: 'disabled',
+    });
+
+    await features.getByRole('button', { name: 'Restore Defaults' }).click();
+    await expect(toast).toHaveText('Feature defaults restored.');
+    await expect(drive).not.toBeChecked();
+  } finally {
+    await page.unrouteAll({ behavior: 'wait' });
+    await server.stop();
+  }
+});
+
+for (const later of ['AI chat', 'Restore Defaults'] as const) {
+  test(`HS2-76HTJ0 keeps a refused switch truthful after ${later} saves`, async ({ page }) => {
+    const server = await realTicketServer({ features: 'defaults' });
+    let release!: () => void;
+    let observed!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const firstWrite = new Promise<void>((resolve) => {
+      observed = resolve;
+    });
+    try {
+      await open(page, server);
+      await page.route(
+        (url) => url.pathname.endsWith('/feature-settings'),
+        async (route) => {
+          if (route.request().method() === 'PUT' && route.request().postDataJSON().drive === true) {
+            observed();
+            await hold;
+            await route.fulfill({ status: 403, json: { error: 'Drive save refused' } });
+          } else {
+            await route.fallback();
+          }
+        },
+      );
+      await page.goto('/');
+      await openMockedProject(page);
+      const features = await showFeatures(page);
+      const drive = features.getByRole('switch', { name: 'Drive with AI' });
+      const chat = features.getByRole('switch', { name: 'AI chat' });
+      const toast = page.locator('.app-toast');
+      await expect(drive).not.toBeChecked();
+      await drive.check();
+      await firstWrite;
+
+      const expected = later === 'AI chat' ? 'AI chat enabled.' : 'Feature defaults restored.';
+      if (later === 'AI chat') {
+        await chat.check();
+      } else {
+        await features.getByRole('button', { name: 'Restore Defaults' }).click();
+      }
+      await expect(toast).toHaveText(expected);
+      if (later === 'Restore Defaults') await expect(drive).not.toBeChecked();
+      const refused = page.waitForResponse(
+        (response) => response.url().endsWith('/feature-settings') && response.status() === 403,
+        { timeout: 8_000 },
+      );
+      release();
+      await refused;
+      await expect(drive).not.toBeChecked();
+      if (later === 'AI chat') await expect(chat).toBeChecked();
+      await expect(toast).toHaveText(expected);
+    } finally {
+      release();
+      await server.stop(page);
+    }
+  });
+}

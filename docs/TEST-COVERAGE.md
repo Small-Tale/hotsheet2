@@ -1851,6 +1851,11 @@ latest write and preserve the refusal. The Settings case asserts the live switch
 after a refusal and a retry. Controller coverage keeps the subsequent snapshot read
 separate, ignores superseded restores, and preserves Add and Forget feedback.
 
+HS2-76HTJ0 covers Features feedback in `features/feature-areas.test.ts`
+and `tests/feature-settings-reflect.spec.ts`. Controller cases preserve separate read and save
+errors and guard overlapping writes. The shipped Settings cases verify live properties after a
+refusal, toast dismissal, a successful retry, independent switches, and Restore Defaults.
+
 HS2-HM0Y6X covers abandoned temporary checkouts: `checkout_removal::tests` walks gone,
 generated-skeleton, skeleton-plus-file, live, missing-non-temporary, and external-source
 checkouts through dry run, removal, and an idempotent rerun, and skips a temporary

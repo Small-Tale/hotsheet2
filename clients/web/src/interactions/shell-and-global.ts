@@ -152,7 +152,7 @@ export interface ShellAndGlobalInteractionsDependencies {
   readonly schedulePointerDetailsFinish: () => void;
   /** App Settings › Features (HS2-3GJZGG): a switch saves its feature at once; Restore Defaults clears all. */
   readonly features?: {
-    setFeature: (id: string, on: boolean) => void;
+    setFeature: (id: string, on: boolean, restore: (checked: boolean) => void) => void;
     restoreDefaults: () => void;
   };
   /** Standby (HS2-EQVZTZ): forced entry from the moon button, exit by click or tap, and its settings. */
@@ -270,7 +270,11 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     delegate(document.body, 'change', SHELL_AND_GLOBAL_ACTIONS.setFeature.selector, (_event, target) => {
       // Each switch submits its feature id as its value.
       const input = target as HTMLInputElement;
-      if (input.value) features?.setFeature(input.value, input.checked);
+      if (input.value)
+        features?.setFeature(input.value, input.checked, (checked) => {
+          // Restore the live property even if the confirmed value's attribute did not change.
+          if (input.isConnected) input.checked = checked;
+        });
     }),
   );
   lifetime.add(

@@ -5334,6 +5334,7 @@ export async function startHotSheetWebClient() {
   // App Settings › Features (HS2-3GJZGG): the machine-wide feature-area choices of the server the
   // active project talks to, kept current by `feature_settings` events.
   const featureAreas = createFeatureAreasController({
+    notify: showToast,
     // Machine-wide: this computer's server, even while a remote tab is selected (HS2-N3QBVG).
     api: () => {
       const source = machineSettingsProject(projects.value, project());
@@ -8541,8 +8542,8 @@ export async function startHotSheetWebClient() {
     completePointerDetailsFinish,
     schedulePointerDetailsFinish,
     features: {
-      setFeature: (id, on) => {
-        void featureAreas.setFeature(id, on);
+      setFeature: (id, on, restore) => {
+        void featureAreas.setFeature(id, on, restore);
       },
       restoreDefaults: () => {
         void featureAreas.restoreDefaults();
