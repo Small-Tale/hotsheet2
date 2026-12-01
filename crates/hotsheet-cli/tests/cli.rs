@@ -1649,6 +1649,97 @@ fn hs2_c9fc2k_cli_links_source_and_queues_pending_rulesync_review() {
 }
 
 #[test]
+fn hs2_1gaxk6_default_setup_and_refresh_deliver_guidance_commit_policy() {
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("store");
+    let home = root.path().join("home");
+    for directory in [&store, &home] {
+        std::fs::create_dir(directory).unwrap();
+    }
+    hotsheet_ticketing::FsStore::init(&store, &hotsheet_ticketing::StoreMetadata::new("HS"))
+        .unwrap();
+
+    let previous = include_str!("../../../plugins/shared/legacy-workflow-v67.md")
+        .trim_end()
+        .replace(
+            "<!-- hotsheet-instructions-version: 67 -->",
+            "<!-- hotsheet-instructions-version: 68 -->",
+        )
+        .replace(
+            "**Pushing is up to this repository.** Follow whatever push/PR/review conventions this project\nalready uses; this default guidance does not require or forbid pushing on its own.",
+            "<!-- hotsheet:push-policy:begin -->\nPush policy: `push-per-ticket`.\n<!-- hotsheet:push-policy:end -->",
+        );
+    let customized = previous.replace("## Commit hygiene", "## Project commit hygiene");
+    let policy = "Commit refreshed agent guidance separately (HS2-49PC8Z)";
+    let current_marker = format!(
+        "<!-- hotsheet-instructions-version: {} -->",
+        rendered_instruction_version()
+    );
+
+    for (name, old, expect_policy) in [
+        ("fresh", None, true),
+        ("upgrade", Some(previous.as_str()), true),
+        ("custom", Some(customized.as_str()), false),
+    ] {
+        let project = root.path().join(name);
+        std::fs::create_dir(&project).unwrap();
+        std::fs::write(
+            project.join("hotsheet-settings.json"),
+            r#"{"enabled_plugins":["codex"]}"#,
+        )
+        .unwrap();
+        let instructions = project.join("AGENTS.md");
+        let local = "Local project notes.\n";
+        let before = match old {
+            Some(body) => format!(
+                "{local}\n<!-- BEGIN hotsheet:agents-md -->\n<!-- hotsheet-shared-section: codex -->\n{body}\n<!-- END hotsheet:agents-md -->\n"
+            ),
+            None => local.to_string(),
+        };
+        std::fs::write(&instructions, before).unwrap();
+        let run = |args: &[&str]| {
+            hs(&store)
+                .env("HOTSHEET_HOME", &home)
+                .args(args)
+                .arg("--project")
+                .arg(&project)
+                .assert()
+                .success();
+        };
+        if old.is_none() {
+            run(&["setup", "codex"]);
+        } else {
+            run(&["setup", "--refresh"]);
+        }
+        let rendered = std::fs::read_to_string(&instructions).unwrap();
+        assert!(rendered.starts_with(local), "{name} lost local notes");
+        assert_eq!(
+            rendered.matches(policy).count(),
+            usize::from(expect_policy),
+            "{name}"
+        );
+        if expect_policy {
+            assert!(rendered.contains(&current_marker), "{name}");
+            assert!(
+                rendered.contains("Push policy: `push-per-ticket`"),
+                "{name}"
+            );
+        } else {
+            assert!(
+                rendered.contains(&customized),
+                "{name} changed customized instructions"
+            );
+        }
+        run(&["setup", "--refresh"]);
+        assert_eq!(
+            std::fs::read_to_string(&instructions).unwrap(),
+            rendered,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn setup_claude_migrates_to_agents_and_refresh_keeps_one_native_import() {
     let root = tempfile::tempdir().unwrap();
     let store = root.path().join("store");

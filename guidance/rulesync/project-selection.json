@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/Small-Tale/ai-playbook.git",
-  "commit": "81c442bad10e0196000a2382e22a082cbb10cc3c",
+  "commit": "06f6a25debc4c4104583beb4a8fb936c5ed4f1ab",
   "rules": [
     "hotsheet-ticket-driven-work",
     "hotsheet-testing-philosophy",

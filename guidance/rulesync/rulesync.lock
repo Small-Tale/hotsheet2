@@ -3,8 +3,8 @@
   "sources": {
     "small-tale/ai-playbook": {
       "requestedRef": "main",
-      "resolvedRef": "81c442bad10e0196000a2382e22a082cbb10cc3c",
-      "resolvedAt": "2026-11-25T02:54:04.935Z",
+      "resolvedRef": "06f6a25debc4c4104583beb4a8fb936c5ed4f1ab",
+      "resolvedAt": "2026-12-01T08:35:44.451Z",
       "skills": {},
       "rules": {
         "conventions-as-code": {
@@ -35,7 +35,7 @@
           "integrity": "sha256-b0be3c53b0b519eff3894bfb34c33ba3fc3fd4226acf59db72efe9e8248b0963"
         },
         "hotsheet-workflow": {
-          "integrity": "sha256-c8eed7d7bb779260f4911d4654200e522b768e4a0c2653466428d881a58e9380"
+          "integrity": "sha256-9cb358ea75e0c4f722bfe6b454f6d37e71938bcbd7d9556f03cc0d9374e6c58a"
         },
         "kerf-ui-catalog-demos": {
           "integrity": "sha256-38347047855e63f300e5e65bb6f28b3165f3b594231edfb5a0f0ffbb6b1dba09"

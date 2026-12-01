@@ -3,7 +3,7 @@ name: hotsheet-integrator
 description: Keep a local main-branch integrator reviewing, shipping and completing dispatcher or legacy worker handoffs.
 ---
 
-<!-- hotsheet-skill-version: 31 -->
+<!-- hotsheet-skill-version: 32 -->
 
 Stay in the shipping `main` checkout. In three-role mode, `$hotsheet-dispatcher`
 owns queue review, safe-base selection and exact worker reservations; this session
@@ -409,6 +409,10 @@ native message, supported terminal prompt, configured event notification, or hum
 do not promise automatic monitoring when none is connected.
 
 ## Integrate one handoff at a time
+
+Apply the shared workflow rule for refreshed agent guidance (HS2-49PC8Z) before
+integrating a guidance-only commit. Keep its diff and push separate from the
+ticket handoff and respect the active integration strategy.
 
 Require a concise worker self-review of exact scope, full source commit or findings
 note, current claim attempt/deadline, local gate evidence, docs/coverage, unresolved

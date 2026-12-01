@@ -203,6 +203,11 @@ are recorded in `guidance/ai-playbook.lock.json`; CI compares them with that exa
 upstream revision. See [snapshot maintenance](../guidance/README.md) for the
 reproducible update and legacy migration process (HS2-46J829, HS2-R5V3AZ).
 
+Default setup and refresh deliver the guidance commit policy from ai-playbook
+v1.10.0 (HS2-1GAXK6). Clean, portable agent guidance changes go into a dedicated
+commit. Refresh upgrades the exact previous workflow and preserves edited
+managed workflow bodies.
+
 **Canonical instruction imports (HS2-HP1S4H).** A plugin may keep its native
 `instructions.target` and declare `instructions.canonical.target` plus the native
 `instructions.canonical.import` text. Claude declares `CLAUDE.md`, canonical

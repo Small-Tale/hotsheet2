@@ -1059,6 +1059,10 @@ fn setup_assets_fingerprint(plugins: &[Plugin]) -> String {
             include_str!("../../../plugins/shared/legacy-workflow-v65.md"),
         ),
         (
+            "legacy-workflow-v67.md",
+            include_str!("../../../plugins/shared/legacy-workflow-v67.md"),
+        ),
+        (
             "requirements-documentation.md",
             include_str!("../../../plugins/shared/requirements-documentation.md"),
         ),

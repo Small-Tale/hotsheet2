@@ -2795,7 +2795,7 @@ fn managed_workflow_body(contents: &str) -> Option<String> {
 }
 
 /// Exact managed workflow bodies a project may hold from earlier writers: the v64 body
-/// (HS2-SZA1KH), the ai-playbook v1.8.0 v65 body, and the current bundled body, each
+/// (HS2-SZA1KH), the ai-playbook v1.8.0 v65 and v1.9.0 v67 bodies, and the current body, each
 /// unrendered or rendered with a push policy (HS2-8HCBA1). Upgrade only those; any
 /// other text at a migratable version is a project customization and is preserved.
 fn known_previous_workflow(installed: &str, bundled: &str) -> bool {
@@ -2805,6 +2805,7 @@ fn known_previous_workflow(installed: &str, bundled: &str) -> bool {
     [
         include_str!("../../../plugins/shared/legacy-workflow-v64.md"),
         include_str!("../../../plugins/shared/legacy-workflow-v65.md"),
+        include_str!("../../../plugins/shared/legacy-workflow-v67.md"),
         bundled,
     ]
     .into_iter()

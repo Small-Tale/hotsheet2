@@ -4,7 +4,7 @@ description: Keep a local worker session receiving exact dispatcher or legacy as
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-<!-- hotsheet-skill-version: 54 -->
+<!-- hotsheet-skill-version: 55 -->
 
 Work one assigned ticket at a time. In three-role mode, the dispatcher owns queue
 selection and exact reservations; the integrator owns `main`, review, integration,
@@ -186,6 +186,10 @@ the request to keep waiting for it, or drop it to become available for other wor
 Never claim the requested ticket yourself.
 
 ## For each assignment
+
+Apply the shared workflow rule for refreshed agent guidance (HS2-49PC8Z) at the
+assignment boundary. Keep a reviewed guidance-only commit separate from your
+ticket handoff and route each commit through the integration owner.
 
 1. **Prepare isolation.** Confirm the assigned ticket slug, active assignment authority,
    integrator, and the

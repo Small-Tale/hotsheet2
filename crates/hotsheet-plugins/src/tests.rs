@@ -481,8 +481,8 @@ fn hs2_5egbth_workers_record_working_and_initial_testing_even_for_t0_work() {
             "../../../.agents/skills/hotsheet-integrator/SKILL.md"
         ))
     );
-    assert!(worker.contains("<!-- hotsheet-skill-version: 54 -->")); // HS2-2SJPCH, HS2-7YSKXE, HS2-K3W691, HS2-5P112Z
-    assert!(integrator.contains("<!-- hotsheet-skill-version: 31 -->")); // HS2-2SJPCH, HS2-K3W691, HS2-5P112Z
+    assert!(worker.contains("<!-- hotsheet-skill-version: 55 -->")); // HS2-2SJPCH, HS2-7YSKXE, HS2-K3W691, HS2-5P112Z
+    assert!(integrator.contains("<!-- hotsheet-skill-version: 32 -->")); // HS2-2SJPCH, HS2-K3W691, HS2-5P112Z
     // HS2-K3W691: long gates and pushes run in the background, never under a foreground
     // tool timeout that stops them mid-run: once per integrator push step, once for the worker.
     assert_eq!(
@@ -493,6 +493,9 @@ fn hs2_5egbth_workers_record_working_and_initial_testing_even_for_t0_work() {
         "integrator smoke, staged, promote and serial push steps"
     );
     assert!(flatten(worker).contains("never under a foreground tool timeout"));
+    for role in [worker, integrator] {
+        assert!(flatten(role).contains("refreshed agent guidance (HS2-49PC8Z)"));
+    }
     assert!(flatten(integrator).contains("A `partial` result (exit 2)")); // HS2-EBART6
     assert!(flatten(worker).contains("Record the selected source and test plan in the ticket"));
     assert!(
@@ -1076,7 +1079,7 @@ fn codex_declares_its_project_local_skill() {
     let (skill_target, skill_body) = p.skill().expect("codex declares its Hot Sheet skill");
     assert_eq!(skill_target, ".agents/skills/hotsheet/SKILL.md");
     assert!(skill_body.contains("name: hotsheet"));
-    assert!(skill_body.contains("<!-- hotsheet-skill-version: 77 -->"));
+    assert!(skill_body.contains("<!-- hotsheet-skill-version: 78 -->"));
     // HS2-XYF4YT: claim answers name prerequisites awaiting CI and red gates once.
     assert!(skill_body.contains("## Prerequisites awaiting CI (HS2-XYF4YT)"));
     assert!(skill_body.contains("provisional.red_gates"));
@@ -1085,7 +1088,10 @@ fn codex_declares_its_project_local_skill() {
     assert!(skill_body.contains("orchestration validation profiles --project <checkout>"));
     let claude = find_in("claude", &[]).unwrap();
     let (_, claude_body) = claude.skill().unwrap();
-    assert!(claude_body.contains("<!-- hotsheet-skill-version: 77 -->"));
+    assert!(claude_body.contains("<!-- hotsheet-skill-version: 78 -->"));
+    for body in [skill_body, claude_body] {
+        assert!(body.contains("Keep a reviewed guidance-only commit separate from ticket files."));
+    }
     assert!(claude_body.contains("## Prerequisites awaiting CI (HS2-XYF4YT)"));
     assert!(claude_body.contains("## Validation profiles (HS2-YYNW9F)"));
     // HS2-F9062F: setup must install the strategy-aware generic workflow.
