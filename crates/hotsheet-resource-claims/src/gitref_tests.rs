@@ -48,9 +48,9 @@ fn fixture() -> Fixture {
     Fixture { dir, a, b }
 }
 
-fn backend(f: &Fixture, repo: &Path, offline: OfflinePolicy) -> GitRefBackend {
+fn backend(repo: &Path, offline: OfflinePolicy) -> GitRefBackend {
     GitRefBackend::new(
-        &f.dir.path().join("home"),
+        &repo.join("machine-home"),
         "shared",
         repo,
         "origin",
@@ -75,12 +75,20 @@ fn offline_clone(f: &Fixture, repo: &Path) {
     );
 }
 
+fn reconnect(f: &Fixture, repo: &Path) {
+    let remote = f.dir.path().join("remote.git");
+    git(
+        repo,
+        &["remote", "set-url", "origin", remote.to_str().unwrap()],
+    );
+}
+
 #[test]
 fn hs2_wjf0d8_one_grant_across_two_clones_with_token_scoped_renew_and_release() {
     let f = fixture();
     let (a, b) = (
-        backend(&f, &f.a, OfflinePolicy::FailClosed),
-        backend(&f, &f.b, OfflinePolicy::FailClosed),
+        backend(&f.a, OfflinePolicy::FailClosed),
+        backend(&f.b, OfflinePolicy::FailClosed),
     );
     let grant = a.acquire(&target(), &request()).unwrap();
     assert_eq!(grant.claim.guarantee, Guarantee::ExclusiveWithFencing);
@@ -139,7 +147,7 @@ fn hs2_wjf0d8_one_grant_across_two_clones_with_token_scoped_renew_and_release() 
 fn hs2_wjf0d8_offline_fail_closed_and_provisional_modes() {
     let f = fixture();
     offline_clone(&f, &f.a);
-    let closed = backend(&f, &f.a, OfflinePolicy::FailClosed);
+    let closed = backend(&f.a, OfflinePolicy::FailClosed);
     assert!(matches!(
         closed.acquire(&target(), &request()),
         Err(ClaimError::BackendUnreachable(_))
@@ -149,7 +157,7 @@ fn hs2_wjf0d8_offline_fail_closed_and_provisional_modes() {
         Err(ClaimError::BackendUnreachable(_))
     ));
 
-    let open = backend(&f, &f.a, OfflinePolicy::Provisional);
+    let open = backend(&f.a, OfflinePolicy::Provisional);
     let grant = open.acquire(&target(), &request()).unwrap();
     assert_eq!(
         grant.claim.guarantee,
@@ -168,9 +176,196 @@ fn hs2_wjf0d8_offline_fail_closed_and_provisional_modes() {
 }
 
 #[test]
+fn hs2_1sxbk9_provisional_renew_promotes_one_claim_and_revokes_its_fallback() {
+    let f = fixture();
+    let a = backend(&f.a, OfflinePolicy::Provisional);
+    let b = backend(&f.b, OfflinePolicy::FailClosed);
+    let target = target();
+    let metadata = BTreeMap::from([("label".to_owned(), "plain:synthetic runner".to_owned())]);
+    offline_clone(&f, &f.a);
+    let grant = a
+        .acquire(&target, &request().with_metadata(metadata.clone()))
+        .unwrap();
+    let renewal = grant.renewal_token.expose();
+    assert_eq!(grant.claim.guarantee, Guarantee::AdvisoryOnly);
+    assert_eq!(
+        a.renew(renewal, Duration::from_secs(90)).unwrap().guarantee,
+        Guarantee::AdvisoryOnly
+    );
+    reconnect(&f, &f.a);
+    let forged = token::mint(&target, &grant.claim.claim_id).unwrap();
+    assert!(matches!(
+        a.renew(&forged, Duration::from_secs(60)),
+        Err(ClaimError::TokenInvalid)
+    ));
+    assert!(b.get(&target).unwrap().is_none());
+    let claim = a.renew(renewal, Duration::from_secs(120)).unwrap();
+    assert_eq!(claim.claim_id, grant.claim.claim_id);
+    assert_eq!(claim.acquired_at_ms, grant.claim.acquired_at_ms);
+    assert_eq!(claim.metadata, metadata);
+    assert_eq!(claim.guarantee, Guarantee::ExclusiveWithFencing);
+    assert_eq!(b.get(&target).unwrap().unwrap(), claim);
+    b.verify_fencing(&target, claim.fencing_token).unwrap();
+    assert_ne!(claim.fencing_token, grant.claim.fencing_token);
+    assert_eq!(
+        b.renew(renewal, Duration::from_secs(180))
+            .unwrap()
+            .fencing_token,
+        claim.fencing_token
+    );
+    b.release(renewal).unwrap();
+    assert!(matches!(
+        a.renew(renewal, Duration::from_secs(60)),
+        Err(ClaimError::TokenInvalid)
+    ));
+    offline_clone(&f, &f.a);
+    assert!(a.get(&target).unwrap().is_none());
+    assert!(matches!(
+        a.renew(renewal, Duration::from_secs(60)),
+        Err(ClaimError::TokenInvalid)
+    ));
+}
+
+#[test]
+fn hs2_1sxbk9_a_reconnection_conflict_names_the_remote_holder_and_retires_the_loser() {
+    let f = fixture();
+    Scope::Project { root: f.a.clone() }
+        .update(|registry| {
+            let mut configured = BackendConfiguration::new("shared", BackendKind::GitRef)?;
+            configured.offline = OfflinePolicy::Provisional;
+            registry.upsert_configuration(configured)?;
+            registry.bind_namespace("vm", "shared");
+            Ok(())
+        })
+        .unwrap();
+    let a = ClaimService::new(f.a.join("machine-home")).with_project(&f.a);
+    let b = backend(&f.b, OfflinePolicy::FailClosed);
+    let target = target();
+    offline_clone(&f, &f.a);
+    let provisional = a
+        .acquire(&target, Duration::from_secs(60), None, &BTreeMap::new())
+        .unwrap();
+    let winner = b
+        .acquire(
+            &target,
+            &request().with_metadata(BTreeMap::from([("label".into(), "plain:peer".into())])),
+        )
+        .unwrap();
+    reconnect(&f, &f.a);
+    let error = a
+        .request(
+            "POST",
+            "/resource-claim-token/renew",
+            &serde_json::json!({
+                "renewal_token": provisional.renewal_token.expose(),
+                "duration_ms": 60_000,
+            }),
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "held_by");
+    assert_eq!(crate::http_status(&error), 409);
+    assert_eq!(error.holder(), Some(&winner.claim));
+    assert!(error.to_string().contains(&winner.claim.claim_id));
+    assert_eq!(b.get(&target).unwrap(), Some(winner.claim));
+    offline_clone(&f, &f.a);
+    assert!(a.show(&target).unwrap().is_none());
+}
+
+#[test]
+fn hs2_1sxbk9_reconnect_cannot_promote_an_expired_local_token() {
+    use crate::clock::ManualClock;
+
+    let f = fixture();
+    let mut a = backend(&f.a, OfflinePolicy::Provisional);
+    let clock = Arc::new(ManualClock::new(1_000));
+    let root = f.dir.path().join("test-provisional-home");
+    let key = Arc::new(FileKeyProvider::new(root.join("key")));
+    a.fallback = LocalBackend::new(root, clock.clone(), key);
+    a.clock = clock.clone();
+    let target = target();
+    offline_clone(&f, &f.a);
+    let grant = a.acquire(&target, &request()).unwrap();
+    clock.set_ms(grant.claim.expires_at_ms);
+    reconnect(&f, &f.a);
+    assert!(matches!(
+        a.renew(grant.renewal_token.expose(), Duration::from_secs(60)),
+        Err(ClaimError::Expired)
+    ));
+    assert!(a.get(&target).unwrap().is_none());
+}
+
+/// HS2-1SXBK9: local Git read still works, but the client never sees a successful push.
+/// When the wrapper lets receive-pack run, its error follows a real publication.
+#[cfg(unix)]
+fn lose_push_reply(f: &Fixture, publish: bool) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let wrapper = f.dir.path().join("unreliable-receive-pack");
+    let receive = if publish {
+        "git receive-pack \"$@\" || exit $?\n"
+    } else {
+        ""
+    };
+    std::fs::write(
+        &wrapper,
+        format!("#!/bin/sh\nprintf 'push\\n' >> \"$0.attempts\"\n{receive}exit 42\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    git(
+        &f.a,
+        &[
+            "config",
+            "remote.origin.receivepack",
+            wrapper.to_str().unwrap(),
+        ],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_1sxbk9_an_unconfirmed_promotion_recovers_an_existing_marker_only() {
+    for (publish, release_before_retry) in [(true, false), (true, true), (false, false)] {
+        let f = fixture();
+        let a = backend(&f.a, OfflinePolicy::Provisional);
+        let b = backend(&f.b, OfflinePolicy::FailClosed);
+        let target = target();
+        offline_clone(&f, &f.a);
+        let grant = a.acquire(&target, &request()).unwrap();
+        let renewal = grant.renewal_token.expose();
+        reconnect(&f, &f.a);
+        lose_push_reply(&f, publish);
+        assert!(matches!(
+            a.renew(renewal, Duration::from_secs(60)),
+            Err(ClaimError::BackendUnreachable(_))
+        ));
+        let attempts = f.dir.path().join("unreliable-receive-pack.attempts");
+        assert_eq!(std::fs::read_to_string(attempts).unwrap(), "push\n");
+        drop(a);
+        let a = backend(&f.a, OfflinePolicy::Provisional);
+        git(&f.a, &["config", "--unset", "remote.origin.receivepack"]);
+        assert_eq!(b.get(&target).unwrap().is_some(), publish);
+        if publish {
+            if !release_before_retry {
+                let recovered = a.renew(renewal, Duration::from_secs(60)).unwrap();
+                assert_eq!(recovered.claim_id, grant.claim.claim_id);
+                assert_eq!(recovered.guarantee, Guarantee::ExclusiveWithFencing);
+            }
+            b.release(renewal).unwrap();
+        }
+        assert!(matches!(
+            a.renew(renewal, Duration::from_secs(60)),
+            Err(ClaimError::TokenInvalid)
+        ));
+        let next = b.acquire(&target, &request()).unwrap();
+        assert_ne!(next.claim.claim_id, grant.claim.claim_id);
+    }
+}
+
+#[test]
 fn hs2_wjf0d8_metadata_without_a_key_is_plain_only_and_waits_are_refused() {
     let f = fixture();
-    let a = backend(&f, &f.a, OfflinePolicy::FailClosed);
+    let a = backend(&f.a, OfflinePolicy::FailClosed);
     assert!(matches!(a.codecs(), Err(ClaimError::Unsupported(_))));
     let mut metadata = BTreeMap::new();
     metadata.insert("label".to_owned(), "plain:runner".to_owned());
@@ -232,7 +427,7 @@ fn hs2_wjf0d8_a_project_binding_serves_its_namespace_through_the_remote() {
 #[test]
 fn hs2_322zsz_the_git_ref_backend_passes_the_conformance_suite() {
     let f = fixture();
-    let backend = backend(&f, &f.a, OfflinePolicy::FailClosed);
+    let backend = backend(&f.a, OfflinePolicy::FailClosed);
     crate::conformance::run(&crate::conformance::Fixture {
         backend: &backend,
         namespace: Namespace::parse("conformance").unwrap(),
@@ -244,7 +439,7 @@ fn hs2_322zsz_the_git_ref_backend_passes_the_conformance_suite() {
 #[test]
 fn hs2_cr4sta_a_wait_on_the_git_ref_backend_is_refused_with_the_way_out_named() {
     let f = fixture();
-    let backend = backend(&f, &f.a, OfflinePolicy::FailClosed);
+    let backend = backend(&f.a, OfflinePolicy::FailClosed);
     let held = backend.acquire(&target(), &request()).unwrap();
     let refused = backend
         .acquire_wait(&target(), &request(), Duration::from_secs(5))

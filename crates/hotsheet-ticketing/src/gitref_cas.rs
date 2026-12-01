@@ -109,7 +109,7 @@ pub fn millis(at: &Timestamp) -> u64 {
 
 #[derive(Debug, thiserror::Error)]
 pub enum CasError {
-    /// The remote could not be reached; nothing changed.
+    /// Connection to the remote failed. A push may have published before it failed.
     #[error("{0}")]
     Unreachable(String),
     /// A local Git step failed.
@@ -268,36 +268,54 @@ impl GitRefCas {
     ) -> Result<Acquired, CasError> {
         for _ in 0..ATTEMPTS {
             let current = self.read(refname)?;
-            let seen = match &current {
-                Some((_, held)) if held.is_live(now_ms) && held.claim_id != marker.claim_id => {
-                    return Ok(Acquired::Held(held.clone()));
-                }
-                Some((_, held))
-                    if held.claim_id == marker.claim_id && !marker.claim_id.is_empty() =>
-                {
-                    marker.fencing = held.fencing;
-                    marker.acquired_at_ms = held.acquired_at_ms;
-                    marker.claimed_at = held.claimed_at.clone();
-                    current.as_ref().map(|(oid, _)| oid.as_str())
-                }
-                Some((oid, held)) => {
-                    marker.fencing = (held.fencing + 1).max(now_ms);
-                    Some(oid.as_str())
-                }
-                None => {
-                    marker.fencing = now_ms.max(1);
-                    None
-                }
-            };
-            let commit = self.commit(&marker)?;
-            if self.push(&format!("{commit}:{refname}"), refname, seen)? {
-                return Ok(Acquired::Won(marker));
+            if let Some(result) =
+                self.acquire_observed(refname, &mut marker, now_ms, current.as_ref())?
+            {
+                return Ok(result);
             }
         }
         match self.read(refname)? {
             Some((_, held)) if held.claim_id != marker.claim_id => Ok(Acquired::Held(held)),
             _ => Err(CasError::Git(format!("{refname} kept changing; try again"))),
         }
+    }
+
+    /// HS2-1SXBK9: attempt publication once against the result of `read`.
+    /// `None` means the update was not confirmed. A caller handing off an existing
+    /// claim cannot retry acquisition, since the first push might have succeeded
+    /// and its holder might already have released it.
+    pub fn acquire_observed(
+        &self,
+        refname: &str,
+        marker: &mut RefMarker,
+        now_ms: u64,
+        current: Option<&(String, RefMarker)>,
+    ) -> Result<Option<Acquired>, CasError> {
+        let seen = match current {
+            Some((_, held)) if held.is_live(now_ms) && held.claim_id != marker.claim_id => {
+                return Ok(Some(Acquired::Held(held.clone())));
+            }
+            Some((oid, held))
+                if held.claim_id == marker.claim_id && !marker.claim_id.is_empty() =>
+            {
+                marker.fencing = held.fencing;
+                marker.acquired_at_ms = held.acquired_at_ms;
+                marker.claimed_at = held.claimed_at.clone();
+                Some(oid.as_str())
+            }
+            Some((oid, held)) => {
+                marker.fencing = (held.fencing + 1).max(now_ms);
+                Some(oid.as_str())
+            }
+            None => {
+                marker.fencing = now_ms.max(1);
+                None
+            }
+        };
+        let commit = self.commit(marker)?;
+        Ok(self
+            .push(&format!("{commit}:{refname}"), refname, seen)?
+            .then(|| Acquired::Won(marker.clone())))
     }
 
     /// Replace the marker of `claim_id` with `next` (same claim). `Ok(None)` when no

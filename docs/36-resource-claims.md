@@ -551,7 +551,19 @@ reported as a warning and the claim stands (HS2-68JAY3).
 `GitRefBackend`: exclusive with fencing; renew and release by token alone from any
 machine sharing the remote; `provisional` grants come from a local fallback under
 `<HOTSHEET_HOME>/resource-claims/provisional/<configuration>/` and report
-`advisory_only`; reconciling them when the remote returns is HS2-1SXBK9.
+`advisory_only`. When the holder next renews with its token and the Git remote is
+reachable, the backend reconciles the grant (HS2-1SXBK9). It preserves the claim id,
+acquisition time, token and metadata, assigns the remote’s fencing token and returns
+`exclusive_with_fencing`. A live competing marker returns `held_by` naming its claim
+and ends the provisional grant. An unreachable initial read still renews a live local
+grant as advisory. An expired or invalid token cannot be promoted.
+
+A reachable handoff retires the local grant before the remote write. If publication
+cannot be confirmed, retry renew with the same token when the remote is reachable.
+That retry can confirm and extend a marker the first write published. If no marker
+was published, the old token is revoked and the caller must explicitly acquire a
+new claim. A released remote claim cannot resume from the retired fallback. There is
+no background reconnect watcher. HS2-RNRK7X tracks unattended reconciliation.
 
 **Waiting is not offered by the Git-ref backend (HS2-CR4STA).** A Git remote cannot signal a release, and
 a wait must not poll on a timer, so a namespace served by a `git_ref` configuration answers a wait

@@ -19,7 +19,7 @@ pub enum ClaimError {
     /// The renewal token is malformed, unknown, revoked, or names another claim.
     #[error("the renewal token is not valid for this claim")]
     TokenInvalid,
-    /// The backend could not be reached; nothing was changed.
+    /// The backend could not be reached, or a remote publication could not be confirmed.
     #[error("claim backend is unreachable: {0}")]
     BackendUnreachable(String),
     /// The backend or this build does not offer the requested operation.

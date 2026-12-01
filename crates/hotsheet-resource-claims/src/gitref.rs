@@ -114,6 +114,20 @@ impl GitRefBackend {
         claim
     }
 
+    fn held_by(target: &ResourceRef, marker: &RefMarker) -> ClaimError {
+        ClaimError::HeldBy {
+            holder: Box::new(Self::view(target, marker)),
+        }
+    }
+
+    fn authenticate(marker: &RefMarker, renewal_token: &str) -> Result<(), ClaimError> {
+        if marker.token_digest.as_deref() == Some(token_digest(renewal_token).as_str()) {
+            Ok(())
+        } else {
+            Err(ClaimError::TokenInvalid)
+        }
+    }
+
     /// The live marker of a token's claim, after checking the token's digest.
     fn own_marker(
         &self,
@@ -129,10 +143,58 @@ impl GitRefBackend {
             None => Err(ClaimError::TokenInvalid),
             Some((_, marker)) if marker.claim_id != parsed.claim_id => Err(ClaimError::NotHolder),
             Some((_, marker)) => {
-                if marker.token_digest.as_deref() != Some(token_digest(renewal_token).as_str()) {
-                    return Err(ClaimError::TokenInvalid);
-                }
+                Self::authenticate(&marker, renewal_token)?;
                 Ok(Ok((parsed.target, marker)))
+            }
+        }
+    }
+
+    /// HS2-1SXBK9: a successful remote read on renew is the reconnect event.
+    fn reconcile_provisional(
+        &self,
+        target: &ResourceRef,
+        refname: &str,
+        current: Option<&(String, RefMarker)>,
+        renewal_token: &str,
+        lease: u64,
+    ) -> Result<Claim, ClaimError> {
+        // The local backend verifies the token and liveness and durably removes
+        // the advisory grant before any remote write. A lost acknowledgment or
+        // a peer release can then never bring the old local grant back.
+        let claim = match self.fallback.release(renewal_token) {
+            Err(ClaimError::TokenInvalid) if current.is_some() => {
+                return Err(ClaimError::NotHolder);
+            }
+            result => result?,
+        };
+        let now = self.clock.now_ms();
+        let mut marker = RefMarker::new(
+            "resource-claim",
+            &claim.claim_id,
+            claim.acquired_at_ms,
+            now.saturating_add(lease),
+        );
+        marker.token_digest = Some(token_digest(renewal_token));
+        marker.metadata = claim.metadata;
+        match self
+            .cas
+            .acquire_observed(refname, &mut marker, now, current)
+            .map_err(Self::cas_error)?
+        {
+            Some(Acquired::Won(marker)) => Ok(Self::view(target, &marker)),
+            Some(Acquired::Held(holder)) => Err(Self::held_by(target, &holder)),
+            None => {
+                // Identify a concurrent winner, but do not attempt a second
+                // publication when the first push's outcome is unknown.
+                if let Some((_, holder)) = self.cas.read(refname).map_err(Self::cas_error)?
+                    && holder.claim_id != claim.claim_id
+                    && holder.is_live(self.clock.now_ms())
+                {
+                    return Err(Self::held_by(target, &holder));
+                }
+                Err(ClaimError::BackendUnreachable(
+                    "claim promotion was not confirmed; retry renewal to check the remote, or acquire a new claim if the remote has none".into(),
+                ))
             }
         }
     }
@@ -181,9 +243,7 @@ impl ClaimBackend for GitRefBackend {
                 claim: Self::view(target, &marker),
                 renewal_token: renewal_token.into(),
             }),
-            Ok(Acquired::Held(holder)) => Err(ClaimError::HeldBy {
-                holder: Box::new(Self::view(target, &holder)),
-            }),
+            Ok(Acquired::Held(holder)) => Err(Self::held_by(target, &holder)),
             Err(error @ CasError::Unreachable(_)) if self.provisional() => {
                 let _ = error;
                 let mut grant = self.fallback.acquire(target, request)?;
@@ -214,30 +274,36 @@ impl ClaimBackend for GitRefBackend {
 
     fn renew(&self, renewal_token: &str, duration: Duration) -> Result<Claim, ClaimError> {
         let lease = lease_ms(duration)?;
-        match self.own_marker(renewal_token) {
-            Ok(Ok((target, marker))) => {
+        let parsed = parse_renewal_token(renewal_token)?;
+        let target = &parsed.target;
+        let refname = Self::refname(target);
+        match self.cas.read(&refname) {
+            Ok(Some((_, marker))) if marker.claim_id == parsed.claim_id => {
+                Self::authenticate(&marker, renewal_token)?;
                 let now = self.clock.now_ms();
                 if !marker.is_live(now) {
                     return Err(ClaimError::Expired);
                 }
-                match self.cas.renew(
-                    &Self::refname(&target),
-                    &marker.claim_id,
-                    now.saturating_add(lease),
-                ) {
-                    Ok(Ok(renewed)) => Ok(Self::view(&target, &renewed)),
+                match self
+                    .cas
+                    .renew(&refname, &marker.claim_id, now.saturating_add(lease))
+                {
+                    Ok(Ok(renewed)) => Ok(Self::view(target, &renewed)),
                     Ok(Err(Some(_))) => Err(ClaimError::NotHolder),
                     Ok(Err(None)) => Err(ClaimError::TokenInvalid),
                     Err(error) => Err(Self::cas_error(error)),
                 }
             }
-            // A provisional token, or any token while the remote is down.
-            Ok(Err(_)) | Err(ClaimError::TokenInvalid) if self.provisional() => self
+            Ok(current) if self.provisional() => {
+                self.reconcile_provisional(target, &refname, current.as_ref(), renewal_token, lease)
+            }
+            Ok(Some(_)) => Err(ClaimError::NotHolder),
+            Ok(None) => Err(ClaimError::TokenInvalid),
+            Err(_) if self.provisional() => self
                 .fallback
                 .renew(renewal_token, duration)
                 .map(Self::advisory),
-            Ok(Err(error)) => Err(self.unreachable(&error)),
-            Err(error) => Err(error),
+            Err(error) => Err(self.unreachable(&error)),
         }
     }
 
