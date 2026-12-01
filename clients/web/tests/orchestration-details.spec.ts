@@ -33,7 +33,7 @@ const SITE = '01ARZ3NDEKTSV4RRFFQ69G5FJ9';
 async function openOverview(page: Page) {
   const action = page.getByRole('button', { name: 'Overview', exact: true });
   await expect(action).toBeVisible();
-  await action.click({ timeout: 10_000 });
+  await action.click();
   await expect(page.locator('[data-orchestration-overview]')).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Back to Orchestration' })).toBeVisible();
 }

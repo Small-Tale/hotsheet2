@@ -27,7 +27,8 @@ async function hideIfShown(hide: Locator) {
 async function openPhoneProjectDetail(page: Page, row: Locator) {
   await expect(page.locator('section#app')).toHaveAttribute('data-compact-navigation-active', 'true');
   await hideIfShown(page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true }));
-  await row.click({ timeout: 10_000 });
+  await expect(row).toBeVisible();
+  await row.click();
   const top = phoneTopView(page);
   await expect(top).toHaveAttribute('data-nav-key', 'inspector');
   await expect(top.locator('[data-component="orchestration-project-detail"]')).toBeVisible();
