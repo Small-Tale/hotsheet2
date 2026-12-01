@@ -537,12 +537,7 @@ impl OrchestrationRuntime {
             gate_id: Some(gate.gate_id.clone()),
             gate_state: Some(gate.state),
         };
-        if let Ok(journal) = hotsheet_ticketing::orchestration::RunEventJournal::new(
-            &self.home,
-            &gate.owner_checkout_id,
-        ) {
-            let _ = journal.record(event);
-        }
+        self.record_run_event(&gate.owner_checkout_id, event);
         // HS2-42TARA: a gate verdict may change what is ready.
         self.readiness_reevaluate(&gate.owner_checkout_id, gate.updated_at_ms);
         // HS2-JSF985: and what becomes of work started ahead of it.

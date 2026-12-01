@@ -1081,6 +1081,11 @@ A thin binary that wraps the same core for **direct-to-disk** operations, usable
 with **or without** a running server. AI tools can use the CLI _or_ the MCP; humans
 use it in a terminal.
 
+The CLI sends tracing diagnostics to stderr at warning level by default. Set
+`RUST_LOG` to change the filter. A failed best-effort run or gate event journal write
+reports identifiers, its event kind, a stable error code and the process's failure count
+(HS2-A7QXH9). Structured command results stay on stdout.
+
 The [CLI/service parity audit](24-cli-service-parity-audit.md) maps current
 high-level workflows across the three interfaces and tracks identified gaps.
 

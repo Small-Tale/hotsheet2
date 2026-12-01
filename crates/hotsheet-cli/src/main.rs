@@ -1201,9 +1201,25 @@ enum GuidanceCmd {
     },
 }
 
+/// Diagnostics belong to stderr so structured command output stays on stdout.
+fn init_logging() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
+    // Keep an installed subscriber if initialization was already done.
+    // Ignore diagnostic writes when a caller closes stderr.
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_target(false)
+        .log_internal_errors(false)
+        .try_init();
+}
+
 fn main() -> Result<()> {
     // `| head` closing our stdout is a normal end of output, not a panic (HS2-4BT3VF).
     hotsheet_cli::broken_pipe::install_broken_pipe_exit();
+    init_logging();
     // HS2-9TV6A2: this executable implements `merge-driver`; stores it syncs, creates, or
     // links register it as their semantic ticket merge driver.
     if let Ok(program) = std::env::current_exe() {

@@ -4,6 +4,8 @@
 //! named worker through the target's claim and lease operations; `dispatcher` marks
 //! the ticket Up Next and lets the target's own dispatcher assign it. Integration and
 //! pushing stay with the target's workflow.
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use hotsheet_model::{NoteKind, OrchestrationLink, OrchestrationRelation, Timestamp, Ulid};
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::DenialReason;
@@ -22,6 +24,7 @@ use super::*;
 
 pub const DEFAULT_LEASE_MINUTES: u32 = 30;
 pub const MAX_LEASE_MINUTES: u32 = 240;
+static RUN_EVENT_WRITE_FAILURES: AtomicU64 = AtomicU64::new(0);
 
 /// Hosted exact claim, renewal or release of one ticket for a worker.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -263,13 +266,34 @@ impl OrchestrationRuntime {
         self.runs().operation_lock(owner_id, run_id)
     }
 
-    /// HS2-7QHWHJ: record one fact in the owner's run event stream. Best effort: a run
-    /// operation is never failed because its event could not be written.
+    /// HS2-A7QXH9: report a failed best-effort journal write using IDs and codes.
+    pub(super) fn record_run_event(&self, owner_id: &str, event: RunEvent) {
+        let run_id = event.run_id.clone();
+        let gate_id = event.gate_id.clone();
+        let kind = event.kind;
+        if let Err(error) =
+            RunEventJournal::new(&self.home, owner_id).and_then(|journal| journal.record(event))
+        {
+            let failures = RUN_EVENT_WRITE_FAILURES
+                .fetch_add(1, Ordering::Relaxed)
+                .saturating_add(1);
+            tracing::warn!(
+                operation = "run_event_record",
+                owner_checkout_id = owner_id,
+                run_id = run_id.as_deref(),
+                gate_id = gate_id.as_deref(),
+                event = ?kind,
+                error = error.code(),
+                failures,
+                "run event journal entry not written"
+            );
+        }
+    }
+
+    /// HS2-7QHWHJ: record one fact in the owner's run event stream and update readiness.
     pub(super) fn run_event(&self, owner_id: &str, event: RunEvent) {
         let at_ms = event.at_ms;
-        if let Ok(journal) = RunEventJournal::new(&self.home, owner_id) {
-            let _ = journal.record(event);
-        }
+        self.record_run_event(owner_id, event);
         // HS2-42TARA: whatever changed may change what is ready.
         self.readiness_reevaluate(owner_id, at_ms);
     }
