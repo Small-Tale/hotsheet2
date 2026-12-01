@@ -142,7 +142,7 @@ test('lays out every Terminal memory state without overflow at wide and phone wi
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/ux-demo?component=terminal-memory-settings');
     const examples = page.locator('[data-component="terminal-memory-settings"]');
-    await expect(examples).toHaveCount(6);
+    await expect(examples).toHaveCount(7);
     await expect(page.locator('[data-role="terminal-limits-conservative"]')).toHaveCount(1);
     // The CLI-set 8,000-line history is listed and selected although it is not a preset.
     await expect(examples.nth(1).locator('kui-select[name="terminal-history-lines"]')).toHaveJSProperty(
@@ -164,6 +164,7 @@ test('lays out every Terminal memory state without overflow at wide and phone wi
       [2, 'another-device'],
       [4, 'loading'],
       [5, 'failed'],
+      [6, 'unavailable'],
     ] as const)
       await examples.nth(index).screenshot({
         path: `target/visual-captures/hs2-y5dyc0-terminal-memory-${state}-${width}.png`,

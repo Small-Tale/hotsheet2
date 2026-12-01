@@ -598,8 +598,6 @@ describe('web ESLint policy', () => {
       'host-disk-settings.tsx': 1,
       'guidance-settings.tsx': 1,
       'settings-workspace.tsx': 1,
-      'standby-settings.tsx': 1,
-      'terminal-memory-settings.tsx': 1,
       'ticket-attachments.tsx': 1,
       'ticket-code-review.tsx': 2,
       'trash-settings.tsx': 1,

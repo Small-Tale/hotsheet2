@@ -17,7 +17,9 @@ export const STANDBY_SETTING_FIELDS = {
 export interface StandbySettingsProps {
   /** The server's answer; absent while loading or after a failure. */
   settings?: StandbySettingsView;
-  message?: string;
+  readError?: string;
+  /** The persistent record after the app announces a failed save. */
+  saveError?: string;
 }
 
 const minutes = (value: number) =>
@@ -37,8 +39,9 @@ export function standbyIdleChoices(configured: number | undefined): SelectChoice
  * Both save immediately to `PUT /standby-settings`; `hotsheet-cli settings set standby.*` writes the
  * same values.
  */
-export function StandbySettings({ settings, message = '' }: StandbySettingsProps) {
-  const loading = !settings,
+export function StandbySettings({ settings, readError, saveError }: StandbySettingsProps) {
+  const unavailable = !settings,
+    loading = unavailable && !readError,
     effective = settings?.effective;
   return (
     <div data-component="standby-settings" {...SHELL_AND_GLOBAL_ACTIONS.saveStandbySettings.attrs}>
@@ -51,7 +54,7 @@ export function StandbySettings({ settings, message = '' }: StandbySettingsProps
             <Switch
               name={STANDBY_SETTING_FIELDS.enabled}
               checked={effective?.enabled ?? false}
-              disabled={loading}
+              disabled={unavailable}
               label="Enter standby when idle"
               hint="Shows the night display after no direct interaction. The moon button enters it at any time. This applies to every client of this machine."
             />
@@ -60,14 +63,21 @@ export function StandbySettings({ settings, message = '' }: StandbySettingsProps
             name={STANDBY_SETTING_FIELDS.idleMinutes}
             label="Standby After"
             value={effective ? String(effective.idle_minutes) : ''}
-            disabled={loading || effective?.enabled === false}
+            disabled={unavailable || effective?.enabled === false}
             placeholder={loading}
             choices={standbyIdleChoices(effective?.idle_minutes)}
           />
         </Grid>
-        <Text variant="span" tone="danger" size="compact" role="status">
-          {message}
-        </Text>
+        {readError ? (
+          <Text variant="span" tone="danger" size="compact" role="alert">
+            {readError}
+          </Text>
+        ) : null}
+        {saveError ? (
+          <Text variant="span" tone="danger" size="compact">
+            {saveError}
+          </Text>
+        ) : null}
       </List>
     </div>
   );

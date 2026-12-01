@@ -142,6 +142,8 @@ The original request on HS2-CT5EWR. Mocks: `m4-standby-all-clear-desktop`,
   machine-wide settings on the server's host. Clients read and write them with `GET`/`PUT
 /standby-settings`. `hotsheet-cli settings set standby.<name> <value>` validates the value and
   always writes the global scope. In the app they are App Settings → General → Standby.
+  A rejected save is announced once through the app toast and remains beside the controls
+  through the recovery read. Read failures stay inline (HS2-Z10CYV).
 - **Settings changes reach open clients (HS2-A5BTTK).** Every change pushes a cursored
   `standby_settings` change event (`store` empty; it carries no values). A `PUT /standby-settings`
   emits it itself; `hotsheet-cli settings set standby.*` announces its write to every running server

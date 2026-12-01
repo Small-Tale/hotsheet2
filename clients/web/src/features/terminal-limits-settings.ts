@@ -20,6 +20,7 @@ export interface TerminalLimitsSettingsDependencies {
   api: () => TerminalLimitsApi | undefined;
   /** Where this client runs; defaults to the page origin and screen size. */
   context?: () => TerminalLimitContext;
+  notify?: (message: string) => void;
 }
 
 const browserContext = (): TerminalLimitContext => ({ remote: isRemoteClient(), phone: isPhoneDevice() });
@@ -31,26 +32,27 @@ const browserContext = (): TerminalLimitContext => ({ remote: isRemoteClient(), 
  */
 export function createTerminalLimitsSettings(dependencies: TerminalLimitsSettingsDependencies) {
   const limits = signal<TerminalLimits | undefined>(undefined),
-    message = signal(''),
+    readError = signal(''),
+    saveError = signal(''),
     context = dependencies.context ?? browserContext;
   let generation = 0;
 
-  function accept(value: TerminalLimits, keepMessage = false) {
+  function accept(value: TerminalLimits) {
     limits.value = value;
-    if (!keepMessage) message.value = '';
+    readError.value = '';
     applyTerminalLimits(value, context());
   }
 
-  async function refresh(keepMessage = false) {
+  async function refresh() {
     const api = dependencies.api();
     if (!api) return;
     const request = ++generation;
     try {
       const value = await api.terminalLimits();
-      if (request === generation) accept(value, keepMessage);
+      if (request === generation) accept(value);
     } catch (reason) {
       // An older server has no limits route: keep the conservative defaults already in effect.
-      if (request === generation) message.value = reason instanceof Error ? reason.message : String(reason);
+      if (request === generation) readError.value = reason instanceof Error ? reason.message : String(reason);
     }
   }
 
@@ -58,15 +60,16 @@ export function createTerminalLimitsSettings(dependencies: TerminalLimitsSetting
     const api = dependencies.api();
     if (!api) return;
     const request = ++generation;
-    message.value = '';
+    saveError.value = '';
     try {
       const value = await api.saveTerminalLimits(configured);
       if (request === generation) accept(value);
     } catch (reason) {
       if (request !== generation) return;
-      message.value = reason instanceof Error ? reason.message : String(reason);
-      // Re-read so the controls show what is actually stored, keeping the failure visible.
-      await refresh(true);
+      const failure = `Could not save terminal memory settings. ${reason instanceof Error ? reason.message : String(reason)}`;
+      saveError.value = failure;
+      dependencies.notify?.(failure);
+      await refresh();
     }
   }
 
@@ -78,7 +81,7 @@ export function createTerminalLimitsSettings(dependencies: TerminalLimitsSetting
     return { historyLines: resolved.historyLines, warmTerminals: resolved.warmTerminals };
   }
 
-  return { limits, message, refresh, save, deviceDefaults };
+  return { limits, readError, saveError, refresh, save, deviceDefaults };
 }
 
 /** The terminal-limits controller. */

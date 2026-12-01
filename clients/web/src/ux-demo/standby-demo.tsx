@@ -232,7 +232,13 @@ export function StandbySettingsDemo() {
         <StandbySettings />
       </CatalogExample>
       <CatalogExample label="Save Failed">
-        <StandbySettings settings={SETTINGS} message="standby.idle_minutes must be a whole number from 1 to 1440" />
+        <StandbySettings
+          settings={SETTINGS}
+          saveError="Could not save Standby settings. The changes could not be written."
+        />
+      </CatalogExample>
+      <CatalogExample label="Read Unavailable">
+        <StandbySettings readError="Standby settings are unavailable on this server." />
       </CatalogExample>
     </>
   );

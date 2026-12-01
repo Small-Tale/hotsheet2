@@ -35,6 +35,7 @@ function harness(
   const released = vi.fn(() => Promise.resolve());
   const request = vi.fn(() => Promise.resolve({ release: released }));
   const nativeCursor = vi.fn<(hidden: boolean) => void>();
+  const notify = vi.fn<(message: string) => void>();
   const controller = createStandbyController({
     openProjectIds: options.openProjectIds ?? (() => []),
     liveStates: options.liveStates ?? createLiveStateStore(),
@@ -42,6 +43,7 @@ function harness(
     ...(options.completions ? { completions: options.completions } : {}),
     ...(options.windowTokens ? { windowTokens: options.windowTokens } : {}),
     api: () => options.api,
+    notify,
     // Fake timers drive the idle tests through the real clock.
     now: () => (vi.isFakeTimers() ? Date.now() : clock),
     touchDevice: () => options.touch ?? false,
@@ -58,6 +60,7 @@ function harness(
   });
   return {
     controller,
+    notify,
     intervals,
     request,
     released,
@@ -239,15 +242,16 @@ describe('standby controller (HS2-EQVZTZ)', () => {
     const save = vi.fn((value: StandbySettingsView['configured']) =>
       Promise.resolve(view(value.enabled ?? true, value.idle_minutes ?? 15, value)),
     );
+    const read = vi.fn(() => Promise.resolve(stored));
     const api: StandbyApi = {
-      standbySettings: vi.fn(() => Promise.resolve(stored)),
+      standbySettings: read,
       saveStandbySettings: save,
     };
-    const { controller } = harness({ api });
-    const form = (checked: boolean, minutes: string) =>
+    const { controller, notify } = harness({ api });
+    const form = (checked: boolean, minutes: string, toggle = { checked }) =>
       ({
         querySelector: (selector: string) =>
-          selector.includes(STANDBY_SETTING_FIELDS.enabled) ? { checked } : { value: minutes },
+          selector.includes(STANDBY_SETTING_FIELDS.enabled) ? toggle : { value: minutes },
       }) as unknown as HTMLElement;
     await controller.saveSettings(form(false, '30'));
     expect(save).toHaveBeenCalledWith({ enabled: false, idle_minutes: 30 });
@@ -256,9 +260,21 @@ describe('standby controller (HS2-EQVZTZ)', () => {
     expect(save).toHaveBeenLastCalledWith({ enabled: true, idle_minutes: null });
 
     save.mockRejectedValueOnce(new Error('idle_minutes must be a whole number'));
-    await controller.saveSettings(form(true, '30'));
-    expect(controller.settingsMessage.value).toBe('idle_minutes must be a whole number');
+    read.mockRejectedValueOnce(new Error('The saved settings could not be read.'));
+    const activeToggle = { checked: false };
+    await controller.saveSettings(form(false, '30', activeToggle));
+    expect(activeToggle.checked).toBe(true);
+    const failure = 'Could not save Standby settings. idle_minutes must be a whole number';
+    expect(notify.mock.calls).toEqual([[failure]]);
+    expect(controller.settingsSaveError.value).toBe(failure);
+    expect(controller.settingsReadError.value).toBe('The saved settings could not be read.');
+    await controller.refreshSettings();
     expect(controller.settings.value).toBe(stored);
+    expect(controller.settingsReadError.value).toBe('');
+    expect(controller.settingsSaveError.value).toBe(failure);
+    await controller.saveSettings(form(false, '30'));
+    expect(controller.settingsSaveError.value).toBe('');
+    expect(notify.mock.calls).toEqual([[failure]]);
   });
 
   it('keeps idle entry off when the server has no standby route', async () => {
@@ -267,9 +283,11 @@ describe('standby controller (HS2-EQVZTZ)', () => {
       standbySettings: vi.fn(() => Promise.reject(new Error('Not Found'))),
       saveStandbySettings: vi.fn(),
     };
-    const { controller } = harness({ api });
+    const { controller, notify } = harness({ api });
     await controller.refreshSettings();
-    expect(controller.settingsMessage.value).toBe('Not Found');
+    expect(controller.settingsReadError.value).toBe('Not Found');
+    expect(controller.settingsSaveError.value).toBe('');
+    expect(notify).not.toHaveBeenCalled();
     vi.advanceTimersByTime(24 * 60 * 60_000);
     expect(controller.scope.value).toBeUndefined();
     // No API (no project open) is a no-op.

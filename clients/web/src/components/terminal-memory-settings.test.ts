@@ -55,6 +55,12 @@ describe('TerminalMemorySettings (HS2-Y5DYC0)', () => {
     expect(
       String(TerminalMemorySettings({ limits: { ...DEMO_TERMINAL_LIMITS, physical_memory_bytes: null } })),
     ).toContain('did not report its memory');
-    expect(String(TerminalMemorySettings({ message: 'boom' }))).toContain('boom');
+    const refused = String(
+      TerminalMemorySettings({ limits: DEMO_TERMINAL_LIMITS, saveError: 'The change was refused.' }),
+    );
+    expect(refused).toContain('The change was refused.');
+    expect(refused).not.toContain('role="alert"');
+    const unavailable = String(TerminalMemorySettings({ readError: 'Terminal memory settings are unavailable.' }));
+    expect(unavailable).toMatch(/role="alert"[^>]*>Terminal memory settings are unavailable/);
   });
 });

@@ -1,4 +1,4 @@
-import type { ProviderConnection, TerminalLimits } from '../api';
+import type { ProviderConnection } from '../api';
 import type { SettingsCategory } from '../components/settings-navigation';
 import { SettingsWorkspace, type SettingsWorkspaceProps } from '../components/settings-workspace';
 import type { TrashRetentionDraft } from '../components/trash-settings';
@@ -51,9 +51,7 @@ export interface SettingsSurfaceDependencies {
   inheritGlobalShellHistory: Readable<boolean>;
   terminalSettingsMessage: Readable<string>;
   /** Machine-wide terminal limits (HS2-Y5DYC0). */
-  terminalLimits?: Readable<TerminalLimits | undefined>;
-  terminalLimitsMessage?: Readable<string>;
-  terminalLimitDeviceDefaults?: () => NonNullable<Props['terminalMemory']>['deviceDefaults'];
+  terminalMemorySettings?: () => Props['terminalMemory'];
   /** App Settings → Notifications (HS2-DPBJJA). */
   notificationSettings?: () => Props['notifications'];
   /** App Settings → Devices (HS2-DXM0YN). */
@@ -134,9 +132,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
     trashRetentionDraftsByProject,
     inheritGlobalShellHistory,
     terminalSettingsMessage,
-    terminalLimits,
-    terminalLimitsMessage,
-    terminalLimitDeviceDefaults,
+    terminalMemorySettings,
     notificationSettings,
     remoteDevices,
     registeredProjects,
@@ -247,11 +243,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
         notifications={notificationSettings?.()}
         devices={remoteDevices?.()}
         projects={registeredProjects?.()}
-        terminalMemory={{
-          limits: terminalLimits?.value,
-          deviceDefaults: terminalLimitDeviceDefaults?.(),
-          message: terminalLimitsMessage?.value,
-        }}
+        terminalMemory={terminalMemorySettings?.()}
         permissions={{
           automation: permissionAutomation(current.id),
           delays: PERMISSION_DELAYS,

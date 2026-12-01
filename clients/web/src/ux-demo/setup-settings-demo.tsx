@@ -531,8 +531,11 @@ export function TerminalMemorySettingsDemo() {
       <CatalogExample label="Save Failed">
         <TerminalMemorySettings
           limits={DEMO_TERMINAL_LIMITS}
-          message="terminal.history_lines must be a whole number from 100 to 100000"
+          saveError="Could not save terminal memory settings. The changes could not be written."
         />
+      </CatalogExample>
+      <CatalogExample label="Read Unavailable">
+        <TerminalMemorySettings readError="Terminal memory settings are unavailable on this server." />
       </CatalogExample>
     </>
   );

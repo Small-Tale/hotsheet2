@@ -1922,6 +1922,7 @@ export async function startHotSheetWebClient() {
   // Machine-wide terminal limits (HS2-Y5DYC0): load them from the server the active project talks to,
   // once per server, so emulators mounted afterward use the configured, memory-aware history.
   const terminalLimitsSettings = createTerminalLimitsSettings({
+    notify: showToast,
     api: () => {
       const current = project();
       return current ? new Api(current.apiPath, '', { trackBusy: false }) : undefined;
@@ -5281,6 +5282,7 @@ export async function startHotSheetWebClient() {
   /** Set once the Stats glance exists: a stream resync re-reads the Overnight history while Stats shows. */
   const statsOvernight: { resync?: () => Promise<void> } = {};
   const standby = createStandbyController({
+    notify: showToast,
     liveStates,
     openProjectIds: () => projects.value.map((item) => item.id),
     // Machine-wide: this computer's server, even while a remote tab is selected (HS2-N3QBVG).
@@ -6380,9 +6382,12 @@ export async function startHotSheetWebClient() {
     projectTimeZone: (projectId: string) => projectTimeZoneSettings.view(projectId),
     inheritGlobalShellHistory,
     terminalSettingsMessage,
-    terminalLimits: terminalLimitsSettings.limits,
-    terminalLimitsMessage: terminalLimitsSettings.message,
-    terminalLimitDeviceDefaults: () => terminalLimitsSettings.deviceDefaults(),
+    terminalMemorySettings: () => ({
+      limits: terminalLimitsSettings.limits.value,
+      readError: terminalLimitsSettings.readError.value,
+      saveError: terminalLimitsSettings.saveError.value,
+      deviceDefaults: terminalLimitsSettings.deviceDefaults(),
+    }),
     notificationSettings: () => ({
       notifiers: notificationSettings.notifiers.value,
       config: notificationSettings.config.value,
@@ -6418,7 +6423,11 @@ export async function startHotSheetWebClient() {
     hideVerifiedColumn,
     showLoadingActivity,
     themePreference,
-    standbySettings: () => ({ settings: standby.settings.value, message: standby.settingsMessage.value }),
+    standbySettings: () => ({
+      settings: standby.settings.value,
+      readError: standby.settingsReadError.value,
+      saveError: standby.settingsSaveError.value,
+    }),
     featureSettings: () => ({ settings: featureSettings.value, message: featureAreas.settingsMessage.value }),
     // App Settings → General → Host health disks (HS2-KBVZV1), from the pushed host-health snapshot.
     hostDiskSettings: () => {

@@ -117,13 +117,16 @@ describe('StandbySettings (HS2-EQVZTZ)', () => {
           configured: { enabled: false, idle_minutes: null },
           effective: { enabled: false, idle_minutes: 15 },
         },
-        message: 'Saved elsewhere',
+        saveError: 'The change was refused.',
       }),
     );
     expect(off).toMatch(/<kui-select[^>]*name="standby-idle-minutes"[^>]*disabled/);
-    expect(off).toContain('Saved elsewhere');
+    expect(off).toContain('The change was refused.');
+    expect(off).not.toContain('role="alert"');
     const loading = String(StandbySettings({}));
     expect(loading).toMatch(/name="standby-enabled"[^>]*disabled|disabled[^>]*name="standby-enabled"/);
+    const unavailable = String(StandbySettings({ readError: 'Standby settings are unavailable.' }));
+    expect(unavailable).toMatch(/role="alert"[^>]*>Standby settings are unavailable/);
   });
 
   it('offers the presets plus a CLI-set value', () => {

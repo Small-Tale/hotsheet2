@@ -117,7 +117,8 @@ describe('terminal limits settings controller', () => {
         }),
       ),
     };
-    return { api, settings: createTerminalLimitsSettings({ api: () => api, context: () => context }) };
+    const notify = vi.fn<(message: string) => void>();
+    return { api, notify, settings: createTerminalLimitsSettings({ api: () => api, context: () => context, notify }) };
   }
 
   it('loads, applies, and saves the limits', async () => {
@@ -135,14 +136,29 @@ describe('terminal limits settings controller', () => {
     expect(settings.deviceDefaults()).toBeUndefined();
   });
 
-  it('reports a failed save and re-reads what is stored', async () => {
-    const { api, settings } = controller();
+  it('reports a failed save once and keeps its record through failed and successful reads (HS2-Z10CYV)', async () => {
+    const { api, notify, settings } = controller();
+    api.terminalLimits.mockRejectedValueOnce(new Error('Settings are unavailable.'));
+    await settings.refresh();
+    expect(settings.readError.value).toBe('Settings are unavailable.');
+    expect(settings.saveError.value).toBe('');
+    expect(notify).not.toHaveBeenCalled();
+    await settings.refresh();
+
     api.saveTerminalLimits.mockRejectedValueOnce(new Error('terminal.history_lines must be a whole number'));
+    api.terminalLimits.mockRejectedValueOnce(new Error('The saved settings could not be read.'));
     await settings.save({ history_lines: 5, replay_bytes: null, warm_terminals: null });
-    expect(settings.message.value).toContain('whole number');
-    await vi.waitFor(() => {
-      expect(api.terminalLimits).toHaveBeenCalledTimes(1);
-    });
+    const failure = 'Could not save terminal memory settings. terminal.history_lines must be a whole number';
+    expect(notify.mock.calls).toEqual([[failure]]);
+    expect(settings.saveError.value).toBe(failure);
+    expect(settings.readError.value).toBe('The saved settings could not be read.');
+    await settings.refresh();
+    expect(settings.limits.value).toEqual(large);
+    expect(settings.readError.value).toBe('');
+    expect(settings.saveError.value).toBe(failure);
+    await settings.save({ history_lines: 2_500, replay_bytes: null, warm_terminals: null });
+    expect(settings.saveError.value).toBe('');
+    expect(notify.mock.calls).toEqual([[failure]]);
   });
 
   it('ignores an older answer that arrives after a newer save', async () => {

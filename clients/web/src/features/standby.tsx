@@ -46,6 +46,7 @@ export interface StandbyControllerDependencies {
   openProjectIds: () => readonly string[];
   /** The API of the server this client talks to, once a project is open. */
   api: () => StandbyApi | undefined;
+  notify?: (message: string) => void;
   now?: () => number;
   /** The clock and ages re-render on this local display timer; it never issues a request. */
   tickMs?: number;
@@ -113,7 +114,8 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
         globalThis.clearInterval(handle as ReturnType<typeof setInterval>);
       });
   const settings = signal<StandbySettingsView | undefined>(undefined),
-    settingsMessage = signal(''),
+    settingsReadError = signal(''),
+    settingsSaveError = signal(''),
     scope = signal<StandbyScope | undefined>(undefined),
     nowMs = signal(now()),
     /** Each project's change stream: `null` while connected, else when it dropped. */
@@ -304,19 +306,25 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
     return ![...streams.value.values()].some(down);
   }
 
-  async function refreshSettings(keepMessage = false) {
+  function acceptSettings(value: StandbySettingsView, enabledControl?: HTMLInputElement | null) {
+    settings.value = value;
+    settingsReadError.value = '';
+    // A native checkbox's checked attribute cannot restore its live property after the user edits it.
+    if (enabledControl) enabledControl.checked = value.effective.enabled;
+    idle.reconfigure();
+  }
+
+  async function refreshSettings(enabledControl?: HTMLInputElement | null) {
     const api = dependencies.api();
     if (!api) return;
     const request = ++generation;
     try {
       const value = await api.standbySettings();
       if (request !== generation) return;
-      settings.value = value;
-      if (!keepMessage) settingsMessage.value = '';
-      idle.reconfigure();
+      acceptSettings(value, enabledControl);
     } catch (reason) {
       // An older server has no standby route: idle entry stays off; the moon button still works.
-      if (request === generation) settingsMessage.value = message(reason);
+      if (request === generation) settingsReadError.value = message(reason);
     }
   }
 
@@ -370,24 +378,26 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
   async function saveSettings(form: HTMLElement) {
     const api = dependencies.api();
     if (!api) return;
-    const enabled = form.querySelector<HTMLInputElement>(`[name="${STANDBY_SETTING_FIELDS.enabled}"]`)?.checked,
+    const enabledControl = form.querySelector<HTMLInputElement>(`[name="${STANDBY_SETTING_FIELDS.enabled}"]`),
       idleValue = Number(
         form.querySelector<HTMLElement & { value?: string }>(`[name="${STANDBY_SETTING_FIELDS.idleMinutes}"]`)?.value,
       );
     const request = ++generation;
-    settingsMessage.value = '';
+    settingsSaveError.value = '';
     try {
       const value = await api.saveStandbySettings({
-        enabled: enabled ?? null,
+        enabled: enabledControl?.checked ?? null,
         idle_minutes: Number.isInteger(idleValue) && idleValue > 0 ? idleValue : null,
       });
       if (request !== generation) return;
-      settings.value = value;
-      idle.reconfigure();
+      acceptSettings(value, enabledControl);
     } catch (reason) {
       if (request !== generation) return;
-      settingsMessage.value = message(reason);
-      await refreshSettings(true);
+      const failure = `Could not save Standby settings. ${message(reason)}`;
+      settingsSaveError.value = failure;
+      dependencies.notify?.(failure);
+      if (enabledControl && settings.value) enabledControl.checked = settings.value.effective.enabled;
+      await refreshSettings(enabledControl);
     }
   }
 
@@ -459,7 +469,8 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
 
   return {
     settings,
-    settingsMessage,
+    settingsReadError,
+    settingsSaveError,
     scope,
     streams,
     enter,

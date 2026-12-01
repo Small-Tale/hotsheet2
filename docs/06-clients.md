@@ -5454,6 +5454,8 @@ to `--scope global`, refuse a project scope, and are range-checked. The server r
 `GET`/`PUT /terminal-limits`. It reports `physical_memory_bytes`, the memory-derived
 `defaults`, the explicit `configured` values (`null` when unset), and the `effective` values.
 A `PUT` replaces all three limits, and an out-of-range value is refused with 422. The client
+announces a rejected save once through the app toast and keeps its error beside the controls
+through the recovery read. Read failures stay inline (HS2-Z10CYV). The client
 loads the limits once per server origin, not once per project tab, so switching between open
 projects never refetches them ahead of the cached switch's first paint (HS2-8YHY6V).
 After a headless replay or history change, the CLI calls each discovered running server's

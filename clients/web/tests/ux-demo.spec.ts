@@ -688,7 +688,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['accounts-settings', 2],
     ['settings-workspace', 1],
     ['trash-settings', 3],
-    ['terminal-memory-settings', 6],
+    ['terminal-memory-settings', 7],
     // HS2-4K43DK adds Locked, with Orchestrator Answers.
     ['permission-rules-settings', 6],
     ['project-sidebar', 1],

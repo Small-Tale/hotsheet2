@@ -26,7 +26,9 @@ export interface TerminalMemorySettingsProps {
   /** The defaults this device applies instead of the server machine's, when it runs on another device or
    * a phone; absent when the server's memory-derived defaults apply here. */
   deviceDefaults?: { historyLines: number; warmTerminals: number };
-  message?: string;
+  readError?: string;
+  /** The persistent record after the app announces a failed save. */
+  saveError?: string;
 }
 
 const lines = (value: number) => `${value.toLocaleString('en-US')} lines`;
@@ -64,11 +66,12 @@ export function terminalLimitChoices(
  * warm-terminal limits. Each defaults from the physical memory the server reports; an explicit choice
  * always wins. Choices save immediately.
  */
-export function TerminalMemorySettings({ limits, deviceDefaults, message = '' }: TerminalMemorySettingsProps) {
+export function TerminalMemorySettings({ limits, deviceDefaults, readError, saveError }: TerminalMemorySettingsProps) {
   const defaults = limits?.defaults,
     configured = limits?.configured,
-    loading = !limits,
-    selected = (value: number | null | undefined) => (value == null ? TERMINAL_LIMIT_DEFAULT : String(value)),
+    unavailable = !limits,
+    loading = unavailable && !readError,
+    selected = (value: number | null | undefined) => (limits ? String(value ?? TERMINAL_LIMIT_DEFAULT) : ''),
     memory = limits?.physical_memory_bytes;
   return (
     <div data-component="terminal-memory-settings" {...COMMANDS_AND_AI_ACTIONS.saveTerminalLimits.attrs}>
@@ -97,7 +100,7 @@ export function TerminalMemorySettings({ limits, deviceDefaults, message = '' }:
             label="Terminal History"
             hint="Lines a terminal keeps to scroll back through. A magnified dashboard card keeps a fifth."
             value={selected(configured?.history_lines)}
-            disabled={loading}
+            disabled={unavailable}
             placeholder={loading}
             choices={terminalLimitChoices(
               HISTORY_CHOICES,
@@ -111,7 +114,7 @@ export function TerminalMemorySettings({ limits, deviceDefaults, message = '' }:
             label="Server Replay Buffer"
             hint="Recent output the server keeps per terminal and replays after a reconnect. The default follows the history."
             value={selected(configured?.replay_bytes)}
-            disabled={loading}
+            disabled={unavailable}
             placeholder={loading}
             choices={terminalLimitChoices(
               REPLAY_CHOICES,
@@ -125,7 +128,7 @@ export function TerminalMemorySettings({ limits, deviceDefaults, message = '' }:
             label="Warm Terminals"
             hint="Terminals kept running in the background after you switch away, so they reappear instantly."
             value={selected(configured?.warm_terminals)}
-            disabled={loading}
+            disabled={unavailable}
             placeholder={loading}
             choices={terminalLimitChoices(
               WARM_CHOICES,
@@ -135,9 +138,16 @@ export function TerminalMemorySettings({ limits, deviceDefaults, message = '' }:
             )}
           />
         </Grid>
-        <Text variant="span" tone="danger" size="compact" role="status">
-          {message}
-        </Text>
+        {readError ? (
+          <Text variant="span" tone="danger" size="compact" role="alert">
+            {readError}
+          </Text>
+        ) : null}
+        {saveError ? (
+          <Text variant="span" tone="danger" size="compact">
+            {saveError}
+          </Text>
+        ) : null}
       </List>
     </div>
   );
