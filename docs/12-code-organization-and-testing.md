@@ -1142,6 +1142,14 @@ fast for an idle client. Two rules follow:
   type-checks and lints the Windows `cfg` branches with `scripts/windows-cfg-check.mjs`
   (HS2-V3R4JR), so a Windows compile error fails per commit; Windows behavior still waits for
   Platforms.
+- **Per-commit runner storage (HS2-V1EKWV).** After Nextest and its profile,
+  the compiler job reclaims the retired Clippy, incremental, and Rust test
+  executable paths using the same script as Linux Platforms. JUnit, the named
+  binaries, and the dependency and build-script artifacts remain available.
+  The conformance CLI build and isolated Vitest fixture build still run.
+  The job reports available bytes and inodes for the workspace and temporary
+  filesystems before and after the web unit step, including when it fails.
+  The local-host checks still make independent copies of their binary snapshots.
 - **Full-platform workflow (HS2-31RGRK) — built:** `.github/workflows/platforms.yml`
   (workflow name `Platforms`) runs the full suite daily, on manual dispatch and through
   `workflow_call` for the release flow (HS2-5PEWKJ). It never runs per commit, and

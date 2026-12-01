@@ -180,6 +180,10 @@ jobs:
         if: always()
         run: node scripts/test-profile.mjs --top 15 --nextest target/nextest/default/junit.xml || true
 
+      # HS2-V1EKWV: the named fixture builds and snapshot copies need runner disk after Nextest.
+      - name: Reclaim Rust test build output before the web suites
+        run: bash .github/scripts/free-rust-test-output.sh
+
       - name: Build the CLI (the conformance test drives target/debug/hotsheet-cli)
         run: cargo build --bin hotsheet-cli
 
@@ -211,7 +215,17 @@ jobs:
         run: |
           npm run lint
           npm run typecheck
-          HOTSHEET_VITEST_BUILD=always npm run test:unit -- --reporter=default --reporter=json --outputFile.json=target/vitest-report.json
+          web_test_tmp=$(node -p "require('node:os').tmpdir()")
+          report_capacity() {
+            echo "Web unit $1 filesystem capacity"
+            df -B1 "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$web_test_tmp" /tmp
+            df -i "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$web_test_tmp" /tmp
+          }
+          (
+            trap 'report_capacity after || true' EXIT
+            report_capacity before || true
+            HOTSHEET_VITEST_BUILD=always npm run test:unit -- --reporter=default --reporter=json --outputFile.json=target/vitest-report.json
+          )
           npm run build
 
       - name: Slowest web unit tests

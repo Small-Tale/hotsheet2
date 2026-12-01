@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# Reclaim the Rust test build output a Linux Platforms job no longer needs (HS2-P9S2VT).
+# Reclaim retired Rust build output before the remaining Linux suites (HS2-P9S2VT, HS2-V1EKWV).
 #
-# The single Platforms Linux job builds clippy metadata and every workspace test executable,
-# then runs the web, migrator, fixture and browser suites on the same runner disk. Run
-# 44690376755 ran out of space there (ENOSPC, crashed Chromium renderers). The web steps
-# rebuild only the server and CLI binaries, which reuse the dependency artifacts this keeps
-# (`target/debug/deps/*.rlib`, `target/debug/build`). The nextest JUnit report under
-# `target/nextest` stays for the profile and upload steps. Free space is printed before and
-# after so the next exhaustion is attributable.
+# Linux Platforms and per-commit CI build Clippy metadata and the workspace test executables
+# before running the web and migrator suites on the same runner disk. The later fixture builds
+# reuse the retained dependency artifacts (`target/debug/deps/*.rlib`, `target/debug/build`).
+# The Nextest JUnit report under `target/nextest` remains available for profiling and upload.
+# Log free space before and after the reclamation.
 set -uo pipefail
 
 echo "Free disk before reclaiming Rust test output:"

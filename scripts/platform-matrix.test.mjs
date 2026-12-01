@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { CORE_TARGETS, planOutputs, selectTargets, TAURI_TARGETS } from './platform-matrix.mjs';
 
@@ -470,4 +471,61 @@ test('HS2-P9S2VT frees Linux runner disk before the build and reclaims Rust test
   assert.match(script, /find target\/debug\/deps -maxdepth 1 -type f ! -name '\*\.\*' -delete/);
   assert.doesNotMatch(script, /rm -rf target(\/debug)?(\/deps)?\s*$/m, 'never removes the whole target or deps');
   assert.doesNotMatch(script, /rm -rf[^\n]*target\/nextest/, 'the JUnit report stays for the upload step');
+});
+
+test('HS2-V1EKWV frees compiler-job disk after Nextest and before rebuilding isolated web fixtures', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const check = ci.slice(ci.indexOf('\n  check:'), ci.indexOf('\n  windows-cfg:'));
+  const ordered = [
+    'cargo nextest run --all-features',
+    '--nextest target/nextest/default/junit.xml',
+    'run: bash .github/scripts/free-rust-test-output.sh',
+    'run: cargo build --bin hotsheet-cli',
+    'report_capacity before || true',
+    'HOTSHEET_VITEST_BUILD=always npm run test:unit',
+    'cp target/nextest/default/junit.xml target/ci-timings/nextest-junit.xml',
+  ];
+  let previous = -1;
+  for (const step of ordered) {
+    const position = check.indexOf(step);
+    assert.ok(position > previous, `missing or out of order: ${step}`);
+    previous = position;
+  }
+  assert.match(check, /web_test_tmp=\$\(node -p "require\('node:os'\)\.tmpdir\(\)"\)/);
+  assert.ok(check.includes('df -B1 "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$web_test_tmp" /tmp'));
+  assert.ok(check.includes('df -i "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$web_test_tmp" /tmp'));
+  assert.ok(check.includes("trap 'report_capacity after || true' EXIT"));
+});
+
+test('HS2-V1EKWV reclaim keeps named binaries, linker inputs, and JUnit', { skip: process.platform === 'win32' }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'hs2-reclaim-test-output-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const retired = ['target/clippy/check', 'target/debug/incremental/cache', 'target/debug/deps/test-abc'];
+  const kept = [
+    'target/debug/deps/libpeer.rlib',
+    'target/debug/deps/libpeer.rmeta',
+    'target/debug/deps/libpeer.so',
+    'target/debug/deps/libpeer.d',
+    'target/debug/build/fixture/output',
+    'target/nextest/default/junit.xml',
+  ];
+  for (const path of [...retired, ...kept]) {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, path);
+  }
+  for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate']) {
+    const hashed = `target/debug/deps/${name}-abc`;
+    const named = `target/debug/${name}`;
+    writeFileSync(join(root, hashed), name);
+    linkSync(join(root, hashed), join(root, named));
+    retired.push(hashed);
+  }
+
+  const script = fileURLToPath(new URL('../.github/scripts/free-rust-test-output.sh', import.meta.url));
+  execFileSync('bash', [script], { cwd: root });
+  for (const path of retired) assert.equal(existsSync(join(root, path)), false, path);
+  for (const path of kept) assert.equal(readFileSync(join(root, path), 'utf8'), path);
+  for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate'])
+    assert.equal(readFileSync(join(root, 'target/debug', name), 'utf8'), name);
 });
