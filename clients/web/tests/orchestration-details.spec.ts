@@ -1198,6 +1198,22 @@ test('HS2-65AD6J HS2-91AF8K role sessions that never take up their role leave th
       actor: scheduler,
     });
     await plan.dispatch();
+    // Keep dispatcher demand when an ordinary worker takes the other ready step (HS2-Q175TY).
+    const resource = { namespace: 'vm', resource: 'macos-vm' };
+    const retained = await server.request<Ticket>('/tickets', 'POST', { title: 'Run the synthetic VM smoke test' });
+    await send(server, 'POST', `${base}/readiness/define`, {
+      ticket: { native_id: plan.goal.id },
+      target_id: TARGET,
+      connection_id: plan.first.connection_id,
+      native_id: retained.id,
+      prerequisites: [],
+      resources: [resource],
+      actor: scheduler,
+    });
+    const held = await send(server, 'POST', `/resource-claims/${resource.namespace}/${resource.resource}/acquire`, {
+      duration_ms: 600_000,
+    });
+    expect(held.acquired).toBe(true);
     // A worker hands a ticket off in the project's pool, so the project wants an integrator.
     const handed = await server.request<Ticket>('/tickets', 'POST', { title: 'Add the synthetic export' });
     await handOffInPool(server, handed);
