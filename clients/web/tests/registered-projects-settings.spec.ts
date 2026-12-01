@@ -5,6 +5,7 @@ import { openMockedProject } from './open-mocked-project';
 import { installTerminalFixture } from './terminal-feedback-fixture';
 
 const OPEN = 'web-4c1d2e3f4a5b';
+const READ_FAILURE = 'Could not load the project list. The Hot Sheet host is unavailable.';
 
 /**
  * The host-only bridge routes App Settings → Projects uses, as a stateful fixture with the real
@@ -23,18 +24,30 @@ async function routeRegisteredProjects(page: Page) {
     },
   ];
   const requests: string[] = [];
+  let failRead = false;
   await page.route('**/__hotsheet/registered-projects**', async (route) => {
     const request = route.request(),
       url = new URL(request.url());
     requests.push(`${request.method()} ${url.pathname}`);
-    if (request.method() === 'GET') return route.fulfill({ json: list });
+    if (request.method() === 'GET') {
+      if (failRead) {
+        failRead = false;
+        return route.fulfill({ status: 503, json: { error: 'The Hot Sheet host is unavailable.' } });
+      }
+      return route.fulfill({ json: list });
+    }
     const id = decodeURIComponent(url.pathname.split('/').pop() ?? '');
     if (id === OPEN)
       return route.fulfill({ status: 409, json: { error: 'web is open in a window; close it before removing it.' } });
     list = list.filter((project) => project.id !== id);
     return route.fulfill({ json: { removed: true } });
   });
-  return requests;
+  return {
+    requests,
+    failNextRead: () => {
+      failRead = true;
+    },
+  };
 }
 
 async function settled(page: Page) {
@@ -54,18 +67,23 @@ async function remove(page: Page, name: string) {
   await expect(menu).toBeHidden();
 }
 
-// HS2-R806FZ: App Settings → Projects lists every registered project, marks a missing folder, refuses
-// to remove a project open in a window, and removes another, through the shipped settings parent.
-test('reviews and removes registered projects in App Settings → Projects', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 860 });
-  await installTerminalFixture(page);
-  const requests = await routeRegisteredProjects(page);
+async function openProjectsSettings(page: Page) {
   await page.goto('/');
   await openMockedProject(page);
   await page.getByLabel('Settings View').click();
   await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  return page.locator('[data-component="registered-projects-settings"]');
+}
 
-  const settings = page.locator('[data-component="registered-projects-settings"]');
+// HS2-R806FZ: App Settings → Projects lists every registered project, marks a missing folder, refuses
+// to remove a project open in a window, and removes another, through the shipped settings parent.
+test('HS2-SWDSPZ toasts removal results in App Settings → Projects', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await installTerminalFixture(page);
+  const { requests } = await routeRegisteredProjects(page);
+  const settings = await openProjectsSettings(page);
+  const toast = page.locator('.app-toast');
+
   await expect(page.locator('[data-component="settings-workspace"]')).toHaveAttribute(
     'data-settings-category',
     'projects',
@@ -97,16 +115,23 @@ test('reviews and removes registered projects in App Settings → Projects', asy
     expect(fits, `projects settings fits at ${String(width)}px`).toBe(true);
     await settings.screenshot({ path: test.info().outputPath(`hs2-r806fz-projects-${String(width)}.png`) });
   }
-  await page.setViewportSize({ width: 1280, height: 860 });
-  await settled(page);
-
-  // A project open in a window is refused with the server's reason, and stays listed.
+  // On the phone, a project open in a window is refused, stays listed, and explains how to recover.
   await remove(page, 'web');
   await expect(settings.getByRole('alert')).toHaveText('web is open in a window; close it before removing it.');
+  await expect(toast).toHaveText('Could not remove the project. web is open in a window; close it before removing it.');
   await expect(rows).toHaveCount(3);
+  await settled(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-swdspz-refused-phone.png') });
 
-  // Removing the missing archive clears the message, reloads, and drops the row.
+  await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(toast).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await settled(page);
+  await expect(settings.getByRole('alert')).toHaveText('web is open in a window; close it before removing it.');
+
+  // Removing the missing archive clears the inline refusal, reloads, and drops the row.
   await remove(page, 'archive');
+  await expect(toast).toHaveText('archive removed from Hot Sheet.');
   await expect(rows).toHaveCount(2);
   await expect(settings.getByRole('alert')).toHaveCount(0);
   await expect(settings.getByText('Folder Missing')).toHaveCount(0);
@@ -116,6 +141,8 @@ test('reviews and removes registered projects in App Settings → Projects', asy
     'DELETE /__hotsheet/registered-projects/archive-9f8e7d6c5b4a',
     'GET /__hotsheet/registered-projects',
   ]);
+  await settled(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-swdspz-removed-wide.png') });
 
   // Right-clicking a row opens the same menu.
   await rows.nth(0).click({ button: 'right' });
@@ -123,4 +150,35 @@ test('reviews and removes registered projects in App Settings → Projects', asy
   await page.keyboard.press('Escape');
 
   await expect(rows).toHaveCount(2);
+});
+
+test('HS2-SWDSPZ keeps list errors inline before and after a removal', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await installTerminalFixture(page);
+  const host = await routeRegisteredProjects(page);
+  host.failNextRead();
+  const settings = await openProjectsSettings(page);
+  const alert = settings.getByRole('alert'),
+    rows = settings.locator('[data-registered-project]'),
+    toast = page.locator('.app-toast');
+  await expect(alert).toHaveText(READ_FAILURE);
+  await expect(toast.filter({ hasText: READ_FAILURE })).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
+  await expect(settings.getByText('No projects are registered.')).toHaveCount(0);
+  await settled(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-swdspz-first-read-error-wide.png') });
+
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(alert).toHaveCount(0);
+  await page.setViewportSize({ width: 820, height: 860 });
+
+  host.failNextRead();
+  await remove(page, 'archive');
+  await expect(toast).toHaveText('archive removed from Hot Sheet.');
+  await expect(alert).toHaveText(READ_FAILURE);
+  await expect(rows).toHaveCount(3);
+  await settled(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-swdspz-removed-with-read-error-medium.png') });
 });

@@ -31,7 +31,14 @@ function fakeHost(options: { refuse?: string; failList?: number } = {}) {
     list = list.filter((project) => project.id !== id);
     return Response.json({ removed: true });
   };
-  return { request, calls, unblock: () => release?.() };
+  return {
+    request,
+    calls,
+    failNextRead: () => {
+      failures += 1;
+    },
+    unblock: () => release?.(),
+  };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -54,24 +61,58 @@ describe('HS2-R806FZ registered projects controller', () => {
     expect(host.calls).toEqual([`GET ${REGISTERED_PROJECTS_PATH}`, `GET ${REGISTERED_PROJECTS_PATH}`]);
   });
 
-  it('removes a project and reloads; a refusal shows the reason and keeps the list', async () => {
+  it('HS2-SWDSPZ announces removals once and keeps a refusal inline through refresh', async () => {
     const host = fakeHost({ refuse: 'web-2' });
-    const projects = createRegisteredProjects({ request: host.request });
+    const notices: string[] = [];
+    const projects = createRegisteredProjects({ request: host.request, notify: (message) => notices.push(message) });
     projects.start();
     await settle();
     expect(await projects.remove('web-2')).toBe(false);
+    expect(notices).toEqual(['Could not remove the project. web-2 is open in a window']);
     expect(projects.message.value).toBe('web-2 is open in a window');
     expect(projects.list.value).toHaveLength(2);
+    host.failNextRead();
+    projects.start();
+    await settle();
+    expect(projects.message.value).toContain('web-2 is open in a window');
+    expect(projects.message.value).toContain('Could not load the project list. server down');
+    projects.start();
+    await settle();
+    expect(projects.message.value).toBe('web-2 is open in a window');
     expect(await projects.remove('api-1')).toBe(true);
     expect(projects.message.value).toBe('');
     expect(projects.list.value?.map((p) => p.id)).toEqual(['web-2']);
     expect(projects.busy.value).toEqual([]);
     expect(host.calls).toContain(`DELETE ${REGISTERED_PROJECTS_PATH}/api-1`);
+    expect(notices).toEqual(['Could not remove the project. web-2 is open in a window', 'API removed from Hot Sheet.']);
+  });
+
+  it('HS2-SWDSPZ announces success before the later read, whose failure stays inline', async () => {
+    const host = fakeHost();
+    const notices: { message: string; lastRequest?: string }[] = [];
+    const projects = createRegisteredProjects({
+      request: host.request,
+      notify: (message) => notices.push({ message, lastRequest: host.calls.at(-1) }),
+    });
+    projects.start();
+    await settle();
+    host.failNextRead();
+    expect(await projects.remove('api-1')).toBe(true);
+    expect(notices).toEqual([
+      { message: 'API removed from Hot Sheet.', lastRequest: `DELETE ${REGISTERED_PROJECTS_PATH}/api-1` },
+    ]);
+    expect(projects.message.value).toBe('Could not load the project list. server down');
+    expect(projects.list.value).toHaveLength(2);
+    projects.start();
+    await settle();
+    expect(projects.message.value).toBe('');
+    expect(projects.list.value?.map((p) => p.id)).toEqual(['web-2']);
   });
 
   it('reports a load failure, then clears it on a later successful load', async () => {
     const host = fakeHost({ failList: 1 });
-    const projects = createRegisteredProjects({ request: host.request });
+    const notices: string[] = [];
+    const projects = createRegisteredProjects({ request: host.request, notify: (message) => notices.push(message) });
     projects.start();
     await settle();
     expect(projects.state.value).toBe('idle');
@@ -80,11 +121,13 @@ describe('HS2-R806FZ registered projects controller', () => {
     await settle();
     expect(projects.state.value).toBe('ready');
     expect(projects.message.value).toBe('');
+    expect(notices).toEqual([]);
   });
 
   it('ignores a load that finishes after the category closed, and a repeated removal while busy', async () => {
     const host = fakeHost();
-    const projects = createRegisteredProjects({ request: host.request });
+    const notices: string[] = [];
+    const projects = createRegisteredProjects({ request: host.request, notify: (message) => notices.push(message) });
     projects.start();
     projects.stop();
     await settle();
@@ -93,8 +136,10 @@ describe('HS2-R806FZ registered projects controller', () => {
 
     const first = projects.remove('hold');
     expect(await projects.remove('hold')).toBe(false);
+    expect(notices).toEqual([]);
     host.unblock();
     expect(await first).toBe(true);
+    expect(notices).toEqual(['Project removed from Hot Sheet.']);
 
     projects.reset();
     expect(projects.list.value).toBeUndefined();

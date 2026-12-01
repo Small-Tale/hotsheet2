@@ -1662,8 +1662,10 @@ commands`, and the server's command saves). Switching between Archive and Delete
   project picker hides such projects instead (HS2-HFP3HM). Each row's "…" menu, also opened
   by the row and by right-click, holds Remove from Hot Sheet. That unregisters the project
   through the server's `DELETE /checkouts/{id}` workflow (docs/04 §4.4, HS2-X4RZ73) and never
-  deletes its files or ticket store. A project open in a window is refused, and the server's
-  reason is shown above the list. `features/registered-projects.ts` loads the list from the
+  deletes its files or ticket store. The app toast announces the removal outcome when the
+  host responds (HS2-SWDSPZ). The server's refusal reason, such as a project being open in a
+  window, also stays above the list until the next removal. List read errors appear inline
+  separately from the action's outcome. `features/registered-projects.ts` loads the list from the
   host-only bridge route `GET /__hotsheet/registered-projects` each time the category opens
   and after each removal (`DELETE /__hotsheet/registered-projects/{id}`); nothing polls. Both
   routes need the local grant on a remote-mode host. The headless equivalents are

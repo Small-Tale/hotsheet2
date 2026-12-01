@@ -1842,6 +1842,8 @@ failed, busy), the live-server `checkouts-server-integration.test.ts` case (miss
 kept here and hidden from the picker, removal, idempotent repeat), route grants in
 `remote-auth-bridge.test.ts`, and `tests/registered-projects-settings.spec.ts` through the
 shipped settings parent with wide, 820 px, and 390 px captures. Manual: none.
+HS2-SWDSPZ extends the controller and shipped parent cases with one removal toast,
+persistent refusal, and an accepted removal followed by a separate list read failure.
 
 HS2-HM0Y6X covers abandoned temporary checkouts: `checkout_removal::tests` walks gone,
 generated-skeleton, skeleton-plus-file, live, missing-non-temporary, and external-source

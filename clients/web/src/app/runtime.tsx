@@ -2040,7 +2040,7 @@ export async function startHotSheetWebClient() {
     else if (changed) void pairingRequests.refresh();
   });
   // App Settings → Projects (HS2-R806FZ): the list loads each time the category opens; nothing polls.
-  const registeredProjects = createRegisteredProjects();
+  const registeredProjects = createRegisteredProjects({ notify: showToast });
   let registeredProjectsShown = false;
   effect(() => {
     const shown = selectedSettingsCategory.value === 'projects' && Boolean(project());

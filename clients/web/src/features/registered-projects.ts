@@ -1,10 +1,11 @@
-import { signal } from 'kerfjs';
+import { computed, signal } from 'kerfjs';
 
 import { bridgeErrorMessage } from '../local-bridge-client';
 import {
   parseRegisteredProjects,
   REGISTERED_PROJECTS_PATH,
   type RegisteredProject,
+  registeredProjectName,
   sortRegisteredProjects,
 } from '../registered-projects-model';
 
@@ -17,13 +18,17 @@ const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message
  * App Settings → Projects (HS2-R806FZ): the projects registered with Hot Sheet on this computer.
  * The list loads when the category opens and again after each removal; nothing polls. Removing a
  * project unregisters it through the server's removal workflow (HS2-X4RZ73) and never deletes
- * files. A refusal (for example, the project is open in a window) is shown as the message.
+ * files. The app toast announces the removal outcome, and a refusal also stays inline (HS2-SWDSPZ).
  */
-export function createRegisteredProjects(dependencies: { request?: typeof fetch } = {}) {
+export function createRegisteredProjects(
+  dependencies: { request?: typeof fetch; notify?: (message: string) => void } = {},
+) {
   const request = dependencies.request ?? ((input, init) => fetch(input, init));
   const list = signal<readonly RegisteredProject[] | undefined>(undefined),
     state = signal<RegisteredProjectsState>('idle'),
-    message = signal(''),
+    readError = signal(''),
+    removalError = signal(''),
+    message = computed(() => [removalError.value, readError.value].filter(Boolean).join(' · ')),
     busy = signal<readonly string[]>([]);
   let generation = 0;
 
@@ -37,11 +42,11 @@ export function createRegisteredProjects(dependencies: { request?: typeof fetch 
       if (current !== generation) return;
       list.value = next;
       state.value = 'ready';
-      if (message.value.startsWith('Could not load')) message.value = '';
+      readError.value = '';
     } catch (reason) {
       if (current !== generation) return;
       state.value = list.value ? 'ready' : 'idle';
-      message.value = `Could not load the project list. ${messageOf(reason)}`.trim();
+      readError.value = `Could not load the project list. ${messageOf(reason)}`.trim();
     }
   }
 
@@ -60,8 +65,9 @@ export function createRegisteredProjects(dependencies: { request?: typeof fetch 
   /** Unregister one project, then reload the list. Returns whether the host removed it. */
   async function remove(id: string) {
     if (busy.value.includes(id)) return false;
+    const project = list.value?.find((item) => item.id === id);
     busy.value = [...busy.value, id];
-    message.value = '';
+    removalError.value = '';
     try {
       const response = await request(`${REGISTERED_PROJECTS_PATH}/${encodeURIComponent(id)}`, {
         method: 'DELETE',
@@ -71,10 +77,12 @@ export function createRegisteredProjects(dependencies: { request?: typeof fetch 
         const answer: unknown = await response.json().catch(() => undefined);
         throw new Error(bridgeErrorMessage(answer) ?? 'The Hot Sheet host refused to remove the project.');
       }
+      dependencies.notify?.(`${project ? registeredProjectName(project) : 'Project'} removed from Hot Sheet.`);
       await load();
       return true;
     } catch (reason) {
-      message.value = messageOf(reason);
+      removalError.value = messageOf(reason);
+      dependencies.notify?.(`Could not remove the project. ${removalError.value}`.trim());
       return false;
     } finally {
       busy.value = busy.value.filter((item) => item !== id);
@@ -86,7 +94,8 @@ export function createRegisteredProjects(dependencies: { request?: typeof fetch 
     generation += 1;
     list.value = undefined;
     state.value = 'idle';
-    message.value = '';
+    readError.value = '';
+    removalError.value = '';
     busy.value = [];
   }
 
