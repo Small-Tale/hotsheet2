@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::net::IpAddr;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -30,7 +30,7 @@ pub(crate) fn run(command: &[OsString]) -> Result<()> {
         .then(|| parse_status_line(&prefix, observed_at))
         .flatten();
     let status = if let Some((program, arguments)) = command.split_first() {
-        let mut child = Command::new(program)
+        let mut child = hotsheet_ticketing::git::launch(program)
             .args(arguments)
             .stdin(Stdio::piped())
             .spawn()?;

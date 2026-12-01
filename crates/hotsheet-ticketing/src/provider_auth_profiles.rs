@@ -1,17 +1,13 @@
 //! Machine-local aliases for native provider credential directories (HS2-AA5F0F).
 //! The registry uses directory metadata only. Authentication stays with the provider.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::str::FromStr;
 
 use hotsheet_model::Ulid;
-use hotsheet_sync::{
-    env_path::{default_codex_home, env_path},
-    paths::canonicalize,
-};
+use hotsheet_sync::paths::canonicalize;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -32,62 +28,27 @@ pub enum NativeAuthProvider {
     Claude,
 }
 
-impl FromStr for NativeAuthProvider {
-    type Err = ProfileRegistryError;
+/// Ambient defaults supplied by the built-in tool plugins (HS2-6HQ3TJ).
+pub type NativeAuthDefaults = BTreeMap<NativeAuthProvider, PathBuf>;
 
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "codex" => Ok(Self::Codex),
-            "claude" => Ok(Self::Claude),
-            _ => Err(ProfileRegistryError::UnsupportedProvider),
-        }
-    }
-}
-
-#[derive(Default)]
-pub struct NativeAuthDefaults {
-    pub codex: Option<PathBuf>,
-    pub claude: Option<PathBuf>,
-}
-
-impl NativeAuthDefaults {
-    pub fn from_environment() -> Self {
-        let home = if cfg!(windows) {
-            env_path("USERPROFILE").or_else(|| env_path("HOME"))
+fn is_default_directory(
+    defaults: &NativeAuthDefaults,
+    provider: NativeAuthProvider,
+    directory: &Path,
+    identity: DirectoryIdentity,
+) -> bool {
+    let default = defaults.get(&provider).and_then(|path| {
+        // An explicitly empty default resolves relative to the working directory.
+        let path = if path.as_os_str().is_empty() {
+            Path::new(".")
         } else {
-            env_path("HOME")
+            path.as_path()
         };
-        Self {
-            codex: Some(default_codex_home()),
-            claude: env_path("CLAUDE_CONFIG_DIR")
-                .or_else(|| home.as_ref().map(|home| home.join(".claude"))),
-        }
-    }
-
-    fn contains(
-        &self,
-        provider: NativeAuthProvider,
-        directory: &Path,
-        identity: DirectoryIdentity,
-    ) -> bool {
-        let default = match provider {
-            NativeAuthProvider::Codex => self.codex.as_deref(),
-            NativeAuthProvider::Claude => self.claude.as_deref(),
-        }
-        .and_then(|path| {
-            // The launcher joins credential filenames to an explicit empty CODEX_HOME.
-            // Those files resolve in the working directory.
-            let path = if path.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                path
-            };
-            existing_directory(path)
-        });
-        default.is_some_and(|default| {
-            default == directory || DirectoryIdentity::read(&default) == Some(identity)
-        })
-    }
+        existing_directory(path)
+    });
+    default.is_some_and(|default| {
+        default == directory || DirectoryIdentity::read(&default) == Some(identity)
+    })
 }
 
 /// The internal context chosen for a provider read. The generation fences results
@@ -152,7 +113,7 @@ impl Binding {
     fn available(&self, defaults: &NativeAuthDefaults) -> bool {
         existing_directory(&self.directory).as_ref() == Some(&self.directory)
             && DirectoryIdentity::read(&self.directory) == Some(self.identity)
-            && !defaults.contains(self.provider, &self.directory, self.identity)
+            && !is_default_directory(defaults, self.provider, &self.directory, self.identity)
     }
 }
 
@@ -184,7 +145,7 @@ impl NativeAuthProfileRegistry {
             existing_directory(directory).ok_or(ProfileRegistryError::InvalidDirectory)?;
         let identity = DirectoryIdentity::read(&directory)
             .ok_or(ProfileRegistryError::UnverifiableDirectory)?;
-        if self.defaults.contains(provider, &directory, identity) {
+        if is_default_directory(&self.defaults, provider, &directory, identity) {
             return Err(ProfileRegistryError::DefaultDirectory);
         }
         let mut bindings = self.read()?;

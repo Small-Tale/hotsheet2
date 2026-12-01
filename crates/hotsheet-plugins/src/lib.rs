@@ -28,6 +28,7 @@ pub mod guidance_sources;
 pub mod guidance_updates;
 mod jsonc;
 pub mod mcp_local_layer;
+pub mod native_auth_profile;
 pub mod rulesync_consolidation;
 pub mod rulesync_updates;
 pub mod setup;
@@ -143,6 +144,9 @@ pub struct Manifest {
     /// Read-only provider measurements (HS2-81BSTR), independent of capacity signals.
     #[serde(default)]
     pub provider_usage: Option<ProviderUsageSpec>,
+    /// Optional machine-local native profile capability of a bundled tool (HS2-6HQ3TJ).
+    #[serde(default)]
+    pub native_auth_profile: Option<hotsheet_ticketing::provider_auth_profiles::NativeAuthProvider>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

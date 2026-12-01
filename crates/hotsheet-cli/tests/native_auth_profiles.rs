@@ -112,13 +112,16 @@ fn hs2_aa5f0f_local_cli_registers_lists_and_unbinds_without_a_store() {
         successful_json(profiles(root, &["list"])),
         json!([codex_status, claude_status])
     );
-    let blocked = profiles(
-        root,
-        &["register", "codex", "other", default.to_str().unwrap()],
-    );
-    assert!(!blocked.status.success());
-    assert!(String::from_utf8_lossy(&blocked.stderr).contains("default native context"));
-    assert!(!String::from_utf8_lossy(&blocked.stderr).contains(default.to_str().unwrap()));
+    for provider in ["codex", "claude"] {
+        let blocked = profiles(
+            root,
+            &["register", provider, "other", default.to_str().unwrap()],
+        );
+        assert!(!blocked.status.success());
+        let stderr = String::from_utf8_lossy(&blocked.stderr);
+        assert!(stderr.contains("default native context"), "{stderr}");
+        assert!(!stderr.contains(default.to_str().unwrap()));
+    }
 
     fs::remove_dir(&codex).unwrap();
     let unmounted = json!({"provider":"codex", "alias":"team", "directory_available":false});
@@ -137,4 +140,63 @@ fn hs2_aa5f0f_local_cli_registers_lists_and_unbinds_without_a_store() {
         json!([claude_status])
     );
     assert!(!root.join("absent-store").exists());
+}
+
+#[test]
+fn hs2_6hq3tj_cli_rejects_noncanonical_and_untrusted_profile_providers() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let plugin = root.join("machine/plugins/native-profile-fixture");
+    fs::create_dir_all(&plugin).unwrap();
+    fs::write(
+        plugin.join("instructions.md"),
+        "Synthetic tool instructions",
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("manifest.toml"),
+        r#"
+id = "native-profile-fixture"
+display_name = "Synthetic tool"
+product_name = "Synthetic tool"
+tier = "cli-agent"
+native_auth_profile = "codex"
+
+[instructions]
+target = "AGENTS.md"
+section = "instructions.md"
+
+[mcp]
+target = ".mcp.json"
+format = "claude-json"
+server_name = "hotsheet"
+command = "hotsheet-mcp"
+args = []
+"#,
+    )
+    .unwrap();
+    let loaded = hotsheet_plugins::Plugin::from_fs_dir(&plugin).unwrap();
+    assert_eq!(
+        loaded.manifest.native_auth_profile,
+        Some(hotsheet_ticketing::provider_auth_profiles::NativeAuthProvider::Codex)
+    );
+
+    for provider in ["Codex", "opencode", loaded.id()] {
+        let rejected = [
+            profiles(
+                root,
+                &["register", provider, "alias", root.to_str().unwrap()],
+            ),
+            profiles(root, &["unbind", provider, "alias"]),
+        ];
+        for output in rejected {
+            assert!(!output.status.success());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("choose native auth provider codex or claude"),
+                "{stderr}"
+            );
+        }
+    }
+    assert!(!root.join("machine/native-auth-profiles.json").exists());
 }

@@ -10,7 +10,7 @@ use assert_cmd::Command;
 mod workspace_bin;
 
 #[test]
-fn hs2_b93v1h_wrapper_preserves_existing_chain_and_reports_only_numbers() {
+fn hs2_hg05b7_status_line_chain_scrubs_git_environment_and_reports_only_numbers() {
     let directory = tempfile::tempdir().unwrap();
     let settings = [
         (
@@ -68,7 +68,23 @@ fn hs2_b93v1h_wrapper_preserves_existing_chain_and_reports_only_numbers() {
         .env("HOTSHEET_SERVER", format!("http://{address}"))
         .env("HOTSHEET_SECRET", "synthetic-host-bearer")
         .env("HOTSHEET_TERMINAL_ID", "terminal-fixture")
-        .args(["claude-status-line", "--", "/bin/sh", "-c", "cat; exit 7"])
+        .env("GIT_DIR", directory.path().join("unrelated.git"))
+        .env("GIT_WORK_TREE", directory.path().join("unrelated"))
+        .env("GIT_INDEX_FILE", directory.path().join("unrelated-index"))
+        .env("HOT_SHEET_BUILD_REVISION", "synthetic-build-pin")
+        .env("HOTSHEET_FIXTURE_STATUS_LINE_MARKER", "present")
+        .args([
+            "claude-status-line",
+            "--",
+            "/bin/sh",
+            "-c",
+            r#"
+[ -z "${GIT_DIR+x}${GIT_WORK_TREE+x}${GIT_INDEX_FILE+x}${HOT_SHEET_BUILD_REVISION+x}" ] || exit 83
+[ "$HOTSHEET_FIXTURE_STATUS_LINE_MARKER" = present ] || exit 84
+cat
+exit 7
+"#,
+        ])
         .write_stdin(input)
         .assert()
         .code(7)

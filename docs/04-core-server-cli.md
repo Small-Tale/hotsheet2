@@ -1098,7 +1098,9 @@ hotsheet-cli native-auth-profile unbind codex work
 Register takes an existing absolute directory for the selected tool. An alias follows the
 orchestration account identifier syntax. Hot Sheet reserves `default` and refuses a second alias
 for the same directory within a provider, including that tool's current default
-directory. Re-registering the same physical directory at its existing path preserves its binding
+directory. Bundled tools declare native profile support in their plugin manifests
+([05](05-ai-tool-plugins.md) §5.4, HS2-6HQ3TJ).
+Re-registering the same physical directory at its existing path preserves its binding
 generation. A replaced directory is unavailable even when its path is unchanged. Explicitly
 registering the replacement or unbinding and registering again gives it a new generation.
 Filesystems that cannot provide stable directory identity cannot be used for named bindings.

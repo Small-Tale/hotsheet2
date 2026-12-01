@@ -359,7 +359,9 @@ arguments after `--`:
 For an existing inline shell command, pass your shell and that command as its arguments.
 Use `hotsheet-cli claude-status-line` for a silent status line. The wrapper passes through
 the existing command's stdin, stdout, stderr and exit code. Outside a bound Hot Sheet
-terminal it just runs the configured command. Hot Sheet makes no changes to Claude settings.
+terminal it just runs the configured command. The shared launcher clears inherited Git
+repository selectors and build pins before starting that command (HS2-HG05B7).
+Hot Sheet makes no changes to Claude settings.
 Managed policy still selects the effective status line. If it selects a different command,
 Hot Sheet has no reading.
 

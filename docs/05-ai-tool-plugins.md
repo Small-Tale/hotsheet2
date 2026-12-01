@@ -1398,6 +1398,12 @@ and Codex declare all five (Codex's request-rate limits since HS2-2BAVAM); OpenC
 ([26](26-orchestration-projects.md) §26.11). A plugin changes its declaration in the same change
 that adds or removes the detection it describes.
 
+The optional **`native_auth_profile`** field names the local profile directory context a
+bundled plugin supports (HS2-6HQ3TJ). Codex and Claude declare their existing context names.
+The host resolves the exact plugin ID and asks the built-in capability for the effective
+default before registering a named profile. It uses bundled declarations for local profile
+selection. See [the headless profile commands](04-core-server-cli.md#44-the-cli-hotsheet-cli).
+
 The optional **`[provider_usage]`** declaration selects a read-only subscription observation
 source (HS2-81BSTR). `subscription = "codex_app_server"` requires an App Server drive and
 uses the current profile's authenticated `account/rateLimits/read` snapshot and sparse

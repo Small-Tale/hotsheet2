@@ -78,10 +78,7 @@ fn hs2_aa5f0f_invalid_duplicate_and_unavailable_directories_stay_distinct() {
     let custom = directory(root.path(), "custom");
     let registry = NativeAuthProfileRegistry::new(
         root.path(),
-        NativeAuthDefaults {
-            codex: Some(default.clone()),
-            claude: None,
-        },
+        NativeAuthDefaults::from([(Codex, default.clone())]),
     );
     assert!(matches!(
         registry.register(Codex, "work", &default),
@@ -102,10 +99,7 @@ fn hs2_aa5f0f_invalid_duplicate_and_unavailable_directories_stay_distinct() {
     ));
     let changed_default = NativeAuthProfileRegistry::new(
         root.path(),
-        NativeAuthDefaults {
-            codex: Some(custom.clone()),
-            claude: None,
-        },
+        NativeAuthDefaults::from([(Codex, custom.clone())]),
     );
     assert!(changed_default.resolve(Codex, "work").unwrap().is_none());
     assert!(!changed_default.list().unwrap()[0].directory_available);
