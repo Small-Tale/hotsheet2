@@ -499,6 +499,18 @@ the migrator; CI still runs its full functional suites and does not treat these
 local performance bounds as a replacement for covering CI.
 
 The exact-input receipt records the ticket profile, budget, tier, selected and deferred commands.
+
+For Cargo-consuming stages, including smoke and real fixture builds, the local
+gate binds the resolved target and intermediate build directories to the
+canonical Git worktree (HS2-XTEMXF). Cargo configuration and environment
+overrides are resolved using the pinned toolchain. The Windows cross-check keeps
+its stub-backed output separate. Execution pins the resolved paths and checks
+ownership before a whole receipt, stage result, or partial retry can be reused.
+The affected stage keys include the checkout and path evidence, while unrelated
+stage keys retain their existing inputs. `--plan` reports the paths and ownership
+state without claiming or creating directories. An empty custom directory can be
+claimed once and reused by the same worktree. A populated unmarked custom
+directory requires a fresh path. This policy does not change hosted CI commands.
 For a project with a configured development strategy, HS2-RRNZYN also requires a
 reviewed version 1 JSON test plan after the implementation and before the gate:
 `scripts/check.sh --test-plan /path/to/reviewed.json`. The plan names the qualified

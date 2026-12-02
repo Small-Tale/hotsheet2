@@ -238,13 +238,23 @@ local sccache server (`Operation not permitted`); leave `RUSTC_WRAPPER` unset in
 sessions instead of making the wrapper a repository requirement. CI continues to use
 its existing Cargo cache and does not enable sccache.
 
-Never point several concurrently edited git worktrees at one shared `CARGO_TARGET_DIR`.
-A build in one worktree can then link another worktree's `hotsheet-server` (or other
-workspace path crate) build: new routes 404 and the source-revision tests see whichever
-worktree's `HOT_SHEET_LOCAL_SOURCE_ROOT` was built last (HS2-2PVW3W). Give each worktree
-its own target directory (the default `target/` inside the worktree already does).
+Give each Git worktree its own Cargo target directory. Sharing a `CARGO_TARGET_DIR`
+can reuse another worktree's `hotsheet-server` or test binary even after the
+other writer exits. A new route can return 404, or Nextest can run the wrong
+suite with a foreign `HOT_SHEET_LOCAL_SOURCE_ROOT` (HS2-2PVW3W, HS2-XTEMXF).
+The default `target/` lives inside each worktree.
 `sccache` can reuse compiler outputs where its cache keys match; it does not make
 separate worktrees share Cargo artifacts.
+
+The exact local gate checks Cargo's effective target and intermediate build paths
+for HS2-XTEMXF. A separate empty custom path can be assigned to one worktree and
+reused there. A path inside a different registered worktree, a different owner's
+path, or populated unattributed custom output fails before cached evidence can
+count. Ordinary existing worktree-local paths are accepted when there is no
+foreign binding. The gate cannot retrospectively attest their pre-policy history.
+Use a fresh linked checkout with its ordinary default paths if earlier reuse makes
+that history uncertain. The gate checks its own commands and receipts. Other Cargo
+invocations must still respect the worktree's output ownership.
 
 `SCCACHE_BASEDIRS` is not a Rust worktree fix with the measured sccache 0.17.0:
 [upstream issue #2652](https://github.com/mozilla/sccache/issues/2652) says its path

@@ -9,6 +9,7 @@ import { classifyPath, collect, execute, parseCheckScript, plan } from './gate-p
 import { exerciseIndexForRepo, withSpecimenInventory } from './gate-browser-exercise.mjs';
 import { ciBrowserMatrix, gateBrowserCoverage, WORKFLOWS } from './browser-engines.mjs';
 import { edgePreviewForRepo } from './gate-edge-plan.mjs';
+import { cargoGateOutputs } from './gate-cargo-output.mjs';
 import { platformCfgForRepo } from './platform-cfg.mjs';
 import {
   contractInputsChanged,
@@ -157,6 +158,11 @@ function instrumentedRunner(stage, repo, report) {
     // HS2-664XN4: require nextest's selected and executed counts before reusing failed-case evidence.
     env.CARGO_TERM_COLOR = 'never';
     command = `set -o pipefail\n${command} 2>&1 | tee ${quote(report.transcriptPath)}`;
+  }
+  if (stage.cargoOutput) {
+    const { target, build } = stage.cargoOutput;
+    // Pin Cargo's resolved paths after any interactive shell startup changes.
+    command = `export CARGO_TARGET_DIR=${quote(target)} CARGO_BUILD_BUILD_DIR=${quote(build)}\n${command}`;
   }
   return spawnSync('zsh', ['-ic', command], {
     cwd: join(repo, stage.cwd),
@@ -631,6 +637,13 @@ function environmentHash() {
   );
 }
 
+function keyedStage(stage, options, context, inputs) {
+  const identity = { context, stage: { cwd: stage.cwd, command: stage.command, group: stage.group }, inputs };
+  const cargoOutput = options.cargoOutputs?.forStage(stage);
+  if (!cargoOutput) return { ...stage, key: hash(identity) };
+  return { ...stage, cargoOutput, key: hash({ ...identity, cargoOutput }) };
+}
+
 /**
  * HS2-9G0M3V: the project's declared smoke checks for a batch push: build or compile, lint and a
  * fast sanity set. They never expand to affected suites, and browser suites are refused.
@@ -703,10 +716,7 @@ function prepareSmoke(repo, baseRef, versions, options) {
   };
   // Every smoke check reads the whole tree: the receipt is exact for the batch commit.
   const entries = git(repo, ['ls-files', '--stage', '-z']).split('\0').filter(Boolean);
-  const keyed = checks.map((stage) => ({
-    ...stage,
-    key: hash({ context, stage: { cwd: stage.cwd, command: stage.command, group: stage.group }, inputs: entries }),
-  }));
+  const keyed = checks.map((stage) => keyedStage(stage, options, context, entries));
   const smoke = new Set(checks.map((stage) => `${stage.cwd}::${stage.command}`));
   const deferred = parseCheckScript(readFileSync(join(repo, 'scripts/check-full.sh'), 'utf8'))
     .filter((stage) => !smoke.has(`${stage.cwd}::${stage.command}`))
@@ -874,10 +884,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
       const groups = classifyPath(path).groups;
       return groups === 'full' || groups.includes(stage.group);
     });
-    return {
-      ...stage,
-      key: hash({ context, stage: { cwd: stage.cwd, command: stage.command, group: stage.group }, inputs }),
-    };
+    return keyedStage(stage, options, context, inputs);
   });
   const key = hash({ context, tree: state.tree, checks: checks.map((stage) => stage.key) });
   const common = resolve(repo, git(repo, ['rev-parse', '--git-common-dir']));
@@ -964,6 +971,7 @@ export function runGate(options = {}) {
     profile,
     testPlan,
     smoke = false,
+    cargoOutputs = runner ? undefined : cargoGateOutputs(repo),
     log = console.log,
     env = withoutGitRepositoryEnv(process.env),
     // Test seam: the clock the best-effort budget is measured on (HS2-ZGS7JP).
@@ -980,6 +988,7 @@ export function runGate(options = {}) {
     ticket,
     profile,
     smoke,
+    cargoOutputs,
     timingHistory: loadTimingHistory(timingPath(repo)),
   };
   // HS2-RRNZYN: persist a reviewed plan outside the source tree, bound to the tree
@@ -1042,7 +1051,7 @@ export function runGate(options = {}) {
     if (marker) rmSync(marker, { force: true });
   };
   if (inspect) {
-    log(JSON.stringify(before, null, 2));
+    log(JSON.stringify({ ...before, cargoOutputs: cargoOutputs?.inspect(before.checks) ?? [] }, null, 2));
     return 0;
   }
   if (before.dirty) {
@@ -1050,6 +1059,12 @@ export function runGate(options = {}) {
     throw new Error(
       'Local gate evidence requires a clean checkout; preserve local edits and verify the committed tree in a clean worktree.',
     );
+  }
+  try {
+    cargoOutputs?.assertOwned(before.checks, { initialize: !verify });
+  } catch (error) {
+    clearMarker();
+    throw error;
   }
   if (selection.testPlan && !verify) rememberTestPlan(before.cache, selection.testPlan);
   const existing = read(receiptPath);
@@ -1093,6 +1108,7 @@ export function runGate(options = {}) {
   const flaky = [];
   const runtimeDeferred = [];
   for (const stage of before.checks) {
+    cargoOutputs?.assertOwned([stage]);
     const stagePath = join(before.cache, `stage-${stage.key}.json`);
     const recorded = read(stagePath);
     if (
@@ -1140,6 +1156,7 @@ export function runGate(options = {}) {
       repo,
       runner: runner ? (current) => runner(current, report) : (current) => instrumentedRunner(current, repo, report),
     });
+    cargoOutputs?.assertOwned([stage]);
     result.results[0].command = stage.command;
     if (partial) result.results[0].narrowed = partial.narrowed;
     results.push(...result.results);
@@ -1242,6 +1259,7 @@ export function runGate(options = {}) {
   }
   const after = prepare(repo, base, full, before.tools, selection);
   if (after.dirty || after.key !== before.key) throw new Error('Inputs changed during the gate; evidence discarded.');
+  cargoOutputs?.assertOwned(before.checks);
   const executedStages = before.checks.filter((stage) => !runtimeDeferred.includes(stage));
   const deferredStages = [...omittedStages, ...runtimeDeferred];
   // HS2-NP5T0A: a passing run reports its actual browser coverage, while --plan
@@ -1257,6 +1275,7 @@ export function runGate(options = {}) {
       key: before.key,
       tree: before.tree,
       base: before.base,
+      cargoOutputs: cargoOutputs?.inspect(before.checks) ?? [],
       budgetMs: before.budgetMs,
       tier: before.tier,
       analyzed: selection.analyzed ?? [],

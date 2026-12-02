@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -39,6 +39,7 @@ import {
 import { bestEffortProfile, profileFromTags } from './gate-ticket-profile.mjs';
 import { BROWSER_RANK } from './gate-browser-budget.mjs';
 import { staticCheckStage } from './gate-budget.mjs';
+import { cargoGateOutputs } from './gate-cargo-output.mjs';
 import { recordCompletedGate } from './gate-timings.mjs';
 import {
   changedLines,
@@ -75,8 +76,155 @@ function fixture(t) {
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   put('clients/web/src/example.ts', 'export const value = 2;\n');
   git('commit', '--quiet', '-am', 'client change');
-  return { repo, git, put, options: { repo, versions: [['synthetic-toolchain', '1']], log: () => {} } };
+  // These synthetic gates have no Cargo manifest. Ownership cases supply their own metadata.
+  return {
+    repo,
+    git,
+    put,
+    options: { repo, cargoOutputs: null, versions: [['synthetic-toolchain', '1']], log: () => {} },
+  };
 }
+
+function cargoOutputFixture(t) {
+  const first = fixture(t);
+  first.put('scripts/gate-smoke.json', JSON.stringify({
+    stages: [{ cwd: '.', command: 'cargo nextest run -p sample', reason: 'exercise owned smoke output' }],
+  }));
+  first.git('add', 'scripts/gate-smoke.json');
+  first.git('commit', '--quiet', '-m', 'synthetic smoke stage');
+  const outputs = mkdtempSync(join(tmpdir(), 'hs2-xtemxf-'));
+  t.after(() => rmSync(outputs, { recursive: true, force: true }));
+  const second = join(outputs, 'other');
+  first.git('worktree', 'add', '--quiet', '--detach', second, 'HEAD');
+  const policy = (checkout, target, build = target) =>
+    cargoGateOutputs(checkout, {
+      metadata: () => ({ workspace_root: checkout, target_directory: target, build_directory: build }),
+    });
+  const marker = (path) => join(path, '.hotsheet-gate-cargo-owner.json');
+  return { first, outputs, second, policy, marker };
+}
+
+test('HS2-XTEMXF refuses sequential foreign Cargo output before accepting any cached gate result', (t) => {
+  const { first, outputs, second, policy, marker } = cargoOutputFixture(t);
+  const shared = join(outputs, 'shared');
+  const intermediate = join(outputs, 'intermediate');
+  const owner = { ...first.options, full: true, cargoOutputs: policy(first.repo, shared, intermediate) };
+  const foreign = { ...owner, repo: second, cargoOutputs: policy(second, shared, intermediate) };
+  const options = ({ full, cargoOutputs }) => ({ full, cargoOutputs });
+  const firstPlan = prepare(first.repo, undefined, true, owner.versions, options(owner));
+  const foreignPlan = prepare(second, undefined, true, owner.versions, options(foreign));
+  const stage = (plan, command) => plan.checks.find((entry) => entry.command === command);
+  assert.equal(stage(firstPlan, 'cargo fmt --all --check').key, stage(foreignPlan, 'cargo fmt --all --check').key);
+  assert.notEqual(
+    stage(firstPlan, 'cargo nextest run --all-features --status-level leak').key,
+    stage(foreignPlan, 'cargo nextest run --all-features --status-level leak').key,
+  );
+  assert.equal(runGate({ ...owner, inspect: true }), 0);
+  assert.equal(existsSync(shared), false, 'the plan does not initialize ownership');
+  assert.equal(existsSync(intermediate), false);
+  assert.equal(runGate({ ...owner, runner: () => ({ status: 0 }) }), 0);
+  assert.ok(existsSync(marker(shared)));
+  assert.ok(existsSync(marker(intermediate)));
+  assert.equal(runGate({ ...owner, verify: true }), 0, 'same-worktree exact reuse stays available');
+
+  const receipt = join(foreignPlan.cache, `${foreignPlan.key}.json`);
+  assert.throws(() => runGate({ ...foreign, runner: () => assert.fail('foreign stage ran') }), /foreign or invalid owner/);
+  assert.throws(
+    () => runGate({ ...foreign, full: false, smoke: true, runner: () => assert.fail('foreign smoke stage ran') }),
+    /foreign or invalid owner/,
+  );
+  assert.equal(existsSync(receipt), false);
+  const foreignStage = stage(foreignPlan, 'cargo nextest run --all-features --status-level leak');
+  const stagePath = join(foreignPlan.cache, `stage-${foreignStage.key}.json`);
+  const partialPath = join(foreignPlan.cache, `stage-${foreignStage.key}.partial.json`);
+  // Cached stages and partial retries cannot bypass current output ownership.
+  mkdirSync(foreignPlan.cache, { recursive: true });
+  const fakeStage = JSON.stringify({ key: foreignStage.key });
+  writeFileSync(stagePath, fakeStage);
+  writeFileSync(partialPath, fakeStage);
+  assert.throws(() => runGate({ ...foreign, runner: () => assert.fail('cached stage ran') }), /foreign or invalid owner/);
+  assert.equal(readFileSync(stagePath, 'utf8'), fakeStage);
+  assert.equal(readFileSync(partialPath, 'utf8'), fakeStage);
+  assert.equal(existsSync(receipt), false);
+  // The full receipt shortcut has the same ownership boundary.
+  writeFileSync(receipt, JSON.stringify({ key: foreignPlan.key, tree: foreignPlan.tree }));
+  assert.throws(() => runGate({ ...foreign, verify: true }), /foreign or invalid owner/);
+
+  const separate = join(outputs, 'separate');
+  const mixed = { ...foreign, cargoOutputs: policy(second, separate, intermediate) };
+  assert.throws(() => runGate({ ...mixed, runner: () => assert.fail('foreign intermediate was used') }), /foreign or invalid owner/);
+  assert.equal(existsSync(separate), false, 'preflight checks both output paths before claiming either');
+  assert.equal(
+    runGate({ ...foreign, cargoOutputs: policy(second, separate), runner: () => ({ status: 0 }) }),
+    0,
+    'a fresh intentional custom target is supported',
+  );
+});
+
+test('HS2-XTEMXF keeps ordinary worktree output and refuses populated custom or foreign worktree aliases', (t) => {
+  const { first, outputs, second, policy, marker } = cargoOutputFixture(t);
+  const stage = { command: 'cargo nextest run --all-features' };
+  const claim = (owner) => owner.assertOwned([{ cargoOutput: owner.forStage(stage) }], { initialize: true });
+  const local = join(first.repo, 'target');
+  mkdirSync(join(local, 'debug'), { recursive: true });
+  writeFileSync(join(local, 'debug', 'legacy'), 'legacy local output');
+  claim(policy(first.repo, local));
+  assert.ok(existsSync(marker(local)));
+
+  const external = join(outputs, 'old-custom');
+  mkdirSync(external);
+  writeFileSync(join(external, 'legacy'), 'unattributed output');
+  assert.throws(() => claim(policy(first.repo, external)), /populated without an owner/);
+  assert.equal(existsSync(marker(external)), false);
+  const foreign = join(second, 'target');
+  assert.throws(() => claim(policy(first.repo, foreign)), /foreign worktree/);
+  if (process.platform !== 'win32') {
+    const alias = join(outputs, 'foreign-alias');
+    mkdirSync(foreign);
+    symlinkSync(foreign, alias, 'dir');
+    assert.throws(() => claim(policy(first.repo, alias)), /foreign worktree/);
+  }
+});
+
+test('HS2-XTEMXF two concurrent worktree claims for one empty custom target have one owner', async (t) => {
+  const { first, outputs, second, policy } = cargoOutputFixture(t);
+  const shared = join(outputs, 'concurrent');
+  const source = `
+    import { readFileSync } from 'node:fs';
+    import { cargoGateOutputs } from ${JSON.stringify(new URL('./gate-cargo-output.mjs', import.meta.url).href)};
+    const [checkout, target] = process.argv.slice(1);
+    const paths = cargoGateOutputs(checkout, {
+      metadata: () => ({ workspace_root: checkout, target_directory: target, build_directory: target }),
+    });
+    const cargoOutput = paths.forStage({ command: 'cargo nextest run --all-features' });
+    readFileSync(0);
+    try {
+      paths.assertOwned([{ cargoOutput }], { initialize: true });
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+  `;
+  const workers = [first.repo, second].map((checkout) =>
+    spawn(process.execPath, ['--input-type=module', '-e', source, checkout, shared], {
+      env: withoutGitRepositoryEnv(process.env),
+      stdio: ['pipe', 'ignore', 'pipe'],
+    }),
+  );
+  const finished = workers.map((worker) => new Promise((resolve, reject) => {
+    let output = '';
+    worker.stderr.on('data', (chunk) => (output += chunk));
+    worker.once('error', reject);
+    worker.once('close', (status) => resolve({ status, output }));
+  }));
+  for (const worker of workers) worker.stdin.end('start');
+  const results = await Promise.all(finished);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [0, 1]);
+  assert.match(results.find(({ status }) => status === 1).output, /foreign or invalid owner|populated without an owner/);
+  const winner = results[0].status === 0 ? first.repo : second;
+  const paths = policy(winner, shared);
+  assert.doesNotThrow(() => paths.assertOwned([{ cargoOutput: paths.forStage({ command: 'cargo nextest run --all-features' }) }]));
+});
 
 test('HS2-RS0FFT client selection omits unrelated Rust and keeps policy and real-server smoke', (t) => {
   const f = fixture(t);
