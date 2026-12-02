@@ -24,6 +24,7 @@ import { type InspectorTab } from '../components/ticket-inspector';
 import { type TicketReaderDialogElement } from '../components/ticket-reader';
 import { statusMenuAnchorY } from '../components/ticket-status-menu';
 import { addTicketTag, openTicketTagSurface, removeTicketTag } from '../components/ticket-tag-editor';
+import { wireTicketTitleClip } from '../components/ticket-title-clip';
 import { type WorkspaceViewMode } from '../components/workspace-header';
 import { maintainContextPopupMenuAnchor } from '../context-menu-position';
 import { copyText } from '../copy-text';
@@ -1658,6 +1659,8 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
       if (frameId) void minimizedReaderControls.minimize(frameId);
     }),
   );
+  // HS2-2V0XVP: offer "Show full title" only for a title the phone clamp actually cuts.
+  lifetime.add(wireTicketTitleClip(document.body));
   lifetime.add(
     wireMinimizedTicketsControl(document.body, {
       restore: (id) => {

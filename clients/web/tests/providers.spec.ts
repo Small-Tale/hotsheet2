@@ -24751,6 +24751,46 @@ test('caps and discloses long mobile titles in the shipped phone reader (HS2-11F
   await page.screenshot({ path: test.info().outputPath('hs2-11f5f7-app-wide-1280.png'), fullPage: true });
 });
 
+test('offers Show full title only for a phone title the clamp cuts (HS2-2V0XVP)', async ({ page }) => {
+  const patches = await mockProject(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const inspector = await openTicketOnPhone(page, 'HS2-DEMO01'),
+    disclosure = inspector.locator('[data-ticket-title-disclosure]'),
+    showFull = disclosure.getByRole('button', { name: 'Show full title' });
+  // A one-line title fits: no disclosure, nothing more to read.
+  await expect(disclosure).toHaveAttribute('data-title-clipped', 'false');
+  await expect(showFull).toBeHidden();
+  await disclosure.screenshot({ path: 'target/visual-captures/hs2-2v0xvp-short-title-390.png' });
+  const retitle = async (title: string) => {
+    await inspector.locator('[data-action="edit-ticket-title"]').dblclick();
+    const editor = inspector.getByRole('textbox', { name: 'Ticket Title' });
+    await editor.fill(title);
+    await editor.press('Enter');
+    await expect.poll(() => patches.at(-1)?.title).toBe(title);
+  };
+  const longTitle =
+    'A long ticket title that fills more than three lines on a phone and can be expanded in the ticket reader ' +
+    'to reveal the remaining text and the end of the synthetic title';
+  await retitle(longTitle);
+  await expect(disclosure).toHaveAttribute('data-title-clipped', 'true');
+  await expect(showFull).toBeVisible();
+  // Keyboard activation expands it, and the expanded title keeps its Collapse control.
+  await showFull.focus();
+  await page.keyboard.press('Enter');
+  await expect(disclosure).toHaveAttribute('data-title-expanded', 'true');
+  const collapse = disclosure.getByRole('button', { name: 'Collapse title' });
+  await expect(collapse).toBeVisible();
+  await collapse.click();
+  await expect(showFull).toBeVisible();
+  await disclosure.screenshot({ path: 'target/visual-captures/hs2-2v0xvp-long-title-390.png' });
+  // Back to a short title: the disclosure goes away again.
+  await retitle('Use real project tickets');
+  await expect(disclosure).toHaveAttribute('data-title-clipped', 'false');
+  await expect(showFull).toBeHidden();
+});
+
 test('keeps the title editor on the surface that started the edit at 1280 and 390 (HS2-2M5BBN)', async ({ page }) => {
   const patches = await mockProject(page);
   await page.setViewportSize({ width: 1280, height: 844 });
