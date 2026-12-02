@@ -3070,6 +3070,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
               (!active ||
                 active === document.body ||
                 active === document.documentElement ||
+                // HS2-8N4ZCZ: WebKit never focuses the clicked launcher, so the dialog's focus
+                // restore lands on the work area's own focus owner, which is not a user's control.
+                active.matches('[data-work-area-focus-owner]') ||
                 active.closest('[data-component="quick-ticket-composer-launcher"]'))
             )
               source.focus();
