@@ -90,7 +90,9 @@ where
             }
         }
         WorkOutcome::Completed | WorkOutcome::Failed => {
-            distclaim::release(store.root(), &id)?;
+            // HS2-0CSJ0Q: delete only the marker we took; if our lease lapsed during the
+            // drive and another worker stole it, theirs stays.
+            distclaim::release(store.root(), &id, &marker.oid)?;
             // Drop the local claim too when we're done with it (Failed leaves it claimable).
             let _ = crate::ops::release(store, &id, now.clone(), worker, true);
         }

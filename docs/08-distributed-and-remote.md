@@ -605,7 +605,10 @@ Two regimes, kept distinct:
   simultaneous stealers, **exactly one wins** (the other's lease is stale).
 - **Enumerate** = `git ls-remote origin 'refs/hotsheet/claims/*'` lists live claims
   without fetching objects.
-- **Cleanup** = a periodic sweep deletes expired markers. Custom refs live **outside
+- **Release and cleanup** = delete the marker with
+  `--force-with-lease=<ref>:<seen-oid>`, so a release or the periodic sweep of
+  expired markers removes only the marker it observed. A marker another worker
+  re-took after that observation survives (HS2-0CSJ0Q). Custom refs live **outside
   `main`'s history, the working tree, AND normal git surfaces** (`git tag`/`branch`
   and GitHub's UI don't show `refs/hotsheet/*`), so they never clutter anything.
 

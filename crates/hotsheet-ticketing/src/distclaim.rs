@@ -155,14 +155,19 @@ pub fn renew(
     }
 }
 
-/// Release a claim by deleting its marker ref. Returns whether a marker was removed.
-pub fn release(store_path: &Path, id: &Ulid) -> Result<bool, DistError> {
+/// Release a claim by deleting its marker ref, but only while it still points at `seen_oid`,
+/// the marker this caller last observed (HS2-0CSJ0Q). The delete is a `--force-with-lease`
+/// CAS like [`renew`], so a marker another worker re-took after that observation (a steal of
+/// an expired lease) is never deleted. Returns whether this call removed the marker; a marker
+/// that is already gone or has moved on is `Ok(false)`.
+pub fn release(store_path: &Path, id: &Ulid, seen_oid: &str) -> Result<bool, DistError> {
     ensure_remote(store_path)?;
     let r = claim_ref(id);
-    let (ok, _out, err) = git(store_path, &["push", "origin", &format!(":{r}")]);
+    let lease = format!("--force-with-lease={r}:{seen_oid}");
+    let (ok, _out, err) = git(store_path, &["push", &lease, "origin", &format!(":{r}")]);
     if ok {
         Ok(true)
-    } else if err.contains("remote ref does not exist") {
+    } else if err.contains("remote ref does not exist") || looks_like_reject(&err) {
         Ok(false)
     } else {
         Err(DistError::Git {
@@ -225,13 +230,14 @@ pub fn list_claims(store_path: &Path) -> Result<Vec<ClaimMarker>, DistError> {
 }
 
 /// Delete every marker whose lease has expired at `now` (the periodic cleanup sweep).
-/// Returns how many were reaped.
+/// Each delete is conditional on the marker the sweep read, so one re-taken between the
+/// expiry read and the delete survives (HS2-0CSJ0Q). Returns how many were reaped.
 pub fn sweep_expired(store_path: &Path, now: &Timestamp) -> Result<usize, DistError> {
     let mut reaped = 0;
     for m in list_claims(store_path)? {
         if m.is_expired(now) {
             if let Some(id) = m.id {
-                if release(store_path, &id)? {
+                if release(store_path, &id, &m.oid)? {
                     reaped += 1;
                 }
             }
@@ -440,10 +446,16 @@ mod tests {
         );
         assert_ne!(renewed.oid, won.oid, "renew advanced the marker");
 
-        // Release deletes the marker; releasing again is idempotent (no error).
-        assert!(release(&a, &t).unwrap());
+        // Releasing against the stale oid is refused; the current marker releases, and
+        // releasing again is idempotent (no error, nothing removed).
+        assert!(
+            !release(&a, &t, &won.oid).unwrap(),
+            "a stale release is refused"
+        );
+        assert_eq!(list_claims(&a).unwrap().len(), 1);
+        assert!(release(&a, &t, &renewed.oid).unwrap());
         assert!(list_claims(&a).unwrap().is_empty());
-        release(&a, &t).unwrap(); // already gone — must not error
+        assert!(!release(&a, &t, &renewed.oid).unwrap()); // already gone — must not error
     }
 
     #[test]
@@ -481,6 +493,38 @@ mod tests {
         let left = list_claims(&a).unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].id, Some(live));
+    }
+
+    /// HS2-0CSJ0Q: a sweep reads an expired marker, another worker steals it before the
+    /// sweep's delete lands, and the delete must leave the stealer's live marker alone.
+    #[test]
+    fn hs2_0csj0q_a_sweep_never_deletes_a_marker_re_taken_after_its_read() {
+        let (_d, a, b) = two_workers();
+        let t = id("01ARZ3NDEKTSV4RRFFQ69G5FB2");
+        let now = ts("30");
+        let ClaimResult::Won(expired) = claim(&a, &t, "worker-a", ts("10"), &now).unwrap() else {
+            panic!("first claim should win");
+        };
+        // The sweeper observes the expired marker...
+        let seen = list_claims(&a).unwrap();
+        assert!(seen[0].is_expired(&now));
+        // ...then worker B steals it with a fresh lease before the sweeper deletes.
+        let ClaimResult::Won(stolen) =
+            renew(&b, &t, "worker-b", &expired.oid, ts("59"), &now).unwrap()
+        else {
+            panic!("an expired lease can be stolen");
+        };
+        assert!(
+            !release(&a, &t, &seen[0].oid).unwrap(),
+            "the sweep's delete is conditional on what it read"
+        );
+        let left = list_claims(&b).unwrap();
+        assert_eq!(left.len(), 1, "the re-taken marker survives");
+        assert_eq!(left[0].worker, "worker-b");
+        assert_eq!(left[0].oid, stolen.oid);
+        // A fresh sweep reads the live marker and keeps it.
+        assert_eq!(sweep_expired(&a, &now).unwrap(), 0);
+        assert_eq!(list_claims(&a).unwrap().len(), 1);
     }
 
     #[test]
