@@ -463,6 +463,86 @@ fn hs2_ycjdeb_malformed_and_conflicting_policies_report_every_problem() {
 }
 
 #[test]
+fn hs2_dyrmpd_placement_diagnostics_keep_their_order_and_first_save_refusal() {
+    let root = tempfile::tempdir().unwrap();
+    let store = PolicyStore::new(root.path());
+    let clock = Clock(100);
+    let mut rng = Rng(1);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    let listed_id = id(1);
+    let other_id = id(2);
+    let listed = [listed_id.clone()].into();
+    let other = [other_id.clone()].into();
+    let before = store
+        .set(
+            SetPolicy {
+                expected_revision: None,
+                policy: policy(),
+            },
+            Some(&listed),
+            &mut tx,
+        )
+        .unwrap();
+    let path = root.path().join(".hotsheet2/orchestration-policy.json");
+    let bytes = std::fs::read(&path).unwrap();
+    let mut invalid = policy();
+    invalid.placement.aging_minutes = 0;
+    invalid.placement.actor = Some("not an id".into());
+    invalid.placement.resources = vec![TargetResources {
+        target_id: other_id.clone(),
+        resources: Vec::new(),
+    }];
+    invalid.placement.role_sessions = vec![TargetRoleSessions {
+        target_id: other_id.clone(),
+        roles: vec![RoleSessionKind::Dispatcher; 2],
+    }];
+
+    // A manifest target with no policy entry cannot acquire placement requirements.
+    let problems = invalid.problems(Some(&other));
+    let diagnostics = problems
+        .iter()
+        .map(|problem| (problem.code, problem.subject.as_deref()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        diagnostics,
+        [
+            ("undeclared_target", Some(listed_id.as_str())),
+            ("invalid_aging_minutes", None),
+            ("invalid_placement_actor", Some("not an id")),
+            ("invalid_resource_count", Some(other_id.as_str())),
+            ("resources_without_target", Some(other_id.as_str())),
+            ("role_sessions_without_target", Some(other_id.as_str())),
+            ("invalid_role_sessions", Some(other_id.as_str())),
+        ],
+    );
+
+    for (declared, first_message) in [
+        (
+            &other,
+            "policy names a target the manifest does not actively declare",
+        ),
+        (&listed, "aging minutes must be 1 to 10080"),
+    ] {
+        let error = store
+            .set(
+                SetPolicy {
+                    expected_revision: before.revision.clone(),
+                    policy: invalid.clone(),
+                },
+                Some(declared),
+                &mut tx,
+            )
+            .unwrap_err();
+        assert!(matches!(error, OrchestrationError::Invalid(message) if message == first_message));
+        assert_eq!(store.read().unwrap(), before);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn hs2_xhq1eh_limits_only_sessions_need_a_listed_target_and_tool() {
     use PolicyDenial as D;
     use PolicyVerdict as V;

@@ -545,6 +545,103 @@ impl PlacementPolicy {
             .iter()
             .find(|entry| entry.target_id == target_id)
     }
+
+    /// HS2-ECWG50: report every placement problem in order.
+    fn check(
+        &self,
+        targets: &BTreeSet<&str>,
+        report: &mut impl FnMut(&'static str, &'static str, Option<&str>),
+    ) {
+        if !(1..=7 * 24 * 60).contains(&self.aging_minutes) {
+            report(
+                "invalid_aging_minutes",
+                "aging minutes must be 1 to 10080",
+                None,
+            );
+        }
+        if self.cooldown_minutes > 24 * 60 {
+            report(
+                "invalid_cooldown_minutes",
+                "cooldown minutes must be 0 to 1440",
+                None,
+            );
+        }
+        if !(1..=24 * 60).contains(&self.join_minutes) {
+            report(
+                "invalid_join_minutes",
+                "join minutes must be 1 to 1440",
+                None,
+            );
+        }
+        if self.dispatcher_wait_minutes > 24 * 60 {
+            report(
+                "invalid_dispatcher_wait_minutes",
+                "dispatcher wait minutes must be 0 to 1440",
+                None,
+            );
+        }
+        match &self.actor {
+            Some(actor) if valid_identifier(actor).is_err() => report(
+                "invalid_placement_actor",
+                "placement actor needs a bounded identifier",
+                Some(actor),
+            ),
+            _ => {}
+        }
+        // HS2-2FG91X
+        let mut requiring = BTreeSet::new();
+        for entry in &self.resources {
+            let id = Some(entry.target_id.as_str());
+            if let Some((code, message)) = entry.problem() {
+                report(code, message, id);
+            }
+            if !requiring.insert(entry.target_id.as_str()) {
+                report(
+                    "duplicate_resource_target",
+                    "a target's resources are listed once",
+                    id,
+                );
+            }
+            if !targets.contains(entry.target_id.as_str()) {
+                report(
+                    "resources_without_target",
+                    "resources are required of a target the policy lists",
+                    id,
+                );
+            }
+        }
+        // HS2-TK9ADC
+        let mut opted = BTreeSet::new();
+        for entry in &self.role_sessions {
+            let id = Some(entry.target_id.as_str());
+            if valid_token(&entry.target_id).is_err() {
+                report("invalid_target", "target needs a canonical ULID", id);
+            }
+            if !opted.insert(entry.target_id.as_str()) {
+                report(
+                    "duplicate_role_sessions_target",
+                    "a target's role sessions are listed once",
+                    id,
+                );
+            }
+            if !targets.contains(entry.target_id.as_str()) {
+                report(
+                    "role_sessions_without_target",
+                    "role sessions are started on a target the policy lists",
+                    id,
+                );
+            }
+            let roles: BTreeSet<_> = entry.roles.iter().collect();
+            // HS2-R2N33M: no roles is the explicit choice of none; unlisted is Auto.
+            if roles.len() != entry.roles.len() {
+                report(
+                    "invalid_role_sessions",
+                    "list each of dispatcher and integrator at most once",
+                    id,
+                );
+            }
+        }
+    }
 }
 
 /// Everything a person edits; the store adds the version and revision.
@@ -956,97 +1053,7 @@ impl PolicyBody {
                 None,
             );
         }
-        // HS2-ECWG50
-        let placement = &self.placement;
-        if !(1..=7 * 24 * 60).contains(&placement.aging_minutes) {
-            report(
-                "invalid_aging_minutes",
-                "aging minutes must be 1 to 10080",
-                None,
-            );
-        }
-        if placement.cooldown_minutes > 24 * 60 {
-            report(
-                "invalid_cooldown_minutes",
-                "cooldown minutes must be 0 to 1440",
-                None,
-            );
-        }
-        if !(1..=24 * 60).contains(&placement.join_minutes) {
-            report(
-                "invalid_join_minutes",
-                "join minutes must be 1 to 1440",
-                None,
-            );
-        }
-        if placement.dispatcher_wait_minutes > 24 * 60 {
-            report(
-                "invalid_dispatcher_wait_minutes",
-                "dispatcher wait minutes must be 0 to 1440",
-                None,
-            );
-        }
-        match &placement.actor {
-            Some(actor) if valid_identifier(actor).is_err() => report(
-                "invalid_placement_actor",
-                "placement actor needs a bounded identifier",
-                Some(actor),
-            ),
-            _ => {}
-        }
-        // HS2-2FG91X
-        let mut requiring = BTreeSet::new();
-        for entry in &placement.resources {
-            let id = Some(entry.target_id.as_str());
-            if let Some((code, message)) = entry.problem() {
-                report(code, message, id);
-            }
-            if !requiring.insert(entry.target_id.as_str()) {
-                report(
-                    "duplicate_resource_target",
-                    "a target's resources are listed once",
-                    id,
-                );
-            }
-            if !targets.contains(entry.target_id.as_str()) {
-                report(
-                    "resources_without_target",
-                    "resources are required of a target the policy lists",
-                    id,
-                );
-            }
-        }
-        // HS2-TK9ADC
-        let mut opted = BTreeSet::new();
-        for entry in &placement.role_sessions {
-            let id = Some(entry.target_id.as_str());
-            if valid_token(&entry.target_id).is_err() {
-                report("invalid_target", "target needs a canonical ULID", id);
-            }
-            if !opted.insert(entry.target_id.as_str()) {
-                report(
-                    "duplicate_role_sessions_target",
-                    "a target's role sessions are listed once",
-                    id,
-                );
-            }
-            if !targets.contains(entry.target_id.as_str()) {
-                report(
-                    "role_sessions_without_target",
-                    "role sessions are started on a target the policy lists",
-                    id,
-                );
-            }
-            let roles: BTreeSet<_> = entry.roles.iter().collect();
-            // HS2-R2N33M: no roles is the explicit choice of none; unlisted is Auto.
-            if roles.len() != entry.roles.len() {
-                report(
-                    "invalid_role_sessions",
-                    "list each of dispatcher and integrator at most once",
-                    id,
-                );
-            }
-        }
+        self.placement.check(&targets, &mut report);
         found
     }
 

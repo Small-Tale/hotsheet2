@@ -5823,6 +5823,9 @@ toolchains` changes what it reports. The dispatch and MCP tests pin `--require` 
   targets, tools and models; every concurrency cap at its bound; speculation
   settings; and (HS2-XHQ1EH) the retired `targets[].actions` and `approval` read,
   reported as ignored and dropped by `set`.
+- HS2-DYRMPD: `policy_tests.rs # hs2_dyrmpd` covers the order and subjects of
+  declaration, placement, resource and role diagnostics. Rejected saves report
+  the first applicable problem and preserve the stored policy and revision.
 - `tests/policy.rs` drives the gate: no policy, limits that deny before anyone is
   asked, caps, a corrupt policy, and set, validate and dry-run (with `permission`
   `not_needed`, `remembered` or `asks`) against two fixture targets.
