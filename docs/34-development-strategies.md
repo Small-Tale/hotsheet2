@@ -21,6 +21,12 @@ CI First is for a project that would rather let CI batch the full suite than tax
 - **The push goes straight to main.** `scripts/push.sh` resolves the effective strategy with the same ticket, session and project precedence as the gate. Only when it is `ci-first` does an ordinary main push proceed without an exact-tree receipt; the reservation records this so the pre-push hook does not demand one either. The clean-checkout, fast-forward, main-writer reservation, coordination-pool and remote-confirmation checks are unchanged, and `--standalone` is still required beside an existing coordination pool without a live integrator. Every other preset, and a strategy the push cannot resolve, keeps the receipt requirement. This makes the `--standalone --skip-tests` override a policy-backed normal path instead of a per-push exception.
 - **CI is the gate.** After the push the ticket enters `final_testing`, and the covering main CI run (`node scripts/ci-gate.mjs status --covers <sha>`, through the HS2-3R9V0R watch rather than short-interval polling) decides completion. A red run is attributed to the tickets pushed since the last green run (docs/33), repaired forward, and reported to the maintainer in a ticket note and the session. Building that attribution manifest from the pushed commit range is HS2-H21PJS; falling back to a stricter local gate after repeated red runs is HS2-KW2R9T.
 
+When GitHub's branch listings omit a workflow run, use
+`node scripts/ci-gate.mjs status --covers <sha> --run <id>` with the run's numeric
+ID (HS2-GX570J). The direct lookup requires a completed, successful CI run from
+a push to the selected branch and verifies commit ancestry in Git. It uses the
+checkout's repository context even when `GH_REPO` is set.
+
 ## Cooperative publication ownership (HS2-BZ36JS)
 
 This opt-in protects managed publication to this repository's `origin` branches `main` and `integration`. Install the current tracked Git hooks in every participating clone and set `git config --local hotsheet.managedPublication true` in each. Linked worktrees share that clone's setting and identity. Ordinary publication in clones with the opt-in unset follows the existing strategy. Other staging branch names and remote aliases are outside this pilot.

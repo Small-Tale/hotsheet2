@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 
+import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import {
   ciReportArgs,
   gateStatus,
@@ -247,6 +249,112 @@ test('HS2-C7WNH7 preserves an empty gate and surfaces listing errors', async () 
   const offline = (binary, args) =>
     args.includes('--status') ? { status: 1, stderr: 'synthetic listing failure' } : empty(binary);
   await assert.rejects(gateStatus({ run: offline }), /synthetic listing failure/);
+});
+
+test('HS2-GX570J verifies an exact successful push CI run omitted by the listings', async () => {
+  const recent = recordedRuns[1];
+  const older = recordedRuns[3];
+  const calls = [];
+  const run = (binary, args) => {
+    calls.push([binary, ...args]);
+    if (binary === 'gh') {
+      return { status: 0, stdout: JSON.stringify(args[1] === 'view' ? recent : [older]) };
+    }
+    if (binary === 'hotsheet-cli') return { status: 0, stdout: '' };
+    if (args[0] === 'cat-file') return { status: 0 };
+    if (args[0] === 'merge-base') return { status: args[2] === greenSha && args[3] === greenSha ? 0 : 1 };
+    throw new Error(`unexpected command: ${binary} ${args.join(' ')}`);
+  };
+  const listed = await gateStatus({ covers: greenSha, run });
+  assert.deepEqual(listed.green, older);
+  assert.equal(listed.covers, 'uncovered');
+
+  calls.length = 0;
+  const exact = await gateStatus({ covers: greenSha, runId: recent.databaseId, run });
+  assert.deepEqual(exact.green, recent);
+  assert.equal(exact.covers, 'covered');
+  const queries = calls.filter(([binary]) => binary === 'gh');
+  assert.equal(queries.length, 1);
+  assert.deepEqual(queries[0].slice(0, 5), ['gh', 'run', 'view', String(recent.databaseId), '--json']);
+  assert.equal((await gateStatus({ covers: futureSha, runId: recent.databaseId, run })).covers, 'uncovered');
+});
+
+test('HS2-GX570J exact lookup ignores inherited repository overrides', () => {
+  const source = `
+    import assert from 'node:assert/strict';
+    import { gateStatus } from ${JSON.stringify(new URL('./ci-gate.mjs', import.meta.url).href)};
+
+    const calls = [];
+    const run = (binary, args, options) => {
+      assert.equal(binary, 'gh');
+      calls.push(args[1]);
+      if (args[1] === 'view') {
+        assert.equal(options.env.GH_REPO, undefined);
+        assert.equal(options.env.GIT_DIR, undefined);
+        assert.equal(options.env.HS2_TEST_SENTINEL, 'retained');
+        return { status: 0, stdout: '{}' };
+      }
+      assert.equal(options, undefined);
+      assert.equal(process.env.GH_REPO, 'synthetic/other');
+      return { status: 0, stdout: '[]' };
+    };
+
+    await gateStatus({ covers: 'a'.repeat(40), runId: 2, run });
+    await gateStatus({ run });
+    assert.deepEqual(calls, ['view', 'list', 'list']);
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', source], {
+    env: {
+      ...withoutGitRepositoryEnv(process.env),
+      GH_REPO: 'synthetic/other',
+      GIT_DIR: 'synthetic-git-dir',
+      HS2_TEST_SENTINEL: 'retained',
+    },
+  });
+});
+
+test('HS2-GX570J rejects exact run evidence outside the selected push gate', async () => {
+  const recent = recordedRuns[1];
+  const runId = recent.databaseId;
+  for (const change of [
+    { databaseId: runId + 1 },
+    { databaseId: String(runId) },
+    { headBranch: 'integration' },
+    { event: 'workflow_dispatch' },
+    { workflowName: 'Platforms' },
+    { status: 'in_progress' },
+    { conclusion: 'failure' },
+    { headSha: [greenSha] },
+    { createdAt: 'invalid' },
+  ]) {
+    const run = (binary, args) => {
+      assert.equal(binary, 'gh');
+      assert.equal(args[1], 'view');
+      return { status: 0, stdout: JSON.stringify({ ...recent, ...change }) };
+    };
+    assert.deepEqual(await gateStatus({ covers: greenSha, runId, run }), {
+      green: null,
+      covers: null,
+      waiting: [],
+    });
+  }
+  const cannotRead = () => ({ status: 1, stderr: 'synthetic exact run lookup failure' });
+  await assert.rejects(gateStatus({ covers: greenSha, runId, run: cannotRead }), /exact run lookup failure/);
+  await assert.rejects(gateStatus({ covers: [greenSha], runId, run: cannotRead }), /full commit SHA/);
+  await assert.rejects(gateStatus({ covers: greenSha, runId: '2', run: cannotRead }), /positive run id/);
+});
+
+test('HS2-GX570J status requires a positive safe decimal run id with a full covered SHA', () => {
+  assert.deepEqual(parseStatusArgs(['status', '--run', '46931184865', '--covers', greenSha]), {
+    branch: 'main',
+    covers: greenSha,
+    runId: 46931184865,
+  });
+  for (const id of ['0', '-1', '+1', '1e3', '2.5', '0002', ' 2', '2\n', '9007199254740992']) {
+    assert.throws(() => parseStatusArgs(['status', '--run', id, '--covers', greenSha]), /usage/);
+  }
+  assert.throws(() => parseStatusArgs(['status', '--run', '2']), /usage/);
+  assert.throws(() => parseStatusArgs(['status', '--run', '2', '--run', '3', '--covers', greenSha]), /usage/);
 });
 
 test('HS2-GT57BQ status reads the covering run on a ci-staged integration branch', async () => {

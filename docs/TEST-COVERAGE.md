@@ -2198,6 +2198,10 @@ output buffer failure or losing the last relevant marker.
 HS2-C7WNH7 checks a successful run missing from GitHub's success-filtered
 listing, the older-success fallback, malformed and non-successful rows,
 and explicit listing errors.
+HS2-GX570J verifies a run returned by GitHub's direct lookup when the listings
+omit it. Tests reject a mismatched ID, branch, event, workflow or result and
+require Git ancestry for the exact run to cover the requested commit. The exact
+lookup also discards inherited `GH_REPO` and Git repository overrides.
 
 HS2-5WXA6W covers the terminal rail's shared All Tickets search scope. The rail
 component unit test checks view and All Tickets states; `clients/web/tests/search-scope.spec.ts`

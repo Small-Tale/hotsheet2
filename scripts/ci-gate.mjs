@@ -10,6 +10,7 @@ const SHA = /^[0-9a-f]{40}$/i;
 const TICKET_ROW = /^\s*[*●]*\s*(HS2-[A-Z0-9]+)\s/;
 const COMMIT_MARKER = /^CI gate commit:[ \t]*([0-9a-f]{40})[ \t]*$/i;
 const MAX_SCAN_LINE = 256;
+const COVERAGE_RUN_FIELDS = 'conclusion,status,headBranch,event,workflowName,headSha,databaseId,createdAt,url';
 
 // HS2-GT57BQ: a ci-staged project's integration branch runs the same CI workflow.
 const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
@@ -151,13 +152,29 @@ export function isCovered(commit, greenSha, run = command) {
   throw new Error(ancestry.stderr?.trim() || 'git ancestry check failed');
 }
 
+function exactGreenRun(runId, branch, run) {
+  const env = withoutGitRepositoryEnv(process.env);
+  Reflect.deleteProperty(env, 'GH_REPO');
+  const result = run('gh', ['run', 'view', String(runId), '--json', COVERAGE_RUN_FIELDS], { env });
+  if (result.status !== 0) throw new Error(result.stderr?.trim() || 'gh run view failed');
+  const candidate = JSON.parse(result.stdout);
+  return candidate?.databaseId === runId ? latestGreenRun([candidate], branch) : null;
+}
+
 export async function gateStatus({
   covers,
   branch = 'main',
+  runId,
   run = command,
   readTicket = (slug) => streamWaitingCommit('hotsheet-cli', ['show', slug]),
 } = {}) {
   if (!BRANCH.test(branch) || branch.includes('..')) throw new Error('Use a plain branch name');
+  if (
+    runId !== undefined &&
+    (!Number.isSafeInteger(runId) || runId <= 0 || typeof covers !== 'string' || !SHA.test(covers))
+  ) {
+    throw new Error('An exact CI run requires a positive run id and a full commit SHA');
+  }
   const listGreenRun = (selection = []) => {
     const list = run('gh', [
       'run',
@@ -172,13 +189,14 @@ export async function gateStatus({
       '--limit',
       '20',
       '--json',
-      'conclusion,status,headBranch,event,workflowName,headSha,databaseId,createdAt,url',
+      COVERAGE_RUN_FIELDS,
     ]);
     if (list.status !== 0) throw new Error(list.stderr?.trim() || 'gh run list failed');
     return latestGreenRun(JSON.parse(list.stdout), branch);
   };
   // The success-filtered listing can omit runs already completed in the recent page (HS2-C7WNH7).
-  const green = listGreenRun() ?? listGreenRun(['--status', 'success']);
+  const green =
+    runId === undefined ? (listGreenRun() ?? listGreenRun(['--status', 'success'])) : exactGreenRun(runId, branch, run);
   if (!green) return { green: null, covers: null, waiting: [] };
 
   const coverage = covers ? isCovered(covers, green.headSha, run) : null;
@@ -274,7 +292,7 @@ export function reportLatestRun({ branch = 'main', run = command } = {}) {
 }
 
 export function parseStatusArgs(args) {
-  const usage = 'usage: node scripts/ci-gate.mjs status [--branch <name>] [--covers <full-sha>]';
+  const usage = 'usage: node scripts/ci-gate.mjs status [--branch <name>] [--covers <full-sha> [--run <id>]]';
   if (args[0] !== 'status') throw new Error(usage);
   const options = { branch: 'main', covers: undefined };
   const seen = new Set();
@@ -284,8 +302,13 @@ export function parseStatusArgs(args) {
     seen.add(flag);
     if (flag === '--covers' && SHA.test(value)) options.covers = value;
     else if (flag === '--branch' && BRANCH.test(value) && !value.includes('..')) options.branch = value;
-    else throw new Error(usage);
+    else if (flag === '--run') {
+      const runId = Number(value);
+      if (!Number.isSafeInteger(runId) || runId <= 0 || String(runId) !== value) throw new Error(usage);
+      options.runId = runId;
+    } else throw new Error(usage);
   }
+  if (options.runId !== undefined && !options.covers) throw new Error(usage);
   return options;
 }
 
@@ -293,14 +316,20 @@ async function main(args) {
   const options = parseStatusArgs(args);
   // HS2-W4BC5Q: tell a running local Hot Sheet server about the branch's newest CI run, whatever its
   // outcome, before anything below can return early. Best effort; it never changes this command's result.
-  if (reportLatestRun({ branch: options.branch }))
+  if (options.runId === undefined && reportLatestRun({ branch: options.branch }))
     console.log(`Reported the latest ${options.branch} CI run to Hot Sheet.`);
   const result = await gateStatus(options);
   if (!result.green) {
+    if (options.runId !== undefined) {
+      console.error(`CI run ${options.runId} is ineligible as a successful ${options.branch} push gate.`);
+      process.exitCode = 1;
+      return;
+    }
     console.log(`No completed successful ${options.branch} push CI run found in the recent or success-filtered list.`);
     return;
   }
-  console.log(`Last green ${options.branch} CI: ${result.green.headSha} (run ${result.green.databaseId})`);
+  const label = options.runId === undefined ? 'Last green' : 'Verified';
+  console.log(`${label} ${options.branch} CI: ${result.green.headSha} (run ${result.green.databaseId})`);
   console.log(result.green.url);
   if (options.covers) console.log(`Covers ${options.covers}: ${result.covers}`);
   console.log('Waiting final_testing tickets with an explicit CI gate commit:');
