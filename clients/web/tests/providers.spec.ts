@@ -36459,7 +36459,7 @@ test('keeps a ticket view chosen during a held activation refresh when the sessi
   await expect(queue).not.toHaveAttribute('aria-current', 'page');
 });
 
-test('keeps a ticket selected between the session restores of a project activated twice while it opens (HS2-CN0CS7)', async ({
+test('activates a project the startup reveal finds still opening only once, keeping the selection (HS2-CN0CS7, HS2-A3J61P)', async ({
   page,
 }) => {
   // The project has a parked session with nothing selected.
@@ -36470,8 +36470,13 @@ test('keeps a ticket selected between the session restores of a project activate
     );
   });
   await mockProject(page);
+  const listReads: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && /\/checkouts\/[^/]+\/tickets$/.test(new URL(request.url()).pathname))
+      listReads.push(request.url());
+  });
   // Hold the startup remote-tab restore and the opening project's wiring, so the startup's
-  // "reveal a tab when idle" step activates the project while its own open is still wiring it.
+  // "reveal a tab when idle" step runs while the project's own open is still wiring it.
   const held = new Map<string, Route>();
   await page.route('**/__hotsheet/remotes/selected-projects', (route) => {
     held.set('remotes', route);
@@ -36487,26 +36492,31 @@ test('keeps a ticket selected between the session restores of a project activate
   await page.getByRole('button', { name: 'Local Project' }).click();
   await page.getByRole('button', { name: 'Open Project', exact: true }).last().click();
   await expect.poll(() => held.has('automation')).toBe(true);
-  // The first activation: startup reveals the wired tab and restores its parked session.
-  const firstList = ticketListLoaded(page);
-  await held.get('remotes')!.fulfill({ json: [] });
-  await firstList;
+  // HS2-A3J61P: the startup reveal leaves a project that is still opening to its own open, so
+  // releasing it activates nothing yet.
   let network = trackNetworkQuietExceptChangePolls(page);
+  await held.get('remotes')!.fulfill({ json: [] });
   await network.quiet();
-  // The user selects a ticket between the two activations.
+  expect(listReads).toHaveLength(0);
+  // The open finishes wiring and activates the project once.
+  const firstList = ticketListLoaded(page);
+  network = trackNetworkQuietExceptChangePolls(page);
+  await held.get('automation')!.fallback();
+  await firstList;
+  await network.quiet();
+  expect(listReads).toHaveLength(1);
+  // A ticket the user selects after the single activation stays selected; no second restore of
+  // the parked empty session replaces it (HS2-CN0CS7).
   const inspector = page.locator('#app-right-rail'),
     selected = page.getByRole('option', { name: /^HS2-DEMO01: / });
   await page.getByText('Use real project tickets').click();
   await expect(selected).toHaveAttribute('aria-selected', 'true');
-  await expect(inspector.getByRole('button', { name: 'Open Ticket Reader' })).toBeVisible();
-  // The open finishes wiring and activates the project again; its session restore runs after the
-  // refresh. It must keep the user's ticket, not the parked empty selection.
   network = trackNetworkQuietExceptChangePolls(page);
-  await held.get('automation')!.fallback();
   await network.quiet();
   await expect(selected).toHaveAttribute('aria-selected', 'true');
   await expect(inspector.getByRole('button', { name: 'Open Ticket Reader' })).toBeVisible();
   await expect(inspector.getByText('Select a ticket to see and edit its details')).toHaveCount(0);
+  expect(listReads).toHaveLength(1);
 });
 
 test('reorders project and terminal tabs while preserving project order and complete keyboard focus', async ({
