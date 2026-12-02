@@ -15,6 +15,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -23,7 +24,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -223,39 +223,131 @@ function stableHookCliCurrent(stable: string, sourceDigest: string): boolean {
   }
 }
 
-/** Keep a production host on the artifacts it selected at launch while working builds replace dist/ and target/. */
+/** The directory under the machine home that holds production host snapshots (HS2-CDSDSR). */
+export const LOCAL_HOST_SNAPSHOTS_DIR = 'local-host-snapshots';
+const SNAPSHOT_PREFIX = 'host-';
+const SNAPSHOT_OWNER_FILE = '.owner.json';
+/** An ownerless snapshot younger than this may still be copying, so pruning leaves it alone. */
+const OWNERLESS_GRACE_MS = 10 * 60 * 1000;
+
+function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * Release a snapshot's copied build and binaries. Sessions opened before a setup refresh may still
+ * hold the snapshot's CLI path, so when the stable hook CLI exists that path becomes a small alias to
+ * it, which keeps their next hook working after the host has exited. Otherwise the whole snapshot goes.
+ */
+function retireLocalHostSnapshot(snapshotRoot: string, stable: string | undefined, platform: NodeJS.Platform): void {
+  const pinnedCli = resolve(snapshotRoot, 'bin', executableName('hotsheet-cli', platform));
+  if (stable && existsSync(stable) && existsSync(pinnedCli)) {
+    const alias = resolve(snapshotRoot, 'bin/.hook-cli-alias');
+    try {
+      symlinkSync(stable, alias);
+      renameSync(alias, pinnedCli);
+    } catch {
+      rmSync(alias, { force: true });
+      // Keep the copied CLI if this platform cannot replace an open executable.
+    }
+    rmSync(resolve(snapshotRoot, 'dist'), { recursive: true, force: true });
+    for (const name of Object.values(HOST_BINARIES)) {
+      if (name !== 'hotsheet-cli')
+        rmSync(resolve(snapshotRoot, 'bin', executableName(name, platform)), { force: true });
+    }
+    rmSync(resolve(snapshotRoot, SNAPSHOT_OWNER_FILE), { force: true });
+    return;
+  }
+  rmSync(snapshotRoot, { recursive: true, force: true });
+}
+
+function readStableHookCli(snapshotRoot: string): string | undefined {
+  try {
+    return nonBlank(readFileSync(resolve(snapshotRoot, 'bin/.stable-hook-cli'), 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Retire snapshots whose owning host has exited without disposing them (a crash or a kill). Their
+ * copies sit outside the OS temporary directory, so nothing else reclaims them; a live host's
+ * snapshot is never touched. Returns the retired snapshot roots.
+ */
+export function pruneOrphanedLocalHostSnapshots(
+  machineHome: string,
+  {
+    isAlive = processIsAlive,
+    now = Date.now(),
+    platform = process.platform,
+  }: { isAlive?: (pid: number) => boolean; now?: number; platform?: NodeJS.Platform } = {},
+): string[] {
+  const parent = resolve(machineHome, LOCAL_HOST_SNAPSHOTS_DIR);
+  let entries: string[];
+  try {
+    entries = readdirSync(parent);
+  } catch {
+    return [];
+  }
+  const retired: string[] = [];
+  for (const name of entries) {
+    if (!name.startsWith(SNAPSHOT_PREFIX)) continue;
+    const snapshotRoot = resolve(parent, name);
+    // An already retired snapshot keeps only its CLI alias.
+    if (!existsSync(resolve(snapshotRoot, 'dist'))) continue;
+    let owner: unknown;
+    try {
+      const record = parseJson(readFileSync(resolve(snapshotRoot, SNAPSHOT_OWNER_FILE), 'utf8'));
+      owner = isRecord(record) ? record.pid : undefined;
+    } catch {
+      owner = undefined;
+    }
+    let keep: boolean;
+    try {
+      keep =
+        typeof owner === 'number' && Number.isInteger(owner)
+          ? isAlive(owner)
+          : now - statSync(snapshotRoot).mtimeMs < OWNERLESS_GRACE_MS;
+    } catch {
+      continue;
+    }
+    if (keep) continue;
+    retireLocalHostSnapshot(snapshotRoot, readStableHookCli(snapshotRoot), platform);
+    retired.push(snapshotRoot);
+  }
+  return retired;
+}
+
+/**
+ * Keep a production host on the artifacts it selected at launch while working builds replace dist/ and
+ * target/. The snapshot lives under the machine home, never the OS temporary directory (HS2-CDSDSR):
+ * age-based temporary-file cleanup (including macOS's daily `$TMPDIR` sweep) deleted a live host's
+ * snapshot, after which it answered 404 for every page. The snapshot records its owning process, and
+ * each start retires the snapshots of hosts that exited without disposing theirs.
+ */
 export function snapshotLocalHostArtifacts(
   distRoot: string,
   binaryEnvironment: Record<string, string>,
   machineHome: string,
   signSnapshot: typeof signMacOSSnapshotIfConfigured = signMacOSSnapshotIfConfigured,
   platform = process.platform,
+  ownerPid = process.pid,
 ): { distRoot: string; environment: Record<string, string>; dispose: () => void } {
-  const snapshotRoot = mkdtempSync(resolve(tmpdir(), 'hotsheet-local-host-')),
+  pruneOrphanedLocalHostSnapshots(machineHome, { platform });
+  const parent = resolve(machineHome, LOCAL_HOST_SNAPSHOTS_DIR);
+  mkdirSync(parent, { recursive: true });
+  const snapshotRoot = mkdtempSync(resolve(parent, SNAPSHOT_PREFIX)),
     environment = { ...binaryEnvironment },
     dispose = () => {
-      const stable = nonBlank(environment.HOTSHEET_HOOK_CLI_BIN),
-        pinnedCli = resolve(snapshotRoot, 'bin', executableName('hotsheet-cli', platform));
-      if (stable && existsSync(stable) && existsSync(pinnedCli)) {
-        // Sessions opened before a setup refresh may still hold this snapshot path. Leave a
-        // small alias so their next hook continues working after the host has exited.
-        const alias = resolve(snapshotRoot, 'bin/.hook-cli-alias');
-        try {
-          symlinkSync(stable, alias);
-          renameSync(alias, pinnedCli);
-        } catch {
-          rmSync(alias, { force: true });
-          // Keep the copied CLI if this platform cannot replace an open executable.
-        }
-        rmSync(resolve(snapshotRoot, 'dist'), { recursive: true, force: true });
-        for (const name of Object.values(HOST_BINARIES)) {
-          if (name !== 'hotsheet-cli')
-            rmSync(resolve(snapshotRoot, 'bin', executableName(name, platform)), { force: true });
-        }
-        return;
-      }
-      rmSync(snapshotRoot, { recursive: true, force: true });
+      retireLocalHostSnapshot(snapshotRoot, nonBlank(environment.HOTSHEET_HOOK_CLI_BIN), platform);
     };
+  // Record the owner first, so a concurrent start never mistakes a snapshot being copied for an orphan.
+  writeFileSync(resolve(snapshotRoot, SNAPSHOT_OWNER_FILE), JSON.stringify({ pid: ownerPid }));
   try {
     const pinnedDistRoot = resolve(snapshotRoot, 'dist');
     cpSync(distRoot, pinnedDistRoot, { recursive: true, dereference: true });
@@ -301,6 +393,28 @@ export function snapshotLocalHostArtifacts(
     dispose();
     throw error;
   }
+}
+
+/**
+ * Answer page and asset requests with an explicit 503 once the served build's `index.html` is gone, such
+ * as a snapshot removed while the host runs (HS2-CDSDSR). Serving on would answer every page with a bare
+ * 404 that looks like a routing defect. The message names the missing build and the restart that fixes
+ * it, and the host logs it once.
+ */
+export function missingBuildGuard(distRoot: string, log: (message: string) => void = console.error): MiddlewareHandler {
+  let reported = false;
+  return async (context, next) => {
+    if (existsSync(resolve(distRoot, 'index.html'))) {
+      await next();
+      return;
+    }
+    const message = `Hot Sheet's client build at ${distRoot} is missing; it was removed while this host was running. Restart the host (\`npm run prod\` in clients/web) to serve a current build.`;
+    if (!reported) {
+      reported = true;
+      log(message);
+    }
+    return context.text(message, 503, { 'Cache-Control': 'no-store' });
+  };
 }
 
 /** Set `Cache-Control` on a successful response produced by the handlers after this middleware. */
@@ -387,6 +501,8 @@ export function createLocalHostApp(
     headers.delete('content-length');
     context.res = new Response(stampBrowserAuthMode(await context.res.text()), { status: context.res.status, headers });
   });
+  // HS2-CDSDSR: a pinned build that disappears while the host runs is reported, not answered with 404.
+  app.use('*', missingBuildGuard(distRoot));
   // Hashed build assets never change for a given URL; the application document always revalidates.
   app.use('/assets/*', cacheControl('public, max-age=31536000, immutable'));
   app.use('/assets/*', serveStatic({ root: distRoot }));

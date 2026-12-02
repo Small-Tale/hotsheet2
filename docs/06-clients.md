@@ -842,10 +842,17 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   build; `prod:rebuild` is the production host's own deliberate relaunch and passes
   `--force`. A pinned server whose production host has exited stays protected until a forced stop.
   That selected revision stays pinned for the host's lifetime: at startup the host copies
-  its client bundle and selected local executables into a private temporary snapshot, then
-  serves and launches from that snapshot. Later source edits and working builds cannot
-  change a fresh browser's client bundle or the binary used for a server restart. The
-  snapshot is removed when the host stops. An explicit rebuild/relaunch selects the new
+  its client bundle and selected local executables into a private snapshot under the
+  machine home (`<HOTSHEET_HOME>/local-host-snapshots/host-*`), then serves and launches
+  from that snapshot. Later source edits and working builds cannot change a fresh browser's
+  client bundle or the binary used for a server restart. The snapshot is removed when the
+  host stops. It never lives in the OS temporary directory, where age-based cleanup
+  (including macOS's daily `$TMPDIR` sweep and temporary-file passes) deleted a running
+  host's snapshot so every page answered 404 (HS2-CDSDSR). Each snapshot records its owning
+  process in `.owner.json`, and each host start retires the snapshots of hosts that exited
+  without removing theirs, keeping only the CLI alias open sessions may still name. If the
+  served build disappears anyway, pages and assets answer 503 with the missing path and the
+  restart step, and the host logs it once. An explicit rebuild/relaunch selects the new
   source revision (HS2-EFEWSC, HS2-6VQ5RV). Setup templates edited in the checkout after
   startup likewise wait for the relaunch: project open skips the setup refresh silently
   instead of showing a setup banner on every refresh or device (HS2-6VQ5RV). The MCP shim is not snapshotted: AI-tool

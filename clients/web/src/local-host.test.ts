@@ -1,8 +1,8 @@
 import { once } from 'node:events';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,7 +16,10 @@ import {
   clientReadyFile,
   createLocalHostApp,
   desktopStorageDirectoryFrom,
+  LOCAL_HOST_SNAPSHOTS_DIR,
   mcpBinaryEnvironment,
+  missingBuildGuard,
+  pruneOrphanedLocalHostSnapshots,
   releaseBinaryEnvironment,
   REVISION_PROBE_CEILING_MS,
   snapshotLocalHostArtifacts,
@@ -665,6 +668,112 @@ describe('pinned production artifacts (HS2-6VQ5RV)', () => {
       for (const snapshot of [first, second]) {
         if (snapshot) await rm(resolve(snapshot.distRoot, '..'), { recursive: true, force: true });
       }
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('production host snapshot survives temporary-file cleanup (HS2-CDSDSR)', () => {
+  const cliName = `hotsheet-cli${process.platform === 'win32' ? '.exe' : ''}`;
+  async function fixture(prefix: string) {
+    const root = await mkdtemp(resolve(tmpdir(), prefix)),
+      dist = resolve(root, 'dist'),
+      cli = resolve(root, 'hotsheet-cli'),
+      server = resolve(root, 'hotsheet-server'),
+      home = resolve(root, 'home');
+    await mkdir(dist);
+    await writeFile(resolve(dist, 'index.html'), '<title>pinned</title>');
+    await writeFile(cli, 'cli');
+    await writeFile(server, 'server');
+    return { root, dist, cli, server, home };
+  }
+
+  it('pins the build under the machine home with its owner, never in the OS temporary directory', async () => {
+    const { root, dist, cli, server, home } = await fixture('hs-snapshot-home-');
+    try {
+      const snapshot = snapshotLocalHostArtifacts(
+        dist,
+        { HOTSHEET_CLI_BIN: cli, HOTSHEET_SERVER_BIN: server },
+        home,
+        () => undefined,
+        process.platform,
+        4242,
+      );
+      const snapshotRoot = dirname(snapshot.distRoot);
+      expect(dirname(snapshotRoot)).toBe(resolve(home, LOCAL_HOST_SNAPSHOTS_DIR));
+      expect(relative(tmpdir(), snapshotRoot).startsWith('..') || snapshotRoot.startsWith(root)).toBe(true);
+      expect(JSON.parse(readFileSync(resolve(snapshotRoot, '.owner.json'), 'utf8'))).toEqual({ pid: 4242 });
+      expect(dirname(snapshot.environment.HOTSHEET_SERVER_BIN)).toBe(resolve(snapshotRoot, 'bin'));
+      snapshot.dispose();
+      // The disposed snapshot keeps only the hook CLI alias.
+      expect(existsSync(snapshot.distRoot)).toBe(false);
+      expect(existsSync(resolve(snapshotRoot, '.owner.json'))).toBe(false);
+      expect(readFileSync(resolve(snapshotRoot, 'bin', cliName), 'utf8')).toBe('cli');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('retires snapshots of exited hosts at the next start and keeps live and starting ones', async () => {
+    const { root, dist, cli, server, home } = await fixture('hs-snapshot-prune-');
+    try {
+      // Every start prunes with the real process table, so each host is started as this live test
+      // process and its owner record is rewritten afterwards.
+      const start = () =>
+        snapshotLocalHostArtifacts(dist, { HOTSHEET_CLI_BIN: cli, HOTSHEET_SERVER_BIN: server }, home, () => undefined);
+      const live = start(),
+        crashed = start(),
+        ownerless = start(),
+        starting = start();
+      const rootOf = (snapshot: ReturnType<typeof start>) => dirname(snapshot.distRoot);
+      await writeFile(resolve(rootOf(live), '.owner.json'), JSON.stringify({ pid: 101 }));
+      await writeFile(resolve(rootOf(crashed), '.owner.json'), JSON.stringify({ pid: 202 }));
+      await rm(resolve(rootOf(ownerless), '.owner.json'));
+      await rm(resolve(rootOf(starting), '.owner.json'));
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      utimesSync(rootOf(ownerless), hourAgo, hourAgo);
+      const retired = pruneOrphanedLocalHostSnapshots(home, { isAlive: (pid) => pid === 101 });
+      expect(retired.sort()).toEqual([rootOf(crashed), rootOf(ownerless)].sort());
+      // The live host and a snapshot still being copied keep everything.
+      expect(readFileSync(resolve(live.distRoot, 'index.html'), 'utf8')).toContain('pinned');
+      expect(existsSync(starting.distRoot)).toBe(true);
+      // A retired snapshot drops its build and server but keeps the CLI alias for open sessions.
+      expect(existsSync(crashed.distRoot)).toBe(false);
+      expect(existsSync(crashed.environment.HOTSHEET_SERVER_BIN)).toBe(false);
+      expect(readFileSync(crashed.environment.HOTSHEET_CLI_BIN, 'utf8')).toBe('cli');
+      // Already retired snapshots are skipped by later starts.
+      expect(pruneOrphanedLocalHostSnapshots(home, { isAlive: (pid) => pid === 101 })).toEqual([]);
+      expect(readdirSync(resolve(home, LOCAL_HOST_SNAPSHOTS_DIR))).toHaveLength(4);
+      for (const snapshot of [live, starting]) snapshot.dispose();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('answers 503 with the recovery step once the served build is removed', async () => {
+    const { root, dist } = await fixture('hs-snapshot-missing-');
+    try {
+      const logged: string[] = [];
+      const app = new Hono();
+      app.use(
+        '*',
+        missingBuildGuard(dist, (message) => logged.push(message)),
+      );
+      app.get('*', (context) => context.text('page'));
+      expect((await app.request('/')).status).toBe(200);
+      await rm(dist, { recursive: true });
+      for (const path of ['/', '/assets/app.js', '/tickets/HS2-1']) {
+        const response = await app.request(path);
+        expect(response.status).toBe(503);
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(await response.text()).toContain('npm run prod');
+      }
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toContain(dist);
+      // The shipped host app routes pages through the guard.
+      const host = createLocalHostApp(dist, new Hono());
+      expect((await host.request('/')).status).toBe(503);
+    } finally {
       await rm(root, { recursive: true, force: true });
     }
   });

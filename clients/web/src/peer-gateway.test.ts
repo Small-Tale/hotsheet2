@@ -1,10 +1,11 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { Hono } from 'hono';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 
 import { createLocalHostApp } from './local-host';
@@ -31,8 +32,16 @@ function rustSources(directory: string): string[] {
   });
 }
 
+// A synthetic client build, so a path the gateway leaves alone reaches the host's own static routes
+// (a missing build would answer 503 instead, HS2-CDSDSR).
+const DIST = mkdtempSync(join(tmpdir(), 'hs-peer-gateway-dist-'));
+writeFileSync(join(DIST, 'index.html'), '<title>synthetic client</title>');
+afterAll(() => {
+  rmSync(DIST, { recursive: true, force: true });
+});
+
 function host(forward: typeof fetch, resolveServer = async () => SERVER) {
-  return createLocalHostApp('/nonexistent-synthetic-dist', new Hono(), undefined, peerGateway(resolveServer, forward));
+  return createLocalHostApp(DIST, new Hono(), undefined, peerGateway(resolveServer, forward));
 }
 
 describe('HS2-H4REBS peer gateway', () => {
@@ -100,10 +109,13 @@ describe('HS2-H4REBS peer gateway', () => {
 
   it('stays out of the way on a local-mode host and for application paths', async () => {
     const forward = vi.fn<typeof fetch>();
-    expect((await host(forward).request('/remote-identity')).status).toBe(404);
+    // Unforwarded paths get the host's own answers: the client document for an application route,
+    // and 404 for a missing hashed asset.
+    const page = async (path: string) => (await host(forward).request(path)).text();
+    expect(await page('/remote-identity')).toContain('synthetic client');
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
-    for (const path of ['/', '/assets/missing.js', '/__hotsheet/remotes'])
-      expect((await host(forward).request(path)).status, path).toBe(404);
+    for (const path of ['/', '/__hotsheet/remotes']) expect(await page(path), path).toContain('synthetic client');
+    expect((await host(forward).request('/assets/missing.js')).status).toBe(404);
     expect(forward).not.toHaveBeenCalled();
   });
 
