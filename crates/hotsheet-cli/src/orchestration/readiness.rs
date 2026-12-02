@@ -12,16 +12,18 @@ use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
     AuditOutcome, AuditRecord, GateFacts, GateFilter, GateRequirement, MAX_STEP_RESOURCES,
-    MilestoneKey, MilestoneRule, MilestoneSeen, MilestoneUpdate, NewPlanStep, PlanFacts,
-    PlanRegistry, PlanStep, Prerequisite, ProvisionalStanding, ReadinessError, ReadinessLevel,
-    ReadinessReason, ResourceNeed, RunEvent, RunEventJournal, RunEventKind, RunEventSource,
-    RunTarget, RunTicket, RunUnreachable, StepReadiness, StepRequirements, TargetAction,
-    TargetOpError, TicketFacts, TicketKey, TicketSeen, TicketUpdate, ValidationRegistry,
-    evaluate_plan, summarize, ticket_key, validate_milestone_request, validate_needs,
+    MilestoneFacts, MilestoneKey, MilestoneRule, MilestoneSeen, MilestoneUpdate, NewPlanStep,
+    PlanFacts, PlanRegistry, PlanStep, Prerequisite, ProvisionalStanding, ReadinessError,
+    ReadinessLevel, ReadinessReason, ResourceNeed, RunEvent, RunEventJournal, RunEventKind,
+    RunEventSource, RunTarget, RunTicket, RunUnreachable, StepReadiness, StepRequirements,
+    TargetAction, TargetOpError, TicketFacts, TicketKey, TicketSeen, TicketUpdate,
+    ValidationRegistry, evaluate_plan, summarize, ticket_key, validate_milestone_request,
+    validate_needs,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::milestone_speculation::MilestoneScope;
 use super::runs::{field_ms, text};
 use super::tickets::{identifier, native, timestamp};
 use super::*;
@@ -382,18 +384,25 @@ impl OrchestrationRuntime {
     }
 
     /// Everything evaluation reads, from this machine's records alone.
-    fn plan_facts(
+    pub(super) fn plan_facts(
         &self,
         plan: &PlanRegistry,
         owner_id: &str,
         steps: &[PlanStep],
         now_ms: u64,
+        scope: Option<&MilestoneScope>,
     ) -> Result<PlanFacts, OrchestrationError> {
         // HS2-SHH7WW: a ticket reached through several sites of one project has the
         // facts of every site: reads, runs and gates are joined by project.
         let sites = plan.sites(owner_id)?;
+        let runs = self.runs().list(owner_id, false)?;
         let mut facts = PlanFacts {
             sites: sites.clone(),
+            speculation_held: self
+                .held_milestone_tickets(owner_id)?
+                .iter()
+                .map(|target| sites.ticket_key(target))
+                .collect(),
             ..PlanFacts::default()
         };
         let mut stored: BTreeMap<TicketKey, TicketFacts> = BTreeMap::new();
@@ -407,13 +416,30 @@ impl OrchestrationRuntime {
         }
         // HS2-2CR7H3: each milestone's last read; its members are read like named
         // tickets below, from the milestone's read and any run on them.
-        let mut members: Vec<(RunTarget, TicketFacts)> = Vec::new();
         for record in plan.milestones(owner_id)? {
-            if let Some(seen) = &record.facts.observed {
+            facts.milestones.insert(
+                (record.target_id.clone(), record.milestone_id.clone()),
+                record.facts,
+            );
+        }
+        if let Some(scope) = scope {
+            for (key, read) in scope.registries() {
+                facts.milestones.insert(
+                    key.clone(),
+                    MilestoneFacts {
+                        observed: Some(read.registry.clone()),
+                        unreachable: None,
+                    },
+                );
+            }
+        }
+        let mut members: Vec<(RunTarget, TicketFacts)> = Vec::new();
+        for ((target_id, _), known) in &facts.milestones {
+            if let Some(seen) = &known.observed {
                 for member in &seen.members {
                     members.push((
                         RunTarget {
-                            target_id: record.target_id.clone(),
+                            target_id: target_id.clone(),
                             connection_id: member.connection_id.clone(),
                             native_id: member.native_id.clone(),
                         },
@@ -429,17 +455,12 @@ impl OrchestrationRuntime {
                                 slug: member.slug.clone(),
                                 due: None,
                             }),
-                            unreachable: record.facts.unreachable.clone(),
+                            unreachable: known.unreachable.clone(),
                         },
                     ));
                 }
             }
-            facts.milestones.insert(
-                (record.target_id.clone(), record.milestone_id.clone()),
-                record.facts,
-            );
         }
-        let runs = self.runs().list(owner_id, false)?;
         // Standing gates only: a superseded link counts for nothing (§26.13).
         let gates = self.gate_summary(owner_id, &GateFilter::default())?.gates;
         let of = |keep: &dyn Fn(&hotsheet_ticketing::orchestration::Gate) -> bool| {
@@ -515,6 +536,17 @@ impl OrchestrationRuntime {
             }
             facts.tickets.insert(key, known);
         }
+        if let Some(scope) = scope {
+            for (key, seen) in scope.members() {
+                facts.tickets.insert(
+                    key.clone(),
+                    TicketFacts {
+                        observed: Some(seen.clone()),
+                        unreachable: None,
+                    },
+                );
+            }
+        }
         for step in steps {
             for prerequisite in &step.prerequisites {
                 if let Prerequisite::Ticket {
@@ -586,7 +618,7 @@ impl OrchestrationRuntime {
         if live {
             self.arm_lapse_timer(owner_id, now_ms);
         }
-        let facts = self.plan_facts(plan, owner_id, &steps, now_ms)?;
+        let facts = self.plan_facts(plan, owner_id, &steps, now_ms, None)?;
         let answers = evaluate_plan(&steps, &facts);
         // HS2-JSF985: both are empty while the policy does not opt in.
         let (mut standings, mut work) = self.provisional_annotations(owner_id, &answers, &facts)?;
@@ -1071,6 +1103,7 @@ impl OrchestrationRuntime {
                 .ok_or(OrchestrationError::Readiness(ReadinessError::StepNotFound));
         }
         let published = self.readiness_publish(owner_id, tx.clock.now_ms());
+        self.provisional_milestone_follow(owner_id, None, tx);
         // HS2-1JFVCJ: wake a running scheduler only once the step's readiness event is
         // in the run event stream. Woken first, its pass read the new step from the
         // plan as a `signal` before the event existed, and the `event` pass the event
@@ -1149,6 +1182,7 @@ impl OrchestrationRuntime {
         )?;
         self.readiness_withdrawn(owner_id, &step.step_id, tx.clock.now_ms());
         self.readiness_reevaluate(owner_id, tx.clock.now_ms());
+        self.provisional_milestone_follow(owner_id, None, tx);
         Ok(step)
     }
 
@@ -1346,6 +1380,7 @@ impl OrchestrationRuntime {
                     .collect::<Vec<_>>()
             })
             .collect();
+        targets.extend(self.milestone_watch_targets(owner_id).into_keys());
         targets.sort();
         targets.dedup();
         targets
@@ -1453,6 +1488,7 @@ impl OrchestrationRuntime {
         {
             return Ok(None);
         }
+        self.guard_milestone_operation(owner_id, &step.step_id, operation_id)?;
         let now_ms = tx.clock.now_ms();
         self.plan().observe(
             owner_id,
@@ -1470,6 +1506,9 @@ impl OrchestrationRuntime {
         self.readiness_reevaluate(owner_id, now_ms);
         let view = self.readiness(owner_id, &step.step_id, tx)?;
         let Some(refusal) = view.readiness.level.refusal() else {
+            if view.readiness.level == ReadinessLevel::Confirmed {
+                self.record_milestone_replacement(owner_id, &step, operation_id, actor, tx)?;
+            }
             return Ok(None);
         };
         if !override_readiness {

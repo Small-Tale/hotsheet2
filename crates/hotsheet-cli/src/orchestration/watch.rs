@@ -256,6 +256,7 @@ impl OrchestrationRuntime {
             .find_map(supervisor)
             .or_else(|| sessions.iter().find_map(session_supervisor))
             .or(planner)
+            .or_else(|| self.milestone_watch_targets(owner_id).remove(target_id))
             .or_else(|| replanner.clone())
             .or_else(|| trigger_reader.clone())
             .or_else(|| {
@@ -324,6 +325,9 @@ impl OrchestrationRuntime {
             ) {
                 Ok(authorized) => state.authorized = Some((authorized, now_ms)),
                 Err(_) => {
+                    if !state.reconnecting {
+                        self.note_milestone_target_unreachable(owner_id, target_id, tx);
+                    }
                     state.authorized = None;
                     state.reconnecting = true;
                     reconcile(&all, &mut step, tx);
@@ -355,6 +359,9 @@ impl OrchestrationRuntime {
             Ok(page) => page,
             Err(_) => {
                 // Keep the cursor: the next successful request replays what was missed.
+                if !state.reconnecting {
+                    self.note_milestone_target_unreachable(owner_id, target_id, tx);
+                }
                 state.authorized = None;
                 state.reconnecting = true;
                 reconcile(&all, &mut step, tx);
@@ -475,6 +482,11 @@ impl OrchestrationRuntime {
                 self.readiness_reevaluate(owner_id, tx.clock.now_ms());
                 step.refreshed += count;
             }
+        }
+        if (caught_up || page.milestones_changed || !page.events.is_empty())
+            && self.provisional_milestone_follow(owner_id, Some(target_id), tx)
+        {
+            self.sync_confirmed_milestone_runs(owner_id, tx);
         }
         // HS2-BQN0M5: a new or reopened ticket no step names re-plans the default goal.
         // After a handshake, an overflow or a reconnect nothing says which are new: the

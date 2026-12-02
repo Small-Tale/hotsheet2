@@ -205,6 +205,27 @@ impl MilestoneSeen {
         }
         Ok(())
     }
+
+    /// Return the complete list, ordered by exact target, connection and native ID.
+    /// A caller still needs to check source availability and the registry rule.
+    pub fn qualified_members(&self, target_id: &str) -> Option<Vec<TicketKey>> {
+        if self.member_count as usize > MAX_MILESTONE_MEMBERS || self.validate().is_err() {
+            return None;
+        }
+        let mut members: Vec<_> = self
+            .members
+            .iter()
+            .map(|member| {
+                (
+                    target_id.to_owned(),
+                    member.connection_id.clone(),
+                    member.native_id.clone(),
+                )
+            })
+            .collect();
+        members.sort_unstable();
+        Some(members)
+    }
 }
 
 /// HS2-2CR7H3: the last confirmed read of one milestone and whether it can still be
@@ -308,22 +329,7 @@ impl Prerequisite {
                     .milestones
                     .get(&(target_id.clone(), milestone_id.clone()))
                     .and_then(|known| known.observed.as_ref())
-                    .filter(|seen| {
-                        seen.member_count as usize <= MAX_MILESTONE_MEMBERS
-                            && seen.validate().is_ok()
-                    })
-                    .map(|seen| {
-                        seen.members
-                            .iter()
-                            .map(|member| {
-                                (
-                                    target_id.clone(),
-                                    member.connection_id.clone(),
-                                    member.native_id.clone(),
-                                )
-                            })
-                            .collect()
-                    })
+                    .and_then(|seen| seen.qualified_members(target_id))
                     .unwrap_or_default(),
             },
         }
@@ -471,7 +477,7 @@ impl TicketFacts {
     }
 
     /// The read that can be relied on now, or the code of why none can.
-    fn fresh(&self) -> Result<&TicketSeen, &'static str> {
+    pub(super) fn fresh(&self) -> Result<&TicketSeen, &'static str> {
         match (&self.unreachable, &self.observed) {
             (Some(_), _) => Err("target_unreachable"),
             (None, None) => Err("not_observed"),
@@ -526,6 +532,8 @@ pub struct PlanFacts {
     pub tickets: BTreeMap<TicketKey, TicketFacts>,
     /// Tickets an unfinished run stands on.
     pub active: BTreeSet<TicketKey>,
+    /// Canonical target tickets whose current milestone-backed work is still held.
+    pub speculation_held: BTreeSet<TicketKey>,
     /// The gates of the latest run on a ticket.
     pub gates: BTreeMap<TicketKey, GateFacts>,
     /// The gates of one commit for a qualified target ticket.
@@ -714,6 +722,9 @@ fn ticket_verdict(
     commit: Option<&String>,
     facts: &PlanFacts,
 ) -> Verdict {
+    if facts.speculation_held.contains(&facts.sites.canonical(key)) {
+        return Verdict::Blocked("prerequisite_speculation_held");
+    }
     let seen = match facts.tickets.get(key).map(TicketFacts::fresh) {
         None => return Verdict::Stale("not_observed"),
         Some(Err(code)) => return Verdict::Stale(code),

@@ -24,7 +24,7 @@ import {
 
 import { ORCHESTRATION_ACTIONS } from '../interaction-attrs/orchestration';
 import type { BuiltAheadView } from '../orchestration-built-ahead';
-import { milestoneLabel, milestoneWaitPhrase } from '../orchestration-plan';
+import { milestoneLabel, milestoneWaitPhrase, readinessReasonText } from '../orchestration-plan';
 import {
   type GateLinkRequest,
   gateNextStep,
@@ -405,7 +405,12 @@ function stateDetail(
           {(item.waits_on?.length ?? 0) + (item.waits_on_milestones?.length ?? 0) > 0 ? (
             <ValueTable label="Prerequisites" density="compact" stackBelow="narrow">
               {(item.waits_on ?? []).map((wait) => (
-                <ValueTableRow label={wait.slug ?? wait.native_id.slice(-6)} value={sentence(wait.reason)} />
+                <ValueTableRow
+                  label={wait.slug ?? wait.native_id.slice(-6)}
+                  value={sentence(
+                    wait.reason === 'prerequisite_speculation_held' ? readinessReasonText(wait.reason) : wait.reason,
+                  )}
+                />
               ))}
               {/* HS2-2CR7H3: each milestone it waits on, worded by its rule. */}
               {(item.waits_on_milestones ?? []).map((wait) => (

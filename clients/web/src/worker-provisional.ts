@@ -79,6 +79,14 @@ export function provisionalLine(
   const bases = record.gates.map((gate) => gate.slug);
   switch (record.state) {
     case 'provisional': {
+      // HS2-VPD0ZV: member tickets must finish even after every recorded CI gate goes green.
+      if (
+        !record.basis_review_required &&
+        record.gates.length &&
+        record.gates.every((gate) => gate.result === 'green')
+      ) {
+        return { state: 'CI passed · milestone pending', stateTone: 'info' };
+      }
       const results = [...new Set(record.gates.map((gate) => RESULTS[gate.result] ?? gate.result))];
       return {
         state: `Provisional on ${bases.join(', ') || 'a prerequisite'}${results.length ? ` · ${results.join(', ')}` : ''}`,

@@ -553,6 +553,7 @@ impl OrchestrationRuntime {
             self.readiness_withdrawn(owner_id, step, now_ms);
         }
         self.readiness_reevaluate(owner_id, now_ms);
+        self.provisional_milestone_follow(owner_id, None, tx);
         self.scheduler_wake(owner_id);
         let session = self
             .plan_update_status(&owner, tx)?

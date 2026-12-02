@@ -5066,11 +5066,13 @@ projects the plan onto that rule's input and calls `blocker_readiness`.
 
 What the rule cannot know is decided first, and an unknown is a refusal:
 
-- **Milestones.** A milestone prerequisite must already hold under its own rule.
-  An unresolved milestone on the step or beneath an unresolved ticket prerequisite
-  refuses speculative work with `milestone_not_speculated` (HS2-T64RYA). A milestone
-  with provisional members still waits for the required member verdicts. The
-  `closed` rule uses the registry's completed closure.
+- **Milestones (HS2-VPD0ZV).** A provisional `members_finished` prerequisite can use
+  the current qualified tickets and gates of its members. Dispatch and scheduling
+  read the exact registry and full member tickets as `tickets_read`, including
+  nested prerequisites. The read checks every identity, opt-out tag and source.
+  Work stays ineligible when the membership cannot be confirmed or a member
+  blocks it. The `closed` rule still requires the registry's completed closure.
+  Local readiness views alone carry no fresh authority to start.
 - **Both policies.** The orchestration policy must allow speculation for the working
   target and for each prerequisite's target (`speculation.allowed`, or the target
   entry's own `speculation`). Each of those target projects must also opt in itself,
@@ -5157,6 +5159,12 @@ the step's target the answer is `readiness_provisional`, as before. With it:
    orchestration ticket gets one activity note naming the step, the operation, each
    gate and commit, and the depth, by identifiers only.
 
+Milestone-backed work also records the exact sorted member identities, relevant
+step revisions and participating targets. The same dispatch may retry with its
+proof. Another operation needs its own admission. The scheduler uses fresh
+member evidence for placement and the real dispatch guard records the proof
+before the linked session starts.
+
 A step that rests on no pending gate is dispatched and not recorded: there is nothing
 a gate result could change.
 
@@ -5184,6 +5192,19 @@ cap, limit and resource. A start is marked `provisional` with the reason
   setting. Nothing more is contacted than that.
 
 ### Ledger and gate results
+
+For milestone-backed work, a target, plan or gate event can require a new check.
+The orchestrator uses the existing target change feeds, including after a
+restart. The assignment remains held when a current read cannot be confirmed.
+The latest successful check must match the recorded plan and membership, and
+the current milestones must hold before green gates can confirm the assignment.
+The dependent ticket's reported completion leaves the run held and cannot
+satisfy a successor. A membership, plan or standing gate identity change
+requires explicit re-evaluation through readiness reopen and a fresh dispatch.
+An unresolved recovery hold survives settled-history retirement. A fresh
+assignment can take over with its own membership proof, or a confirmed
+replacement can release the hold when it finishes. The release survives run
+history retirement.
 
 Work started this way is recorded in the ledger of §26.18, `SpeculationLedger`, kept
 per owning checkout in `${HOTSHEET_HOME}/orchestration-provisional.json` (private,

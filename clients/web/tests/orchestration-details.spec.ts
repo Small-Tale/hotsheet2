@@ -510,6 +510,121 @@ async function checkBuiltAhead(page: Page, legacy: boolean) {
   }
 }
 
+test('HS2-VPD0ZV the real inspector shows and clears a successor’s milestone hold', async ({ page }) => {
+  test.setTimeout(180_000);
+  const provider = await fakeGithubActions();
+  const server = await realTicketServer({
+    env: { ...provider.env(), HOTSHEET_JOB_MONITOR_AUTOSTART: 'on' },
+    seed: async ({ store, root, env: inherited, cli }) => {
+      const env = withoutGitRepositoryEnv(inherited);
+      await execute('git', ['init', '-q', '-b', 'main'], { cwd: root, env });
+      await execute('git', ['commit', '-q', '--allow-empty', '-m', 'Synthetic base'], { cwd: root, env });
+      await execute(
+        cli,
+        ['-C', store, 'coordination', '--project', root, 'speculation-policy', '--enable', '--integration', 'parked'],
+        { cwd: root, env },
+      );
+    },
+  });
+  try {
+    const base = `/checkouts/${server.checkoutId}/orchestration`;
+    const human = { role: 'human', id: 'maintainer' };
+    await orchestrateSelf(server);
+    await send(server, 'PUT', `${base}/policy`, {
+      expected_revision: null,
+      actor: human,
+      policy: { speculation: { allowed: true }, placement: { automatic: false } },
+    });
+    const make = (title: string) => server.request<Ticket>('/tickets', 'POST', { title });
+    const goal = await make('Coordinate the synthetic release');
+    const member = await make('Finish the synthetic release member');
+    const dependent = await make('Prepare the synthetic release announcement');
+    const successor = await make('Publish the synthetic announcement');
+    const created = (await send(server, 'POST', `/checkouts/${server.checkoutId}/milestones`, {
+      title: 'Synthetic release',
+    })) as { milestone: { id: string } };
+    await server.request(`/tickets/${member.id}`, 'PATCH', { milestone: created.milestone.id });
+    const ticket = { native_id: goal.id };
+    const define = (target: Ticket, prerequisites: object[]) =>
+      send(server, 'POST', `${base}/readiness/define`, {
+        ticket,
+        target_id: TARGET,
+        connection_id: target.connection_id,
+        native_id: target.id,
+        prerequisites,
+        actor: human,
+      });
+    const dispatch = (target: Ticket, operation: string) =>
+      send(server, 'POST', `${base}/runs`, {
+        ticket,
+        target_id: TARGET,
+        connection_id: target.connection_id,
+        native_id: target.id,
+        operation_id: operation,
+        worker_id: `worker-${operation}`,
+        actor: human,
+      });
+    await define(member, []);
+    const memberRun = await dispatch(member, 'milestone-member');
+    const commit = 'd'.repeat(40);
+    provider.run(REPO, { id: 21, sha: commit, status: 'in_progress' });
+    await send(server, 'POST', `${base}/runs/${String(memberRun.run_id)}/gates`, {
+      commit,
+      repository: REPO,
+      actor: human,
+    });
+    await define(dependent, [
+      {
+        kind: 'milestone',
+        target_id: TARGET,
+        milestone_id: created.milestone.id,
+        gates: 'ci',
+      },
+    ]);
+    await define(successor, [
+      {
+        kind: 'ticket',
+        target_id: TARGET,
+        connection_id: dependent.connection_id,
+        native_id: dependent.id,
+        gates: 'none',
+      },
+    ]);
+    const run = await dispatch(dependent, 'milestone-dependent');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openOrchestration(page, server);
+    const view = page.locator('[data-orchestration-view="true"]');
+    const card = (target: Ticket) => view.locator(`[data-ticket-slug="${target.slug}"]`);
+    const inspector = page.locator('[data-orchestration-inspector]');
+    await card(member).click();
+    provider.run(REPO, { id: 21, sha: commit, status: 'completed', conclusion: 'success' });
+    await expect(inspector.locator('[data-orchestration-section="Gates"]')).toContainText('Passed', {
+      timeout: 60_000,
+    });
+    await server.request(`/tickets/${dependent.id}`, 'PATCH', { status: 'completed' });
+    await send(server, 'POST', `${base}/runs/${String(run.run_id)}/sync`, { actor: human });
+    await expect(card(dependent)).toContainText('CI passed · milestone pending');
+    await card(dependent).click();
+    await expect(inspector.locator('[data-orchestration-section="Built Ahead"]')).toContainText('CI passed');
+    await card(successor).click();
+    const prerequisites = inspector.locator('[data-orchestration-section="Prerequisites"]');
+    const reason = 'Waiting for milestone confirmation';
+    await visualPass(page, 'hs2-vpd0zv', 'successor-held', {
+      show: prerequisites,
+      check: () => expect(prerequisites).toContainText(reason),
+      atPhone: () => card(successor).click(),
+    });
+    await server.request(`/tickets/${member.id}`, 'PATCH', { status: 'completed' });
+    await expect(prerequisites).toHaveCount(0, { timeout: 30_000 });
+    await expect(inspector.locator('[data-orchestration-section="Plan"]')).toContainText('Confirmed');
+    await capture(page, 'hs2-vpd0zv', 'successor-released-1440');
+  } finally {
+    await execute(server.cli, ['job', 'watch', 'stop'], { cwd: server.root, env: server.env }).catch(() => undefined);
+    await server.stop(page);
+    await provider.close();
+  }
+});
+
 test('HS2-A7YCB2 Link Again watches a CI gate the provider kept ending, and words why it is not watched', async ({
   page,
 }) => {

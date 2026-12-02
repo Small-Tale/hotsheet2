@@ -28,9 +28,9 @@ use super::contract::valid_identifier;
 use super::readiness::{Verdict, verdict};
 use super::storage::{Storage, decode};
 use super::{
-    GateFacts, GateRequirement, GateState, ORCHESTRATION_VERSION, OrchestrationError, PlanFacts,
-    PolicyBody, Prerequisite, ReadinessLevel, StepReadiness, TargetSpeculation, TicketKey,
-    ticket_key,
+    GateFacts, GateRequirement, GateState, MilestoneRule, ORCHESTRATION_VERSION,
+    OrchestrationError, PlanFacts, PolicyBody, Prerequisite, ReadinessLevel, StepReadiness,
+    TargetSpeculation, TicketKey, ticket_key,
 };
 use crate::provisional::{
     BlockerReadiness, GateObservation, GateProbe, GateResult, OPT_OUT_TAG, SpeculationPolicy,
@@ -96,6 +96,74 @@ pub struct SpeculationInputs<'a> {
     /// Each involved target's own setting as its machine last reported it. A target
     /// that is absent is unknown, which refuses.
     pub targets: &'a BTreeMap<String, TargetSpeculation>,
+}
+
+/// Project a milestone with current, qualified registry and member facts into the
+/// ticket prerequisites the ordinary speculation rule understands. Retain the
+/// original prerequisite to check that it actually holds before confirming work.
+pub fn expand_speculative_milestone(
+    prerequisite: &Prerequisite,
+    facts: &PlanFacts,
+) -> Result<(bool, Vec<Prerequisite>), &'static str> {
+    let Prerequisite::Milestone {
+        target_id,
+        milestone_id,
+        rule,
+        gates,
+    } = prerequisite
+    else {
+        return Ok((false, vec![prerequisite.clone()]));
+    };
+    let holds = match verdict(prerequisite, facts) {
+        Verdict::Satisfied => true,
+        Verdict::Provisional(..) if *rule == MilestoneRule::MembersFinished => false,
+        Verdict::Blocked(code) | Verdict::Stale(code) => return Err(code),
+        Verdict::Provisional(..) => return Err("milestone_not_speculated"),
+    };
+    if *rule == MilestoneRule::Closed {
+        return Ok((holds, Vec::new()));
+    }
+    let members = facts
+        .milestones
+        .get(&(target_id.clone(), milestone_id.clone()))
+        .filter(|known| known.unreachable.is_none())
+        .and_then(|known| known.observed.as_ref())
+        .filter(|seen| seen.unavailable.is_empty())
+        .and_then(|seen| seen.qualified_members(target_id))
+        .ok_or("milestone_not_observed")?;
+    let mut expanded = Vec::with_capacity(members.len());
+    for key in members {
+        let opted_out = facts
+            .tickets
+            .get(&key)
+            .and_then(|known| known.fresh().ok())
+            .and_then(|seen| seen.opted_out)
+            .ok_or("opt_out_unknown")?;
+        if opted_out {
+            return Err("speculation_opted_out");
+        }
+        expanded.push(Prerequisite::Ticket {
+            target_id: key.0,
+            connection_id: key.1,
+            native_id: key.2,
+            gates: gates.unwrap_or_default(),
+            commit: None,
+        });
+    }
+    Ok((holds, expanded))
+}
+
+/// Whether a non-milestone edge still permits confirmation. Ordinary ticket
+/// speculation uses the completed gate even while closing that ticket is pending.
+pub fn speculative_prerequisite_settled(prerequisite: &Prerequisite, facts: &PlanFacts) -> bool {
+    matches!(
+        (prerequisite, verdict(prerequisite, facts)),
+        (_, Verdict::Satisfied)
+            | (
+                Prerequisite::Ticket { .. },
+                Verdict::Provisional("prerequisite_not_finished", _)
+            )
+    )
 }
 
 /// One ticket as one prerequisite sees it: the same ticket may hold for a step that
@@ -187,7 +255,7 @@ impl<'a> Projection<'a> {
                 .iter()
                 .map(|answer| {
                     (
-                        ticket_key(&answer.step.target),
+                        facts.sites.ticket_key(&answer.step.target),
                         answer.step.prerequisites.as_slice(),
                     )
                 })
@@ -245,7 +313,11 @@ impl<'a> Projection<'a> {
                 let (reachable, observation) = gate_observation(gate);
                 self.gates.insert(id, (commit, reachable, observation));
             }
-            let beneath: &[Prerequisite] = self.steps.get(&key).copied().unwrap_or(&[]);
+            let beneath: &[Prerequisite] = self
+                .steps
+                .get(&self.facts.sites.canonical(&key))
+                .copied()
+                .unwrap_or(&[]);
             let facts = self.facts;
             for other in beneath {
                 if !matches!(verdict(other, facts), Verdict::Satisfied)

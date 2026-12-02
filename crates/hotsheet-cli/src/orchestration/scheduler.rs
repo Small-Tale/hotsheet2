@@ -333,6 +333,8 @@ pub(super) struct Gathered {
     /// HS2-JSF985: the provisional rule's answer per provisional step. Empty while
     /// the policy does not opt in.
     pub(super) standings: BTreeMap<String, ProvisionalStanding>,
+    /// HS2-VPD0ZV: these starts must be recorded by the real dispatch guard.
+    pub(super) milestone_standings: BTreeSet<String>,
     /// HS2-5P112Z: the active grouping of targets into projects, for role sessions.
     pub(super) sites: hotsheet_ticketing::orchestration::ProjectSites,
 }
@@ -873,6 +875,7 @@ impl OrchestrationRuntime {
         // rule's answer for every provisional step. Nothing is read, stored or
         // decided while the policy does not opt in.
         let mut standings = BTreeMap::new();
+        let mut milestone_standings = BTreeSet::new();
         if speculates {
             let seen: Vec<_> = targets
                 .iter()
@@ -930,6 +933,31 @@ impl OrchestrationRuntime {
                 }
                 standings = read(self, tx)?;
             }
+            if actor.is_some() {
+                for item in work
+                    .iter()
+                    .filter(|item| item.level == WorkLevel::Provisional)
+                {
+                    if let Ok(step) = self.plan_step(owner_id, &item.step_id) {
+                        match self.milestone_standing(owner_id, &step, &policy, actor, tx) {
+                            Ok(Some(member_read)) => {
+                                milestone_standings.insert(item.step_id.clone());
+                                standings.insert(item.step_id.clone(), member_read.standing);
+                            }
+                            Ok(None) => {}
+                            Err(error) => {
+                                standings.insert(
+                                    item.step_id.clone(),
+                                    ProvisionalStanding {
+                                        refusal: Some(error.code().into()),
+                                        ..ProvisionalStanding::default()
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+            }
             for item in &mut work {
                 if item.level == WorkLevel::Provisional {
                     item.speculation =
@@ -947,6 +975,7 @@ impl OrchestrationRuntime {
             policy,
             revision: view.revision,
             standings,
+            milestone_standings,
             work,
             targets,
             sessions,

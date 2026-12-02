@@ -132,7 +132,11 @@ impl OrchestrationRuntime {
         let _ = self.provisional_record(
             owner_id,
             &step,
-            standing,
+            super::provisional::AdmissionEvidence {
+                standing,
+                milestone_proof: None,
+                fresh_integration: None,
+            },
             &outcome.operation_id,
             actor_id,
             tx.clock.now_ms(),
@@ -257,7 +261,12 @@ impl OrchestrationRuntime {
                 if let Some(request_id) = &allowed_once {
                     let _ = self.permission_ledger().used(request_id, tx);
                 }
-                if let Some(standing) = &provisional {
+                if let Some(standing) = &provisional
+                    && outcome
+                        .step_id
+                        .as_ref()
+                        .is_none_or(|id| !gathered.milestone_standings.contains(id))
+                {
                     self.scheduler_started_provisional(owner_id, &outcome, standing, actor_id, tx);
                 }
                 true

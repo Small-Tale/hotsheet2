@@ -18,6 +18,7 @@ const LEVELS: Readonly<Record<string, string>> = {
 /** What a reason code says about the prerequisite it names, as a phrase after the prerequisite's slug. */
 const REASONS: Readonly<Record<string, string>> = {
   prerequisite_not_finished: 'not finished yet',
+  prerequisite_speculation_held: 'waiting for milestone confirmation',
   prerequisite_ticket_missing: 'its ticket no longer exists',
   prerequisite_in_cycle: 'it is in a cycle',
   gate_pending: 'integrated; its CI is still running',

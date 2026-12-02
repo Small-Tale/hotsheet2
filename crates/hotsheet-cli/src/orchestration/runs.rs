@@ -316,6 +316,7 @@ impl OrchestrationRuntime {
         };
         let actor_id = update.actor_id.clone();
         let after = self.runs().update(owner_id, run_id, update, tx)?;
+        self.finish_milestone_replacement(owner_id, &after);
         let event = |kind, state, reason: Option<String>, at_ms, dedupe: Option<String>| RunEvent {
             at_ms,
             run_id: Some(run_id.into()),
@@ -618,16 +619,23 @@ impl OrchestrationRuntime {
             let native_id = text(&seen.ticket, "native_id")
                 .unwrap_or(&request.target.native_id)
                 .to_owned();
+            let run_target = RunTarget {
+                target_id: request.target.target_id.clone(),
+                connection_id: request.target.connection_id.clone(),
+                native_id: native_id.clone(),
+            };
+            let sites = self.project_sites(owner_id)?;
+            // A second confirmed request cannot replace recovery evidence while
+            // the first enters the registry. The source's claim still owns work.
+            let admission = self
+                .runs()
+                .admission_lock(owner_id, &sites.ticket_key(&run_target))?;
             // HS2-42TARA: planned work starts only when it is ready, or when a person
             // overrides that for this exact operation.
             ahead = self.readiness_guard(
                 owner_id,
                 &super::readiness::GuardedDispatch {
-                    target: &RunTarget {
-                        target_id: request.target.target_id.clone(),
-                        connection_id: request.target.connection_id.clone(),
-                        native_id: native_id.clone(),
-                    },
+                    target: &run_target,
                     found: &seen.ticket,
                     operation_id: &request.operation_id,
                     override_readiness: request.override_readiness,
@@ -640,11 +648,7 @@ impl OrchestrationRuntime {
             self.requirement_guard(
                 owner_id,
                 &super::readiness::RequirementDispatch {
-                    target: &RunTarget {
-                        target_id: request.target.target_id.clone(),
-                        connection_id: request.target.connection_id.clone(),
-                        native_id: native_id.clone(),
-                    },
+                    target: &run_target,
                     operation_id: &request.operation_id,
                     override_requirements: request.override_requirements,
                     checked: request.requirements_checked,
@@ -653,7 +657,6 @@ impl OrchestrationRuntime {
                 tx,
             )?;
             // HS2-SHH7WW: one active run per ticket of a project, whichever site.
-            let sites = self.project_sites(owner_id)?;
             let (run, created) = self.runs().begin_in(
                 owner_id,
                 NewRun {
@@ -662,11 +665,7 @@ impl OrchestrationRuntime {
                         connection_id: source_connection.clone(),
                         native_id: source_id.to_string(),
                     },
-                    target: RunTarget {
-                        target_id: request.target.target_id.clone(),
-                        connection_id: request.target.connection_id.clone(),
-                        native_id: native_id.clone(),
-                    },
+                    target: run_target,
                     mode,
                     worker_id: request.worker_id.clone(),
                 },
@@ -674,6 +673,7 @@ impl OrchestrationRuntime {
                 actor.and_then(|actor| actor.id.clone()),
                 tx,
             )?;
+            drop(admission);
             // HS2-EZV83C: from here the target's claim and the run record change
             // together; a sync waits rather than reading half of it.
             let _operation = self.run_lock(owner_id, &run.run_id)?;
@@ -1010,6 +1010,9 @@ impl OrchestrationRuntime {
         let _operation = self.run_lock(owner_id, run_id)?;
         let run = self.run(owner_id, run_id)?;
         if run.state.is_terminal() {
+            if self.finish_milestone_replacement(owner_id, &run) {
+                self.readiness_reevaluate(owner_id, tx.clock.now_ms());
+            }
             return Ok(run.into());
         }
         let actor_id = actor.and_then(|actor| actor.id.clone());
@@ -1094,9 +1097,21 @@ impl OrchestrationRuntime {
                 },
                 tx.clock.now_ms(),
             );
+            let held = if aligned.to == Some(RunState::Completed)
+                && self.milestone_run_pending(owner_id, &run.operation_id)?
+            {
+                self.provisional_milestone_follow(owner_id, None, tx);
+                self.milestone_run_pending(owner_id, &run.operation_id)?
+            } else {
+                false
+            };
             let update = RunUpdate {
-                to: aligned.to,
-                reason: aligned.reason.map(Into::into),
+                to: if held { None } else { aligned.to },
+                reason: if held {
+                    Some("milestone_evidence_pending".into())
+                } else {
+                    aligned.reason.map(Into::into)
+                },
                 worker_id: aligned.worker_id,
                 lease_expires_at_ms: aligned.lease_expires_at_ms,
                 ..RunUpdate::default()

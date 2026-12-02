@@ -385,12 +385,32 @@ impl RunRegistry {
         owner_checkout_id: &str,
         run_id: &str,
     ) -> Result<RunOperationGuard, OrchestrationError> {
-        valid_identifier(owner_checkout_id)?;
         valid_token(run_id)?;
-        let stripe = operation_stripe(owner_checkout_id, run_id);
+        self.lock_stripe(owner_checkout_id, "orchestration-run-operations", run_id)
+    }
+
+    /// Keep confirmed recovery admission and creating a run together for one ticket,
+    /// including when callers dispatch it through different sites.
+    pub fn admission_lock(
+        &self,
+        owner_checkout_id: &str,
+        key: &TicketKey,
+    ) -> Result<RunOperationGuard, OrchestrationError> {
+        let key = serde_json::to_string(key).map_err(|_| OrchestrationError::Corrupt)?;
+        self.lock_stripe(owner_checkout_id, "orchestration-run-admission", &key)
+    }
+
+    fn lock_stripe(
+        &self,
+        owner_checkout_id: &str,
+        directory: &str,
+        key: &str,
+    ) -> Result<RunOperationGuard, OrchestrationError> {
+        valid_identifier(owner_checkout_id)?;
+        let stripe = operation_stripe(owner_checkout_id, key);
         let storage = Storage::machine_named(
             self.storage.anchor(),
-            &format!("orchestration-run-operations/{stripe:02}.json"),
+            &format!("{directory}/{stripe:02}.json"),
         );
         let path = storage.path.clone();
         if HELD_OPERATION_LOCKS.with(|held| held.borrow().contains(&path)) {

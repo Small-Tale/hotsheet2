@@ -53,17 +53,27 @@ impl SpeculationLedger {
     /// Provisional and at-risk work is never forgotten, however many there are. A
     /// record's age is its latest event, then its key. Returns the keys forgotten.
     pub fn retire_settled(&mut self, max: usize) -> Vec<String> {
+        self.retire_settled_except(max, |_| false)
+    }
+
+    /// Keep a settled record while another workflow still depends on it.
+    pub fn retire_settled_except(
+        &mut self,
+        max: usize,
+        protected: impl Fn(&str) -> bool,
+    ) -> Vec<String> {
         if self.records.len() <= max {
             return Vec::new();
         }
         let mut settled: Vec<(i64, String)> = self
             .records
             .iter()
-            .filter(|(_, record)| {
-                matches!(
-                    record.state,
-                    SpeculationState::Confirmed | SpeculationState::Reopened
-                )
+            .filter(|(key, record)| {
+                !protected(key)
+                    && matches!(
+                        record.state,
+                        SpeculationState::Confirmed | SpeculationState::Reopened
+                    )
             })
             .map(|(key, record)| {
                 (
@@ -463,7 +473,7 @@ impl SpeculationLedger {
         now: i64,
         integrated: &dyn Fn(&str) -> bool,
     ) -> Result<Vec<SpeculationChange>> {
-        self.apply_matching(commit, None, observation, now, integrated)
+        self.apply_matching(commit, None, observation, now, integrated, &|_| true)
     }
 
     pub(crate) fn apply_qualified(
@@ -473,8 +483,9 @@ impl SpeculationLedger {
         observation: &GateObservation,
         now: i64,
         integrated: &dyn Fn(&str) -> bool,
+        applies: &dyn Fn(&str) -> bool,
     ) -> Result<Vec<SpeculationChange>> {
-        self.apply_matching(commit, Some(basis), observation, now, integrated)
+        self.apply_matching(commit, Some(basis), observation, now, integrated, applies)
     }
 
     fn apply_matching(
@@ -484,6 +495,7 @@ impl SpeculationLedger {
         observation: &GateObservation,
         now: i64,
         integrated: &dyn Fn(&str) -> bool,
+        applies: &dyn Fn(&str) -> bool,
     ) -> Result<Vec<SpeculationChange>> {
         let commit = valid_commit(commit)?;
         let run = valid_run(observation.run.as_deref())?;
@@ -491,6 +503,7 @@ impl SpeculationLedger {
         for record in self.records.values_mut() {
             if record.state == SpeculationState::Reopened
                 || (basis.is_some() && record.gates.iter().any(|g| g.qualified_basis.is_none()))
+                || !applies(&record.assignment)
             {
                 continue;
             }

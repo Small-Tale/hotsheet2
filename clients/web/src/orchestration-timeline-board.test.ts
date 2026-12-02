@@ -345,6 +345,7 @@ describe('provisional work words its ledger state as a worker’s card does (HS2
 
   it('uses the Workers view’s line for provisional, at-risk and reopened work', () => {
     expect(words('provisional', [gate('pending')])).toEqual(['Provisional on API-12 · CI running', 'info']);
+    expect(words('provisional', [gate('green')])).toEqual(['CI passed · milestone pending', 'info']);
     expect(words('at_risk', [gate('red')])).toEqual(['At risk · repair API-12 first', 'warning']);
     expect(words('reopened', [gate('red')])).toEqual(['Reopened · the fix invalidated it', 'warning']);
     // The same function, so the same words, as the Workers view.

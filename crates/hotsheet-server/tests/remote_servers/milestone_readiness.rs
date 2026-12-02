@@ -732,3 +732,150 @@ async fn hs2_2cr7h3_server_blocks_on_a_members_red_gate() {
     );
     drop(world.host);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hs2_vpd0zv_the_hosted_member_event_releases_the_run_and_its_successor() {
+    let actions = ["tickets_read", "work_start", "gates_observe"];
+    let world = World::new(&actions).await;
+    let base = format!("/checkouts/{}/orchestration", world.owner);
+    let actor = json!({"role":"human","id":"maintainer"});
+    let settings = hotsheet_ticketing::Settings::for_project(world._root.path().join("project"));
+    hotsheet_ticketing::provisional::SpeculationPolicy {
+        enabled: true,
+        integration: hotsheet_ticketing::provisional::IntegrationRule::Parked,
+        ..Default::default()
+    }
+    .write(&settings)
+    .unwrap();
+    world
+        .ok(
+            "PUT",
+            &format!("{base}/policy"),
+            json!({"expected_revision":null,"actor":actor,"policy":{
+                "targets":[{"target_id":TARGET,"actions":actions}],
+                "placement":{"automatic":false},
+                "speculation":{"allowed":true}}}),
+        )
+        .await;
+
+    let created = world
+        .ok(
+            "POST",
+            &format!("/checkouts/{}/milestones", world.owner),
+            json!({"title":"Synthetic release"}),
+        )
+        .await;
+    let milestone = created["milestone"]["id"].as_str().unwrap();
+    let member = world.ticket("Synthetic member").await;
+    world.patch(&member, json!({"milestone":milestone})).await;
+    let work = world.ticket("Synthetic dependent").await;
+    let successor = world.ticket("Synthetic successor").await;
+    let orchestration = world.ticket("Synthetic coordinator").await;
+    let dispatch = |ticket: &Value, operation: &str| {
+        json!({"actor":actor,"ticket":{"native_id":orchestration["slug"]},
+            "target_id":TARGET,"connection_id":world.connection,"native_id":ticket["slug"],
+            "operation_id":operation,"worker_id":format!("worker-{operation}")})
+    };
+    let run_member = world
+        .ok("POST", &format!("{base}/runs"), dispatch(&member, "member"))
+        .await;
+    let run_member = run_member["run_id"].as_str().unwrap();
+    let commit = "d".repeat(40);
+    let gate = world
+        .ok(
+            "POST",
+            &format!("{base}/runs/{run_member}/gates"),
+            json!({"actor":actor,"commit":commit,"repository":"example/widgets"}),
+        )
+        .await;
+    let job = gate["gate"]["watch_ref"].as_str().unwrap();
+    let (step, defined) = world
+        .define(
+            &work,
+            json!({"kind":"milestone","target_id":TARGET,"milestone_id":milestone,"gates":"ci"}),
+        )
+        .await;
+    assert_eq!(defined["level"], "provisional", "{defined}");
+    let (after, _) = world
+        .define(
+            &successor,
+            json!({"kind":"ticket","target_id":TARGET,"connection_id":world.connection,
+                "native_id":work["slug"],"gates":"none"}),
+        )
+        .await;
+    let mut dependent = dispatch(&work, "work");
+    dependent["ticket"] = defined["step"]["ticket"].clone();
+    let run_work = world.ok("POST", &format!("{base}/runs"), dependent).await;
+    let run_work = run_work["run_id"].as_str().unwrap();
+    let mut cursor = world.cursor(&step).await;
+    let (_, current) = world.plan("speculation", json!({})).await;
+    assert_eq!(current["work"][0]["held"], true, "{current}");
+
+    super::gates::judge(&world.home, &world.owner, job, "green", &commit);
+    world
+        .ok(
+            "POST",
+            &format!("{base}/runs/{run_member}/gate-sync"),
+            json!({"actor":actor}),
+        )
+        .await;
+    world.patch(&work, json!({"status":"completed"})).await;
+    let early = world
+        .ok(
+            "POST",
+            &format!("{base}/runs/{run_work}/sync"),
+            json!({"actor":actor}),
+        )
+        .await;
+    assert_ne!(early["state"], "completed", "{early}");
+    let (status, correction) = api(
+        world.router.clone(),
+        "POST",
+        &format!("{base}/runs/{run_work}/correct"),
+        json!({"actor":actor,"state":"completed","reason":"synthetic_correction"}),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{correction}");
+    assert_eq!(correction["code"], "readiness_provisional_refused");
+    let held = world.refreshed(&after).await;
+    assert_eq!(code(&held), "prerequisite_speculation_held", "{held}");
+
+    // The following fresh source event is the only thing that changes after CI.
+    let mut run_cursor = world.cursor(run_work).await;
+    world.patch(&member, json!({"status":"completed"})).await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let page = world.events(&step, cursor, 8_000).await;
+        cursor = page["cursor"].as_u64().unwrap();
+        if page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["kind"] == "provisional" && entry["reason"] == "confirmed")
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no confirmation for {step}"
+        );
+    }
+    assert_eq!(world.refreshed(&after).await["level"], "confirmed");
+    loop {
+        let page = world.events(run_work, run_cursor, 8_000).await;
+        run_cursor = page["cursor"].as_u64().unwrap();
+        if page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["kind"] == "state" && entry["state"] == "completed")
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "dependent run stayed held"
+        );
+    }
+}

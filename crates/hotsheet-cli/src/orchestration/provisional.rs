@@ -29,11 +29,18 @@ use hotsheet_ticketing::orchestration::{
 use hotsheet_ticketing::provisional::{GateObservation, GateResult, IntegrationRule};
 use serde::{Deserialize, Serialize};
 
+use super::milestone_speculation::MilestoneProof;
 use super::tickets::timestamp;
 use super::*;
 use crate::coordination::speculation::{
     PendingGate, QualifiedGateBasis, Rebase, Recovery, SpeculationEventKind, SpeculationLedger,
     SpeculationState, SpeculativeRecord,
+};
+
+#[path = "provisional_milestone_ledger.rs"]
+mod milestone_ledger;
+use milestone_ledger::{
+    MilestoneCheck, MilestoneCheckState, require_milestone_recovery, set_milestone_unverified,
 };
 
 const MAX_REASON_BYTES: usize = 64;
@@ -50,6 +57,22 @@ struct WorkRecord {
     operation_id: String,
     recorded_at_ms: u64,
     bases: Vec<ProvisionalBasis>,
+    /// HS2-VPD0ZV: an exact membership and plan witness also stands behind these gates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    milestone_proof: Option<MilestoneProof>,
+    /// Once the admitted evidence changes, only explicit recovery can admit new work.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    milestone_recovery_required: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    milestone_unverified: bool,
+    #[serde(default)]
+    milestone_check_revision: u64,
+    /// A later confirmed dispatch explicitly admitted after this proof was reopened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    milestone_replacement_operation: Option<String>,
+    /// A fresh proof took over, or a confirmed replacement finished.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    milestone_recovery_resolved: bool,
     /// Old evidence that cannot be matched to a unique qualified ticket.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     basis_review_required: bool,
@@ -60,6 +83,12 @@ struct WorkRecord {
     /// `speculation.redo_reopened` switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     redo: Option<Redo>,
+}
+
+pub(super) struct AdmissionEvidence<'a> {
+    pub(super) standing: &'a ProvisionalStanding,
+    pub(super) milestone_proof: Option<&'a MilestoneProof>,
+    pub(super) fresh_integration: Option<IntegrationRule>,
 }
 
 /// HS2-NCMATS: one redo of reopened work: the operation its permission is asked under,
@@ -171,26 +200,62 @@ impl From<StoredDocument> for Document {
 }
 
 impl Document {
+    fn current_work(&self) -> BTreeMap<&str, (&SpeculativeRecord, &WorkRecord)> {
+        let mut current = BTreeMap::new();
+        for (assignment, work) in &self.work {
+            let Some(record) = self.ledger.records.get(assignment) else {
+                continue;
+            };
+            let newest = current
+                .entry(work.step_id.as_str())
+                .or_insert((record, work));
+            if assignment_order(record, work) > assignment_order(newest.0, newest.1) {
+                *newest = (record, work);
+            }
+        }
+        current
+    }
+
     fn watched_bases(&self) -> BTreeSet<(QualifiedGateBasis, String)> {
         self.ledger
             .records
             .values()
             .filter(|record| live(record.state) && !needs_basis_review(record))
-            .flat_map(|record| &record.gates)
-            .filter(|gate| gate.result != GateResult::Green)
+            .flat_map(|record| {
+                let milestone = self.work.get(&record.assignment).is_some_and(|work| {
+                    work.milestone_proof.is_some() && !work.milestone_recovery_required
+                });
+                record
+                    .gates
+                    .iter()
+                    .filter(move |gate| milestone || gate.result != GateResult::Green)
+            })
             .filter_map(|gate| Some((gate.qualified_basis.clone()?, gate.commit.clone())))
             .collect()
     }
 }
 
 /// HS2-J3SMMT: the ledger keeps at most `MAX_LEDGER_RECORDS`, forgetting the oldest
-/// confirmed and reopened work first and never provisional or at-risk work, as the
-/// gate registry forgets settled gates. A forgotten record's work entry goes with it.
+/// confirmed and settled reopened work first. A dependent milestone recovery keeps
+/// its active hold. A forgotten record's work entry goes with it.
 impl hotsheet_ticketing::orchestration::Retiring for Document {
     fn retire(&mut self) -> bool {
-        let retired = self
-            .ledger
-            .retire_settled(crate::coordination::speculation::MAX_LEDGER_RECORDS);
+        use crate::coordination::speculation::MAX_LEDGER_RECORDS;
+        if self.ledger.records.len() <= MAX_LEDGER_RECORDS {
+            return false;
+        }
+        let protected: BTreeSet<_> = self
+            .current_work()
+            .into_values()
+            .filter(|(record, work)| awaiting_milestone_replacement(record, work))
+            .map(|(record, _)| record.assignment.clone())
+            .collect();
+        let retired = if protected.is_empty() {
+            self.ledger.retire_settled(MAX_LEDGER_RECORDS)
+        } else {
+            self.ledger
+                .retire_settled_except(MAX_LEDGER_RECORDS, |id| protected.contains(id))
+        };
         for key in &retired {
             self.work.remove(key);
         }
@@ -241,9 +306,8 @@ pub struct ProvisionalWork {
     /// HS2-ERYQDV: the working target project's own integration rule when the work
     /// was recorded.
     pub integration: IntegrationRule,
-    /// The work must stay off the target's shipping branch now: its rule is `parked`
-    /// and a gate is not green yet, it is at risk, or it was reopened. The target's own
-    /// workflow integrates it; this machine reports the rule and does not drive it.
+    /// The work must stay off the target's shipping branch while a parked assignment,
+    /// an unresolved evidence change, a risk or a reopen holds it.
     pub held: bool,
 }
 
@@ -361,7 +425,13 @@ fn view_gates(record: &SpeculativeRecord, work: &WorkRecord) -> Vec<ProvisionalG
                 commit: gate.commit.clone(),
                 gate_ids: basis.map(|b| b.gate_ids.clone()).unwrap_or_default(),
                 result: if verified {
-                    gate.result
+                    if work.milestone_proof.is_some()
+                        && basis.is_some_and(|read| read.gate == GateResult::Green)
+                    {
+                        GateResult::Green
+                    } else {
+                        gate.result
+                    }
                 } else {
                     GateResult::Unknown
                 },
@@ -375,6 +445,24 @@ fn view_work(record: &SpeculativeRecord, work: &WorkRecord) -> ProvisionalWork {
     let basis_review_required = work.basis_review_required
         || (record.gates.iter().any(|gate| gate.red_needs_verification)
             && !record.gates.iter().any(PendingGate::verified_red));
+    let gates = view_gates(record, work);
+    let explain = if live(record.state) && basis_review_required {
+        "The original qualified gate basis is ambiguous. Reopen this work after reviewing its prerequisites."
+            .into()
+    } else if live(record.state) && work.milestone_recovery_required {
+        "Milestone evidence changed. Review the prerequisites and reopen this work.".into()
+    } else if live(record.state) && work.milestone_unverified {
+        "Milestone evidence could not be verified. The assignment is held until a fresh read."
+            .into()
+    } else if record.state == SpeculationState::Provisional
+        && work.milestone_proof.is_some()
+        && !gates.is_empty()
+        && gates.iter().all(|gate| gate.result == GateResult::Green)
+    {
+        "CI passed. Waiting for milestone confirmation.".into()
+    } else {
+        record.explain()
+    };
     ProvisionalWork {
         assignment: record.assignment.clone(),
         step_id: work.step_id.clone(),
@@ -383,13 +471,8 @@ fn view_work(record: &SpeculativeRecord, work: &WorkRecord) -> ProvisionalWork {
         operation_id: work.operation_id.clone(),
         state: record.state,
         depth: record.depth,
-        explain: if live(record.state) && basis_review_required {
-            "The original qualified gate basis is ambiguous. Reopen this work after reviewing its prerequisites."
-                .into()
-        } else {
-            record.explain()
-        },
-        gates: view_gates(record, work),
+        explain,
+        gates,
         basis_review_required,
         recovery: (record.state == SpeculationState::AtRisk && !basis_review_required)
             .then(|| {
@@ -412,8 +495,15 @@ fn view_work(record: &SpeculativeRecord, work: &WorkRecord) -> ProvisionalWork {
         integration: record.integration,
         held: match record.state {
             SpeculationState::Confirmed => false,
-            SpeculationState::AtRisk | SpeculationState::Reopened => true,
-            SpeculationState::Provisional => record.integration == IntegrationRule::Parked,
+            SpeculationState::AtRisk => true,
+            SpeculationState::Reopened => {
+                work.milestone_proof.is_none() || !work.milestone_recovery_resolved
+            }
+            SpeculationState::Provisional => {
+                work.milestone_recovery_required
+                    || work.milestone_unverified
+                    || record.integration == IntegrationRule::Parked
+            }
         },
     }
 }
@@ -423,6 +513,28 @@ fn live(state: SpeculationState) -> bool {
         state,
         SpeculationState::Provisional | SpeculationState::AtRisk
     )
+}
+
+fn assignment_number(assignment: &str, step_id: &str) -> Option<usize> {
+    assignment
+        .strip_prefix(step_id)?
+        .strip_prefix('-')?
+        .parse()
+        .ok()
+}
+
+fn assignment_order(record: &SpeculativeRecord, work: &WorkRecord) -> (bool, Option<usize>, u64) {
+    (
+        live(record.state),
+        assignment_number(&record.assignment, &work.step_id),
+        work.recorded_at_ms,
+    )
+}
+
+fn awaiting_milestone_replacement(record: &SpeculativeRecord, work: &WorkRecord) -> bool {
+    record.state == SpeculationState::Reopened
+        && work.milestone_proof.is_some()
+        && !work.milestone_recovery_resolved
 }
 
 /// The newest record of a step: the live one when there is one.
@@ -435,7 +547,7 @@ fn of_step<'a>(
         .iter()
         .filter(|(_, work)| work.step_id == step_id)
         .filter_map(|(assignment, work)| Some((document.ledger.records.get(assignment)?, work)))
-        .max_by_key(|(record, work)| (live(record.state), work.recorded_at_ms))
+        .max_by_key(|(record, work)| assignment_order(record, work))
 }
 
 /// The provider run a verdict rests on, as an identifier the ledger accepts; the
@@ -1039,11 +1151,16 @@ impl OrchestrationRuntime {
         &self,
         owner_id: &str,
         step: &PlanStep,
-        standing: &ProvisionalStanding,
+        evidence: AdmissionEvidence<'_>,
         operation_id: &str,
         actor_id: &str,
         now_ms: u64,
     ) -> Result<Option<String>, OrchestrationError> {
+        let AdmissionEvidence {
+            standing,
+            milestone_proof,
+            fresh_integration,
+        } = evidence;
         let Some(first) = standing.bases.first() else {
             return Ok(None);
         };
@@ -1053,21 +1170,47 @@ impl OrchestrationRuntime {
                     if let Some((record, _)) = of_step(document, &step.step_id)
                         && live(record.state)
                     {
+                        if let Some(proof) = milestone_proof
+                            && !document.work.get(&record.assignment).is_some_and(|work| {
+                                !work.milestone_recovery_required
+                                    && work.operation_id == operation_id
+                                    && work.milestone_proof.as_ref() == Some(proof)
+                            })
+                        {
+                            return Err(OrchestrationError::Readiness(
+                                ReadinessError::ProvisionalRefused,
+                            ));
+                        }
                         return Ok(((record.assignment.clone(), false), false));
                     }
-                    let earlier = document
+                    let superseded = of_step(document, &step.step_id)
+                        .filter(|(record, work)| awaiting_milestone_replacement(record, work))
+                        .map(|(record, _)| record.assignment.clone());
+                    if superseded.is_some() && milestone_proof.is_none() {
+                        return Err(OrchestrationError::Readiness(
+                            ReadinessError::ProvisionalRefused,
+                        ));
+                    }
+                    let attempt = document
                         .work
-                        .values()
-                        .filter(|work| work.step_id == step.step_id)
-                        .count();
-                    let assignment = format!("{}-{}", step.step_id, earlier + 1);
+                        .iter()
+                        .filter(|(_, work)| work.step_id == step.step_id)
+                        .filter_map(|(id, _)| assignment_number(id, &step.step_id))
+                        .max()
+                        .unwrap_or_default()
+                        .checked_add(1)
+                        .ok_or(OrchestrationError::Corrupt)?;
+                    let assignment = format!("{}-{attempt}", step.step_id);
                     // HS2-ERYQDV: the working project's own rule, as its machine last
                     // reported it.
-                    let integration = document
-                        .targets
-                        .get(&step.target.target_id)
-                        .and_then(|seen| seen.speculation)
-                        .map(|setting| setting.integration)
+                    let integration = fresh_integration
+                        .or_else(|| {
+                            document
+                                .targets
+                                .get(&step.target.target_id)
+                                .and_then(|seen| seen.speculation)
+                                .map(|setting| setting.integration)
+                        })
                         .unwrap_or_default();
                     document
                         .ledger
@@ -1115,11 +1258,24 @@ impl OrchestrationRuntime {
                             operation_id: operation_id.into(),
                             recorded_at_ms: now_ms,
                             bases: standing.bases.clone(),
+                            milestone_proof: milestone_proof.cloned(),
+                            milestone_recovery_required: false,
+                            milestone_unverified: false,
+                            milestone_check_revision: 0,
+                            milestone_replacement_operation: None,
+                            milestone_recovery_resolved: false,
                             basis_review_required: false,
                             told_rebase: None,
                             redo: None,
                         },
                     );
+                    if let Some(previous) = superseded {
+                        document
+                            .work
+                            .get_mut(&previous)
+                            .ok_or(OrchestrationError::Corrupt)?
+                            .milestone_recovery_resolved = true;
+                    }
                     Ok(((assignment, true), true))
                 })?;
         if created {
@@ -1154,12 +1310,12 @@ impl OrchestrationRuntime {
         tx: &mut Transaction<'_>,
     ) -> Result<Option<String>, OrchestrationError> {
         let target_id = step.target.target_id.clone();
-        if !self
+        let Some(policy) = self
             .speculating(owner_id)
-            .is_some_and(|policy| policy.speculation_allowed(&target_id))
-        {
+            .filter(|policy| policy.speculation_allowed(&target_id))
+        else {
             return Err(OrchestrationError::Readiness(ReadinessError::Provisional));
-        }
+        };
         self.provisional_targets_read(owner_id, &Self::provisional_targets_of(step), actor, tx)?;
         // The tickets the step names are read again before anything is built on them:
         // their tags decide the opt-out (a plan defined before the opt-in never read
@@ -1179,8 +1335,11 @@ impl OrchestrationRuntime {
                 Some(refusal) => Err(OrchestrationError::Readiness(refusal)),
             };
         }
-        let standing = view
-            .speculation
+        let milestone = self.milestone_standing(owner_id, step, &policy, actor, tx)?;
+        let standing = milestone
+            .as_ref()
+            .map(|witness| &witness.standing)
+            .or(view.speculation.as_ref())
             .ok_or(OrchestrationError::Readiness(ReadinessError::Provisional))?;
         let audit = |outcome, reason: &str, tx: &mut Transaction<'_>| {
             self.provisional_audit(
@@ -1232,7 +1391,11 @@ impl OrchestrationRuntime {
         let recorded = self.provisional_record(
             owner_id,
             step,
-            &standing,
+            AdmissionEvidence {
+                standing,
+                milestone_proof: milestone.as_ref().map(|witness| &witness.proof),
+                fresh_integration: milestone.as_ref().and_then(|witness| witness.integration),
+            },
             operation_id,
             &authorized.actor_id,
             tx.clock.now_ms(),
@@ -1290,7 +1453,9 @@ impl OrchestrationRuntime {
         owner_id: &str,
         tx: &mut Transaction<'_>,
     ) -> Result<usize, OrchestrationError> {
-        let count = self.provisional_apply(owner_id, tx.clock.now_ms())?;
+        self.reconcile_milestone_replacements(owner_id, tx.clock.now_ms())?;
+        let checks = self.check_provisional_milestones(owner_id, None, false, tx)?;
+        let count = self.provisional_apply(owner_id, tx.clock.now_ms(), &checks)?;
         self.provisional_notes(owner_id, tx)?;
         // HS2-2K0DM8: sessions on at-risk work learn of the fix.
         self.provisional_tell_rebase(owner_id, tx);
@@ -1303,15 +1468,20 @@ impl OrchestrationRuntime {
     /// change is published, which has no transaction to write a note with. A note it
     /// leaves owed is written by the operation that caused the change.
     pub(super) fn provisional_gate_changed(&self, owner_id: &str, now_ms: u64) {
-        let _ = self.provisional_apply(owner_id, now_ms);
+        let _ = self.provisional_apply(owner_id, now_ms, &BTreeMap::new());
     }
 
-    fn provisional_apply(&self, owner_id: &str, now_ms: u64) -> Result<usize, OrchestrationError> {
+    fn provisional_apply(
+        &self,
+        owner_id: &str,
+        now_ms: u64,
+        milestone_checks: &BTreeMap<String, MilestoneCheck>,
+    ) -> Result<usize, OrchestrationError> {
         let store = self.provisional_store();
         let Some(document) = store.read::<Document>(owner_id)? else {
             return Ok(0);
         };
-        if document.watched_bases().is_empty() {
+        if document.watched_bases().is_empty() && milestone_checks.is_empty() {
             return Ok(0);
         }
         let gates: Vec<Gate> = GateRegistry::new(&self.home)
@@ -1336,6 +1506,26 @@ impl OrchestrationRuntime {
             let mut changes: Vec<Change> = Vec::new();
             let watched = document.watched_bases();
             let Document { ledger, work, .. } = document;
+            for (assignment, check) in milestone_checks {
+                if let Some(recorded) = work.get_mut(assignment)
+                    && check.matches(recorded)
+                    && !recorded.milestone_recovery_required
+                    && ledger
+                        .records
+                        .get(assignment)
+                        .is_some_and(|record| live(record.state))
+                {
+                    if check.state == MilestoneCheckState::Changed {
+                        changes.extend(require_milestone_recovery(assignment, recorded));
+                    } else {
+                        changes.extend(set_milestone_unverified(
+                            assignment,
+                            recorded,
+                            check.state == MilestoneCheckState::Unverified,
+                        ));
+                    }
+                }
+            }
             for (basis, commit) in watched {
                 let target = RunTarget {
                     target_id: basis.target_id.clone(),
@@ -1396,6 +1586,12 @@ impl OrchestrationRuntime {
                         .map(|record| record.assignment.clone())
                         .collect();
                     for assignment in dependents {
+                        if let Some(recorded) = work.get_mut(&assignment)
+                            && recorded.milestone_proof.is_some()
+                        {
+                            changes.extend(require_milestone_recovery(&assignment, recorded));
+                            continue;
+                        }
                         let done = work
                             .get(&assignment)
                             .is_some_and(|recorded| landed.contains(&ticket_key(&recorded.target)));
@@ -1478,12 +1674,84 @@ impl OrchestrationRuntime {
                         standing.first().map(|gate| gate.gate_id.clone()),
                     )
                 };
+                let gate_ids: Vec<_> = standing.iter().map(|gate| gate.gate_id.clone()).collect();
+                for (assignment, recorded) in work.iter_mut() {
+                    if recorded.milestone_proof.is_some()
+                        && ledger
+                            .records
+                            .get(assignment)
+                            .is_some_and(|record| live(record.state))
+                        && recorded.bases.iter().any(|known| {
+                            known.commit == commit
+                                && basis_matches(known, &basis)
+                                && !gate_ids.is_empty()
+                                && (known.gate_ids.len() != gate_ids.len()
+                                    || gate_ids.iter().any(|id| !known.gate_ids.contains(id)))
+                        })
+                    {
+                        changes.extend(require_milestone_recovery(assignment, recorded));
+                    }
+                }
+                // A verified CI result is visible even while the ledger waits on a
+                // fresh membership check to confirm the assignment.
+                if reading.result == GateResult::Green && !gate_ids.is_empty() {
+                    for (assignment, recorded) in work.iter_mut() {
+                        if recorded.milestone_proof.is_some()
+                            && !recorded.milestone_recovery_required
+                            && ledger
+                                .records
+                                .get(assignment)
+                                .is_some_and(|record| live(record.state))
+                            && !milestone_checks.get(assignment).is_some_and(|check| {
+                                check.state == MilestoneCheckState::Confirmed
+                                    && check.matches(recorded)
+                            })
+                            && let Some(base) = recorded.bases.iter_mut().find(|base| {
+                                base.commit == commit
+                                    && basis_matches(base, &basis)
+                                    && base.gate != GateResult::Green
+                            })
+                        {
+                            base.gate = GateResult::Green;
+                            changes.push(Change {
+                                step_id: recorded.step_id.clone(),
+                                reason: "provisional",
+                                gate_id: gate_id.clone(),
+                                dedupe: format!(
+                                    "provisional-{assignment}-milestone-gate-{}-{now_ms}",
+                                    gate_id.as_deref().unwrap_or(&commit)
+                                ),
+                            });
+                        }
+                    }
+                }
                 let integrated = |assignment: &str| {
                     work.get(assignment)
                         .is_some_and(|recorded| landed.contains(&ticket_key(&recorded.target)))
                 };
+                let applies = |assignment: &str| {
+                    let Some(recorded) = work.get(assignment) else {
+                        return true;
+                    };
+                    if recorded.milestone_proof.is_none() {
+                        return true;
+                    }
+                    !recorded.milestone_recovery_required
+                        && (reading.result != GateResult::Green
+                            || milestone_checks.get(assignment).is_some_and(|check| {
+                                check.state == MilestoneCheckState::Confirmed
+                                    && check.matches(recorded)
+                            }))
+                };
                 for change in ledger
-                    .apply_qualified(&commit, &basis, &reading, seconds(now_ms), &integrated)
+                    .apply_qualified(
+                        &commit,
+                        &basis,
+                        &reading,
+                        seconds(now_ms),
+                        &integrated,
+                        &applies,
+                    )
                     .map_err(|_| refused())?
                 {
                     if !standing.is_empty()
@@ -1519,6 +1787,9 @@ impl OrchestrationRuntime {
         })?;
         let count = changes.len();
         self.provisional_publish(owner_id, changes, now_ms);
+        if count != 0 && !milestone_checks.is_empty() {
+            self.readiness_reevaluate(owner_id, now_ms);
+        }
         Ok(count)
     }
 

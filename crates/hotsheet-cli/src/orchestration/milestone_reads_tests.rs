@@ -224,3 +224,70 @@ fn hs2_2cr7h3_peer_read_refuses_incomplete_or_duplicate_members() {
         ));
     }
 }
+
+#[test]
+fn hs2_vpd0zv_member_tags_come_from_the_exact_current_ticket() {
+    let member = MilestoneMemberSeen {
+        connection_id: "source-a".into(),
+        native_id: "T-1".into(),
+        status: "started".into(),
+        slug: None,
+    };
+    let mut payload = serde_json::json!({
+        "connection_id": "source-a",
+        "native_id": "T-1",
+        "qualified_id": "source-a:T-1",
+        "milestone": "7K3M9P2QXA",
+        "status": "started",
+        "tags": []
+    });
+    let read =
+        |payload: &Value| member_authority(payload, &member, "7K3M9P2QXA", "speculate:never", 42);
+    assert_eq!(read(&payload).unwrap().opted_out, Some(false));
+    payload["tags"] = serde_json::json!(["work", " Speculate:Never "]);
+    let observed = read(&payload).unwrap();
+    assert_eq!(observed.opted_out, Some(true));
+    assert_eq!(observed.at_ms, 42);
+
+    for (field, wrong) in [
+        ("connection_id", serde_json::json!("source-b")),
+        ("native_id", serde_json::json!("T-2")),
+        ("qualified_id", serde_json::json!("source-b:T-1")),
+        ("milestone", serde_json::json!("7K3M9P2QXB")),
+        ("status", serde_json::json!("completed")),
+        ("tags", serde_json::json!(["work", false])),
+        (
+            "pending_operation_ids",
+            serde_json::json!(["write-in-flight"]),
+        ),
+    ] {
+        let mut wrong_payload = payload.clone();
+        wrong_payload[field] = wrong;
+        assert!(matches!(
+            read(&wrong_payload),
+            Err(OrchestrationError::Observation(
+                TargetFailure::InvalidResponse
+            ))
+        ));
+    }
+    payload.as_object_mut().unwrap().remove("tags");
+    assert!(matches!(
+        read(&payload),
+        Err(OrchestrationError::Observation(
+            TargetFailure::InvalidResponse
+        ))
+    ));
+
+    let unknown = MilestoneMemberSeen {
+        status: "unrecognized".into(),
+        ..member
+    };
+    payload["status"] = serde_json::json!("unrecognized");
+    payload["tags"] = serde_json::json!([]);
+    assert!(matches!(
+        member_authority(&payload, &unknown, "7K3M9P2QXA", "speculate:never", 42),
+        Err(OrchestrationError::Observation(
+            TargetFailure::InvalidResponse
+        ))
+    ));
+}

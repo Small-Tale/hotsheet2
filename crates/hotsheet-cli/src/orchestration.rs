@@ -22,6 +22,7 @@ mod joining;
 // HS2-KB2Y51: pushing this machine's lines to the servers that host its targets.
 mod line_push;
 mod milestone_reads;
+mod milestone_speculation;
 mod observer;
 mod permissions;
 mod plan_update;

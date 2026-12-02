@@ -657,7 +657,8 @@ function OrchestrationTemplateDialogDemo() {
 export function OrchestrationInspectorDemo() {
   const timeline = runningTimeline(),
     found = findTimelineItem(timeline, orchestrationDemoSettings.selected.value),
-    basisReview = orchestrationDemoSettings.basisReview.value;
+    basisReview = orchestrationDemoSettings.basisReview.value,
+    milestoneSuccessor = findTimelineItem(timeline, 'step-9')?.item;
   return (
     <>
       <CatalogExample label="Selected Card" viewport={{ width: 'compact', height: 'app', frame: 'solid' }}>
@@ -794,6 +795,23 @@ export function OrchestrationInspectorDemo() {
           }}
         />
       </CatalogExample>
+      {milestoneSuccessor && (
+        <CatalogExample label="Waiting for Milestone Confirmation" viewport={{ width: 'compact', height: 'app' }}>
+          <OrchestrationInspector
+            item={{
+              ...milestoneSuccessor,
+              reasons: ['prerequisite_speculation_held'],
+              waits_on: milestoneSuccessor.waits_on?.map((wait) => ({
+                ...wait,
+                reason: 'prerequisite_speculation_held',
+              })),
+            }}
+            timeline={timeline}
+            clock={demoClock}
+            details={{ loading: false }}
+          />
+        </CatalogExample>
+      )}
       <CatalogExample label="Nothing Selected: Overview" viewport={{ width: 'compact', height: 'app', frame: 'solid' }}>
         <OrchestrationInspector
           timeline={timeline}

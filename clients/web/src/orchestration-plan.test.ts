@@ -31,6 +31,18 @@ describe('the readiness plan in words (HS2-15G5T4)', () => {
     expect(readinessReasonText('some_new_code')).toBe('some new code');
   });
 
+  it('HS2-VPD0ZV explains why a completed-looking prerequisite still holds its successor', () => {
+    const waiting = item('step-9');
+    const prerequisite = { ...waiting.waits_on![0], reason: 'prerequisite_speculation_held' };
+    expect(
+      readinessWhy({
+        ...waiting,
+        reasons: ['prerequisite_speculation_held'],
+        waits_on: [prerequisite],
+      }),
+    ).toEqual([`${prerequisite.slug}: waiting for milestone confirmation`]);
+  });
+
   it('says why per prerequisite, then the step’s own reasons, and nothing for a clear step', () => {
     expect(readinessWhy(item('step-7'))).toEqual(['API-12: integrated; its CI is still running']);
     expect(readinessWhy(item('step-8'))).toEqual([]);

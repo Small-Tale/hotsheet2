@@ -6,8 +6,9 @@
 //! external source what agrees, what does not and what could not be verified.
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
-    AuditOutcome, AuditRecord, DispatchMode, Observed, Run, RunControl, RunError, RunPause,
-    RunReconciliation, RunState, RunUpdate, TargetAction, TargetFacts, TargetOpError, assess,
+    AuditOutcome, AuditRecord, DispatchMode, Disposition, Observed, ReadinessError, Run,
+    RunControl, RunError, RunPause, RunReconciliation, RunState, RunUpdate, TargetAction,
+    TargetFacts, TargetOpError, assess,
 };
 use serde::{Deserialize, Serialize};
 
@@ -186,7 +187,13 @@ impl OrchestrationRuntime {
             return Ok(view(run));
         }
         let observations = self.run_observations(owner_id, &run, target, lead.as_ref(), tx);
-        let found = RunReconciliation::new(now_ms, assess(&run, &observations, now_ms));
+        let mut assessment = assess(&run, &observations, now_ms);
+        if assessment.disposition == Disposition::NeedsAttention
+            && self.milestone_run_pending(owner_id, &run.operation_id)?
+        {
+            assessment.disposition = Disposition::HoldUnverified;
+        }
+        let found = RunReconciliation::new(now_ms, assessment);
         self.run_apply(
             owner_id,
             run_id,
@@ -483,6 +490,13 @@ impl OrchestrationRuntime {
         let run = self.run(owner_id, run_id)?;
         if run.state.is_terminal() {
             return Err(OrchestrationError::Run(RunError::NotActive));
+        }
+        if request.state == RunState::Completed
+            && self.milestone_run_pending(owner_id, &run.operation_id)?
+        {
+            return Err(OrchestrationError::Readiness(
+                ReadinessError::ProvisionalRefused,
+            ));
         }
         let corrected = self.run_apply(
             owner_id,

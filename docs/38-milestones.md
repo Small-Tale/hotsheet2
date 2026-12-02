@@ -464,8 +464,8 @@ project shell.
   the step the prerequisite gates. A member that another step works is an edge of the plan
   graph, so a cycle through a milestone is found. At most 256 members
   (`milestone_too_large`), keeping reads bounded. A member added after confirmation makes
-  the prerequisite not hold again at the next refresh; readiness gates only the start, so a
-  running step is untouched.
+  the prerequisite not hold again at the next refresh. An ordinary confirmed start
+  keeps running. Speculative work retains a separate membership hold.
 - **`closed`.** Holds as soon as the registry says closed as completed, whatever its members
   are. Open is `blocked` (`milestone_open`); closed as not planned is `blocked`
   (`milestone_not_planned`); a reopen after confirmation makes it not hold again at the next
@@ -480,8 +480,13 @@ project shell.
   Prerequisites sections word each rule: "Milestone Toolchain 2.0: 6 of 20 tickets not
   finished: API-15, WEB-35, DOC-9 and 3 more. Due Fri, Dec 4", or "Waits for Milestone
   Toolchain 2.0 to close".
-- A provisional member prevents a speculative start. Supporting speculation on
-  milestone members is tracked in HS2-HMP6M4, and template support in HS2-QPY06D.
+- **Speculative start (HS2-VPD0ZV).** An opted-in step may start ahead of a
+  pending member gate after both policies and the exact, current member tickets
+  authorize it. The orchestrator records the membership and the gates it relied
+  on. It confirms the work only after the same membership satisfies its rule.
+  A temporary read failure holds the assignment. A changed membership or plan
+  requires explicit recovery, including when a member is replaced at the same
+  count. See [§26.22](26-orchestration-projects.md#2622-provisional-work-across-targets-hs2-jsf985).
 
 ### Due dates in scheduling (HS2-QY5YRN)
 

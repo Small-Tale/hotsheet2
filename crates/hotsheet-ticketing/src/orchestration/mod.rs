@@ -143,7 +143,8 @@ pub use project_type::{
 };
 pub use provisional::{
     ProvisionalBasis, ProvisionalStanding, ProvisionalStore, Retiring, SpeculationInputs,
-    gate_observation, provisional_standings,
+    expand_speculative_milestone, gate_observation, provisional_standings,
+    speculative_prerequisite_settled,
 };
 pub use readiness::{
     GateFacts, GateRequirement, LevelChange, MAX_MILESTONE_MEMBERS, MAX_PLAN_STEPS,

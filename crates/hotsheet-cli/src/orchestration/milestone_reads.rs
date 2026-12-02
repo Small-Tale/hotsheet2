@@ -6,6 +6,7 @@
 //! [`MAX_MILESTONE_MEMBERS`] listed. The orchestrating half reads it through the gate as
 //! `tickets_read` and stores the reading as an observation of the plan, so readiness is
 //! computed from this machine's records like every other prerequisite.
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use hotsheet_ticketing::actor::MutationActor;
@@ -13,10 +14,12 @@ use hotsheet_ticketing::milestone_project::{self as project, ProjectMembers};
 use hotsheet_ticketing::milestone_rollup::counts_as_member;
 use hotsheet_ticketing::milestones::{Milestone, MilestoneError, MilestoneRegistry};
 use hotsheet_ticketing::orchestration::{
-    MAX_MILESTONE_MEMBERS, MilestoneKey, MilestoneMemberSeen, MilestoneSeen, MilestoneUpdate,
-    RunUnreachable, TargetAction, TargetFailure, TargetOpError,
+    MAX_MILESTONE_MEMBERS, MilestoneKey, MilestoneMemberSeen, MilestoneRule, MilestoneSeen,
+    MilestoneUpdate, RunUnreachable, TargetAction, TargetFailure, TargetOpError, TicketKey,
+    TicketSeen,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::tickets::encode;
 use super::*;
@@ -46,6 +49,83 @@ pub struct HostedMilestone {
     /// Git sources of the checkout that could not be read.
     #[serde(default)]
     pub unavailable: Vec<String>,
+}
+
+/// One fresh, qualified registry read and the tag authority for every member.
+pub(super) struct SpeculationMilestoneRead {
+    pub(super) registry: MilestoneSeen,
+    pub(super) tickets: BTreeMap<TicketKey, TicketSeen>,
+}
+
+/// Only fields of a full hosted ticket that authorize a milestone member read.
+#[derive(Deserialize)]
+struct MemberAuthority<'a> {
+    connection_id: &'a str,
+    native_id: &'a str,
+    qualified_id: &'a str,
+    status: &'a str,
+    milestone: Option<&'a str>,
+    #[serde(borrow)]
+    tags: Vec<&'a str>,
+    #[serde(default, borrow)]
+    pending_operation_ids: Vec<&'a str>,
+}
+
+fn invalid_member_response() -> OrchestrationError {
+    OrchestrationError::Observation(TargetFailure::InvalidResponse)
+}
+
+fn member_authority(
+    payload: &Value,
+    member: &MilestoneMemberSeen,
+    milestone_id: &str,
+    opt_out_tag: &str,
+    observed_at: u64,
+) -> Result<TicketSeen, OrchestrationError> {
+    let reply = ticket_authority(payload, &member.connection_id, &member.native_id)?;
+    if reply.milestone != Some(milestone_id) || reply.status != member.status {
+        return Err(invalid_member_response());
+    }
+    Ok(reply.seen(opt_out_tag, observed_at, member.slug.clone()))
+}
+
+fn ticket_authority<'a>(
+    payload: &'a Value,
+    connection_id: &str,
+    native_id: &str,
+) -> Result<MemberAuthority<'a>, OrchestrationError> {
+    let reply = MemberAuthority::deserialize(payload).map_err(|_| invalid_member_response())?;
+    let qualified_id = format!("{connection_id}:{native_id}");
+    if reply.connection_id != connection_id
+        || reply.native_id != native_id
+        || reply.qualified_id != qualified_id
+        || !reply.pending_operation_ids.is_empty()
+        || serde_json::from_value::<hotsheet_model::Status>(Value::String(reply.status.into()))
+            .is_err()
+    {
+        return Err(invalid_member_response());
+    }
+    Ok(reply)
+}
+
+impl MemberAuthority<'_> {
+    fn seen(&self, opt_out_tag: &str, observed_at: u64, slug: Option<String>) -> TicketSeen {
+        TicketSeen {
+            at_ms: observed_at,
+            exists: true,
+            status: self.status.into(),
+            priority: None,
+            up_next: None,
+            created_at_ms: None,
+            opted_out: Some(
+                self.tags
+                    .iter()
+                    .any(|tag| tag.trim().eq_ignore_ascii_case(opt_out_tag)),
+            ),
+            slug,
+            due: None,
+        }
+    }
 }
 
 impl HostedMilestone {
@@ -179,6 +259,109 @@ impl OrchestrationRuntime {
             .into_observation(tx.clock.now_ms())
     }
 
+    /// Read a milestone whose registry ID was already resolved by the plan.
+    pub(super) fn read_canonical_milestone_authorized(
+        &self,
+        authorized: &Authorized,
+        milestone_id: &str,
+        tx: &mut Transaction<'_>,
+    ) -> Result<MilestoneSeen, OrchestrationError> {
+        let (resolved, observed) = self.read_milestone_authorized(authorized, milestone_id, tx)?;
+        if resolved != milestone_id {
+            return Err(OrchestrationError::Observation(
+                TargetFailure::InvalidResponse,
+            ));
+        }
+        Ok(observed)
+    }
+
+    pub(super) fn read_speculation_ticket_authorized(
+        &self,
+        authorized: &Authorized,
+        target: &TargetTicket,
+        opt_out_tag: &str,
+        tx: &mut Transaction<'_>,
+    ) -> Result<TicketSeen, OrchestrationError> {
+        let payload = self.read_authorized(authorized, target, tx)?;
+        Ok(
+            ticket_authority(&payload, &target.connection_id, &target.native_id)?.seen(
+                opt_out_tag,
+                tx.clock.now_ms(),
+                None,
+            ),
+        )
+    }
+
+    /// HS2-VPD0ZV: read current member tags through the same gate as the registry.
+    /// Retry after a changed membership or status; a partial set cannot authorize work.
+    pub(super) fn read_speculation_milestone_authorized(
+        &self,
+        authorized: &Authorized,
+        key: &MilestoneKey,
+        rule: MilestoneRule,
+        opt_out_tag: &str,
+        remaining_members: &mut usize,
+        tx: &mut Transaction<'_>,
+    ) -> Result<SpeculationMilestoneRead, OrchestrationError> {
+        let (target_id, milestone_id) = key;
+        let registry = self.read_canonical_milestone_authorized(authorized, milestone_id, tx)?;
+        let mut tickets = BTreeMap::new();
+        if rule == MilestoneRule::Closed {
+            return Ok(SpeculationMilestoneRead { registry, tickets });
+        }
+        let complete = |seen: &MilestoneSeen| {
+            if seen.unavailable.is_empty() && matches!(seen.state.as_str(), "open" | "closed") {
+                seen.qualified_members(target_id)
+            } else {
+                None
+            }
+        };
+        let members = complete(&registry).ok_or_else(invalid_member_response)?;
+        *remaining_members =
+            remaining_members
+                .checked_sub(members.len())
+                .ok_or(OrchestrationError::Observation(
+                    TargetFailure::ResponseLimit,
+                ))?;
+        for member in &registry.members {
+            let target = TargetTicket {
+                target_id: target_id.clone(),
+                connection_id: member.connection_id.clone(),
+                native_id: member.native_id.clone(),
+            };
+            let payload = self.read_authorized(authorized, &target, tx)?;
+            let seen = member_authority(
+                &payload,
+                member,
+                milestone_id,
+                opt_out_tag,
+                tx.clock.now_ms(),
+            )?;
+            tickets.insert(
+                (target.target_id, target.connection_id, target.native_id),
+                seen,
+            );
+        }
+        let registry = self.read_canonical_milestone_authorized(authorized, milestone_id, tx)?;
+        let unchanged = complete(&registry).is_some_and(|new| {
+            new == members
+                && registry.members.iter().all(|member| {
+                    let key = (
+                        target_id.clone(),
+                        member.connection_id.clone(),
+                        member.native_id.clone(),
+                    );
+                    tickets
+                        .get(&key)
+                        .is_some_and(|seen| seen.status == member.status)
+                })
+        });
+        if !unchanged {
+            return Err(invalid_member_response());
+        }
+        Ok(SpeculationMilestoneRead { registry, tickets })
+    }
+
     /// HS2-2CR7H3: read these milestones again through the gate, one gate pass per
     /// target, and store what each says. With `mark_unverified` one that cannot be read
     /// is recorded as unreachable (an explicit refresh). A malformed reply also
@@ -218,14 +401,8 @@ impl OrchestrationRuntime {
                         .as_ref()
                         .map_err(|error| error.code())
                         .and_then(|authorized| {
-                            match self.read_milestone_authorized(authorized, &milestone_id, tx) {
-                                Ok((resolved, observed)) if resolved == milestone_id => {
-                                    Ok(observed)
-                                }
-                                // HS2-2P66T9: this key was already canonicalized when defined.
-                                Ok(_) => Err(TargetFailure::InvalidResponse.code()),
-                                Err(error) => Err(error.code()),
-                            }
+                            self.read_canonical_milestone_authorized(authorized, &milestone_id, tx)
+                                .map_err(|error| error.code())
                         });
                 let update = match read {
                     Ok(observed) => MilestoneUpdate {

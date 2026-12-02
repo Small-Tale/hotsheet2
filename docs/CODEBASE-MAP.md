@@ -1790,6 +1790,12 @@ create|show|edit|close|reopen|delete|move-open`, and the resolution `new/edit --
   `crates/hotsheet-ticketing/src/orchestration/readiness.rs`. The timeline projects
   milestone reasons for the workbench card's inspector. Real-server coverage is
   `crates/hotsheet-server/tests/remote_servers/milestone_readiness.rs`.
+- `crates/hotsheet-cli/src/orchestration/milestone_speculation.rs` collects the
+  current qualified plan and member evidence for speculative admission and
+  confirmation (HS2-VPD0ZV). `provisional.rs` records it with the assignment
+  in `orchestration-provisional.json`. `provisional_milestone_ledger.rs`
+  refreshes pending evidence on target and plan events. Readiness and run
+  synchronization enforce the hold.
 - Scheduler deadlines (HS2-QY5YRN) carry the target checkout's due context from
   `crates/hotsheet-cli/src/orchestration/tickets.rs` to persisted readiness. The pure
   `crates/hotsheet-ticketing/src/orchestration/due.rs` resolves the shared calendar

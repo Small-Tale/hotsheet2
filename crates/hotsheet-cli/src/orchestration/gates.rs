@@ -585,6 +585,7 @@ impl OrchestrationRuntime {
             self.gate_event(&after, RunEventSource::Target);
             // HS2-JSF985: the note a red gate owes the work stacked on it.
             self.provisional_follow(&after.owner_checkout_id, tx);
+            self.sync_confirmed_milestone_runs(&after.owner_checkout_id, tx);
         }
         Ok((after, changed))
     }

@@ -8,7 +8,7 @@ use hotsheet_ticketing::orchestration::{
     AuditOutcome, BindTarget, Coverage, CpuCapacity, DeclarationState, DiskCapacity, GateKind,
     GateRegistry, GateState, HostObservation, MachineLimits, MemoryCapacity, Metric,
     PermissionAction, PermissionAnswer, PermissionState, PlacementPolicy, PolicyBody,
-    ReadinessError, ReadinessLevel, ReplaceTargets, RunEventKind, SetPolicy, Speculation,
+    ReadinessError, ReadinessLevel, ReplaceTargets, RunEventKind, RunState, SetPolicy, Speculation,
     TargetAction, TargetDeclaration, TargetDestination, TargetPolicy, ToolAvailability, ToolPolicy,
     ToolScope, UnknownReason,
 };
@@ -524,6 +524,522 @@ fn refusal<T>(result: Result<T, OrchestrationError>) -> ReadinessError {
         Err(other) => panic!("expected a readiness refusal, got {other}"),
         Ok(_) => panic!("expected a readiness refusal"),
     }
+}
+
+fn require_test_milestone(t: &Two, tx: &mut Transaction<'_>) -> String {
+    let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(
+        std::path::Path::new(&t.m.target.root),
+    );
+    let milestone = registry.create("Synthetic release", None, None).unwrap();
+    ops::update(
+        &t.m.target_store,
+        &t.a.id,
+        NOW.into(),
+        TicketPatch {
+            milestone: Some(Some(milestone.id.clone())),
+            ..TicketPatch::default()
+        },
+    )
+    .unwrap();
+    let plan = t.show(&t.step_b, tx).readiness.step;
+    let replaced =
+        t.m.runtime
+            .readiness_define(
+                &t.owner(),
+                serde_json::from_value(json!({
+                    "ticket": {"connection_id": t.m.owner_connection(),
+                        "native_id": t.orchestration.id.to_string()},
+                    "target_id": id(2), "connection_id": t.second_connection(),
+                "native_id": t.b.id.to_string(), "expected_revision": plan.revision,
+                    "prerequisites": [{
+                        "kind": "milestone", "target_id": id(1), "milestone_id": milestone.id,
+                        "rule": "members_finished", "gates": "ci"
+                    }],
+                }))
+                .unwrap(),
+                Some(&worker()),
+                tx,
+            )
+            .unwrap();
+    assert_eq!(replaced.readiness.step.step_id, t.step_b);
+    assert_eq!(replaced.readiness.level, ReadinessLevel::Provisional);
+    milestone.id
+}
+
+#[test]
+fn hs2_vpd0zv_green_does_not_confirm_a_milestone_before_its_members_finish() {
+    tx!(tx);
+    let t = two(Some(&Opt::on()), &mut tx);
+    require_test_milestone(&t, &mut tx);
+    let run = t.dispatch_b(&mut tx).unwrap().run;
+    assert_eq!(
+        t.only().gates[0].gate_ids.as_slice(),
+        std::slice::from_ref(&t.gate_a)
+    );
+
+    t.ci_says(&t.run_a, &sha('a'), GateState::Passed, 2, &mut tx);
+    assert_eq!(t.only().state, SpeculationState::Provisional);
+    assert_eq!(t.only().gates[0].result, GateResult::Green);
+    assert_eq!(
+        t.only().explain,
+        "CI passed. Waiting for milestone confirmation."
+    );
+    ops::update(
+        &t.second_store,
+        &t.b.id,
+        NOW.into(),
+        TicketPatch {
+            status: Some(hotsheet_model::Status::Completed),
+            ..TicketPatch::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        !t.m.runtime
+            .run_sync(&t.owner(), &run.run_id, Some(&worker()), &mut tx)
+            .unwrap()
+            .run
+            .state
+            .is_terminal()
+    );
+    let held =
+        t.m.runtime
+            .run_reconcile(&t.owner(), &run.run_id, Some(&worker()), &mut tx)
+            .unwrap();
+    assert_eq!(
+        held.run.reconciliation.unwrap().disposition,
+        hotsheet_ticketing::orchestration::Disposition::HoldUnverified
+    );
+
+    ops::update(
+        &t.m.target_store,
+        &t.a.id,
+        NOW.into(),
+        TicketPatch {
+            status: Some(hotsheet_model::Status::Completed),
+            ..TicketPatch::default()
+        },
+    )
+    .unwrap();
+    t.m.runtime
+        .provisional_milestone_follow(&t.owner(), Some(&id(1)), &mut tx);
+    assert_eq!(t.only().state, SpeculationState::Confirmed);
+    assert_eq!(
+        t.states(&t.step_b),
+        ["provisional", "provisional", "confirmed"]
+    );
+    assert_eq!(
+        t.m.runtime
+            .run_sync(&t.owner(), &run.run_id, Some(&worker()), &mut tx)
+            .unwrap()
+            .run
+            .state,
+        hotsheet_ticketing::orchestration::RunState::Completed
+    );
+}
+
+#[test]
+fn hs2_vpd0zv_member_opt_out_denies_both_dispatch_and_scheduling() {
+    tx!(tx);
+    let t = two(
+        Some(&Opt {
+            automatic: true,
+            ..Opt::on()
+        }),
+        &mut tx,
+    );
+    require_test_milestone(&t, &mut tx);
+    ops::update(
+        &t.m.target_store,
+        &t.a.id,
+        NOW.into(),
+        TicketPatch {
+            tags: Some(vec!["speculate:never".into()]),
+            ..TicketPatch::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        refusal(t.dispatch_b(&mut tx)),
+        ReadinessError::ProvisionalRefused
+    );
+    assert_eq!(
+        t.audited("provisional_dispatch")
+            .last()
+            .unwrap()
+            .1
+            .as_deref(),
+        Some("speculation_opted_out")
+    );
+    let tick = t.tick(&mut tx);
+    let [unplaced] = &tick.view.schedule.unplaced[..] else {
+        panic!("one deferred work item");
+    };
+    assert_eq!(unplaced.detail.as_deref(), Some("speculation_opted_out"));
+    assert!(t.sessions.calls().is_empty());
+    assert!(t.status().work.is_empty());
+    ops::update(
+        &t.m.target_store,
+        &t.a.id,
+        NOW.into(),
+        TicketPatch {
+            tags: Some(Vec::new()),
+            ..TicketPatch::default()
+        },
+    )
+    .unwrap();
+    let accepted = t.tick(&mut tx);
+    assert!(
+        accepted
+            .view
+            .schedule
+            .placements
+            .iter()
+            .any(|placement| { placement.provisional && placement.steps.contains(&t.step_b) })
+    );
+    assert!(!t.sessions.calls().is_empty());
+    // The test executor cannot dispatch a real run. It cannot manufacture a proof.
+    assert!(t.status().work.is_empty());
+}
+
+#[test]
+fn hs2_vpd0zv_same_count_replacement_requires_recovery_after_restart() {
+    tx!(tx);
+    let t = two(Some(&Opt::on()), &mut tx);
+    let milestone = require_test_milestone(&t, &mut tx);
+    t.dispatch_b(&mut tx).unwrap();
+    let replacement = ticket_in(&t.m.target_store, "TGT", "Synthetic replacement");
+    let replace = |old: &Ticket, new: &Ticket| {
+        ops::update(
+            &t.m.target_store,
+            &old.id,
+            NOW.into(),
+            TicketPatch {
+                milestone: Some(None),
+                ..TicketPatch::default()
+            },
+        )
+        .unwrap();
+        ops::update(
+            &t.m.target_store,
+            &new.id,
+            NOW.into(),
+            TicketPatch {
+                milestone: Some(Some(milestone.clone())),
+                status: Some(hotsheet_model::Status::Completed),
+                ..TicketPatch::default()
+            },
+        )
+        .unwrap();
+    };
+    replace(&t.a, &replacement);
+    let owner = t.owner();
+    let restarted = restart_from_disk(&t);
+    restarted.provisional_reconcile(&owner, &mut tx).unwrap();
+    assert_eq!(t.states(&t.step_b), ["provisional", "reevaluate"]);
+    assert!(t.only().held);
+    t.ci_says(&t.run_a, &sha('a'), GateState::Passed, 2, &mut tx);
+    replace(&replacement, &t.a);
+    for _ in 0..2 {
+        restarted.provisional_reconcile(&owner, &mut tx).unwrap();
+    }
+    assert_eq!(t.only().state, SpeculationState::Provisional);
+    assert_eq!(t.states(&t.step_b), ["provisional", "reevaluate"]);
+    let reopened = restarted
+        .readiness_reopen(
+            &owner,
+            &ReopenProvisional {
+                step_id: t.step_b.clone(),
+                reason: "milestone_membership_changed".into(),
+            },
+            Some(&human()),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(reopened.state, SpeculationState::Reopened);
+}
+
+#[test]
+fn hs2_vpd0zv_a_second_operation_cannot_inherit_a_live_milestone_proof() {
+    tx!(tx);
+    let t = two(Some(&Opt::on()), &mut tx);
+    require_test_milestone(&t, &mut tx);
+    let first = t.dispatch_b(&mut tx).unwrap().run;
+    assert_eq!(t.dispatch_b(&mut tx).unwrap().run.run_id, first.run_id);
+    t.m.runtime
+        .run_cancel(&t.owner(), &first.run_id, Some(&worker()), &mut tx)
+        .unwrap();
+    assert_eq!(
+        refusal(t.dispatch(2, &t.b, "op-replacement", &mut tx)),
+        ReadinessError::ProvisionalRefused
+    );
+    assert_eq!(t.only().operation_id, first.operation_id);
+}
+
+#[test]
+fn hs2_vpd0zv_a_reopened_proof_holds_successors_until_its_replacement_finishes() {
+    reopened_milestone_replacement(false);
+}
+
+#[test]
+fn hs2_vpd0zv_restart_recovers_a_completed_replacement_before_releasing_its_hold() {
+    reopened_milestone_replacement(true);
+}
+
+fn reopened_milestone_replacement(interrupted: bool) {
+    struct RecoveryClock;
+    impl hotsheet_ticketing::Clock for RecoveryClock {
+        fn now_ms(&self) -> u64 {
+            300
+        }
+    }
+
+    tx!(tx);
+    let t = two(Some(&Opt::on()), &mut tx);
+    let milestone = require_test_milestone(&t, &mut tx);
+    let next = ticket_in(&t.second_store, "SEC", "Synthetic successor");
+    let successor = t
+        .m
+        .runtime
+        .readiness_define(
+            &t.owner(),
+            serde_json::from_value(json!({
+                "ticket": {"connection_id": t.m.owner_connection(),
+                    "native_id": t.orchestration.id.to_string()},
+                "target_id": id(2), "connection_id": t.second_connection(),
+                "native_id": next.id.to_string(),
+                "prerequisites": [{
+                    "kind": "ticket", "target_id": id(2), "connection_id": t.second_connection(),
+                    "native_id": t.b.id.to_string(), "gates": "none"
+                }],
+            }))
+            .unwrap(),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap()
+        .readiness
+        .step
+        .step_id;
+    let finish = |store: &FsStore, ticket: &Ticket, status| {
+        ops::update(
+            store,
+            &ticket.id,
+            NOW.into(),
+            TicketPatch {
+                status: Some(status),
+                ..TicketPatch::default()
+            },
+        )
+        .unwrap();
+    };
+    let first = t.dispatch_b(&mut tx).unwrap().run;
+    finish(&t.second_store, &t.b, hotsheet_model::Status::Completed);
+    t.m.runtime
+        .run_sync(&t.owner(), &first.run_id, Some(&worker()), &mut tx)
+        .unwrap();
+    t.m.runtime
+        .readiness_reopen(
+            &t.owner(),
+            &ReopenProvisional {
+                step_id: t.step_b.clone(),
+                reason: "membership_changed".into(),
+            },
+            Some(&human()),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(
+        t.show(&successor, &mut tx).readiness.reasons[0].code,
+        "prerequisite_speculation_held"
+    );
+    t.m.runtime
+        .run_cancel(&t.owner(), &first.run_id, Some(&worker()), &mut tx)
+        .unwrap();
+    tx.clock = &RecoveryClock;
+    finish(&t.second_store, &t.b, hotsheet_model::Status::NotStarted);
+    finish(&t.m.target_store, &t.a, hotsheet_model::Status::Completed);
+    t.ci_says(&t.run_a, &sha('a'), GateState::Passed, 2, &mut tx);
+    t.m.runtime
+        .readiness_refresh(
+            &t.owner(),
+            &RefreshReadiness::default(),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(
+        t.show(&t.step_b, &mut tx).readiness.level,
+        ReadinessLevel::Confirmed
+    );
+    let added = ticket_in(&t.m.target_store, "NEW", "Synthetic new milestone member");
+    let set_milestone = |milestone| {
+        ops::update(
+            &t.m.target_store,
+            &added.id,
+            NOW.into(),
+            TicketPatch {
+                milestone: Some(milestone),
+                ..TicketPatch::default()
+            },
+        )
+        .unwrap();
+    };
+    set_milestone(Some(milestone));
+    assert_eq!(
+        refusal(t.dispatch(2, &t.b, "fresh-replacement", &mut tx)),
+        ReadinessError::ProvisionalRefused
+    );
+    set_milestone(None);
+    let replacement = if interrupted {
+        t.dispatch(2, &t.b, "fresh-replacement", &mut tx)
+            .unwrap()
+            .run
+    } else {
+        let together = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let dispatch = |operation: &str| {
+                tx!(attempt);
+                attempt.clock = &RecoveryClock;
+                together.wait();
+                t.dispatch(2, &t.b, operation, &mut attempt)
+            };
+            let first = scope.spawn(move || dispatch("recovery-first"));
+            let second = scope.spawn(move || dispatch("recovery-second"));
+            let outcomes = [first.join().unwrap(), second.join().unwrap()];
+            assert_eq!(outcomes.iter().filter(|outcome| outcome.is_ok()).count(), 1);
+            outcomes.into_iter().find_map(Result::ok).unwrap().run
+        })
+    };
+    assert_eq!(
+        t.show(&successor, &mut tx).readiness.level,
+        ReadinessLevel::Blocked
+    );
+    finish(&t.second_store, &t.b, hotsheet_model::Status::Completed);
+    let owner = t.owner();
+    if interrupted {
+        use hotsheet_ticketing::orchestration::{RunObservation, RunUpdate};
+        // The run was recorded just before the process could persist the hold release.
+        t.m.runtime
+            .runs()
+            .update(
+                &owner,
+                &replacement.run_id,
+                RunUpdate {
+                    to: Some(RunState::Completed),
+                    observed: Some(RunObservation {
+                        at_ms: tx.clock.now_ms(),
+                        status: "completed".into(),
+                        started_phase: None,
+                        claimed_by: None,
+                        lease_expires_at_ms: None,
+                        claim_count: None,
+                    }),
+                    ..RunUpdate::default()
+                },
+                &mut tx,
+            )
+            .unwrap();
+        assert!(t.only().held);
+        assert_eq!(
+            t.show(&successor, &mut tx).readiness.reasons[0].code,
+            "prerequisite_speculation_held"
+        );
+        restart_from_disk(&t)
+            .provisional_reconcile(&owner, &mut tx)
+            .unwrap();
+    } else {
+        let updated =
+            t.m.runtime
+                .run_sync(&owner, &replacement.run_id, Some(&worker()), &mut tx)
+                .unwrap();
+        assert_eq!(updated.run.state, RunState::Completed, "{updated:?}");
+    }
+    let restored = restart_from_disk(&t);
+    let readiness = restored
+        .readiness(&owner, &successor, &mut tx)
+        .unwrap()
+        .readiness;
+    assert_eq!(
+        readiness.level,
+        ReadinessLevel::Confirmed,
+        "{:?}",
+        readiness.reasons
+    );
+    let records = restored.provisional_status(&owner).unwrap();
+    assert_eq!(records.work[0].state, SpeculationState::Reopened);
+    assert!(!records.work[0].held);
+}
+
+#[test]
+fn hs2_vpd0zv_a_nested_member_gate_is_part_of_the_same_assignment() {
+    tx!(tx);
+    let t = two(
+        Some(&Opt {
+            max_depth: 2,
+            ..Opt::on()
+        }),
+        &mut tx,
+    );
+    own_policy(&t.m.target.root, true, 2);
+    own_policy(&t.second.root, true, 2);
+    let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(
+        std::path::Path::new(&t.m.target.root),
+    );
+    let milestone = registry
+        .create("Synthetic nested milestone", None, None)
+        .unwrap();
+    let member = ticket_in(&t.m.target_store, "TGT", "Synthetic nested member");
+    ops::update(
+        &t.m.target_store,
+        &member.id,
+        NOW.into(),
+        TicketPatch {
+            milestone: Some(Some(milestone.id.clone())),
+            ..TicketPatch::default()
+        },
+    )
+    .unwrap();
+    let run = t.dispatch(1, &member, "op-member", &mut tx).unwrap().run;
+    let gate = t.link(&run.run_id, &sha('c'), &mut tx);
+    t.m.runtime
+        .readiness_define(
+            &t.owner(),
+            serde_json::from_value(json!({
+                "ticket": {"connection_id": t.m.owner_connection(),
+                    "native_id": t.orchestration.id.to_string()},
+                "target_id": id(1), "connection_id": t.m.target_connection(),
+                "native_id": t.a.id.to_string(),
+                "prerequisites": [{
+                    "kind": "milestone", "target_id": id(1),
+                    "milestone_id": milestone.id, "gates": "ci"
+                }],
+            }))
+            .unwrap(),
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    t.dispatch_b(&mut tx).unwrap();
+    let records = t.only();
+    assert_eq!(records.gates.len(), 2);
+    assert!(
+        records
+            .gates
+            .iter()
+            .any(|basis| basis.gate_ids == [gate.clone()])
+    );
+    assert!(
+        records
+            .gates
+            .iter()
+            .any(|basis| basis.gate_ids == [t.gate_a.clone()])
+    );
+
+    t.ci_says(&t.run_a, &sha('a'), GateState::Passed, 2, &mut tx);
+    assert_eq!(t.only().state, SpeculationState::Provisional);
+    t.ci_says(&run.run_id, &sha('c'), GateState::Failed, 3, &mut tx);
+    assert_eq!(t.only().state, SpeculationState::AtRisk);
 }
 
 #[test]
