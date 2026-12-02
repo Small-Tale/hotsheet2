@@ -687,7 +687,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['ticket-sources-settings', 1],
     ['accounts-settings', 2],
     ['settings-workspace', 1],
-    ['trash-settings', 3],
+    ['trash-settings', 4],
     ['terminal-memory-settings', 7],
     // HS2-4K43DK adds Locked, with Orchestrator Answers. HS2-7PW7R2 adds loading and a failed initial read.
     ['permission-rules-settings', 8],
