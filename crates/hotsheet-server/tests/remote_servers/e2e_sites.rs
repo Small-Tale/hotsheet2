@@ -1277,7 +1277,7 @@ fn prompt_report_state(path: &Path) -> (&'static str, usize) {
 }
 
 /// HS2-64Y4MN: sample the worker's server only after the first prompt wait expires.
-async fn first_worker_prompt_evidence(
+pub(super) async fn first_worker_prompt_evidence(
     fleet: &Fleet,
     side: Side,
     terminal_id: &str,
@@ -1287,6 +1287,8 @@ async fn first_worker_prompt_evidence(
         Side::Controller => (TARGET_A, &fleet.home),
         Side::Peer => (TARGET_B, &fleet.peer_home),
     };
+    let tool = fleet.tool(target);
+    let http_push = tool == TOOL_A;
     let (report_state, report_lines) = prompt_report_state(report);
     let delivery = match HostedSessionRegistry::new(home).by_session(terminal_id) {
         Ok(Some(session)) => json!(session.role_delivery),
@@ -1301,7 +1303,7 @@ async fn first_worker_prompt_evidence(
     .await
     {
         Ok((status, body)) => {
-            let scrollback = body["scrollback"].as_str();
+            let scrollback = body["scrollback"].as_str().filter(|_| http_push);
             json!({
                 "http_status": status.as_u16(),
                 "alive": body["alive"].as_bool(),
@@ -1316,8 +1318,8 @@ async fn first_worker_prompt_evidence(
     };
     json!({
         "target_id": target,
-        "tool": TOOL_A,
-        "launch_mechanism": "opencode-http",
+        "tool": tool,
+        "launch_mechanism": if http_push { "opencode-http" } else { "launch-argument" },
         "launch_report_validated": true,
         "terminal": terminal,
         "role_delivery": delivery,

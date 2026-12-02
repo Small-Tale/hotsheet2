@@ -127,6 +127,16 @@ pub(super) async fn works(
     ticket: &hotsheet_model::Ticket,
 ) {
     let prompt = received_prompt(&fleet.reports, &placed.terminal, "`hotsheet-worker`");
+    works_with_prompt(fleet, side, placed, ticket, &prompt).await;
+}
+
+pub(super) async fn works_with_prompt(
+    fleet: &Fleet,
+    side: Side,
+    placed: &Placed,
+    ticket: &hotsheet_model::Ticket,
+    prompt: &str,
+) {
     assert!(prompt.contains(&placed.worker), "{prompt}");
     assert!(prompt.contains(&format!("`{}`", ticket.slug)), "{prompt}");
     fleet.join_pool(side, &placed.worker);

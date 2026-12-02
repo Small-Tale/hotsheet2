@@ -2,7 +2,9 @@
 //! restart, a partial target outage, lost access, cancellation, duplicate requests and
 //! out-of-order events. Each is its own test so that a failure names its seam.
 use super::e2e::{Fleet, Side, TARGET_B};
-use super::e2e_loop::{placed, planned, works};
+use super::e2e_loop::{Placed, placed, planned, works, works_with_prompt};
+use super::e2e_sites::first_worker_prompt_evidence;
+use super::session_work::wait_for_prompt;
 use super::*;
 use std::time::Duration;
 
@@ -48,6 +50,28 @@ async fn starts(fleet: &Fleet) -> Vec<Value> {
         .collect()
 }
 
+/// HS2-BJEXSP: identify the restart phase and fixture that missed its first prompt.
+async fn restart_worker(
+    fleet: &Fleet,
+    side: Side,
+    phase: &str,
+    placed: &Placed,
+    ticket: &hotsheet_model::Ticket,
+) {
+    let prompt = match wait_for_prompt(&fleet.reports, &placed.terminal, "`hotsheet-worker`") {
+        Ok(prompt) => prompt,
+        Err(report) => {
+            let evidence =
+                first_worker_prompt_evidence(fleet, side, &placed.terminal, &report).await;
+            panic!(
+                "no prompt with `hotsheet-worker`; restart worker side={side:?} phase={phase} terminal={}: {evidence}",
+                placed.terminal
+            );
+        }
+    };
+    works_with_prompt(fleet, side, placed, ticket, &prompt).await;
+}
+
 /// HS2-2EY9DP priority 2: the controller restarts twice during the loop, once while
 /// target A's CI gate waits and once while the remote session works target B. Each
 /// new process resumes from its home alone: the waiting gate is observed again, the
@@ -57,7 +81,14 @@ async fn hs2_2ey9dp_a_restarted_controller_resumes_the_plan_without_duplicate_wo
     let mut fleet = Fleet::new().await;
     let walked = planned(&mut fleet).await;
     let a = placed(&fleet, &walked.step_a, Side::Controller).await;
-    works(&fleet, Side::Controller, &a, &walked.a).await;
+    restart_worker(
+        &fleet,
+        Side::Controller,
+        "before-first-restart",
+        &a,
+        &walked.a,
+    )
+    .await;
     let commit = "b".repeat(40);
     fleet.provider.run(51, &commit, None);
     let linked = fleet
@@ -81,7 +112,14 @@ async fn hs2_2ey9dp_a_restarted_controller_resumes_the_plan_without_duplicate_wo
     fleet.provider.run(51, &commit, Some("success"));
     fleet.gate_until(&gate, "passed").await;
     let b = placed(&fleet, &walked.step_b, Side::Peer).await;
-    works(&fleet, Side::Peer, &b, &walked.b).await;
+    restart_worker(
+        &fleet,
+        Side::Peer,
+        "after-first-restart-before-second-restart",
+        &b,
+        &walked.b,
+    )
+    .await;
 
     // 2. Restart while the remote session works B. The new controller adopts it.
     let before = starts(&fleet).await.len();
