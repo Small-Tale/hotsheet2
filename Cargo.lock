@@ -1222,6 +1222,7 @@ dependencies = [
  "hotsheet-extsync",
  "hotsheet-http",
  "hotsheet-model",
+ "hotsheet-notify",
  "hotsheet-plugins",
  "hotsheet-remotes",
  "hotsheet-resource-claims",
@@ -1255,6 +1256,8 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-http",
+ "hotsheet-index",
+ "hotsheet-process-journal",
  "hotsheet-sync",
  "hotsheet-ticketing",
  "jiff",

@@ -57,6 +57,17 @@ pub fn index_file_name(store_key: &str) -> String {
     format!("{store_key}.v{SCHEMA_VERSION}.sqlite")
 }
 
+/// Create the machine's index directory and return the schema-scoped cache path
+/// for a store. CLI, server and serverless ticket notifications share this rule.
+pub fn default_index_path(home: &Path, store_root: &Path) -> std::io::Result<PathBuf> {
+    let root =
+        hotsheet_sync::paths::canonicalize(store_root).unwrap_or_else(|_| store_root.to_path_buf());
+    let id = &hash_bytes(root.to_string_lossy().as_bytes())[..16];
+    let directory = home.join("index");
+    std::fs::create_dir_all(&directory)?;
+    Ok(directory.join(index_file_name(id)))
+}
+
 /// `checkout_order::confidence_rank` in SQL: scores ascend, unscored (NULL) sorts last.
 const CONFIDENCE_RANK_SQL: &str = "coalesce(t.latest_confidence,255)";
 

@@ -2037,6 +2037,22 @@ fn value_keyset_matches_the_checkout_order_for_every_sort_and_arbitrary_keys() {
 }
 
 #[test]
+fn hs2_n9jzeb_default_index_uses_the_canonical_store_path_and_schema() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("machine-home");
+    let store = temp.path().join("store");
+    std::fs::create_dir(&store).unwrap();
+    let canonical = hotsheet_sync::paths::canonicalize(&store).unwrap();
+    let key = hash_bytes(canonical.to_string_lossy().as_bytes());
+    let expected = home.join("index").join(index_file_name(&key[..16]));
+
+    assert_eq!(default_index_path(&home, &store).unwrap(), expected);
+    let alias = store.join("..").join("store");
+    assert_eq!(default_index_path(&home, &alias).unwrap(), expected);
+    assert!(home.join("index").is_dir());
+}
+
+#[test]
 fn index_file_name_is_scoped_by_schema_version_so_builds_never_share_a_file() {
     // HS2-8ZM4PT: an older build rebuilding the shared file at its own schema dropped
     // columns under a newer running process. Each schema generation owns its own file.

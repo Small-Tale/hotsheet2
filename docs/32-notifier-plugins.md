@@ -322,16 +322,19 @@ read.
 
 **Without a server (HS2-8VAXXA).** When no live server hosts a store, a
 `hotsheet-cli` ticket write delivers its own ticket transitions. A live server is one with
-an `instances` record for that store root and a live PID. The CLI snapshots the index rows
-before the command, diffs them after, and builds messages with the same
-`hotsheet_notify::transitions` the server router uses. When a server does host the store,
+an `instances` record for that store root and a live PID. The shared observer in
+`hotsheet-notify` snapshots the store's index before the command, diffs it after, and
+builds messages with the same `hotsheet_notify::transitions` the server router uses.
+It uses the canonical cache path from `hotsheet-index` and the native PID probe
+from `hotsheet-process-journal` (HS2-N9JZEB). When a server does host the store,
 the CLI stays quiet and the server's watcher routes the write, so nothing is sent twice.
 Read-only commands are not watched. A delivery failure is reported on stderr and never
 fails the ticket command. `project.stopped` needs the server's timers. The serverless
 `hotsheet-mcp --path` backend wraps its writes with the same watch (HS2-FYZ5S9): a
 checkout-scoped or provider-qualified tool call is watched once, on the store it resolves
-to, and MCP reads are never watched. An MCP shim that proxies a server is already covered by
-the server router.
+to. A checkout-wide claim watches each candidate store and delivers the winning
+store's transition after a successful claim. MCP reads are never watched. The
+server router covers MCP shims that proxy a server.
 Ticket, permission, and project events carry the checkout ids linked to their store,
 and a linked checkout's alias is the project name in the message (HS2-4JG95G).
 

@@ -11,7 +11,8 @@ use std::time::Duration;
 #[path = "support/git.rs"]
 mod git_fixture;
 
-use hotsheet_ticketing::StoreMetadata;
+use hotsheet_model::{Timestamp, Ulid};
+use hotsheet_ticketing::{NewTicket, StoreMetadata, checkouts::CheckoutRegistry, ops};
 use serde_json::{Value, json};
 
 #[path = "../../test-support/first_launch.rs"]
@@ -89,6 +90,31 @@ fn hs2_fyz5s9_serverless_mcp_writes_notify_and_defer_to_a_live_server() {
     let home = root.path().join("home");
     let store = root.path().join("demo.hs2");
     git_fixture::init(&store, &StoreMetadata::new("HS"));
+    let sibling = root.path().join("sibling.hs2");
+    let sibling_store = git_fixture::init(&sibling, &StoreMetadata::new("SIB"));
+    let sibling_ticket = ops::create(
+        &sibling_store,
+        Ulid::new(),
+        "SIB",
+        Timestamp::new("2026-01-02T03:04:05Z"),
+        NewTicket {
+            title: "Work from the sibling source".into(),
+            category: "task".into(),
+            up_next: true,
+            ..NewTicket::default()
+        },
+    )
+    .unwrap();
+    let project = root.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let checkout = CheckoutRegistry::new(home.join("checkouts.json"))
+        .register(
+            &project,
+            Some("test-project"),
+            None,
+            vec![store.clone(), sibling.clone()],
+        )
+        .unwrap();
     let (base, received) = loopback();
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(
@@ -172,6 +198,31 @@ fn hs2_fyz5s9_serverless_mcp_writes_notify_and_defer_to_a_live_server() {
     );
     assert_eq!(done["status"], "completed", "{done}");
     assert_quiet(&received, "the server would send this");
+
+    // HS2-N9JZEB: checkout claim-next captures each source but delivers only the winner.
+    // A stale sibling registration must not discard that source's own notification.
+    std::fs::write(
+        instances.join("stale.json"),
+        json!({"pid": u64::MAX, "store_path": sibling}).to_string(),
+    )
+    .unwrap();
+    let claim = tool(
+        "hotsheet_claim_next",
+        json!({"checkout": checkout.id, "worker": "worker-one"}),
+    );
+    assert_eq!(claim["slug"], sibling_ticket.slug);
+    assert_eq!(claim["claimed_by"], "worker-one");
+    let sent = received.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(
+        sent.title,
+        format!("{} is now Started", sibling_ticket.slug)
+    );
+    let empty = tool(
+        "hotsheet_claim_next",
+        json!({"checkout": checkout.id, "worker": "worker-two"}),
+    );
+    assert!(empty.is_null(), "{empty}");
+    assert_quiet(&received, "one notification for the chosen checkout source");
 
     drop(tool);
     child.wait().unwrap();

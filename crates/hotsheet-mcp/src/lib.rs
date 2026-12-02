@@ -1765,6 +1765,8 @@ mod core_backend {
     use base64::Engine;
     use hotsheet_cli::coordination::CoordinationError;
     use hotsheet_model::{NoteKind, ReviewKind, ReviewRequest, Status, Ticket, Timestamp, Ulid};
+    use hotsheet_notify::serverless::Watch;
+    use hotsheet_ticketing::machine_home::hotsheet_home;
     use hotsheet_ticketing::store_git::StoreRole;
     use hotsheet_ticketing::{
         ApiTicket, FsStore, GitProvider, NewTicket, NotWorkingReport, OpError, ProviderEvidence,
@@ -2128,9 +2130,10 @@ mod core_backend {
             let label = str_field(body, "label");
             let eta = claim_eta(body, &now)?;
             // Deliver the claim's ticket transition like a direct-to-disk CLI write.
+            let home = hotsheet_home();
             let watches = stores
                 .iter()
-                .map(|store| hotsheet_cli::notify_watch::Watch::before(store.root()))
+                .map(|store| Watch::before(&home, store.root()))
                 .collect::<Vec<_>>();
             let claimed = ops::claim_next_across_with_eta(
                 &stores.iter().collect::<Vec<_>>(),
@@ -3364,7 +3367,7 @@ mod core_backend {
         fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, BackendError> {
             let watch = (!path.starts_with("/checkouts/")
                 && provider_ticket_suffix(path).is_none())
-            .then(|| hotsheet_cli::notify_watch::Watch::before(self.store.root()))
+            .then(|| Watch::before(&hotsheet_home(), self.store.root()))
             .flatten();
             let result = self.route(method, path, body);
             if let (Ok(_), Some(watch)) = (&result, watch) {

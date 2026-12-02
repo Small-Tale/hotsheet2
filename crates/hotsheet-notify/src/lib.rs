@@ -20,6 +20,7 @@ pub mod notifier;
 pub mod registry;
 pub mod remote_change;
 pub mod render;
+pub mod serverless;
 pub mod settings;
 pub mod testing;
 pub mod transitions;

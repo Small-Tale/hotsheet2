@@ -83,16 +83,12 @@ pub fn print_revision_status_if_requested() -> bool {
 
 pub use setup::{SetupReport, run_setup};
 
-/// Default index DB path for a store — mirrors the server's `default_index_path` so the
-/// CLI, MCP shim, and server share one index file
-/// (`${HOTSHEET_HOME}/index/<project-id>.v<schema>.sqlite`).
+/// Default index DB path for a store using the process's Hot Sheet home.
 pub fn default_index_path(store: &hotsheet_ticketing::FsStore) -> anyhow::Result<PathBuf> {
-    let root = hotsheet_sync::paths::canonicalize(store.root())
-        .unwrap_or_else(|_| store.root().to_path_buf());
-    let id = &hotsheet_index::hash_bytes(root.to_string_lossy().as_bytes())[..16];
-    let dir = hotsheet_plugins::hotsheet_home().join("index");
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir.join(hotsheet_index::index_file_name(id)))
+    Ok(hotsheet_index::default_index_path(
+        &hotsheet_plugins::hotsheet_home(),
+        store.root(),
+    )?)
 }
 
 use std::io::{BufRead, BufReader};
