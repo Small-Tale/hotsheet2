@@ -8,6 +8,23 @@ ubuntu_index_reachable() {
   [[ "$index" == '-----BEGIN PGP SIGNED MESSAGE-----'* ]]
 }
 
+disable_unused_microsoft_feed() {
+  local apt_dir=$1 suite=$2
+  [[ ${RUNNER_ENVIRONMENT:-} == github-hosted && "$suite" == resolute ]] || return 0
+  local list="$apt_dir/sources.list.d/microsoft-prod.list"
+  local disabled="$list.disabled"
+  [[ -f "$list" && ! -e "$disabled" && ! -L "$disabled" ]] || return 0
+
+  # HS2-F2WBD7: Playwright needs Ubuntu packages. Ignore only the standalone
+  # Microsoft prod list installed on the disposable hosted runner.
+  local expected='deb [arch=amd64,arm64,armhf signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/26.04/prod resolute main'
+  local source
+  source=$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$list")
+  [[ "$source" == "$expected" ]] || return 0
+  sudo mv -- "$list" "$disabled"
+  echo 'Disabled the unused Microsoft Ubuntu prod source for this hosted job.'
+}
+
 configure_ubuntu_archive() {
   local apt_dir=$1 suite=$2
   local canonical=https://archive.ubuntu.com/ubuntu azure=http://azure.archive.ubuntu.com/ubuntu
@@ -33,6 +50,7 @@ configure_ubuntu_archive() {
   # A reachable index can still be followed by stalled package requests.
   printf '%s\n' 'Acquire::http::Timeout "8";' 'Acquire::https::Timeout "8";' |
     sudo tee "$apt_dir/apt.conf.d/99hotsheet-playwright-archive" >/dev/null
+  disable_unused_microsoft_feed "$apt_dir" "$suite"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

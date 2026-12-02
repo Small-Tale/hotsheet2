@@ -199,6 +199,11 @@ HTTP and HTTPS timeouts. A runner with neither source layout fails before
 writing the timeouts. The shard workflow test verifies configuration runs
 before the native package install and the Playwright dependency install.
 
+HS2-F2WBD7 runs the same archive preparation twice on disposable APT trees.
+It verifies that the exact hosted Ubuntu 26.04 Microsoft source is excluded
+while Ubuntu suites and signing settings, other feeds, mixed lists, and
+self-hosted sources retain their expected contents.
+
 HS2-4PJNHM adds `scripts/verify-installed-ai-setup.py` as an opt-in macOS
 check. It runs the installed setup command twice on a synthetic checkout and
 checks unrelated config entries, idempotence, and the AI actor. The native

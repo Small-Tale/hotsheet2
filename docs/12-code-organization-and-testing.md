@@ -1215,7 +1215,10 @@ fast for an idle client. Two rules follow:
   ordinary failures retry, while a timeout stops the job before an orphan apt
   child can lock subsequent attempts (HS2-47BAAC, HS2-EN9D1C). Ubuntu jobs prefer
   Canonical's archive for these dependency downloads, with the runner's Azure
-  archive as fallback (HS2-M983JG). The Vitest suite includes real-browser
+  archive as fallback (HS2-M983JG). On GitHub-hosted Ubuntu 26.04, archive
+  preparation excludes the known standalone Microsoft prod list from APT for
+  the job. Playwright's Ubuntu packages still use the configured distribution
+  sources and signature checks (HS2-F2WBD7). The Vitest suite includes real-browser
   local-host and stable-dev tests, so browser setup is required before `test:unit` as well
   as before the Playwright smoke group. The `binaries` Vitest project's `globalSetup`
   (`clients/web/scripts/vitest-build-binaries.mjs`) runs

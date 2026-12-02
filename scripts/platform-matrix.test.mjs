@@ -390,6 +390,70 @@ test(
   },
 );
 
+test(
+  'HS2-F2WBD7 excludes only the standalone Microsoft prod list on hosted Ubuntu 26.04',
+  { skip: process.platform === 'win32' },
+  (t) => {
+    const script = readFileSync(new URL('../.github/scripts/prefer-ubuntu-archive.sh', import.meta.url), 'utf8');
+    const known =
+      '# Managed by the package\ndeb [arch=amd64,arm64,armhf signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n';
+    const other = 'deb https://packages.microsoft.com/repos/edge stable main\n';
+    const ubuntu =
+      'Types: deb\nURIs: https://archive.ubuntu.com/ubuntu/\nSuites: resolute resolute-updates resolute-security\nSigned-By: /usr/share/keyrings/ubuntu.gpg\n';
+    const cases = [
+      ['exact list', 'github-hosted', 'resolute', known, null, true],
+      ['missing list', 'github-hosted', 'resolute', null, null, false],
+      ['already disabled', 'github-hosted', 'resolute', null, known, false],
+      ['different repository', 'github-hosted', 'resolute', other, null, false],
+      ['mixed list', 'github-hosted', 'resolute', known + other, null, false],
+      ['occupied disabled path', 'github-hosted', 'resolute', known, other, false],
+      ['self-hosted runner', 'self-hosted', 'resolute', known, null, false],
+      ['previous Ubuntu suite', 'github-hosted', 'noble', known, null, false],
+    ];
+    for (const [label, runner, suite, contents, previous, moved] of cases) {
+      const apt = mkdtempSync(join(tmpdir(), 'hotsheet-browser-apt-'));
+      t.after(() => rmSync(apt, { recursive: true, force: true }));
+      const selector = join(apt, 'prefer-ubuntu-archive.sh');
+      const sources = join(apt, 'sources.list.d');
+      const list = join(sources, 'microsoft-prod.list');
+      const disabled = `${list}.disabled`;
+      const ubuntuSource = join(sources, 'ubuntu.sources');
+      const otherList = join(sources, 'microsoft-edge.list');
+      mkdirSync(sources);
+      mkdirSync(join(apt, 'apt.conf.d'));
+      writeFileSync(selector, script);
+      writeFileSync(ubuntuSource, ubuntu);
+      writeFileSync(otherList, other);
+      if (contents !== null) writeFileSync(list, contents);
+      if (previous !== null) writeFileSync(disabled, previous);
+
+      execFileSync(
+        'bash',
+        [
+          '-c',
+          `source "$1"
+          export RUNNER_ENVIRONMENT="$4"
+          curl() { printf '%s\\n' '-----BEGIN PGP SIGNED MESSAGE-----'; }
+          sudo() { "$@"; }
+          configure_ubuntu_archive "$2" "$3"
+          configure_ubuntu_archive "$2" "$3"`,
+          'fixture',
+          selector,
+          apt,
+          suite,
+          runner,
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      const contentsAt = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
+      assert.equal(contentsAt(list), moved ? null : contents, label);
+      assert.equal(contentsAt(disabled), moved ? contents : previous, label);
+      assert.equal(contentsAt(ubuntuSource), ubuntu, label);
+      assert.equal(contentsAt(otherList), other, label);
+    }
+  },
+);
+
 test('HS2-MM68CT names the MSVC linker after activating MSVC in every Windows job', () => {
   const activate = '- name: Activate the MSVC compiler for native AVIF libraries (Windows)';
   const point = '- name: Point rustc at the MSVC linker (Windows)';
