@@ -138,13 +138,14 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
       bindings.clearAttachments();
     }),
   );
-  lifetime.add(
-    delegate(root, 'dragover', DROP_TARGET, (event, target) => {
-      if (draggingTickets()) return;
-      event.preventDefault();
-      (target as HTMLElement).dataset.dragging = 'true';
-    }),
-  );
+  const overComposer = (event: Event, target: Element) => {
+    if (draggingTickets()) return;
+    event.preventDefault();
+    (target as HTMLElement).dataset.dragging = 'true';
+  };
+  // HS2-1CW64N: entering accepts too, for WebKit's enter-only move onto a child (as HS2-SSD28G).
+  lifetime.add(delegate(root, 'dragenter', DROP_TARGET, overComposer));
+  lifetime.add(delegate(root, 'dragover', DROP_TARGET, overComposer));
   lifetime.add(
     delegate(root, 'dragleave', DROP_TARGET, (_event, target) => {
       delete (target as HTMLElement).dataset.dragging;

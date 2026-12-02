@@ -51,11 +51,12 @@ export function wireTicketAttachmentActions(root: HTMLElement, bindings: TicketA
   const fallbackDropTargets = bindings.extraDropTargets
     ? `${ATTACHMENT_DROP_TARGET}, ${bindings.extraDropTargets}`
     : ATTACHMENT_DROP_TARGET;
-  lifetime.add(
-    delegate(root, 'dragover', fallbackDropTargets, (event) => {
-      if (!(event.target as Element).closest('[data-component="ticket-attachments"]')) event.preventDefault();
-    }),
-  );
+  const overFallbackTarget = (event: Event) => {
+    if (!(event.target as Element).closest('[data-component="ticket-attachments"]')) event.preventDefault();
+  };
+  // HS2-1CW64N: entering accepts too, for WebKit's enter-only move onto a child (as HS2-SSD28G).
+  lifetime.add(delegate(root, 'dragenter', fallbackDropTargets, overFallbackTarget));
+  lifetime.add(delegate(root, 'dragover', fallbackDropTargets, overFallbackTarget));
   lifetime.add(
     delegate(root, 'drop', fallbackDropTargets, (event, target) => {
       if ((event.target as Element).closest('[data-component="ticket-attachments"]')) return;
@@ -213,16 +214,17 @@ export function wireTicketAttachmentActions(root: HTMLElement, bindings: TicketA
       clearDrag(target.closest<HTMLElement>('[data-component="ticket-attachments"]'));
     }),
   );
-  lifetime.add(
-    delegate(root, 'dragover', GROUP_DROP_TARGETS, (event, target) => {
-      if (!dragged) return;
-      event.preventDefault();
-      event.stopPropagation();
-      (target as HTMLElement).dataset.dragOver = 'true';
-      const transfer = (event as DragEvent).dataTransfer;
-      if (transfer) transfer.dropEffect = 'move';
-    }),
-  );
+  const overGroupTarget = (event: Event, target: Element) => {
+    if (!dragged) return;
+    event.preventDefault();
+    event.stopPropagation();
+    (target as HTMLElement).dataset.dragOver = 'true';
+    const transfer = (event as DragEvent).dataTransfer;
+    if (transfer) transfer.dropEffect = 'move';
+  };
+  // HS2-1CW64N: entering accepts too, for WebKit's enter-only move onto a child (as HS2-SSD28G).
+  lifetime.add(delegate(root, 'dragenter', GROUP_DROP_TARGETS, overGroupTarget));
+  lifetime.add(delegate(root, 'dragover', GROUP_DROP_TARGETS, overGroupTarget));
   lifetime.add(
     delegate(root, 'dragleave', GROUP_DROP_TARGETS, (event, target) => {
       const related = (event as DragEvent).relatedTarget;

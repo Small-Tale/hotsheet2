@@ -83,6 +83,16 @@ describe('wireTicketAttachmentActions (HS2-1KM6MB)', () => {
     expect(bindings.addFiles.mock.calls).toEqual([[files, picker]]);
   });
 
+  it('accepts rail and group drags on the enter alone, for WebKit (HS2-1CW64N)', () => {
+    expect(handler('dragenter', '#rail')).toBe(handler('dragover', '#rail'));
+    expect(handler('dragenter', 'attachment-group-drop-target')).toBe(
+      handler('dragover', 'attachment-group-drop-target'),
+    );
+    const railEnter = cancelable({ target: { closest: () => null } });
+    handler('dragenter', '#rail')(railEnter, {});
+    expect(railEnter.preventDefault).toHaveBeenCalledOnce();
+  });
+
   it('leaves surface and zone drops to Kerf while accepting reader and rail drops outside the surface once', () => {
     const files = { length: 2 } as FileList,
       rail = {} as HTMLElement,

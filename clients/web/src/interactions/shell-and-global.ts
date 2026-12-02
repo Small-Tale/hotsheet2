@@ -710,22 +710,23 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
   );
   // OS file drops use the same project tab target as ticket-copy drags, but stage the
   // files in that project's new-ticket composer (HS2-Z2KY20).
-  lifetime.add(
-    delegate(document.body, 'dragover', '[data-ticket-drop-project]', (event, target) => {
-      const transfer = (event as DragEvent).dataTransfer;
-      if (
-        !acceptsProjectTabFileDrag(
-          Boolean(dependencies.draggedTickets),
-          projects.value.some((item) => item.id === data(target).ticketDropProject),
-          transfer,
-        )
+  function overProjectTabWithFiles(event: Event, target: Element) {
+    const transfer = (event as DragEvent).dataTransfer;
+    if (
+      !acceptsProjectTabFileDrag(
+        Boolean(dependencies.draggedTickets),
+        projects.value.some((item) => item.id === data(target).ticketDropProject),
+        transfer,
       )
-        return;
-      event.preventDefault();
-      markProjectTabDropTarget(data(target).ticketDropProject!, 'file');
-      if (transfer) transfer.dropEffect = 'copy';
-    }),
-  );
+    )
+      return;
+    event.preventDefault();
+    markProjectTabDropTarget(data(target).ticketDropProject!, 'file');
+    if (transfer) transfer.dropEffect = 'copy';
+  }
+  // HS2-1CW64N: entering accepts too, for WebKit's enter-only move onto a child (as HS2-SSD28G).
+  lifetime.add(delegate(document.body, 'dragenter', '[data-ticket-drop-project]', overProjectTabWithFiles));
+  lifetime.add(delegate(document.body, 'dragover', '[data-ticket-drop-project]', overProjectTabWithFiles));
   lifetime.add(
     delegate(document.body, 'dragleave', '[data-ticket-drop-project]', (_event, target) => {
       clearProjectTabDropTarget(data(target).ticketDropProject, 'file');

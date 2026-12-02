@@ -547,11 +547,16 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       scheduleProjectSessionPersistence();
     }),
   );
+  function overNotWorkingDropzone(event: Event, target: Element) {
+    event.preventDefault();
+    (target as HTMLElement).dataset.dragging = 'true';
+  }
+  // HS2-1CW64N: entering accepts too, for WebKit's enter-only move onto a child (as HS2-SSD28G).
   lifetime.add(
-    delegate(document.body, 'dragover', TICKET_SELECTION_TARGETS.notWorkingDropzone.selector, (event, target) => {
-      event.preventDefault();
-      (target as HTMLElement).dataset.dragging = 'true';
-    }),
+    delegate(document.body, 'dragenter', TICKET_SELECTION_TARGETS.notWorkingDropzone.selector, overNotWorkingDropzone),
+  );
+  lifetime.add(
+    delegate(document.body, 'dragover', TICKET_SELECTION_TARGETS.notWorkingDropzone.selector, overNotWorkingDropzone),
   );
   lifetime.add(
     delegate(document.body, 'dragleave', TICKET_SELECTION_TARGETS.notWorkingDropzone.selector, (_event, target) => {

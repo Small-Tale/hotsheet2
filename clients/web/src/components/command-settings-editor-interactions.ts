@@ -188,19 +188,20 @@ export function wireCommandSettingsEditor(root: HTMLElement, bindings: CommandSe
       }
     }),
   );
-  lifetime.add(
-    delegate(root, 'dragover', '.command-settings-editor__list', (event) => {
-      if (!draggedIds.length) return;
-      const drag = event as DragEvent,
-        drop = dropTargetAt(drag);
-      clearDropIndicators();
-      if (!drop) return;
-      drag.preventDefault();
-      if (drop.target.kind === 'row') drop.element.dataset.dropPosition = drop.target.position;
-      else drop.element.dataset.commandDropActive = 'true';
-      if (drag.dataTransfer) drag.dataTransfer.dropEffect = 'move';
-    }),
-  );
+  const overCommandList = (event: Event) => {
+    if (!draggedIds.length) return;
+    const drag = event as DragEvent,
+      drop = dropTargetAt(drag);
+    clearDropIndicators();
+    if (!drop) return;
+    drag.preventDefault();
+    if (drop.target.kind === 'row') drop.element.dataset.dropPosition = drop.target.position;
+    else drop.element.dataset.commandDropActive = 'true';
+    if (drag.dataTransfer) drag.dataTransfer.dropEffect = 'move';
+  };
+  // HS2-1CW64N: entering accepts too, for WebKit's enter-only move onto a child (as HS2-SSD28G).
+  lifetime.add(delegate(root, 'dragenter', '.command-settings-editor__list', overCommandList));
+  lifetime.add(delegate(root, 'dragover', '.command-settings-editor__list', overCommandList));
   lifetime.add(
     delegate(root, 'drop', '.command-settings-editor__list', (event) => {
       const sources = draggedIds;

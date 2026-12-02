@@ -130,4 +130,11 @@ describe('wireCommandSettingsEditor (HS2-RWY78R)', () => {
     handler('change', '[data-action="select-command-icon"]')(plainEvent(), choice);
     expect(state.updateField).toHaveBeenCalledWith('b', 'icon', 'compass');
   });
+
+  it('accepts a command drag on the enter alone, for WebKit (HS2-1CW64N)', () => {
+    wireCommandSettingsEditor(root, bindings(['a']));
+    expect(handler('dragenter', '.command-settings-editor__list')).toBe(
+      handler('dragover', '.command-settings-editor__list'),
+    );
+  });
 });

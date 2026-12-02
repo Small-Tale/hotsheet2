@@ -88,6 +88,22 @@ describe('ticket drop targets accept on dragenter (HS2-SSD28G)', () => {
     expect(handlers('dragover', UNGROUP_TARGET)).toHaveLength(1);
   });
 
+  it('accepts an OS file drag onto a project tab on the enter alone (HS2-1CW64N)', () => {
+    const [enter] = handlers('dragenter', '[data-ticket-drop-project]'),
+      [over] = handlers('dragover', '[data-ticket-drop-project]');
+    expect(enter.handle).toBe(over.handle);
+    const tab = element({ ticketDropProject: 'local' }),
+      label = element({}, tab);
+    const files = { ...dragEvent('dragenter', label), dataTransfer: { types: ['Files'], dropEffect: 'none' } };
+    enter.handle(files as never, tab as never);
+    expect(files.preventDefault).toHaveBeenCalledOnce();
+    expect(files.dataTransfer.dropEffect).toBe('copy');
+    // A ticket drag or a drag without files is left to the ticket-copy handler.
+    const text = { ...dragEvent('dragenter', label), dataTransfer: { types: ['text/plain'], dropEffect: 'none' } };
+    enter.handle(text as never, tab as never);
+    expect(text.preventDefault).not.toHaveBeenCalled();
+  });
+
   it('accepts a move into another column on the enter alone, the move WebKit sends onto a child', () => {
     const column = element({ ticketDropStatus: 'started', ticketDropKey: 'column:started' }),
       label = element({}, column);

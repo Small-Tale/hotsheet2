@@ -144,6 +144,16 @@ describe('wireQuickTicketComposer (HS2-NRW5ZR)', () => {
     expect(bindings.addFiles.mock.calls).toEqual([[picked]]);
   });
 
+  it('accepts a file drag on the enter alone, for WebKit (HS2-1CW64N)', () => {
+    expect(handler('dragenter', 'new-ticket-drop-target')).toBe(handler('dragover', 'new-ticket-drop-target'));
+    const target = { dataset: {} as Record<string, string> };
+    ticketDrag = false;
+    const enter = cancelable();
+    handler('dragenter', 'new-ticket-drop-target')(enter, target);
+    expect(enter.preventDefault).toHaveBeenCalledOnce();
+    expect(target.dataset.dragging).toBe('true');
+  });
+
   it('drops files onto a collapsed composer by expanding it first, and ignores ticket drags', () => {
     bindings.addFiles.mockClear();
     bindings.expand.mockClear();
