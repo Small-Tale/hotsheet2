@@ -219,6 +219,7 @@ export function browserStages(
   testTitles = {},
   exercised = undefined,
   bestEffort = false,
+  earlySpecimenInventory = bestEffort,
 ) {
   const webChanged = changes.some(
     (path) =>
@@ -252,6 +253,7 @@ export function browserStages(
   reasons.push(...(exercised?.reasons ?? []));
   const scoped = [];
   const priority = [];
+  const earlyRegressions = [];
   /** A `--grep` stage over one spec file; each alternative keeps its rank (HS2-FXY4M2). */
   const grepStage = (file, alternatives, stageReasons, command) => ({
     cwd: 'clients/web',
@@ -264,6 +266,17 @@ export function browserStages(
     browser: { file, alternatives },
   });
   const ranked = (patterns, rank) => patterns.map((pattern) => ({ pattern, rank }));
+  const escapeTitle = (title) => title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const inventoryTitles = earlySpecimenInventory ? (exercised?.inventoryTitles ?? []) : [];
+  const remainingDemoTitles = (titles) => (titles ?? []).filter((title) => !inventoryTitles.includes(title));
+  // HS2-SB0EFN: a whole provider file can spend the CI First budget before scoped demo tests start.
+  if (inventoryTitles.length)
+    earlyRegressions.push({
+      ...grepStage('tests/ux-demo.spec.ts', ranked(inventoryTitles.map(escapeTitle), BROWSER_RANK.regression), [
+        'HS2-SB0EFN: check the changed catalog specimen count before wide browser suites',
+      ]),
+      specimenInventory: true,
+    });
   // HS2-79GJYG: a full browser command can consume CI First's budget before Playwright reaches
   // the late ux-demo spec. Run the small shared app-shell/demo-state contract first, including
   // catalog specimen counts and the interactive project-tab state that escaped HS2-TGYKHQ.
@@ -276,7 +289,7 @@ export function browserStages(
         'tests/ux-demo.spec.ts',
         ranked(
           [
-            'labels converted demo specimens through Kerf CatalogExample',
+            ...(inventoryTitles.length ? [] : ['labels converted demo specimens through Kerf CatalogExample']),
             'represents the application states extracted from main\\.tsx',
             'operates the project tab bar across pointer, keyboard, and responsive states',
             'reorders demo project tabs through Kerf wireTabBars',
@@ -288,7 +301,6 @@ export function browserStages(
     );
   // HS2-4CX8DH: these parent contracts escaped the exercise index and the CI First budget.
   // Keep the exact cases ahead of broader suites, even when their timing history is missing.
-  const terminalRegressions = [];
   if (
     changes.some((path) =>
       /^clients\/web\/src\/(?:components\/terminal-drawer\.(?:tsx|css)|features\/terminal-drawer\.ts|terminal-search\.ts)$/.test(
@@ -296,7 +308,7 @@ export function browserStages(
       ),
     )
   )
-    terminalRegressions.push(
+    earlyRegressions.push(
       grepStage('tests/ux-demo.spec.ts', ranked(['HS2-174S6X'], BROWSER_RANK.regression), [
         'HS2-4CX8DH: the compact terminal search rail must keep its controls inside the drawer',
       ]),
@@ -308,7 +320,7 @@ export function browserStages(
       ),
     )
   )
-    terminalRegressions.push(
+    earlyRegressions.push(
       grepStage(
         'tests/providers.spec.ts',
         ranked(
@@ -322,18 +334,14 @@ export function browserStages(
     if (/^clients\/web\/tests\/.*\.spec\.ts$/.test(path) && !path.endsWith('/providers.spec.ts')) {
       const file = path.replace('clients/web/', '');
       const titles = testTitles[path];
-      if (titles?.length)
+      const selectedTitles = file === 'tests/ux-demo.spec.ts' ? remainingDemoTitles(titles) : (titles ?? []);
+      if (!titles?.length) files.add(file, BROWSER_RANK.changed);
+      else if (selectedTitles.length)
         scoped.push(
-          grepStage(
-            file,
-            ranked(
-              titles.map((title) => title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
-              BROWSER_RANK.changed,
-            ),
-            ['changed browser test bodies with statically identified parents'],
-          ),
+          grepStage(file, ranked(selectedTitles.map(escapeTitle), BROWSER_RANK.changed), [
+            'changed browser test bodies with statically identified parents',
+          ]),
         );
-      else files.add(file, BROWSER_RANK.changed);
     }
     if (/terminal|dashboard/.test(path)) files.add('tests/terminal-feedback.spec.ts', BROWSER_RANK.heuristic);
     if (/timeline/.test(path)) files.add('tests/ticket-timeline-usage.spec.ts', BROWSER_RANK.heuristic);
@@ -391,11 +399,11 @@ export function browserStages(
         BROWSER_RANK.regression,
       ),
     );
-  const escapeTitle = (title) => title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // HS2-EWF0FT escape: the demo spec is large too; a demo change runs only the tests that open it.
-  if (exercised?.demoTitles?.length)
+  const demoTitles = remainingDemoTitles(exercised?.demoTitles);
+  if (demoTitles.length)
     scoped.push(
-      grepStage('tests/ux-demo.spec.ts', ranked(exercised.demoTitles.map(escapeTitle), BROWSER_RANK.exercised), [
+      grepStage('tests/ux-demo.spec.ts', ranked(demoTitles.map(escapeTitle), BROWSER_RANK.exercised), [
         'HS2-N7EY18/HS2-R1D0S5: ux-demo tests that open or render the changed module',
       ]),
     );
@@ -459,9 +467,9 @@ export function browserStages(
       selected: true,
       command: 'npm run test:fixtures',
       reasons: ['build the real-server browser fixtures once before the selected flows'],
-      earlyBrowser: terminalRegressions.length > 0,
+      earlyBrowser: earlyRegressions.length > 0,
     },
-    ...terminalRegressions.map((stage) => ({
+    ...earlyRegressions.map((stage) => ({
       ...stage,
       force: true,
       earlyBrowser: true,
@@ -794,6 +802,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
         : null,
     }),
     bestEffort && !highImpactBrowser && !profile?.browser,
+    bestEffort,
   ).map((stage) =>
     highImpactBrowser
       ? {
@@ -818,7 +827,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
       ),
     ].sort();
     affected = [
-      ...affected.filter((stage) => !stage.command.startsWith('npx playwright test ')),
+      ...affected.filter((stage) => stage.specimenInventory || !stage.command.startsWith('npx playwright test ')),
       {
         cwd: 'clients/web',
         group: 'web',

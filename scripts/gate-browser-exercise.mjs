@@ -563,11 +563,11 @@ export function specimenInventoryTitles(specText) {
  * HS2-B42XMS escape: adding or removing a demo specimen changes the counts the inventory test
  * pins, yet a single-word entry id (`list`, `toolbar`) never matches that test's literals, and
  * CI 40807614449 caught such a change only after push. When a changed demo file's specimen count
- * differs from the base, add the inventory titles to the demo selection. `readBase`/`readWorking`
- * return a path's text or null; a whole-file demo selection already covers the inventory.
+ * differs from the base, add the inventory titles to the demo selection. Keep the titles
+ * separately for the early CI First check, including when a whole-demo selection covers them
+ * (HS2-SB0EFN). `readBase`/`readWorking` return a path's text or null.
  */
 export function withSpecimenInventory(index, { changes, readBase, readWorking, demoSpec }) {
-  if (index.files.includes(DEMO_SPEC)) return index;
   const changed = changes.filter(
     (path) => UX_DEMO.test(path) && /\.tsx?$/.test(path) && !isTest(path) && !DEMO_AGGREGATOR.test(path),
   );
@@ -578,7 +578,10 @@ export function withSpecimenInventory(index, { changes, readBase, readWorking, d
   if (!titles.length) return index;
   return {
     ...index,
-    demoTitles: [...new Set([...index.demoTitles, ...titles])].sort(),
+    inventoryTitles: titles,
+    demoTitles: index.files.includes(DEMO_SPEC)
+      ? index.demoTitles
+      : [...new Set([...index.demoTitles, ...titles])].sort(),
     reasons: [
       ...index.reasons,
       `HS2-B42XMS: ${moved.join(', ')} changes its CatalogExample specimen count, so the catalog specimen inventory runs`,

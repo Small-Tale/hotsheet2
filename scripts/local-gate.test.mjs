@@ -1858,6 +1858,7 @@ test('HS2-B42XMS a changed specimen count adds the catalog specimen inventory', 
     });
   // An added specimen in a single-word entry's demo selects the inventory beside other titles.
   const added = run(['clients/web/src/ux-demo/list-demo.tsx']);
+  assert.deepEqual(added.inventoryTitles, [INVENTORY]);
   assert.deepEqual(added.demoTitles, [INVENTORY, 'other demo test'].sort());
   assert.match(
     added.reasons.at(-1),
@@ -1875,9 +1876,111 @@ test('HS2-B42XMS a changed specimen count adds the catalog specimen inventory', 
     'clients/web/src/components/list.tsx',
   ])
     assert.equal(run([path]), empty, path);
-  // A whole-file demo selection already runs the inventory.
+  // Keep the early witness discoverable even when a whole-demo selection already covers it.
   const whole = { ...empty, files: ['tests/ux-demo.spec.ts'], demoTitles: [] };
-  assert.equal(run(['clients/web/src/ux-demo/list-demo.tsx'], whole), whole);
+  const wholeWithInventory = run(['clients/web/src/ux-demo/list-demo.tsx'], whole);
+  assert.deepEqual(wholeWithInventory.files, whole.files);
+  assert.deepEqual(wholeWithInventory.demoTitles, []);
+  assert.deepEqual(wholeWithInventory.inventoryTitles, [INVENTORY]);
+});
+
+test('HS2-SB0EFN runs changed catalog counts before a whole providers file in CI First', (t) => {
+  const f = fixture(t);
+  const runtime = 'clients/web/src/app/runtime.tsx';
+  const providers = 'clients/web/tests/providers.spec.ts';
+  const demo = 'clients/web/src/ux-demo/list-demo.tsx';
+  const inventory = 'clients/web/tests/ux-demo.spec.ts';
+  const specimens = (count) =>
+    Array.from({ length: count }, (_, n) => `export const Example${n} = <CatalogExample />;`).join('\n') + '\n';
+  const isInventory = (command) => command.includes('HS2-Z3FMEZ');
+  const wholeProviders = "npx playwright test 'tests/providers.spec.ts'";
+
+  f.put(runtime, 'export const root = 1;\n');
+  f.put(providers, "const retry = 1;\ntest('provider action', async () => {});\n");
+  f.put(demo, specimens(3));
+  f.put(inventory, `test('${INVENTORY}', async () => {});\n`);
+  f.git('add', 'clients/web');
+  f.git('commit', '--quiet', '-m', 'catalog and provider base');
+  f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  f.put(runtime, 'export const root = 2;\n');
+  f.put(providers, "const retry = 2;\ntest('provider action', async () => {});\n");
+  f.put(demo, specimens(4));
+  f.git('add', runtime, providers, demo);
+  f.git('commit', '--quiet', '-m', 'shared application, provider and demo changes');
+
+  const profile = ciFirstProfile(10, ['tier:T1']);
+  const plan = prepare(f.repo, undefined, false, f.options.versions, { profile });
+  const commands = plan.checks.map((stage) => stage.command);
+  const exact = plan.checks.find((stage) => isInventory(stage.command));
+  assert.ok(exact);
+  assert.equal(exact.floor, true);
+  assert.equal(exact.earlyBrowser, true);
+  assert.match(exact.command, /^npx playwright test 'tests\/ux-demo.spec.ts' --grep .* --retries 0$/);
+  assert.doesNotMatch(exact.command, /--browser/);
+  assert.equal(commands.filter(isInventory).length, 1);
+  const fixtureIndex = commands.indexOf('npm run test:fixtures');
+  assert.ok(fixtureIndex >= 0);
+  assert.ok(fixtureIndex < commands.indexOf(exact.command));
+  assert.ok(commands.indexOf(exact.command) < commands.indexOf(wholeProviders));
+
+  const failingRun = [];
+  assert.equal(
+    runGate({
+      ...f.options,
+      profile,
+      clock: () => 0,
+      runner: ({ command }) => {
+        failingRun.push(command);
+        return { status: isInventory(command) ? 1 : 0 };
+      },
+    }),
+    1,
+  );
+  assert.equal(failingRun.at(-1), exact.command);
+  assert.ok(!failingRun.includes(wholeProviders));
+
+  let time = 0;
+  const slowRun = [];
+  assert.equal(
+    runGate({
+      ...f.options,
+      profile,
+      clock: () => time,
+      runner: ({ command }) => {
+        slowRun.push(command);
+        if (command === wholeProviders) time = 31 * 60_000;
+        return { status: 0 };
+      },
+    }),
+    0,
+  );
+  assert.ok(slowRun.includes(exact.command));
+  assert.equal(slowRun.at(-1), wholeProviders);
+
+  const explicit = ciFirstProfile(10, ['tier:T1', 'testing:browser']);
+  const explicitPlan = prepare(f.repo, undefined, false, f.options.versions, { profile: explicit });
+  const explicitCommands = explicitPlan.checks.map((stage) => stage.command);
+  const wholeGroup = explicitCommands.findIndex(
+    (command) => command.includes("'tests/providers.spec.ts'") && command.includes("'tests/ux-demo.spec.ts'"),
+  );
+  assert.ok(wholeGroup >= 0);
+  assert.ok(explicitCommands.indexOf(exact.command) >= 0);
+  assert.ok(explicitCommands.indexOf(exact.command) < wholeGroup);
+
+  const sharedDemo = 'clients/web/src/ux-demo/app-shell-demo.tsx';
+  const withChangedInventory = browserStages(
+    [demo, inventory, sharedDemo],
+    false,
+    [],
+    { [inventory]: [INVENTORY] },
+    { demoTitles: [INVENTORY], inventoryTitles: [INVENTORY] },
+    true,
+  ).map((stage) => stage.command);
+  assert.deepEqual(
+    withChangedInventory.filter((command) => command.includes('labels converted demo')),
+    [exact.command],
+  );
+  assert.ok(withChangedInventory.some((command) => command.includes('operates the project tab bar')));
 });
 
 test('HS2-B42XMS planning selects the inventory when a single-word demo entry gains a specimen', (t) => {

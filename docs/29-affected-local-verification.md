@@ -233,9 +233,11 @@ the tests that open its entries. An entry id with a hyphen also matches the inve
 `['entry-id', count]` literal, but a single-word id (`list`, `toolbar`) does not. When a changed
 `ux-demo` file renders a different number of `<CatalogExample` specimens than its base (added,
 removed, new or deleted file), the plan therefore adds the inventory title to the `ux-demo` grep.
-Edits that keep the count, aggregators and test files add nothing, and other demo flows stay
-deferred. Measured on 2026-11-07: the planning check took about 20 ms, and the inventory test ran
-in 9.2 s in Chromium, including Vite startup.
+Under CI First, that inventory runs with retries off after the shared fixture build and before
+the wide providers and other browser suites (HS2-SB0EFN). A separately selected full browser
+group keeps its coverage. Edits that keep the count, aggregators and test files add no inventory
+requirement. Measured on 2026-11-07, the planning check took about 20 ms and the inventory test
+ran in 9.2 s in Chromium, including Vite startup.
 
 **Catalog-walking tests (HS2-1DF5PQ).** Some browser tests render every catalog entry without
 naming one. The phone audit `touch-field-font.spec.ts` › `every UX demo keeps its editable text
