@@ -1276,10 +1276,19 @@ fn prompt_report_state(path: &Path) -> (&'static str, usize) {
     }
 }
 
-/// HS2-64Y4MN: sample the peer only after the first prompt wait expires.
-async fn first_worker_prompt_evidence(fleet: &Fleet, terminal_id: &str, report: &Path) -> Value {
+/// HS2-64Y4MN: sample the worker's server only after the first prompt wait expires.
+async fn first_worker_prompt_evidence(
+    fleet: &Fleet,
+    side: Side,
+    terminal_id: &str,
+    report: &Path,
+) -> Value {
+    let (target, home) = match side {
+        Side::Controller => (TARGET_A, &fleet.home),
+        Side::Peer => (TARGET_B, &fleet.peer_home),
+    };
     let (report_state, report_lines) = prompt_report_state(report);
-    let delivery = match HostedSessionRegistry::new(&fleet.peer_home).by_session(terminal_id) {
+    let delivery = match HostedSessionRegistry::new(home).by_session(terminal_id) {
         Ok(Some(session)) => json!(session.role_delivery),
         Ok(None) => json!({"status":"missing"}),
         Err(_) => json!({"status":"unreadable"}),
@@ -1287,13 +1296,7 @@ async fn first_worker_prompt_evidence(fleet: &Fleet, terminal_id: &str, report: 
     let path = format!("/terminals/{terminal_id}");
     let terminal = match tokio::time::timeout(
         Duration::from_secs(1),
-        api(
-            fleet.side_router(Side::Peer),
-            "GET",
-            &path,
-            Value::Null,
-            true,
-        ),
+        api(fleet.side_router(side), "GET", &path, Value::Null, true),
     )
     .await
     {
@@ -1312,7 +1315,7 @@ async fn first_worker_prompt_evidence(fleet: &Fleet, terminal_id: &str, report: 
         Err(_) => json!({"timed_out":true}),
     };
     json!({
-        "target_id": TARGET_B,
+        "target_id": target,
         "tool": TOOL_A,
         "launch_mechanism": "opencode-http",
         "launch_report_validated": true,
@@ -1400,7 +1403,8 @@ async fn late_handoff_push(signal: LatePush) {
     let worker = placed_step(&fleet, step, TARGET_B, "os:windows").await;
     let run_id = worker.run_id.as_deref().unwrap();
     if let Err(report) = wait_for_prompt(&fleet.reports, &worker.terminal, "`hotsheet-worker`") {
-        let evidence = first_worker_prompt_evidence(&fleet, &worker.terminal, &report).await;
+        let evidence =
+            first_worker_prompt_evidence(&fleet, Side::Peer, &worker.terminal, &report).await;
         panic!("no prompt with `hotsheet-worker`; late-handoff evidence: {evidence}");
     }
     pool_until(&fleet, "joined by the site's worker", |state| {
@@ -2355,7 +2359,11 @@ async fn hs2_eq7k35_a_home_outage_starts_no_role_session_and_is_announced_once_e
         .await;
     assert_eq!(run["mode"], "dispatcher", "{run}");
     // Its worker takes up its role in its own site's pool (it can join no other).
-    received_prompt(&fleet.reports, &worker.terminal, "`hotsheet-worker`");
+    if let Err(report) = wait_for_prompt(&fleet.reports, &worker.terminal, "`hotsheet-worker`") {
+        let evidence =
+            first_worker_prompt_evidence(&fleet, Side::Controller, &worker.terminal, &report).await;
+        panic!("no prompt with `hotsheet-worker`; home-outage evidence: {evidence}");
+    }
     fleet.join_pool(Side::Controller, &worker.worker);
     let synced = fleet
         .ok(
