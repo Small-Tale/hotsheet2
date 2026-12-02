@@ -721,6 +721,12 @@ promise, types a path, and releases the list. It then checks that the input node
 focus, and caret survive a wide-to-narrow-to-wide pass, and that Connect provider posts the
 typed locator.
 
+HS2-XA0PBH upgrades the four pinned Kerf web packages to beta.144. The
+installed interaction conventions are unchanged from beta.142. The lockstep
+policy test, catalog check and doctor carry the upgrade. The Workbench rail
+cases in Chromium and WebKit exercise the beta.143 rail return-inline fix
+across wide, narrow and return-wide viewports.
+
 HS2-4Q83T0 upgrades the four pinned Kerf web packages to beta.142. The lockstep
 policy test in `clients/web/src/eslint-policy.test.ts` checks the exact version
 declarations. The SearchField paste and filter-chip caret cases exercise the
