@@ -1560,6 +1560,14 @@ a rejected promotion, missing atomic push capability, offline commits, and
 direct registry or staging push refusal. The existing
 gate and hook tests cover the unset opt-in. The tests use isolated bare
 repositories with no production remotes.
+HS2-7J9J01 uses `crates/hotsheet-ticketing/src/managed_completion_tests.rs` for
+the Git ticket-store transaction over independent clones of a disposable bare
+remote. It covers live admission, expiry during receive-pack, passive legacy
+cleanup, renewal and claim replacement, pending owner and active handover,
+stale branch and owner, refusal without atomic push, exact terminal ticket
+validation, cancellation, and repeat receipt recovery in a fresh clone. Exact
+publication and covering CI checks through the serial integrator are tracked in
+HS2-RZ7DB9. Staged and batch projection coverage is tracked in HS2-Q0SN8S.
 HS2-BND42N adds `scripts/main-integration-options.test.mjs` for allowed targets
 and gate flags, `scripts/main-integration-authority.test.mjs` for live integrator,
 assignment, expiry and standalone decisions, and

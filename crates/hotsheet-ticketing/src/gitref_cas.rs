@@ -29,6 +29,7 @@ use crate::distclaim::{git, git_stdin, looks_like_reject};
 pub const TICKET_REF_PREFIX: &str = "refs/hotsheet/claims/";
 /// The ref namespace of non-ticket resource claims.
 pub const RESOURCE_REF_PREFIX: &str = "refs/hotsheet/resource-claims/";
+pub(crate) const COMPLETION_RESERVATION_KEY: &str = "hotsheet.completion-reservation";
 
 /// One claim marker. Unknown fields from a newer writer are ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +148,10 @@ impl GitRefCas {
         &self.repository
     }
 
+    pub(crate) fn remote(&self) -> &str {
+        &self.remote
+    }
+
     pub fn ticket_ref(id: &hotsheet_model::Ulid) -> String {
         format!("{TICKET_REF_PREFIX}{id}")
     }
@@ -218,25 +223,7 @@ impl GitRefCas {
     }
 
     fn commit(&self, marker: &RefMarker) -> Result<String, CasError> {
-        let json = serde_json::to_string(marker).map_err(|e| CasError::Git(e.to_string()))?;
-        let (ok, tree, err) = git_stdin(&self.repository, &["mktree"], "");
-        if !ok {
-            return Err(CasError::Git(format!("mktree: {}", err.trim())));
-        }
-        let (ok, commit, err) = self.git(&[
-            "-c",
-            "user.name=Hot Sheet",
-            "-c",
-            "user.email=hotsheet@localhost",
-            "commit-tree",
-            tree.trim(),
-            "-m",
-            &json,
-        ]);
-        if !ok {
-            return Err(CasError::Git(format!("commit-tree: {}", err.trim())));
-        }
-        Ok(commit.trim().to_owned())
+        marker_commit(&self.repository, marker, &[])
     }
 
     /// Push `spec`, optionally only while `refname` still points at `seen`. `Ok(false)`
@@ -301,6 +288,11 @@ impl GitRefCas {
                 marker.fencing = held.fencing;
                 marker.acquired_at_ms = held.acquired_at_ms;
                 marker.claimed_at = held.claimed_at.clone();
+                if let Some(reservation) = held.metadata.get(COMPLETION_RESERVATION_KEY) {
+                    marker
+                        .metadata
+                        .insert(COMPLETION_RESERVATION_KEY.into(), reservation.clone());
+                }
                 Some(oid.as_str())
             }
             Some((oid, held)) => {
@@ -359,6 +351,37 @@ impl GitRefCas {
         }
         Err(CasError::Git(format!("{refname} kept changing; try again")))
     }
+}
+
+/// Write metadata into an empty-tree commit. A parent lets an atomic transaction
+/// advance a ref while preserving the previous marker and its exact lease.
+pub(crate) fn marker_commit(
+    repository: &Path,
+    marker: &impl Serialize,
+    parents: &[&str],
+) -> Result<String, CasError> {
+    let json = serde_json::to_string(marker).map_err(|e| CasError::Git(e.to_string()))?;
+    let (ok, tree, err) = git_stdin(repository, &["mktree"], "");
+    if !ok {
+        return Err(CasError::Git(format!("mktree: {}", err.trim())));
+    }
+    let mut args = vec![
+        "-c",
+        "user.name=Hot Sheet",
+        "-c",
+        "user.email=hotsheet@localhost",
+        "commit-tree",
+        tree.trim(),
+    ];
+    for parent in parents {
+        args.extend(["-p", parent]);
+    }
+    args.extend(["-m", &json]);
+    let (ok, commit, err) = git(repository, &args);
+    if !ok {
+        return Err(CasError::Git(format!("commit-tree: {}", err.trim())));
+    }
+    Ok(commit.trim().to_owned())
 }
 
 #[cfg(test)]

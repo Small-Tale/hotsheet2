@@ -20,6 +20,7 @@
 //! race → exactly one wins, and GitHub accepting the namespace). Shells out to `git` like
 //! the rest of the store layer, so it works against any remote.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,8 @@ pub struct ClaimMarker {
     pub expires_at: Timestamp,
     /// When the claim was taken.
     pub claimed_at: Timestamp,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    metadata: BTreeMap<String, String>,
     /// The remote oid the marker currently points at (for `--force-with-lease`). Filled by
     /// [`list_claims`]; empty on a freshly built payload.
     #[serde(skip)]
@@ -93,6 +96,7 @@ pub fn claim(
         worker: worker.to_string(),
         expires_at,
         claimed_at: now.clone(),
+        metadata: BTreeMap::new(),
         oid: String::new(),
     };
     let commit = write_marker_commit(store_path, &payload)?;
@@ -131,6 +135,7 @@ pub fn renew(
         worker: worker.to_string(),
         expires_at,
         claimed_at: now.clone(),
+        metadata: BTreeMap::new(),
         oid: String::new(),
     };
     let commit = write_marker_commit(store_path, &payload)?;
@@ -235,7 +240,13 @@ pub fn list_claims(store_path: &Path) -> Result<Vec<ClaimMarker>, DistError> {
 pub fn sweep_expired(store_path: &Path, now: &Timestamp) -> Result<usize, DistError> {
     let mut reaped = 0;
     for m in list_claims(store_path)? {
-        if m.is_expired(now) {
+        // HS2-7J9J01: wall-clock expiry alone must not undo an admitted completion.
+        // A new claimant may still replace the exact old marker using its lease.
+        if m.is_expired(now)
+            && !m
+                .metadata
+                .contains_key(crate::gitref_cas::COMPLETION_RESERVATION_KEY)
+        {
             if let Some(id) = m.id {
                 if release(store_path, &id, &m.oid)? {
                     reaped += 1;

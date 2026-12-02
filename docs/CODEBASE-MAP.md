@@ -1555,6 +1555,12 @@ to what fits after the floor (HS2-FXY4M2), and `scripts/main-integration-window.
 `selectedSourceStore` falls back to the shipping checkout's `.hotsheet2/store` link
 from a linked worktree, and `authorizeMainState` names `coordination repair-identity`
 on a pool id mismatch (`identityRepairHint`, HS2-67N8SJ).
+`hotsheet-ticketing/src/managed_completion.rs` implements the canonical Git
+ticket-remote owner, live-claim reservation and receipt transaction
+(HS2-7J9J01). It shares claim commit encoding with `gitref_cas.rs`.
+`distclaim.rs` preserves an admitted reservation during passive lease expiry
+cleanup. The serial integration entry point and code-publication proof binding
+are tracked in HS2-RZ7DB9.
 HS2-NBDXPW exposes that route in Project Settings through
 `clients/web/src/components/development-strategy-settings.tsx` and its interaction
 module. `clients/web/src/app/runtime.tsx` keeps project-scoped drafts, previews and

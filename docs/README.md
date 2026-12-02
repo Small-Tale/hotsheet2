@@ -271,7 +271,10 @@ resolve that policy at safe boundaries while retaining mandatory gates.
 HS2-BZ36JS adds an opt-in cooperative Git publication fence for this checkout's
 `origin/main` and `origin/integration`. Offline editing, verification, and
 handoff preparation remain available. HS2-7J9J01 tracks cross-store ticket
-completion fencing.
+completion fencing. Its Git ticket-store protocol includes live-claim admission,
+owner handover, atomic finalization, and receipt recovery. Wiring it into serial
+completion and recovering staged and batch projections remain HS2-RZ7DB9 and
+HS2-Q0SN8S.
 
 Dedicated Git ticket stores have a shipped CLI and project-statistics execution flow for
 attachment compaction (HS2-T2Q7KM, HS2-RFJ1GN). Its bounded plan also finds deleted

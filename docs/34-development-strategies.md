@@ -39,6 +39,32 @@ Edits, commits, verification, and local handoff preparation are available offlin
 
 This fence is cooperative. Keep all participating clones on compatible hooks, and use server-side branch protection where available for unmanaged writers. A Git transaction cannot also write an independent coordination ledger or ticket store. After a lost connection or owner transfer, reconcile current refs, exact covering CI and prior ticket updates before recording a batch or completing tickets. HS2-7J9J01 tracks cross-store completion fencing.
 
+### Ticket-store completion reservation (HS2-7J9J01)
+
+The Git ticket-store authority separates admission from the terminal write. It
+admits an exact live Git-ref claim, a direct terminal commit of the named ticket,
+and an exact publication identifier. Admission writes an immutable reservation
+and advances the ticket owner and claim markers in one atomic Git push. A
+reserved completion can finish after the claim's lease expires. The legacy
+expiry sweep preserves the reserved marker. Renewal of the same claim attempt
+keeps the reservation and a replacement claim fences it.
+
+An incoming owner first prepares a pending ticket epoch to fence the previous
+owner. The integration caller verifies the code-owner transfer before activating
+that epoch. Finalization compares and advances the current epoch and canonical
+ticket branch, records an immutable receipt, and consumes the exact claim marker
+in one atomic push. An unrelated branch change leaves the ticket untouched. The
+owner can abandon the exact reservation and prepare another from the current
+branch. After an interrupted acknowledgement, inspect the receipt against the
+canonical branch before retrying or updating any local integration records.
+Repositories without atomic push support leave shared completion unavailable.
+
+This is the ticket-store protocol. Activating it in the serial integrator still
+requires the reviewed code/store binding, validation of exact publication and
+covering CI, and routing or guarding normal completion entry points (HS2-RZ7DB9).
+Staged and batch projection recovery is tracked in HS2-Q0SN8S. Offline local
+editing, verification, and handoff preparation remain available.
+
 ## Selection and precedence
 
 The built-in policy contains `version: 1`, `default`, optional `green_main_goal_minutes` (1–10,080; default 360), and optional `best_effort_budget_minutes` (1–1,440; default 10, used only by CI First). `default` is one of the four built-in names above. A version 2 policy may also contain a map of up to 20 named custom strategies and `default_custom`. An explicit ticket instruction takes precedence over an explicit session instruction, which takes precedence over the project default. The local gate recognizes `development-strategy:<name>` on a ticket (ticket tag autocomplete offers that tag for each built-in and each of the project's custom strategies, HS2-PN74AH) and `HOTSHEET_DEVELOPMENT_STRATEGY=<name>` for the session. `coordination development-strategy-resolve --session <name> --ticket <name>` previews the same precedence in the headless CLI. The selected integration strategy must already be allowed by the project's existing `integration_strategies` policy: `serial` is always allowed; staged and batch strategies require a reviewed `coordination strategy-allow --strategy <name> --reason <why>` first. A conflict fails explicitly and does not rewrite either policy.
