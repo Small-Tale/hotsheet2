@@ -868,6 +868,64 @@ impl TurnEnd {
     }
 }
 
+/// HS2-YZHAYR: how long a broker may stay unreachable before a watch stops following its
+/// terminal. Claims are never released for an unreachable broker; their leases expire instead.
+const BROKER_UNREACHABLE_GIVE_UP: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// The ordinary broker poll interval, and the cap of the backoff while it is unreachable.
+const BROKER_POLL: std::time::Duration = std::time::Duration::from_millis(500);
+const BROKER_RETRY_CAP: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What one broker `Info` answer means for a watch (HS2-YZHAYR).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BrokerStep {
+    /// The terminal is alive: act on its info and poll again after [`BROKER_POLL`].
+    Alive,
+    /// The broker answered that the terminal is gone or no longer alive: the session ended.
+    Ended,
+    /// The broker could not be reached: the terminal may still run, so release nothing and
+    /// ask again after this delay.
+    Retry(std::time::Duration),
+    /// Unreachable for [`BROKER_UNREACHABLE_GIVE_UP`]: stop watching without releasing.
+    GiveUp,
+}
+
+/// Tells an exited terminal from a broker that merely cannot be reached (HS2-YZHAYR). Only an
+/// answer from the broker ends a session; a failed request backs off and, after a long bound,
+/// gives up without ending it.
+#[derive(Debug, Default)]
+struct BrokerReach {
+    unreachable_since: Option<std::time::Instant>,
+    misses: u32,
+}
+
+impl BrokerReach {
+    fn observe<T>(
+        &mut self,
+        answer: &std::io::Result<Option<T>>,
+        alive: impl Fn(&T) -> bool,
+        now: std::time::Instant,
+    ) -> BrokerStep {
+        match answer {
+            Ok(Some(info)) if alive(info) => {
+                *self = Self::default();
+                BrokerStep::Alive
+            }
+            Ok(_) => BrokerStep::Ended,
+            Err(_) => {
+                let since = *self.unreachable_since.get_or_insert(now);
+                self.misses = self.misses.saturating_add(1);
+                if now.saturating_duration_since(since) >= BROKER_UNREACHABLE_GIVE_UP {
+                    BrokerStep::GiveUp
+                } else {
+                    let doubled =
+                        BROKER_POLL.saturating_mul(1 << self.misses.min(8).saturating_sub(1));
+                    BrokerStep::Retry(doubled.min(BROKER_RETRY_CAP))
+                }
+            }
+        }
+    }
+}
+
 /// The broker-mode counterpart of [`register_terminal_connection`] (HS2-ERT00F item 5): the
 /// PTY lives in the broker, so the busy feed **polls the broker over the socket** (an `Info`
 /// every 500ms, never the scrollback-carrying `Read`, HS2-7RRAA8) for the terminal's busy/idle
@@ -902,10 +960,31 @@ fn register_broker_terminal_connection(
     let worker = hotsheet_aitools::session_worker_id(tool, id);
     tokio::spawn(async move {
         let mut turn = TurnEnd::default();
+        let mut reach = BrokerReach::default();
+        let mut delay = BROKER_POLL;
         loop {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            match broker.info(&conn_id).await {
-                Ok(Some(info)) if info.alive => {
+            tokio::time::sleep(delay).await;
+            delay = BROKER_POLL;
+            let answer = broker.info(&conn_id).await;
+            let step = reach.observe(&answer, |info| info.alive, std::time::Instant::now());
+            match (answer, step) {
+                // HS2-YZHAYR: an unreachable broker ends nothing yet; ask again with backoff.
+                (_, BrokerStep::Retry(wait)) => delay = wait,
+                (_, BrokerStep::GiveUp) => {
+                    // Stop following a terminal we cannot observe, but keep its claims: the
+                    // tool may still run, and the leases expire on their own.
+                    tracing::warn!(id = %conn_id, "terminal broker unreachable; claims kept");
+                    let removed = {
+                        let mut r = registry.lock_or_recover();
+                        r.unregister_if_generation(&conn_id, generation)
+                    };
+                    if removed && session_messages::unregister(&pushes, &conn_id) {
+                        super::announce_session_push_gone(&events, &conn_id);
+                    }
+                    crate::routes::orchestration_sessions::note_session_change(&events, &conn_id);
+                    break;
+                }
+                (Ok(Some(info)), BrokerStep::Alive) => {
                     // HS2-2AN9C8: a Claude or Codex turn report outranks the inference.
                     let busy = super::hook_busy_or(&events, &conn_id, info.busy);
                     {
@@ -925,7 +1004,7 @@ fn register_broker_terminal_connection(
                         );
                     }
                 }
-                // Terminal gone (NotFound / exited) or broker unreachable → stop + unregister.
+                // The broker answered: the terminal is gone or exited → stop + unregister.
                 _ => {
                     let removed = {
                         let mut r = registry.lock_or_recover();
@@ -1060,13 +1139,26 @@ fn watch_broker_terminal_session_exit(
     let id = id.to_string();
     tokio::spawn(async move {
         let mut foreground = ForegroundCommand::default();
+        let mut reach = BrokerReach::default();
+        let mut delay = BROKER_POLL;
         loop {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            match broker.info(&id).await {
-                Ok(Some(info)) if info.alive => {
+            tokio::time::sleep(delay).await;
+            delay = BROKER_POLL;
+            let answer = broker.info(&id).await;
+            match (
+                reach.observe(&answer, |info| info.alive, std::time::Instant::now()),
+                answer,
+            ) {
+                (BrokerStep::Alive, Ok(Some(info))) => {
                     if foreground.finished(info.foreground_command) {
                         release_session_claims(host.clone(), worker.clone()).await;
                     }
+                }
+                // HS2-YZHAYR: only the broker's own answer ends the session.
+                (BrokerStep::Retry(wait), _) => delay = wait,
+                (BrokerStep::GiveUp, _) => {
+                    tracing::warn!(%id, "terminal broker unreachable; session claims kept");
+                    return;
                 }
                 _ => break,
             }
@@ -1199,6 +1291,77 @@ pub async fn prune_orphaned_terminal_names(state: &AppState) -> Vec<String> {
             tracing::warn!(%error, "pruning saved terminal names failed");
             Vec::new()
         }
+    }
+}
+
+#[cfg(test)]
+mod broker_reach_tests {
+    use super::{
+        BROKER_POLL, BROKER_RETRY_CAP, BROKER_UNREACHABLE_GIVE_UP, BrokerReach, BrokerStep,
+    };
+    use std::time::{Duration, Instant};
+
+    fn down() -> std::io::Result<Option<bool>> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "socket",
+        ))
+    }
+
+    /// HS2-YZHAYR: only the broker's own answer ends a session. An unreachable broker backs
+    /// off without ending it, recovers when it answers again, and gives up after the bound
+    /// without ending it; a later outage starts its own window.
+    #[test]
+    fn hs2_yzhayr_an_unreachable_broker_never_ends_the_session() {
+        let mut reach = BrokerReach::default();
+        let start = Instant::now();
+        let alive = |info: &bool| *info;
+        assert_eq!(
+            reach.observe(&Ok(Some(true)), alive, start),
+            BrokerStep::Alive
+        );
+        let waits: Vec<_> = (0..7)
+            .map(|n| reach.observe(&down(), alive, start + Duration::from_secs(n)))
+            .collect();
+        assert_eq!(waits[0], BrokerStep::Retry(BROKER_POLL));
+        assert_eq!(waits[1], BrokerStep::Retry(BROKER_POLL * 2));
+        assert_eq!(
+            waits[6],
+            BrokerStep::Retry(BROKER_RETRY_CAP),
+            "the backoff is capped"
+        );
+        // The broker answers again: alive resets the outage.
+        assert_eq!(
+            reach.observe(&Ok(Some(true)), alive, start + Duration::from_secs(8)),
+            BrokerStep::Alive
+        );
+        let again = start + Duration::from_secs(9);
+        assert_eq!(
+            reach.observe(&down(), alive, again),
+            BrokerStep::Retry(BROKER_POLL)
+        );
+        assert_eq!(
+            reach.observe(
+                &down(),
+                alive,
+                again + BROKER_UNREACHABLE_GIVE_UP - Duration::from_millis(1)
+            ),
+            BrokerStep::Retry(BROKER_POLL * 2)
+        );
+        assert_eq!(
+            reach.observe(&down(), alive, again + BROKER_UNREACHABLE_GIVE_UP),
+            BrokerStep::GiveUp,
+            "the bound runs from the start of this outage"
+        );
+        // A broker that answers "gone" or "not alive" ends the session at once.
+        assert_eq!(
+            BrokerReach::default().observe(&Ok(None::<bool>), alive, start),
+            BrokerStep::Ended
+        );
+        assert_eq!(
+            BrokerReach::default().observe(&Ok(Some(false)), alive, start),
+            BrokerStep::Ended
+        );
     }
 }
 

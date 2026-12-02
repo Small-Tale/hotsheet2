@@ -890,7 +890,11 @@ mid-write by another process, is skipped rather than aborting every other releas
 
 - **Connect terminals:** a server `connect` terminal uses its terminal id as the session. When
   the terminal exits or is deleted, the server releases the id's claims in every hosted
-  store. This works both in-process and with the detached terminal broker. Opening the same id
+  store. This works both in-process and with the detached terminal broker. With the broker,
+  only the broker's own answer that the terminal is gone or no longer alive ends the session.
+  A broker that cannot be reached releases nothing: the server asks again with a backoff
+  capped at 10 seconds. After 30 minutes unreachable it stops following the terminal and
+  leaves the claims to their leases (HS2-YZHAYR). Opening the same id
   after its PTY exits creates a new AI connection and session-push registration; attaching to
   a still-live PTY keeps its existing registration.
 - **Shell and command terminals:** every other server terminal gets `terminal-<terminal id>`,
