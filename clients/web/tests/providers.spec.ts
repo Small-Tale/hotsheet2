@@ -12498,6 +12498,34 @@ test('responds to feedback choices embedded in the ticket description', async ({
     expect(box.x + box.width).toBeLessThanOrEqual(surface.x + surface.width);
   }
   await readerSurface.screenshot({ path: 'target/visual-captures/hs2-3x404m-details-feedback-reader-390.png' });
+  // HS2-7D85SD: the phone reader's content scrolls beneath the terminal drawer's floating restore
+  // control, but a feedback action the keyboard reaches there scrolls above it instead of staying covered.
+  const drawerControls = page.getByRole('toolbar', { name: 'Terminal Drawer Controls' });
+  await expect(drawerControls).toBeVisible();
+  const respond = details.getByRole('button', { name: 'Respond', exact: true });
+  await respond.evaluate((button) => {
+    // Scroll the reader (the NavStack view's Pane content) so the button rests in the bottom corner
+    // the toolbar covers, the place it reached at this width before HS2-7D85SD.
+    let scroller = button.parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    scroller!.style.scrollBehavior = 'auto';
+    scroller!.scrollTop += button.getBoundingClientRect().bottom - (scroller!.getBoundingClientRect().bottom - 16);
+    scroller!.style.scrollBehavior = '';
+  });
+  await respond.focus();
+  await expect
+    .poll(async () => {
+      const controls = (await drawerControls.boundingBox())!;
+      const bottoms = await Promise.all(
+        ['No Response Needed', 'Respond'].map(async (name) => {
+          const box = (await details.getByRole('button', { name, exact: true }).boundingBox())!;
+          return box.y + box.height;
+        }),
+      );
+      return Math.max(...bottoms) <= controls.y;
+    })
+    .toBe(true);
+  await page.screenshot({ path: 'target/visual-captures/hs2-7d85sd-reader-feedback-actions-390.png' });
   await page.setViewportSize({ width: 940, height: 844 });
   await details.getByRole('button', { name: 'Respond' }).click();
   await expect

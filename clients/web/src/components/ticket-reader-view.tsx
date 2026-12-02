@@ -90,7 +90,9 @@ export function ticketReaderNavigationView({
         <TicketBlockerDialog state={blockerDialog} />
       </>,
     ),
-    pane: parts.pane,
+    // HS2-7D85SD: the content scrolls beneath the terminal drawer's floating restore control, and its
+    // last actions, and anything focused or scrolled into view, rest above it.
+    pane: { ...parts.pane, scrollClearance: 'block-end' },
   };
 }
 

@@ -602,6 +602,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   navigation stack (range/toggle multi-select taps and the terminal ticket rail are excluded);
   Back returns to the list, and the selection persists so tapping pushes it again (HS2-N7RPFP,
   HS2-AZTESX).
+  The phone reader's content scrolls beneath the collapsed terminal drawer's floating restore
+  control, and its last actions, and anything focused or scrolled into view, rest above it: the
+  reader's Pane opts into Kerf's block-end scroll clearance, and the app publishes the control's
+  measured cover (`components/reader-restore-clearance.ts`) until the Workbench restore corner does
+  (KF-9ZG865, HS2-7D85SD).
   A hidden inspector (side rail or overlay) opens on its own only to show one ticket's
   details: selecting a whole column or group selects its tickets and leaves it hidden
   (HS2-85TR7P).
