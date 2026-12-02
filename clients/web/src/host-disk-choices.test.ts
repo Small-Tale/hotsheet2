@@ -97,14 +97,19 @@ describe('HS2-NHK8V8 host disk choices', () => {
     expect(notify.mock.calls).toEqual([['Disk monitoring enabled.']]);
   });
 
-  it('HS2-KBVZV1 forgets a disk, and the Add Disk dialog keeps the path until the disk is added', async () => {
+  it('HS2-EMB33D announces Add and Forget while keeping their failure details', async () => {
     const api = transport();
     api.addHostHealthDisk.mockRejectedValueOnce(new Error('no volume holds /nowhere'));
+    api.forgetHostHealthDisk.mockRejectedValueOnce(new Error('settings are read-only'));
     const refresh = vi.fn(() => Promise.resolve());
     const notify = vi.fn();
     const choices = createHostDiskChoices(() => api, refresh, notify);
+    expect(await choices.forget('uuid:D')).toBe(false);
+    expect(choices.message.value).toBe('settings are read-only');
+    expect(refresh).not.toHaveBeenCalled();
     expect(await choices.forget('uuid:D')).toBe(true);
     expect(api.forgetHostHealthDisk).toHaveBeenCalledWith('uuid:D');
+    expect(choices.message.value).toBeUndefined();
     choices.add.open();
     expect(choices.dialog.value).toEqual({ value: '', message: '', busy: false });
     await choices.add.submit();
@@ -128,6 +133,67 @@ describe('HS2-NHK8V8 host disk choices', () => {
     expect(choices.dialog.value).toBeUndefined();
     choices.add.input('ignored while closed');
     expect(choices.dialog.value).toBeUndefined();
-    expect(notify).not.toHaveBeenCalled();
+    expect(notify.mock.calls).toEqual([
+      ['Could not forget the disk. settings are read-only'],
+      ['Disk choice forgotten.'],
+      ['Could not add the disk. no volume holds /nowhere'],
+      ['Disk added.'],
+    ]);
   });
+
+  it('HS2-EMB33D announces successful Add and Forget before a failed snapshot refresh', async () => {
+    const notify = vi.fn();
+    const noticesAtRefresh: unknown[][] = [];
+    const refresh = vi.fn(async () => {
+      noticesAtRefresh.push(notify.mock.calls.at(-1) ?? []);
+      throw new Error('host health snapshot unavailable');
+    });
+    const choices = createHostDiskChoices(transport, refresh, notify);
+
+    expect(await choices.forget('uuid:D')).toBe(true);
+    expect(choices.message.value).toBeUndefined();
+    choices.add.open();
+    choices.add.input('/Volumes/Share');
+    await choices.add.submit();
+
+    expect(choices.dialog.value).toBeUndefined();
+    expect(noticesAtRefresh).toEqual([['Disk choice forgotten.'], ['Disk added.']]);
+    expect(notify.mock.calls).toEqual(noticesAtRefresh);
+  });
+
+  it.each(['accepted', 'refused'])(
+    'HS2-EMB33D a stale %s Add leaves the replacement dialog and latest toast intact',
+    async (outcome) => {
+      const api = transport();
+      let settle: () => void = () => undefined;
+      api.addHostHealthDisk.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () => {
+              if (outcome === 'accepted') resolve({});
+              else reject(new Error('old Add refusal'));
+            };
+          }),
+      );
+      const notify = vi.fn();
+      const choices = createHostDiskChoices(
+        () => api,
+        () => Promise.resolve(),
+        notify,
+      );
+      choices.add.open();
+      choices.add.input('/Users/synthetic/original-disk');
+      const original = choices.add.submit();
+
+      choices.add.cancel();
+      choices.add.open();
+      choices.add.input('/Users/synthetic/replacement-disk');
+      expect(await choices.forget('uuid:D')).toBe(true);
+      settle();
+      await original;
+
+      expect(choices.dialog.value).toEqual({ value: '/Users/synthetic/replacement-disk', message: '', busy: false });
+      expect(notify.mock.calls).toEqual([['Disk choice forgotten.']]);
+    },
+  );
 });

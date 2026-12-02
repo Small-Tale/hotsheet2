@@ -28491,6 +28491,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
     archive = 'uuid:0A1B2C3D-0000-4000-8000-000000000004';
   const requests: string[] = [];
   let refuseFirstChoice = true;
+  let refuseFirstForget = true;
   await page.route('**/host-health/disks*', (route) => {
     const request = route.request(),
       url = new URL(request.url());
@@ -28526,6 +28527,10 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
       };
     } else {
       const id = url.searchParams.get('id');
+      if (refuseFirstForget) {
+        refuseFirstForget = false;
+        return route.fulfill({ status: 403, json: { error: 'settings are read-only' } });
+      }
       snapshot = { ...snapshot, disks: disks.filter((disk) => disk.id !== id) };
     }
     return route.fulfill({ json: snapshot });
@@ -28571,7 +28576,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   // HS2-VJPVCG: the refused switch keeps the saved state and an inline recovery record.
   const backupSwitch = section.getByRole('switch', { name: 'Backup' });
   const toast = page.locator('.app-toast');
-  const diskMessage = section.getByRole('status');
+  const diskMessage = section.locator('[data-key="host-disk-settings-message"]');
   await page.setViewportSize({ width: 820, height: 900 });
   await backupSwitch.click();
   await expect(toast).toHaveText('Could not stop monitoring the disk. settings are read-only');
@@ -28607,7 +28612,8 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   });
 
   // Add Disk… asks for a path in a dialog: a path on no volume keeps the dialog and the typed path and
-  // says why; a real one adds its volume and closes.
+  // says why; a valid path adds its volume and closes. HS2-EMB33D announces both writes.
+  await page.setViewportSize({ width: 820, height: 900 });
   await section.getByRole('button', { name: 'Add Disk…' }).click();
   const dialog = page.locator('[data-add-host-disk-dialog]');
   await expect(dialog).toBeVisible();
@@ -28615,13 +28621,35 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   await expect(path).toBeFocused();
   await path.fill('/nowhere');
   await dialog.getByRole('button', { name: 'Add Disk' }).click();
+  await expect(dialog.locator('.app-toast')).toHaveText('Could not add the disk. no volume holds /nowhere');
+  await expect(dialog.locator('.app-toast')).toBeInViewport();
   await expect(dialog).toContainText('no volume holds /nowhere');
   await expect(path).toHaveValue('/nowhere');
   await dialog.screenshot({ path: 'target/visual-captures/hs2-kbvzv1-add-disk-dialog-failed.png' });
+  await page.screenshot({
+    path: test.info().outputPath('hs2-emb33d-add-refusal-medium.png'),
+    animations: 'disabled',
+  });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(dialog.locator('.app-toast')).toBeInViewport();
+  await page.screenshot({
+    path: test.info().outputPath('hs2-emb33d-add-refusal-phone.png'),
+    animations: 'disabled',
+  });
+  await dialog.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(toast).toHaveCount(0);
+  await expect(dialog.getByText('no volume holds /nowhere', { exact: true })).toBeVisible();
+  await expect(path).toHaveValue('/nowhere');
   await path.fill('/Volumes/Share');
   await path.press('Enter');
   await expect(dialog).toBeHidden();
+  await expect(toast).toHaveText('Disk added.');
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(section.locator('[data-host-disk="mount:/Volumes/Share"]')).toContainText('added by path');
+  await page.screenshot({
+    path: test.info().outputPath('hs2-emb33d-add-success-wide.png'),
+    animations: 'disabled',
+  });
   expect(requests.filter((request) => request.startsWith('POST'))).toEqual([
     'POST {"path":"/nowhere"}',
     'POST {"path":"/Volumes/Share"}',
@@ -28632,10 +28660,30 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 
-  // Forget drops a disconnected disk's saved choice.
-  await section.locator(`[data-host-disk="${archive}"]`).getByRole('button', { name: 'Forget' }).click();
-  await expect(section.locator(`[data-host-disk="${archive}"]`)).toHaveCount(0);
-  expect(requests.at(-1)).toBe(`DELETE ?id=${encodeURIComponent(archive)}`);
+  // HS2-EMB33D: Forget keeps the refused row and its inline reason, then drops it on retry.
+  const archiveRow = section.locator(`[data-host-disk="${archive}"]`);
+  const forget = archiveRow.getByRole('button', { name: 'Forget' });
+  await forget.click();
+  await expect(toast).toHaveText('Could not forget the disk. settings are read-only');
+  await expect(diskMessage).toHaveText('settings are read-only');
+  await expect(archiveRow).toBeVisible();
+  await diskMessage.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: test.info().outputPath('hs2-emb33d-forget-refusal-wide.png'),
+    animations: 'disabled',
+  });
+  await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(toast).toHaveCount(0);
+  await expect(diskMessage).toHaveText('settings are read-only');
+  await forget.click();
+  await expect(toast).toHaveText('Disk choice forgotten.');
+  await expect(archiveRow).toHaveCount(0);
+  await expect(diskMessage).toBeEmpty();
+  await expect(store).toBeDisabled();
+  expect(requests.filter((request) => request.startsWith('DELETE'))).toEqual([
+    `DELETE ?id=${encodeURIComponent(archive)}`,
+    `DELETE ?id=${encodeURIComponent(archive)}`,
+  ]);
 });
 
 test('keeps project Stats attached to the selected project until its tab returns to Columns View (HS2-JK3DXP)', async ({

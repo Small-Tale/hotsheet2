@@ -1863,8 +1863,10 @@ Stats and HS2-KBVZV1 Settings cases in `providers.spec.ts`. Both parents announc
 latest write and preserve the refusal. The Settings case asserts the live switch value
 after a refusal and a retry. The dedicated `host-disk-overlap.spec.ts` case (HS2-SCD68P)
 asserts both live switch values after overlapping writes on different disks.
-Controller coverage keeps the subsequent snapshot read
-separate, ignores superseded restores, and preserves Add and Forget feedback.
+Controller coverage keeps the subsequent snapshot read separate and ignores superseded
+restores. HS2-EMB33D extends those controller and General Settings cases to Add and
+Forget. It checks the failed-write reason stays available after toast dismissal, both
+accepted writes announce once, and a pending Add cannot update a replacement dialog.
 
 HS2-76HTJ0 covers Features feedback in `features/feature-areas.test.ts`
 and `tests/feature-settings-reflect.spec.ts`. Controller cases preserve separate read and save

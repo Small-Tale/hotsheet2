@@ -91,7 +91,7 @@ export function HostDiskSettings({ disks, hostName, dialog, message = '' }: Host
             Add Disk…
           </Button>
         </Row>
-        <Text variant="span" tone="danger" size="compact" role="status">
+        <Text variant="span" tone="danger" size="compact" data-key="host-disk-settings-message">
           {message}
         </Text>
       </List>

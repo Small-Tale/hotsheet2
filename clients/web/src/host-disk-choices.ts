@@ -21,8 +21,8 @@ const reasonText = (reason: unknown) => (reason instanceof Error ? reason.messag
  * Disk choices for host health (HS2-NHK8V8, HS2-KBVZV1): include or ignore a detected disk, add one by
  * path, or forget a saved choice. The server saves each machine-wide and pushes a `host_health` event;
  * `refresh` re-reads the snapshot at once so the UI follows without waiting for the event. A failure
- * keeps the prompt, switch, or dialog in place and explains why. Monitor and Ignore outcomes also
- * go through the app toast (HS2-VJPVCG).
+ * keeps the prompt, switch, or dialog in place and explains why. The app toast announces the latest
+ * write outcome (HS2-VJPVCG, HS2-EMB33D).
  */
 export function createHostDiskChoices(
   transport: () => Transport,
@@ -33,36 +33,41 @@ export function createHostDiskChoices(
   const dialog = signal<AddHostDiskDialogState | undefined>(undefined);
   const pendingByDisk = new Map<string, number>();
   let generation = 0;
+  let dialogGeneration = 0;
+
+  async function refreshAfterWrite(): Promise<void> {
+    try {
+      await refresh();
+    } catch {
+      // Host health owns the snapshot's read state once a write has settled.
+    }
+  }
 
   /** Restore the latest refused choice per disk. Only the latest action's feedback is shown. */
   async function run(
     id: string,
     change: (api: Transport) => Promise<unknown>,
-    feedback?: ChoiceFeedback,
+    feedback: ChoiceFeedback,
   ): Promise<boolean> {
     const request = ++generation;
     pendingByDisk.set(id, request);
     message.value = undefined;
-    let saved = false;
     try {
       await change(transport());
-      saved = true;
-      if (request === generation && feedback) notify?.(feedback.success);
-      await refresh();
-      return true;
     } catch (reason) {
-      // The write already settled. Host health owns the subsequent snapshot's read state.
-      if (saved && feedback) return true;
-      if (pendingByDisk.get(id) === request) feedback?.restore?.();
+      if (pendingByDisk.get(id) === request) feedback.restore?.();
       if (request === generation) {
         const detail = reasonText(reason);
         message.value = detail;
-        if (feedback) notify?.(`${feedback.failure} ${detail}`.trim());
+        notify?.(`${feedback.failure} ${detail}`.trim());
       }
       return false;
     } finally {
       if (pendingByDisk.get(id) === request) pendingByDisk.delete(id);
     }
+    if (request === generation) notify?.(feedback.success);
+    await refreshAfterWrite();
+    return true;
   }
 
   /** Include or ignore a detected disk (the Stats prompt and the settings switch). */
@@ -73,11 +78,16 @@ export function createHostDiskChoices(
       restore,
     });
   /** Forget a saved choice (HS2-KBVZV1). */
-  const forget = (id: string) => run(id, (api) => api.forgetHostHealthDisk(id));
+  const forget = (id: string) =>
+    run(id, (api) => api.forgetHostHealthDisk(id), {
+      success: 'Disk choice forgotten.',
+      failure: 'Could not forget the disk.',
+    });
 
   /** The Add Disk dialog: open empty, keep the typed path, and close only once the disk is added. */
   const add = {
     open() {
+      dialogGeneration++;
       dialog.value = { value: '', message: '', busy: false };
     },
     input(value: string) {
@@ -95,16 +105,26 @@ export function createHostDiskChoices(
         dialog.value = { ...current, message: 'Enter a path on the disk.' };
         return;
       }
+      const request = ++generation;
+      const openDialog = dialogGeneration;
       dialog.value = { ...current, busy: true, message: '' };
       try {
         await transport().addHostHealthDisk(path);
-        dialog.value = undefined;
-        message.value = undefined;
-        await refresh();
       } catch (reason) {
-        // Closed meanwhile: nothing to report into.
-        if (dialog.peek()) dialog.value = { ...current, busy: false, message: reasonText(reason) };
+        const detail = reasonText(reason);
+        const active = dialog.peek();
+        if (dialogGeneration === openDialog && active) {
+          dialog.value = { ...active, busy: false, message: detail };
+        }
+        if (request === generation) notify?.(`Could not add the disk. ${detail}`.trim());
+        return;
       }
+      if (dialogGeneration === openDialog) dialog.value = undefined;
+      if (request === generation) {
+        message.value = undefined;
+        notify?.('Disk added.');
+      }
+      await refreshAfterWrite();
     },
   };
 

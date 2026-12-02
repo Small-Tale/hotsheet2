@@ -13,7 +13,7 @@ import { hostHealthDisksFixture } from './host-health-fixtures';
 const choices = createHostDiskChoices(
   () => ({
     setHostHealthDisk: () => Promise.resolve(),
-    forgetHostHealthDisk: () => Promise.resolve(),
+    forgetHostHealthDisk: () => Promise.reject(new Error('settings.json is read-only')),
     addHostHealthDisk: (path: string) =>
       path === '/nowhere' ? Promise.reject(new Error(`no volume holds ${path}`)) : Promise.resolve(),
   }),
@@ -32,6 +32,7 @@ export function HostDiskSettingsDemo() {
         <HostDiskSettings
           disks={hostHealthDisksFixture()}
           hostName="studio"
+          message={choices.message.value ?? ''}
           {...(dialog === undefined ? {} : { dialog })}
         />
       </CatalogExample>
@@ -69,6 +70,12 @@ export const demoModule: DemoModule = {
   wire(root) {
     const scope = createScope();
     scope.add(
+      delegate(root, 'click', SHELL_AND_GLOBAL_ACTIONS.forgetHostDisk.selector, (_event, target) => {
+        const id = target.getAttribute('data-disk-id');
+        if (id) void choices.forget(id);
+      }),
+    );
+    scope.add(
       delegate(root, 'click', SHELL_AND_GLOBAL_ACTIONS.openAddHostDisk.selector, () => {
         choices.add.open();
       }),
@@ -96,6 +103,7 @@ export const demoModule: DemoModule = {
     );
     return () => {
       choices.add.cancel();
+      choices.message.value = undefined;
       scope.dispose();
     };
   },

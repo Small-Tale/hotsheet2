@@ -156,6 +156,9 @@ as a network share:
 - A detected volume keeps its UUID id; any other mount is keyed `mount:<path>` and marked `manual`.
 - A path on no volume is 404 and keeps the dialog open with the reason; the store's own volume is
   409 because it is always monitored.
+- The latest Add or Forget write announces its result through the app toast when it settles
+  (HS2-EMB33D). A refusal keeps the reason beside the list or in the Add Disk dialog, so it remains
+  available after the toast closes. A later host snapshot refresh reports its own read state.
 - An added mount counts while something is mounted there (its device differs from its parent's).
 
 Headless, `hotsheet-cli host-disks list [--json] | monitor <id> | ignore <id> | add <path> | forget

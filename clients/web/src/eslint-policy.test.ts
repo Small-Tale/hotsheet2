@@ -595,7 +595,6 @@ describe('web ESLint policy', () => {
       // toast in HS2-M4P3QM.
       'ai-tool-settings.tsx': 1,
       'command-settings-editor.tsx': 1,
-      'host-disk-settings.tsx': 1,
       'guidance-settings.tsx': 1,
       'settings-workspace.tsx': 1,
       'ticket-attachments.tsx': 1,

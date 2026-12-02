@@ -75,7 +75,7 @@ test('HS2-SCD68P restores a refused disk and preserves a different disk choice i
     await expect(backup).toBeChecked();
     await expect(scratch).toBeChecked();
     await expect(toast).toHaveText('Disk monitoring enabled.');
-    await expect(section.getByRole('status')).toBeEmpty();
+    await expect(section.locator('[data-key="host-disk-settings-message"]')).toBeEmpty();
     for (const [label, width] of [
       ['medium', 820],
       ['phone', 390],
