@@ -3056,6 +3056,9 @@ registry state and takes no gates. A define request can name an id or title and
 stores the resolved id. Milestone membership adds plan graph edges under
 `members_finished`. The target follower refreshes milestone observations when its
 registry or tickets change (HS2-2CR7H3).
+Explicit and follower refreshes require the hosted reply to match the stored
+milestone ID. A reply for a different ID marks the prerequisite stale and retains
+its last exact observation (HS2-2P66T9).
 Upgrade the machines that evaluate a shared plan before adding milestone
 prerequisites. A target host must also support the hosted milestone read for
 the orchestrator to confirm its state.

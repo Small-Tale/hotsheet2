@@ -218,11 +218,17 @@ impl OrchestrationRuntime {
                         .as_ref()
                         .map_err(|error| error.code())
                         .and_then(|authorized| {
-                            self.read_milestone_authorized(authorized, &milestone_id, tx)
-                                .map_err(|error| error.code())
+                            match self.read_milestone_authorized(authorized, &milestone_id, tx) {
+                                Ok((resolved, observed)) if resolved == milestone_id => {
+                                    Ok(observed)
+                                }
+                                // HS2-2P66T9: this key was already canonicalized when defined.
+                                Ok(_) => Err(TargetFailure::InvalidResponse.code()),
+                                Err(error) => Err(error.code()),
+                            }
                         });
                 let update = match read {
-                    Ok((_, observed)) => MilestoneUpdate {
+                    Ok(observed) => MilestoneUpdate {
                         observed: Some(observed),
                         unreachable: Some(None),
                     },

@@ -1,9 +1,12 @@
 //! HS2-7QHWHJ: run events, status and following target changes without polling.
+use std::sync::atomic::AtomicBool;
+
 use hotsheet_model::{Status, Ticket};
 use hotsheet_ticketing::checkouts::Checkout;
 use hotsheet_ticketing::orchestration::{
     AuditOutcome, DenialReason, RunEventKind, RunEventSource, RunState, TargetAction, TargetOpError,
 };
+use hotsheet_ticketing::remote_servers::TargetReply;
 use hotsheet_ticketing::{NewTicket, TicketPatch, ops};
 use serde_json::{Value, json};
 
@@ -724,6 +727,52 @@ fn hs2_7qhwhj_events_replay_by_cursor_and_wait_for_the_next_one_without_polling(
     let _ = human();
 }
 
+/// Replaces the synthetic peer's milestone response while enabled.
+struct MilestoneResponse {
+    peer: Arc<RemotePeer>,
+    replacement: Vec<u8>,
+    enabled: AtomicBool,
+}
+
+impl RemoteTransport for MilestoneResponse {
+    fn probe(
+        &self,
+        origin: &str,
+        creds: &RemoteCredentials,
+    ) -> Result<RemoteSnapshot, RemoteFailure> {
+        self.peer.probe(origin, creds)
+    }
+}
+
+impl RemoteCheckoutTransport for MilestoneResponse {
+    fn checkout_projection(
+        &self,
+        origin: &str,
+        creds: &RemoteCredentials,
+        checkout_id: &str,
+    ) -> Result<CheckoutProjection, TargetFailure> {
+        self.peer.checkout_projection(origin, creds, checkout_id)
+    }
+
+    fn target_call(
+        &self,
+        origin: &str,
+        creds: &RemoteCredentials,
+        method: &str,
+        path: &str,
+        body: Option<&[u8]>,
+    ) -> Result<TargetReply, TargetFailure> {
+        let mut reply = self.peer.target_call(origin, creds, method, path, body)?;
+        if reply.status == 200
+            && path.contains("/target-milestones?")
+            && self.enabled.load(Ordering::SeqCst)
+        {
+            reply.body.clone_from(&self.replacement);
+        }
+        Ok(reply)
+    }
+}
+
 #[test]
 fn hs2_7qhwhj_a_remote_target_is_followed_through_the_reviewed_transport() {
     let feed = Arc::new(Feed::default());
@@ -749,7 +798,7 @@ fn hs2_7qhwhj_a_remote_target_is_followed_through_the_reviewed_transport() {
         .register(&project, None, None, vec![store_path])
         .unwrap();
     let secrets = Arc::new(Memory::default());
-    let runtime = OrchestrationRuntime::new(
+    let mut runtime = OrchestrationRuntime::new(
         home,
         checkouts,
         ProviderConfigRegistry::new(root.path().join("providers.json")),
@@ -924,11 +973,10 @@ fn hs2_7qhwhj_a_remote_target_is_followed_through_the_reviewed_transport() {
     // HS2-2CR7H3: an invalid reply invalidates a prior milestone observation on the
     // follower path. An ordinary failure to contact the peer keeps the last read.
     *peer.status_override.lock().unwrap() = None;
-    let milestone = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(Path::new(
+    let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(Path::new(
         &peer.hosted.target.root,
-    ))
-    .create("Synthetic release", None, None)
-    .unwrap();
+    ));
+    let milestone = registry.create("Synthetic release", None, None).unwrap();
     let member = target_ticket(&peer.hosted, "Completed milestone member");
     ops::update(
         &peer.hosted.target_store,
@@ -949,7 +997,7 @@ fn hs2_7qhwhj_a_remote_target_is_followed_through_the_reviewed_transport() {
                 "ticket": {"native_id": orchestration.slug},
                 "target_id": id(1), "connection_id": connection, "native_id": next.id.to_string(),
                 "prerequisites": [{"kind":"milestone", "target_id":id(1),
-                    "milestone_id":milestone.id, "gates":"none"}],
+                    "milestone_id":milestone.title, "gates":"none"}],
             }))
             .unwrap(),
             Some(&worker()),
@@ -958,6 +1006,10 @@ fn hs2_7qhwhj_a_remote_target_is_followed_through_the_reviewed_transport() {
         .unwrap();
     let step_id = &defined.readiness.step.step_id;
     assert_eq!(defined.readiness.level.code(), "confirmed");
+    assert_eq!(
+        defined.readiness.step.prerequisites[0].milestone_key(),
+        Some((id(1), milestone.id.clone()))
+    );
     for (status, expected_level) in [
         (Some(503), "confirmed"),
         (Some(200), "stale"), // HTTP success with the fixture's malformed body.
@@ -975,6 +1027,80 @@ fn hs2_7qhwhj_a_remote_target_is_followed_through_the_reviewed_transport() {
             .unwrap();
         let current = runtime.readiness(&owner.id, step_id, &mut tx).unwrap();
         assert_eq!(current.readiness.level.code(), expected_level);
+    }
+
+    // HS2-2P66T9: a full roster of finished members can only speak for its own ID.
+    let other = registry.create("Another release", None, None).unwrap();
+    let mut replacement = peer
+        .hosted
+        .runtime
+        .hosted_milestone(&peer.hosted.target.id, &milestone.id)
+        .unwrap();
+    replacement.milestone_id = other.id;
+    replacement.title = Some(other.title);
+    let transport = Arc::new(MilestoneResponse {
+        peer,
+        replacement: serde_json::to_vec(&replacement).unwrap(),
+        enabled: AtomicBool::new(true),
+    });
+    runtime.transport = transport.clone();
+    let saved = || {
+        runtime
+            .plan()
+            .milestones(&owner.id)
+            .unwrap()
+            .into_iter()
+            .find(|record| record.milestone_id == milestone.id)
+            .unwrap()
+            .facts
+    };
+    let exact = saved().observed;
+    let assert_stale = || {
+        let facts = saved();
+        assert_eq!(facts.observed, exact);
+        assert_eq!(
+            facts
+                .unreachable
+                .as_ref()
+                .map(|value| value.reason.as_str()),
+            Some(TargetFailure::InvalidResponse.code())
+        );
+    };
+
+    let explicit = runtime
+        .readiness_refresh(
+            &owner.id,
+            &RefreshReadiness {
+                step_id: Some(step_id.clone()),
+            },
+            Some(&worker()),
+            &mut tx,
+        )
+        .unwrap();
+    let [unverified] = explicit.unverified_milestones.as_slice() else {
+        panic!("expected exactly one unverified milestone");
+    };
+    assert_eq!(unverified.target_id, id(1));
+    assert_eq!(unverified.milestone_id, milestone.id);
+    assert_eq!(explicit.plan.steps[0].readiness.level.code(), "stale");
+    assert_stale();
+
+    let mut state = WatchState::default();
+    for (mismatched, expected_level) in
+        [(false, "confirmed"), (true, "stale"), (false, "confirmed")]
+    {
+        transport.enabled.store(mismatched, Ordering::SeqCst);
+        feed.milestones_changed();
+        let followed = runtime.watch_step(&owner.id, &id(1), &mut state, 8_000, &mut tx);
+        assert!(!followed.failed);
+        let current = runtime.readiness(&owner.id, step_id, &mut tx).unwrap();
+        assert_eq!(current.readiness.level.code(), expected_level);
+        if mismatched {
+            assert_stale();
+        } else {
+            assert!(saved().unreachable.is_none());
+            assert_eq!(saved().observed, exact);
+        }
     }
 }
 
