@@ -83,8 +83,8 @@ fn hs2_7btv98_accept_finish_and_cancel_transitions() {
     }
 }
 
-/// Bounded: the oldest finished record goes first; an accepted one goes only when
-/// nothing finished is left. A damaged file is refused, never guessed.
+/// Bounded: the oldest finished record makes room and a running one is kept (HS2-SRRHMV
+/// refuses rather than dropping a running one). A damaged file is refused, never guessed.
 #[test]
 fn hs2_7btv98_the_record_is_bounded_and_refuses_damage() {
     let home = tempfile::tempdir().unwrap();
@@ -111,6 +111,56 @@ fn hs2_7btv98_the_record_is_bounded_and_refuses_damage() {
         HostedValidationKnown::Accepted
     );
     assert!(registry.accept("not valid", &id(1), 1).is_err());
+}
+
+/// HS2-SRRHMV: a registry full of running executions never forgets one to make room; it
+/// refuses the new execution, still knows every running one, and accepts again once one
+/// finishes.
+#[test]
+fn hs2_srrhmv_a_full_registry_of_running_executions_refuses_new_work() {
+    let home = tempfile::tempdir().unwrap();
+    let registry = HostedValidationRegistry::new(home.path());
+    for n in 0..MAX_HOSTED_VALIDATION_RECORDS as u128 {
+        assert_eq!(
+            registry.accept(CHECKOUT, &id(n), 1).unwrap(),
+            HostedValidationKnown::Unknown
+        );
+    }
+    assert!(matches!(
+        registry.accept(CHECKOUT, &id(9_999), 2),
+        Err(OrchestrationError::Capacity)
+    ));
+    assert_eq!(
+        registry.known(CHECKOUT, &id(9_999)).unwrap(),
+        HostedValidationKnown::Unknown
+    );
+    // The oldest running one is still known, so a repeat is never launched again.
+    assert_eq!(
+        registry.accept(CHECKOUT, &id(0), 3).unwrap(),
+        HostedValidationKnown::Accepted
+    );
+    // Once one finishes, its record makes room for the new execution.
+    registry
+        .finish(CHECKOUT, &id(5), 4, outcome(ExecutionEnd::Exited, Some(0)))
+        .unwrap();
+    assert_eq!(
+        registry.accept(CHECKOUT, &id(9_999), 5).unwrap(),
+        HostedValidationKnown::Unknown
+    );
+    assert_eq!(
+        registry.known(CHECKOUT, &id(5)).unwrap(),
+        HostedValidationKnown::Unknown
+    );
+    assert_eq!(
+        registry.known(CHECKOUT, &id(0)).unwrap(),
+        HostedValidationKnown::Accepted
+    );
+}
+
+#[test]
+fn hs2_7btv98_a_damaged_record_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let registry = HostedValidationRegistry::new(home.path());
     std::fs::write(
         home.path().join("orchestration-hosted-validations.json"),
         b"{\"schema_version\":1,\"executions\":[{\"checkout_id\":\"\"}]}",

@@ -266,12 +266,17 @@ impl HostedValidationRegistry {
             }
             return Ok(before);
         }
+        // HS2-SRRHMV: make room only by forgetting the oldest finished record. Dropping an
+        // accepted one would let the same execution id be accepted and launched again, so a
+        // registry full of running executions refuses new work instead.
         while file.executions.len() >= MAX_HOSTED_VALIDATION_RECORDS {
-            let index = file
+            let Some(index) = file
                 .executions
                 .iter()
                 .position(|record| record.outcome.is_some())
-                .unwrap_or(0);
+            else {
+                return Err(OrchestrationError::Capacity);
+            };
             file.executions.remove(index);
         }
         file.executions.push(HostedValidationRecord {

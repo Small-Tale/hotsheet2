@@ -2117,7 +2117,9 @@ at most `wait_ms` (8,000) for it:
   them running, and a fifth is refused with `capacity_reached`. The machine also
   records each execution it accepted, before it launches, and how it ended, in
   `${HOTSHEET_HOME}/orchestration-hosted-validations.json` (0600, at most 256, the
-  oldest finished forgotten first; HS2-7BTV98). After the hosting process restarts, a
+  oldest finished forgotten first; HS2-7BTV98). A record that is full of running
+  executions forgets none of them and refuses a new one with `capacity_reached`, so an
+  accepted id is never launched twice (HS2-SRRHMV). After the hosting process restarts, a
   finished execution is answered from that record, so its result is still collected;
   one that was running when the process died answers `unknown` (the attempt becomes
   `unverified`, `execution_lost`) and a start of it that arrives later runs nothing;
