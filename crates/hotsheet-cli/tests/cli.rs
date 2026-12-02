@@ -7091,6 +7091,7 @@ fn launch_releases_the_claims_its_session_left_behind() {
     let other = ticket("claimed by someone else");
     let cli = workspace_bin::path("hotsheet-cli");
     let store_arg = store_path.display().to_string();
+    let bootstrap = home.join("server-bootstrap.hs2");
     Command::new(workspace_bin::path("hotsheet-cli"))
         .args([
             "-C",
@@ -7109,14 +7110,29 @@ fn launch_releases_the_claims_its_session_left_behind() {
     std::fs::write(
         &agent,
         format!(
-            // HS2-FVRH24: the tool stops the host before it exits, so launch's kick of the
-            // release commit finds no host and must say the commit may be local only.
-            "#!/bin/sh\n'{}' -C '{}' claim {} --worker \"$HOTSHEET_WORKER_ID\" >/dev/null || exit 9\nprintf '%s\\n' \"$HOTSHEET_WORKER_ID\"\nprintf '%s:%s\\n' \"$HOTSHEET_ACTOR_ROLE\" \"$HOTSHEET_ACTOR_ID\" >&2\n'{}' -C '{}' serve --stop >/dev/null 2>&1 || exit 8\nexit 3\n",
-            cli.display(),
-            store_arg,
-            left.slug,
-            cli.display(),
-            home.join("server-bootstrap.hs2").display(),
+            // HS2-D871T2: stop signals the host and terminal cleanup waits for unregistration.
+            // Also wait for process exit so an in-flight sync cannot commit the release first.
+            r#"#!/bin/sh
+'{cli}' -C '{store_arg}' claim {slug} --worker "$HOTSHEET_WORKER_ID" >/dev/null || exit 9
+printf '%s\n' "$HOTSHEET_WORKER_ID"
+printf '%s:%s\n' "$HOTSHEET_ACTOR_ROLE" "$HOTSHEET_ACTOR_ID" >&2
+stop_output=$('{cli}' -C '{bootstrap}' serve --stop --kill-all-terminals) || exit 8
+server_pid=$(printf '%s\n' "$stop_output" | sed -n 's/^  pid=\([0-9][0-9]*\) .*/\1/p')
+test -n "$server_pid" || exit 8
+attempts=100
+while :; do
+    case $(ps -p "$server_pid" -o stat=) in
+        ''|Z*) break ;;
+    esac
+    attempts=$((attempts - 1))
+    test "$attempts" -gt 0 || exit 8
+    sleep 0.05
+done
+exit 3
+"#,
+            cli = cli.display(),
+            slug = left.slug,
+            bootstrap = bootstrap.display(),
         ),
     )
     .unwrap();
@@ -7151,18 +7167,6 @@ command = "hotsheet-cli permission-hook"
         ),
     )
     .unwrap();
-    let instance = hotsheet_cli::external_launch::instance_path(&home, &store_path);
-    std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
-    std::fs::write(
-        instance,
-        serde_json::json!({
-            "pid": std::process::id(), "url": "http://127.0.0.1:4567",
-            "secret": "route-back", "store_path": hotsheet_sync::paths::canonicalize(&store_path).unwrap(),
-        })
-        .to_string(),
-    )
-    .unwrap();
-
     let output = host
         .command()
         .current_dir(&project)
@@ -7189,10 +7193,11 @@ command = "hotsheet-cli permission-hook"
     );
     // HS2-FVRH24: the release commits are kicked to a host before launch exits. The tool
     // stopped the host, so launch says they may be local only.
+    assert!(hotsheet_cli::external_launch::running_servers(&home).is_empty());
     host.stopped = true;
     let released_at = stderr.find("Released claims left by fake").unwrap();
     assert!(
-        stderr[released_at..].contains("may be local only"),
+        stderr[released_at..].contains("may be local only (no Hot Sheet host is running)"),
         "the release commit is kicked after the release: {stderr}"
     );
     let reread = |slug: &hotsheet_model::Ticket| store.read_ticket(&slug.id).unwrap();
