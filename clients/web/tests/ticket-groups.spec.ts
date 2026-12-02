@@ -917,7 +917,10 @@ test('HS2-3SJ5G8 a column header’s Select All and ⌘A include tickets in coll
 
 test('HS2-HKXSB1 opens the group menu from the header overflow button without toggling, in the list and columns', async ({
   page,
+  browserName,
 }) => {
+  // HS2-PS318D: WebKit on macOS moves Tab focus between buttons only with Option held.
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
   test.setTimeout(180_000);
   await withServer(async (server) => {
     await open(page, server);
@@ -955,7 +958,7 @@ test('HS2-HKXSB1 opens the group menu from the header overflow button without to
 
       // The keyboard reaches the button as its own stop after the toggle, and opens the same menu.
       await toggle.focus();
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(tab);
       await expect(overflow).toBeFocused();
       await page.keyboard.press('Enter');
       const selectAll = menu.getByRole('menuitem', { name: 'Select All in Group' });
