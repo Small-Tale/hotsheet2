@@ -11,6 +11,7 @@ use anyhow::{Result, bail};
 use clap::Parser;
 use hotsheet_mcp::presence::{self, HttpPresence, Presence, PresenceTarget};
 use hotsheet_mcp::{Backend, BackendError, CoreBackend, HttpBackend, handle_message_for_checkout};
+use hotsheet_ticketing::orchestration::transport_paths::is_cleanup_request;
 use std::sync::Mutex;
 
 #[derive(Parser)]
@@ -293,7 +294,7 @@ impl ProjectBackend {
         method: &str,
         path: &str,
     ) -> Result<(String, String), BackendError> {
-        if hotsheet_cli::orchestration::is_cleanup_request(method, path) {
+        if is_cleanup_request(method, path) {
             return self
                 .route
                 .lock()
@@ -391,7 +392,7 @@ impl ProjectBackend {
         let Some(launched) = self.launched.as_ref().filter(|_| unreachable) else {
             return answer;
         };
-        if hotsheet_cli::orchestration::is_cleanup_request(method, path) {
+        if is_cleanup_request(method, path) {
             return answer;
         }
         let Ok((next_url, next_secret)) = attach_route(launched, &self.home) else {

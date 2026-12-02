@@ -87,6 +87,9 @@ pub use hosted_deployments::{
     DEPLOYMENT_WORKTREES_DIRECTORY, HostedDeploymentStart, MAX_DEPLOYMENT_SECONDS,
 };
 pub use hosted_gates::{HostedGate, HostedGateWatch, MAX_HOSTED_GATE_WAIT_MS};
+pub use hotsheet_ticketing::orchestration::transport_paths::{
+    is_cleanup_request, is_machine_path, is_path,
+};
 pub use job_monitor::{DetachedJobMonitor, JOB_MONITOR_AUTOSTART_ENV, JobMonitor};
 pub use joining::REPLACEMENTS_EXHAUSTED;
 pub use line_push::{
@@ -123,7 +126,7 @@ pub use readiness::{
     RefreshReadiness, RefreshView, StepView,
 };
 pub use recovery::{CorrectRun, HandoffRun, PauseRun, ReconcileFailure, ReconcileSummary};
-pub use request::{is_cleanup_request, is_machine_path, is_path, request_cleanup_now};
+pub use request::request_cleanup_now;
 pub use resources::{
     ClaimSource, ClaimsUnreachable, MAX_CLAIM_WATCHES, MAX_RESOURCE_WAIT_MS, MachineClaims,
     RemoteRelease, ResourceWait,

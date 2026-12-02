@@ -17,6 +17,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, UnixTime};
 use rustls::server::WebPkiClientVerifier;
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 
+use hotsheet_ticketing::orchestration::transport_paths::is_machine_path;
 use hotsheet_tls::Paths;
 
 /// Present only when the TLS handshake verified a device certificate.
@@ -204,11 +205,11 @@ async fn enforce_client_access(
     if !access.loopback
         && (request.uri().path() == "/remotes"
             || request.uri().path().starts_with("/remotes/")
-            || hotsheet_cli::orchestration::is_machine_path(request.uri().path())
+            || is_machine_path(request.uri().path())
             || request
                 .extensions()
                 .get::<axum::extract::MatchedPath>()
-                .is_some_and(|path| hotsheet_cli::orchestration::is_machine_path(path.as_str())))
+                .is_some_and(|path| is_machine_path(path.as_str())))
     {
         return (
             axum::http::StatusCode::FORBIDDEN,
@@ -584,10 +585,8 @@ mod tests {
         // HS2-92FJXM: a client on another machine may list and add this server's open
         // checkouts with the read-write role; read-only lists only, deny nothing.
         let hosted = "/checkouts/owner/orchestration/hosted-projects";
-        assert!(!hotsheet_cli::orchestration::is_machine_path(hosted));
-        assert!(!hotsheet_cli::orchestration::is_machine_path(&format!(
-            "{hosted}/target"
-        )));
+        assert!(!is_machine_path(hosted));
+        assert!(!is_machine_path(&format!("{hosted}/target")));
         for (role, get, post) in [
             (
                 hotsheet_tls::DeviceRole::ReadWrite,

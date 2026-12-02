@@ -15,6 +15,7 @@ pub mod presence;
 mod remote_tools;
 mod resource_claim_tools;
 
+use hotsheet_ticketing::orchestration::transport_paths::is_machine_path;
 use serde_json::{Value, json};
 
 /// The MCP protocol revision we speak.
@@ -1767,6 +1768,7 @@ mod core_backend {
     use hotsheet_model::{NoteKind, ReviewKind, ReviewRequest, Status, Ticket, Timestamp, Ulid};
     use hotsheet_notify::serverless::Watch;
     use hotsheet_ticketing::machine_home::hotsheet_home;
+    use hotsheet_ticketing::orchestration::transport_paths::is_path;
     use hotsheet_ticketing::store_git::StoreRole;
     use hotsheet_ticketing::{
         ApiTicket, FsStore, GitProvider, NewTicket, NotWorkingReport, OpError, ProviderEvidence,
@@ -2922,7 +2924,7 @@ mod core_backend {
                 }
                 return self.speculation("GET", reference, operation, Value::Object(body));
             }
-            if hotsheet_cli::orchestration::is_path(path) {
+            if is_path(path) {
                 return self.orchestration_request("GET", path, &Value::Null);
             }
             if hotsheet_resource_claims::is_path(path) {
@@ -3382,7 +3384,7 @@ mod core_backend {
             if let Some((reference, operation)) = crate::speculation_path(path) {
                 return self.speculation(method, reference, operation, body.clone());
             }
-            if hotsheet_cli::orchestration::is_path(path) {
+            if is_path(path) {
                 return self.orchestration_request(method, path, body);
             }
             if hotsheet_resource_claims::is_path(path) {
@@ -5118,13 +5120,11 @@ impl Backend for HttpBackend {
 
 impl HttpBackend {
     fn guard_registry_origin(&self, path: &str) -> Result<(), BackendError> {
-        if (remote_tools::is_registry_path(path)
-            || hotsheet_cli::orchestration::is_machine_path(path))
-            && !self.machine_local()
+        if (remote_tools::is_registry_path(path) || is_machine_path(path)) && !self.machine_local()
         {
             return Err(BackendError {
                 status: Some(403),
-                message: if hotsheet_cli::orchestration::is_machine_path(path) {
+                message: if is_machine_path(path) {
                     "target binding administration requires a machine-local backend".into()
                 } else {
                     "remote registry administration requires a machine-local backend".into()
@@ -5134,9 +5134,7 @@ impl HttpBackend {
         Ok(())
     }
     fn remote_registry_agent(&self, path: &str) -> ureq::Agent {
-        if remote_tools::is_registry_path(path)
-            || hotsheet_cli::orchestration::is_machine_path(path)
-        {
+        if remote_tools::is_registry_path(path) || is_machine_path(path) {
             // HS2-1Y45MZ: enrollment must not leave its explicitly selected local service.
             hotsheet_http::build(
                 hotsheet_http::config()

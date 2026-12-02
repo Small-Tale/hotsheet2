@@ -50,6 +50,7 @@ mod shared_plan;
 mod line_observations;
 mod timeline;
 mod tool_capacity;
+pub mod transport_paths;
 mod validation;
 mod workflow;
 
@@ -674,6 +675,8 @@ mod tests;
 mod timeline_tests;
 #[cfg(test)]
 mod tool_capacity_tests;
+#[cfg(test)]
+mod transport_paths_tests;
 #[cfg(test)]
 mod trigger_tests;
 #[cfg(test)]

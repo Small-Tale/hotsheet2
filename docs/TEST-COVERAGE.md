@@ -5906,6 +5906,11 @@ ticketing, extsync, CLI, MCP and server suites, and the OpenAPI routes are regen
   cached cleanup and origin denial, HTTP bearer/role/loopback checks, bounded
   metadata transport redirects/limits/identity confirmation, synthetic real TLS
   CLI inspect/bind and actual project/path/server MCP stdio compositions.
+- HS2-G131DP pins the shared path classifiers in
+  `crates/hotsheet-ticketing/src/orchestration/transport_paths_tests.rs` across
+  hosted and machine-local routes, query and matched paths, and cleanup methods.
+  Existing server TLS ACL and MCP cached cleanup and origin tests cover the
+  adapters that use the shared classifiers.
 - UI, permissions, ticket proxying and dispatch are outside this headless model.
 
 ### Hot Sheet design-review adapter skill (HS2-C679CZ)
