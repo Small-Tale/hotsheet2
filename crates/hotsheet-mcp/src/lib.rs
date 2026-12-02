@@ -1258,6 +1258,7 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 .map_err(be_msg)
         }
         "hotsheet_claim" => {
+            refuse_provider_lease(args, "claim")?;
             let id = arg_str(args, "id")?;
             backend
                 .send(
@@ -1301,6 +1302,7 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 .map_err(be_msg)
         }
         "hotsheet_release" => {
+            refuse_provider_lease(args, "release")?;
             let id = arg_str(args, "id")?;
             backend
                 .send(
@@ -1311,6 +1313,7 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 .map_err(be_msg)
         }
         "hotsheet_renew" => {
+            refuse_provider_lease(args, "renew")?;
             let id = arg_str(args, "id")?;
             let mut renewed = backend
                 .send(
@@ -1641,6 +1644,23 @@ fn milestones_tool(args: &Value, backend: &dyn Backend) -> Result<Value, String>
         }
     };
     result.map_err(be_msg)
+}
+
+/// HS2-XA5ZCN: ticket claim leases live only in a local ticket store. The server registers no
+/// claim, release or renew route under `/providers/{connection}`, so a provider connection is
+/// refused here instead of building a route that does not exist. External tickets take the
+/// best-effort advisory claim tools.
+fn refuse_provider_lease(args: &Value, operation: &str) -> Result<(), String> {
+    if args
+        .get("connection")
+        .and_then(Value::as_str)
+        .is_some_and(|value| !value.is_empty())
+    {
+        return Err(format!(
+            "{operation} is unsupported for a provider connection: claim leases exist only in local ticket stores; pass checkout for a local ticket, or use hotsheet_advisory_claim_event for an external one"
+        ));
+    }
+    Ok(())
 }
 
 fn checkout_route(args: &Value, suffix: &str) -> String {
@@ -7040,6 +7060,60 @@ mod tests {
         assert!(calls[0].starts_with("GET /checkouts/code-project/tickets/HS-X"));
         assert!(calls[1].starts_with("GET /checkouts/other/tickets/HS-X"));
         assert!(calls[2].starts_with("GET /providers/jira-work/tickets/42"));
+    }
+
+    /// HS2-XA5ZCN: claim, release and renew never build a `/providers/{connection}` lease route
+    /// the server does not register; a connection is refused before any backend call, and the
+    /// local checkout path is unchanged.
+    #[test]
+    fn hs2_xa5zcn_provider_connection_lease_tools_are_refused_without_a_call() {
+        let backend = FakeBackend::default();
+        for name in ["hotsheet_claim", "hotsheet_release", "hotsheet_renew"] {
+            let refused = handle_message_for_checkout(
+                &req(
+                    "tools/call",
+                    json!({"name": name, "arguments": {"id": "42", "connection": "github-issues", "worker": "agent"}}),
+                ),
+                &backend,
+                Some("code-project"),
+            )
+            .unwrap();
+            assert_eq!(refused["result"]["isError"], true, "{name}");
+            let text = refused["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(
+                text.contains("unsupported for a provider connection"),
+                "{name}: {text}"
+            );
+            assert!(
+                text.contains("hotsheet_advisory_claim_event"),
+                "{name}: {text}"
+            );
+            let local = handle_message_for_checkout(
+                &req(
+                    "tools/call",
+                    json!({"name": name, "arguments": {"id": "HS-1", "worker": "agent"}}),
+                ),
+                &backend,
+                Some("code-project"),
+            )
+            .unwrap();
+            assert_ne!(
+                local["result"]["isError"], true,
+                "{name}: a local ticket still claims through the launched checkout"
+            );
+        }
+        let calls = backend.calls.borrow();
+        assert_eq!(calls.len(), 3, "{calls:?}");
+        assert!(
+            calls
+                .iter()
+                .all(|call| call.starts_with("POST /checkouts/code-project/tickets/HS-1/")),
+            "{calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|call| call.contains("/providers/")),
+            "{calls:?}"
+        );
     }
 
     #[test]

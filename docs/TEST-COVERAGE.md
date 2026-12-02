@@ -1471,6 +1471,9 @@ worker and AI actor. `clients/web/tests/contracts.spec.ts` pins the three
 checkout lease routes to concrete OpenAPI request and response schemas.
 HS2-NB2TTN retains the live agent and browser review.
 
+HS2-XA5ZCN's `hotsheet-mcp` unit test refuses a provider `connection` on
+`hotsheet_claim`, `hotsheet_release` and `hotsheet_renew` with no backend call, while a
+local ticket still claims through the launched checkout.
 HS2-AV80C4 covers project-scoped claim-next. The `hotsheet-ticketing` transition
 tests in `src/ops/claim_next_across_tests.rs` walk the merged multi-store order and
 the source-precedence tie, the single-store path, empty-then-refill, live and

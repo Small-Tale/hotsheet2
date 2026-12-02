@@ -2520,7 +2520,11 @@ underpins the git-storage concurrency story ([02-ticket-storage.md](02-ticket-st
 >   source, then registry order) breaks a remaining tie. GitHub, GitLab, and Jira
 >   sources have no claim leases and are skipped; a checkout with only such sources,
 >   or none, returns an explicit unsupported (409) error rather than an empty queue,
->   and a `connection` argument is refused. Each claim re-validates its selection
+>   and a `connection` argument is refused. Exact `hotsheet_claim`, `hotsheet_renew`
+>   and `hotsheet_release` refuse a `connection` argument the same way before any
+>   request (HS2-XA5ZCN): the server has no lease route under `/providers/{connection}`,
+>   so an external ticket uses the best-effort `hotsheet_advisory_claim_event` instead.
+>   Each claim re-validates its selection
 >   inside the owning store's transaction, so racing workers never receive the same
 >   ticket and a lost race selects again instead of reporting an empty queue. The
 >   serverless backend has the same behavior.
