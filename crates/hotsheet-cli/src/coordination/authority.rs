@@ -152,7 +152,7 @@ impl Coordinator {
                         .is_some_and(|s| s.id == id && s.generation == generation),
                     "assignment authority is the integrator; a dispatcher cannot assign in legacy mode"
                 );
-                Self::integrator(state, id, generation, now)
+                Self::integrator(state, id, generation, now).map_err(Into::into)
             }
             Authority::Dispatcher => {
                 ensure!(

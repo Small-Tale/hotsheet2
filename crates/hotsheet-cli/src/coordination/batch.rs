@@ -460,16 +460,19 @@ fn paths_overlap(left: &[String], right: &[String]) -> bool {
         .any(|l| right.iter().any(|r| scopes_overlap(l, r)))
 }
 
-pub(super) fn valid_id(kind: &str, id: &str) -> Result<()> {
-    ensure!(
-        !id.is_empty()
-            && id.chars().count() <= MAX_ID_CHARS
-            && id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':')),
-        "{kind} must be 1-{MAX_ID_CHARS} ASCII letters, digits, '-', '_', '.' or ':'"
-    );
-    Ok(())
+pub(super) fn valid_id(kind: &str, id: &str) -> std::result::Result<(), CoordinationError> {
+    if !id.is_empty()
+        && id.chars().count() <= MAX_ID_CHARS
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
+    {
+        Ok(())
+    } else {
+        Err(CoordinationError::Invalid(format!(
+            "{kind} must be 1-{MAX_ID_CHARS} ASCII letters, digits, '-', '_', '.' or ':'"
+        )))
+    }
 }
 
 /// What a recorded CI result did.
@@ -504,6 +507,16 @@ pub enum BatchConclusion {
     Failure,
 }
 
+#[derive(Debug, thiserror::Error)]
+enum BatchLedgerFormatError {
+    #[error("invalid batch ledger: {0}")]
+    Decode(String),
+    #[error("batch ledger version {0} is not supported by this executable")]
+    UnsupportedVersion(u32),
+    #[error("batch ledger version {0} cannot hold staged batches")]
+    UnexpectedStaging(u32),
+}
+
 impl Coordinator {
     fn ledger_path(&self) -> PathBuf {
         self.directory.join(LEDGER_FILE)
@@ -512,23 +525,18 @@ impl Coordinator {
     fn read_ledger(path: &Path) -> Result<BatchLedger> {
         let ledger = match fs::read(path) {
             Ok(bytes) => serde_json::from_slice::<BatchLedger>(&bytes)
-                .map_err(|error| anyhow::anyhow!("invalid batch ledger: {error}"))?,
+                .map_err(|error| BatchLedgerFormatError::Decode(error.to_string()))?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(BatchLedger::default());
             }
             Err(error) => return Err(error.into()),
         };
-        ensure!(
-            (LEDGER_VERSION_UNSTAGED..=LEDGER_VERSION).contains(&ledger.version),
-            "batch ledger version {} is not supported by this executable",
-            ledger.version
-        );
-        ensure!(
-            ledger.version >= LEDGER_VERSION
-                || ledger.batches.values().all(|b| b.staging.is_none()),
-            "batch ledger version {} cannot hold staged batches",
-            ledger.version
-        );
+        if !(LEDGER_VERSION_UNSTAGED..=LEDGER_VERSION).contains(&ledger.version) {
+            return Err(BatchLedgerFormatError::UnsupportedVersion(ledger.version).into());
+        }
+        if ledger.version < LEDGER_VERSION && ledger.batches.values().any(|b| b.staging.is_some()) {
+            return Err(BatchLedgerFormatError::UnexpectedStaging(ledger.version).into());
+        }
         Ok(ledger)
     }
 
@@ -1067,12 +1075,13 @@ impl Coordinator {
         now: i64,
         run: &str,
         main_commit: &str,
-    ) -> Result<BreakerState> {
+    ) -> std::result::Result<BreakerState, CoordinationError> {
         valid_id("CI run id", run)?;
-        ensure!(
-            valid_full_sha(main_commit),
-            "recovery requires the green run's full main SHA"
-        );
+        if !valid_full_sha(main_commit) {
+            return Err(CoordinationError::Invalid(
+                "recovery requires the green run's full main SHA".into(),
+            ));
+        }
         self.change_batches(|state, ledger| {
             Self::integrator(state, integrator, generation, now)?;
             if ledger.breaker.tripped.is_none() {
@@ -1082,13 +1091,22 @@ impl Coordinator {
                         .recovered
                         .as_ref()
                         .is_some_and(|r| r.run == run && r.main_commit == main_commit),
-                    "the batch circuit breaker is not tripped"
+                    CoordinationError::Conflict("the batch circuit breaker is not tripped".into())
                 );
                 return Ok(ledger.breaker.clone());
             }
             ledger.breaker.record_green(now, run, main_commit);
             Ok(ledger.breaker.clone())
         })
+        .map_err(
+            |error| match error.downcast_ref::<BatchLedgerFormatError>() {
+                Some(BatchLedgerFormatError::UnsupportedVersion(_)) => {
+                    CoordinationError::UnsupportedVersion(error.to_string())
+                }
+                Some(_) => CoordinationError::Corrupt(error.to_string()),
+                None => error.into(),
+            },
+        )
     }
 
     /// Refuse an individual mailbox move that would bypass the batch it belongs to.

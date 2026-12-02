@@ -1,7 +1,8 @@
 //! Batch integration transitions (HS2-9G0M3V).
 
 use super::batch::{
-    BatchCandidate, BatchConclusion, BatchFailure, BatchState, LEDGER_FILE, select_batch,
+    BatchCandidate, BatchConclusion, BatchFailure, BatchLedger, BatchState, LEDGER_FILE,
+    LEDGER_VERSION, select_batch,
 };
 use std::collections::BTreeMap;
 
@@ -798,9 +799,14 @@ fn hs2_9g0m3v_circuit_breaker_trips_by_count_falls_back_to_serial_and_recovers()
     assert_eq!(recovered.recovered.as_ref().unwrap().tripped_at, NOW + 60);
     c.batch_recover("integrator", "generation-1", NOW + 91, "4003", MAIN_2)
         .unwrap();
-    assert!(
-        c.batch_recover("integrator", "generation-1", NOW + 92, "4004", MAIN_2)
-            .is_err()
+    assert!(matches!(
+        c.batch_recover("integrator", "generation-1", NOW + 92, "4004", MAIN_2),
+        Err(CoordinationError::Conflict(message)) if message == "the batch circuit breaker is not tripped"
+    ));
+    assert_eq!(
+        c.batch_ledger().unwrap().unwrap().breaker,
+        recovered,
+        "exact replay and a different-run refusal leave recovery intact"
     );
     assert_eq!(
         c.snapshot(NOW + 92)
@@ -819,6 +825,59 @@ fn hs2_9g0m3v_circuit_breaker_trips_by_count_falls_back_to_serial_and_recovers()
         LIMITS,
     )
     .unwrap();
+}
+
+#[test]
+fn hs2_fat84e_batch_recovery_refusals_are_typed_and_leave_evidence_intact() {
+    let (_root, coordinator) = pool(0);
+    let state_path = coordinator.directory.join("state.json");
+    let ledger_path = coordinator.directory.join(LEDGER_FILE);
+    let state = fs::read(&state_path).unwrap();
+    let ledger = serde_json::to_vec(&BatchLedger::default()).unwrap();
+    let recover = |generation, now, run, commit| {
+        coordinator.batch_recover("integrator", generation, now, run, commit)
+    };
+
+    fs::write(&ledger_path, &ledger).unwrap();
+    for (generation, now, run, commit, code, status) in [
+        ("generation-1", NOW, "bad/run", MAIN, "invalid", 400),
+        ("generation-1", NOW, "4003", "abcd", "invalid", 400),
+        ("other-generation", NOW, "4003", MAIN, "conflict", 409),
+        ("generation-1", NOW + 3601, "4003", MAIN, "conflict", 409),
+        ("generation-1", NOW, "4003", MAIN, "conflict", 409),
+    ] {
+        let error = recover(generation, now, run, commit).unwrap_err();
+        assert_eq!((error.code(), error.status()), (code, status));
+        assert_eq!(fs::read(&ledger_path).unwrap(), ledger);
+    }
+
+    let unsupported = serde_json::to_vec(&BatchLedger {
+        version: LEDGER_VERSION + 1,
+        ..BatchLedger::default()
+    })
+    .unwrap();
+    for (bytes, code, status) in [
+        (b"{".as_slice(), "corrupt", 500),
+        (unsupported.as_slice(), "unsupported_version", 426),
+    ] {
+        fs::write(&ledger_path, bytes).unwrap();
+        let error = recover("generation-1", NOW, "4003", MAIN).unwrap_err();
+        assert_eq!((error.code(), error.status()), (code, status));
+        let snapshot_error = coordinator.snapshot(NOW).unwrap_err();
+        assert_eq!(
+            (snapshot_error.code(), snapshot_error.status()),
+            ("conflict", 409)
+        );
+        assert_eq!(error.to_string(), snapshot_error.to_string());
+        assert_eq!(fs::read(&ledger_path).unwrap(), bytes);
+    }
+
+    fs::remove_file(&ledger_path).unwrap();
+    fs::create_dir(&ledger_path).unwrap();
+    let error = recover("generation-1", NOW, "4003", MAIN).unwrap_err();
+    assert_eq!((error.code(), error.status()), ("storage", 503));
+    assert!(ledger_path.is_dir());
+    assert_eq!(fs::read(&state_path).unwrap(), state);
 }
 
 #[test]

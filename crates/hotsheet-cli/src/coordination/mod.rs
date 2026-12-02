@@ -624,15 +624,23 @@ impl Coordinator {
             .map_or(IntegrationStrategy::Serial, |s| s.strategy)
     }
 
-    fn integrator(state: &State, id: &str, generation: &str, now: i64) -> Result<()> {
-        ensure!(
-            state
-                .integrator
-                .as_ref()
-                .is_some_and(|s| s.id == id && s.generation == generation && s.live(now)),
-            "register or renew the exact integrator session first"
-        );
-        Ok(())
+    fn integrator(
+        state: &State,
+        id: &str,
+        generation: &str,
+        now: i64,
+    ) -> std::result::Result<(), CoordinationError> {
+        if state
+            .integrator
+            .as_ref()
+            .is_some_and(|s| s.id == id && s.generation == generation && s.live(now))
+        {
+            Ok(())
+        } else {
+            Err(CoordinationError::Conflict(
+                "register or renew the exact integrator session first".into(),
+            ))
+        }
     }
 
     /// Reserve an exact assignment as the role holding assignment authority: the
