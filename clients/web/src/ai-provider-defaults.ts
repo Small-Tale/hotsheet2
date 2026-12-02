@@ -124,3 +124,15 @@ export function withToolOrder(
   if (!primary) return defaults;
   return { ...withDefaultProvider(defaults, tools, primary), fallback_tools };
 }
+
+/**
+ * The project's configured AI tools in order (HS2-G86TV3): the saved order when discovery changed
+ * the effective one, else the default tool followed by its Backup AI Providers (HS2-RWA8V6). Ids are
+ * trimmed and each appears once; blanks are dropped.
+ */
+export function configuredAiToolOrder(
+  defaults: Pick<AiToolDefaults, 'tool' | 'fallback_tools' | 'configured_tool_order'>,
+): string[] {
+  const order = defaults.configured_tool_order ?? [defaults.tool, ...(defaults.fallback_tools ?? [])];
+  return [...new Set(order.map((tool) => tool.trim()).filter(Boolean))];
+}

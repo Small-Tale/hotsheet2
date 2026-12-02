@@ -20,6 +20,7 @@ import {
   advisoryRenewExpiry,
   createAdvisoryClaimResource,
 } from '../advisory-claim-resource';
+import { configuredAiToolOrder } from '../ai-provider-defaults';
 import {
   Api,
   ApiHttpError,
@@ -7030,9 +7031,12 @@ export async function startHotSheetWebClient() {
   const automaticTicketGrouping = createAutomaticTicketGrouping({
     project,
     driveClient: (current) => new Api(current.apiPath),
-    selection: () => {
-      const chosen = normalizedAiSelection();
-      return aiTools.value.some((tool) => tool.id === chosen.tool) ? chosen : undefined;
+    // HS2-G86TV3: the default tool, then its Backup AI Providers, skipping any not installed.
+    selections: () => {
+      const order = configuredAiToolOrder(aiDefaults.value);
+      return (order.length > 0 ? order : [normalizedAiSelection().tool])
+        .filter((id) => aiTools.value.some((tool) => tool.id === id))
+        .map((tool) => normalizedAiSelection({ tool }));
     },
     toolLabel: aiToolLabel,
     groups: () => ticketGroups.groups(),

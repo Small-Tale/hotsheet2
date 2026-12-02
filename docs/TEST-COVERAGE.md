@@ -6024,7 +6024,15 @@ preservation, and unavailable-primary selection are covered in
 `crates/hotsheet-plugins/src/tests.rs`. The ordered setting reader is covered
 in `crates/hotsheet-ticketing/src/sync_ai/tests.rs`; automatic grouping's
 failed-primary/backup-success, unusable-reply fallback, and all-failed transitions are covered in
-`crates/hotsheet-server/src/auto_group.rs`. The real server settings roundtrip
+`crates/hotsheet-server/src/auto_group.rs`. The interactive Add to Group ›
+Automatic fallback (HS2-G86TV3) covers a limited primary with a backup success,
+an unusable reply moving to the next backup, all tools failing, a later chunk
+failing with nothing written, and one shared time budget in
+`clients/web/src/features/automatic-ticket-grouping.test.ts`; configured order in
+`clients/web/src/ai-provider-defaults.test.ts`; and the shipped menu action with
+Codex at its usage limit and Claude answering in
+`clients/web/tests/providers.spec.ts # HS2-4C32A0 groups tickets automatically through a private AI turn and the real server`.
+The real server settings roundtrip
 is in `crates/hotsheet-server/tests/http.rs`. Client parsing, provider-order
 mapping, settings rendering, and the shipped parent interaction are covered in
 `clients/web/src/server-response-parsers.test.ts`,

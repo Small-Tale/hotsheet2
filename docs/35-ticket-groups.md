@@ -156,6 +156,12 @@ once more when loaded tickets name an id it has no name for; it never polls.
   the project's default AI tool (`ai.defaults`, see
   [05-ai-tool-plugins.md](05-ai-tool-plugins.md)) to choose a group for **each** selected ticket
   on its own (HS2-4H6XJ1): the tickets need not end up together.
+  - **Backup AI Providers (HS2-G86TV3).** The request walks the same ordered tools as background
+    grouping (HS2-RWA8V6): the default tool, then each installed backup. A failed, interrupted,
+    timed-out, or unusable turn moves the same prompt to the next tool in a new private connection.
+    All tools share one three-minute budget per request turn, so a slow tool cannot extend the
+    wait, and a tool left without time is named in the failure toast. Each turn of a large selection
+    starts again from the default tool. Nothing is written until every turn has a usable answer.
   - **Request.** The client opens a private one-shot drive connection
     (`POST /drive/connections` with a `hotsheet-automatic-group-` id). It sends one turn carrying
     the loaded tickets' slugs, titles, and categories and the project's groups as JSON (a selection
@@ -165,7 +171,7 @@ once more when loaded tickets name an id it has no name for; it never polls.
     conversation, and the client closes the connection afterwards. The server's automatic grouping
     of new tickets (§35.8) uses the same reply.
   - **Busy state.** While the AI works, the app's corner status reads "Asking <tool> to choose
-    groups…", and Automatic is disabled until the request ends.
+    groups…", naming the tool asked at the moment, and Automatic is disabled until the request ends.
   - **Result.** Each assignment is validated on its own, and an unusable one is skipped:
     - an id must name a listed group;
     - a new name must be a valid group name;
@@ -180,7 +186,9 @@ once more when loaded tickets name an id it has no name for; it never polls.
 
   - **Failures.** Each of these shows a toast saying no group was changed, and nothing is written:
     no available AI tool, a failed or interrupted turn, no answer within three minutes (the turn is
-    interrupted), and an answer that is not the expected JSON or has no assignments list.
+    interrupted), and an answer that is not the expected JSON or has no assignments list. With
+    backups configured, the toast appears only after every tool has failed, and it names each tool's
+    failure.
   - **Headless path.** No separate command is needed: an agent reads `hotsheet-cli groups --json`
     and runs `hotsheet-cli edit <slug> --group <name>`, which creates the group when the name is new
     (§35.2).

@@ -18,8 +18,10 @@ const ROWS = [
  */
 function harness(
   options: {
-    reply?: (prompt: string) => ClientTurnEvent[] | undefined;
+    reply?: (prompt: string, tool: string) => ClientTurnEvent[] | undefined;
     tool?: string | undefined;
+    /** Backup AI Providers after the default tool (HS2-G86TV3). */
+    backups?: string[];
     actions?: ToolConnection['actions'];
     project?: () => Project | undefined;
     assignExisting?: () => Promise<boolean>;
@@ -36,13 +38,15 @@ function harness(
     busyLabels: (string | undefined)[] = [],
     assignExisting = vi.fn(options.assignExisting ?? (() => Promise.resolve(true))),
     assignNew = vi.fn(options.assignNew ?? ((name: string) => Promise.resolve({ id: 'NEWGROUP01', name }))),
-    prompts: string[] = [];
+    prompts: string[] = [],
+    toolOf = new Map<string, string>();
   busy.subscribe((value) => busyLabels.push(value));
   const grouping = createAutomaticTicketGrouping({
     project: options.project ?? (() => PROJECT),
     driveClient: () => ({
       createToolConnection: (value) => {
         calls.push(`create ${value.tool} ${value.connection_id ?? ''} ${value.model ?? ''}`);
+        toolOf.set(value.connection_id!, value.tool);
         return Promise.resolve({
           id: value.connection_id!,
           tool: value.tool,
@@ -55,7 +59,7 @@ function harness(
       sendToolTurn: (id, content, _session, _selection, turnId) => {
         calls.push(`turn ${id}`);
         prompts.push(content);
-        const events = options.reply?.(content);
+        const events = options.reply?.(content, toolOf.get(id) ?? '');
         queueMicrotask(() => {
           // A stale turn's event is claimed but ignored.
           grouping.claimTurnEvent({ connection_id: id, turn_id: 'stale', event: { type: 'output', content: 'x' } });
@@ -72,9 +76,14 @@ function harness(
         return Promise.resolve(undefined);
       },
     }),
-    selection: () =>
-      ('tool' in options ? options.tool : 'claude') ? { tool: options.tool ?? 'claude', model: 'opus' } : undefined,
-    toolLabel: (tool) => (tool === 'claude' ? 'Claude' : tool),
+    selections: () =>
+      ('tool' in options ? options.tool : 'claude')
+        ? [
+            { tool: options.tool ?? 'claude', model: 'opus' },
+            ...(options.backups ?? []).map((tool) => ({ tool, model: `${tool}-model` })),
+          ]
+        : [],
+    toolLabel: (tool) => ({ claude: 'Claude', codex: 'Codex', gemini: 'Gemini' })[tool] ?? tool,
     groups: () => GROUPS,
     rowsFor: (slugs) => (options.rows ?? ROWS).filter((row) => slugs.includes(row.slug)),
     disabledReason: () => options.disabledReason,
@@ -282,6 +291,108 @@ describe('createAutomaticTicketGrouping (HS2-4C32A0)', () => {
     });
     expect(await grouping.run(SLUGS)).toBe(false);
     expect(assignExisting).not.toHaveBeenCalled();
+  });
+
+  it('asks a Backup AI Provider after the default tool hits its limit (HS2-G86TV3)', async () => {
+    const { grouping, calls, toasts, busyLabels, assignExisting, prompts } = harness({
+      backups: ['codex', 'gemini'],
+      reply: (_prompt, tool) =>
+        tool === 'claude'
+          ? [{ type: 'done', reason: 'failed', message: 'Claude usage limit reached.' }]
+          : answer(assign({ slug: 'HS2-AAAAAA', group_id: '7K3M9P2QXA' })),
+    });
+    expect(await grouping.run(SLUGS)).toBe(true);
+    const first = `${AUTOMATIC_GROUP_CONNECTION_PREFIX}id1`,
+      second = `${AUTOMATIC_GROUP_CONNECTION_PREFIX}id3`;
+    // The backup gets the same prompt in its own private connection; Gemini is never asked.
+    expect(calls).toEqual([
+      `create claude ${first} opus`,
+      `turn ${first}`,
+      `delete ${first}`,
+      `create codex ${second} codex-model`,
+      `turn ${second}`,
+      `delete ${second}`,
+    ]);
+    expect(prompts[1]).toBe(prompts[0]);
+    expect(busyLabels).toEqual([
+      undefined,
+      'Asking Claude to choose groups…',
+      'Asking Codex to choose groups…',
+      undefined,
+    ]);
+    expect(assignExisting).toHaveBeenCalledWith(['HS2-AAAAAA'], '7K3M9P2QXA');
+    expect(toasts).toEqual(['Added 1 ticket to “Board polish”. 1 ticket fit no group.']);
+  });
+
+  it('moves past an unusable answer to the next backup (HS2-G86TV3)', async () => {
+    const { grouping, toasts, assignNew } = harness({
+      backups: ['codex'],
+      reply: (_prompt, tool) =>
+        answer(tool === 'claude' ? 'Put them together.' : assign({ slug: 'HS2-AAAAAA', new_group: 'Release prep' })),
+    });
+    expect(await grouping.run(['HS2-AAAAAA'])).toBe(true);
+    expect(assignNew).toHaveBeenCalledWith('Release prep', ['HS2-AAAAAA']);
+    expect(toasts).toEqual(['Added 1 ticket to new “Release prep”.']);
+  });
+
+  it('reports every tool when all fail and writes nothing (HS2-G86TV3)', async () => {
+    const { grouping, toasts, assignExisting, assignNew } = harness({
+      backups: ['codex'],
+      reply: (_prompt, tool) =>
+        tool === 'claude'
+          ? [{ type: 'done', reason: 'failed', message: 'Claude usage limit reached.' }]
+          : answer('No JSON here.'),
+    });
+    expect(await grouping.run(SLUGS)).toBe(false);
+    expect(toasts).toEqual([
+      'Automatic grouping failed with every AI tool. Claude: Claude usage limit reached. Codex’s answer: The AI’s answer was not the expected JSON. No group was changed.',
+    ]);
+    expect(assignExisting).not.toHaveBeenCalled();
+    expect(assignNew).not.toHaveBeenCalled();
+  });
+
+  it('applies nothing when a later chunk fails on every tool (HS2-G86TV3)', async () => {
+    const rows = Array.from({ length: 45 }, (_, index) => ({
+        slug: `HS2-T${String(index).padStart(5, '0')}`,
+        title: `Ticket ${index}`,
+        category: 'task',
+      })) as TicketRow[],
+      { grouping, assignNew, prompts } = harness({
+        rows,
+        backups: ['codex'],
+        reply: (prompt) => {
+          const context = JSON.parse(prompt.slice(prompt.indexOf('\n\n') + 2)) as { tickets: { slug: string }[] };
+          return context.tickets.length < 40
+            ? [{ type: 'done', reason: 'failed', message: 'Limit reached.' }]
+            : answer(assign(...context.tickets.map((ticket) => ({ slug: ticket.slug, new_group: 'Batch' }))));
+        },
+      });
+    expect(await grouping.run(rows.map((row) => row.slug))).toBe(false);
+    // The first chunk succeeded on the primary; the second was asked of both tools.
+    expect(prompts).toHaveLength(3);
+    expect(assignNew).not.toHaveBeenCalled();
+  });
+
+  it('shares one time budget across the tools and names any it could not ask (HS2-G86TV3)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { grouping, calls, toasts } = harness({
+          backups: ['codex', 'gemini'],
+          reply: () => undefined,
+          timeoutMs: 5_000,
+        }),
+        running = grouping.run(SLUGS);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await running).toBe(false);
+      expect(calls.filter((call) => call.startsWith('create'))).toEqual([
+        `create claude ${AUTOMATIC_GROUP_CONNECTION_PREFIX}id1 opus`,
+      ]);
+      expect(toasts).toEqual([
+        'Automatic grouping failed with every AI tool. Claude: Claude did not answer in time. No time was left to ask Codex, Gemini. No group was changed.',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('claims only its own connections’ events', () => {

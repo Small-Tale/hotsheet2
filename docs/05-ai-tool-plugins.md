@@ -4055,6 +4055,8 @@ for compatibility with existing clients. Uninstalled saved backups remain in
 storage for a later reinstall, but are skipped while unavailable. Automatic
 grouping tries the order within one bounded turn window and logs which
 candidate succeeded or that all failed, without copying ticket content.
+The Add to Group › Automatic menu action follows the same order in the client
+(HS2-G86TV3, [35-ticket-groups.md](35-ticket-groups.md)).
 Sync-repair launches still use the primary only; HS2-ZX9CKC owns their
 fallback and safe asynchronous retry.
 

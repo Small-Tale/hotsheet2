@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compatiblePermissionMode,
+  configuredAiToolOrder,
   providerSelection,
   withDefaultProvider,
   withProviderSelection,
@@ -172,5 +173,23 @@ describe('per-provider permission modes (HS2-NHRDMW)', () => {
     const fresh = withDefaultProvider({ tool: 'claude', permission_mode: 'auto' }, moded, 'codex');
     expect(fresh.permission_mode).toBeUndefined();
     expect(fresh.providers?.claude.permission_mode).toBe('auto');
+  });
+});
+
+describe('configuredAiToolOrder (HS2-G86TV3)', () => {
+  it('puts the default tool first and its backups after, once each', () => {
+    expect(configuredAiToolOrder({ tool: 'codex', fallback_tools: ['claude', ' codex', '', 'gemini'] })).toEqual([
+      'codex',
+      'claude',
+      'gemini',
+    ]);
+    expect(configuredAiToolOrder({ tool: 'claude' })).toEqual(['claude']);
+    expect(configuredAiToolOrder({ tool: '' })).toEqual([]);
+  });
+
+  it('prefers the saved order when discovery changed the effective one', () => {
+    expect(
+      configuredAiToolOrder({ tool: 'claude', fallback_tools: [], configured_tool_order: ['codex', 'claude'] }),
+    ).toEqual(['codex', 'claude']);
   });
 });

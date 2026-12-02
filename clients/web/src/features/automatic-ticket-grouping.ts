@@ -5,6 +5,7 @@ import {
   AUTOMATIC_GROUP_TICKET_LIMIT,
   type AutomaticGroupAssignment,
   AutomaticGroupReplyError,
+  type AutomaticGroupTicket,
   buildAutomaticGroupPrompt,
   parseAutomaticGroupAssignments,
 } from '../automatic-ticket-group';
@@ -22,8 +23,11 @@ export interface AutomaticTicketGroupingDependencies {
   project: () => Project | undefined;
   /** The drive client for the open project. */
   driveClient: (project: Project) => DriveClient;
-  /** The project's default AI tool selection (`ai.defaults`), or undefined when no tool is available. */
-  selection: () => AiToolDefaults | undefined;
+  /**
+   * The project's available AI tool selections in configured order: the default tool (`ai.defaults`)
+   * first, then its Backup AI Providers (HS2-G86TV3). Empty when no configured tool is available.
+   */
+  selections: () => readonly AiToolDefaults[];
   toolLabel: (tool: string) => string;
   groups: () => readonly TicketGroupOption[];
   rowsFor: (slugs: readonly string[]) => WireTicketRow[];
@@ -47,6 +51,9 @@ interface PendingTurn {
 }
 
 const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
+
+/** Why one tool's attempt at one chunk did not produce usable assignments. */
+type AttemptFailure = { kind: 'turn' | 'reply'; label: string; message: string };
 const plural = (count: number) => `${count} ticket${count === 1 ? '' : 's'}`;
 
 /**
@@ -60,7 +67,7 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
   const {
     project,
     driveClient,
-    selection,
+    selections,
     toolLabel,
     groups,
     rowsFor,
@@ -92,8 +99,14 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
     return true;
   }
 
-  /** Send the turn and wait for its `done` event, or the timeout. Resolves the reply text. */
-  async function ask(client: DriveClient, current: Project, chosen: AiToolDefaults, prompt: string): Promise<string> {
+  /** Send the turn and wait for its `done` event, or `limitMs`. Resolves the reply text. */
+  async function ask(
+    client: DriveClient,
+    current: Project,
+    chosen: AiToolDefaults,
+    prompt: string,
+    limitMs: number,
+  ): Promise<string> {
     const connectionId = `${AUTOMATIC_GROUP_CONNECTION_PREFIX}${newId()}`,
       turnId = newId();
     let timer: ReturnType<typeof setTimeout> | undefined,
@@ -102,7 +115,7 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
       pending.set(connectionId, { turnId, output: '', finish: resolve });
       timer = setTimeout(() => {
         resolve({ reason: 'timeout' });
-      }, timeoutMs);
+      }, limitMs);
     });
     try {
       const connection = await client.createToolConnection({
@@ -131,6 +144,57 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
     }
   }
 
+  /**
+   * Ask each available tool in configured order until one returns usable assignments for the chunk
+   * (HS2-G86TV3), like background grouping's Backup AI Providers (HS2-RWA8V6). A failed, timed-out
+   * or unusable turn moves to the next tool; all attempts share one `timeoutMs` budget, so a slow
+   * primary cannot extend the wait. Resolves the assignments, or every attempt's failure.
+   */
+  async function askInOrder(
+    current: Project,
+    candidates: readonly AiToolDefaults[],
+    chunk: readonly AutomaticGroupTicket[],
+    known: readonly TicketGroupOption[],
+  ): Promise<AutomaticGroupAssignment[] | { failures: AttemptFailure[]; untried: string[] }> {
+    const deadline = Date.now() + timeoutMs,
+      prompt = buildAutomaticGroupPrompt(chunk, known),
+      failures: AttemptFailure[] = [];
+    for (const [index, chosen] of candidates.entries()) {
+      const label = toolLabel(chosen.tool),
+        remaining = deadline - Date.now();
+      if (remaining <= 0) return { failures, untried: candidates.slice(index).map((item) => toolLabel(item.tool)) };
+      busy.value = `Asking ${label} to choose groups…`;
+      let reply: string;
+      try {
+        reply = await ask(driveClient(current), current, chosen, prompt, remaining);
+      } catch (failure) {
+        failures.push({ kind: 'turn', label, message: failureMessage(failure) });
+        continue;
+      }
+      try {
+        return parseAutomaticGroupAssignments(reply, chunk, known);
+      } catch (failure) {
+        const detail = failure instanceof AutomaticGroupReplyError ? failure.message : failureMessage(failure);
+        failures.push({ kind: 'reply', label, message: detail });
+      }
+    }
+    return { failures, untried: [] };
+  }
+
+  /** One toast for a chunk no tool could answer; a single attempt keeps its original wording. */
+  function failureToast({ failures, untried }: { failures: AttemptFailure[]; untried: string[] }): string {
+    const [only] = failures;
+    if (failures.length === 1 && untried.length === 0)
+      return only.kind === 'turn'
+        ? `Automatic grouping failed: ${only.message} No group was changed.`
+        : `Automatic grouping could not use ${only.label}’s answer: ${only.message} No group was changed.`;
+    const tried = failures.map(({ kind, label, message }) =>
+        kind === 'turn' ? `${label}: ${message}` : `${label}’s answer: ${message}`,
+      ),
+      skipped = untried.length > 0 ? ` No time was left to ask ${untried.join(', ')}.` : '';
+    return `Automatic grouping failed with every AI tool. ${tried.join(' ')}${skipped} No group was changed.`;
+  }
+
   /** Run Automatic for the tickets. Resolves whether a group was applied. */
   async function run(slugs: readonly string[]): Promise<boolean> {
     const current = project(),
@@ -141,34 +205,26 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
       showToast(reason);
       return false;
     }
-    const chosen = selection();
-    if (!chosen) {
+    const candidates = selections();
+    if (candidates.length === 0) {
       showToast('Automatic grouping needs an AI tool. Set one up in AI settings; no group was changed.');
       return false;
     }
-    const label = toolLabel(chosen.tool),
-      known = groups(),
+    const known = groups(),
       rows = rowsFor(targets).map((row) => ({ slug: row.slug, title: row.title, category: row.category }));
+    const label = toolLabel(candidates[0].tool);
     busy.value = `Asking ${label} to choose groups…`;
     try {
       // HS2-4H6XJ1: each ticket gets its own group; a large selection is asked about in chunks.
       const assignments: AutomaticGroupAssignment[] = [];
       for (let start = 0; start < rows.length; start += AUTOMATIC_GROUP_TICKET_LIMIT) {
-        const chunk = rows.slice(start, start + AUTOMATIC_GROUP_TICKET_LIMIT);
-        let reply: string;
-        try {
-          reply = await ask(driveClient(current), current, chosen, buildAutomaticGroupPrompt(chunk, known));
-        } catch (failure) {
-          showToast(`Automatic grouping failed: ${failureMessage(failure)} No group was changed.`);
+        const chunk = rows.slice(start, start + AUTOMATIC_GROUP_TICKET_LIMIT),
+          answered = await askInOrder(current, candidates, chunk, known);
+        if (!Array.isArray(answered)) {
+          showToast(failureToast(answered));
           return false;
         }
-        try {
-          assignments.push(...parseAutomaticGroupAssignments(reply, chunk, known));
-        } catch (failure) {
-          const detail = failure instanceof AutomaticGroupReplyError ? failure.message : failureMessage(failure);
-          showToast(`Automatic grouping could not use ${label}’s answer: ${detail} No group was changed.`);
-          return false;
-        }
+        assignments.push(...answered);
       }
       // The project may have changed while the AI was thinking; never write into another one.
       if (project()?.id !== current.id) return false;

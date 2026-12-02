@@ -2850,18 +2850,22 @@ async function mockProject(
               ? { slug: ticket.slug, group_id: board.id }
               : { slug: ticket.slug, new_group: 'Synthetic release' },
           ),
-          events: Record<string, unknown>[] = titles.includes('Synthetic failing')
-            ? [{ type: 'done', reason: 'failed', message: 'Selected model is at capacity.' }]
-            : [
-                {
-                  type: 'output',
-                  content: titles.includes('Synthetic unparseable')
-                    ? 'These belong together in the release work.'
-                    : JSON.stringify({ assignments }),
-                  truncated: false,
-                },
-                { type: 'done', reason: 'completed' },
-              ];
+          // HS2-G86TV3: a limited ticket exhausts the default Codex allowance; a backup answers.
+          limited = titles.includes('Synthetic limited') && current.tool === 'codex',
+          events: Record<string, unknown>[] = limited
+            ? [{ type: 'done', reason: 'failed', message: 'Codex usage limit reached.' }]
+            : titles.includes('Synthetic failing')
+              ? [{ type: 'done', reason: 'failed', message: 'Selected model is at capacity.' }]
+              : [
+                  {
+                    type: 'output',
+                    content: titles.includes('Synthetic unparseable')
+                      ? 'These belong together in the release work.'
+                      : JSON.stringify({ assignments }),
+                    truncated: false,
+                  },
+                  { type: 'done', reason: 'completed' },
+                ];
         automaticGroupPrompts.push(prompt);
         const idle = { ...running, busy: false };
         toolConnections = toolConnections.map((item) => (item.id === id ? idle : item));
@@ -42159,6 +42163,7 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
       release = await create('Synthetic release notes'),
       failing = await create('Synthetic failing work'),
       unparseable = await create('Synthetic unparseable work'),
+      limited = await create('Synthetic limited work'),
       groupsOf = () =>
         server
           .request<{ groups: { id: string; name: string; count: number }[] }>(`${checkout}/groups`)
@@ -42309,6 +42314,40 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
     await expect(toast).toContainText('could not use Codex’s answer: The AI’s answer was not the expected JSON.');
     expect(await groupNameOf(failing.id)).toBeNull();
     expect(await groupNameOf(unparseable.id)).toBeNull();
+
+    // HS2-G86TV3: with Claude as a Backup AI Provider, Codex's usage limit moves the same request to
+    // Claude, whose answer is applied through the ordinary group write.
+    await page.route('**/ai-settings', (route) =>
+      route.fulfill({ json: { tool: 'codex', fallback_tools: ['claude'] } }),
+    );
+    await page.reload();
+    await expect(rowFor(limited)).toBeVisible();
+    const limitedAsked = automaticGroupPrompts.length;
+    // Each tool's answer waits on its own gate, so the corner shows who is being asked.
+    let releaseClaude: () => void = () => undefined;
+    automaticGroupGate = new Promise<void>((resolve) => {
+      release_gate = resolve;
+    });
+    await rowFor(limited).click();
+    await openAutomatic(limited);
+    await automatic.click();
+    await expect(corner).toContainText('Asking Codex to choose groups…');
+    automaticGroupGate = new Promise<void>((resolve) => {
+      releaseClaude = resolve;
+    });
+    release_gate();
+    await expect(corner).toContainText('Asking Claude to choose groups…');
+    await page.screenshot({ path: 'target/visual-captures/hs2-g86tv3-automatic-backup-busy-1440.png' });
+    releaseClaude();
+    automaticGroupGate = Promise.resolve();
+    await expect(toast).toContainText('Added 1 ticket to “Synthetic release”.');
+    await expect(corner).toHaveCount(0);
+    await expect.poll(() => groupNameOf(limited.id)).toBe('Synthetic release');
+    expect(automaticGroupPrompts.slice(limitedAsked)).toHaveLength(2);
+    expect(automaticGroupPrompts.at(-1)).toBe(automaticGroupPrompts.at(-2));
+    await layoutSettled();
+    await page.screenshot({ path: 'target/visual-captures/hs2-g86tv3-automatic-backup-applied-1440.png' });
+    await page.unroute('**/ai-settings');
 
     // With no AI tool available, nothing is asked and nothing changes.
     const asked = automaticGroupPrompts.length;
