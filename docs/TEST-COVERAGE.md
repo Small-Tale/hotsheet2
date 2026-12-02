@@ -1578,6 +1578,11 @@ case retains its strict stale-writer rejection.
 HS2-JRCAGB uses the real Git gate fixture to publish new case timings during a
 check. The running gate records its original check set and the next plan uses
 the new estimates. Existing exact-input tests still reject source and lock changes.
+HS2-PTDKWV passes a CI First gate, then moves the timings so the live plan defers
+the contract unit. `--verify-receipt` and a bare check both accept the passing
+receipt through its pinned snapshot without rerunning a stage. A changed tool, a
+changed budget policy, a corrupted, mismatched or missing snapshot, a dirty tree,
+and changed input blobs still refuse (`scripts/local-gate.test.mjs`).
 HS2-BYDMV4 extends the same real-Git suite with fourteen physical ref shapes,
 typed missing/present/fault handling, the directory-at-ref collision, and
 failed-CAS and owner-change interleavings through the actual push path. All

@@ -2,8 +2,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { removeGitRepositoryEnv, withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { classifyPath, collect, execute, parseCheckScript, plan } from './gate-plan.mjs';
 import { exerciseIndexForRepo, withSpecimenInventory } from './gate-browser-exercise.mjs';
@@ -934,6 +935,71 @@ function recordedT2Selection(repo, base, full, versions, selection) {
   return undefined;
 }
 
+/**
+ * HS2-PTDKWV: the timing history a passing gate planned with (its HS2-JRCAGB pinned snapshot), kept
+ * content-addressed beside the receipts so a later lookup on the same inputs can replan with it.
+ * Only the most recent snapshots are kept.
+ */
+const TIMING_SNAPSHOTS_KEPT = 32;
+const timingSnapshotPath = (cache, digest) => join(cache, `timing-${digest}.json.gz`);
+
+function saveTimingSnapshot(cache, history) {
+  const body = JSON.stringify(history),
+    digest = createHash('sha256').update(body).digest('hex'),
+    path = timingSnapshotPath(cache, digest);
+  mkdirSync(cache, { recursive: true });
+  if (!existsSync(path)) writeFileSync(path, gzipSync(body));
+  else utimesSync(path, new Date(), new Date());
+  const stale = readdirSync(cache)
+    .filter((name) => /^timing-[0-9a-f]{64}\.json\.gz$/.test(name))
+    .map((name) => ({ path: join(cache, name), mtime: statSync(join(cache, name)).mtimeMs }))
+    .sort((a, b) => b.mtime - a.mtime)
+    .slice(TIMING_SNAPSHOTS_KEPT);
+  for (const entry of stale) if (entry.path !== path) rmSync(entry.path, { force: true });
+  return digest;
+}
+
+/** The snapshot named by `digest`, or undefined when it is missing, unreadable or does not match. */
+function loadTimingSnapshot(cache, digest) {
+  if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) return undefined;
+  try {
+    const body = gunzipSync(readFileSync(timingSnapshotPath(cache, digest))).toString('utf8');
+    if (createHash('sha256').update(body).digest('hex') !== digest) return undefined;
+    const history = JSON.parse(body);
+    return history?.version === 1 && history.stages && history.files ? history : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * HS2-PTDKWV: a passing receipt for this tree whose own pinned timing snapshot reproduces its exact
+ * key. Timing only chooses among optional checks, so replanning with the snapshot that receipt ran
+ * under changes nothing else: every command, input blob, policy, profile, tool, dependency and
+ * environment value is still in the key, and any difference fails closed. `usable` limits which
+ * receipts may stand in (a run that is not verifying never reuses runtime-deferred evidence).
+ */
+function recordedTimingSelection(repo, base, full, versions, selection, tree, usable) {
+  const cache = join(resolve(repo, git(repo, ['rev-parse', '--git-common-dir'])), 'hotsheet-local-gate');
+  if (!existsSync(cache)) return undefined;
+  for (const name of readdirSync(cache)) {
+    if (!name.endsWith('.json') || name.startsWith('stage-')) continue;
+    const receipt = read(join(cache, name));
+    if (receipt?.tree !== tree || typeof receipt.timingSnapshot !== 'string' || !usable(receipt)) continue;
+    const timingHistory = loadTimingSnapshot(cache, receipt.timingSnapshot);
+    if (!timingHistory) continue;
+    const candidate = { ...selection, timingHistory };
+    let before;
+    try {
+      before = prepare(repo, base, full, versions, candidate);
+    } catch {
+      continue;
+    }
+    if (before.key === receipt.key) return { selection: candidate, before };
+  }
+  return undefined;
+}
+
 /** HS2-FXY4M2: the browser case split a handoff quotes, naming every case left to CI. */
 export function browserBudgetLine(browser) {
   const list = (names) => names.map((name) => `\n  ${name}`).join('');
@@ -1032,6 +1098,27 @@ export function runGate(options = {}) {
     const reused = recordedT2Selection(repo, base, full, versions, selection);
     if (!reused) throw new Error(`${error.message} Pass --t2-stage <cwd::command> for each analyzed check.`);
     ({ selection, before } = reused);
+  }
+  // HS2-PTDKWV: this gate's own passing run may have moved the timing estimates that choose optional
+  // browser units. Without an exact receipt for the live plan, accept one whose pinned snapshot
+  // reproduces its key on these same inputs.
+  if (!inspect && !before.smoke) {
+    const current = read(join(before.cache, `${before.key}.json`));
+    if (!(current?.key === before.key && current.tree === before.tree)) {
+      const pinned = recordedTimingSelection(
+        repo,
+        base,
+        full,
+        versions,
+        selection,
+        before.tree,
+        (receipt) => verify || !receipt.bestEffort?.runtimeDeferred?.length,
+      );
+      if (pinned) {
+        log(`Timing estimates changed since tree ${before.tree} passed; checking its receipt with the timing it ran under`);
+        ({ selection, before } = pinned);
+      }
+    }
   }
   if (selection.testPlan) verifyTestPlanSelection(selection.testPlan, before);
   const gateStarted = Date.now();
@@ -1269,11 +1356,19 @@ export function runGate(options = {}) {
       ? browserEvidence(repo, executedStages, deferredStages)
       : before.browserCoverage;
   mkdirSync(before.cache, { recursive: true });
+  let timingSnapshot = null;
+  try {
+    timingSnapshot = saveTimingSnapshot(before.cache, selection.timingHistory);
+  } catch (error) {
+    console.warn(`Gate timing snapshot unavailable: ${error.message}`);
+  }
   writeFileSync(
     receiptPath,
     JSON.stringify({
       key: before.key,
       tree: before.tree,
+      // HS2-PTDKWV: the timing this run planned with, for a later exact lookup after timings move.
+      timingSnapshot,
       base: before.base,
       cargoOutputs: cargoOutputs?.inspect(before.checks) ?? [],
       budgetMs: before.budgetMs,

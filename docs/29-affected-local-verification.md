@@ -552,6 +552,16 @@ quarantine opt-in (`HOTSHEET_PLAYWRIGHT_WORKERS`, `HOTSHEET_PLAYWRIGHT_RETRIES`,
 Each invocation holds the timing estimates it used to select its checks
 while it revalidates the actual inputs and records the receipt. A later
 invocation reads the latest shared estimates (HS2-JRCAGB).
+A passing receipt names that timing snapshot, which is kept compressed and
+content-addressed in the gate cache (the 32 most recent). When the latest
+estimates move optional browser units so that the live plan has no exact receipt,
+a later `--verify-receipt` or bare check on the same tree replans with each
+receipt's own snapshot. It accepts the receipt only when that replan reproduces
+the receipt's exact key (HS2-PTDKWV). Every other input stays in the key: tree,
+input blobs, stage commands, policy and profile, tools, installed dependencies,
+environment and platform. A changed input, a dirty tree, or a missing, corrupted
+or mismatched snapshot still fails closed. A run that is not verifying reuses only
+a receipt without runtime deferrals.
 Gate code and config
 changes still force the full fallback. The executor reports actual elapsed time
 beside the budget after success or failure. Covering main CI checks the deferred

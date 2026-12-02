@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -2473,6 +2474,67 @@ test('HS2-JRCAGB a timing update changes the next plan without discarding an in-
   const receipt = JSON.parse(readFileSync(join(before.cache, `${before.key}.json`), 'utf8'));
   assert.equal(receipt.tree, before.tree);
   assert.ok(receipt.bestEffort.ran.includes(`clients/web::${contract}`));
+});
+
+test('HS2-PTDKWV a passing receipt stays verifiable after timing-only reselection, and only then', (t) => {
+  const f = fixture(t);
+  const profile = ciFirstProfile();
+  const timings = join(f.repo, '.git', 'hotsheet-gate-timings.json');
+  const contract = "npx playwright test 'tests/contracts.spec.ts'";
+  const observation = (ms) => ({
+    cwd: 'clients/web',
+    command: contract,
+    status: 0,
+    ms,
+    files: [{ key: 'playwright:contracts.spec.ts', ms }],
+  });
+  recordCompletedGate(timings, [observation(5_000)]);
+  const plan = () => prepare(f.repo, undefined, false, f.options.versions, { profile });
+  const passed = plan();
+  assert.ok(passed.checks.some((stage) => stage.command === contract), 'the fast contract unit is selected');
+  let runs = 0;
+  const runner = () => {
+    runs += 1;
+    return { status: 0 };
+  };
+  assert.equal(runGate({ ...f.options, profile, runner, clock: () => 0 }), 0);
+  const ran = runs;
+  const receipt = JSON.parse(readFileSync(join(passed.cache, `${passed.key}.json`), 'utf8'));
+  assert.match(receipt.timingSnapshot, /^[0-9a-f]{64}$/, 'the receipt names the timing it planned with');
+
+  // The run's own observations (here, much slower) move the optional contract unit out of the plan.
+  recordCompletedGate(timings, Array.from({ length: 4 }, () => observation(200_000)));
+  const moved = plan();
+  assert.equal(moved.tree, passed.tree);
+  assert.notEqual(moved.key, passed.key, 'timing-only reselection changes the live plan key');
+  assert.ok(moved.deferred.some((stage) => stage.command.includes('tests/contracts.spec.ts')));
+
+  const lines = [];
+  assert.equal(runGate({ ...f.options, profile, runner, verify: true, log: (line) => lines.push(line) }), 0);
+  assert.match(lines.join('\n'), /Timing estimates changed[\s\S]*already passed/);
+  assert.equal(runGate({ ...f.options, profile, runner, clock: () => 0 }), 0, 'a bare push check reuses it too');
+  assert.equal(runs, ran, 'no stage reran');
+
+  // Every non-timing identity still fails closed.
+  const refuse = (options, why) =>
+    assert.throws(() => runGate({ ...f.options, profile, runner, verify: true, ...options }), /No valid exact-input/, why);
+  refuse({ versions: [['synthetic-toolchain', '2']] }, 'a changed tool');
+  refuse({ profile: ciFirstProfile(2) }, 'a changed budget policy');
+  const snapshot = join(passed.cache, `timing-${receipt.timingSnapshot}.json.gz`);
+  const original = readFileSync(snapshot);
+  writeFileSync(snapshot, 'not a snapshot');
+  refuse({}, 'a corrupted snapshot');
+  writeFileSync(snapshot, gzipSync(JSON.stringify({ version: 1, stages: {}, files: {}, attempts: [] })));
+  refuse({}, 'a snapshot whose content no longer matches its digest');
+  rmSync(snapshot);
+  refuse({}, 'a missing snapshot');
+  writeFileSync(snapshot, original);
+  assert.equal(runGate({ ...f.options, profile, runner, verify: true }), 0, 'the intact snapshot verifies again');
+  f.put('clients/web/src/example.ts', 'export const value = 3;\n');
+  assert.throws(() => runGate({ ...f.options, profile, runner, verify: true }), /clean checkout/, 'a dirty tree');
+  f.git('commit', '--quiet', '-am', 'another client change');
+  refuse({}, 'changed input blobs');
+  assert.equal(runs, ran);
 });
 
 test('hs2_c8pwwv_web_test_change_runs_web_eslint_before_suites_and_past_the_clock', (t) => {
