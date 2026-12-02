@@ -5060,7 +5060,9 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
   is not replaced over three passes while reconciliation finds `waiting_on_gate`;
   once the ticket is worked again the next pass replaces it on the same run. The
   e2e scenario `hs2_2ey9dp_a_session_lost_while_its_run_waits_on_ci_is_not_replaced`
-  (a controller restart with a pending CI gate) is out of quarantine.
+  (a controller restart with a pending CI gate) is out of quarantine. HS2-YTZF2S
+  reports launch readiness, role delivery and prompt report state if the initial
+  Controller prompt times out before a gate is registered.
 
 - `tests/session_executor.rs # hs2_7q428z`: two rounds of six concurrent applied
   passes on threads log twelve passes, one `started` record, one session, one launch

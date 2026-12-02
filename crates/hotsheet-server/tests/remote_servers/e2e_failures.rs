@@ -1001,7 +1001,7 @@ async fn hs2_2ey9dp_a_session_lost_while_its_run_waits_on_ci_is_not_replaced() {
         .to_owned();
     fleet.automatic().await;
     let a = placed(&fleet, &step, Side::Controller).await;
-    works(&fleet, Side::Controller, &a, &work).await;
+    restart_worker(&fleet, Side::Controller, "before-ci-gate", &a, &work).await;
     let commit = "c".repeat(40);
     fleet.provider.run(71, &commit, None);
     fleet
