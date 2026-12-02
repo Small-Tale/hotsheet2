@@ -45,11 +45,9 @@ export interface SettingsSurfaceDependencies {
   trashCleanupDaysByProject: Readable<Record<string, number>>;
   trashSettingsFeedbackByProject: Readable<Record<string, TrashRetentionFeedback>>;
   /** Project Settings › General: automatic grouping of new tickets (HS2-FN018Q). */
-  autoGroupNewTicketsByProject: Readable<Record<string, boolean>>;
-  autoGroupMessagesByProject: Readable<Record<string, string>>;
+  autoGroupSetting: (projectId: string) => Props['columns']['autoGroup'];
   trashRetentionDraftsByProject: Readable<Record<string, TrashRetentionDraft>>;
-  inheritGlobalShellHistory: Readable<boolean>;
-  terminalSettingsMessage: Readable<string>;
+  terminalHistorySetting: (projectId: string) => Props['terminals'];
   /** Machine-wide terminal limits (HS2-Y5DYC0). */
   terminalMemorySettings?: () => Props['terminalMemory'];
   /** App Settings → Notifications (HS2-DPBJJA). */
@@ -128,11 +126,9 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
     commandSettingsLoadError,
     trashCleanupDaysByProject,
     trashSettingsFeedbackByProject,
-    autoGroupNewTicketsByProject,
-    autoGroupMessagesByProject,
+    autoGroupSetting,
     trashRetentionDraftsByProject,
-    inheritGlobalShellHistory,
-    terminalSettingsMessage,
+    terminalHistorySetting,
     terminalMemorySettings,
     notificationSettings,
     remoteDevices,
@@ -238,10 +234,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
           feedback: trashSettingsFeedbackByProject.value[current.id],
           draft: trashRetentionDraftsByProject.value[current.id],
         }}
-        terminals={{
-          inheritGlobalShellHistory: inheritGlobalShellHistory.value,
-          message: terminalSettingsMessage.value,
-        }}
+        terminals={terminalHistorySetting(current.id)}
         notifications={notificationSettings?.()}
         devices={remoteDevices?.()}
         projects={registeredProjects?.()}
@@ -272,8 +265,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
         }}
         columns={{
           hideVerified: hideVerifiedColumn(),
-          autoGroupNewTickets: autoGroupNewTicketsByProject.value[current.id] ?? true,
-          autoGroupMessage: autoGroupMessagesByProject.value[current.id] ?? '',
+          autoGroup: autoGroupSetting(current.id),
         }}
         general={{
           showLoadingActivity: showLoadingActivity.value,

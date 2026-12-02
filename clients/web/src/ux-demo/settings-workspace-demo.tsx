@@ -3,6 +3,7 @@ import { Select } from '@kerfjs/ui/select';
 import { signal } from 'kerfjs';
 
 import { type SettingsCategory, settingsCategoryTitle } from '../components/settings-navigation';
+import { createProjectSwitchSetting } from '../features/project-switch-setting';
 import type { PermissionAutomationAction } from '../permission-notifications';
 import { DEMO_ACTIONS } from './demo-actions';
 import { DemoSettingsForm } from './demo-settings-form';
@@ -29,17 +30,59 @@ export const settingsWorkspaceSettings = {
   category: signal<SettingsCategory>('sources'),
   permissionAction: signal<PermissionAutomationAction>('off'),
   guidanceSource: signal<'empty' | 'registered'>('empty'),
+  switchScenario: signal<'available' | 'read-refused' | 'save-refused'>('available'),
 };
+
+const demoSwitchProject = { id: 'settings-demo', apiPath: '' };
+
+function demoSwitch(defaultChecked: boolean) {
+  let checked = defaultChecked;
+  const { view, refresh, save, reset } = createProjectSwitchSetting({
+    defaultChecked,
+    read: () => {
+      if (settingsWorkspaceSettings.switchScenario.value === 'read-refused')
+        return Promise.reject(new Error('Could not read the setting.'));
+      return Promise.resolve(checked);
+    },
+    write: (_project, next) => {
+      if (settingsWorkspaceSettings.switchScenario.value === 'save-refused')
+        return Promise.reject(new Error('The server refused this change.'));
+      checked = next;
+      return Promise.resolve(checked);
+    },
+    notifyFailure: () => undefined,
+  });
+  return {
+    view: () => view(demoSwitchProject.id),
+    save: (next: boolean) => save(demoSwitchProject, next),
+    reset() {
+      checked = defaultChecked;
+      reset();
+      void refresh(demoSwitchProject);
+    },
+  };
+}
+
+export const demoTerminalHistory = demoSwitch(false);
+export const demoAutoGrouping = demoSwitch(true);
+
+export function changeDemoSwitchScenario(value: (typeof settingsWorkspaceSettings.switchScenario)['value']) {
+  settingsWorkspaceSettings.switchScenario.value = value;
+  demoTerminalHistory.reset();
+  demoAutoGrouping.reset();
+}
 
 export function resetSettingsWorkspaceDemo(root: ParentNode): void {
   settingsWorkspaceSettings.category.value = 'sources';
   settingsWorkspaceSettings.permissionAction.value = 'off';
   settingsWorkspaceSettings.guidanceSource.value = 'empty';
+  changeDemoSwitchScenario('available');
   syncSettingsControls(root, 'settings-workspace', {
     values: {
       'workspace-category': 'sources',
       'workspace-permission-action': 'off',
       'workspace-guidance-source': 'empty',
+      'workspace-switch-scenario': 'available',
     },
   });
 }
@@ -72,6 +115,17 @@ export function SettingsWorkspaceSettings() {
           { value: 'off', label: 'Off' },
           { value: 'allow', label: 'Auto-Allow' },
           { value: 'deny', label: 'Auto-Deny' },
+        ]}
+      />
+      <Select
+        name="workspace-switch-scenario"
+        label="Switch Service"
+        hint="Applies to Terminal History and Automatic Grouping."
+        value={settingsWorkspaceSettings.switchScenario.value}
+        choices={[
+          { value: 'available', label: 'Available' },
+          { value: 'read-refused', label: 'Read Failed' },
+          { value: 'save-refused', label: 'Save Refused' },
         ]}
       />
       <Button type="button" action={DEMO_ACTIONS.resetSettings.value}>

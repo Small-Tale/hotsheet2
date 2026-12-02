@@ -89,6 +89,10 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   `clients/web/src/eslint-policy.test.ts` fails on a new inline success line and pins
   the remaining inline message regions in a list that only shrinks (`HS2-M4P3QM`). The
   toast stays the app's own host until `HS2-E4F1WM` moves it to Kerf's toast.
+  Terminal History and Automatic Grouping restore the last confirmed value after
+  a refused save and keep its reason beside the switch (HS2-Q9PNG0). A read
+  failure is announced in place and the refused-save reason survives refresh
+  until the next save attempt.
   Permission Rules retains the bulk counts and any failed selection through list
   refresh and its list-only Retry (HS2-HBAEMM, HS2-9YVX6Q, HS2-7PW7R2).
   An action is announced once when the write settles. A later list read reports

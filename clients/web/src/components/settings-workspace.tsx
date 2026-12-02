@@ -10,6 +10,7 @@ import type { SafeHtml } from 'kerfjs';
 
 import type { AiToolDefaults, AiToolDescriptor } from '../api';
 import { featureOn } from '../feature-areas';
+import type { ProjectSwitchFeedback } from '../features/project-switch-setting';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import {
@@ -47,6 +48,23 @@ import {
 } from './ticket-sources-settings';
 import { type TrashRetentionDraft, type TrashRetentionFeedback, TrashSettings } from './trash-settings';
 
+function switchFeedback(setting?: ProjectSwitchFeedback) {
+  return (
+    <>
+      {setting?.saveError && (
+        <Text tone="danger" size="compact" flush>
+          {setting.saveError}
+        </Text>
+      )}
+      {setting?.readError && setting.readError !== setting.saveError && (
+        <Text tone="danger" size="compact" role="alert" flush>
+          {setting.readError}
+        </Text>
+      )}
+    </>
+  );
+}
+
 export interface SettingsWorkspaceProps {
   category: SettingsCategory;
   /** Project Settings → General: Project Type (HS2-W27N1D). */
@@ -63,7 +81,7 @@ export interface SettingsWorkspaceProps {
   guidance?: GuidanceSettingsProps;
   commands: CommandSettingsEditorProps;
   lifecycle: { days: number; feedback?: TrashRetentionFeedback; draft?: TrashRetentionDraft };
-  terminals: { inheritGlobalShellHistory: boolean; message: string };
+  terminals: ProjectSwitchFeedback;
   /** App Settings → Terminal memory (HS2-Y5DYC0). */
   terminalMemory?: TerminalMemorySettingsProps;
   /** App Settings → Notifications (HS2-DPBJJA). */
@@ -94,7 +112,7 @@ export interface SettingsWorkspaceProps {
     pendingRequest?: SafeHtml;
   };
   /** Project Settings › General (HS2-FN018Q): automatic grouping and the board's Verified column. */
-  columns: { hideVerified: boolean; autoGroupNewTickets?: boolean; autoGroupMessage?: string };
+  columns: { hideVerified: boolean; autoGroup?: ProjectSwitchFeedback };
   developmentStrategy?: DevelopmentStrategySettingsProps;
   /** App Settings → General: the browser's theme (HS2-EFTHS6); `standby` is the machine-wide standby
    *  section (HS2-EQVZTZ); `hostDisks` the server host's monitored disks (HS2-KBVZV1). */
@@ -165,13 +183,11 @@ export function SettingsWorkspace({
             <List gap="xs" controlInsets="l">
               <Switch
                 action={COMMANDS_AND_AI_ACTIONS.toggleGlobalShellHistory.value}
-                checked={terminals.inheritGlobalShellHistory}
+                checked={terminals.checked}
                 hint="By default, each terminal keeps private, machine-local command recall for this project and terminal. This opt-out applies only on this machine and affects newly created terminals."
                 label="Use my global shell history"
               />
-              <Text tone="quiet" size="compact" role="status" flush>
-                {terminals.message}
-              </Text>
+              {switchFeedback(terminals)}
             </List>
           )}
           {category === 'permissions' && (
@@ -236,18 +252,14 @@ export function SettingsWorkspace({
                 <List controlInsets="l">
                   <Switch
                     action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleAutoGroupNewTickets.value}
-                    checked={columns.autoGroupNewTickets ?? true}
+                    checked={columns.autoGroup?.checked ?? true}
                     hint="Each new ticket is offered to this project's preferred AI tools in order. A failed provider gives the next one a turn to pick or name a group."
                     label="Group new tickets automatically"
                     rootAttributes={{ 'data-feature': 'auto-grouping' }}
                   />
                 </List>
               )}
-              {featureOn('auto-grouping') && columns.autoGroupMessage ? (
-                <Text tone="danger" role="alert">
-                  {columns.autoGroupMessage}
-                </Text>
-              ) : null}
+              {featureOn('auto-grouping') && switchFeedback(columns.autoGroup)}
               <List controlInsets="l">
                 <Switch
                   action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleVerifiedColumn.value}

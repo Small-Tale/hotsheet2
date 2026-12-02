@@ -11,7 +11,7 @@ const props: SettingsWorkspaceProps = {
   ai: { tools: [], selection: { tool: 'codex' }, loading: false, message: '' },
   commands: { commands: [] },
   lifecycle: { days: 30 },
-  terminals: { inheritGlobalShellHistory: false, message: '' },
+  terminals: { checked: false, readError: '', saveError: '' },
   permissions: { automation: { action: 'off', delayMs: 60_000 }, delays: [15_000, 60_000] },
   columns: { hideVerified: false },
   general: { showLoadingActivity: true, theme: 'auto' },
@@ -48,11 +48,12 @@ describe('SettingsWorkspace', () => {
       SettingsWorkspace({
         ...props,
         category: 'terminals',
-        terminals: { inheritGlobalShellHistory: true, message: 'Saved locally.' },
+        terminals: { checked: true, readError: '', saveError: 'The write was refused.' },
       }),
     );
     expect(terminals).toContain('data-action="toggle-global-shell-history"');
-    expect(terminals).toContain('Saved locally.');
+    expect(terminals).toContain('The write was refused.');
+    expect(terminals).not.toContain('role="status"');
   });
 
   it('renders permission transitions and source composition from typed inputs', () => {

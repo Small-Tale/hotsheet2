@@ -28,6 +28,7 @@ import {
   TrashSettings,
 } from '../components/trash-settings';
 import { wireTrashSettings } from '../components/trash-settings-interactions';
+import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
@@ -42,6 +43,9 @@ import { DEMO_DEVELOPMENT_REPORT, DevelopmentStrategySettingsDemo } from './deve
 import { DEMO_ACCOUNTS, DEMO_PROJECT_SOURCES, DEMO_TERMINAL_LIMITS, DEMO_TERMINAL_LIMITS_CONFIGURED } from './fixtures';
 import { syncSettingsControls } from './settings-controls';
 import {
+  changeDemoSwitchScenario,
+  demoAutoGrouping,
+  demoTerminalHistory,
   resetSettingsWorkspaceDemo,
   SettingsWorkspaceSettings,
   settingsWorkspaceSettings,
@@ -263,13 +267,13 @@ export function SettingsWorkspaceDemo() {
         }}
         commands={{ commands: [] }}
         lifecycle={{ days: 30 }}
-        terminals={{ inheritGlobalShellHistory: false, message: '' }}
+        terminals={demoTerminalHistory.view()}
         terminalMemory={{ limits: DEMO_TERMINAL_LIMITS }}
         permissions={{
           automation: { action: settingsWorkspaceSettings.permissionAction.value, delayMs: 60_000 },
           delays: [0, 15_000, 60_000, 120_000],
         }}
-        columns={{ hideVerified: false }}
+        columns={{ hideVerified: false, autoGroup: demoAutoGrouping.view() }}
         developmentStrategy={{
           report: DEMO_DEVELOPMENT_REPORT,
           draft: draftFromDevelopmentReport(DEMO_DEVELOPMENT_REPORT),
@@ -653,6 +657,38 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
     delegate(root, 'change', '[data-settings="settings-workspace"] [name="workspace-category"]', (_event, target) => {
       settingsWorkspaceSettings.category.value = (target as FormControl).value as SettingsCategory;
     }),
+  );
+  demoListeners.add(
+    delegate(
+      root,
+      'change',
+      '[data-settings="settings-workspace"] [name="workspace-switch-scenario"]',
+      (_event, target) => {
+        const value = (target as FormControl).value;
+        if (value === 'available' || value === 'read-refused' || value === 'save-refused')
+          changeDemoSwitchScenario(value);
+      },
+    ),
+  );
+  demoListeners.add(
+    delegate(
+      root,
+      'change',
+      `[data-component="settings-workspace"] ${COMMANDS_AND_AI_ACTIONS.toggleGlobalShellHistory.selector}`,
+      (_event, target) => {
+        void demoTerminalHistory.save((target as HTMLInputElement).checked);
+      },
+    ),
+  );
+  demoListeners.add(
+    delegate(
+      root,
+      'change',
+      `[data-component="settings-workspace"] ${NOTIFICATIONS_AND_LINKS_ACTIONS.toggleAutoGroupNewTickets.selector}`,
+      (_event, target) => {
+        void demoAutoGrouping.save((target as HTMLInputElement).checked);
+      },
+    ),
   );
   demoListeners.add(
     delegate(

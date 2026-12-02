@@ -596,7 +596,6 @@ describe('web ESLint policy', () => {
       'ai-tool-settings.tsx': 1,
       'command-settings-editor.tsx': 1,
       'guidance-settings.tsx': 1,
-      'settings-workspace.tsx': 1,
       'ticket-attachments.tsx': 1,
       'ticket-code-review.tsx': 2,
       // The server's busy bars name the request in flight (state, not an outcome).

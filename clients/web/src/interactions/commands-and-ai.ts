@@ -195,8 +195,7 @@ export interface CommandAndAiInteractionsDependencies {
   readonly showLoadingActivity: Signal<boolean>;
   /** App Settings → General → Theme (HS2-EFTHS6). */
   readonly themePreference: Signal<ThemePreference>;
-  readonly inheritGlobalShellHistory: Signal<boolean>;
-  readonly terminalSettingsMessage: Signal<string>;
+  readonly saveTerminalHistory: (checked: boolean) => Promise<void>;
   readonly trashSettingsFeedbackByProject: Signal<Record<string, TrashRetentionFeedback>>;
   readonly trashCleanupDaysByProject: Signal<Record<string, number>>;
   readonly trashRetentionDraftsByProject: Signal<Record<string, TrashRetentionDraft>>;
@@ -374,8 +373,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     effectiveCommandAiSelection,
     showLoadingActivity,
     themePreference,
-    inheritGlobalShellHistory,
-    terminalSettingsMessage,
+    saveTerminalHistory,
     trashSettingsFeedbackByProject,
     trashCleanupDaysByProject,
     trashRetentionDraftsByProject,
@@ -965,24 +963,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
   );
   lifetime.add(
     delegate(document.body, 'change', COMMANDS_AND_AI_ACTIONS.toggleGlobalShellHistory.selector, (_event, target) => {
-      const current = project(),
-        checked = (target as HTMLInputElement).checked;
-      if (!current) return;
-      inheritGlobalShellHistory.value = checked;
-      // Progress is the global server-busy indicator and success is silent; only a failure shows
-      // in the status line (HS2-GHA1D3).
-      terminalSettingsMessage.value = '';
-      void new Api(current.apiPath)
-        .saveTerminalSettings({ inherit_global_shell_history: checked })
-        .then((value) => {
-          if (project()?.id !== current.id) return;
-          inheritGlobalShellHistory.value = value.inherit_global_shell_history;
-        })
-        .catch((reason: unknown) => {
-          if (project()?.id !== current.id) return;
-          inheritGlobalShellHistory.value = !checked;
-          terminalSettingsMessage.value = reason instanceof Error ? reason.message : String(reason);
-        });
+      void saveTerminalHistory((target as HTMLInputElement).checked);
     }),
   );
   // App Settings → Terminal memory (HS2-Y5DYC0): each choice saves all three machine-wide limits at once;

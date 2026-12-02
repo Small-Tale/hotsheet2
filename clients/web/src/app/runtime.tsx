@@ -202,6 +202,7 @@ import {
   type ProjectRefreshOptions,
   sameTicketQuery,
 } from '../features/project-refresh';
+import { createProjectSwitchSetting } from '../features/project-switch-setting';
 import { createProjectTeardown } from '../features/project-teardown';
 import { createProjectTimeZoneSettings } from '../features/project-time-zone-settings';
 import { createReaderLayersSurface } from '../features/reader-layers-surface';
@@ -758,14 +759,32 @@ export async function startHotSheetWebClient() {
   const guidanceOlderCommitDrafts = signal<Record<string, string>>({});
   let guidanceProjectId = '';
   let guidanceLoadGeneration = 0;
-  const inheritGlobalShellHistory = signal(false),
-    terminalSettingsMessage = signal(''),
-    trashCleanupDaysByProject = signal<Record<string, number>>({}),
-    // Project Settings › General: group new tickets automatically (HS2-FN018Q).
-    autoGroupNewTicketsByProject = signal<Record<string, boolean>>({}),
-    autoGroupMessagesByProject = signal<Record<string, string>>({}),
+  const trashCleanupDaysByProject = signal<Record<string, number>>({}),
     trashSettingsFeedbackByProject = signal<Record<string, TrashRetentionFeedback>>({}),
     trashRetentionDraftsByProject = signal<Record<string, TrashRetentionDraft>>({});
+  const terminalHistorySetting = createProjectSwitchSetting({
+    defaultChecked: false,
+    read: async (current, quiet) =>
+      (await new Api(current.apiPath, '', { trackBusy: !quiet }).terminalSettings()).inherit_global_shell_history,
+    write: async (current, checked) =>
+      (await new Api(current.apiPath).saveTerminalSettings({ inherit_global_shell_history: checked }))
+        .inherit_global_shell_history,
+    notifyFailure: (reason) => {
+      showToast(`Could not save terminal history. ${reason}`);
+    },
+  });
+  const autoGroupSetting = createProjectSwitchSetting({
+    defaultChecked: true,
+    read: async (current, quiet) =>
+      (await new Api(current.apiPath, '', { trackBusy: !quiet }).ticketCreationSettings(current.id))
+        .auto_group_new_tickets,
+    write: async (current, checked) =>
+      (await new Api(current.apiPath, '').saveTicketCreationSettings(current.id, { auto_group_new_tickets: checked }))
+        .auto_group_new_tickets,
+    notifyFailure: (reason) => {
+      showToast(`Could not save automatic grouping. ${reason}`);
+    },
+  });
   // Project Settings › General › Time Zone (HS2-SZF152): the open project's shared `time_zone`.
   const projectTimeZoneSettings = createProjectTimeZoneSettings({
     client: (projectId, quiet) => {
@@ -5108,57 +5127,18 @@ export async function startHotSheetWebClient() {
     }
   }
   async function refreshTerminalSettings(current = project(), quiet = false) {
-    if (!current) return;
-    try {
-      const value = await new Api(current.apiPath, '', { trackBusy: !quiet }).terminalSettings();
-      if (project()?.id !== current.id) return;
-      inheritGlobalShellHistory.value = value.inherit_global_shell_history;
-      terminalSettingsMessage.value = '';
-    } catch (reason) {
-      if (project()?.id === current.id)
-        terminalSettingsMessage.value = reason instanceof Error ? reason.message : String(reason);
-    }
+    if (current) await terminalHistorySetting.refresh(current, quiet);
   }
   async function refreshTicketCreationSettings(current = project(), quiet = false) {
-    if (!current) return;
-    try {
-      const value = await new Api(current.apiPath, '', { trackBusy: !quiet }).ticketCreationSettings(current.id);
-      if (project()?.id !== current.id) return;
-      autoGroupNewTicketsByProject.value = {
-        ...autoGroupNewTicketsByProject.value,
-        [current.id]: value.auto_group_new_tickets,
-      };
-      autoGroupMessagesByProject.value = { ...autoGroupMessagesByProject.value, [current.id]: '' };
-    } catch (reason) {
-      if (project()?.id === current.id)
-        autoGroupMessagesByProject.value = {
-          ...autoGroupMessagesByProject.value,
-          [current.id]: reason instanceof Error ? reason.message : String(reason),
-        };
-    }
+    if (current) await autoGroupSetting.refresh(current, quiet);
   }
-  /** Save the project's automatic grouping choice; the checkbox reverts with a message on failure. */
   async function saveAutoGroupNewTickets(checked: boolean) {
     const current = project();
-    if (!current) return;
-    const previous = autoGroupNewTicketsByProject.value[current.id] ?? true;
-    autoGroupNewTicketsByProject.value = { ...autoGroupNewTicketsByProject.value, [current.id]: checked };
-    autoGroupMessagesByProject.value = { ...autoGroupMessagesByProject.value, [current.id]: '' };
-    try {
-      const saved = await new Api(current.apiPath, '').saveTicketCreationSettings(current.id, {
-        auto_group_new_tickets: checked,
-      });
-      autoGroupNewTicketsByProject.value = {
-        ...autoGroupNewTicketsByProject.value,
-        [current.id]: saved.auto_group_new_tickets,
-      };
-    } catch (reason) {
-      autoGroupNewTicketsByProject.value = { ...autoGroupNewTicketsByProject.value, [current.id]: previous };
-      autoGroupMessagesByProject.value = {
-        ...autoGroupMessagesByProject.value,
-        [current.id]: reason instanceof Error ? reason.message : String(reason),
-      };
-    }
+    if (current) await autoGroupSetting.save(current, checked);
+  }
+  async function saveTerminalHistory(checked: boolean) {
+    const current = project();
+    if (current) await terminalHistorySetting.save(current, checked);
   }
   async function refreshTrashSettings(current = project(), quiet = false) {
     if (!current) return;
@@ -6404,11 +6384,9 @@ export async function startHotSheetWebClient() {
     trashCleanupDaysByProject,
     trashSettingsFeedbackByProject,
     trashRetentionDraftsByProject,
-    autoGroupNewTicketsByProject,
-    autoGroupMessagesByProject,
+    autoGroupSetting: autoGroupSetting.view,
     projectTimeZone: (projectId: string) => projectTimeZoneSettings.view(projectId),
-    inheritGlobalShellHistory,
-    terminalSettingsMessage,
+    terminalHistorySetting: terminalHistorySetting.view,
     terminalMemorySettings: () => ({
       limits: terminalLimitsSettings.limits.value,
       readError: terminalLimitsSettings.readError.value,
@@ -8308,8 +8286,7 @@ export async function startHotSheetWebClient() {
     effectiveCommandAiSelection,
     showLoadingActivity,
     themePreference,
-    inheritGlobalShellHistory,
-    terminalSettingsMessage,
+    saveTerminalHistory,
     trashSettingsFeedbackByProject,
     trashCleanupDaysByProject,
     trashRetentionDraftsByProject,
@@ -8902,6 +8879,8 @@ export async function startHotSheetWebClient() {
       disposeTerminalSearchCountFit();
       disposeRailToolbarVisibility();
       toastHost.removeEventListener('wa-after-hide', onToastHide);
+      terminalHistorySetting.reset();
+      autoGroupSetting.reset();
       toastPresentation.dispose();
       toastModalHost.dispose();
       toastHost.remove();

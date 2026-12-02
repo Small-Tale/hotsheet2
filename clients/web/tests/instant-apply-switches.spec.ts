@@ -25,6 +25,7 @@ async function openProject(page: Page, server: Server) {
   await page.routeWebSocket(/.*/, (route) => {
     void route.close();
   });
+
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
     route.fulfill({
       status: 201,
@@ -225,3 +226,122 @@ for (const scheme of ['light', 'dark'] as const)
       await server.stop();
     }
   });
+
+test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the last value', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  const feedbackCaptures = join('target', 'visual-captures', 'hs2-q9png0');
+  mkdirSync(feedbackCaptures, { recursive: true });
+  const readReason = 'The settings service is temporarily unavailable.';
+  const saveReason = 'The server refused this settings change.';
+  const toast = page.locator('wa-toast-item .app-toast');
+  const apiBase = `/__hotsheet/project-api/${server.checkoutId}`;
+  const settings = [
+    {
+      name: 'automatic-grouping',
+      category: 'General',
+      region: 'project-general',
+      label: 'Group new tickets automatically',
+      endpoint: `/checkouts/${server.checkoutId}/ticket-creation-settings`,
+      field: 'auto_group_new_tickets',
+      toast: 'Could not save automatic grouping.',
+    },
+    {
+      name: 'terminal-history',
+      category: 'Terminals',
+      region: 'terminals',
+      label: 'Use my global shell history',
+      endpoint: '/terminal-settings',
+      field: 'inherit_global_shell_history',
+      toast: 'Could not save terminal history.',
+    },
+  ];
+  try {
+    await server.request<FullTicket>(`/checkouts/${server.checkoutId}/tickets`, 'POST', {
+      title: 'Verify the Settings switches',
+      category: 'task',
+      tags: [],
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await openProject(page, server);
+    await page.getByLabel('Settings View').click();
+    const navigation = page.getByRole('navigation', { name: 'Project Settings' });
+    for (const setting of settings) {
+      const readValue = async () => (await server.request<Record<string, boolean>>(setting.endpoint))[setting.field];
+      const startingValue = await readValue();
+      const routeMatch = (url: URL) => url.pathname === `${apiBase}${setting.endpoint}`;
+      let refuseRead = true;
+      let refuseSave = true;
+      let writes = 0;
+      await page.route(routeMatch, (route) => {
+        const method = route.request().method();
+        if (method === 'GET' && refuseRead) return route.fulfill({ status: 503, json: { error: readReason } });
+        if (method === 'PUT') {
+          writes++;
+          if (refuseSave) return route.fulfill({ status: 409, json: { error: saveReason } });
+        }
+        return route.fallback();
+      });
+
+      const category = navigation.getByRole('button', { name: setting.category, exact: true });
+      await category.click();
+      const section = page.locator(`[data-settings-category="${setting.region}"]`);
+      const control = section.getByRole('switch', { name: setting.label });
+      await expect(section.getByText(readReason, { exact: true })).toHaveAttribute('role', 'alert');
+      await expect(toast).toHaveCount(0);
+      refuseRead = false;
+      await category.click();
+      await expect(section.getByText(readReason, { exact: true })).toHaveCount(0);
+      await expect(control).toBeChecked({ checked: startingValue });
+
+      await control.click();
+      await expect(toast).toHaveText(`${setting.toast} ${saveReason}`);
+      await expect(toast).toHaveCount(1);
+      await expect(control).toBeChecked({ checked: startingValue });
+      await expect(section.getByText(saveReason, { exact: true })).toBeVisible();
+      expect(await readValue()).toBe(startingValue);
+
+      for (const [step, width] of [1440, 900, 390, 1440].entries()) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+        await control.scrollIntoViewIfNeeded();
+        await expect(control).toBeVisible();
+        await expect(section.getByText(saveReason, { exact: true })).toBeVisible();
+        expect(await section.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        await settle(page);
+        await page.screenshot({
+          path: join(feedbackCaptures, `${setting.name}-${step}-${width}-${browserName}.png`),
+        });
+        if (step === 0)
+          await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+      }
+      await expect(toast).toHaveCount(0);
+
+      refuseSave = false;
+      await control.click();
+      await expect.poll(readValue).toBe(!startingValue);
+      await expect(control).toBeChecked({ checked: !startingValue });
+      await expect(section.getByText(saveReason, { exact: true })).toHaveCount(0);
+      expect(writes).toBe(2);
+      await page.unroute(routeMatch);
+    }
+
+    await page.reload();
+    await expect(page.getByLabel('Settings View')).toBeVisible();
+    await page.getByLabel('Settings View').click();
+    for (const setting of settings) {
+      await page
+        .getByRole('navigation', { name: 'Project Settings' })
+        .getByRole('button', { name: setting.category, exact: true })
+        .click();
+      const saved = (await server.request<Record<string, boolean>>(setting.endpoint))[setting.field];
+      await expect(page.getByRole('switch', { name: setting.label })).toBeChecked({ checked: saved });
+      await expect(page.getByText(saveReason, { exact: true })).toHaveCount(0);
+    }
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await server.stop();
+  }
+});

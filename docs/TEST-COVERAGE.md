@@ -3677,6 +3677,13 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - End to end: `clients/web/tests/instant-apply-switches.spec.ts` (real server, Chromium and WebKit, light and dark: each toggle is a switch and saves at once, across 1440, 1100, 390 and back to 1440; at every width each track starts within 2px of the text column, HS2-9DY7Q8); `clients/web/tests/providers.spec.ts` (project General, Verified column, shell history, host disks), `clients/web/tests/standby.spec.ts` (standby settings), `clients/web/tests/ux-demo.spec.ts` (settings captures) address the controls by role `switch`.
 - Manual: Inspect the Chromium and WebKit, light and dark, 1440 → 1100 → 390 → 1440 captures attached to HS2-1MSTXP and, for the aligned tracks, HS2-9DY7Q8.
 
+### Failed instant-apply Settings saves (HS2-Q9PNG0)
+
+- Behavior: Terminal History and Automatic Grouping announce a refused write through the app toast, restore the last confirmed value, and keep the reason beside the switch. A failed read is reported in place. Writes for each switch and project are ordered, and an older read cannot overwrite a pending choice.
+- Unit: `clients/web/src/features/project-switch-setting.test.ts` covers refusal, refresh, retry, independent projects, overlapping writes and disposal. The `HS2-1K6122` policy and Settings Workspace demo tests cover persistent versus announced feedback and the demo's live reset.
+- End to end: `clients/web/tests/instant-apply-switches.spec.ts # HS2-Q9PNG0` exercises both Settings parents, refused reads and writes, confirmed rollback, real retry and persistence on reload.
+- Manual: See `docs/manual-test-plan.md # Refused instant-apply Settings saves (HS2-Q9PNG0)`.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

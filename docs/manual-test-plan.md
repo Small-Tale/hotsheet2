@@ -280,6 +280,16 @@ hides before the first move (Safari may keep it until the pointer moves; Chrome 
 it at once). Automated coverage asserts the CSS rule and the mocked shell requests only; the
 real cursor needs this check.
 
+### Refused instant-apply Settings saves (HS2-Q9PNG0)
+
+In an isolated project, make the Settings service refuse a save under Project
+Settings → Terminals and Project Settings → General. Toggle Terminal History or
+Automatic Grouping. The switch returns to its previous value, one toast names
+the failed action, and the server reason remains beside the switch after the
+toast closes. Check wide, medium and narrow layouts, then return to wide. Allow
+the save, retry, and reload to check the confirmed choice. A failed read in
+either section shows its reason beside the switch.
+
 ### WebKit list scroll after ticket mutation (HS2-KTXBK2)
 
 At wide and phone widths, scroll a long ticket list deep into its rows, change a

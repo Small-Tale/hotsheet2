@@ -28,6 +28,7 @@ describe('SettingsWorkspace demo settings (HS2-PS9BQV)', () => {
     expect(markup).toContain('name="workspace-category"');
     expect(markup).toContain('name="workspace-permission-action"');
     expect(markup).toContain('name="workspace-guidance-source"');
+    expect(markup).toContain('name="workspace-switch-scenario"');
     expect(markup).toContain('data-action="reset-settings"');
   });
 
@@ -35,10 +36,12 @@ describe('SettingsWorkspace demo settings (HS2-PS9BQV)', () => {
     settingsWorkspaceSettings.category.value = 'permissions';
     settingsWorkspaceSettings.permissionAction.value = 'deny';
     settingsWorkspaceSettings.guidanceSource.value = 'registered';
+    settingsWorkspaceSettings.switchScenario.value = 'save-refused';
     const controls: Record<string, { value: string; checked: boolean }> = {
       'workspace-category': { value: 'permissions', checked: false },
       'workspace-permission-action': { value: 'deny', checked: false },
       'workspace-guidance-source': { value: 'registered', checked: false },
+      'workspace-switch-scenario': { value: 'save-refused', checked: false },
     };
     const root = {
       querySelector: (selector: string) => {
@@ -50,8 +53,10 @@ describe('SettingsWorkspace demo settings (HS2-PS9BQV)', () => {
     expect(settingsWorkspaceSettings.category.value).toBe('sources');
     expect(settingsWorkspaceSettings.permissionAction.value).toBe('off');
     expect(settingsWorkspaceSettings.guidanceSource.value).toBe('empty');
+    expect(settingsWorkspaceSettings.switchScenario.value).toBe('available');
     expect(controls['workspace-category'].value).toBe('sources');
     expect(controls['workspace-permission-action'].value).toBe('off');
     expect(controls['workspace-guidance-source'].value).toBe('empty');
+    expect(controls['workspace-switch-scenario'].value).toBe('available');
   });
 });
