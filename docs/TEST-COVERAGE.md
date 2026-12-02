@@ -4080,6 +4080,7 @@ discard flow remains covered by its existing real-router test.
 
 - Behavior: a read-only code/findings preflight checks the exact qualified ticket, assignment scope, live claim attempt/deadline and latest note snapshot; code also checks immutable clean Git identity, declared scope and an exact-tree gate marker. Publication atomically appends the note and releases the claim before mailbox Handoff, with exact replay and immediate worker availability. Review booleans and rendered-page inspection remain self-attested; unsupported providers fail explicitly.
 - Unit: `crates/hotsheet-ticketing/src/ops.rs # hs2_nnswds_handoff_publication_rejects_intervening_notes_and_expired_claims` covers serialized ticket snapshot and deadline refusal.
+- HS2-E9D2G7: `crates/hotsheet-cli/src/coordination/scope_tests.rs` checks typed malformed declarations. `crates/hotsheet-cli/tests/coordination_shared_scope.rs # hs2_yhynj6_code_handoffs_must_change_only_their_declared_scope` distinguishes undeclared changes, an unrelated Git commit and a Git command failure. It also checks the existing CLI refusals and eventual truthful handoff.
 - End to end: `crates/hotsheet-cli/tests/coordination_readiness.rs` covers findings and code publication/replay, stale instructions/commit/tree, scope, missing UI evidence, missing gate repair and claim loss using real CLI processes and synthetic Git worktrees.
 - Manual: live before/after return-rate and correction-round measurement against the bounded HS2-34PWSK baseline belongs to HS2-K1QNGC; no measured improvement is claimed here.
 

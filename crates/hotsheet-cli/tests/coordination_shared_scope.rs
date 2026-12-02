@@ -7,6 +7,7 @@ mod support;
 use std::fs;
 
 use hotsheet_cli::coordination::Phase;
+use hotsheet_cli::coordination::scope::{ScopeReviewError, review_commit};
 use hotsheet_ticketing::git_connection_id;
 use support::{Fixture, git};
 
@@ -493,6 +494,24 @@ fn hs2_yhynj6_code_handoffs_must_change_only_their_declared_scope() {
             &["commit-tree", &tree, "-m", "synthetic unrelated root"],
         )
     };
+    // HS2-E9D2G7: Git distinguishes a valid unrelated revision from a failed
+    // ancestry command. Both still refuse the handoff with the original diagnostic.
+    let scope = ["src/two.rs", "docs/TEST-COVERAGE.md#row:two"].map(str::to_owned);
+    assert!(matches!(
+        review_commit(&f.project, &base, &unrelated_root, &scope),
+        Err(ScopeReviewError::OutsideBase { .. })
+    ));
+    assert!(matches!(
+        review_commit(&f.project, &base, &undeclared_section, &scope),
+        Err(ScopeReviewError::OutsideScope { .. })
+    ));
+    let missing_commit = "f".repeat(40);
+    let error = review_commit(&f.project, &base, &missing_commit, &scope).unwrap_err();
+    assert!(matches!(&error, ScopeReviewError::GitCommand(_)));
+    assert_eq!(
+        error.to_string(),
+        format!("handoff commit {missing_commit} does not descend from the assignment base {base}")
+    );
     for (sha, reason) in [
         (&undeclared_section, "undeclared sections row:one"),
         (&undeclared_file, "src/other.rs outside the declared scope"),

@@ -9,7 +9,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use anyhow::{Result, ensure};
+/// A malformed scope or a refusal to verify a handoff against that scope.
+#[derive(Debug, thiserror::Error)]
+pub enum ScopeReviewError {
+    #[error("{0}")]
+    InvalidDeclaration(String),
+    #[error(
+        "handoff changes {path} outside the declared scope ({detail}); block with a note naming the needed scope so the integrator can review it and the dispatcher can reserve a new operation"
+    )]
+    OutsideScope { path: String, detail: String },
+    #[error("handoff commit {commit} does not descend from the assignment base {base}")]
+    OutsideBase { base: String, commit: String },
+    #[error("{0}")]
+    GitCommand(String),
+    #[error(transparent)]
+    GitProcess(#[from] std::io::Error),
+    #[error(transparent)]
+    GitText(#[from] std::string::FromUtf8Error),
+}
 
 /// Section kinds a shared document is addressed by.
 pub const SECTION_KINDS: &[&str] = &["row", "heading"];
@@ -42,31 +59,34 @@ fn valid_key(key: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-fn normalized_path(raw: &str, path: &str) -> Result<String> {
+fn normalized_path(raw: &str, path: &str) -> Result<String, ScopeReviewError> {
     let path = path.replace('\\', "/");
-    ensure!(
-        !path.starts_with('/') && !path.contains(':'),
-        "scope paths must be repository-relative: {raw}"
-    );
+    if path.starts_with('/') || path.contains(':') {
+        return Err(ScopeReviewError::InvalidDeclaration(format!(
+            "scope paths must be repository-relative: {raw}"
+        )));
+    }
     let components: Vec<&str> = path
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
-    ensure!(
-        !components.is_empty() && !components.contains(&".."),
-        "scope path must name a file or directory inside the repository: {raw}"
-    );
+    if components.is_empty() || components.contains(&"..") {
+        return Err(ScopeReviewError::InvalidDeclaration(format!(
+            "scope path must name a file or directory inside the repository: {raw}"
+        )));
+    }
     Ok(components.join("/"))
 }
 
 /// One shared document path: a file, never a section.
-pub(super) fn normalized_shared(shared: &[String]) -> Result<Vec<String>> {
+pub(super) fn normalized_shared(shared: &[String]) -> Result<Vec<String>, ScopeReviewError> {
     let mut normalized = Vec::with_capacity(shared.len());
     for raw in shared {
-        ensure!(
-            !raw.contains('#'),
-            "a shared path names a whole document, not a section: {raw}"
-        );
+        if raw.contains('#') {
+            return Err(ScopeReviewError::InvalidDeclaration(format!(
+                "a shared path names a whole document, not a section: {raw}"
+            )));
+        }
         normalized.push(normalized_path(raw, raw)?);
     }
     normalized.sort();
@@ -75,7 +95,7 @@ pub(super) fn normalized_shared(shared: &[String]) -> Result<Vec<String>> {
 }
 
 /// Repository-relative scope entries, normalized, sorted and deduplicated.
-pub(super) fn normalized_scope(scope: &[String]) -> Result<Vec<String>> {
+pub(super) fn normalized_scope(scope: &[String]) -> Result<Vec<String>, ScopeReviewError> {
     let mut normalized = Vec::with_capacity(scope.len());
     for raw in scope {
         let Entry { path, section } = entry(raw);
@@ -86,10 +106,11 @@ pub(super) fn normalized_scope(scope: &[String]) -> Result<Vec<String>> {
                 let valid = section
                     .split_once(':')
                     .is_some_and(|(kind, key)| SECTION_KINDS.contains(&kind) && valid_key(key));
-                ensure!(
-                    valid,
-                    "a scope section must be row:<id> or heading:<slug> (lowercase, digits, hyphens): {raw}"
-                );
+                if !valid {
+                    return Err(ScopeReviewError::InvalidDeclaration(format!(
+                        "a scope section must be row:<id> or heading:<slug> (lowercase, digits, hyphens): {raw}"
+                    )));
+                }
                 normalized.push(format!("{path}#{section}"));
             }
         }
@@ -291,11 +312,10 @@ pub struct ChangedPath {
 
 /// Every changed path must be covered by a whole-path entry, or be a document whose changed
 /// sections are all declared. Anything else needs a reviewed scope change.
-pub fn review_handoff(scope: &[String], changed: &[ChangedPath]) -> Result<()> {
-    let undeclared = |path: &str, detail: String| {
-        anyhow::anyhow!(
-            "handoff changes {path} outside the declared scope ({detail}); block with a note naming the needed scope so the integrator can review it and the dispatcher can reserve a new operation"
-        )
+pub fn review_handoff(scope: &[String], changed: &[ChangedPath]) -> Result<(), ScopeReviewError> {
+    let undeclared = |path: &str, detail: String| ScopeReviewError::OutsideScope {
+        path: path.to_owned(),
+        detail,
     };
     for change in changed {
         let path = change.path.as_str();
@@ -328,9 +348,8 @@ pub fn review_handoff(scope: &[String], changed: &[ChangedPath]) -> Result<()> {
             )
         })?;
         let extra: Vec<&String> = touched.difference(&declared).collect();
-        ensure!(
-            extra.is_empty(),
-            undeclared(
+        if !extra.is_empty() {
+            return Err(undeclared(
                 path,
                 format!(
                     "undeclared sections {}",
@@ -339,50 +358,68 @@ pub fn review_handoff(scope: &[String], changed: &[ChangedPath]) -> Result<()> {
                         .map(|s| s.as_str())
                         .collect::<Vec<_>>()
                         .join(", ")
-                )
-            )
-        );
+                ),
+            ));
+        }
     }
     Ok(())
 }
 
-fn git_output(project: &Path, args: &[&str]) -> Result<std::process::Output> {
-    Ok(hotsheet_ticketing::git::launch("git")
+fn git_output(project: &Path, args: &[&str]) -> Result<std::process::Output, ScopeReviewError> {
+    hotsheet_ticketing::git::launch("git")
         .arg("-C")
         .arg(project)
         .args(args)
-        .output()?)
+        .output()
+        .map_err(ScopeReviewError::GitProcess)
 }
 
 /// A file's content at `rev`, or `None` where that revision has no file at `path`.
-pub fn git_blob(project: &Path, rev: &str, path: &str) -> Result<Option<String>> {
+pub fn git_blob(project: &Path, rev: &str, path: &str) -> Result<Option<String>, ScopeReviewError> {
     let spec = format!("{rev}:{path}");
     let kind = git_output(project, &["cat-file", "-t", &spec])?;
     if !kind.status.success() || kind.stdout.trim_ascii() != b"blob" {
         return Ok(None);
     }
     let blob = git_output(project, &["cat-file", "blob", &spec])?;
-    anyhow::ensure!(blob.status.success(), "could not read {spec}");
+    if !blob.status.success() {
+        return Err(ScopeReviewError::GitCommand(format!(
+            "could not read {spec}"
+        )));
+    }
     Ok(Some(String::from_utf8(blob.stdout)?))
 }
 
 /// A dispatcher-scoped code handoff must descend from its assignment base and change only
 /// what its scope declares, sections included (HS2-YHYNJ6).
-pub fn review_commit(project: &Path, base: &str, commit: &str, scope: &[String]) -> Result<()> {
+pub fn review_commit(
+    project: &Path,
+    base: &str,
+    commit: &str,
+    scope: &[String],
+) -> Result<(), ScopeReviewError> {
     let ancestor = git_output(project, &["merge-base", "--is-ancestor", base, commit])?;
-    anyhow::ensure!(
-        ancestor.status.success(),
-        "handoff commit {commit} does not descend from the assignment base {base}"
-    );
+    if !ancestor.status.success() {
+        let refusal = ScopeReviewError::OutsideBase {
+            base: base.to_owned(),
+            commit: commit.to_owned(),
+        };
+        return Err(if ancestor.status.code() == Some(1) {
+            refusal
+        } else {
+            ScopeReviewError::GitCommand(refusal.to_string())
+        });
+    }
     let diff = git_output(
         project,
         &["diff", "--name-only", "-z", "--no-renames", base, commit],
     )?;
-    anyhow::ensure!(
-        diff.status.success(),
-        "could not diff {base}..{commit}: {}",
-        String::from_utf8_lossy(&diff.stderr)
-    );
+    if !diff.status.success() {
+        return Err(ScopeReviewError::GitCommand(format!(
+            "could not diff {base}..{commit}: {}",
+            String::from_utf8_lossy(&diff.stderr)
+        )));
+    }
     let mut changed = Vec::new();
     for path in String::from_utf8(diff.stdout)?
         .split('\0')

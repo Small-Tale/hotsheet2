@@ -1918,6 +1918,7 @@ fn review_commit_scope(
     scope: &[String],
 ) -> Result<()> {
     hotsheet_cli::coordination::scope::review_commit(project, base, commit, scope)
+        .map_err(Into::into)
 }
 
 #[cfg(test)]

@@ -1525,9 +1525,10 @@ non-opening `capabilities` report (HS2-TWZW7X); `authority_tests.rs` pins its tr
 and `tests/coordination_dispatcher.rs` its real multi-process boundaries. It also fences
 schema-six suspension evidence until the explicit participant upgrade. `scope.rs` owns the
 scope grammar, reviewed shared-section overlap, keyed Markdown sections and the code-handoff
-scope review behind the schema-five fence (HS2-YHYNJ6); `scope_tests.rs` and
-`tests/coordination_shared_scope.rs` pin them. `next_plan.rs` owns ordered, revisioned
-tentative worker intent, bounded event replay, manual-assignment reconciliation and
+scope review behind the schema-five fence (HS2-YHYNJ6). Its `ScopeReviewError` separates
+invalid declarations, undeclared changes, ancestry refusals and Git failures (HS2-E9D2G7).
+`scope_tests.rs` and `tests/coordination_shared_scope.rs` pin them. `next_plan.rs` owns
+ordered, revisioned tentative worker intent, bounded event replay, manual-assignment reconciliation and
 verified dispatch under the schema-seven fence (HS2-XCMAVT); `next_plan_tests.rs`
 and real CLI, HTTP and MCP tests pin its transitions.
 `strategy.rs` owns the typed integration strategy registry (`serial`, `batch` and

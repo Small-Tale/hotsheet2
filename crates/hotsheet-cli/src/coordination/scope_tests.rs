@@ -2,8 +2,8 @@
 //! reservation transitions.
 
 use super::scope::{
-    ChangedPath, heading_slug, normalized_scope, normalized_shared, review_handoff, scopes_overlap,
-    sections, touched_sections,
+    ChangedPath, ScopeReviewError, heading_slug, normalized_scope, normalized_shared,
+    review_handoff, scopes_overlap, sections, touched_sections,
 };
 use super::tests::{NOW, SHA, assignment, fixture, register};
 use super::*;
@@ -59,13 +59,22 @@ fn hs2_yhynj6_section_scopes_are_typed_and_whole_paths_still_normalize() {
         "/abs.md#row:a",
         "../x.md#row:a",
     ] {
-        assert!(normalized_scope(&strings(&[bad])).is_err(), "{bad}");
+        assert!(
+            matches!(
+                normalized_scope(&strings(&[bad])),
+                Err(ScopeReviewError::InvalidDeclaration(_))
+            ),
+            "{bad}"
+        );
     }
     assert_eq!(
         normalized_shared(&strings(&["docs//A.md", "docs/A.md"])).unwrap(),
         ["docs/A.md"]
     );
-    assert!(normalized_shared(&strings(&["docs/A.md#row:a"])).is_err());
+    assert!(matches!(
+        normalized_shared(&strings(&["docs/A.md#row:a"])),
+        Err(ScopeReviewError::InvalidDeclaration(_))
+    ));
 }
 
 #[test]
