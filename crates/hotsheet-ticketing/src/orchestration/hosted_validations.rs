@@ -19,6 +19,7 @@ use super::*;
 /// Executions one machine remembers; the oldest finished one is forgotten first.
 pub const MAX_HOSTED_VALIDATION_RECORDS: usize = 256;
 const MAX_HOSTED_VALIDATION_BYTES: usize = 1024 * 1024;
+const MAX_JOB_RENEWAL_FAILURE_BYTES: usize = 1024;
 
 /// HS2-HTS89S: the process group a running step was launched as, and the hosting
 /// process that launched it, each named by its pid and its start time so a reused pid
@@ -68,17 +69,67 @@ struct HostedValidationFile {
     executions: Vec<HostedValidationRecord>,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JobRenewalFailures {
+    schema_version: u32,
+    count: u64,
+    checkout_id: String,
+    execution_id: String,
+    job_id: String,
+    last_error: String,
+}
+
 /// The machine-local registry, `orchestration-hosted-validations.json` (mode 0600).
 #[derive(Clone)]
 pub struct HostedValidationRegistry {
     storage: Storage,
+    job_renewal_failures: Storage,
 }
 
 impl HostedValidationRegistry {
     pub fn new(home: &Path) -> Self {
         Self {
             storage: Storage::machine_named(home, "orchestration-hosted-validations.json"),
+            job_renewal_failures: Storage::machine_named(
+                home,
+                "orchestration-validation-job-renewal-failures.json",
+            ),
         }
+    }
+
+    /// HS2-BD3W2V: keep one diagnostic summary outside the execution registry, including
+    /// when a detached runner has no stderr. Skip a contended diagnostic lock.
+    pub fn record_job_renewal_failure(
+        &self,
+        checkout_id: &str,
+        execution_id: &str,
+        job_id: &str,
+        error_code: &'static str,
+    ) -> Result<u64, OrchestrationError> {
+        for id in [checkout_id, execution_id, job_id, error_code] {
+            valid_identifier(id)?;
+        }
+        let storage = &self.job_renewal_failures;
+        let Some(_lock) = storage.try_lock()? else {
+            return Err(OrchestrationError::Conflict);
+        };
+        let previous = storage
+            .read(MAX_JOB_RENEWAL_FAILURE_BYTES)?
+            .map(|bytes| decode::<JobRenewalFailures>(&bytes))
+            .transpose()?;
+        let count = previous.map_or(1, |summary| summary.count.saturating_add(1));
+        let bytes = serde_json::to_vec(&JobRenewalFailures {
+            schema_version: ORCHESTRATION_VERSION,
+            count,
+            checkout_id: checkout_id.into(),
+            execution_id: execution_id.into(),
+            job_id: job_id.into(),
+            last_error: error_code.into(),
+        })
+        .map_err(|_| OrchestrationError::Corrupt)?;
+        storage.write(&bytes, MAX_JOB_RENEWAL_FAILURE_BYTES)?;
+        Ok(count)
     }
 
     fn read_file(&self) -> Result<HostedValidationFile, OrchestrationError> {

@@ -2150,6 +2150,12 @@ at most `wait_ms` (8,000) for it:
   output, no feed and no actions (a step is stopped through the orchestration's
   cancel). A runner that dies stops renewing, so its Job reads stalled and then
   lost.
+  A failed renewal warns with only the checkout, execution and Job ids, a stable
+  code and a count (HS2-BD3W2V). The detached runner also keeps a private,
+  machine-local count and last failure in
+  `${HOTSHEET_HOME}/orchestration-validation-job-renewal-failures.json` (0600,
+  capped at 1 KiB). It skips a busy diagnostic lock. Unavailable diagnostics and
+  a failed Job renewal leave the validation execution's own outcome unchanged.
 - A step runs as its own process group. While it runs, the record names that group
   and the hosting process, each by pid and start time (HS2-HTS89S). When a later
   host process starts serving (the server at start-up, a CLI host on its first

@@ -77,15 +77,67 @@ struct RunnerJob {
     heartbeat: Option<std::thread::JoinHandle<()>>,
 }
 
+struct RunnerJobHeartbeat {
+    store: hotsheet_jobs::JobStore,
+    registry: HostedValidationRegistry,
+    checkout_id: String,
+    execution_id: String,
+    job_id: String,
+    token: hotsheet_jobs::LeaseToken,
+    failures: u64,
+}
+
+impl RunnerJobHeartbeat {
+    fn renew(&mut self) -> Result<hotsheet_jobs::Job, hotsheet_jobs::JobError> {
+        use hotsheet_jobs::JobError;
+
+        let renewed = self
+            .store
+            .renew(&self.checkout_id, &self.job_id, &self.token);
+        if let Err(error) = &renewed {
+            let code = match error {
+                JobError::StaleLease { .. } => "stale_lease",
+                JobError::NotActive(_) => "not_active",
+                JobError::NotFound => "not_found",
+                JobError::UnsupportedVersion(_) => "unsupported_version",
+                JobError::Corrupt => "corrupt",
+                JobError::Io(_) => "storage_error",
+                _ => "renewal_refused",
+            };
+            self.failures = self.failures.saturating_add(1);
+            let recorded = self.registry.record_job_renewal_failure(
+                &self.checkout_id,
+                &self.execution_id,
+                &self.job_id,
+                code,
+            );
+            tracing::warn!(
+                operation = "validation_job_renewal",
+                checkout_id = self.checkout_id.as_str(),
+                execution_id = self.execution_id.as_str(),
+                job_id = self.job_id.as_str(),
+                error = code,
+                failures = self.failures,
+                recorded_failures = recorded.as_ref().ok().copied(),
+                diagnostic_error = recorded.as_ref().err().map(OrchestrationError::code),
+                "hosted validation Job lease renewal failed"
+            );
+        }
+        renewed
+    }
+}
+
 impl RunnerJob {
     /// Show the runner among the machine's Jobs. Best effort: a Job store that cannot
     /// be written never holds the step back.
-    fn publish(home: &Path, spec: &StepSpec) -> Option<Self> {
+    fn publish(
+        store: hotsheet_jobs::JobStore,
+        registry: &HostedValidationRegistry,
+        spec: &StepSpec,
+    ) -> Option<Self> {
         use hotsheet_jobs::{
-            Acquire, ActiveStatus, Capabilities, ExternalRef, JobKind, JobStore, NewJob,
-            ProducerFamily,
+            Acquire, ActiveStatus, Capabilities, ExternalRef, JobKind, NewJob, ProducerFamily,
         };
-        let store = JobStore::at(home);
         let external = ExternalRef {
             system: RUNNER_JOB_KIND.into(),
             id: spec.execution_id.clone(),
@@ -129,18 +181,22 @@ impl RunnerJob {
         // file write, like the watch monitor's, never a request. Ending the step ends
         // the wait at once.
         let heartbeat = {
-            let (store, checkout_id, job_id, token) = (
-                store.clone(),
-                spec.checkout_id.clone(),
-                job.id.clone(),
-                token.clone(),
-            );
             let every = Duration::from_millis((store.config().lease_ms / 3).max(100));
+            let mut heartbeat = RunnerJobHeartbeat {
+                store: store.clone(),
+                registry: registry.clone(),
+                checkout_id: spec.checkout_id.clone(),
+                execution_id: spec.execution_id.clone(),
+                job_id: job.id.clone(),
+                token: token.clone(),
+                failures: 0,
+            };
             std::thread::spawn(move || {
                 while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
                     stopped.recv_timeout(every)
                 {
-                    let _ = store.renew(&checkout_id, &job_id, &token);
+                    // This Job only mirrors the step, which still runs under its registry.
+                    let _ = heartbeat.renew();
                 }
             })
         };
@@ -457,7 +513,7 @@ pub fn run_validation_step(
 
 fn run_claimed(home: &Path, registry: &HostedValidationRegistry, spec: &StepSpec) {
     // HS2-BWAPSX: shown among the machine's Jobs while it runs.
-    let job = RunnerJob::publish(home, spec);
+    let job = RunnerJob::publish(hotsheet_jobs::JobStore::at(home), registry, spec);
     let cancel = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
     let marker = file(home, &spec.checkout_id, &spec.execution_id, "cancel");
@@ -535,7 +591,206 @@ fn run_claimed(home: &Path, registry: &HostedValidationRegistry, spec: &StepSpec
 
 #[cfg(test)]
 mod tests {
+    use std::io::{self, Write};
+    use std::sync::Mutex;
+
     use super::*;
+
+    const DIAGNOSTIC_FILE: &str = "orchestration-validation-job-renewal-failures.json";
+    const PAYLOAD: &str = "synthetic-unreportable-job-payload";
+
+    struct WarningWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for WarningWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn capture_warnings() -> (
+        Arc<Mutex<Vec<u8>>>,
+        impl tracing::Subscriber + Send + Sync + 'static,
+    ) {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let output = lines.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || WarningWriter(output.clone()))
+            .finish();
+        (lines, subscriber)
+    }
+
+    fn runner_job(home: &Path) -> (RunnerJob, RunnerJobHeartbeat) {
+        let registry = HostedValidationRegistry::new(home);
+        let spec = StepSpec {
+            checkout_id: "sample-0123456789ab".into(),
+            execution_id: ulid::Ulid::from(1_u128).to_string(),
+            root: home.into(),
+            program: "synthetic-program".into(),
+            args: vec![PAYLOAD.into()],
+            timeout_seconds: 1,
+            started_at_ms: 0,
+            output_limit: 0,
+            retain: None,
+            worktree: None,
+            title: None,
+        };
+        let store = hotsheet_jobs::JobStore::with(
+            home,
+            Arc::new(hotsheet_jobs::SystemClock),
+            Arc::new(hotsheet_jobs::UlidSource),
+            hotsheet_jobs::StoreConfig {
+                // This fixture drives renewals directly, without waiting on the runner clock.
+                lease_ms: 3_600_000,
+                ..Default::default()
+            },
+        );
+        let runner = RunnerJob::publish(store.clone(), &registry, &spec).unwrap();
+        let heartbeat = RunnerJobHeartbeat {
+            store,
+            registry,
+            checkout_id: spec.checkout_id,
+            execution_id: spec.execution_id,
+            job_id: runner.job_id.clone(),
+            token: runner.token.clone(),
+            failures: 0,
+        };
+        (runner, heartbeat)
+    }
+
+    fn successful_outcome() -> ExecutionOutcome {
+        ExecutionOutcome {
+            end: ExecutionEnd::Exited,
+            exit_code: Some(0),
+            signal: None,
+            started_at_ms: 0,
+            duration_ms: 1,
+            stdout: None,
+            stderr: None,
+        }
+    }
+
+    #[test]
+    fn hs2_bd3w2v_renewal_warnings_and_durable_count_contain_only_ids_and_codes() {
+        use hotsheet_jobs::JobError;
+
+        let home = tempfile::tempdir().unwrap();
+        let summary = home.path().join(DIAGNOSTIC_FILE);
+        let (runner, mut heartbeat) = runner_job(home.path());
+        let renewed = heartbeat.renew().unwrap();
+        assert!(!summary.exists());
+
+        let (lines, subscriber) = capture_warnings();
+        tracing::subscriber::with_default(subscriber, || {
+            heartbeat.token.generation += 1;
+            assert!(matches!(
+                heartbeat.renew(),
+                Err(JobError::StaleLease { .. })
+            ));
+            assert_eq!(
+                heartbeat
+                    .store
+                    .get(&heartbeat.checkout_id, &heartbeat.job_id)
+                    .unwrap(),
+                renewed,
+            );
+            heartbeat.token = runner.token.clone();
+            let record = heartbeat
+                .store
+                .checkout_dir(&heartbeat.checkout_id)
+                .unwrap()
+                .join(&heartbeat.job_id)
+                .join("job.json");
+            let previous = fs::read(&record).unwrap();
+            fs::write(&record, PAYLOAD).unwrap();
+            assert!(matches!(heartbeat.renew(), Err(JobError::Corrupt)));
+            fs::write(&record, previous).unwrap();
+            assert!(heartbeat.renew().is_ok());
+        });
+        let log = String::from_utf8(lines.lock().unwrap().clone()).unwrap();
+        for field in [
+            "validation_job_renewal",
+            "stale_lease",
+            "corrupt",
+            "failures=2",
+            &heartbeat.checkout_id,
+            &heartbeat.execution_id,
+            &heartbeat.job_id,
+        ] {
+            assert!(log.contains(field));
+        }
+        assert!(!log.contains(PAYLOAD));
+        assert!(!log.contains(home.path().to_str().unwrap()));
+
+        let bytes = fs::read(&summary).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            serde_json::json!({
+                "schema_version": 1,
+                "count": 2,
+                "checkout_id": heartbeat.checkout_id,
+                "execution_id": heartbeat.execution_id,
+                "job_id": heartbeat.job_id,
+                "last_error": "corrupt",
+            }),
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(summary).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        runner.finish(&successful_outcome());
+    }
+
+    fn finish_despite_unavailable_observation(home: &Path, diagnostic_code: &str) {
+        use hotsheet_jobs::{JobError, Status};
+
+        let (runner, mut heartbeat) = runner_job(home);
+        heartbeat.token.generation += 1;
+        let (send, receive) = std::sync::mpsc::channel();
+        let (lines, subscriber) = capture_warnings();
+        let handle = std::thread::spawn(move || {
+            let renewed = tracing::subscriber::with_default(subscriber, || heartbeat.renew());
+            runner.finish(&successful_outcome());
+            let finished = heartbeat
+                .store
+                .get(&heartbeat.checkout_id, &heartbeat.job_id)
+                .unwrap();
+            send.send((renewed, finished.status)).unwrap();
+        });
+        let (renewed, status) = receive.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(renewed, Err(JobError::StaleLease { .. })));
+        assert_eq!(status, Status::Succeeded);
+        handle.join().unwrap();
+        let log = String::from_utf8(lines.lock().unwrap().clone()).unwrap();
+        assert!(log.contains(&format!("diagnostic_error=\"{diagnostic_code}\"")));
+        assert!(!log.contains(home.to_str().unwrap()));
+    }
+
+    #[test]
+    fn hs2_bd3w2v_unavailable_observation_does_not_wait_or_change_job_completion() {
+        let busy = tempfile::tempdir().unwrap();
+        let summary = busy.path().join(DIAGNOSTIC_FILE);
+        let lock = fs::File::create(summary.with_extension("json.lock")).unwrap();
+        let held = hotsheet_ticketing::FileLock::acquire(lock).unwrap();
+        finish_despite_unavailable_observation(busy.path(), "conflict");
+        assert!(!summary.exists());
+        drop(held);
+
+        let unavailable = tempfile::tempdir().unwrap();
+        let directory = unavailable.path().join(DIAGNOSTIC_FILE);
+        fs::create_dir(&directory).unwrap();
+        finish_despite_unavailable_observation(unavailable.path(), "invalid_request");
+        assert!(directory.is_dir());
+    }
 
     #[test]
     fn hs2_z22j7c_runner_validates_ids_before_opening_step_storage() {
