@@ -4,7 +4,7 @@
 //!
 //! Detected when a capacity request first asks, then kept for [`CAPABILITIES_TTL`]; never
 //! on a timer and never per request. OS, architecture, CPU model and GPU come from cheap
-//! platform reads (`sysctl` on macOS, `/proc`, `/etc/os-release` and `/sys` on Linux, the
+//! platform reads (`sysctl` and IOKit on macOS, `/proc`, `/etc/os-release` and `/sys` on Linux, the
 //! registry on Windows). Versions come from one bounded `--version` probe per program, run
 //! in parallel, and only while `HOTSHEET_AI_TOOL_PROBES` allows probing; the output is cut
 //! down to a bare version token, so no free text leaves the machine (HS2-SW5ZK3).
@@ -126,6 +126,21 @@ pub(crate) fn pci_gpu_vendor(id: &str) -> Option<Option<&'static str>> {
         0x1af4 | 0x15ad | 0x1234 | 0x1b36 | 0x80ee | 0x1414 | 0x1ab8 => None,
         _ => Some("other"),
     })
+}
+
+/// PCI class and vendor IDs in the macOS I/O registry are little-endian data.
+/// A failed property read is unknown. A non-display or virtual device is skipped.
+#[cfg(any(target_os = "macos", test))]
+fn mac_pci_display_vendor(
+    class_code: Option<[u8; 4]>,
+    read_vendor: impl FnOnce() -> Option<[u8; 4]>,
+) -> Option<Option<&'static str>> {
+    let class_code = u32::from_le_bytes(class_code?);
+    if (class_code >> 16) & 0xff != 0x03 {
+        return Some(None);
+    }
+    let vendor = u16::try_from(u32::from_le_bytes(read_vendor()?)).ok()?;
+    pci_gpu_vendor(&format!("{vendor:04x}"))
 }
 
 /// What a Windows display adapter's provider or description says, as for
@@ -373,7 +388,7 @@ pub(crate) fn detect(
 #[cfg(target_os = "macos")]
 pub(crate) fn platform_facts() -> PlatformFacts {
     // Apple silicon reports `hw.optional.arm64` even to a translated (Rosetta) process.
-    let arm64 = macos::sysctl_u32("hw.optional.arm64") == Some(1);
+    let arm64 = cfg!(target_arch = "aarch64") || macos::sysctl_u32("hw.optional.arm64") == Some(1);
     PlatformFacts {
         os_version: macos::sysctl_string("kern.osproductversion")
             .and_then(|version| bounded_text(&version, MAX_VERSION_CHARS)),
@@ -388,15 +403,101 @@ pub(crate) fn platform_facts() -> PlatformFacts {
         ),
         cpu_model: macos::sysctl_string("machdep.cpu.brand_string")
             .and_then(|model| bounded_text(&model, MAX_MODEL_CHARS)),
-        // Every Apple silicon Mac has its integrated GPU. An Intel Mac's GPUs need the
-        // I/O registry, which is not read: unknown.
-        gpu: arm64.then(|| GpuCapability::from_vendors(["apple".to_owned()])),
+        gpu: if arm64 {
+            Some(GpuCapability::from_vendors(["apple".to_owned()]))
+        } else {
+            macos::pci_gpu()
+        },
     }
 }
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use std::ffi::CString;
+    use super::{GpuCapability, mac_pci_display_vendor};
+    use core_foundation::base::{CFAllocatorRef, CFType, CFTypeRef, TCFType};
+    use core_foundation::data::CFData;
+    use core_foundation::dictionary::CFDictionaryRef;
+    use core_foundation::string::{CFString, CFStringRef};
+    use libc::{boolean_t, kern_return_t, mach_port_t};
+    use std::{ffi::CString, num::NonZeroU32, ptr};
+
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IOServiceMatching(name: *const libc::c_char) -> CFDictionaryRef;
+        fn IOServiceGetMatchingServices(
+            main_port: mach_port_t,
+            matching: CFDictionaryRef,
+            existing: *mut mach_port_t,
+        ) -> kern_return_t;
+        fn IOIteratorNext(iterator: mach_port_t) -> mach_port_t;
+        fn IOIteratorIsValid(iterator: mach_port_t) -> boolean_t;
+        fn IOObjectRelease(object: mach_port_t) -> kern_return_t;
+        fn IORegistryEntryCreateCFProperty(
+            entry: mach_port_t,
+            key: CFStringRef,
+            allocator: CFAllocatorRef,
+            options: u32,
+        ) -> CFTypeRef;
+    }
+
+    /// An owned iterator or registry entry returned by IOKit.
+    struct IoObject(NonZeroU32);
+
+    impl Drop for IoObject {
+        fn drop(&mut self) {
+            // SAFETY: this wrapper owns one reference to a nonzero IOKit handle.
+            unsafe { IOObjectRelease(self.0.get()) };
+        }
+    }
+
+    fn pci_property(entry: &IoObject, key: &CFString) -> Option<[u8; 4]> {
+        // SAFETY: the live entry and CF string are borrowed for the call. A null allocator
+        // selects the default. The create function transfers ownership of a non-null result.
+        let value = unsafe {
+            let raw = IORegistryEntryCreateCFProperty(
+                entry.0.get(),
+                key.as_concrete_TypeRef(),
+                ptr::null(),
+                0,
+            );
+            if raw.is_null() {
+                return None;
+            }
+            CFType::wrap_under_create_rule(raw)
+        };
+        value.downcast_into::<CFData>()?.bytes().try_into().ok()
+    }
+
+    pub(super) fn pci_gpu() -> Option<GpuCapability> {
+        let mut iterator = 0;
+        // SAFETY: the service name is static and nul-terminated. Matching consumes the
+        // dictionary even on error. A zero port selects the default IOKit main port.
+        let result = unsafe {
+            let matching = IOServiceMatching(c"IOPCIDevice".as_ptr());
+            if matching.is_null() {
+                return None;
+            }
+            IOServiceGetMatchingServices(0, matching, &mut iterator)
+        };
+        if result != 0 {
+            return None;
+        }
+        let iterator = IoObject(NonZeroU32::new(iterator)?);
+        let class_code = CFString::from_static_string("class-code");
+        let vendor_id = CFString::from_static_string("vendor-id");
+        let mut vendors = Vec::new();
+        // SAFETY: the iterator remains live. Each nonzero entry is an owned reference.
+        while let Some(entry) = NonZeroU32::new(unsafe { IOIteratorNext(iterator.0.get()) }) {
+            let entry = IoObject(entry);
+            let vendor = mac_pci_display_vendor(pci_property(&entry, &class_code), || {
+                pci_property(&entry, &vendor_id)
+            })?;
+            vendors.extend(vendor.map(str::to_owned));
+        }
+        // SAFETY: this only checks validity of the live iterator after it returns zero.
+        let valid = unsafe { IOIteratorIsValid(iterator.0.get()) } != 0;
+        valid.then(|| GpuCapability::from_vendors(vendors))
+    }
 
     fn sysctl_bytes(name: &str) -> Option<Vec<u8>> {
         let name = CString::new(name).ok()?;

@@ -51,11 +51,15 @@ export const TAURI_TARGETS = Object.freeze(
   })),
 );
 
-const ALL_IDS = [...CORE_TARGETS, ...TAURI_TARGETS].map((entry) => entry.target);
+// HS2-TNV95E: a focused test on an Intel VM, outside the scheduled and release groups.
+const INTEL_GPU_TARGET = Object.freeze({ target: 'macos-intel-gpu', runner: 'macos-26-intel' });
+const DEFAULT_IDS = [...CORE_TARGETS, ...TAURI_TARGETS].map((entry) => entry.target);
+const NAMED_IDS = [...DEFAULT_IDS, INTEL_GPU_TARGET.target];
 
 /**
  * Selects targets from a comma or whitespace separated list. `all` (or an empty selection,
- * as on a schedule) selects every target; `core` and `tauri` select a whole group.
+ * as on a schedule) selects the default targets; `core` and `tauri` select a whole group.
+ * The focused Intel GPU target is selected only by its id.
  */
 export function selectTargets(selection = 'all') {
   const tokens = String(selection ?? '')
@@ -64,25 +68,29 @@ export function selectTargets(selection = 'all') {
     .filter(Boolean);
   const wanted = new Set();
   for (const token of tokens.length === 0 ? ['all'] : tokens) {
-    if (token === 'all') ALL_IDS.forEach((id) => wanted.add(id));
+    if (token === 'all') DEFAULT_IDS.forEach((id) => wanted.add(id));
     else if (token === 'core') CORE_TARGETS.forEach(({ target }) => wanted.add(target));
     else if (token === 'tauri') TAURI_TARGETS.forEach(({ target }) => wanted.add(target));
-    else if (ALL_IDS.includes(token)) wanted.add(token);
-    else throw new Error(`Unknown platform target "${token}". Use all, core, tauri, or one of: ${ALL_IDS.join(', ')}`);
+    else if (NAMED_IDS.includes(token)) wanted.add(token);
+    else
+      throw new Error(`Unknown platform target "${token}". Use all, core, tauri, or one of: ${NAMED_IDS.join(', ')}`);
   }
   const core = CORE_TARGETS.filter(({ target }) => wanted.has(target));
   const tauri = TAURI_TARGETS.filter(({ target }) => wanted.has(target));
-  return { core, tauri };
+  const intelGpu = wanted.has(INTEL_GPU_TARGET.target) ? [INTEL_GPU_TARGET] : [];
+  return { core, tauri, intelGpu };
 }
 
 /** The `GITHUB_OUTPUT` lines for the plan job. An empty group is skipped, never an empty matrix. */
 export function planOutputs(selection) {
-  const { core, tauri } = selectTargets(selection);
+  const { core, tauri, intelGpu } = selectTargets(selection);
   return [
     `core=${JSON.stringify({ include: core })}`,
     `has_core=${core.length > 0}`,
     `tauri=${JSON.stringify({ include: tauri })}`,
     `has_tauri=${tauri.length > 0}`,
+    `intel_gpu=${JSON.stringify({ include: intelGpu })}`,
+    `has_intel_gpu=${intelGpu.length > 0}`,
   ];
 }
 

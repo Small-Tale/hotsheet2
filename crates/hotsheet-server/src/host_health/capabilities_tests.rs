@@ -111,6 +111,57 @@ fn hs2_zy4z4g_gpu_vendors_from_pci_ids_and_windows_adapters() {
 }
 
 #[test]
+fn hs2_tnv95e_decodes_intel_mac_pci_display_properties() {
+    let vga = Some([0x00, 0x00, 0x03, 0x00]);
+    let display_3d = Some([0x00, 0x02, 0x03, 0x00]);
+    for (class_code, vendor_id, expected) in [
+        (vga, [0x86, 0x80, 0, 0], Some(Some("intel"))),
+        (display_3d, [0x02, 0x10, 0, 0], Some(Some("amd"))),
+        (vga, [0xde, 0x10, 0, 0], Some(Some("nvidia"))),
+        (vga, [0xad, 0x15, 0, 0], Some(None)),
+        (vga, [0x86, 0x80, 1, 0], None),
+    ] {
+        assert_eq!(
+            mac_pci_display_vendor(class_code, || Some(vendor_id)),
+            expected
+        );
+    }
+    let network = Some([0x00, 0x00, 0x02, 0x00]);
+    assert_eq!(
+        mac_pci_display_vendor(network, || panic!("non-display property lookup")),
+        Some(None)
+    );
+    assert_eq!(
+        mac_pci_display_vendor(None, || panic!("unknown class property")),
+        None
+    );
+    assert_eq!(mac_pci_display_vendor(vga, || None), None);
+}
+
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[test]
+fn hs2_tnv95e_reads_the_live_pci_registry_on_an_intel_mac() {
+    let facts = platform_facts();
+    if macos::sysctl_u32("sysctl.proc_translated") == Some(1) {
+        assert_eq!(facts.arch.as_deref(), Some("arm64"));
+        assert_eq!(
+            facts.gpu,
+            Some(GpuCapability::from_vendors(["apple".into()]))
+        );
+        return;
+    }
+    assert_eq!(facts.arch.as_deref(), Some("x86_64"));
+    // A guest may expose a virtual display. Its readable registry can report known absence.
+    let gpu = facts
+        .gpu
+        .expect("the Intel PCI registry should be readable");
+    eprintln!(
+        "Intel macOS guest PCI GPU capability: {}",
+        serde_json::to_string(&gpu).unwrap()
+    );
+}
+
+#[test]
 fn hs2_zy4z4g_linux_gpu_reads_drm_cards_and_the_nvidia_node() {
     let root = tempfile::tempdir().unwrap();
     let drm = root.path().join("drm");

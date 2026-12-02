@@ -59,6 +59,32 @@ test('HS2-31RGRK never emits an empty matrix', () => {
   assert.match(workflow, /if: needs\.plan\.outputs\.has_tauri == 'true'/);
 });
 
+test('HS2-TNV95E selects the focused Intel GPU job only by its explicit id', () => {
+  for (const [selection, core, tauri] of [
+    ['all', 5, 5],
+    ['core', 5, 0],
+    ['tauri', 0, 5],
+    ['', 5, 5],
+    [undefined, 5, 5],
+  ]) {
+    const planned = selectTargets(selection);
+    assert.equal(planned.core.length, core, selection);
+    assert.equal(planned.tauri.length, tauri, selection);
+    assert.deepEqual(planned.intelGpu, [], selection);
+    assert.ok(planOutputs(selection).includes('has_intel_gpu=false'), selection);
+  }
+  const intel = [{ target: 'macos-intel-gpu', runner: 'macos-26-intel' }];
+  assert.deepEqual(selectTargets('macos-intel-gpu'), { core: [], tauri: [], intelGpu: intel });
+  assert.deepEqual(selectTargets('all,macos-intel-gpu').intelGpu, intel);
+  assert.ok(planOutputs('macos-intel-gpu').includes('has_intel_gpu=true'));
+  assert.ok(planOutputs('macos-intel-gpu').includes(`intel_gpu=${JSON.stringify({ include: intel })}`));
+
+  const job = workflow.slice(workflow.indexOf('\n  intel-gpu:'), workflow.indexOf('\n  core:'));
+  assert.match(job, /if: needs\.plan\.outputs\.has_intel_gpu == 'true'/);
+  assert.match(job, /test "\$\(uname -m\)" = x86_64/);
+  assert.match(job, /--success-output immediate -E 'test\(hs2_tnv95e\)'/);
+});
+
 test('HS2-31RGRK keeps the platform workflow out of the per-commit CI gate', () => {
   assert.match(workflow, /^name: Platforms$/m, 'scripts/ci-gate.mjs counts only the CI workflow');
   const triggers = workflow.slice(workflow.indexOf('\non:'), workflow.indexOf('\npermissions:'));
@@ -191,7 +217,7 @@ test('HS2-HK3RMC sends rav1e ARM assembly to the same verified clang-cl in both 
 
 test('HS2-31RGRK reports every target separately without masking failures', () => {
   assert.equal(workflow.match(/fail-fast: false/g)?.length, 2);
-  assert.equal(workflow.match(/name: \$\{\{ matrix\.target \}\}/g)?.length, 2, 'stable job names for HS2-C6P32J');
+  assert.equal(workflow.match(/name: \$\{\{ matrix\.target \}\}/g)?.length, 3, 'stable job names for HS2-C6P32J');
   assert.doesNotMatch(workflow, /^\s*continue-on-error:/m, 'a known-failing target reports red');
   assert.match(workflow, /node scripts\/platform-matrix\.mjs --targets "\$TARGETS"/);
 });

@@ -5689,6 +5689,11 @@ hs2_86mk1y` drives a `/bin/sh` stand-in through `run_trigger` and the real
 
 ### Machine capabilities and step requirements (HS2-ZY4Z4G)
 
+- `crates/hotsheet-server/src/host_health/capabilities_tests.rs # hs2_tnv95e_decodes_intel_mac_pci_display_properties`
+  covers I/O registry display-class and vendor data for Intel, AMD, NVIDIA and virtual
+  adapters, invalid fields, and non-display devices. The companion Intel-only
+  `hs2_tnv95e_reads_the_live_pci_registry_on_an_intel_mac` exercises the native reader
+  when the tests run on Intel macOS.
 - `capabilities_tests.rs` (core) matches every requirement kind (`os`, `arch`, `tools`,
   `toolchains`, `min_memory_gb` with its tolerance boundary, `gpu` any or by vendor)
   in each state (met, unmet, unknown), several misses in their fixed order, an older

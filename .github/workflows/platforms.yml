@@ -44,6 +44,8 @@ jobs:
       has_core: ${{ steps.plan.outputs.has_core }}
       tauri: ${{ steps.plan.outputs.tauri }}
       has_tauri: ${{ steps.plan.outputs.has_tauri }}
+      intel_gpu: ${{ steps.plan.outputs.intel_gpu }}
+      has_intel_gpu: ${{ steps.plan.outputs.has_intel_gpu }}
     steps:
       - uses: actions/checkout@v4
 
@@ -52,6 +54,30 @@ jobs:
         env:
           TARGETS: ${{ inputs.targets || 'all' }}
         run: node scripts/platform-matrix.mjs --targets "$TARGETS"
+
+  intel-gpu:
+    name: ${{ matrix.target }}
+    needs: plan
+    if: needs.plan.outputs.has_intel_gpu == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      matrix: ${{ fromJSON(needs.plan.outputs.intel_gpu) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Confirm the Intel host and install the pinned toolchain
+        run: |
+          test "$(uname -m)" = x86_64
+          rustup show
+
+      - uses: taiki-e/install-action@nextest
+
+      - name: Install native build dependencies
+        run: brew install dav1d meson ninja nasm pkgconf
+
+      - name: Verify the PCI registry on the Intel guest and run the vendor fixtures
+        run: cargo nextest run --locked -p hotsheet-server --lib --retries 0 --success-output immediate -E 'test(hs2_tnv95e)'
 
   core:
     name: ${{ matrix.target }}

@@ -300,12 +300,18 @@ a GPU, an AI tool or a toolchain. `CapacitySource::capabilities` reads it; the r
 ten minutes, or until the machine owner declares other toolchains. It is taken only when a
 capacity request asks, never on a timer and never once per request.
 
-| Value        | macOS                                         | Linux                                                     | Windows                                                                                  |
-| ------------ | --------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| OS version   | `sysctl kern.osproductversion`                | `VERSION_ID` and `ID` of `/etc/os-release`                | `CurrentMajorVersionNumber.CurrentMinorVersionNumber.CurrentBuildNumber` in the registry |
-| Architecture | `hw.optional.arm64`, so Rosetta reads `arm64` | the build's architecture                                  | `IsWow64Process2`, so an emulated x64 server reads `arm64`                               |
-| CPU model    | `sysctl machdep.cpu.brand_string`             | `model name` (or `Model`) in `/proc/cpuinfo`              | `ProcessorNameString` in the registry                                                    |
-| GPU          | Apple silicon: `apple`; an Intel Mac: unknown | PCI vendor of each `/sys/class/drm/cardN`, `/dev/nvidia0` | `ProviderName` and `DriverDesc` of each display-adapter class key                        |
+| Value        | macOS                                                                        | Linux                                                     | Windows                                                                                  |
+| ------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| OS version   | `sysctl kern.osproductversion`                                               | `VERSION_ID` and `ID` of `/etc/os-release`                | `CurrentMajorVersionNumber.CurrentMinorVersionNumber.CurrentBuildNumber` in the registry |
+| Architecture | Native ARM or `hw.optional.arm64`, so Rosetta reads `arm64`                  | the build's architecture                                  | `IsWow64Process2`, so an emulated x64 server reads `arm64`                               |
+| CPU model    | `sysctl machdep.cpu.brand_string`                                            | `model name` (or `Model`) in `/proc/cpuinfo`              | `ProcessorNameString` in the registry                                                    |
+| GPU          | Apple silicon: `apple`; Intel Mac: PCI display vendors from the I/O registry | PCI vendor of each `/sys/class/drm/cardN`, `/dev/nvidia0` | `ProviderName` and `DriverDesc` of each display-adapter class key                        |
+
+On Intel Macs the server reads PCI display-class properties through IOKit without spawning a
+command. An unreadable registry gives an unknown GPU capability (HS2-TNV95E).
+The Platforms target `macos-intel-gpu` runs the live Intel test and vendor fixtures when named
+explicitly. The hosted VM test verifies the native Intel path and reports the guest-visible
+capability. A run on Intel Mac hardware can verify detection of its physical GPU.
 
 Virtual display adapters (virtio, VMware, QEMU, QXL, VirtualBox, Hyper-V, Parallels, the
 Microsoft basic adapter) are not GPUs. AI tools are the detected drivable plugins; toolchains are
