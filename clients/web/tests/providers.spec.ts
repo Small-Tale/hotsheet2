@@ -12470,7 +12470,20 @@ test('responds to feedback choices embedded in the ticket description', async ({
   await details.getByRole('textbox', { name: 'Feedback response' }).fill('This matches the exported design.');
   await readerSurface.screenshot({ path: 'target/visual-captures/hs2-11n1wj-details-feedback-reader-wide.png' });
   await page.setViewportSize({ width: 940, height: 844 });
-  await readerSurface.screenshot({ path: 'target/visual-captures/hs2-11n1wj-details-feedback-reader-narrow.png' });
+  // HS2-QVYVA4: 940px is below the 1024px breakpoint, so the desktop dialog gives way to the compact
+  // NavStack. Wait for the dialog and the stack transition to finish, then capture the settled phone
+  // reader rather than the outgoing node.
+  const phoneSurface = phoneTopReader(page).locator('.ticket-info-panel__details-surface[data-feedback-needed="true"]');
+  await expect(page.locator('dialog[data-reader-dialog]')).toHaveCount(0);
+  await expect(phoneStack(page).locator('[data-nav-exiting], [data-nav-chrome-copy]')).toHaveCount(0);
+  await expect(phoneSurface).toBeVisible();
+  await expect(phoneSurface.getByRole('textbox', { name: 'Feedback response' })).toHaveValue(
+    'This matches the exported design.',
+  );
+  await expect(
+    phoneSurface.getByRole('grid', { name: 'Feedback Choices' }).locator('[data-component="content-item"]').nth(1),
+  ).toHaveAttribute('aria-selected', 'true');
+  await phoneSurface.screenshot({ path: 'target/visual-captures/hs2-11n1wj-details-feedback-reader-narrow.png' });
   // The response editor is NoteCard's exported NoteEditor composed by the panel (HS2-3X404M); it keeps
   // both actions inside the surface at phone width.
   await page.setViewportSize({ width: 390, height: 844 });
