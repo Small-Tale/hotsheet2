@@ -32,10 +32,47 @@ pub fn resolve_backend(
     Ok(crate::config::resolve(home, None, namespace)?.backend)
 }
 
-/// HS2-YDZAFH: every namespace this machine's claim backend keeps state for, sorted.
-/// Namespaces are machine-scoped, so the machine backend answers for all of them.
-pub fn held_namespaces(home: &Path) -> Result<Vec<Namespace>, ClaimError> {
-    LocalBackend::machine(home).namespaces()
+/// HS2-YDZAFH: every namespace with claim state that a session in `project` (or the machine
+/// alone, for `None`) can see, sorted and without duplicates.
+///
+/// HS2-THCDVM: the machine's local backend answers only for unbound namespaces. Every
+/// namespace bound in the machine or project registry is included as well, with whatever else
+/// the configured backend serving it reports, so a project-scoped or remote backend is never
+/// left out. A configured backend that cannot be enumerated still contributes its bound
+/// namespaces; reading those then reports its offline policy.
+pub fn held_namespaces(home: &Path, project: Option<&Path>) -> Result<Vec<Namespace>, ClaimError> {
+    let mut names: std::collections::BTreeSet<Namespace> = LocalBackend::machine(home)
+        .namespaces()?
+        .into_iter()
+        .collect();
+    let registries = hotsheet_ticketing::claim_backends::Registries::load(home, project)
+        .map_err(crate::config::registry_error)?;
+    let bound = registries.machine.namespaces.iter().chain(
+        registries
+            .project
+            .iter()
+            .flat_map(|(_, registry)| registry.namespaces.iter()),
+    );
+    let mut enumerated = std::collections::BTreeSet::new();
+    for binding in bound {
+        let Ok(namespace) = Namespace::parse(&binding.namespace) else {
+            continue;
+        };
+        names.insert(namespace.clone());
+        let Ok(resolved) = crate::config::resolve(home, project, &namespace) else {
+            continue;
+        };
+        let backend = resolved.configuration.unwrap_or_default();
+        if enumerated.insert((
+            backend,
+            resolved.binding_scope.map(|scope| format!("{scope:?}")),
+        )) {
+            if let Ok(more) = resolved.backend.namespaces() {
+                names.extend(more);
+            }
+        }
+    }
+    Ok(names.into_iter().collect())
 }
 
 /// The live claim on `<namespace>/<resource>`, if any, without acquiring it. A scheduler
@@ -235,9 +272,10 @@ impl ClaimService {
         self.backend(namespace)?.list(namespace)
     }
 
-    /// HS2-YDZAFH: every namespace with state on this machine.
+    /// HS2-YDZAFH: every namespace with state this service can see (HS2-THCDVM: its
+    /// project's bindings included).
     pub fn namespaces(&self) -> Result<Vec<Namespace>, ClaimError> {
-        held_namespaces(&self.home)
+        held_namespaces(&self.home, self.project.as_deref())
     }
 
     fn status_json(&self, target: &ResourceRef, claim: Option<Claim>) -> Result<Value, ClaimError> {

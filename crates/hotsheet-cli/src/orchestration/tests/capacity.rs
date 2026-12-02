@@ -1138,7 +1138,10 @@ fn hs2_ydzafh_an_unnamed_capacity_read_lists_every_held_claim_or_none_at_all() {
         ) -> bool {
             true
         }
-        fn namespaces(&self) -> Result<Vec<String>, ClaimsUnreachable> {
+        fn namespaces(
+            &self,
+            _: Option<&std::path::Path>,
+        ) -> Result<Vec<String>, ClaimsUnreachable> {
             match self.names {
                 Some(count) => Ok((0..count).map(|n| format!("ns{n}")).collect()),
                 None => Err(ClaimsUnreachable {

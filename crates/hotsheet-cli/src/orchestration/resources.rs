@@ -104,7 +104,7 @@ pub trait ClaimSource: Send + Sync {
     /// HS2-YDZAFH: every namespace with claim state on this machine. A source that
     /// cannot enumerate answers unreachable, so a capacity read that named no namespace
     /// reports its claims as unknown rather than as none.
-    fn namespaces(&self) -> Result<Vec<String>, ClaimsUnreachable> {
+    fn namespaces(&self, _project: Option<&Path>) -> Result<Vec<String>, ClaimsUnreachable> {
         Err(ClaimsUnreachable {
             offline: OfflinePolicy::FailClosed,
         })
@@ -166,8 +166,8 @@ impl ClaimSource for MachineClaims {
             .collect())
     }
 
-    fn namespaces(&self) -> Result<Vec<String>, ClaimsUnreachable> {
-        hotsheet_resource_claims::held_namespaces(&self.home)
+    fn namespaces(&self, project: Option<&Path>) -> Result<Vec<String>, ClaimsUnreachable> {
+        hotsheet_resource_claims::held_namespaces(&self.home, project)
             .map(|names| names.iter().map(|name| name.as_str().to_owned()).collect())
             .map_err(|_| ClaimsUnreachable {
                 offline: OfflinePolicy::FailClosed,

@@ -1397,7 +1397,9 @@ estimated in its place.
   started inside the checkout.
 - **Claims** are reported for the namespaces the caller names with `claim_namespaces`
   (at most eight). Without a name, every namespace with claim state on the machine is
-  enumerated (`ClaimBackend::namespaces`, HS2-YDZAFH) and `claim_namespaces` lists the
+  enumerated (`ClaimBackend::namespaces`, HS2-YDZAFH), together with every namespace the
+  machine or the hosted checkout's project binds to a configured backend and whatever that
+  backend reports (HS2-THCDVM), and `claim_namespaces` lists the
   ones covered, so `claims` is every held claim, an empty list when none is held. More
   than 64 namespaces, or a claim source that cannot enumerate, reads as `null`, never
   a partial list. When a named namespace's
@@ -4804,8 +4806,9 @@ namespace the project does not bind). The hosted resource wait
 (`/target-resource-wait`) waits in that backend, and a release watch on this machine
 waits in the backend of the first active target checkout here whose project binds
 the namespace, else the machine's. A claim of the same name in the machine's backend
-is not the project's. A capacity read that names no namespace still enumerates the
-machine's claim state only (HS2-YDZAFH); ready work always names its namespaces.
+is not the project's. A capacity read that names no namespace enumerates the machine's
+claim state and every namespace bound in the machine or hosted project registry
+(HS2-YDZAFH, HS2-THCDVM); ready work always names its namespaces.
 
 ### Reading contention
 

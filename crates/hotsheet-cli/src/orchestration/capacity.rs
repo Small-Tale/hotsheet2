@@ -265,11 +265,12 @@ impl OrchestrationRuntime {
     /// is named, every namespace with claim state on this machine. `None` when they
     /// cannot be enumerated or there are more than [`MAX_ENUMERATED_NAMESPACES`]: the
     /// claims are then unknown, never a partial list.
-    fn claim_scope(&self, named: &[String]) -> Result<Vec<String>, OfflinePolicy> {
+    fn claim_scope(&self, named: &[String], project: &Path) -> Result<Vec<String>, OfflinePolicy> {
         if !named.is_empty() {
             return Ok(named.to_vec());
         }
-        match self.claims.namespaces() {
+        // HS2-THCDVM: as a session in the hosted checkout sees them, its project's bindings too.
+        match self.claims.namespaces(Some(project)) {
             Ok(all) if all.len() <= MAX_ENUMERATED_NAMESPACES => Ok(all),
             Ok(_) => Err(OfflinePolicy::FailClosed),
             Err(unreachable) => Err(unreachable.offline),
@@ -324,7 +325,7 @@ impl OrchestrationRuntime {
     ) -> Result<CapacitySnapshot, OrchestrationError> {
         let checkout = self.owner(checkout_id)?;
         // HS2-YDZAFH: with no namespace named, every held claim of this machine.
-        let (scope, read) = match self.claim_scope(namespaces) {
+        let (scope, read) = match self.claim_scope(namespaces, Path::new(&checkout.root)) {
             Ok(scope) if scope.is_empty() => (
                 scope,
                 ClaimsRead {

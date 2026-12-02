@@ -245,3 +245,58 @@ fn hs2_jjwesd_test_reports_reachability_and_the_missing_key_steps() {
     assert_eq!(report.key_present, Some(false));
     assert_eq!(*denied.0.borrow(), 1);
 }
+
+/// HS2-THCDVM: the namespaces a capacity read enumerates include every bound namespace, not
+/// only the machine's local backend: a project-scoped local backend's claims, a namespace
+/// bound to a remote configuration that cannot be reached, and the machine's own unbound
+/// claims. A machine-only read leaves the project's bindings out.
+#[test]
+fn hs2_thcdvm_held_namespaces_cover_project_and_remote_bindings() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let project = dir.path().join("project");
+    Scope::Machine { home: home.clone() }
+        .update(|r| {
+            r.upsert_configuration(keyed("shared"))?;
+            r.bind_namespace("remote-pool", "shared");
+            Ok(())
+        })
+        .unwrap();
+    Scope::Project {
+        root: project.clone(),
+    }
+    .update(|r| {
+        r.upsert_configuration(local("box"))?;
+        r.bind_namespace("vm", "box");
+        Ok(())
+    })
+    .unwrap();
+    let take = |service: ClaimService, target: &str| {
+        service
+            .acquire(
+                &ResourceRef::parse(target).unwrap(),
+                Duration::from_secs(60),
+                None,
+                &BTreeMap::new(),
+            )
+            .unwrap();
+    };
+    take(ClaimService::new(&home), "solo/one");
+    take(ClaimService::new(&home).with_project(&project), "vm/runner");
+    let names = |project: Option<&Path>| -> Vec<String> {
+        crate::held_namespaces(&home, project)
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().to_owned())
+            .collect()
+    };
+    assert_eq!(names(Some(&project)), ["remote-pool", "solo", "vm"]);
+    assert_eq!(names(None), ["remote-pool", "solo"]);
+    assert_eq!(
+        ClaimService::new(&home)
+            .with_project(&project)
+            .namespaces()
+            .unwrap(),
+        [ns("remote-pool"), ns("solo"), ns("vm")]
+    );
+}
