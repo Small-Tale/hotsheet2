@@ -156,6 +156,8 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     projectRestoreFailures = signal<ProjectRestoreFailure[]>([]),
     selectedProjectRestoreRoot = signal('');
   const projectsPendingActivation = new Set<string>();
+  /** HS2-A3J61P: projects whose `openProject` is still in flight; that open activates them. */
+  const projectsOpening = new Set<string>();
   /** Remembered startup position of each restored project, for out-of-order registration. */
   const restoreRanks = new Map<string, number>();
 
@@ -347,12 +349,15 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     unhealthyServerRecovery.value = undefined;
     if (reportError) error.value = '';
     const selectionAtStart = dependencies.projectSelectionGeneration?.();
+    let openingId: string | undefined;
     try {
       const opened = await openProjectFetch(root, ticketStore);
       if (!opened.ok) {
         unhealthyServerRecovery.value = opened.recovery;
         throw new Error(opened.error);
       }
+      openingId = opened.project.id;
+      projectsOpening.add(openingId);
       await wireOpenedProject(root, opened);
       // A retried tab that followed a relocated checkout forgets its old root (HS2-86ES0B).
       if (remember || opened.project.root !== root)
@@ -378,6 +383,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       if (reportError) error.value = message;
       return false;
     } finally {
+      if (openingId) projectsOpening.delete(openingId);
       loading.value = false;
     }
   }
@@ -1642,6 +1648,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     projectRestoreFailures,
     selectedProjectRestoreRoot,
     projectsPendingActivation,
+    isProjectOpening: (projectId: string) => projectsOpening.has(projectId),
     /** A restored project's remembered startup position, when it was registered by startup restore. */
     projectRestoreRank: (id: string) => restoreRanks.get(id),
     hs1SourceIdentity,

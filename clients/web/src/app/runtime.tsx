@@ -321,6 +321,7 @@ import {
   wireRemoteReconnectWakeups,
 } from '../remote-projects/reconnect';
 import { remoteFailureKind, remoteFailureText } from '../remote-session-lifetime';
+import { remoteTabToReveal } from '../remote-tab-reveal';
 import { createRenderMetrics } from '../render-metrics';
 import { computeServerBusyBarCount, serverBusy, serverBusyMessage } from '../server-busy';
 import { parseGuidanceSourceUpdates } from '../server-response-parsers';
@@ -1649,6 +1650,7 @@ export async function startHotSheetWebClient() {
     projectRestoreFailures,
     selectedProjectRestoreRoot,
     projectsPendingActivation,
+    isProjectOpening,
     projectRestoreRank,
     hs1SourceIdentity,
     retainProjectRestoreFailure,
@@ -1724,11 +1726,17 @@ export async function startHotSheetWebClient() {
   });
   /** With no local project to show, reveal the first remote tab instead of the empty application. */
   function revealRemoteTabWhenIdle() {
-    if (!localProjectRestoreSettled || selectedProjectId.value || selectedProjectRestoreRoot.value) return;
-    const opened = projects.value.at(0),
-      placeholder = remoteReconnect.placeholders.value.at(0);
-    if (opened) void activateOpenedProject(opened);
-    else if (placeholder) selectProjectTab(remotePlaceholderTabId(placeholder.id));
+    // HS2-A3J61P: a project still opening is activated by its own open, never twice.
+    const reveal = remoteTabToReveal({
+      restoreSettled: localProjectRestoreSettled,
+      selectedProjectId: selectedProjectId.value,
+      selectedRestoreRoot: selectedProjectRestoreRoot.value,
+      projects: projects.value,
+      opening: isProjectOpening,
+      placeholderIds: remoteReconnect.placeholders.value.map((placeholder) => placeholder.id),
+    });
+    if (reveal?.kind === 'project') void activateOpenedProject(reveal.project);
+    else if (reveal) selectProjectTab(remotePlaceholderTabId(reveal.placeholderId));
   }
   // Each opened remote tab's machine name, kept per device so its placeholder is named the same way
   // next time, before the host answers (HS2-GN0WKS).
