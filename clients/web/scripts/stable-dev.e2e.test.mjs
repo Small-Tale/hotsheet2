@@ -67,6 +67,20 @@ function captureChildOutput(child) {
   return () => output;
 }
 
+/**
+ * HS2-X72YSJ: the bounded end of the isolated machine server's log. The case's cleanup deletes
+ * the home that holds it, so a failed project open quotes it first: the bridge's error already
+ * names the startup phase, exit status and elapsed time, and the log adds the server's own cause.
+ */
+async function serverLogTail(home, maxBytes = 4096) {
+  try {
+    const text = await readFile(resolve(home, 'logs/server.log'), 'utf8');
+    return text.length > maxBytes ? `…${text.slice(-maxBytes)}` : text || '(empty)';
+  } catch (error) {
+    return `(unreadable: ${error.code ?? error.message})`;
+  }
+}
+
 async function stopChild(child, { forceAfterMs = 10_000 } = {}) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((resolveExit) => child.once('exit', resolveExit));
@@ -299,7 +313,15 @@ it.concurrent(
         body: JSON.stringify({ root: project }),
       });
       const session = await opened.json();
-      expect(opened.status, JSON.stringify(session)).toBe(201);
+      const openFailure =
+        opened.status === 201
+          ? JSON.stringify(session)
+          : [
+              JSON.stringify(session),
+              `server log tail:\n${await serverLogTail(home)}`,
+              `stable-dev output tail:\n${output().slice(-4096)}`,
+            ].join('\n');
+      expect(opened.status, openFailure).toBe(201);
       expect(session.needsHs1Migration).toBe(true);
       // The dialog the reviewer captured (HS2-P2W5D7) no longer shows a spawn error after
       // "Import project": the job starts and the page reports the import's own progress or outcome.
