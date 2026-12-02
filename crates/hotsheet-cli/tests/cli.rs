@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 
 #[path = "../../test-support/first_launch.rs"]
 mod first_launch;
+#[path = "../../test-support/process_home.rs"]
+mod process_home;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -3840,11 +3842,8 @@ use std::os::unix::fs::PermissionsExt;
 
 fn hs(dir: &Path) -> Command {
     static HOME: OnceLock<std::path::PathBuf> = OnceLock::new();
-    let home = HOME.get_or_init(|| {
-        let path = std::env::temp_dir().join(format!("hotsheet-cli-tests-{}", std::process::id()));
-        std::fs::create_dir_all(&path).unwrap();
-        path
-    });
+    // HS2-RMHAJR: removed when the test process exits.
+    let home = HOME.get_or_init(|| process_home::process_home("hotsheet-cli-tests-"));
     let mut cmd = Command::new(workspace_bin::path("hotsheet-cli"));
     // An ambient actor role (HS2-RD4M29) must not change unrelated tests' behavior.
     cmd.arg("--test-fixture-credentials")
@@ -3854,6 +3853,68 @@ fn hs(dir: &Path) -> Command {
         .arg("-C")
         .arg(dir);
     cmd
+}
+
+/// HS2-RMHAJR: one ordinary CLI command through [`hs`], run alone in a child process by
+/// [`hs2_rmhajr_a_test_process_removes_its_cli_home_at_exit`].
+#[test]
+fn hs2_rmhajr_probe_runs_one_cli_command() {
+    let root = tempfile::tempdir().unwrap();
+    hs(root.path()).arg("init").assert().success();
+}
+
+/// HS2-RMHAJR: a test process leaves no `hotsheet-cli-tests-<pid>` home behind, and a stale
+/// one from a killed process is swept while a fresh one is kept.
+#[cfg(unix)]
+#[test]
+fn hs2_rmhajr_a_test_process_removes_its_cli_home_at_exit() {
+    let temp = tempfile::tempdir().unwrap();
+    let homes = || {
+        std::fs::read_dir(temp.path())
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("hotsheet-cli-tests-")
+            })
+            .count()
+    };
+    let probe = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "hs2_rmhajr_probe_runs_one_cli_command",
+            "--test-threads",
+            "1",
+        ])
+        .env("TMPDIR", temp.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&probe.stdout);
+    assert!(
+        probe.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&probe.stderr)
+    );
+    assert!(stdout.contains("1 passed"), "the probe ran: {stdout}");
+    assert_eq!(homes(), 0, "the probe's home was removed at exit");
+
+    let stale = temp.path().join("hotsheet-cli-tests-1");
+    let fresh = temp.path().join("hotsheet-cli-tests-2");
+    let other = temp.path().join("hotsheet-cli-tests-keep");
+    for dir in [&stale, &fresh, &other] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let later = std::time::SystemTime::now() + process_home::STALE_AFTER;
+    std::fs::File::open(&fresh)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    process_home::sweep_stale(temp.path(), "hotsheet-cli-tests-", later);
+    assert!(!stale.exists(), "a home older than the bound is swept");
+    assert!(fresh.exists(), "a recent home is kept");
+    assert!(other.exists(), "only <prefix><pid> names are touched");
 }
 
 #[test]

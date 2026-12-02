@@ -624,6 +624,8 @@ describe('the real app served by stable dev', () => {
         const capturePath = resolve(captureDir, 'hs2-8jv12r-stable-client-after.png');
         const screenshotBytes = await page.screenshot({ path: capturePath, fullPage: true });
         expect(await readFile(capturePath)).toEqual(screenshotBytes);
+        // HS2-RMHAJR: the capture only proves a full-page screenshot works; do not leave it.
+        await rm(captureDir, { recursive: true, force: true });
       } finally {
         await page.close();
       }

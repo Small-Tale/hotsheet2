@@ -3,6 +3,8 @@
 //! create, rename, ungroup, merge, and the explicit migration. Names live in the
 //! project's group registry, found from the working directory; a bare store takes ids.
 
+#[path = "../../test-support/process_home.rs"]
+mod process_home;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -53,12 +55,8 @@ fn project() -> Project {
 impl Project {
     fn cli(&self, cwd: &Path) -> Command {
         static HOME: OnceLock<PathBuf> = OnceLock::new();
-        let home = HOME.get_or_init(|| {
-            let path = std::env::temp_dir()
-                .join(format!("hotsheet-cli-group-tests-{}", std::process::id()));
-            std::fs::create_dir_all(&path).unwrap();
-            path
-        });
+        // HS2-RMHAJR: removed when the test process exits.
+        let home = HOME.get_or_init(|| process_home::process_home("hotsheet-cli-group-tests-"));
         let mut cmd = Command::new(workspace_bin::path("hotsheet-cli"));
         cmd.arg("--test-fixture-credentials")
             .current_dir(cwd)
