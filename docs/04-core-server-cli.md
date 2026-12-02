@@ -995,8 +995,10 @@ opening a store. The CLI and standalone migrator expose the same no-store probe 
 local host can verify each companion before using it for setup or migration. Each
 binary also has `--build-revision`, which reports only the embedded revision without
 hashing the source tree: the local host hashes the source once, through the first full
-probe, and then compares each remaining candidate's embedded revision with that result
-(HS2-7JGDCC). The
+probe of a current candidate, and then compares each remaining candidate's embedded
+revision with that result (HS2-7JGDCC). A stale candidate's source revision is not
+trusted, because a binary built in another worktree hashes that worktree's source root, so
+the next candidate runs its own full probe (HS2-02RXF1). The
 handshake reports the built and current source revisions plus
 `source_stale`; the client can therefore detect a detached server built before a
 dependency change without treating unrelated Git commits as staleness. Explicitly

@@ -137,18 +137,21 @@ export function releaseBinaryEnvironment(
   const debug = (name: string) => resolve(repositoryRoot, 'target/debug', executableName(name, platform));
   const chosen: Record<string, string> = {};
   let expectedRevision: string | undefined;
-  // HS2-7JGDCC: the binaries share one source tree, so it is hashed once. The first full probe
-  // learns the current source revision; every later candidate only reports its embedded one.
+  // HS2-7JGDCC: the binaries share one source tree, so it is hashed once. The first full probe of a
+  // current candidate learns the source revision; every later candidate only reports its embedded one.
   // Hashing per candidate (up to six) outlasted the probe timeout under a loaded gate.
+  // HS2-02RXF1: a stale candidate's source revision is not trusted. A binary built in another worktree
+  // hashes its own embedded source root, so caching that revision would reject the current binaries
+  // here; the next candidate runs its own full probe instead.
   let sourceRevision: string | undefined;
   const current = (path: string) => {
     if (sourceRevision !== undefined) {
       const built = inspect(path, false)?.build_revision;
       return built === sourceRevision ? built : undefined;
     }
-    const status = inspect(path, true);
-    if (typeof status?.source_revision === 'string') sourceRevision = status.source_revision;
-    return currentRevision(status);
+    const revision = currentRevision(inspect(path, true));
+    if (revision) sourceRevision = revision;
+    return revision;
   };
   for (const [variable, name] of Object.entries(HOST_BINARIES)) {
     if (nonBlank(environment[variable]) !== undefined) continue;

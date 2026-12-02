@@ -346,10 +346,56 @@ describe('release binaries for the production host (HS2-D2JQ9A)', () => {
       HOTSHEET_MIGRATE_BIN: debug('hotsheet-migrate'),
       HOT_SHEET_BUILD_REVISION: 'source-sha256:current',
     });
+    // The stale release server's source revision is not trusted (HS2-02RXF1), so the debug server
+    // runs the one full probe that the rest reuse.
     expect(probes).toEqual([
       [release('hotsheet-server'), true],
-      [debug('hotsheet-server'), false],
+      [debug('hotsheet-server'), true],
       [release('hotsheet-cli'), false],
+      [release('hotsheet-migrate'), false],
+      [debug('hotsheet-migrate'), false],
+    ]);
+  });
+
+  it('selects the current debug group past a stale release server from another worktree (HS2-02RXF1)', () => {
+    // The release server was built in another worktree: its full probe hashes that worktree's
+    // source root, which differs from this checkout's. Only the debug group matches this source.
+    const foreign = 'source-sha256:other-worktree',
+      local = 'source-sha256:current';
+    const builds = new Map([
+      [release('hotsheet-server'), 'source-sha256:older-other-worktree'],
+      [release('hotsheet-cli'), 'source-sha256:older-other-worktree'],
+      [release('hotsheet-migrate'), 'source-sha256:older-other-worktree'],
+      [debug('hotsheet-server'), local],
+      [debug('hotsheet-cli'), local],
+      [debug('hotsheet-migrate'), local],
+    ]);
+    const probes: Array<[string, boolean]> = [];
+    const selected = releaseBinaryEnvironment(
+      root,
+      {},
+      built('hotsheet-server', 'hotsheet-cli', 'hotsheet-migrate'),
+      (path, full) => {
+        probes.push([path, full]);
+        const build_revision = builds.get(path)!;
+        if (!full) return { build_revision };
+        const source_revision = path.includes('target/release') ? foreign : local;
+        return { build_revision, source_revision, source_stale: build_revision !== source_revision };
+      },
+    );
+    expect(selected).toEqual({
+      HOTSHEET_SERVER_BIN: debug('hotsheet-server'),
+      HOTSHEET_CLI_BIN: debug('hotsheet-cli'),
+      HOTSHEET_MIGRATE_BIN: debug('hotsheet-migrate'),
+      HOT_SHEET_BUILD_REVISION: local,
+    });
+    // The validated debug server establishes the revision; the remaining candidates read only their
+    // embedded revision, and the stale release companions are rejected by it.
+    expect(probes).toEqual([
+      [release('hotsheet-server'), true],
+      [debug('hotsheet-server'), true],
+      [release('hotsheet-cli'), false],
+      [debug('hotsheet-cli'), false],
       [release('hotsheet-migrate'), false],
       [debug('hotsheet-migrate'), false],
     ]);
