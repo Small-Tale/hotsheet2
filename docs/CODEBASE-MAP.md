@@ -1648,7 +1648,8 @@ and terminal outcomes through
 registry; it is separate from ticket-provider identity. Existing ticket claims remain
 authoritative. `coordination/assignment.rs` verifies direct reservations and their optional
 route evidence inside the coordinator. `coordination/eligibility.rs` checks ticket and worker
-eligibility for direct assignment and plan dispatch (HS2-DFGCY5).
+eligibility for direct assignment and plan dispatch (HS2-DFGCY5) and returns typed
+`CoordinationError::Conflict` refusals through their existing reservations (HS2-AJK66H).
 `dispatch/coordination_claims.rs` checks worker acceptance and recovery. All three ticket
 claim checks use full-precision timestamps after fresh reads. Integer mailbox availability
 and wake deadlines remain advisory (HS2-35R7M3).
