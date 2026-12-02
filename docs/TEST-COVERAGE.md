@@ -4861,6 +4861,10 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
   that start, and `clients/web/tests/orchestration-golden-path.spec.ts # HS2-2751D6`
   reads "An integrated commit waits on its CI gate" in the Integration section once the
   handoff is pushed.
+- HS2-QN8TCJ: `integrator_session_tests.rs # hs2_qn8tcj` gives two project homes
+  a single slot on one machine. The explicit home starts first. Clearing its
+  policy entry restores sorted Auto precedence, and the other home reports
+  machine refusal in both passes.
 - `tests/session_executor.rs # hs2_4jq41v` runs the real pass: three integrators whose
   role prompt fails are each wound down (the last with `replacements_exhausted`) and
   replaced, then no start for an hour with `integrator_unavailable` in the plan and a

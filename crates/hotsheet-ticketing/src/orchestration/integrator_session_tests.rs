@@ -260,6 +260,55 @@ fn hs2_4jq41v_workers_filling_the_cap_never_starve_the_integrator() {
 }
 
 #[test]
+fn hs2_qn8tcj_explicit_home_gets_the_last_machine_slot_before_auto_homes() {
+    let mut world = World::new(&[(1, 2), (2, 2)]);
+    world.policy.machine.max_sessions = 1;
+    let machine = world.targets[0]
+        .capacity
+        .as_ref()
+        .unwrap()
+        .server_id
+        .clone();
+    for target in &mut world.targets {
+        let capacity = target.capacity.as_mut().unwrap();
+        capacity.server_id.clone_from(&machine);
+        capacity.pool = Some(PoolState {
+            handoffs_pending: 1,
+            ..PoolState::default()
+        });
+    }
+    let assert_choice = |schedule: Schedule, winner, loser| {
+        let [start] = schedule.placements.as_slice() else {
+            panic!("expected one role start: {schedule:#?}");
+        };
+        assert_eq!(start.action, PlacementAction::Start);
+        assert_eq!(start.role, Some(SessionRole::Integrator));
+        assert_eq!(start.reason, PlacementReason::IntegratorStarted);
+        assert_eq!(start.target_id, target(winner));
+        assert_eq!(start.inputs.machine_sessions, Some(1));
+        assert_eq!(
+            schedule.roles_unplaced,
+            [RoleUnplaced {
+                target_id: target(loser),
+                role: SessionRole::Integrator,
+                reason: RoleBlocker::IntegratorNotStarted,
+                detail: Some(Blocker::MachineRefused.code().into()),
+                retry_at_ms: None,
+            }]
+        );
+    };
+
+    world.policy.placement.role_sessions = vec![TargetRoleSessions {
+        target_id: target(2),
+        roles: vec![RoleSessionKind::Integrator],
+    }];
+    assert_choice(world.now(), 2, 1);
+
+    world.policy.placement.role_sessions.clear();
+    assert_choice(world.now(), 1, 2);
+}
+
+#[test]
 fn hs2_4jq41v_opt_out_toggles_and_other_reasons_are_reported() {
     let mut world = World::new(&[(1, 3)]);
     pool(&mut world, 1, 0, false);
