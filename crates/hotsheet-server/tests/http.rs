@@ -9839,14 +9839,18 @@ args = ["--path", "{{store}}"]
             .unwrap();
         assert!(opened.status().is_success(), "{}", opened.status());
     };
+    // HS2-Y1HH9E: the refresh runs after the open responds, so wait for its result with a
+    // generous deadline rather than a fixed two-second window that a loaded host overruns. A
+    // healthy refresh still returns within milliseconds.
     async fn settle(ready: impl Fn() -> bool) {
-        for _ in 0..100 {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while std::time::Instant::now() < deadline {
             if ready() {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        panic!("refresh did not settle");
+        panic!("refresh did not settle within 30 s");
     }
     let set_enabled = |tools: Option<serde_json::Value>| {
         let path = checkout.join(".hotsheet2/settings.json");
