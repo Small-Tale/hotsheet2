@@ -28982,6 +28982,63 @@ test('keeps a composer cancelled during the first activation refresh closed when
   await expect(page.locator('input[name="new-ticket-title"]')).toBeFocused();
 });
 
+test('keeps a composer cancelled while the selected project reopens closed when its restore lands (HS2-SYAXYQ)', async ({
+  page,
+}) => {
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  const sessionKey = 'hotsheet.workspace.project-session.v1.demo-checkout',
+    storedSession = () =>
+      page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key) ?? 'null') as { composer: { open: boolean } } | null,
+        sessionKey,
+      );
+  const launcher = page.getByRole('button', { name: 'New ticket…' }),
+    composer = page.locator('[data-component="quick-ticket-composer"]');
+  // A saved session lets the startup activation restore and finish its parked composer intent, so
+  // nothing is pending when the selected project is opened again.
+  await launcher.click();
+  await expect.poll(async () => (await storedSession())?.composer.open).toBe(true);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(async () => (await storedSession())?.composer.open).toBe(false);
+  const relisted = ticketListLoaded(page);
+  await page.reload();
+  await relisted;
+  await expect(launcher).toBeVisible();
+  // Reopen the project that is already selected, holding its activation's custom-view refresh and
+  // with it the delayed session restore.
+  const held: Route[] = [];
+  await page.route(/\/project-api\/demo-checkout\/views$/, (route) => {
+    held.push(route);
+  });
+  await page.getByRole('button', { name: 'Add Project' }).click();
+  await page.getByRole('button', { name: 'Local Project' }).click();
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await launcher.click();
+  await expect(page.locator('input[name="new-ticket-title"]')).toBeFocused();
+  await expect.poll(async () => (await storedSession())?.composer.open).toBe(true);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(composer).toHaveAttribute('data-controlled-open', 'false');
+  await expect.poll(async () => (await storedSession())?.composer.open).toBe(false);
+  // Replay the load window in which the restore read the user's own open composer back, with a
+  // ticket selection that shows the restore ran.
+  await page.evaluate((key) => {
+    const session = JSON.parse(localStorage.getItem(key)!) as {
+      composer: { open: boolean };
+      selectedTicketSlugs: string[];
+    };
+    session.composer.open = true;
+    session.selectedTicketSlugs = ['HS2-DEMO01'];
+    localStorage.setItem(key, JSON.stringify(session));
+  }, sessionKey);
+  for (const route of held.splice(0)) await route.fulfill({ status: 404, body: '' });
+  await expect(page.getByRole('option', { name: /HS2-DEMO01/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(composer).toHaveAttribute('data-controlled-open', 'false');
+  await expect(composer).not.toHaveAttribute('open', '');
+  await page.unroute(/\/project-api\/demo-checkout\/views$/);
+});
+
 test('stages safe attachment drops from the collapsed and expanded new-ticket composer', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockProject(page);

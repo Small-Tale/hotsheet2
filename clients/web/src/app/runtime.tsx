@@ -1557,6 +1557,14 @@ export async function startHotSheetWebClient() {
     project: () => project(),
     rememberedProjectRoots: () => currentRememberedProjectRoots(),
     activateOpenProject,
+    captureComposerRestoreIntent: (projectId) => {
+      composerRestoreIntent.capture(
+        projectId,
+        projectActivationGeneration,
+        attachmentEpochs().composer,
+        loadProjectWorkspaceSession(localStorage, projectId)?.composer.open,
+      );
+    },
     projectSelectionGeneration: () => projectSelectionGeneration,
     loadPermissionAutomation,
     setPermissionAutomation: (projectId, automation) => {

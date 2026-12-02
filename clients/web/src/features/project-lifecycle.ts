@@ -69,6 +69,12 @@ export interface ProjectLifecycleDependencies {
   project: () => Project | undefined;
   rememberedProjectRoots: () => string[];
   activateOpenProject: (projectId: string) => ProjectActivation | undefined;
+  /**
+   * HS2-SYAXYQ: record the composer state for an activation of the already-selected project, as a
+   * switching activation does, so a delayed session restore cannot reopen a composer the user
+   * opened and cancelled during the refresh.
+   */
+  captureComposerRestoreIntent?: (projectId: string) => void;
   /** Bumped on every explicit project-tab selection, so an in-flight open can yield to it (HS2-YVBGW3). */
   projectSelectionGeneration?: () => number;
   loadPermissionAutomation: (project: Project) => Promise<PermissionAutomation>;
@@ -294,6 +300,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     if (selectedProjectId.value !== value.id) {
       if (!dependencies.activateOpenProject(value.id)) throw new Error('Could not activate the opened project.');
     } else {
+      dependencies.captureComposerRestoreIntent?.(value.id);
       saveActiveProjectRoot(localStorage, value.root);
       terminalDrawerSelected.value =
         localStorage.getItem(`hotsheet.project.${value.id}.terminal-drawer-selection`) || 'grid';
