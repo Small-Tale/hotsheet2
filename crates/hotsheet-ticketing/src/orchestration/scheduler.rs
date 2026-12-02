@@ -22,12 +22,12 @@ use super::contract::{bounded_text, valid_identifier, valid_token};
 use super::resources::ContentionLog;
 use super::storage::{Storage, decode};
 use super::{
-    AdmissionConfig, AdmissionOutcome, AdmissionReason, AdmissionRequest, CapacityEntry,
-    CapacitySnapshot, CapacityState, MAX_TARGETS, ModelUnresolved, ORCHESTRATION_VERSION,
-    OfflinePolicy, OrchestrationError, PolicyBody, PolicyDenial, PoolState, ProjectSites,
-    RequirementState, ResourceContention, ResourceState, RoleSessionKind, SelectionRequest,
-    SessionCount, SessionRole, SignalSupport, StepRequirements, TargetPolicy, UnreadableClaims,
-    UnreadableReason, decide_admission, requirement_misses, select,
+    AdmissionConfig, AdmissionDecision, AdmissionOutcome, AdmissionReason, AdmissionRequest,
+    Candidate, CapacityEntry, CapacitySnapshot, CapacityState, MAX_TARGETS, ModelUnresolved,
+    ORCHESTRATION_VERSION, OfflinePolicy, OrchestrationError, PolicyBody, PolicyDenial, PoolState,
+    ProjectSites, RequirementState, ResourceContention, ResourceState, RoleSessionKind, Selection,
+    SelectionRequest, SessionCount, SessionRole, SignalSupport, StepRequirements, TargetPolicy,
+    UnreadableClaims, UnreadableReason, decide_admission, requirement_misses, select,
 };
 
 /// One priority band, in points. Every other term is expressed against it.
@@ -1390,6 +1390,129 @@ fn check_site_resources<'a>(
     None
 }
 
+type SiteToolRefusal = (Blocker, String, Option<u64>);
+
+struct AdmittedSiteTool<'selection> {
+    candidate: &'selection Candidate,
+    model: Option<String>,
+    admission: AdmissionDecision,
+}
+
+/// Try the ordered worker tool accounts for a site, keeping the refusal that explains
+/// why none can start. Excluded account limits supply a wake only after no candidate
+/// reported a concrete refusal.
+fn admit_site_tool<'selection>(
+    cx: &SiteContext<'_, '_>,
+    target: &TargetPolicy,
+    snapshot: &CapacitySnapshot,
+    selection: &'selection Selection,
+    on_machine: u32,
+) -> Result<AdmittedSiteTool<'selection>, SiteToolRefusal> {
+    let item = cx.item;
+    let limits = cx.input.policy.machine_limits(cx.site);
+    let mut nearest: Option<SiteToolRefusal> = None;
+    for candidate in &selection.candidates {
+        let account = candidate.account.as_deref();
+        // A degraded account is tried by one session at a time.
+        if candidate.status.state == CapacityState::Degraded
+            && running(cx.load, &candidate.tool, account) > 0
+        {
+            nearest.get_or_insert((Blocker::NoTool, "probe_in_flight".into(), None));
+            continue;
+        }
+        // HS2-TH53NN: the preferred model goes with the preferred tool (or with any
+        // tool when none is preferred); another tool uses its own start model.
+        let preferred = item.model.clone().filter(|_| {
+            item.tool
+                .as_ref()
+                .is_none_or(|tool| tool == &candidate.tool)
+                && target
+                    .scope(&candidate.tool)
+                    .is_some_and(|scope| scope.allows(item.model.as_deref()))
+        });
+        let model = match preferred {
+            Some(model) => Some(model),
+            // HS2-0VTQFF: a pattern-only list resolves to the newest reported model
+            // it matches; none to resolve leaves this tool for the next candidate.
+            None => match start_model(target, &candidate.tool, Some(snapshot)) {
+                Ok(model) => model,
+                Err(unresolved) => {
+                    nearest = Some((Blocker::NoTool, unresolved.code().into(), None));
+                    continue;
+                }
+            },
+        };
+        let admission = decide_admission(
+            snapshot,
+            &AdmissionConfig::default(),
+            &AdmissionRequest {
+                tool: candidate.tool.clone(),
+                model: model.clone(),
+                sessions: on_machine + 1,
+                limits: Some(limits),
+            },
+        );
+        if admission.outcome == AdmissionOutcome::Accepted {
+            return Ok(AdmittedSiteTool {
+                candidate,
+                model,
+                admission,
+            });
+        }
+        let reason = admission.reason.unwrap_or(AdmissionReason::CapacityUnknown);
+        if reason == AdmissionReason::ToolSignedOut {
+            // HS2-ZRPZJJ: another allowed tool may be signed in there. The first
+            // signed-out tool is named, over a missing one: signing in is what a
+            // person can do.
+            if !nearest
+                .as_ref()
+                .is_some_and(|(_, detail, _)| is_signed_out_detail(detail))
+            {
+                nearest = Some((Blocker::NoTool, signed_out_detail(&candidate.tool), None));
+            }
+            continue;
+        }
+        if matches!(
+            reason,
+            AdmissionReason::ToolNotInstalled | AdmissionReason::ToolNotConfigured
+        ) {
+            if nearest
+                .as_ref()
+                .is_some_and(|(_, detail, _)| is_signed_out_detail(detail))
+            {
+                continue;
+            }
+            // Another allowed tool may be present on that machine.
+            nearest = Some((Blocker::NoTool, reason.code().into(), None));
+            continue;
+        }
+        nearest = Some((Blocker::MachineRefused, reason.code().into(), None));
+        break;
+    }
+    Err(nearest.unwrap_or_else(|| {
+        // Nothing was even a candidate: name the exclusion that ends soonest.
+        let limited = selection
+            .excluded
+            .iter()
+            .filter_map(
+                |excluded| match excluded.status.map(|status| status.state) {
+                    Some(CapacityState::Limited { until_ms }) => Some(until_ms),
+                    _ => None,
+                },
+            )
+            .min();
+        let detail = match (limited, selection.excluded.first()) {
+            (Some(_), _) => "limited".to_owned(),
+            (None, Some(first)) => serde_json::to_value(first.excluded)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "excluded".into()),
+            (None, None) => "no_tool_permitted".into(),
+        };
+        (Blocker::NoTool, detail, limited)
+    }))
+}
+
 /// HS2-9FKTB3: what one site would do with one step: every check the step names
 /// (provisional opt-in, requirements, resources on the site's machine, a free
 /// session, the policy, the site's cap, refusal backoff, cooldown, capacity, tool
@@ -1575,116 +1698,23 @@ fn try_site<'a>(cx: &SiteContext<'_, 'a>) -> SiteTry<'a> {
             None,
         );
     };
-    let limits = policy.machine_limits(site);
     let on_machine = cx
         .planned_machine
         .get(snapshot.server_id.as_str())
         .copied()
         .unwrap_or(0);
-    let mut nearest: Option<(Blocker, String, Option<u64>)> = None;
-    let mut placed = None;
-    for candidate in &selection.candidates {
-        let account = candidate.account.as_deref();
-        // A degraded account is tried by one session at a time.
-        if candidate.status.state == CapacityState::Degraded
-            && running(cx.load, &candidate.tool, account) > 0
-        {
-            nearest.get_or_insert((Blocker::NoTool, "probe_in_flight".into(), None));
-            continue;
-        }
-        // HS2-TH53NN: the preferred model goes with the preferred tool (or with any
-        // tool when none is preferred); another tool uses its own start model.
-        let preferred = item.model.clone().filter(|_| {
-            item.tool
-                .as_ref()
-                .is_none_or(|tool| tool == &candidate.tool)
-                && target
-                    .scope(&candidate.tool)
-                    .is_some_and(|scope| scope.allows(item.model.as_deref()))
-        });
-        let model = match preferred {
-            Some(model) => Some(model),
-            // HS2-0VTQFF: a pattern-only list resolves to the newest reported model
-            // it matches; none to resolve leaves this tool for the next candidate.
-            None => match start_model(&target, &candidate.tool, Some(snapshot)) {
-                Ok(model) => model,
-                Err(unresolved) => {
-                    nearest = Some((Blocker::NoTool, unresolved.code().into(), None));
-                    continue;
-                }
-            },
-        };
-        let admission = decide_admission(
-            snapshot,
-            &AdmissionConfig::default(),
-            &AdmissionRequest {
-                tool: candidate.tool.clone(),
-                model: model.clone(),
-                sessions: on_machine + 1,
-                limits: Some(limits),
-            },
-        );
-        if admission.outcome == AdmissionOutcome::Accepted {
-            placed = Some((candidate, model, admission));
-            break;
-        }
-        let reason = admission.reason.unwrap_or(AdmissionReason::CapacityUnknown);
-        if reason == AdmissionReason::ToolSignedOut {
-            // HS2-ZRPZJJ: another allowed tool may be signed in there. The first
-            // signed-out tool is named, over a missing one: signing in is what a
-            // person can do.
-            if !nearest
-                .as_ref()
-                .is_some_and(|(_, detail, _)| is_signed_out_detail(detail))
-            {
-                nearest = Some((Blocker::NoTool, signed_out_detail(&candidate.tool), None));
+    let AdmittedSiteTool {
+        candidate,
+        model,
+        admission,
+    } = match admit_site_tool(cx, &target, snapshot, &selection, on_machine) {
+        Ok(admitted) => admitted,
+        Err((reason, detail, retry)) => {
+            if let Some(at) = retry {
+                tried.retries.push(at);
             }
-            continue;
+            finish!(blocked(reason, Some(detail), retry));
         }
-        if matches!(
-            reason,
-            AdmissionReason::ToolNotInstalled | AdmissionReason::ToolNotConfigured
-        ) {
-            if nearest
-                .as_ref()
-                .is_some_and(|(_, detail, _)| is_signed_out_detail(detail))
-            {
-                continue;
-            }
-            // Another allowed tool may be present on that machine.
-            nearest = Some((Blocker::NoTool, reason.code().into(), None));
-            continue;
-        }
-        nearest = Some((Blocker::MachineRefused, reason.code().into(), None));
-        break;
-    }
-    let Some((candidate, model, admission)) = placed else {
-        let (reason, detail, retry) = nearest.unwrap_or_else(|| {
-            // Nothing was even a candidate: name the exclusion that ends soonest.
-            let limited = selection
-                .excluded
-                .iter()
-                .filter_map(
-                    |excluded| match excluded.status.map(|status| status.state) {
-                        Some(CapacityState::Limited { until_ms }) => Some(until_ms),
-                        _ => None,
-                    },
-                )
-                .min();
-            let detail = match (limited, selection.excluded.first()) {
-                (Some(_), _) => "limited".to_owned(),
-                (None, Some(first)) => serde_json::to_value(first.excluded)
-                    .ok()
-                    .and_then(|value| value.as_str().map(str::to_owned))
-                    .unwrap_or_else(|| "excluded".into()),
-                (None, None) => "no_tool_permitted".into(),
-            };
-            (Blocker::NoTool, detail, limited)
-        });
-        if let Some(at) = retry {
-            tried.retries.push(at);
-        }
-        finish!(blocked(reason, Some(detail), retry));
     };
     // HS2-TH53NN: a start of another tool than the preferred one is no better than a
     // free session of the site that is already running.

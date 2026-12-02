@@ -513,6 +513,46 @@ fn hs2_ecwg50_a_limited_tool_moves_work_to_another_allowed_tool() {
 }
 
 #[test]
+fn hs2_rskf8n_a_concrete_tool_refusal_takes_precedence_over_a_later_limit() {
+    let mut world = World::new(&[(1, 2)]);
+    world.work = vec![work(1, 1)];
+    let first_reset = T0 + 2 * HOUR;
+    let second_reset = T0 + 3 * HOUR;
+    world.tools = vec![limited("alpha", first_reset), limited("beta", second_reset)];
+    world.targets[0]
+        .capacity
+        .as_mut()
+        .unwrap()
+        .tools
+        .as_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|tool| tool.tool == "alpha")
+        .unwrap()
+        .installed = false;
+
+    let limited = world.now();
+    assert_eq!(
+        blocked(&limited, 1),
+        ("no_tool_available", Some("limited".into()))
+    );
+    assert_eq!(limited.unplaced[0].retry_at_ms, Some(first_reset));
+    assert_eq!(limited.retry_at_ms, Some(first_reset));
+
+    let refused = world.at(first_reset);
+    assert_eq!(
+        blocked(&refused, 1),
+        ("no_tool_available", Some("tool_not_installed".into()))
+    );
+    assert_eq!(refused.unplaced[0].retry_at_ms, None);
+    assert_eq!(refused.retry_at_ms, None);
+
+    let recovered = world.at(second_reset);
+    assert_eq!(starts(&recovered), vec![(id(1), "beta".into())]);
+    assert_eq!(recovered.retry_at_ms, None);
+}
+
+#[test]
 fn hs2_ecwg50_tool_and_account_caps_bound_starts_across_targets() {
     let mut world = World::new(&[(1, 4), (2, 4)]);
     world.policy.machine.max_sessions = 8;

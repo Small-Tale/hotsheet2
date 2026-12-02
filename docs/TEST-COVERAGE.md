@@ -4876,6 +4876,10 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
   a single slot on one machine. The explicit home starts first. Clearing its
   policy entry restores sorted Auto precedence, and the other home reports
   machine refusal in both passes.
+- HS2-RSKF8N: `scheduler_tests.rs # hs2_rskf8n` follows two limited tools through
+  their reset times. The schedule uses the earliest reset before either tool is
+  eligible, then reports the missing tool without another timer, and starts the
+  working alternate once its reset arrives.
 - `tests/session_executor.rs # hs2_4jq41v` runs the real pass: three integrators whose
   role prompt fails are each wound down (the last with `replacements_exhausted`) and
   replaced, then no start for an hour with `integrator_unavailable` in the plan and a
