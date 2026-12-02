@@ -82,6 +82,9 @@ test('HS2-TNV95E selects the focused Intel GPU job only by its explicit id', () 
   const job = workflow.slice(workflow.indexOf('\n  intel-gpu:'), workflow.indexOf('\n  core:'));
   assert.match(job, /if: needs\.plan\.outputs\.has_intel_gpu == 'true'/);
   assert.match(job, /test "\$\(uname -m\)" = x86_64/);
+  assert.ok(job.includes('brew install dav1d meson ninja nasm pkgconf webp'));
+  assert.ok(job.includes('webp_lib="$(brew --prefix webp)/lib"'));
+  assert.ok(job.includes('export RUSTFLAGS="$RUSTFLAGS -L native=$webp_lib"'));
   assert.match(job, /--success-output immediate -E 'test\(hs2_tnv95e\)'/);
 });
 

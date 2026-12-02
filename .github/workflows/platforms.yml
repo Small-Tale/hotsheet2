@@ -74,10 +74,14 @@ jobs:
       - uses: taiki-e/install-action@nextest
 
       - name: Install native build dependencies
-        run: brew install dav1d meson ninja nasm pkgconf
+        run: brew install dav1d meson ninja nasm pkgconf webp
 
       - name: Verify the PCI registry on the Intel guest and run the vendor fixtures
-        run: cargo nextest run --locked -p hotsheet-server --lib --retries 0 --success-output immediate -E 'test(hs2_tnv95e)'
+        run: |
+          # libwebp-sys2 bypasses pkg-config on native Apple targets.
+          webp_lib="$(brew --prefix webp)/lib"
+          export RUSTFLAGS="$RUSTFLAGS -L native=$webp_lib"
+          cargo nextest run --locked -p hotsheet-server --lib --retries 0 --success-output immediate -E 'test(hs2_tnv95e)'
 
   core:
     name: ${{ matrix.target }}
