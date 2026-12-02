@@ -30,7 +30,7 @@ import { wireOrchestrationTemplateEditor } from '../components/orchestration-tem
 import { type ExternalProviderKind, type GithubAuthState } from '../components/provider-setup-form';
 import { type SettingsCategory } from '../components/settings-navigation';
 import { TERMINAL_LIMIT_FIELDS } from '../components/terminal-memory-settings';
-import { trashDraftIsDirty, type TrashRetentionDraft } from '../components/trash-settings';
+import { trashDraftIsDirty, type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
 import { wireTrashSettings } from '../components/trash-settings-interactions';
 import { type WorkspaceViewMode } from '../components/workspace-header';
 import type { ConfirmationWorkflow } from '../confirmation';
@@ -197,7 +197,7 @@ export interface CommandAndAiInteractionsDependencies {
   readonly themePreference: Signal<ThemePreference>;
   readonly inheritGlobalShellHistory: Signal<boolean>;
   readonly terminalSettingsMessage: Signal<string>;
-  readonly trashSettingsMessagesByProject: Signal<Record<string, string>>;
+  readonly trashSettingsFeedbackByProject: Signal<Record<string, TrashRetentionFeedback>>;
   readonly trashCleanupDaysByProject: Signal<Record<string, number>>;
   readonly trashRetentionDraftsByProject: Signal<Record<string, TrashRetentionDraft>>;
   readonly resetProgressiveTicketRendering: () => void;
@@ -376,7 +376,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     themePreference,
     inheritGlobalShellHistory,
     terminalSettingsMessage,
-    trashSettingsMessagesByProject,
+    trashSettingsFeedbackByProject,
     trashCleanupDaysByProject,
     trashRetentionDraftsByProject,
     resetProgressiveTicketRendering,
@@ -1011,8 +1011,16 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     );
     trashRetentionDraftsByProject.value = draft ? { ...rest, [projectId]: draft } : rest;
   }
-  function setTrashMessage(projectId: string, message: string) {
-    trashSettingsMessagesByProject.value = { ...trashSettingsMessagesByProject.value, [projectId]: message };
+  function setTrashSaveError(projectId: string, saveError: string) {
+    const currentFeedback = trashSettingsFeedbackByProject.value;
+    trashSettingsFeedbackByProject.value = {
+      ...currentFeedback,
+      [projectId]: { ...currentFeedback[projectId], saveError },
+    };
+  }
+  function reportTrashSaveFailure(projectId: string, failure: string) {
+    setTrashSaveError(projectId, failure);
+    showToast(`Could not apply Trash retention. ${failure}`);
   }
   const trashDays = (value: string) => {
     const days = Number(value.trim());
@@ -1043,10 +1051,10 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
   function applyTrashSettings(current: Project, value: string): void {
     const days = trashDays(value);
     if (days === undefined) {
-      setTrashMessage(current.id, 'Enter a positive whole number of days.');
+      reportTrashSaveFailure(current.id, 'Enter a positive whole number of days.');
       return;
     }
-    setTrashMessage(current.id, '');
+    setTrashSaveError(current.id, '');
     void new Api(current.apiPath)
       .saveTrashSettings(current.id, { trash_cleanup_days: days })
       .then((saved) => {
@@ -1061,7 +1069,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       })
       .catch((reason: unknown) => {
         if (project()?.id === current.id)
-          setTrashMessage(current.id, reason instanceof Error ? reason.message : String(reason));
+          reportTrashSaveFailure(current.id, reason instanceof Error ? reason.message : String(reason));
       });
   }
   // Project Type, Settings → Orchestration and a project's detail share the demos' wire helper (HS2-W27N1D).
@@ -1090,7 +1098,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
         const current = project();
         if (!current) return;
         setTrashDraft(current.id, { value });
-        setTrashMessage(current.id, '');
+        setTrashSaveError(current.id, '');
         previewTrashPurge(current, value);
       },
       submit: (form) => {
@@ -1111,7 +1119,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
         if (!current) return;
         clearTimeout(trashPreviewTimer);
         setTrashDraft(current.id, undefined);
-        setTrashMessage(current.id, '');
+        setTrashSaveError(current.id, '');
         releaseHeldNavigation();
       },
       // Closing the warning (Escape or its close button) stays on Lifecycle with the draft intact.

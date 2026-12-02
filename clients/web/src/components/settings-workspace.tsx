@@ -45,7 +45,7 @@ import {
   TicketSourcesSettings,
   type TicketSourcesSettingsProps,
 } from './ticket-sources-settings';
-import { type TrashRetentionDraft, TrashSettings } from './trash-settings';
+import { type TrashRetentionDraft, type TrashRetentionFeedback, TrashSettings } from './trash-settings';
 
 export interface SettingsWorkspaceProps {
   category: SettingsCategory;
@@ -62,7 +62,7 @@ export interface SettingsWorkspaceProps {
   ai: { tools: readonly AiToolDescriptor[]; selection: AiToolDefaults; loading: boolean; message: string };
   guidance?: GuidanceSettingsProps;
   commands: CommandSettingsEditorProps;
-  lifecycle: { days: number; message: string; draft?: TrashRetentionDraft };
+  lifecycle: { days: number; feedback?: TrashRetentionFeedback; draft?: TrashRetentionDraft };
   terminals: { inheritGlobalShellHistory: boolean; message: string };
   /** App Settings → Terminal memory (HS2-Y5DYC0). */
   terminalMemory?: TerminalMemorySettingsProps;
@@ -158,7 +158,7 @@ export function SettingsWorkspace({
           {category === 'commands' && <CommandSettingsEditor {...commands} />}
           {category === 'development-strategy' && <DevelopmentStrategySettings {...developmentStrategy} />}
           {category === 'lifecycle' && (
-            <TrashSettings days={lifecycle.days} message={lifecycle.message} draft={lifecycle.draft} />
+            <TrashSettings days={lifecycle.days} feedback={lifecycle.feedback} draft={lifecycle.draft} />
           )}
           {category === 'terminals' && (
             // The 8px control inset lines the switch track up with the page's text (HS2-9DY7Q8).

@@ -1732,7 +1732,9 @@ commands`, and the server's command saves). Switching between Archive and Delete
   `GET /checkouts/{id}/trash/purge-preview?days=N` hint says how many Trash tickets would be
   purged (HS2-KPD942). Leaving Lifecycle (settings category, view mode, or project tab) or the
   page with an unapplied draft is held behind a dialog that applies or reverts it, then
-  continues; dismissing the dialog stays on Lifecycle with the draft (HS2-F55956). Command
+  continues; dismissing the dialog stays on Lifecycle with the draft (HS2-F55956). A refused
+  Apply shows a toast and retains the reason beside the field or in the open leave dialog.
+  Loading and read failures stay inline (HS2-FPJ3TC). Command
   settings autosave silently on success like ticket editing; their status line only carries
   validation or save errors (HS2-MTBMH8). The same holds for every autosaving settings control
   and in-place save (HS2-GHA1D3): AI tool defaults, the terminal shell-history opt-out, and

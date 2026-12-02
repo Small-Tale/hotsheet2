@@ -131,7 +131,7 @@ import { type InspectorTab } from '../components/ticket-inspector';
 import { type TicketLinkChoice } from '../components/ticket-link-choice-dialog';
 import { type TicketReaderDialogElement } from '../components/ticket-reader';
 import type { TicketPriority, TicketRowProps } from '../components/ticket-row';
-import { type TrashRetentionDraft } from '../components/trash-settings';
+import { type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
 import { SavedViewContextMenu } from '../components/view-navigation';
 import {
   type WorkspaceSort,
@@ -764,7 +764,7 @@ export async function startHotSheetWebClient() {
     // Project Settings › General: group new tickets automatically (HS2-FN018Q).
     autoGroupNewTicketsByProject = signal<Record<string, boolean>>({}),
     autoGroupMessagesByProject = signal<Record<string, string>>({}),
-    trashSettingsMessagesByProject = signal<Record<string, string>>({}),
+    trashSettingsFeedbackByProject = signal<Record<string, TrashRetentionFeedback>>({}),
     trashRetentionDraftsByProject = signal<Record<string, TrashRetentionDraft>>({});
   // Project Settings › General › Time Zone (HS2-SZF152): the open project's shared `time_zone`.
   const projectTimeZoneSettings = createProjectTimeZoneSettings({
@@ -5162,18 +5162,22 @@ export async function startHotSheetWebClient() {
   }
   async function refreshTrashSettings(current = project(), quiet = false) {
     if (!current) return;
-    trashSettingsMessagesByProject.value = { ...trashSettingsMessagesByProject.value, [current.id]: 'Loading…' };
+    const showReadFeedback = (loading: boolean, readError = '') => {
+      const currentFeedback = trashSettingsFeedbackByProject.value;
+      trashSettingsFeedbackByProject.value = {
+        ...currentFeedback,
+        [current.id]: { ...currentFeedback[current.id], loading, readError },
+      };
+    };
+    showReadFeedback(true);
     try {
       const value = await new Api(current.apiPath, '', { trackBusy: !quiet }).trashSettings(current.id);
       if (project()?.id !== current.id) return;
       trashCleanupDaysByProject.value = { ...trashCleanupDaysByProject.value, [current.id]: value.trash_cleanup_days };
-      trashSettingsMessagesByProject.value = { ...trashSettingsMessagesByProject.value, [current.id]: '' };
+      showReadFeedback(false);
     } catch (reason) {
       if (project()?.id === current.id)
-        trashSettingsMessagesByProject.value = {
-          ...trashSettingsMessagesByProject.value,
-          [current.id]: reason instanceof Error ? reason.message : String(reason),
-        };
+        showReadFeedback(false, reason instanceof Error ? reason.message : String(reason));
     }
   }
   // An open Select listbox or inspector status menu: Kerf popovers in the top layer (@kerfjs/ui beta.106).
@@ -6398,7 +6402,7 @@ export async function startHotSheetWebClient() {
     }),
     commandSettingsLoadError,
     trashCleanupDaysByProject,
-    trashSettingsMessagesByProject,
+    trashSettingsFeedbackByProject,
     trashRetentionDraftsByProject,
     autoGroupNewTicketsByProject,
     autoGroupMessagesByProject,
@@ -8306,7 +8310,7 @@ export async function startHotSheetWebClient() {
     themePreference,
     inheritGlobalShellHistory,
     terminalSettingsMessage,
-    trashSettingsMessagesByProject,
+    trashSettingsFeedbackByProject,
     trashCleanupDaysByProject,
     trashRetentionDraftsByProject,
     resetProgressiveTicketRendering,

@@ -18,6 +18,12 @@ export interface TrashRetentionDraft {
   leaving?: boolean;
 }
 
+export interface TrashRetentionFeedback {
+  loading?: boolean;
+  readError?: string;
+  saveError?: string;
+}
+
 /** "3 tickets will be purged" for a positive preview count; nothing otherwise. */
 export function trashPurgeHint(count: number | undefined): string {
   if (!count) return '';
@@ -38,14 +44,19 @@ export function trashDraftIsDirty(days: number, draft?: TrashRetentionDraft): bo
 export function TrashSettings({
   days,
   draft,
-  message = '',
+  feedback = {},
 }: {
   days: number;
   draft?: TrashRetentionDraft;
-  message?: string;
+  feedback?: TrashRetentionFeedback;
 }) {
   const dirty = trashDraftIsDirty(days, draft),
     hint = dirty ? trashPurgeHint(draft?.purgeCount) : '';
+  const saveError = feedback.saveError ? (
+    <Text variant="span" tone="danger" size="compact" data-role="trash-retention-save-error">
+      {feedback.saveError}
+    </Text>
+  ) : null;
   return (
     <form
       data-component="trash-settings"
@@ -83,9 +94,17 @@ export function TrashSettings({
               {hint}
             </Text>
           ) : null}
-          <Text variant="span" tone="danger" size="compact" role="status">
-            {message}
-          </Text>
+          {feedback.loading ? (
+            <Text variant="span" tone="quiet" size="compact" role="status">
+              Loading…
+            </Text>
+          ) : null}
+          {feedback.readError ? (
+            <Text variant="span" tone="danger" size="compact" role="status" data-role="trash-retention-read-error">
+              {feedback.readError}
+            </Text>
+          ) : null}
+          {draft?.leaving && dirty ? null : saveError}
         </List>
       </List>
       {draft?.leaving && dirty && (
@@ -115,6 +134,7 @@ export function TrashSettings({
                 did not apply it.
               </Text>
               {hint ? <Text flush>{hint}</Text> : null}
+              {saveError}
             </List>
           </DialogSurface>
         </div>

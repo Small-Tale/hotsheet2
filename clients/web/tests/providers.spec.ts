@@ -37730,6 +37730,104 @@ test('offers 0 seconds only for Auto-allow and keeps both selects in sync (HS2-E
   await page.screenshot({ path: 'target/visual-captures/hs2-ebgcgw-delay-open-narrow.png' });
 });
 
+test('HS2-FPJ3TC announces refused Trash applies and keeps their recovery reason', async ({ page }, testInfo) => {
+  const reason = 'Retention settings changed while the form was open. Try again.';
+  let refuseWrite = true,
+    refuseRead = false,
+    writes = 0;
+  await mockProject(page);
+  await page.route('**/trash-settings', (route) => {
+    if (route.request().method() === 'PUT') {
+      writes += 1;
+      if (refuseWrite) return route.fulfill({ status: 409, json: { error: reason } });
+    }
+    if (route.request().method() === 'GET' && refuseRead) {
+      return route.fulfill({ status: 503, json: { error: 'Could not load retention settings.' } });
+    }
+    return route.fallback();
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByLabel('Settings View').click();
+  await page.getByRole('button', { name: 'Lifecycle' }).click();
+  const settings = page.locator('[data-component="trash-settings"]'),
+    input = settings.locator('input[name="trash-cleanup-days"]'),
+    apply = settings.getByRole('button', { name: 'Apply Now' }),
+    leave = page.locator('[data-dialog-component="trash-retention-leave-dialog"]'),
+    error = settings.locator('[data-role="trash-retention-save-error"]'),
+    toast = page.locator('wa-toast-item .app-toast');
+  const dismissToast = () =>
+    page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(input).toHaveJSProperty('value', '30');
+
+  await input.fill('0');
+  await apply.click();
+  await expect(toast).toHaveText('Could not apply Trash retention. Enter a positive whole number of days.');
+  await expect(error).toHaveText('Enter a positive whole number of days.');
+  expect(writes).toBe(0);
+  await dismissToast();
+
+  await input.fill('7');
+  await apply.click();
+  await expect(toast).toHaveText(`Could not apply Trash retention. ${reason}`);
+  await expect(error).toHaveText(reason);
+  await page.screenshot({
+    path: testInfo.outputPath('hs2-fpj3tc-retention-refusal-toast.png'),
+    animations: 'disabled',
+  });
+  await dismissToast();
+  await expect(toast).toHaveCount(0);
+  for (const [label, width] of [
+    ['wide', 1440],
+    ['medium', 1100],
+    ['narrow', 390],
+    ['wide-return', 1440],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(error).toBeVisible();
+    await expect(input).toHaveJSProperty('value', '7');
+    await page.screenshot({
+      path: testInfo.outputPath(`hs2-fpj3tc-retention-refused-${label}.png`),
+      animations: 'disabled',
+    });
+  }
+  refuseWrite = false;
+  await apply.click();
+  await expect(toast).toHaveText('Trash retention applied.');
+  await expect(error).toHaveCount(0);
+  await expect(apply).toBeDisabled();
+  await dismissToast();
+
+  await input.fill('9');
+  await page.getByRole('button', { name: 'Terminals' }).click();
+  await expect(leave).toBeVisible();
+  refuseWrite = true;
+  await leave.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(toast).toHaveText(`Could not apply Trash retention. ${reason}`);
+  await dismissToast();
+  await expect(leave.locator('[data-role="trash-retention-save-error"]')).toHaveText(reason);
+  await expect(input).toHaveJSProperty('value', '9');
+  await page.screenshot({
+    path: testInfo.outputPath('hs2-fpj3tc-retention-leave-refused.png'),
+    animations: 'disabled',
+  });
+  refuseWrite = false;
+  await leave.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(leave).toHaveCount(0);
+  await expect(settings).toHaveCount(0);
+  await expect(toast).toHaveText('Trash retention applied.');
+  await dismissToast();
+
+  refuseRead = true;
+  await page.getByRole('button', { name: 'Lifecycle' }).click();
+  await expect(settings.locator('[data-role="trash-retention-read-error"]')).toHaveText(
+    'Could not load retention settings.',
+  );
+  await expect(toast).toHaveCount(0);
+  expect(writes).toBe(4);
+});
+
 test('shows and persists the shared Trash retention period in Lifecycle settings', async ({ page }) => {
   const writes: unknown[] = [],
     requests: string[] = [],
@@ -37780,7 +37878,7 @@ test('shows and persists the shared Trash retention period in Lifecycle settings
     'PUT /__hotsheet/project-api/demo-checkout/checkouts/demo-checkout/trash-settings',
   ]);
   await expect(apply).toHaveJSProperty('disabled', true);
-  await expect(settings.getByRole('status')).toHaveText('');
+  await expect(settings.getByRole('status')).toHaveCount(0);
   await page.getByLabel('List View').click();
   await page.getByLabel('Settings View').click();
   await page.getByRole('button', { name: 'Lifecycle' }).click();

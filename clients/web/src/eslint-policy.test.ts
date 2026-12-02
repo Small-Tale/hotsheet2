@@ -599,7 +599,6 @@ describe('web ESLint policy', () => {
       'settings-workspace.tsx': 1,
       'ticket-attachments.tsx': 1,
       'ticket-code-review.tsx': 2,
-      'trash-settings.tsx': 1,
       // The server's busy bars name the request in flight (state, not an outcome).
       'server-busy-bars.tsx': 1,
     };

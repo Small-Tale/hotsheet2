@@ -21,7 +21,12 @@ import { SettingsWorkspace } from '../components/settings-workspace';
 import { TerminalMemorySettings } from '../components/terminal-memory-settings';
 import { TicketSourceSetupDialog } from '../components/ticket-source-setup-dialog';
 import { AccountsSettings, TicketSourcesSettings } from '../components/ticket-sources-settings';
-import { trashDraftIsDirty, type TrashRetentionDraft, TrashSettings } from '../components/trash-settings';
+import {
+  trashDraftIsDirty,
+  type TrashRetentionDraft,
+  type TrashRetentionFeedback,
+  TrashSettings,
+} from '../components/trash-settings';
 import { wireTrashSettings } from '../components/trash-settings-interactions';
 import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
@@ -257,7 +262,7 @@ export function SettingsWorkspaceDemo() {
           },
         }}
         commands={{ commands: [] }}
-        lifecycle={{ days: 30, message: '' }}
+        lifecycle={{ days: 30 }}
         terminals={{ inheritGlobalShellHistory: false, message: '' }}
         terminalMemory={{ limits: DEMO_TERMINAL_LIMITS }}
         permissions={{
@@ -276,16 +281,21 @@ export function SettingsWorkspaceDemo() {
   );
 }
 
-type TrashDemoExample = 'default' | 'unapplied' | 'leaving';
+type TrashDemoExample = 'default' | 'unapplied' | 'refused' | 'leaving';
 interface TrashDemoState {
   days: number;
   draft?: TrashRetentionDraft;
-  message: string;
+  feedback?: TrashRetentionFeedback;
 }
 const TRASH_DEMO_INITIAL: Record<TrashDemoExample, TrashDemoState> = {
-  default: { days: 14, message: '' },
-  unapplied: { days: 14, draft: { value: '7', purgeCount: 3 }, message: '' },
-  leaving: { days: 14, draft: { value: '7', purgeCount: 3 }, message: '' },
+  default: { days: 14 },
+  unapplied: { days: 14, draft: { value: '7', purgeCount: 3 } },
+  refused: {
+    days: 14,
+    draft: { value: '7', purgeCount: 3 },
+    feedback: { saveError: 'Retention settings could not be saved. Try Apply Now again.' },
+  },
+  leaving: { days: 14, draft: { value: '7', purgeCount: 3 } },
 };
 /** Per-example fixture retention state, driven through production's wireTrashSettings helper (HS2-WFFDAA). */
 const trashDemo = signal<Record<TrashDemoExample, TrashDemoState>>(TRASH_DEMO_INITIAL);
@@ -307,8 +317,8 @@ function trashDemoPurgeCount(value: string): number {
 function applyTrashDemo(state: TrashDemoState, value: string): TrashDemoState {
   const days = Number(value.trim());
   return Number.isInteger(days) && days > 0
-    ? { days, message: '' }
-    : { ...state, message: 'Enter a positive whole number of days.' };
+    ? { days }
+    : { ...state, feedback: { saveError: 'Enter a positive whole number of days.' } };
 }
 
 const PERMISSION_RULES_DEMO_ORCHESTRATOR: PermissionRule = {
@@ -562,6 +572,9 @@ export function TrashSettingsDemo() {
       <CatalogExample label="Unapplied Change" rootAttributes={TRASH_DEMO_EXAMPLE('unapplied')}>
         <TrashSettings {...state.unapplied} />
       </CatalogExample>
+      <CatalogExample label="Refused Apply" rootAttributes={TRASH_DEMO_EXAMPLE('refused')}>
+        <TrashSettings {...state.refused} />
+      </CatalogExample>
       {/* Leaving Lifecycle with an unapplied value asks to apply or revert it (HS2-F55956, HS2-WFFDAA). */}
       <CatalogExample
         label="Leaving with an Unapplied Change"
@@ -597,7 +610,7 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
         updateTrashDemo(field, (state) => ({
           ...state,
           draft: { value, purgeCount: trashDemoPurgeCount(value) },
-          message: '',
+          feedback: undefined,
         }));
       },
       submit: (form) => {
@@ -607,7 +620,7 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
         updateTrashDemo(control, (state) => applyTrashDemo(state, state.draft?.value ?? String(state.days)));
       },
       revert: (control) => {
-        updateTrashDemo(control, (state) => ({ days: state.days, message: '' }));
+        updateTrashDemo(control, (state) => ({ days: state.days }));
       },
       dismissLeaving: (dialog) => {
         updateTrashDemo(dialog, (state) =>

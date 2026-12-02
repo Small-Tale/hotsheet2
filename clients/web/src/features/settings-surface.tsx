@@ -1,7 +1,7 @@
 import type { ProviderConnection } from '../api';
 import type { SettingsCategory } from '../components/settings-navigation';
 import { SettingsWorkspace, type SettingsWorkspaceProps } from '../components/settings-workspace';
-import type { TrashRetentionDraft } from '../components/trash-settings';
+import type { TrashRetentionDraft, TrashRetentionFeedback } from '../components/trash-settings';
 import type { Project } from '../interactions/types';
 import type { ProjectTicketSources } from '../new-ticket-source';
 import { PERMISSION_DELAYS } from '../permission-notifications';
@@ -43,7 +43,7 @@ export interface SettingsSurfaceDependencies {
   commandScheduleDialog?: () => Props['commands']['scheduleDialog'];
   commandSettingsLoadError: (projectId: string) => Props['commands']['loadError'];
   trashCleanupDaysByProject: Readable<Record<string, number>>;
-  trashSettingsMessagesByProject: Readable<Record<string, string>>;
+  trashSettingsFeedbackByProject: Readable<Record<string, TrashRetentionFeedback>>;
   /** Project Settings › General: automatic grouping of new tickets (HS2-FN018Q). */
   autoGroupNewTicketsByProject: Readable<Record<string, boolean>>;
   autoGroupMessagesByProject: Readable<Record<string, string>>;
@@ -127,7 +127,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
     commandScheduleDialog,
     commandSettingsLoadError,
     trashCleanupDaysByProject,
-    trashSettingsMessagesByProject,
+    trashSettingsFeedbackByProject,
     autoGroupNewTicketsByProject,
     autoGroupMessagesByProject,
     trashRetentionDraftsByProject,
@@ -235,7 +235,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
         }}
         lifecycle={{
           days: trashCleanupDaysByProject.value[current.id] ?? 30,
-          message: trashSettingsMessagesByProject.value[current.id] ?? '',
+          feedback: trashSettingsFeedbackByProject.value[current.id],
           draft: trashRetentionDraftsByProject.value[current.id],
         }}
         terminals={{

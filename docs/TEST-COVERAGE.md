@@ -1868,6 +1868,12 @@ restores. HS2-EMB33D extends those controller and General Settings cases to Add 
 Forget. It checks the failed-write reason stays available after toast dismissal, both
 accepted writes announce once, and a pending Add cannot update a replacement dialog.
 
+HS2-FPJ3TC covers Trash retention feedback in `components/trash-settings.test.ts`
+and `tests/providers.spec.ts`. The shipped Lifecycle screen exercises an invalid
+day value, refused form and leave-dialog Apply actions, persistent reasons after
+the toast closes, retry, and a read failure. Resize captures show the persistent
+reason and kept draft across wide, medium and narrow layouts and back to wide.
+
 HS2-76HTJ0 covers Features feedback in `features/feature-areas.test.ts`
 and `tests/feature-settings-reflect.spec.ts`. Controller cases preserve separate read and save
 errors and guard overlapping writes. The shipped Settings cases verify live properties after a

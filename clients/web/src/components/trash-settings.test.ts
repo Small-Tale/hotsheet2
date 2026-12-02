@@ -4,7 +4,9 @@ import { trashDraftIsDirty, trashPurgeHint, TrashSettings } from './trash-settin
 
 describe('TrashSettings', () => {
   it('renders a positive whole-day shared retention control with recovery context', () => {
-    const markup = String(TrashSettings({ days: 30, message: 'Enter a positive whole number of days.' }));
+    const markup = String(
+      TrashSettings({ days: 30, feedback: { saveError: 'Enter a positive whole number of days.' } }),
+    );
     expect(markup).toContain('data-action="save-trash-settings"');
     expect(markup).toMatch(/<input[^>]*name="trash-cleanup-days"[^>]*type="number"[^>]*value="30"/);
     expect(markup).toContain('required');
@@ -12,6 +14,8 @@ describe('TrashSettings', () => {
     expect(markup).toContain('The default is 30 days');
     expect(markup).toContain('Git history keeps every purged ticket file');
     expect(markup).toContain('Enter a positive whole number of days.');
+    expect(markup).toContain('data-role="trash-retention-save-error"');
+    expect(markup).not.toContain('role="status"');
     expect(markup).toContain('data-component="list"');
     expect(markup).toContain('data-component="row"');
     expect(markup).toContain('data-component="text"');
@@ -50,6 +54,26 @@ describe('TrashSettings', () => {
     // A held navigation whose draft matches the applied value needs no question.
     expect(String(TrashSettings({ days: 30, draft: { value: '30', leaving: true } }))).not.toContain(
       'trash-retention-leave-dialog',
+    );
+  });
+
+  it('HS2-FPJ3TC presents read states separately and keeps one apply reason inside the open leave dialog', () => {
+    const reason = 'This project is read-only.';
+    const loading = String(TrashSettings({ days: 30, feedback: { loading: true, saveError: reason } }));
+    expect(loading).toMatch(/role="status"[^>]*>Loading…<\/span>/);
+    expect(loading).toContain(reason);
+    const dialog = String(
+      TrashSettings({
+        days: 30,
+        draft: { value: '7', leaving: true },
+        feedback: { readError: 'Retention settings are unavailable.', saveError: reason },
+      }),
+    );
+    expect(dialog).toContain('data-role="trash-retention-read-error"');
+    expect(dialog).toContain('Retention settings are unavailable.');
+    expect(dialog.match(/data-role="trash-retention-save-error"/g)).toHaveLength(1);
+    expect(dialog.indexOf('data-role="trash-retention-save-error"')).toBeGreaterThan(
+      dialog.indexOf('data-dialog-component="trash-retention-leave-dialog"'),
     );
   });
 

@@ -10,7 +10,7 @@ const props: SettingsWorkspaceProps = {
   accounts: { accounts: [] },
   ai: { tools: [], selection: { tool: 'codex' }, loading: false, message: '' },
   commands: { commands: [] },
-  lifecycle: { days: 30, message: '' },
+  lifecycle: { days: 30 },
   terminals: { inheritGlobalShellHistory: false, message: '' },
   permissions: { automation: { action: 'off', delayMs: 60_000 }, delays: [15_000, 60_000] },
   columns: { hideVerified: false },
