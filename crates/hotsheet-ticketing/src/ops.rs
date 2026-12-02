@@ -2708,10 +2708,8 @@ pub fn copy_ticket(
         t.status = Status::NotStarted;
         t.started_phase = None;
         t.up_next = false;
-        t.claimed_by = None;
-        t.claim_lease_expires_at = None;
-        t.worker_label = None;
-        t.claim_host = None;
+        // HS2-BY7MKY: every live-claim field, the ETA included, through the one helper.
+        clear_claim_fields(&mut t);
         t.claim_count = 0;
         t.claim_history.clear();
         t.completed_at = None;
@@ -2773,9 +2771,8 @@ pub fn move_ticket(
         tombstone.moved_at = Some(now.clone());
         tombstone.updated_at = now;
         tombstone.up_next = false;
-        tombstone.claimed_by = None;
-        tombstone.claim_lease_expires_at = None;
-        tombstone.claim_host = None;
+        // HS2-BY7MKY: a tombstone holds no live claim, its ETA and worker label included.
+        clear_claim_fields(&mut tombstone);
         src.write_ticket_committing(&tombstone)?;
         // The attachments now live in the destination; drop the source working-tree copy
         // (git history still retains them — that's the retention caveat).
@@ -7572,6 +7569,51 @@ mod tests {
             .unwrap(),
             b"proof"
         );
+    }
+
+    /// HS2-BY7MKY: a copy and a move tombstone never carry the source's live claim: the
+    /// holder, lease, ETA, worker label and host all clear together (docs/17).
+    #[test]
+    fn hs2_by7mky_copy_and_move_tombstone_clear_every_claim_field() {
+        let (_sd, src) = store_pfx("HS");
+        let (_dd, dest) = store_pfx("SEC");
+        let id = Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FAV").unwrap();
+        create(
+            &src,
+            id,
+            "HS",
+            ts("2026-10-06T00:00:00Z"),
+            NewTicket {
+                title: "claimed".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let claimed = claim_with_eta(
+            &src,
+            &id,
+            &ts("2026-10-06T00:01:00Z"),
+            ts("2026-10-06T00:31:00Z"),
+            "agent-1",
+            Some("Agent One".into()),
+            Some(ts("2026-10-06T00:20:00Z")),
+        )
+        .unwrap();
+        assert!(claimed.claim_eta_at.is_some() && claimed.worker_label.is_some());
+        let no_claim = |ticket: &Ticket, what: &str| {
+            assert_eq!(ticket.claimed_by, None, "{what}");
+            assert_eq!(ticket.claim_lease_expires_at, None, "{what}");
+            assert_eq!(ticket.claim_eta_at, None, "{what}");
+            assert_eq!(ticket.worker_label, None, "{what}");
+            assert_eq!(ticket.claim_host, None, "{what}");
+        };
+        let copy_id = Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FB9").unwrap();
+        let copy = copy_ticket(&src, &dest, &id, copy_id, ts("2026-10-06T00:02:00Z")).unwrap();
+        no_claim(&copy, "returned copy");
+        no_claim(&dest.read_ticket(&copy_id).unwrap(), "stored copy");
+        let out = move_ticket(&src, &dest, &id, "/stores/sec", ts("2026-10-06T00:03:00Z")).unwrap();
+        no_claim(&out.tombstone, "returned tombstone");
+        no_claim(&src.read_ticket(&id).unwrap(), "stored tombstone");
     }
 
     #[test]
