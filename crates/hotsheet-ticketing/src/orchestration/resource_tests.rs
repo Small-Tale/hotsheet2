@@ -543,6 +543,39 @@ fn hs2_2fg91x_a_free_session_that_takes_the_work_takes_its_resource() {
 }
 
 #[test]
+fn hs2_s0vyzk_only_the_chosen_site_reserves_a_resource_for_a_refill() {
+    const VM: &str = "vm/macos-vm";
+    let mut world = World::new(&[(1, 2), (2, 2)]);
+    world.sessions = vec![session("idle-alt", 2, SessionActivity::Idle)];
+    let mut shared_step = needing(1, 1, &[VM]);
+    shared_step.sites = vec![target(2)];
+    world.work = vec![needing(3, 2, &[VM]), needing(2, 1, &[VM]), shared_step];
+
+    let schedule = world.now();
+    let refill = schedule.standing(&id(1)).unwrap().placement.unwrap();
+    assert_eq!(refill.reason, PlacementReason::Refill);
+    assert_eq!(refill.target_id, target(2));
+    assert_eq!(refill.session_id.as_deref(), Some("idle-alt"));
+    assert_eq!(refill.sites.len(), 1);
+    assert_eq!(refill.sites[0].target_id, target(1));
+    assert_eq!(refill.sites[0].reason, "not_chosen");
+    assert_eq!(refill.sites[0].detail.as_deref(), Some("free_session"));
+
+    assert_eq!(starts(&schedule), [(id(2), "alpha".into())]);
+    let start = schedule.standing(&id(2)).unwrap().placement.unwrap();
+    assert_eq!(start.target_id, target(1));
+    assert_eq!(start.resources, [need(VM)]);
+
+    assert_eq!(blocked(&schedule, 3), ("resource_held", Some(VM.into())));
+    assert_eq!(
+        contention(&schedule),
+        [(VM.into(), "taken", None, Some(id(1)), vec![id(3)])]
+    );
+    assert_eq!(schedule.contention[0].server_id, Some(id(9002)));
+    assert_eq!(schedule.retry_at_ms, None);
+}
+
+#[test]
 fn hs2_2fg91x_resource_standings_say_how_each_requirement_stands_for_one_step() {
     let needs = [need("vm/a"), need("vm/b")];
     let entry =

@@ -2079,6 +2079,158 @@ fn decide_role_sessions(
     }
 }
 
+#[derive(Default)]
+struct PlanState<'a> {
+    load: Vec<SessionCount>,
+    planned_target: BTreeMap<&'a str, u32>,
+    planned_machine: BTreeMap<&'a str, u32>,
+    // HS2-2FG91X: a resource given to work in this pass, per machine, and to which step.
+    allocated: BTreeMap<(&'a str, ResourceNeed), &'a str>,
+    contention: ContentionLog,
+    starts: Vec<Placement>,
+    unplaced: Vec<Unplaced>,
+    retry_at: Option<u64>,
+}
+
+impl<'a> PlanState<'a> {
+    fn count_session(&mut self, tool: &str, account: Option<&str>) {
+        match self
+            .load
+            .iter_mut()
+            .find(|entry| entry.tool == tool && entry.account.as_deref() == account)
+        {
+            Some(entry) => entry.sessions = entry.sessions.saturating_add(1),
+            None => self.load.push(SessionCount {
+                tool: tool.into(),
+                account: account.map(Into::into),
+                sessions: 1,
+            }),
+        }
+    }
+
+    fn record_start(&mut self, target: &'a str, machine: &'a str, placement: Placement) {
+        self.count_session(&placement.tool, placement.account.as_deref());
+        *self.planned_target.entry(target).or_default() += 1;
+        *self.planned_machine.entry(machine).or_default() += 1;
+        self.starts.push(placement);
+    }
+}
+
+/// Place ranked work, committing resource and session changes only for the chosen site.
+fn place_workers<'a>(
+    input: &ScheduleInput<'a>,
+    support: &dyn Fn(&str) -> SignalSupport,
+    ranked: &[(ScoreParts, &'a WorkItem)],
+    sessions: &[&'a ScheduledSession],
+    fates: &mut [Fate],
+    on_target: &BTreeMap<&'a str, u32>,
+    state: &mut PlanState<'a>,
+) {
+    let now = input.now_ms;
+    let cooldown_ms = minutes_to_ms(input.policy.placement.cooldown_minutes);
+    for (parts, item) in ranked.iter().map(|(parts, item)| (parts, *item)) {
+        let provisional = item.level == WorkLevel::Provisional;
+        // HS2-9FKTB3: the site the step names first, then the other sites of its project
+        // it may run on by id, whatever order they were listed in. Each is tried on its
+        // own; nothing changes until one is chosen.
+        let others: BTreeSet<&str> = item
+            .sites
+            .iter()
+            .map(String::as_str)
+            .filter(|site| *site != item.target_id)
+            .collect();
+        let candidates: Vec<&str> = std::iter::once(item.target_id.as_str())
+            .chain(others)
+            .take(MAX_TARGETS)
+            .collect();
+        let tries: Vec<SiteTry<'_>> = candidates
+            .iter()
+            .map(|site| {
+                try_site(&SiteContext {
+                    input,
+                    support,
+                    item,
+                    parts,
+                    site,
+                    sessions,
+                    fates,
+                    load: &state.load,
+                    on_target,
+                    planned_target: &state.planned_target,
+                    planned_machine: &state.planned_machine,
+                    allocated: &state.allocated,
+                    cooldown_ms,
+                })
+            })
+            .collect();
+        let Some(chosen) = choose_site(&tries) else {
+            // Nowhere: the named site's reason leads, every other site says its own.
+            for tried in &tries {
+                tried.note(&mut state.contention, &item.step_id);
+                for at in &tried.retries {
+                    earliest(&mut state.retry_at, *at, now);
+                }
+            }
+            let (reason, detail, retry) = match &tries[0].outcome {
+                SiteOutcome::Blocked {
+                    reason,
+                    detail,
+                    retry,
+                } => (*reason, detail.clone(), *retry),
+                // choose_site found nothing, so every try is blocked.
+                _ => (Blocker::TargetUnavailable, None, None),
+            };
+            state.unplaced.push(Unplaced {
+                step_id: item.step_id.clone(),
+                target_id: item.target_id.clone(),
+                reason,
+                detail,
+                retry_at_ms: retry.filter(|at| *at > now),
+                score: *parts,
+                sites: passed_over(&tries, None),
+            });
+            continue;
+        };
+        let sites = passed_over(&tries, Some(chosen));
+        let tried = &tries[chosen];
+        for at in &tried.retries {
+            earliest(&mut state.retry_at, *at, now);
+        }
+        // Given to this step: nothing ranked below it in this pass gets it too.
+        if let Some(machine) = tried.machine {
+            // HS2-NPAZQW: the exact resources, a pattern's resolved one included.
+            for need in &tried.resolved {
+                state
+                    .allocated
+                    .insert((machine, need.clone()), item.step_id.as_str());
+            }
+            for (need, reason) in &tried.unverified {
+                let entry = state
+                    .contention
+                    .entry(Some(machine), need, ResourceState::Unverified);
+                entry.unreadable = Some(*reason);
+                entry.taken_by = Some(item.step_id.clone());
+            }
+        }
+        match &tried.outcome {
+            SiteOutcome::Refill { index, .. } => {
+                fates[*index] = Fate::Refilled(item.step_id.clone(), *parts, provisional, sites);
+            }
+            SiteOutcome::Start {
+                placement, server, ..
+            } => {
+                let placement = Placement {
+                    sites,
+                    resources: tried.resolved.clone(),
+                    ..(**placement).clone()
+                };
+                state.record_start(tried.site, server, placement);
+            }
+            SiteOutcome::Blocked { .. } => {}
+        }
+    }
+}
+
 /// Decide every placement for one owner. See the module documentation.
 pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) -> Schedule {
     use PlacementAction as A;
@@ -2086,7 +2238,6 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
     let now = input.now_ms;
     let policy = input.policy;
     let cooldown_ms = minutes_to_ms(policy.placement.cooldown_minutes);
-    let mut retry_at = None;
 
     let sessions = ordered_sessions(input.sessions);
     let mut fates: Vec<_> = sessions
@@ -2096,29 +2247,10 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
     let on_target = apply_reduced_caps(policy, &sessions, &mut fates);
     let ranked = rank_work(input.work, policy, now);
 
-    // ---- Place it: a free session first, a new one only when every limit allows ----
-    let mut load: Vec<SessionCount> = Vec::new();
-    let count = |load: &mut Vec<SessionCount>, tool: &str, account: Option<&str>| match load
-        .iter_mut()
-        .find(|entry| entry.tool == tool && entry.account.as_deref() == account)
-    {
-        Some(entry) => entry.sessions = entry.sessions.saturating_add(1),
-        None => load.push(SessionCount {
-            tool: tool.into(),
-            account: account.map(Into::into),
-            sessions: 1,
-        }),
-    };
+    let mut state = PlanState::default();
     for session in &sessions {
-        count(&mut load, &session.tool, session.account.as_deref());
+        state.count_session(&session.tool, session.account.as_deref());
     }
-    let mut planned_target: BTreeMap<&str, u32> = BTreeMap::new();
-    let mut planned_machine: BTreeMap<&str, u32> = BTreeMap::new();
-    // HS2-2FG91X: a resource given to work in this pass, per machine, and to which step.
-    let mut allocated: BTreeMap<(&str, ResourceNeed), &str> = BTreeMap::new();
-    let mut contention = ContentionLog::default();
-    let mut starts = Vec::new();
-    let mut unplaced = Vec::new();
     let mut roles_unplaced: Vec<RoleUnplaced> = Vec::new();
 
     // ---- HS2-TK9ADC: role sessions a target needs, before any worker ----
@@ -2257,7 +2389,11 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                     pool.dispatcher_live,
                     ready
                         && project.iter().any(|site| {
-                            site_takes_work(site, &planned_target, u32::from(site == target_id))
+                            site_takes_work(
+                                site,
+                                &state.planned_target,
+                                u32::from(site == target_id),
+                            )
                         }),
                 ),
                 RoleSessionKind::Integrator => (pool.integrator_live, pool.handoffs_pending > 0),
@@ -2269,7 +2405,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                 continue;
             }
             let target_sessions = on_target.get(target_id).copied().unwrap_or(0)
-                + planned_target.get(target_id).copied().unwrap_or(0);
+                + state.planned_target.get(target_id).copied().unwrap_or(0);
             // HS2-4JQ41V: workers filling the cap never starve integration: the
             // integrator may run one over it. A cap of 0 still starts nothing.
             let reserve = u32::from(integrator && target_cap > 0);
@@ -2287,7 +2423,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                         .and_then(|entry| entry.refusal_reason.as_deref())
                         .is_some_and(is_capacity_refusal);
                 if !evented {
-                    earliest(&mut retry_at, until, now);
+                    earliest(&mut state.retry_at, until, now);
                 }
                 blocked(Blocker::RefusalBackoff.code(), (!evented).then_some(until));
                 continue;
@@ -2297,7 +2433,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                 .map(|at| at.saturating_add(cooldown_ms))
                 .filter(|until| *until > now)
             {
-                earliest(&mut retry_at, until, now);
+                earliest(&mut state.retry_at, until, now);
                 blocked(Blocker::Cooldown.code(), Some(until));
                 continue;
             }
@@ -2317,7 +2453,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                     tool: None,
                     model: None,
                     entries: input.tool_entries,
-                    load: &load,
+                    load: &state.load,
                     now_ms: now,
                     auto_tools: &machine_tools(Some(snapshot)),
                 },
@@ -2328,7 +2464,8 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                 continue;
             }
             let limits = policy.machine_limits(target_id);
-            let on_machine = planned_machine
+            let on_machine = state
+                .planned_machine
                 .get(snapshot.server_id.as_str())
                 .copied()
                 .unwrap_or(0);
@@ -2340,7 +2477,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
             let mut signed_out: Option<&str> = None;
             let placed = selection.candidates.iter().find_map(|candidate| {
                 if candidate.status.state == CapacityState::Degraded
-                    && running(&load, &candidate.tool, candidate.account.as_deref()) > 0
+                    && running(&state.load, &candidate.tool, candidate.account.as_deref()) > 0
                 {
                     return None;
                 }
@@ -2383,7 +2520,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                 continue;
             };
             let account = candidate.account.as_deref();
-            starts.push(Placement {
+            let placement = Placement {
                 resources: Vec::new(),
                 action: A::Start,
                 target_id: target_id.to_owned(),
@@ -2428,125 +2565,25 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                     footprint_mb: Some(admission.footprint_mb),
                     tool_state: Some(candidate.status.state.code().into()),
                     tool_free: Some(candidate.free_sessions),
-                    tool_sessions: Some(running(&load, &candidate.tool, None)),
+                    tool_sessions: Some(running(&state.load, &candidate.tool, None)),
                     account_sessions: account
-                        .map(|account| running(&load, &candidate.tool, Some(account))),
+                        .map(|account| running(&state.load, &candidate.tool, Some(account))),
                 },
                 role: Some(role),
                 sites: Vec::new(),
-            });
-            count(&mut load, &candidate.tool, account);
-            *planned_target.entry(target_id).or_default() += 1;
-            *planned_machine
-                .entry(snapshot.server_id.as_str())
-                .or_default() += 1;
-        }
-    }
-
-    for (parts, item) in ranked.iter().map(|(parts, item)| (parts, *item)) {
-        let provisional = item.level == WorkLevel::Provisional;
-        // HS2-9FKTB3: the site the step names first, then the other sites of its project
-        // it may run on by id, whatever order they were listed in. Each is tried on its
-        // own; nothing changes until one is chosen.
-        let others: BTreeSet<&str> = item
-            .sites
-            .iter()
-            .map(String::as_str)
-            .filter(|site| *site != item.target_id)
-            .collect();
-        let candidates: Vec<&str> = std::iter::once(item.target_id.as_str())
-            .chain(others)
-            .take(MAX_TARGETS)
-            .collect();
-        let tries: Vec<SiteTry<'_>> = candidates
-            .iter()
-            .map(|site| {
-                try_site(&SiteContext {
-                    input,
-                    support,
-                    item,
-                    parts,
-                    site,
-                    sessions: &sessions,
-                    fates: &fates,
-                    load: &load,
-                    on_target: &on_target,
-                    planned_target: &planned_target,
-                    planned_machine: &planned_machine,
-                    allocated: &allocated,
-                    cooldown_ms,
-                })
-            })
-            .collect();
-        let Some(chosen) = choose_site(&tries) else {
-            // Nowhere: the named site's reason leads, every other site says its own.
-            for tried in &tries {
-                tried.note(&mut contention, &item.step_id);
-                for at in &tried.retries {
-                    earliest(&mut retry_at, *at, now);
-                }
-            }
-            let (reason, detail, retry) = match &tries[0].outcome {
-                SiteOutcome::Blocked {
-                    reason,
-                    detail,
-                    retry,
-                } => (*reason, detail.clone(), *retry),
-                // choose_site found nothing, so every try is blocked.
-                _ => (Blocker::TargetUnavailable, None, None),
             };
-            unplaced.push(Unplaced {
-                step_id: item.step_id.clone(),
-                target_id: item.target_id.clone(),
-                reason,
-                detail,
-                retry_at_ms: retry.filter(|at| *at > now),
-                score: *parts,
-                sites: passed_over(&tries, None),
-            });
-            continue;
-        };
-        let sites = passed_over(&tries, Some(chosen));
-        let tried = &tries[chosen];
-        for at in &tried.retries {
-            earliest(&mut retry_at, *at, now);
-        }
-        // Given to this step: nothing ranked below it in this pass gets it too.
-        if let Some(machine) = tried.machine {
-            // HS2-NPAZQW: the exact resources, a pattern's resolved one included.
-            for need in &tried.resolved {
-                allocated.insert((machine, need.clone()), item.step_id.as_str());
-            }
-            for (need, reason) in &tried.unverified {
-                let entry = contention.entry(Some(machine), need, ResourceState::Unverified);
-                entry.unreadable = Some(*reason);
-                entry.taken_by = Some(item.step_id.clone());
-            }
-        }
-        match &tried.outcome {
-            SiteOutcome::Refill { index, .. } => {
-                fates[*index] = Fate::Refilled(item.step_id.clone(), *parts, provisional, sites);
-            }
-            SiteOutcome::Start {
-                placement, server, ..
-            } => {
-                count(&mut load, &placement.tool, placement.account.as_deref());
-                *planned_target.entry(tried.site).or_default() += 1;
-                *planned_machine.entry(server).or_default() += 1;
-                starts.push(Placement {
-                    sites,
-                    resources: tried.resolved.clone(),
-                    ..(**placement).clone()
-                });
-            }
-            SiteOutcome::Blocked { .. } => {}
+            state.record_start(target_id, snapshot.server_id.as_str(), placement);
         }
     }
 
-    decide_free_sessions(input, &sessions, &mut fates, &mut retry_at);
-    decide_role_sessions(input, &sessions, &mut fates, &mut retry_at);
+    place_workers(
+        input, support, &ranked, &sessions, &mut fates, &on_target, &mut state,
+    );
 
-    let mut placements = starts;
+    decide_free_sessions(input, &sessions, &mut fates, &mut state.retry_at);
+    decide_role_sessions(input, &sessions, &mut fates, &mut state.retry_at);
+
+    let mut placements = state.starts;
     let mut rest: Vec<Placement> = sessions
         .iter()
         .zip(fates)
@@ -2604,7 +2641,7 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
     placements.extend(rest);
     Schedule {
         placements,
-        unplaced,
+        unplaced: state.unplaced,
         ranking: ranked
             .iter()
             .map(|(parts, item)| Ranked {
@@ -2612,8 +2649,8 @@ pub fn plan(input: &ScheduleInput<'_>, support: &dyn Fn(&str) -> SignalSupport) 
                 score: *parts,
             })
             .collect(),
-        retry_at_ms: retry_at,
-        contention: contention.finish(),
+        retry_at_ms: state.retry_at,
+        contention: state.contention.finish(),
         roles_unplaced,
     }
 }

@@ -5210,6 +5210,11 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
   resource's contention and that the blocked step leaves the first resource
   available to a lower-ranked step. At expiry the first step takes both needs,
   and its provisional evidence names the contender waiting on it.
+- HS2-S0VYZK: `resource_tests.rs # hs2_s0vyzk` puts a ranked step into an idle
+  session on another site. The pass accounts for the resource only on that
+  machine. The home still starts a lower-ranked step using its own resource
+  of the same name. A later contender on the chosen machine sees the exact
+  taker, and the refill retains its reason for passing over the home site.
 - `tests/scheduler/resources.rs` drives the shared runtime with the recording
   executor on the real local claim backend: two ready tickets needing one VM, where
   one session starts and is told what to hold, the scheduler claims nothing, the
