@@ -1144,6 +1144,9 @@ pub(crate) fn cmd_launch(
             }
         }
     }
+    // HS2-FVRH24: `process::exit` skips main's post-command kick, so ask the host to sync the
+    // release commits here, or say they may be local only.
+    hotsheet_cli::sync_kick::kick_recorded_writes(&home);
     std::process::exit(hotsheet_cli::exit_code_of(status))
 }
 

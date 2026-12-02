@@ -6990,6 +6990,28 @@ fn launch_releases_the_claims_its_session_left_behind() {
         &hotsheet_ticketing::StoreMetadata::new("HS"),
     )
     .unwrap();
+    // HS2-FVRH24: a remote makes the release a headless-published commit that launch must
+    // kick to a host before it exits.
+    let remote = root.path().join("remote.git");
+    for args in [
+        vec!["init", "--quiet", "--bare", remote.to_str().unwrap()],
+        vec![
+            "-C",
+            store_path.to_str().unwrap(),
+            "remote",
+            "add",
+            "origin",
+            remote.to_str().unwrap(),
+        ],
+    ] {
+        assert!(
+            hotsheet_ticketing::git::command()
+                .args(&args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
     let ticket = |title: &str| {
         hotsheet_ticketing::ops::create(
             &store,
@@ -7026,10 +7048,14 @@ fn launch_releases_the_claims_its_session_left_behind() {
     std::fs::write(
         &agent,
         format!(
-            "#!/bin/sh\n'{}' -C '{}' claim {} --worker \"$HOTSHEET_WORKER_ID\" >/dev/null || exit 9\nprintf '%s\\n' \"$HOTSHEET_WORKER_ID\"\nprintf '%s:%s\\n' \"$HOTSHEET_ACTOR_ROLE\" \"$HOTSHEET_ACTOR_ID\" >&2\nexit 3\n",
+            // HS2-FVRH24: the tool stops the host before it exits, so launch's kick of the
+            // release commit finds no host and must say the commit may be local only.
+            "#!/bin/sh\n'{}' -C '{}' claim {} --worker \"$HOTSHEET_WORKER_ID\" >/dev/null || exit 9\nprintf '%s\\n' \"$HOTSHEET_WORKER_ID\"\nprintf '%s:%s\\n' \"$HOTSHEET_ACTOR_ROLE\" \"$HOTSHEET_ACTOR_ID\" >&2\n'{}' -C '{}' serve --stop >/dev/null 2>&1 || exit 8\nexit 3\n",
             cli.display(),
             store_arg,
-            left.slug
+            left.slug,
+            cli.display(),
+            home.join("server-bootstrap.hs2").display(),
         ),
     )
     .unwrap();
@@ -7100,6 +7126,14 @@ command = "hotsheet-cli permission-hook"
         stderr.contains(&format!("Released claims left by fake: {}", left.slug)),
         "{stderr}"
     );
+    // HS2-FVRH24: the release commits are kicked to a host before launch exits. The tool
+    // stopped the host, so launch says they may be local only.
+    host.stopped = true;
+    let released_at = stderr.find("Released claims left by fake").unwrap();
+    assert!(
+        stderr[released_at..].contains("may be local only"),
+        "the release commit is kicked after the release: {stderr}"
+    );
     let reread = |slug: &hotsheet_model::Ticket| store.read_ticket(&slug.id).unwrap();
     assert_eq!(reread(&left).claimed_by, None);
     assert_eq!(
@@ -7123,7 +7157,6 @@ command = "hotsheet-cli permission-hook"
         .assert()
         .success()
         .stdout("someone holds no claims\n");
-    host.stop();
 }
 
 #[cfg(unix)]
