@@ -1525,7 +1525,9 @@ and known lease deadlines. `authority.rs` owns the single assignment authority
 scope/base/blocker rules, the schema-three write fence and schema-four switch, and the
 non-opening `capabilities` report (HS2-TWZW7X); `authority_tests.rs` pins its transitions
 and `tests/coordination_dispatcher.rs` its real multi-process boundaries. It also fences
-schema-six suspension evidence until the explicit participant upgrade. `scope.rs` owns the
+schema-six suspension evidence until the explicit participant upgrade. Dispatcher reservation
+rules and report lookup emit typed conflicts with the existing diagnostics (HS2-26PJQH).
+`scope.rs` owns the
 scope grammar, reviewed shared-section overlap, keyed Markdown sections and the code-handoff
 scope review behind the schema-five fence (HS2-YHYNJ6). Its `ScopeReviewError` separates
 invalid declarations, undeclared changes, ancestry refusals and Git failures (HS2-E9D2G7).

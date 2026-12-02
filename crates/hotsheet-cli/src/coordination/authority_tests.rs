@@ -229,6 +229,101 @@ fn hs2_twzw7x_dispatcher_authority_excludes_the_integrator_and_stale_dispatchers
 }
 
 #[test]
+fn hs2_26pjqh_reservation_rules_preserve_conflict_precedence() {
+    let (_root, c) = dispatcher_pool();
+    let mut state = c.state().unwrap();
+    let mut candidate = scoped("candidate", "worker", "1", &["src"]);
+    let verify = |state: &State, candidate: &Assignment, expected: &str| {
+        let error = Coordinator::dispatch_rules(state, candidate).unwrap_err();
+        assert!(matches!(&error, CoordinationError::Conflict(_)));
+        assert_eq!(error.code(), "conflict");
+        assert_eq!(error.status(), 409);
+        assert_eq!(error.to_string(), expected);
+    };
+
+    state.authority = Authority::Integrator;
+    let report = state.integration.take().unwrap();
+    verify(
+        &state,
+        &candidate,
+        "assignment scopes require dispatcher authority",
+    );
+    state.authority = Authority::Dispatcher;
+    verify(
+        &state,
+        &candidate,
+        "the integrator has not published a safe shipping base",
+    );
+    state.integration = Some(report);
+    let integrator = state.integrator.as_mut().unwrap();
+    let original_generation = std::mem::replace(&mut integrator.generation, "replacement".into());
+    verify(
+        &state,
+        &candidate,
+        "the published integration report belongs to a replaced integrator generation; wait for it to republish",
+    );
+    state.integrator.as_mut().unwrap().generation = original_generation;
+
+    candidate.base = OTHER_SHA.into();
+    candidate.scope.clear();
+    state
+        .integration
+        .as_mut()
+        .unwrap()
+        .blocked
+        .push(candidate.ticket.clone());
+    verify(
+        &state,
+        &candidate,
+        &format!("base must be the integrator's published safe shipping base {SHA}"),
+    );
+    candidate.base = SHA.into();
+    verify(
+        &state,
+        &candidate,
+        "the integrator has blocked this ticket from new assignment",
+    );
+    state.integration.as_mut().unwrap().blocked.clear();
+    verify(
+        &state,
+        &candidate,
+        "dispatcher assignments must declare their repository path scope",
+    );
+
+    let doc = "docs/README.md";
+    let section = "docs/README.md#heading:install";
+    candidate.scope = vec![section.into()];
+    state
+        .integration
+        .as_mut()
+        .unwrap()
+        .in_flight
+        .push(doc.into());
+    state
+        .assignments
+        .insert("held".into(), scoped("held", "other", "2", &[doc]));
+    verify(
+        &state,
+        &candidate,
+        "scope docs/README.md#heading:install names a section of docs/README.md, which the integrator has not published as a reviewed shared document",
+    );
+    state.integration.as_mut().unwrap().shared.push(doc.into());
+    verify(
+        &state,
+        &candidate,
+        "scope docs/README.md#heading:install overlaps in-flight integration scope docs/README.md",
+    );
+    state.integration.as_mut().unwrap().in_flight.clear();
+    verify(
+        &state,
+        &candidate,
+        "scope docs/README.md#heading:install overlaps docs/README.md held by pending assignment held",
+    );
+    state.assignments.get_mut("held").unwrap().phase = Phase::Done;
+    assert!(Coordinator::dispatch_rules(&state, &candidate).is_ok());
+}
+
+#[test]
 fn hs2_twzw7x_dispatcher_reads_the_published_base_blockers_and_scopes() {
     let (_root, c) = fixture();
     register(&c, Role::Integrator, "root", "root-1", NOW);
@@ -257,7 +352,17 @@ fn hs2_twzw7x_dispatcher_reads_the_published_base_blockers_and_scopes() {
     .unwrap();
     let mut wrong_base = scoped("op-1", "one", "1", &["src"]);
     wrong_base.base = OTHER_SHA.into();
-    assert!(error(assign(wrong_base)).contains("published safe shipping base"));
+    let before = c.state().unwrap();
+    let refusal = assign(wrong_base).unwrap_err();
+    assert!(matches!(
+        refusal.downcast_ref::<CoordinationError>(),
+        Some(CoordinationError::Conflict(_))
+    ));
+    assert_eq!(
+        refusal.to_string(),
+        format!("base must be the integrator's published safe shipping base {SHA}")
+    );
+    assert_eq!(c.state().unwrap(), before);
     assert!(error(assign(scoped("op-1", "one", "9", &["src"]))).contains("blocked this ticket"));
     assert!(
         error(assign(scoped("op-1", "one", "1", &[])))

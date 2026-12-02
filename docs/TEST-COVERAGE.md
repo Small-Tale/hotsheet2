@@ -4170,6 +4170,8 @@ discard flow remains covered by its existing real-router test.
 
 HS2-F6JFZ3 pins the status and code mapping in
 `crates/hotsheet-cli/src/coordination/error.rs # hs2_f6jfz3_codes_and_statuses_preserve_the_original_diagnostic`.
+HS2-26PJQH pins typed dispatcher reservation conflicts and exact first-error order in
+`crates/hotsheet-cli/src/coordination/authority_tests.rs # hs2_26pjqh_reservation_rules_preserve_conflict_precedence`.
 The authenticated router and serverless MCP cases above distinguish malformed plan
 input, stale revision, missing source, newer state, corrupt state and storage I/O.
 HS2-KT24W3 adds typed strategy failures and preserves Worker status and diagnostics.

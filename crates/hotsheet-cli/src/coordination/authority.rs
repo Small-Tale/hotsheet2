@@ -168,69 +168,86 @@ impl Coordinator {
     }
 
     /// Dispatcher reservations honour the integrator's published facts and file scopes.
-    pub(super) fn dispatch_rules(state: &State, assignment: &Assignment) -> Result<()> {
+    pub(super) fn dispatch_rules(
+        state: &State,
+        assignment: &Assignment,
+    ) -> Result<(), CoordinationError> {
         if state.authority == Authority::Integrator {
-            ensure!(
-                assignment.scope.is_empty(),
-                "assignment scopes require dispatcher authority"
-            );
-            return Ok(());
+            return if assignment.scope.is_empty() {
+                Ok(())
+            } else {
+                Err(CoordinationError::Conflict(
+                    "assignment scopes require dispatcher authority".into(),
+                ))
+            };
         }
         let report = Self::current_report(state)?;
-        ensure!(
-            assignment.base == report.base,
-            "base must be the integrator's published safe shipping base {}",
-            report.base
-        );
-        ensure!(
-            !report.blocked.contains(&assignment.ticket),
-            "the integrator has blocked this ticket from new assignment"
-        );
-        ensure!(
-            !assignment.scope.is_empty(),
-            "dispatcher assignments must declare their repository path scope"
-        );
+        if assignment.base != report.base {
+            return Err(CoordinationError::Conflict(format!(
+                "base must be the integrator's published safe shipping base {}",
+                report.base
+            )));
+        }
+        if report.blocked.contains(&assignment.ticket) {
+            return Err(CoordinationError::Conflict(
+                "the integrator has blocked this ticket from new assignment".into(),
+            ));
+        }
+        if assignment.scope.is_empty() {
+            return Err(CoordinationError::Conflict(
+                "dispatcher assignments must declare their repository path scope".into(),
+            ));
+        }
         for path in &assignment.scope {
             let declared = entry(path);
-            ensure!(
-                declared.section.is_none()
-                    || report.shared.iter().any(|shared| shared == declared.path),
-                "scope {path} names a section of {}, which the integrator has not published as a reviewed shared document",
-                declared.path
-            );
+            if declared.section.is_some()
+                && !report.shared.iter().any(|shared| shared == declared.path)
+            {
+                return Err(CoordinationError::Conflict(format!(
+                    "scope {path} names a section of {}, which the integrator has not published as a reviewed shared document",
+                    declared.path
+                )));
+            }
             if let Some(held) = report
                 .in_flight
                 .iter()
                 .find(|held| scopes_overlap(path, held))
             {
-                anyhow::bail!("scope {path} overlaps in-flight integration scope {held}");
+                return Err(CoordinationError::Conflict(format!(
+                    "scope {path} overlaps in-flight integration scope {held}"
+                )));
             }
             for other in state.assignments.values() {
                 if !other.phase.pending() || other.returned_for_review() {
                     continue;
                 }
                 if let Some(held) = other.scope.iter().find(|held| scopes_overlap(path, held)) {
-                    anyhow::bail!(
+                    return Err(CoordinationError::Conflict(format!(
                         "scope {path} overlaps {held} held by pending assignment {}",
                         other.id
-                    );
+                    )));
                 }
             }
         }
         Ok(())
     }
 
-    fn current_report(state: &State) -> Result<&IntegrationReport> {
+    fn current_report(state: &State) -> Result<&IntegrationReport, CoordinationError> {
         let report = state.integration.as_ref().ok_or_else(|| {
-            anyhow::anyhow!("the integrator has not published a safe shipping base")
+            CoordinationError::Conflict(
+                "the integrator has not published a safe shipping base".into(),
+            )
         })?;
-        ensure!(
-            state
-                .integrator
-                .as_ref()
-                .is_some_and(|s| s.id == report.integrator && s.generation == report.generation),
-            "the published integration report belongs to a replaced integrator generation; wait for it to republish"
-        );
+        if !state
+            .integrator
+            .as_ref()
+            .is_some_and(|s| s.id == report.integrator && s.generation == report.generation)
+        {
+            return Err(CoordinationError::Conflict(
+                "the published integration report belongs to a replaced integrator generation; wait for it to republish"
+                    .into(),
+            ));
+        }
         Ok(report)
     }
 
