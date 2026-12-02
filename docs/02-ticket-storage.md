@@ -801,7 +801,10 @@ the same core code, tested once — [04-core-server-cli.md](04-core-server-cli.m
 - **Notes:** **union by note-ULID.** Each note is uniquely identified, so appends
   from both sides are simply combined and **sorted by ULID (= chronological)**.
   A note edited on both sides resolves by the note's own newest timestamp; a note
-  present on only one side is kept. Because notes are mostly append-only with
+  added on only one side is kept. Deletes are base-relative (HS2-3154K8): a note,
+  attachment or review request that base held and either side removed stays
+  removed, even when the other side edited it ("delete wins"). An attachment's
+  metadata and payload therefore stay deleted together. Because notes are mostly append-only with
   unique ids, this is a clean union essentially always — which is exactly why the
   maintainer asked for timestamp-ordered UUIDs on notes.
 - **Body (`details` prose):** if only one side changed it, take that side. If both

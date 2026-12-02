@@ -10996,6 +10996,106 @@ fn merge_driver_resolves_concurrent_ticket_edits() {
     );
 }
 
+/// HS2-3154K8: a real git merge through the semantic driver keeps a note and an attachment
+/// deleted on one branch while the other branch edited the ticket and that very note. The
+/// attachment's metadata and payload stay consistent: both gone ("delete wins").
+#[test]
+fn hs2_3154k8_merge_driver_keeps_one_sided_note_and_attachment_deletes() {
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = hotsheet_ticketing::git::command()
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    hs(p).arg("init").assert().success();
+    git(p, &["config", "user.email", "t@example.com"]);
+    git(p, &["config", "user.name", "Tester"]);
+    let slug = new_ticket(p, "Concurrent delete");
+    hs(p)
+        .args(["edit", &slug, "--note", "kept note"])
+        .assert()
+        .success();
+    hs(p)
+        .args(["edit", &slug, "--note", "doomed note"])
+        .assert()
+        .success();
+    std::fs::write(p.join("proof.txt"), b"synthetic proof").unwrap();
+    hs(p)
+        .args(["attach", &slug, p.join("proof.txt").to_str().unwrap()])
+        .assert()
+        .success();
+    std::fs::remove_file(p.join("proof.txt")).unwrap();
+    let store = hotsheet_ticketing::FsStore::open(p).unwrap();
+    let read = || {
+        hotsheet_ticketing::ops::resolve(&store, &slug)
+            .unwrap()
+            .unwrap()
+    };
+    let base = read();
+    let doomed = base
+        .notes
+        .iter()
+        .find(|note| note.text == "doomed note")
+        .unwrap()
+        .id
+        .to_string();
+    let attachment = base.attachments[0].id;
+    let base_branch = git(p, &["rev-parse", "--abbrev-ref", "HEAD"]);
+
+    // Branch A deletes the note and the attachment (payload included).
+    git(p, &["checkout", "-q", "-b", "branch-a"]);
+    hs(p)
+        .args(["delete-note", &slug, &doomed])
+        .assert()
+        .success();
+    hs(p)
+        .args(["attachment-delete", &slug, &attachment.to_string()])
+        .assert()
+        .success();
+
+    // Branch B renames the ticket and edits that same note.
+    git(p, &["checkout", "-q", &base_branch]);
+    git(p, &["checkout", "-q", "-b", "branch-b"]);
+    hs(p)
+        .args(["edit", &slug, "--title", "Renamed concurrently"])
+        .assert()
+        .success();
+    hs(p)
+        .args([
+            "edit",
+            &slug,
+            "--edit-note",
+            &doomed,
+            "--note",
+            "doomed note, edited",
+        ])
+        .assert()
+        .success();
+
+    git(p, &["merge", "branch-a", "-m", "merge"]);
+    let merged = read();
+    assert_eq!(merged.title, "Renamed concurrently", "B's title merged in");
+    let texts: Vec<_> = merged.notes.iter().map(|note| note.text.as_str()).collect();
+    assert!(texts.contains(&"kept note"), "{texts:?}");
+    assert!(
+        !texts.iter().any(|text| text.starts_with("doomed note")),
+        "the deleted note stays deleted despite B's edit: {texts:?}"
+    );
+    assert!(
+        merged.attachments.is_empty(),
+        "no dangling attachment metadata"
+    );
+    assert!(
+        store.read_attachment(&merged.id, &attachment).is_err(),
+        "and no payload"
+    );
+}
+
 /// Cross-store copy & move (HS2-60): copy makes a fresh SEC-prefixed ticket (source
 /// untouched); move keeps the ULID and leaves a `moved` tombstone; move refuses without
 /// --yes (the retention/exposure gate).

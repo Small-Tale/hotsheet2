@@ -234,14 +234,34 @@ pub fn merge_tickets(base: &Ticket, ours: &Ticket, theirs: &Ticket) -> MergeOutc
     m.assignees = union3(&base.assignees, &ours.assignees, &theirs.assignees);
 
     // Review requests each carry their own ULID (`by`), so — like notes — they **union**:
-    // two people adding a reviewer never conflict (docs/10 §10.2, HS2-20).
-    m.review_requests = merge_reviews(&ours.review_requests, &theirs.review_requests);
+    // two people adding a reviewer never conflict (docs/10 §10.2, HS2-20). HS2-3154K8:
+    // notes, attachments and review requests are base-relative; an id in base that either
+    // side removed stays removed, even when the other side edited it ("delete wins").
+    m.review_requests = without_deleted(
+        merge_reviews(&ours.review_requests, &theirs.review_requests),
+        |review| review.by,
+        &base.review_requests,
+        &ours.review_requests,
+        &theirs.review_requests,
+    );
     m.external = pick3(&base.external, &ours.external, &theirs.external, ours_wins);
-    m.attachments = merge_attachments(&ours.attachments, &theirs.attachments, ours_wins);
+    m.attachments = without_deleted(
+        merge_attachments(&ours.attachments, &theirs.attachments, ours_wins),
+        |attachment| attachment.id,
+        &base.attachments,
+        &ours.attachments,
+        &theirs.attachments,
+    );
     m.extra = pick3(&base.extra, &ours.extra, &theirs.extra, ours_wins);
 
     // Notes — union by id, newest-timestamp wins per id, sorted by id (chronological).
-    m.notes = merge_notes(&ours.notes, &theirs.notes);
+    m.notes = without_deleted(
+        merge_notes(&ours.notes, &theirs.notes),
+        |note| note.id,
+        &base.notes,
+        &ours.notes,
+        &theirs.notes,
+    );
 
     // Body prose.
     let body = merge_body(&base.details, &ours.details, &theirs.details);
@@ -250,6 +270,33 @@ pub fn merge_tickets(base: &Ticket, ours: &Ticket, theirs: &Ticket) -> MergeOutc
     }
 
     MergeOutcome { ticket: m, body }
+}
+
+/// HS2-3154K8: drop from a merged id-keyed collection every id that `base` held and either
+/// side no longer holds. Delete wins over a concurrent edit on the other side; an id added
+/// on either side (absent from base) is never treated as deleted.
+fn without_deleted<T, K: Ord>(
+    merged: Vec<T>,
+    id: impl Fn(&T) -> K,
+    base: &[T],
+    ours: &[T],
+    theirs: &[T],
+) -> Vec<T> {
+    let ids = |side: &[T]| {
+        side.iter()
+            .map(&id)
+            .collect::<std::collections::BTreeSet<K>>()
+    };
+    let (ours_ids, theirs_ids) = (ids(ours), ids(theirs));
+    let deleted: std::collections::BTreeSet<K> = base
+        .iter()
+        .map(&id)
+        .filter(|key| !ours_ids.contains(key) || !theirs_ids.contains(key))
+        .collect();
+    merged
+        .into_iter()
+        .filter(|item| !deleted.contains(&id(item)))
+        .collect()
 }
 
 fn merge_attachments(
@@ -1000,6 +1047,114 @@ mod tests {
             m.review_requests[0].by < m.review_requests[1].by,
             "sorted by id"
         );
+    }
+
+    /// HS2-3154K8: notes, attachments and review requests are base-relative. An id in base
+    /// that one side removed stays removed whether the other side left it alone or edited it
+    /// (the maintainer's "delete wins" rule), on either side; ids new on either side union.
+    #[test]
+    fn hs2_3154k8_a_one_sided_delete_of_a_note_attachment_or_review_wins() {
+        use hotsheet_model::{ReviewKind, ReviewRequest};
+        let note = |uid: &str, text: &str, edited: &str| Note {
+            id: ulid(uid),
+            kind: hotsheet_model::NoteKind::Regular,
+            created_at: ts("2026-08-19T01:00:00Z"),
+            edited_at: ts(edited),
+            summary: None,
+            confidence: None,
+            feedback_for: None,
+            kind_explicit: false,
+            feedback_request: false,
+            response_to: None,
+            ai_feedback: None,
+            human_edited: false,
+            actor: None,
+            text: text.into(),
+        };
+        let attachment = |uid: &str, name: &str| Attachment {
+            id: ulid(uid),
+            filename: name.into(),
+            created_at: ts("2026-08-19T01:00:00Z"),
+            batch_id: None,
+            batch_label: None,
+            actor: None,
+            purpose: None,
+            annotations: Vec::new(),
+            crop: None,
+        };
+        let review = |uid: &str, at: &str| ReviewRequest {
+            who: "dana@x.co".into(),
+            kind: ReviewKind::Review,
+            by: ulid(uid),
+            at: ts(at),
+            requested_by: None,
+        };
+        let (kept, gone) = ("01ARZ3NDEKTSV4RRFFQ69G5FB0", "01ARZ3NDEKTSV4RRFFQ69G5FB1");
+        let added = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
+        let mut base = base_ticket();
+        base.notes = vec![
+            note(kept, "kept", "2026-08-19T01:00:00Z"),
+            note(gone, "gone", "2026-08-19T01:00:00Z"),
+        ];
+        base.attachments = vec![attachment(kept, "kept.png"), attachment(gone, "gone.png")];
+        base.review_requests = vec![
+            review(kept, "2026-08-19T01:00:00Z"),
+            review(gone, "2026-08-19T01:00:00Z"),
+        ];
+
+        // The deleting side removes `gone` from every collection.
+        let mut deleting = base.clone();
+        deleting.notes.retain(|item| item.id != ulid(gone));
+        deleting.attachments.retain(|item| item.id != ulid(gone));
+        deleting
+            .review_requests
+            .retain(|item| item.by != ulid(gone));
+        deleting.updated_at = ts("2026-08-19T02:00:00Z");
+
+        // Untouched other side (only the title changed): the delete stands (the reported case).
+        let mut retitled = base.clone();
+        retitled.title = "renamed".into();
+        retitled.updated_at = ts("2026-08-19T03:00:00Z");
+        // Concurrently edited other side: delete still wins, and its own addition survives.
+        let mut edited = base.clone();
+        edited.notes[1] = note(gone, "gone, edited", "2026-08-19T05:00:00Z");
+        edited
+            .notes
+            .push(note(added, "added", "2026-08-19T05:00:00Z"));
+        edited.attachments[1].filename = "gone-renamed.png".into();
+        edited.attachments.push(attachment(added, "added.png"));
+        edited.review_requests[1].at = ts("2026-08-19T05:00:00Z");
+        edited
+            .review_requests
+            .push(review(added, "2026-08-19T05:00:00Z"));
+        edited.updated_at = ts("2026-08-19T05:00:00Z");
+
+        for other in [&retitled, &edited] {
+            for (ours, theirs) in [(&deleting, other), (other, &deleting)] {
+                let m = merge_tickets(&base, ours, theirs).ticket;
+                let note_ids: Vec<_> = m.notes.iter().map(|item| item.id).collect();
+                let attachment_ids: Vec<_> = m.attachments.iter().map(|item| item.id).collect();
+                let review_ids: Vec<_> = m.review_requests.iter().map(|item| item.by).collect();
+                for ids in [&note_ids, &attachment_ids, &review_ids] {
+                    assert!(ids.contains(&ulid(kept)), "an untouched item is kept");
+                    assert!(!ids.contains(&ulid(gone)), "a one-sided delete wins");
+                    assert_eq!(
+                        ids.contains(&ulid(added)),
+                        std::ptr::eq(other, &edited),
+                        "a new item from either side unions"
+                    );
+                }
+                if std::ptr::eq(other, &retitled) {
+                    assert_eq!(m.title, "renamed", "the scalar edit still merges");
+                }
+            }
+        }
+
+        // Both sides deleted it: gone, with no resurrection from base.
+        let m = merge_tickets(&base, &deleting, &deleting.clone()).ticket;
+        assert_eq!(m.notes.len(), 1);
+        assert_eq!(m.attachments.len(), 1);
+        assert_eq!(m.review_requests.len(), 1);
     }
 
     #[test]
