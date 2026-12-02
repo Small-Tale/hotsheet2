@@ -31495,31 +31495,49 @@ components:
       additionalProperties: false
     ClaimTicket:
       type: object
+      required:
+        - worker
       properties:
         worker:
+          description: HS2-1D5NM4. The caller's own worker id; there is no shared default.
           type: string
+          minLength: 1
         label:
           type: string
         lease_minutes:
+          description: HS2-1D5NM4. Lease length in minutes; 30 when omitted.
           type: integer
+          minimum: 1
+          maximum: 1440
         eta:
           type: string
       additionalProperties: false
     ReleaseTicket:
       type: object
+      required:
+        - worker
       properties:
         worker:
+          description: HS2-1D5NM4. The caller's own worker id; there is no shared default.
           type: string
+          minLength: 1
         force:
           type: boolean
       additionalProperties: false
     RenewTicket:
       type: object
+      required:
+        - worker
       properties:
         worker:
+          description: HS2-1D5NM4. The caller's own worker id; there is no shared default.
           type: string
+          minLength: 1
         lease_minutes:
+          description: HS2-1D5NM4. Lease length in minutes; 30 when omitted.
           type: integer
+          minimum: 1
+          maximum: 1440
         eta:
           type: string
       additionalProperties: false

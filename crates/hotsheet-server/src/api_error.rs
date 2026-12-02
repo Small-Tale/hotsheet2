@@ -198,7 +198,9 @@ impl From<OpError> for ApiError {
             | OpError::SelfBlock(_)
             | OpError::BlockerCycle { .. }
             | OpError::EmptyNotWorkingReport
-            | OpError::InvalidEta(_)) => ApiError::new(StatusCode::BAD_REQUEST, other.to_string()),
+            | OpError::InvalidEta(_)
+            | OpError::InvalidLease(_)
+            | OpError::WorkerRequired) => ApiError::new(StatusCode::BAD_REQUEST, other.to_string()),
             other @ OpError::UnknownTicket(_) => {
                 ApiError::new(StatusCode::NOT_FOUND, other.to_string())
             }

@@ -1171,6 +1171,17 @@ hotsheet claim-next --worker worker-1                       # self-select + clai
 hotsheet claim HS-7f3k9q --worker orchestrator-1 --label Codex # exact claim + start (blocked too; prints the reason)
 hotsheet renew HS-7f3k9q --worker orchestrator-1             # extend active lease
 hotsheet release HS-7f3k9q --worker orchestrator-1           # stop advertising work
+```
+
+Claim, claim-next, renew and release need the caller's own worker id: `--worker`, else
+`HOTSHEET_WORKER_ID`, which a launched session sets. With neither the command fails with an
+actionable error instead of sharing one default identity; the server and MCP tools refuse a
+request without `worker` with 400, and the MCP server fills it from its own
+`HOTSHEET_WORKER_ID`. `--lease-minutes` (MCP and HTTP `lease_minutes`) accepts 1 to 1440 and
+defaults to 30; other values are refused, never an already-expired or overflowing lease
+(HS2-1D5NM4).
+
+```
 hotsheet key set openai                    # hidden terminal prompt
 printf '%s' "$PROVIDER_KEY" | hotsheet key set openai  # automation via stdin; never argv/settings
 hotsheet key list                         # provider names only, never values

@@ -17,6 +17,18 @@ use crate::{Cmd, now_ts, resolve};
 use super::claim_process::GuardedChild;
 use super::{Ctx, misrouted};
 
+/// HS2-1D5NM4: the caller's own worker id (`--worker`, else `HOTSHEET_WORKER_ID`); there is
+/// no shared default identity.
+fn worker_id(flag: Option<String>) -> Result<String> {
+    let env = std::env::var("HOTSHEET_WORKER_ID").ok();
+    Ok(ops::claim_worker(flag.or(env).as_deref())?)
+}
+
+/// HS2-1D5NM4: a validated lease length (1 to 1440 minutes, default 30).
+fn lease(flag: Option<i64>) -> Result<i64> {
+    Ok(ops::claim_lease_minutes(flag)?)
+}
+
 pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
     let path = &ctx.path;
     match cmd {
@@ -28,9 +40,9 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         } => cmd_claim_next(
             path,
             &ctx.cwd,
-            &worker,
+            &worker_id(worker)?,
             label,
-            lease_minutes,
+            lease(lease_minutes)?,
             eta.as_deref(),
         ),
         Cmd::Claim {
@@ -45,9 +57,9 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             path,
             &ctx.cwd,
             &id,
-            &worker,
+            &worker_id(worker)?,
             label,
-            lease_minutes,
+            lease(lease_minutes)?,
             eta.as_deref(),
         ),
         Cmd::Release {
@@ -55,16 +67,26 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             worker,
             force,
             all,
-        } => match id {
-            Some(id) if !all => cmd_release(path, &id, &worker, force),
-            _ => cmd_release_worker(path, &worker),
-        },
+        } => {
+            let worker = worker_id(worker)?;
+            match id {
+                Some(id) if !all => cmd_release(path, &id, &worker, force),
+                _ => cmd_release_worker(path, &worker),
+            }
+        }
         Cmd::Renew {
             id,
             worker,
             lease_minutes,
             eta,
-        } => cmd_renew(path, &ctx.cwd, &id, &worker, lease_minutes, eta.as_deref()),
+        } => cmd_renew(
+            path,
+            &ctx.cwd,
+            &id,
+            &worker_id(worker)?,
+            lease(lease_minutes)?,
+            eta.as_deref(),
+        ),
         Cmd::ClaimRun {
             id,
             worker,

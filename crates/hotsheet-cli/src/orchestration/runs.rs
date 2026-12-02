@@ -22,7 +22,8 @@ use serde_json::{Value, json};
 use super::tickets::{encode, identifier, native, timestamp};
 use super::*;
 
-pub const DEFAULT_LEASE_MINUTES: u32 = 30;
+/// The shared ticket-claim default (HS2-1D5NM4); runs keep their own 5 to 240 bounds.
+pub const DEFAULT_LEASE_MINUTES: u32 = hotsheet_ticketing::ops::DEFAULT_LEASE_MINUTES as u32;
 pub const MAX_LEASE_MINUTES: u32 = 240;
 static RUN_EVENT_WRITE_FAILURES: AtomicU64 = AtomicU64::new(0);
 

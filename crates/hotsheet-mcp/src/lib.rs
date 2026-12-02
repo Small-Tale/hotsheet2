@@ -526,9 +526,9 @@ fn base_tools_list() -> Value {
             "inputSchema": { "type": "object", "properties": {
                 "id": str_prop("slug or ULID"),
                 "checkout": str_prop("optional checkout id, alias, or path; defaults to the launched project"),
-                "worker": str_prop("worker id recorded on the claim (default: worker)"),
+                "worker": str_prop("worker id recorded on the claim; required unless this MCP server has HOTSHEET_WORKER_ID"),
                 "label": str_prop("human-readable worker label"),
-                "lease_minutes": { "type": "integer", "description": "lease length in minutes (default 30)" },
+                "lease_minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "lease length in minutes, 1 to 1440 (default 30)" },
                 "eta": str_prop("estimated completion time for a non-trivial ticket: a duration from now (45m, 2h, 1h30m) or an RFC 3339 timestamp")
             }, "required": ["id"] }
         },
@@ -562,9 +562,9 @@ fn base_tools_list() -> Value {
             "description": "Atomically claim the next available ticket (open, unblocked, unclaimed/expired; automatic selection skips blocked tickets, which hotsheet_claim can still take explicitly; prefers Up Next, then priority, then creation order). Uses the launched project checkout unless checkout is supplied: its local ticket sources form one queue, the default source winning a tie. GitHub, GitLab, and Jira sources have no claim leases and are skipped; a project with only those sources returns an unsupported error. Returns the claimed ticket with its store, or null if nothing is claimable. Under an enabled speculation policy the result carries provisional {integration, prerequisites, red_gates} when a blocked_by prerequisite awaits CI (build on a base containing its base_commit) or its gate first reads red for this claim (rebase onto the repair or reopen); absent otherwise.",
             "inputSchema": { "type": "object", "properties": {
                 "checkout": str_prop("optional checkout id, alias, or path; defaults to the launched project"),
-                "worker": str_prop("worker id recorded on the claim (default: worker)"),
+                "worker": str_prop("worker id recorded on the claim; required unless this MCP server has HOTSHEET_WORKER_ID"),
                 "label": str_prop("human-readable worker label"),
-                "lease_minutes": { "type": "integer", "description": "lease length in minutes (default 30)" },
+                "lease_minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "lease length in minutes, 1 to 1440 (default 30)" },
                 "eta": str_prop("estimated completion time for a non-trivial ticket: a duration from now (45m, 2h, 1h30m) or an RFC 3339 timestamp")
             } }
         },
@@ -574,7 +574,7 @@ fn base_tools_list() -> Value {
             "inputSchema": { "type": "object", "properties": {
                 "id": str_prop("slug or ULID"),
                 "checkout": str_prop("optional checkout id, alias, or path; defaults to the launched project"),
-                "worker": str_prop("the releasing worker (default: worker)"),
+                "worker": str_prop("the releasing worker; required unless this MCP server has HOTSHEET_WORKER_ID"),
                 "force": { "type": "boolean", "description": "release even if held by another worker" }
             }, "required": ["id"] }
         },
@@ -584,8 +584,8 @@ fn base_tools_list() -> Value {
             "inputSchema": { "type": "object", "properties": {
                 "id": str_prop("slug or ULID"),
                 "checkout": str_prop("optional checkout id, alias, or path; defaults to the launched project"),
-                "worker": str_prop("the holding worker (default: worker)"),
-                "lease_minutes": { "type": "integer", "description": "new lease length in minutes (default 30)" },
+                "worker": str_prop("the holding worker; required unless this MCP server has HOTSHEET_WORKER_ID"),
+                "lease_minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "new lease length in minutes, 1 to 1440 (default 30)" },
                 "eta": str_prop("new estimated completion time: a duration from now (45m, 2h) or an RFC 3339 timestamp; omit to keep the current one")
             }, "required": ["id"] }
         },
@@ -653,6 +653,22 @@ fn call_tool(
     ) {
         if !object.contains_key("checkout") && !object.contains_key("connection") {
             object.insert("checkout".to_owned(), Value::String(checkout.to_owned()));
+        }
+    }
+
+    // HS2-1D5NM4: a lease tool needs the caller's own identity. A launched session's MCP
+    // server carries it as HOTSHEET_WORKER_ID; an explicit `worker` argument wins, and with
+    // neither the call is refused rather than sharing one default identity.
+    if matches!(
+        name,
+        "hotsheet_claim" | "hotsheet_claim_next" | "hotsheet_release" | "hotsheet_renew"
+    ) {
+        if let (Some(object), Ok(worker)) =
+            (args.as_object_mut(), std::env::var("HOTSHEET_WORKER_ID"))
+        {
+            if !worker.trim().is_empty() && !object.contains_key("worker") {
+                object.insert("worker".to_owned(), Value::String(worker));
+            }
         }
     }
 
@@ -2107,8 +2123,8 @@ mod core_backend {
                 .map(|source| open_source(Path::new(&source.locator)))
                 .collect::<Result<Vec<_>, _>>()?;
             let now = (self.now)();
-            let lease = now.plus_minutes(lease_minutes(body));
-            let worker = str_field(body, "worker").unwrap_or_else(|| "worker".into());
+            let lease = now.plus_minutes(lease_minutes(body)?);
+            let worker = claim_worker(body)?;
             let label = str_field(body, "label");
             let eta = claim_eta(body, &now)?;
             // Deliver the claim's ticket transition like a direct-to-disk CLI write.
@@ -4295,8 +4311,8 @@ mod core_backend {
                 // Coordination: claim next or one exact ticket / release / renew.
                 "POST" if path == "/claim-next" => {
                     let now = (self.now)();
-                    let lease = now.plus_minutes(lease_minutes(body));
-                    let worker = str_field(body, "worker").unwrap_or_else(|| "worker".into());
+                    let lease = now.plus_minutes(lease_minutes(body)?);
+                    let worker = claim_worker(body)?;
                     let label = str_field(body, "label");
                     let eta = claim_eta(body, &now)?;
                     let claimed =
@@ -4310,8 +4326,8 @@ mod core_backend {
                 "POST" if claim_id(path).is_some() => {
                     let t = self.resolve(claim_id(path).unwrap())?;
                     let now = (self.now)();
-                    let lease = now.plus_minutes(lease_minutes(body));
-                    let worker = str_field(body, "worker").unwrap_or_else(|| "worker".into());
+                    let lease = now.plus_minutes(lease_minutes(body)?);
+                    let worker = claim_worker(body)?;
                     let label = str_field(body, "label");
                     let eta = claim_eta(body, &now)?;
                     let claimed =
@@ -4384,7 +4400,7 @@ mod core_backend {
                 }
                 "POST" if release_id(path).is_some() => {
                     let t = self.resolve(release_id(path).unwrap())?;
-                    let worker = str_field(body, "worker").unwrap_or_else(|| "worker".into());
+                    let worker = claim_worker(body)?;
                     let force = body.get("force").and_then(Value::as_bool).unwrap_or(false);
                     let released = ops::release(&self.store, &t.id, (self.now)(), &worker, force)
                         .map_err(op_err)?;
@@ -4403,8 +4419,8 @@ mod core_backend {
                 "POST" if renew_id(path).is_some() => {
                     let t = self.resolve(renew_id(path).unwrap())?;
                     let now = (self.now)();
-                    let lease = now.plus_minutes(lease_minutes(body));
-                    let worker = str_field(body, "worker").unwrap_or_else(|| "worker".into());
+                    let lease = now.plus_minutes(lease_minutes(body)?);
+                    let worker = claim_worker(body)?;
                     let eta = claim_eta(body, &now)?;
                     let renewed =
                         ops::renew_with_eta(&self.store, &t.id, now.clone(), lease, &worker, eta)
@@ -4478,11 +4494,23 @@ mod core_backend {
         }
     }
 
-    /// The lease length from a request body (minutes), defaulting to 30.
-    fn lease_minutes(body: &Value) -> i64 {
-        body.get("lease_minutes")
-            .and_then(Value::as_i64)
-            .unwrap_or(30)
+    /// The lease length from a request body (minutes): the shared default and bounds
+    /// (HS2-1D5NM4). A present value that is not an integer is refused, not defaulted.
+    fn lease_minutes(body: &Value) -> Result<i64, BackendError> {
+        let requested = match body.get("lease_minutes") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(
+                value
+                    .as_i64()
+                    .ok_or_else(|| bad_request("lease_minutes must be an integer"))?,
+            ),
+        };
+        ops::claim_lease_minutes(requested).map_err(op_err)
+    }
+
+    /// The caller's worker id from a request body; required (HS2-1D5NM4).
+    fn claim_worker(body: &Value) -> Result<String, BackendError> {
+        ops::claim_worker(str_field(body, "worker").as_deref()).map_err(op_err)
     }
 
     fn default_now() -> Timestamp {
@@ -5015,7 +5043,9 @@ mod core_backend {
             e @ (OpError::DuplicateNeedsTarget
             | OpError::SelfBlock(_)
             | OpError::BlockerCycle { .. }
-            | OpError::InvalidEta(_)) => bad_request(e.to_string()),
+            | OpError::InvalidEta(_)
+            | OpError::InvalidLease(_)
+            | OpError::WorkerRequired) => bad_request(e.to_string()),
             e @ OpError::UnknownTicket(_) => not_found(&e.to_string()),
             other => BackendError {
                 status: Some(409),

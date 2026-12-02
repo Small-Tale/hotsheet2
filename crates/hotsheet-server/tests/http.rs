@@ -27320,13 +27320,103 @@ async fn claim_next_release_renew_over_http() {
     assert!(completed["worker_label"].is_null());
     let resp = app
         .clone()
-        .oneshot(authed("POST", "/claim-next", Some(r#"{}"#)))
+        .oneshot(authed("POST", "/claim-next", Some(r#"{"worker":"w2"}"#)))
         .await
         .unwrap();
     assert!(
         body_json(resp).await.is_null(),
         "no claimable tickets → null"
     );
+}
+
+/// HS2-1D5NM4: every lease route needs the caller's own worker id and a lease of 1 to 1440
+/// minutes. A missing worker, a zero or negative lease and one that would overflow the clock
+/// are 400s that change nothing; the limits themselves are accepted.
+#[tokio::test]
+async fn hs2_1d5nm4_lease_routes_require_a_worker_and_a_bounded_lease() {
+    let (_d, st) = state();
+    let app = app(st);
+    let resp = app
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/tickets",
+            Some(r#"{"title":"bounded","up_next":true}"#),
+        ))
+        .await
+        .unwrap();
+    let slug = body_json(resp).await["slug"].as_str().unwrap().to_string();
+    let post = |path: String, body: &'static str| {
+        let app = app.clone();
+        async move {
+            let resp = app
+                .oneshot(authed("POST", &path, Some(body)))
+                .await
+                .unwrap();
+            let status = resp.status();
+            (status, body_json(resp).await)
+        }
+    };
+    for path in [
+        "/claim-next".to_owned(),
+        format!("/tickets/{slug}/claim"),
+        format!("/tickets/{slug}/renew"),
+        format!("/tickets/{slug}/release"),
+    ] {
+        let (status, body) = post(path.clone(), r#"{"worker":"  "}"#).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+        assert!(
+            body.to_string().contains("worker id is required"),
+            "{path}: {body}"
+        );
+        let (status, _) = post(path.clone(), r#"{}"#).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+    }
+    for lease in [0_i64, -5, 1441, i64::MAX] {
+        let body: &'static str =
+            Box::leak(format!(r#"{{"worker":"w1","lease_minutes":{lease}}}"#).into_boxed_str());
+        for path in ["/claim-next".to_owned(), format!("/tickets/{slug}/claim")] {
+            let (status, answer) = post(path.clone(), body).await;
+            assert_eq!(
+                status,
+                StatusCode::BAD_REQUEST,
+                "{path} lease {lease}: {answer}"
+            );
+            assert!(
+                answer
+                    .to_string()
+                    .contains("lease must be 1 to 1440 minutes"),
+                "{answer}"
+            );
+        }
+    }
+    // Nothing was claimed by the refusals; the bounds themselves work.
+    let ticket = body_json(
+        app.clone()
+            .oneshot(authed("GET", &format!("/tickets/{slug}"), None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(ticket["claimed_by"].is_null());
+    let (status, claimed) = post(
+        format!("/tickets/{slug}/claim"),
+        r#"{"worker":"w1","lease_minutes":1440}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    let (status, renewed) = post(
+        format!("/tickets/{slug}/renew"),
+        r#"{"worker":"w1","lease_minutes":1}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{renewed}");
+    let (status, _) = post(
+        format!("/tickets/{slug}/renew"),
+        r#"{"worker":"w1","lease_minutes":0}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

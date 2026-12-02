@@ -55,6 +55,14 @@ pub enum OpError {
     NotInTrash(Status),
     #[error("invalid ETA: {0}")]
     InvalidEta(String),
+    /// HS2-1D5NM4: a claim lease outside `1..=MAX_LEASE_MINUTES`.
+    #[error("lease must be 1 to {max} minutes (got {0})", max = MAX_LEASE_MINUTES)]
+    InvalidLease(i64),
+    /// HS2-1D5NM4: claim, claim-next, renew and release need the caller's own identity.
+    #[error(
+        "a worker id is required: pass --worker <id> (MCP `worker`) or set HOTSHEET_WORKER_ID, so two agents never share one claim identity"
+    )]
+    WorkerRequired,
     #[error("stale handoff preflight: {0}")]
     StaleHandoff(&'static str),
 }
@@ -2929,6 +2937,34 @@ pub fn validate_claim_eta(now: &Timestamp, eta: &Timestamp) -> Result<(), OpErro
         )));
     }
     Ok(())
+}
+
+/// HS2-1D5NM4: the one default lease length for ticket claims on every surface.
+pub const DEFAULT_LEASE_MINUTES: i64 = 30;
+/// HS2-1D5NM4: the longest lease a claim may take at once; long work renews.
+pub const MAX_LEASE_MINUTES: i64 = 24 * 60;
+
+/// HS2-1D5NM4: the lease length for a claim or renewal, `DEFAULT_LEASE_MINUTES` when the
+/// caller gives none. Zero, negative and oversized values are refused instead of creating an
+/// already-expired lease or overflowing the timestamp arithmetic.
+pub fn claim_lease_minutes(requested: Option<i64>) -> Result<i64, OpError> {
+    let minutes = requested.unwrap_or(DEFAULT_LEASE_MINUTES);
+    if (1..=MAX_LEASE_MINUTES).contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(OpError::InvalidLease(minutes))
+    }
+}
+
+/// HS2-1D5NM4: the worker identity for claim, claim-next, renew and release. There is no
+/// shared default: a caller names itself, so two unconfigured agents cannot renew or release
+/// each other's claims. Surrounding whitespace is ignored and an empty id is missing.
+pub fn claim_worker(requested: Option<&str>) -> Result<String, OpError> {
+    requested
+        .map(str::trim)
+        .filter(|worker| !worker.is_empty())
+        .map(str::to_owned)
+        .ok_or(OpError::WorkerRequired)
 }
 
 /// Parse a worker's ETA (HS2-DQQ0AX) given as an RFC 3339 timestamp or as a duration from

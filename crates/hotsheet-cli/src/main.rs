@@ -991,15 +991,16 @@ enum Cmd {
     },
     /// Claim the next available ticket for a worker (local lease).
     ClaimNext {
-        /// Worker id recorded on the claim.
-        #[arg(long, default_value = "worker")]
-        worker: String,
+        /// Worker id recorded on the claim; falls back to `HOTSHEET_WORKER_ID` and is
+        /// required (HS2-1D5NM4).
+        #[arg(long)]
+        worker: Option<String>,
         /// Human-readable worker label.
         #[arg(long)]
         label: Option<String>,
-        /// Lease length in minutes.
-        #[arg(long, default_value_t = 30)]
-        lease_minutes: i64,
+        /// Lease length in minutes, 1 to 1440 (default 30, HS2-1D5NM4).
+        #[arg(long)]
+        lease_minutes: Option<i64>,
         /// Estimated completion time for a non-trivial ticket: a duration from now (`45m`,
         /// `2h`, `1h30m`) or an RFC 3339 timestamp (HS2-DQQ0AX).
         #[arg(long)]
@@ -1009,15 +1010,16 @@ enum Cmd {
     /// the output prints its blocked reason to re-evaluate (HS2-BAK4BC).
     Claim {
         id: String,
-        /// Worker id recorded on the claim.
-        #[arg(long, default_value = "worker")]
-        worker: String,
+        /// Worker id recorded on the claim; falls back to `HOTSHEET_WORKER_ID` and is
+        /// required (HS2-1D5NM4).
+        #[arg(long)]
+        worker: Option<String>,
         /// Human-readable worker label.
         #[arg(long)]
         label: Option<String>,
-        /// Lease length in minutes.
-        #[arg(long, default_value_t = 30)]
-        lease_minutes: i64,
+        /// Lease length in minutes, 1 to 1440 (default 30, HS2-1D5NM4).
+        #[arg(long)]
+        lease_minutes: Option<i64>,
         /// Compatibility flag; exact claims now always start Not Started tickets.
         #[arg(long)]
         start: bool,
@@ -1031,8 +1033,10 @@ enum Cmd {
     Release {
         #[arg(required_unless_present = "all")]
         id: Option<String>,
-        #[arg(long, default_value = "worker")]
-        worker: String,
+        /// The worker's own id; falls back to `HOTSHEET_WORKER_ID` and is required
+        /// (HS2-1D5NM4).
+        #[arg(long)]
+        worker: Option<String>,
         #[arg(long)]
         force: bool,
         /// Release every claim held by `--worker` (a launcher's end-of-session safety net).
@@ -1042,10 +1046,13 @@ enum Cmd {
     /// Renew a claim's lease (must be the holding worker).
     Renew {
         id: String,
-        #[arg(long, default_value = "worker")]
-        worker: String,
-        #[arg(long, default_value_t = 30)]
-        lease_minutes: i64,
+        /// The worker's own id; falls back to `HOTSHEET_WORKER_ID` and is required
+        /// (HS2-1D5NM4).
+        #[arg(long)]
+        worker: Option<String>,
+        /// Lease length in minutes, 1 to 1440 (default 30, HS2-1D5NM4).
+        #[arg(long)]
+        lease_minutes: Option<i64>,
         /// A new estimated completion time, replacing the current one (HS2-DQQ0AX). Without it the
         /// estimate is kept, and renew warns once it has passed.
         #[arg(long)]

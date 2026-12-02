@@ -16,8 +16,6 @@ use serde::Serialize;
 
 // ---- coordination: claim / release / renew (HS2-86) ------------------------------
 
-const DEFAULT_LEASE_MINUTES: i64 = 30;
-
 /// HS2-XYF4YT: a claim, claim-next or renew answer. `provisional` appears only under an
 /// enabled speculation policy with a prerequisite awaiting CI or a red gate not yet
 /// reported to this claim; otherwise the answer is the bare ticket, byte for byte.
@@ -69,8 +67,8 @@ pub(crate) async fn claim_next_ticket(
 ) -> Result<Json<Option<ClaimAnswer<ApiTicket>>>, ApiError> {
     let entry = state.default_entry();
     let now = now();
-    let lease = now.plus_minutes(req.lease_minutes.unwrap_or(DEFAULT_LEASE_MINUTES));
-    let worker = req.worker.unwrap_or_else(|| "worker".into());
+    let lease = now.plus_minutes(ops::claim_lease_minutes(req.lease_minutes)?);
+    let worker = ops::claim_worker(req.worker.as_deref())?;
     let eta = req
         .eta
         .as_deref()
@@ -126,8 +124,8 @@ pub(crate) async fn claim_checkout_next_ticket(
         .collect::<Result<Vec<_>, _>>()?;
     let stores = entries.iter().map(|entry| &entry.store).collect::<Vec<_>>();
     let now = now();
-    let lease = now.plus_minutes(req.lease_minutes.unwrap_or(DEFAULT_LEASE_MINUTES));
-    let worker = req.worker.unwrap_or_else(|| "worker".into());
+    let lease = now.plus_minutes(ops::claim_lease_minutes(req.lease_minutes)?);
+    let worker = ops::claim_worker(req.worker.as_deref())?;
     let eta = req
         .eta
         .as_deref()
@@ -162,8 +160,8 @@ pub(crate) async fn claim_ticket(
         .resolve(&id)?
         .ok_or_else(|| ApiError::not_found(&id))?;
     let now = now();
-    let lease = now.plus_minutes(req.lease_minutes.unwrap_or(DEFAULT_LEASE_MINUTES));
-    let worker = req.worker.unwrap_or_else(|| "worker".into());
+    let lease = now.plus_minutes(ops::claim_lease_minutes(req.lease_minutes)?);
+    let worker = ops::claim_worker(req.worker.as_deref())?;
     let eta = req
         .eta
         .as_deref()
@@ -197,7 +195,7 @@ pub(crate) async fn release_ticket(
     let ticket = entry
         .resolve(&id)?
         .ok_or_else(|| ApiError::not_found(&id))?;
-    let worker = req.worker.unwrap_or_else(|| "worker".into());
+    let worker = ops::claim_worker(req.worker.as_deref())?;
     let released = ops::release(
         &entry.store,
         &ticket.id,
@@ -220,8 +218,8 @@ pub(crate) async fn renew_ticket(
         .resolve(&id)?
         .ok_or_else(|| ApiError::not_found(&id))?;
     let now = now();
-    let lease = now.plus_minutes(req.lease_minutes.unwrap_or(DEFAULT_LEASE_MINUTES));
-    let worker = req.worker.unwrap_or_else(|| "worker".into());
+    let lease = now.plus_minutes(ops::claim_lease_minutes(req.lease_minutes)?);
+    let worker = ops::claim_worker(req.worker.as_deref())?;
     let eta = req
         .eta
         .as_deref()
@@ -285,8 +283,8 @@ pub(crate) async fn claim_checkout_ticket(
         .resolve(&native_id)?
         .ok_or_else(|| ApiError::not_found(&id))?;
     let now = now();
-    let lease = now.plus_minutes(req.lease_minutes.unwrap_or(DEFAULT_LEASE_MINUTES));
-    let worker = req.worker.unwrap_or_else(|| "worker".into());
+    let lease = now.plus_minutes(ops::claim_lease_minutes(req.lease_minutes)?);
+    let worker = ops::claim_worker(req.worker.as_deref())?;
     let eta = req
         .eta
         .as_deref()
@@ -320,7 +318,7 @@ pub(crate) async fn release_checkout_ticket(
     let ticket = entry
         .resolve(&native_id)?
         .ok_or_else(|| ApiError::not_found(&id))?;
-    let worker = req.worker.unwrap_or_else(|| "worker".into());
+    let worker = ops::claim_worker(req.worker.as_deref())?;
     let released = ops::release(
         &entry.store,
         &ticket.id,
@@ -342,8 +340,8 @@ pub(crate) async fn renew_checkout_ticket(
         .resolve(&native_id)?
         .ok_or_else(|| ApiError::not_found(&id))?;
     let now = now();
-    let lease = now.plus_minutes(req.lease_minutes.unwrap_or(DEFAULT_LEASE_MINUTES));
-    let worker = req.worker.unwrap_or_else(|| "worker".into());
+    let lease = now.plus_minutes(ops::claim_lease_minutes(req.lease_minutes)?);
+    let worker = ops::claim_worker(req.worker.as_deref())?;
     let eta = req
         .eta
         .as_deref()
