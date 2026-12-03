@@ -25,6 +25,14 @@ export const SEARCH_LIFECYCLES = [
   'archived',
 ] as const;
 export const WAITING_ON_YOU_SEARCH = 'is:waiting-on-you';
+/**
+ * HS2-VGPV7R: the `is:` values the server's index filters itself (`is=`), matching
+ * `lifecycle.rs` `TicketLifecycle::ALL`. `active` reads the clock against a lease and
+ * `waiting-on-you` proves Git-source membership, so those two stay client-evaluated.
+ */
+export const STORE_SEARCH_LIFECYCLES: readonly SearchLifecycle[] = SEARCH_LIFECYCLES.filter(
+  (value) => value !== 'active' && value !== 'waiting-on-you',
+);
 export type SearchLifecycle = (typeof SEARCH_LIFECYCLES)[number];
 /** Alternate spellings the syntax help does not list separately (`backlogged` is `backlog`). */
 export const SEARCH_LIFECYCLE_ALIASES: ReadonlySet<SearchLifecycle> = new Set(['backlogged']);
@@ -401,9 +409,16 @@ export function tokenQuery(tokens: readonly InlineSearchToken[]) {
     .reverse()
     .find((token): token is Extract<InlineSearchToken, { kind: 'attachment' }> => token.kind === 'attachment');
   if (attachment) query.attachment = attachment.value;
-  if (tokens.some((token) => token.kind === 'is' && token.value === 'duplicate')) query.close_reason = 'duplicate';
-  if (tokens.some((token) => token.kind === 'is' && token.value === 'needs-review')) query.needs_review = true;
-  if (tokens.some((token) => token.kind === 'is' && token.value === 'ai-created')) query.ai_created = true;
+  // HS2-VGPV7R: every store-evaluable `is:` term is one index filter; all must hold.
+  const states = [
+    ...new Set(
+      tokens
+        .filter((token): token is Extract<InlineSearchToken, { kind: 'is' }> => token.kind === 'is')
+        .map((token) => token.value.toLowerCase() as SearchLifecycle)
+        .filter((value) => STORE_SEARCH_LIFECYCLES.includes(value)),
+    ),
+  ];
+  if (states.length) query.is = states.join(',');
   for (const token of tokens) {
     if (token.kind !== 'date') continue;
     const field = token.field === 'started' || token.field === 'archived' ? 'updated' : token.field;

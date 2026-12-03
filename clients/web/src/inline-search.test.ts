@@ -42,7 +42,7 @@ describe('inline advanced-search tokens', () => {
       text: '',
       token: { kind: 'is', value: 'needs-review' },
     });
-    expect(tokenQuery([tokenFromRaw('is:needs-review')!])).toEqual({ needs_review: true });
+    expect(tokenQuery([tokenFromRaw('is:needs-review')!])).toEqual({ is: 'needs-review' });
     expect(consumeSearchToken('is:active')).toEqual({ text: 'is:active' });
     expect(consumeSearchToken('is:active', true)).toMatchObject({ text: '', token: { kind: 'is', value: 'active' } });
     expect(consumeSearchToken('is:closed ')).toMatchObject({ text: '', token: { kind: 'is', value: 'closed' } });
@@ -168,8 +168,23 @@ describe('inline advanced-search tokens', () => {
       status: 'started',
       updated_before: expect.any(String),
     });
-    expect(tokenQuery([tokenFromRaw('is:duplicate')!])).toEqual({ close_reason: 'duplicate' });
-    expect(tokenQuery([tokenFromRaw('IS:AI-CREATED')!])).toEqual({ ai_created: true });
+    expect(tokenQuery([tokenFromRaw('is:duplicate')!])).toEqual({ is: 'duplicate' });
+    expect(tokenQuery([tokenFromRaw('IS:AI-CREATED')!])).toEqual({ is: 'ai-created' });
+    // HS2-VGPV7R: every store-evaluable state joins one `is=` conjunction with the other filters;
+    // `active` and `waiting-on-you` stay client-evaluated.
+    expect(
+      tokenQuery(
+        [
+          'is:started',
+          'is:needs-review',
+          'is:started',
+          'is:active',
+          'is:waiting-on-you',
+          'group:orchestration',
+          'tag:x',
+        ].map((raw) => tokenFromRaw(raw)!),
+      ),
+    ).toEqual({ is: 'started,needs-review', group: 'orchestration', tags: 'x' });
   });
 
   it('adapts inline tokens to kerf SearchFieldToken keyed on raw', () => {

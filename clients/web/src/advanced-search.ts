@@ -1,6 +1,12 @@
 import { isTicketActivelyWorkedOn } from './active-ticket-work';
 import type { TicketRow } from './api';
-import { type InlineSearchToken, SEARCH_LIFECYCLE_PATTERN, type SearchLifecycle, tokenFromRaw } from './inline-search';
+import {
+  type InlineSearchToken,
+  SEARCH_LIFECYCLE_PATTERN,
+  type SearchLifecycle,
+  STORE_SEARCH_LIFECYCLES,
+  tokenFromRaw,
+} from './inline-search';
 import { ticketGroupMatchesSearch } from './ticket-group-state';
 import { ticketGroupValue } from './ticket-groups';
 
@@ -14,7 +20,7 @@ const CLOSED_STATUSES: readonly string[] = ['completed', 'verified', 'archive'];
 /**
  * HS2-C7917F: closed means a terminal status or a recorded close outcome. Closing a Backlog
  * ticket keeps its status and records only the outcome, so status alone misses it; the server's
- * `saved_views.rs` `is_closed` applies the same rule.
+ * `lifecycle.rs` `TicketLifecycle::Closed` applies the same rule.
  */
 const isClosedTicket = (ticket: TicketRow) =>
   Boolean(ticket.close_reason) || CLOSED_STATUSES.includes(ticket.status ?? '');
@@ -252,6 +258,28 @@ export function usesBooleanSearchExpression(query: string) {
 export function usesAdvancedSearchExpression(query: string) {
   return usesBooleanSearchExpression(query) || advancedLifecyclePattern.test(query);
 }
+/**
+ * HS2-VGPV7R: the text the server still has to match once every `is:` term runs in its
+ * index, or `undefined` when the search needs the local evaluator: Boolean operators, or
+ * an `is:` value only the client can evaluate (`active`, `waiting-on-you`). The pushed
+ * terms travel as `is=` (`tokenQuery`); the remaining words keep the server text filter.
+ */
+/** Whether a search still has terms only the client can evaluate (HS2-VGPV7R). */
+export function needsLocalSearchEvaluation(query: string) {
+  return usesAdvancedSearchExpression(query) && storeSearchText(query) === undefined;
+}
+export function storeSearchText(query: string): string | undefined {
+  if (usesBooleanSearchExpression(query)) return undefined;
+  const terms = /(^|\s)is:(\S+)(?=\s|$)/gi,
+    states = [...query.matchAll(terms)].map((match) => match[2].toLowerCase());
+  // A known value the store cannot evaluate needs the local evaluator; an unknown one is plain text.
+  if (states.some((state) => lifecyclePattern.test(`is:${state}`) && !isStoreLifecycle(state))) return undefined;
+  return query
+    .replace(terms, (match, lead: string, value: string) => (isStoreLifecycle(value.toLowerCase()) ? lead : match))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+const isStoreLifecycle = (value: string) => STORE_SEARCH_LIFECYCLES.includes(value as SearchLifecycle);
 export function matchesSearchExpression(
   ticket: TicketRow,
   query: string,

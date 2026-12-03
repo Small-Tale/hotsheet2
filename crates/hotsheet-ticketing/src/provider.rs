@@ -990,6 +990,19 @@ pub fn filter_provider_ticket_page(
                     .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai)
                     == want
             })
+            && query.lifecycles.iter().all(|state| {
+                state.matches(&crate::LifecycleFacts {
+                    status: ticket.status,
+                    up_next: ticket.up_next,
+                    needs_review: ticket.needs_review,
+                    ai_created: ticket
+                        .created_by
+                        .as_ref()
+                        .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai),
+                    blocked_reason: ticket.blocked_reason.as_deref(),
+                    close_reason: ticket.close_reason,
+                })
+            })
             && created.contains_text(&ticket.created_at)
             && updated.contains_text(&ticket.updated_at)
             && crate::ops::confidence_in_range(
@@ -3209,6 +3222,41 @@ mod tests {
             .len(),
             6
         );
+    }
+
+    /// HS2-VGPV7R: provider pages apply the same `is:` states as the index, all at once.
+    #[test]
+    fn hs2_vgpv7r_provider_filter_applies_every_lifecycle_state() {
+        use crate::TicketLifecycle as L;
+        let mut rows = created_rows();
+        rows[0].status = Status::Started;
+        rows[0].up_next = true;
+        rows[1].status = Status::Started;
+        rows[1].blocked_reason = Some("waits on a release".into());
+        rows[2].status = Status::Backlog;
+        rows[2].close_reason = Some(hotsheet_model::CloseReason::NotPlanned);
+        rows[3].status = Status::Completed;
+        let titles = |states: Vec<L>| {
+            filter_provider_ticket_page(
+                rows.clone(),
+                &TicketQuery {
+                    lifecycles: states,
+                    ..Default::default()
+                },
+            )
+            .into_iter()
+            .map(|ticket| ticket.title)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(titles(vec![L::Started, L::UpNext]), [rows[0].title.clone()]);
+        assert_eq!(titles(vec![L::Blocked]), [rows[1].title.clone()]);
+        let mut closed = titles(vec![L::Closed]);
+        closed.sort();
+        let mut expected = vec![rows[2].title.clone(), rows[3].title.clone()];
+        expected.sort();
+        assert_eq!(closed, expected);
+        assert!(titles(vec![L::Started, L::Completed]).is_empty());
+        assert_eq!(titles(vec![]).len(), rows.len());
     }
 
     /// Serve `rows` as native pages of two, with `page:N` cursors, counting fetches.

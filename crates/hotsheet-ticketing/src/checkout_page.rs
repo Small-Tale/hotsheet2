@@ -128,6 +128,8 @@ pub fn filter_fingerprint(query: &TicketQuery, has_commit: Option<bool>) -> Stri
     canonical.tags.dedup();
     canonical.attachment_patterns.sort();
     canonical.attachment_patterns.dedup();
+    canonical.lifecycles.sort();
+    canonical.lifecycles.dedup();
     let text = format!("{canonical:?}|has_commit={has_commit:?}");
     format!("{:x}", Sha256::digest(text.as_bytes()))[..32].to_string()
 }

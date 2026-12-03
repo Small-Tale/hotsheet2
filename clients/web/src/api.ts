@@ -929,6 +929,8 @@ export interface CheckoutTicketQuery {
   up_next?: boolean;
   needs_review?: boolean;
   ai_created?: boolean;
+  /** Comma-separated store-evaluable `is:` states, all of which must hold (HS2-VGPV7R). */
+  is?: string;
   blocked?: boolean;
   close_reason?: TicketCloseReason;
   compact?: boolean;

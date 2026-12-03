@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use hotsheet_model::{CloseReason, Status, Ticket};
+use hotsheet_model::{Status, Ticket};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -757,57 +757,32 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
     }
 }
 
-/// HS2-C7917F: closed means a terminal status (completed, verified, or archive) or a
-/// recorded close outcome. [`crate::ops::close`] keeps a Backlog ticket's status and records
-/// only the outcome, so status alone misses it; the web evaluator applies the same rule.
-fn is_closed(t: &Ticket) -> bool {
-    t.close_reason.is_some()
-        || matches!(
-            t.status,
-            Status::Completed | Status::Verified | Status::Archive
-        )
-}
-
 fn is_state(state: &str, t: &Ticket, now: OffsetDateTime) -> bool {
-    let statuses: &[Status] = match state {
-        "ai-created" => {
-            return t
-                .created_by
-                .as_ref()
-                .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai);
-        }
-        "up-next" => return t.up_next && t.status.is_active(),
+    match state {
         "active" => {
-            return t.status.is_active()
+            t.status.is_active()
                 && t.claimed_by.is_some()
                 && t.claim_lease_expires_at
                     .as_ref()
                     .and_then(|s| s.instant())
-                    .is_some_and(|expiry| expiry > now);
+                    .is_some_and(|expiry| expiry > now)
         }
-        "needs-review" => return t.feedback_needed() || !t.review_requests.is_empty(),
-        "waiting-on-you" => return t.status == Status::Started && t.feedback_needed(),
-        // HS2-2GCMY1: the same definition claim-next uses: a non-empty blocked reason.
-        "blocked" => return crate::ops::is_blocked(t, &std::collections::HashSet::new()),
-        "duplicate" => return t.close_reason == Some(CloseReason::Duplicate),
-        "not-started" => &[Status::NotStarted],
-        "started" => &[Status::Started],
-        "completed" => &[Status::Completed],
-        "verified" => &[Status::Verified],
-        "backlog" | "backlogged" => &[Status::Backlog],
-        "archived" => &[Status::Archive],
-        "open" => &[Status::NotStarted, Status::Started],
-        "closed" => return is_closed(t),
-        _ => return false,
-    };
-    statuses.contains(&t.status)
+        "waiting-on-you" => t.status == Status::Started && t.feedback_needed(),
+        // HS2-VGPV7R: every other state is the store-evaluable predicate the index,
+        // provider filters, and search pushdown share.
+        other => other
+            .parse::<crate::TicketLifecycle>()
+            .is_ok_and(|lifecycle| lifecycle.matches(&crate::ops::lifecycle_facts(t))),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use hotsheet_model::ticket::Note;
-    use hotsheet_model::{Attachment, NoteKind, ReviewKind, ReviewRequest, Timestamp, Ulid};
+    use hotsheet_model::{
+        Attachment, CloseReason, NoteKind, ReviewKind, ReviewRequest, Timestamp, Ulid,
+    };
 
     fn at(raw: &str) -> OffsetDateTime {
         OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339).unwrap()

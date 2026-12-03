@@ -3206,3 +3206,177 @@ fn hs2_a820c1_an_index_from_before_milestones_is_rebuilt_with_the_columns() {
         "no ticket file rewritten"
     );
 }
+
+/// HS2-VGPV7R: every store-evaluable `is:` state filters in SQL exactly as the file scan
+/// and the saved-view evaluator do, alone and combined, before a bounded page.
+#[test]
+fn hs2_vgpv7r_lifecycle_states_match_the_file_scan_and_saved_views() {
+    use hotsheet_model::{CloseReason, ReviewKind, ReviewRequest};
+    use hotsheet_ticketing::TicketLifecycle;
+    use hotsheet_ticketing::saved_views::ViewQuery;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let at = Timestamp::new("2026-08-19T00:00:00Z");
+    // (status, up_next, close_reason, review requested, AI creator, blocked reason)
+    type Shape = (
+        Status,
+        bool,
+        Option<CloseReason>,
+        bool,
+        bool,
+        Option<&'static str>,
+    );
+    let shapes: [Shape; 12] = [
+        (Status::NotStarted, true, None, false, false, None),
+        (Status::Started, true, None, true, false, None),
+        (
+            Status::Started,
+            false,
+            None,
+            false,
+            true,
+            Some("waits on a release"),
+        ),
+        (Status::Started, false, None, false, false, Some("   ")),
+        (Status::Completed, true, None, false, false, None),
+        (
+            Status::Completed,
+            false,
+            Some(CloseReason::Duplicate),
+            false,
+            true,
+            None,
+        ),
+        (Status::Verified, false, None, true, false, None),
+        (Status::Backlog, false, None, false, false, None),
+        (
+            Status::Backlog,
+            false,
+            Some(CloseReason::NotPlanned),
+            false,
+            false,
+            None,
+        ),
+        (
+            Status::Archive,
+            false,
+            Some(CloseReason::Obsolete),
+            false,
+            false,
+            None,
+        ),
+        (Status::Deleted, false, None, false, false, None),
+        (
+            Status::NotStarted,
+            false,
+            None,
+            false,
+            true,
+            Some("blocked"),
+        ),
+    ];
+    for (n, (status, up_next, close_reason, review, ai, blocked)) in shapes.into_iter().enumerate()
+    {
+        let created = ops::create(
+            &store,
+            ulid(&format!("01ARZ3NDEKTSV4RRFFQ69G5F{n:02}")),
+            "HS",
+            at.clone(),
+            NewTicket {
+                title: format!("shape {n}"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut ticket = store.read_ticket(&created.id).unwrap();
+        ticket.status = status;
+        ticket.up_next = up_next;
+        ticket.close_reason = close_reason;
+        ticket.blocked_reason = blocked.map(str::to_owned);
+        if review {
+            ticket.review_requests.push(ReviewRequest {
+                who: "reviewer@example.com".into(),
+                kind: ReviewKind::Review,
+                by: created.id,
+                at: at.clone(),
+                requested_by: None,
+            });
+        }
+        if ai {
+            ticket.created_by = Some(hotsheet_model::NoteActor {
+                role: hotsheet_model::AttachmentActorRole::Ai,
+                id: Some("fixture-ai".into()),
+            });
+        }
+        store.write_ticket(&ticket).unwrap();
+    }
+    let index = Index::open_in_memory("s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+    let tickets = store.list_tickets().unwrap();
+    let now = time::OffsetDateTime::UNIX_EPOCH;
+
+    let mut sets: Vec<Vec<(&str, TicketLifecycle)>> = TicketLifecycle::ALL
+        .iter()
+        .map(|state| vec![*state])
+        .collect();
+    sets.push(vec![
+        ("open", TicketLifecycle::Open),
+        ("needs-review", TicketLifecycle::NeedsReview),
+    ]);
+    sets.push(vec![
+        ("closed", TicketLifecycle::Closed),
+        ("ai-created", TicketLifecycle::AiCreated),
+    ]);
+    sets.push(vec![
+        ("started", TicketLifecycle::Started),
+        ("completed", TicketLifecycle::Completed),
+    ]);
+    for set in sets {
+        let query = TicketQuery {
+            lifecycles: set.iter().map(|(_, state)| *state).collect(),
+            ..Default::default()
+        };
+        let indexed = index_ids(&index.query(&query).unwrap());
+        let names = set.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+        assert_eq!(indexed, ops_ids(&store, &query), "{names:?}");
+        let view = ViewQuery::parse(
+            &names
+                .iter()
+                .map(|name| format!("is:{name}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        let viewed = tickets
+            .iter()
+            .filter(|t| t.status != Status::Deleted && view.matches(t, now))
+            .map(|t| t.id.to_string())
+            .collect::<HashSet<_>>();
+        assert_eq!(indexed, viewed, "{names:?}");
+    }
+    let sample = |states: Vec<TicketLifecycle>| {
+        index_ids(
+            &index
+                .query(&TicketQuery {
+                    lifecycles: states,
+                    ..Default::default()
+                })
+                .unwrap(),
+        )
+        .len()
+    };
+    assert_eq!(sample(vec![TicketLifecycle::Closed]), 5);
+    assert_eq!(sample(vec![TicketLifecycle::Blocked]), 2);
+    assert_eq!(
+        sample(vec![TicketLifecycle::Started, TicketLifecycle::Completed]),
+        0
+    );
+    let page = index
+        .query(&TicketQuery {
+            lifecycles: vec![TicketLifecycle::Open],
+            limit: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(page.len(), 2, "the state filters before the bounded page");
+}

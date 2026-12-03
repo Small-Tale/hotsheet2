@@ -6143,8 +6143,12 @@ The shared inline search field accepts `is:needs-review` in the workspace toolba
 ticket rail, and saved-view query dialog. It matches that same normalized state,
 including review requests and unanswered feedback; a response removes a feedback-only
 ticket from the results. Boolean expressions, view scope, and All Tickets scope retain
-the same meaning. A lone `is:needs-review` term filters at the provider/index before
-pagination; composed expressions are evaluated over all candidate pages.
+the same meaning. A search without Boolean operators is one conjunction. Every
+`is:` term the store can evaluate goes to the provider or index as one `is=` filter,
+alongside `tag:`, `group:` and the other qualifiers. The search then reads one bounded
+page and pages on demand like plain text, and the remaining words keep the server text
+filter (HS2-VGPV7R). Boolean expressions, and searches with `is:active` or
+`is:waiting-on-you`, are evaluated over all candidate pages.
 Use `is:waiting-on-you` for the Live sidebar's narrower set of Started tickets
 with unanswered feedback in the project's hosted Git stores (HS2-15TCAN).
 Combined searches use that same source membership for the term.

@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { matchesSearchExpression } from '../src/advanced-search';
+import type { TicketRow } from '../src/api';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 
@@ -156,11 +158,16 @@ async function openSearchDemo(page: Page) {
     if (path.endsWith('/tickets') && request.method() === 'GET') {
       const url = new URL(request.url());
       ticketQueries.push(url);
-      const structuredRows = url.searchParams.has('has_attachment')
-        ? [rows[1]]
-        : url.searchParams.has('created_after')
-          ? [rows[0]]
-          : rows;
+      // HS2-VGPV7R: the server filters `is=` states in its index; the mock applies the same definitions.
+      const states = url.searchParams.get('is')?.split(',') ?? [],
+        indexed = rows.filter((ticket) =>
+          states.every((state) => matchesSearchExpression(ticket as TicketRow, `is:${state}`)),
+        ),
+        structuredRows = url.searchParams.has('has_attachment')
+          ? [rows[1]]
+          : url.searchParams.has('created_after')
+            ? [rows[0]]
+            : indexed;
       return route.fulfill({
         json: url.searchParams.has('page_size')
           ? {

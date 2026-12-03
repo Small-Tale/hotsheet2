@@ -160,6 +160,8 @@ pub struct TicketQuery {
     pub needs_review: Option<bool>,
     /// Match tickets whose recorded creator role is AI; missing provenance is not AI (HS2-18QFJ5).
     pub ai_created: Option<bool>,
+    /// Store-evaluable `is:` search states; a ticket must be in every one (HS2-VGPV7R).
+    pub lifecycles: Vec<crate::TicketLifecycle>,
     /// `Some(true)` = only claimed tickets (a `claimed_by` is set); `Some(false)` = only
     /// unclaimed. `None` doesn't constrain (HS2-89).
     pub claimed: Option<bool>,
@@ -390,6 +392,7 @@ pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError
             })
             && q.claimed.is_none_or(|want| t.claimed_by.is_some() == want)
             && q.blocked.is_none_or(|want| is_blocked(t, &done) == want)
+            && lifecycles_match(&q.lifecycles, t)
             && group_keys.as_ref().is_none_or(|keys| {
                 t.group
                     .as_deref()
@@ -615,6 +618,29 @@ fn directed_order(order: std::cmp::Ordering, descending: bool) -> std::cmp::Orde
 }
 
 /// A ticket in a workflow-open state (not terminal/hidden).
+/// The [`crate::LifecycleFacts`] of a stored ticket.
+pub fn lifecycle_facts(t: &Ticket) -> crate::LifecycleFacts<'_> {
+    crate::LifecycleFacts {
+        status: t.status,
+        up_next: t.up_next,
+        needs_review: t.feedback_needed() || !t.review_requests.is_empty(),
+        ai_created: t
+            .created_by
+            .as_ref()
+            .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai),
+        blocked_reason: t.blocked_reason.as_deref(),
+        close_reason: t.close_reason,
+    }
+}
+
+fn lifecycles_match(states: &[crate::TicketLifecycle], t: &Ticket) -> bool {
+    if states.is_empty() {
+        return true;
+    }
+    let facts = lifecycle_facts(t);
+    states.iter().all(|state| state.matches(&facts))
+}
+
 pub fn is_open(t: &Ticket) -> bool {
     !matches!(
         t.status,

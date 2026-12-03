@@ -2255,6 +2255,18 @@ explicit review requests, and resolved feedback. Index tests check marker and re
 request filtering before a bounded page; the real-server checkout HTTP test checks
 note, description, and explicit request sources and feedback-resolution transitions.
 
+HS2-VGPV7R covers indexed `is:` search states:
+
+- `lifecycle.rs` unit tests check parsing, the 400 path for client-only states, and each state's definition.
+- `crates/hotsheet-index/src/tests.rs # hs2_vgpv7r_lifecycle_states_match_the_file_scan_and_saved_views` compares SQL, the file scan, and the saved-view evaluator for every state and for combinations, before a bounded page.
+- `provider.rs # hs2_vgpv7r_provider_filter_applies_every_lifecycle_state` covers provider pages.
+- `crates/hotsheet-server/tests/lifecycle_search.rs` covers real HTTP, including the bound and the 400 path.
+- The listing fingerprint test checks that order does not matter.
+- `advanced-search.test.ts` checks `storeSearchText` and parity with `TicketLifecycle::ALL`.
+- `inline-search.test.ts` checks the `is=` conjunction.
+- `runtime-split-controllers.test.ts` checks that `is:needs-review is:started group:… tag:…` is one request with no page walk.
+- `tests/advanced-search.spec.ts`, `tests/ticket-creator-search.spec.ts`, and `tests/providers.spec.ts` run the shipped workspace search.
+
 HS2-0A7FWS covers desktop links and new windows: `clients/web/src-tauri/src/external_links.rs` unit-tests the
 new-window and navigation routing (system browser for http(s) and mailto, the app's origin stays in the
 webview, blank popups refused); `src/eslint-policy.test.ts` allows `window.open` only in

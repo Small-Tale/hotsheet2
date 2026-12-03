@@ -4,6 +4,8 @@ import {
   collectMatchingSearchPages,
   filterAdvancedSearchResults,
   matchesHostedWaitingTicket,
+  needsLocalSearchEvaluation,
+  storeSearchText,
   structuredSearchTerms,
   type StructuredTermResolver,
   usesAdvancedSearchExpression,
@@ -213,7 +215,9 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     effective: EffectiveTicketSearch,
     resolve?: StructuredTermResolver,
   ) {
-    const advanced = usesAdvancedSearchExpression(effective.text),
+    // HS2-VGPV7R: a search the index evaluated whole returns only matches; compact rows lack
+    // the details and notes the local text evaluator would need.
+    const advanced = needsLocalSearchEvaluation(effective.text),
       boolean = usesBooleanSearchExpression(effective.text),
       matched = advanced ? filterAdvancedSearchResults(rows, effective.text, resolve) : rows,
       tags = effective.tokens
@@ -283,17 +287,17 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     return (row, term) => memberships.get(term.raw)?.has(ticketSearchKey(row)) ?? false;
   }
   function searchRequest(effective: EffectiveTicketSearch, view: TicketScope): CheckoutTicketQuery {
+    // HS2-VGPV7R: without Boolean operators the terms are one conjunction, so every token,
+    // including each store-evaluable `is:` state, narrows the server query. A Boolean
+    // expression leaves all candidates for the local evaluator.
     const advanced = usesAdvancedSearchExpression(effective.text),
+      storeText = storeSearchText(effective.text),
       serverTokens = usesBooleanSearchExpression(effective.text) ? [] : effective.tokens,
       tokenFilters = tokenQuery(serverTokens),
       scope = searchScopeQuery(view);
-    // Only a lone positive review term can be pushed down. In a composed expression,
-    // the provider must leave all candidates for the local Boolean evaluator.
-    if (effective.text.trim().toLowerCase() !== 'is:needs-review') delete tokenFilters.needs_review;
-    if (effective.text.trim().toLowerCase() !== 'is:ai-created') delete tokenFilters.ai_created;
     return sortedTicketQuery({
       ...scope,
-      text: advanced ? '' : effective.text,
+      text: storeText ?? (advanced ? '' : effective.text),
       ...tokenFilters,
       ...(isLoneWaitingSearch(effective) ? { source: 'git', status: scope.status ?? 'started' } : {}),
     });
@@ -443,7 +447,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
         client = new Api(current.apiPath),
         page = await client.checkoutTicketPage(current.id, 200, undefined, query),
         boolean = usesBooleanSearchExpression(effective.text),
-        collectAll = boolean || (usesAdvancedSearchExpression(effective.text) && !query.needs_review),
+        collectAll = boolean || needsLocalSearchEvaluation(effective.text),
         active = () =>
           generation === searchGeneration &&
           project()?.id === current.id &&

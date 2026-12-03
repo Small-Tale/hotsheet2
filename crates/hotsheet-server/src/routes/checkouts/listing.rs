@@ -630,7 +630,14 @@ mod checkout_pagination_tests {
             "ordering is bound separately; paging parameters are not filters"
         );
         assert_eq!(fingerprint(""), fingerprint("tags=&attachment="));
+        // HS2-VGPV7R: `is:` states are a set, so their order does not change the filter.
+        assert_eq!(
+            fingerprint("tags=a,b&status=started&text=x&is=open,needs-review"),
+            fingerprint("tags=a,b&status=started&text=x&is=needs-review,open,open")
+        );
         for changed in [
+            "tags=a,b&status=started&text=x&is=needs-review",
+            "tags=a,b&status=started&text=x&is=backlog",
             "tags=a&status=started&text=x",
             "tags=a,b&status=completed&text=x",
             "tags=a,b&status=started&text=y",

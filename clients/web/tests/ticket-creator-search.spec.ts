@@ -53,7 +53,7 @@ test('searches recorded AI ticket creators through a bounded real checkout (HS2-
     await expect(result(ai.slug)).toBeVisible();
     await expect(result(human.slug)).toHaveCount(0);
     await expect(result(unknown.slug)).toHaveCount(0);
-    expect(ticketRequests.some((query) => new URLSearchParams(query).get('ai_created') === 'true')).toBe(true);
+    expect(ticketRequests.some((query) => new URLSearchParams(query).get('is') === 'ai-created')).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('hs2-18qfj5-wide.png'), animations: 'disabled' });
     await page.setViewportSize({ width: 800, height: 900 });
     await expect(result(ai.slug)).toBeVisible();

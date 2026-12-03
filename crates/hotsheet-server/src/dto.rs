@@ -40,6 +40,9 @@ pub(crate) struct ListParams {
     needs_review: Option<bool>,
     /// Recorded AI creator (HS2-18QFJ5); unknown provenance does not match.
     ai_created: Option<bool>,
+    /// Comma-separated store-evaluable `is:` states; every one must hold (HS2-VGPV7R).
+    #[serde(rename = "is")]
+    lifecycles: Option<String>,
     /// `true` = only claimed tickets; `false` = only unclaimed.
     claimed: Option<bool>,
     /// `true` = only blocked tickets; `false` = only unblocked (HS2-T84F9F).
@@ -231,6 +234,13 @@ impl ListParams {
             review_by: resolve_person(self.review_by)?,
             needs_review: self.needs_review,
             ai_created: self.ai_created,
+            lifecycles: self
+                .lifecycles
+                .as_deref()
+                .map(hotsheet_ticketing::parse_lifecycle_list)
+                .transpose()
+                .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?
+                .unwrap_or_default(),
             claimed: self.claimed,
             blocked: self.blocked,
             created_after: self.created_after,

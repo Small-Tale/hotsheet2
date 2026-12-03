@@ -747,6 +747,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/announcer_milestones.rs # pure ticket milestones for the Announcer: snapshot diffing, coalescing, rule scores, shown/spoken templates, activity event (HS2-G3HJZH)
       src/announcer_ai.rs    #   AI importance and wording contract: prompts, JSON reply parsing, line acceptance, AiBudget, DecisionCache, Decider (HS2-G3HJZH)
       src/roster.rs          #   Roster/Person: committed people.json (git email → name/github); display_name; docs/10 §10.2 (HS2-20)
+      src/lifecycle.rs       #   TicketLifecycle: store-evaluable `is:` search states as one SQL/in-memory definition, the `is=` list filter (HS2-VGPV7R)
       src/saved_views.rs     #   saved views (shared settings `views`): load/replace/validate plus ViewQuery, the web search language evaluated against one ticket for notification rules (HS2-G8NXNC)
       src/distclaim.rs       #   git-native distributed claim/lease: refs/hotsheet/claims/<ulid> push-CAS (first-wins), force-with-lease renew/steal, ls-remote enumerate, expiry sweep (docs/08 §8.5, HS2-84)
       src/distwork.rs        #   distributed self-claim fan-out: select_and_claim (worklist candidate + git-ref CAS → local claim; two machines never double-claim) + work_once (claim→drive→renew/release lease cycle, injected drive); docs/08 §8.5, HS2-E7RXXR/HS2-DTPX2V

@@ -33324,7 +33324,8 @@ test('filters duplicate tickets on the server before bounded search pagination',
       url = new URL(request.url());
     if (request.method() !== 'GET') return route.fallback();
     queries.push(url);
-    if (url.searchParams.get('close_reason') === 'duplicate')
+    // HS2-VGPV7R: `is:` states reach the index as one `is=` filter.
+    if (url.searchParams.get('is') === 'duplicate')
       return route.fulfill({
         json: {
           items: duplicateRows,
@@ -33364,7 +33365,7 @@ test('filters duplicate tickets on the server before bounded search pagination',
   await page.getByRole('searchbox', { name: 'Search tickets' }).fill('is:duplicate ');
   await expect(page.locator('[data-component="search-field-token"][data-token-value="is:duplicate"]')).toBeVisible();
   await expect(page.locator('[data-component="summary-row"]')).toHaveCount(duplicateRows.length);
-  expect(queries.at(-1)?.searchParams.get('close_reason')).toBe('duplicate');
+  expect(queries.at(-1)?.searchParams.get('is')).toBe('duplicate');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: 'target/visual-captures/hs2-v59atp-duplicate-results.png', fullPage: true });
 });

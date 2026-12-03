@@ -1092,7 +1092,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     expect(ticketPageQuery.value).toEqual({});
     expect(refreshProject).toHaveBeenCalledWith({ showLoading: false });
   });
-  it('workspace review search pushes a lone term down and walks Boolean result pages', async () => {
+  it('workspace lifecycle search pushes conjunctions down and walks Boolean result pages', async () => {
     const searchQuery = signal(''),
       searchTokens = signal<InlineSearchToken[]>([]),
       searchMatchKeys = signal<Set<string> | undefined>(undefined),
@@ -1120,13 +1120,15 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         const value = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
         calls.push(value);
         const params = new URL(value, 'http://local').searchParams;
-        const boolean = !params.has('needs_review');
+        const boolean = !params.has('is');
         return Response.json({
           items: boolean
             ? params.has('cursor')
               ? [row('HS2-LATE', true)]
               : [row('HS2-FIRST', false)]
-            : [row('HS2-LATE', true)],
+            : params.has('group')
+              ? [{ ...row('HS2-LATE', true), tags: ['x'], group: 'orchestration' }]
+              : [row('HS2-LATE', true)],
           next_cursor: boolean && !params.has('cursor') ? 'second' : null,
           counts: { total: 2, queued: 2, backlog: 0, archive: 0, open: 2, up_next: 0, active: 0, started: 2 },
         });
@@ -1158,25 +1160,36 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     });
     replaceTicketSearch(owner.workspaceSearchModel, 'is:needs-review');
     await owner.refreshTicketSearch();
-    expect(calls.some((url) => url.includes('needs_review=true'))).toBe(true);
+    expect(calls.some((url) => url.includes('is=needs-review'))).toBe(true);
     expect(searchMatchKeys.value).toEqual(new Set(['git:HS2-LATE']));
     calls.length = 0;
     replaceTicketSearch(owner.workspaceSearchModel, 'is:needs-review OR HS2-FIRST');
     await owner.refreshTicketSearch();
     expect(calls.some((url) => url.includes('cursor=second'))).toBe(true);
-    expect(calls.every((url) => !url.includes('needs_review=true'))).toBe(true);
+    expect(calls.every((url) => !url.includes('is=needs-review'))).toBe(true);
     expect(searchMatchKeys.value).toEqual(new Set(['git:HS2-FIRST', 'git:HS2-LATE']));
     calls.length = 0;
     replaceTicketSearch(owner.workspaceSearchModel, 'is:ai-created');
     await owner.refreshTicketSearch();
-    expect(calls.some((url) => url.includes('ai_created=true'))).toBe(true);
+    expect(calls.some((url) => url.includes('is=ai-created'))).toBe(true);
     expect(searchMatchKeys.value).toEqual(new Set(['git:HS2-LATE']));
     calls.length = 0;
     replaceTicketSearch(owner.workspaceSearchModel, 'NOT is:ai-created');
     await owner.refreshTicketSearch();
     expect(calls.some((url) => url.includes('cursor=second'))).toBe(true);
-    expect(calls.every((url) => !url.includes('ai_created=true'))).toBe(true);
+    expect(calls.every((url) => !url.includes('is=ai-created'))).toBe(true);
     expect(searchMatchKeys.value).toEqual(new Set(['git:HS2-FIRST']));
+    // HS2-VGPV7R: a composed conjunction is one indexed request, not a walk of every page.
+    calls.length = 0;
+    replaceTicketSearch(owner.workspaceSearchModel, 'is:needs-review is:started group:orchestration tag:x');
+    await owner.refreshTicketSearch();
+    expect(calls).toHaveLength(1);
+    const pushed = new URL(calls[0], 'http://local').searchParams;
+    expect(pushed.get('is')).toBe('needs-review,started');
+    expect(pushed.get('group')).toBe('orchestration');
+    expect(pushed.get('tags')).toBe('x');
+    expect(pushed.has('text')).toBe(false);
+    expect(searchMatchKeys.value).toEqual(new Set(['git:HS2-LATE']));
   });
   it('workspace Boolean search uses complete qualified membership and refuses unavailable NOT (HS2-DE9CMP)', async () => {
     const first: TicketRow = {

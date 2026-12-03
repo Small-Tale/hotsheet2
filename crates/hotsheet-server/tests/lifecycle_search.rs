@@ -1,0 +1,112 @@
+//! HS2-VGPV7R: `is=` search states filter in the real HTTP index before the response bound.
+
+use axum::{
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+};
+use hotsheet_model::{AttachmentActorRole, NoteActor, Status, Timestamp, Ulid};
+use hotsheet_server::{AppState, app};
+use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata, TicketPatch, ops};
+use tower::ServiceExt;
+
+const SECRET: &str = "synthetic-secret";
+
+#[tokio::test]
+async fn hs2_vgpv7r_lifecycle_states_filter_before_the_bounded_http_list() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(directory.path(), &StoreMetadata::new("SY")).unwrap();
+    let now = Timestamp::new("2026-12-03T00:00:00Z");
+    for (title, status, ai) in [
+        ("Synthetic started person", Status::Started, false),
+        ("Synthetic started AI", Status::Started, true),
+        ("Synthetic queued AI", Status::NotStarted, true),
+        ("Synthetic completed", Status::Completed, false),
+        ("Synthetic backlog", Status::Backlog, false),
+    ] {
+        let ticket = ops::create_by(
+            &store,
+            Ulid::new(),
+            "SY",
+            now.clone(),
+            NewTicket {
+                title: title.into(),
+                ..Default::default()
+            },
+            ai.then_some(NoteActor {
+                role: AttachmentActorRole::Ai,
+                id: None,
+            }),
+        )
+        .unwrap();
+        ops::update(
+            &store,
+            &ticket.id,
+            now.clone(),
+            TicketPatch {
+                status: Some(status),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let router = app(AppState::new(store, SECRET.into()).unwrap());
+    let list = |query: &'static str| {
+        let router = router.clone();
+        async move {
+            let response = router
+                .oneshot(
+                    Request::builder()
+                        .uri(format!("/tickets?{query}"))
+                        .header("x-hotsheet-secret", SECRET)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let body: serde_json::Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                    .unwrap();
+            (status, body)
+        }
+    };
+    let titles = |body: &serde_json::Value| {
+        let mut titles = body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["title"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        titles.sort();
+        titles
+    };
+
+    let (status, body) = list("is=started,ai-created&limit=1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(titles(&body), ["Synthetic started AI"]);
+
+    let (status, body) = list("is=open").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        titles(&body),
+        [
+            "Synthetic queued AI",
+            "Synthetic started AI",
+            "Synthetic started person"
+        ]
+    );
+
+    let (_, body) = list("is=closed").await;
+    assert_eq!(titles(&body), ["Synthetic completed"]);
+    let (_, body) = list("is=backlogged").await;
+    assert_eq!(titles(&body), ["Synthetic backlog"]);
+    let (_, body) = list("is=started,completed").await;
+    assert!(titles(&body).is_empty());
+    let (_, body) = list("is=").await;
+    assert_eq!(titles(&body).len(), 5);
+
+    for unsupported in ["is=active", "is=waiting-on-you", "is=started,nope"] {
+        let (status, _) = list(unsupported).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{unsupported}");
+    }
+}

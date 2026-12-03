@@ -1257,6 +1257,10 @@ impl Index {
                 format!("NOT {predicate}")
             });
         }
+        // Store-evaluable `is:` states (HS2-VGPV7R): static SQL, one condition each.
+        for state in &q.lifecycles {
+            wheres.push(state.sql().into());
+        }
         // Claimed / unclaimed — a lease holder is set or not (HS2-89).
         if let Some(want) = q.claimed {
             wheres.push(if want {

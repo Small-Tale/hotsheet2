@@ -1,14 +1,19 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
   collectMatchingSearchPages,
   filterAdvancedSearchResults,
   matchesSearchExpression,
+  needsLocalSearchEvaluation,
+  storeSearchText,
   structuredSearchTerms,
   usesAdvancedSearchExpression,
   usesBooleanSearchExpression,
 } from './advanced-search';
 import type { TicketRow } from './api';
+import { STORE_SEARCH_LIFECYCLES } from './inline-search';
 import { projectTicketGroups } from './ticket-group-state';
 
 const row = (slug: string, status = 'not_started', extra: Partial<TicketRow> = {}): TicketRow => ({
@@ -181,6 +186,34 @@ describe('advanced search semantics', () => {
         () => active,
       ),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('store-evaluated is: terms (HS2-VGPV7R)', () => {
+  it('strips every store-evaluable state and keeps the remaining words for the server text filter', () => {
+    expect(storeSearchText('is:needs-review')).toBe('');
+    expect(storeSearchText('IS:Started login  is:up-next page')).toBe('login page');
+    expect(storeSearchText('is:backlogged')).toBe('');
+    expect(storeSearchText('is:unknown words')).toBe('is:unknown words');
+    expect(needsLocalSearchEvaluation('is:started is:closed')).toBe(false);
+    expect(needsLocalSearchEvaluation('plain words')).toBe(false);
+  });
+  it('leaves Boolean expressions and client-only states to the local evaluator', () => {
+    for (const query of [
+      'is:started OR is:backlog',
+      'NOT is:started',
+      '(is:open)',
+      'is:active',
+      'is:started is:waiting-on-you',
+    ]) {
+      expect(storeSearchText(query), query).toBeUndefined();
+      expect(needsLocalSearchEvaluation(query), query).toBe(true);
+    }
+  });
+  it('lists the same store-evaluable states as the server lifecycle filter', () => {
+    const rust = readFileSync(new URL('../../../crates/hotsheet-ticketing/src/lifecycle.rs', import.meta.url), 'utf8'),
+      list = /pub const ALL: [^=]+= &\[([\s\S]*?)\];/.exec(rust)?.[1] ?? '';
+    expect([...list.matchAll(/\("([^"]+)"/g)].map((match) => match[1])).toEqual([...STORE_SEARCH_LIFECYCLES]);
   });
 });
 
