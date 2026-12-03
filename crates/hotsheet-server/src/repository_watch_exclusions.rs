@@ -265,6 +265,7 @@ mod monitor_tests {
     use crate::watcher::{
         RepositoryMonitorProbe, RepositoryMonitorSignals, run_native_repository_monitor_with,
     };
+    use std::io::Write;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -397,17 +398,20 @@ mod monitor_tests {
         std::fs::write(root.join(".claude/settings.json"), "{}").unwrap();
         monitor.announced("a file Git does not ignore beside the excluded worktrees");
 
-        // Git stops ignoring `target/`: it leaves the exclusions, and its changes count again.
-        std::fs::write(root.join(".gitignore"), ".claude/worktrees/\n").unwrap();
+        // HS2-YPN90A: publish the complete edit so Git cannot read a truncated .gitignore.
+        let mut ignore = tempfile::NamedTempFile::new_in(root.join(".git")).unwrap();
+        ignore.write_all(b".claude/worktrees/\n").unwrap();
+        hotsheet_sync::files::persist(ignore, root.join(".gitignore")).unwrap();
         monitor.announced("the .gitignore edit");
-        wait_for("target to be watched again", PLATFORM, || {
-            !monitor.probe.excluded().contains(&root.join("target"))
-        });
-        assert!(
-            monitor
-                .probe
-                .excluded()
-                .contains(&root.join(".claude/worktrees"))
+        let target = root.join("target");
+        let worktrees = root.join(".claude/worktrees");
+        wait_for(
+            "target watched with worktrees still excluded",
+            PLATFORM,
+            || {
+                let excluded = monitor.probe.excluded();
+                !excluded.contains(&target) && excluded.contains(&worktrees)
+            },
         );
         let streams = monitor.probe.streams();
         while monitor.changes.try_recv().is_ok() {}
