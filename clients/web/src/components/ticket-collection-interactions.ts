@@ -87,6 +87,28 @@ export function collectionSelectAll(container: ParentNode): CollectionSelectAll 
   return { slugs: collectionTicketSlugs(entries), reachable };
 }
 
+/**
+ * One ticket group container's members (HS2-3GHMPB): its drawn rows, or, when it is collapsed, the
+ * members it carries for Select All (HS2-3SJ5G8). Never expands the group.
+ */
+export function groupMemberSlugs(group: Element): string[] {
+  const hidden = group.getAttribute(HIDDEN_TICKET_SLUGS_ATTRIBUTE);
+  if (hidden !== null) return decodeHiddenTicketSlugs(hidden);
+  return [...group.querySelectorAll(rowSelector)].map(slugOf);
+}
+
+/**
+ * The drawn order a group frame's range runs over (HS2-3GHMPB): its board column or list, with each
+ * collapsed group's members where the group sits.
+ */
+export function groupContainerOrder(group: Element): string[] {
+  const container =
+    group.closest('[data-component="ticket-board-column"]') ??
+    group.closest('[data-component="ticket-list"]') ??
+    group.parentElement;
+  return container ? collectionSelectAll(container).slugs : groupMemberSlugs(group);
+}
+
 /** Wire ticket row selection, keyboard navigation, column selection, reader, and context menu under `root`. */
 export function wireTicketCollection(root: HTMLElement, bindings: TicketCollectionBindings): () => void {
   const lifetime = createScope();

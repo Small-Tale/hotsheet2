@@ -27,6 +27,7 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
     toggle: vi.fn(),
     openMenu: vi.fn(),
     selectAll: vi.fn(),
+    selectFrame: vi.fn(),
     rename: vi.fn(),
     ungroup: vi.fn(),
     merge: vi.fn(),
@@ -200,6 +201,35 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
       } as unknown as Element;
     contextmenu(fake({ clientX: 10, clientY: 20 }), header);
     expect(bindings.openMenu).toHaveBeenLastCalledWith('Loose', 10, 20, 'list');
+  });
+
+  it('selects the group from its frame with the click modifiers, never from a row or control (HS2-3GHMPB)', () => {
+    const frameClick = registrations.find(
+      (item) => item.event === 'click' && item.selector === '[data-component="ticket-group"]',
+    )!.handle;
+    const frame = {
+      dataset: { ticketGroup: '7K3M9P2QXA', ticketGroupScope: 'started' },
+      closest: (selector: string) => (selector.includes('orchestration') ? null : frame),
+      contains: () => true,
+    } as unknown as HTMLElement;
+    const pressed = (excluded: unknown) => ({
+      closest: (selector: string) => (selector.includes('button') ? excluded : frame),
+    });
+    const click = (init: Record<string, unknown>) =>
+      fake({ button: 0, shiftKey: false, metaKey: false, ctrlKey: false, ...init });
+    frameClick(click({ target: pressed(null) }), frame);
+    frameClick(click({ target: pressed(null), metaKey: true }), frame);
+    frameClick(click({ target: pressed(null), ctrlKey: true }), frame);
+    frameClick(click({ target: pressed(null), shiftKey: true }), frame);
+    // A row, a header control, or a secondary button press is not a frame selection.
+    frameClick(click({ target: pressed({}) }), frame);
+    frameClick(click({ target: pressed(null), button: 2 }), frame);
+    expect(bindings.selectFrame.mock.calls.map((call) => [call[0], call[1], call[3]])).toEqual([
+      ['7K3M9P2QXA', 'started', { range: false, toggle: false }],
+      ['7K3M9P2QXA', 'started', { range: false, toggle: true }],
+      ['7K3M9P2QXA', 'started', { range: false, toggle: true }],
+      ['7K3M9P2QXA', 'started', { range: true, toggle: false }],
+    ]);
   });
 
   it('routes Merge Duplicate Groups with the group id (HS2-9KZSD4)', () => {

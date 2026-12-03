@@ -6,14 +6,24 @@ import { type BulkTicketDialogState } from '../components/bulk-ticket-dialog';
 import { wireBulkTicketDialog } from '../components/bulk-ticket-dialog-interactions';
 import { PENDING_ATTACHMENT_PICKER } from '../components/pending-attachment-picker';
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
-import { collectionSelectAll, wireTicketCollection } from '../components/ticket-collection-interactions';
+import {
+  collectionSelectAll,
+  groupContainerOrder,
+  groupMemberSlugs,
+  wireTicketCollection,
+} from '../components/ticket-collection-interactions';
 import { wireTicketGroups } from '../components/ticket-group-interactions';
 import {
   AUTOMATIC_TICKET_GROUP_CHOICE,
   NEW_TICKET_GROUP_CHOICE,
   REMOVE_FROM_GROUP_CONTEXT_ACTION,
 } from '../components/ticket-row-context-menu';
-import { isPlainTicketReselection, selectAllTickets } from '../components/ticket-selection';
+import {
+  isPlainTicketReselection,
+  selectAllTickets,
+  type TicketSelectionIntent,
+  updateGroupSelection,
+} from '../components/ticket-selection';
 import { type MenuTrigger, menuTriggerAnchor } from '../context-menu-position';
 import { copyText } from '../copy-text';
 import { createCoalescedInput } from '../debounced-autosave';
@@ -181,22 +191,37 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     selectedTicket.value = null;
   }
   /**
-   * Select every ticket a group shows in one container: the list, or one board column
-   * (HS2-EYEGDQ). A collapsed group is expanded first, because Select All never selects
-   * hidden tickets. The rows are read as drawn, so the order follows the active sort.
+   * Select a group's members in one container (the list, or one board column) from its frame or its
+   * menu's Select All in Group (HS2-EYEGDQ, HS2-3GHMPB). A collapsed group stays collapsed: its members
+   * come from the slugs it carries, as a column Select All reads them (HS2-3SJ5G8). Drawn rows keep the
+   * active sort's order.
    */
-  function selectGroup(group: string, scope: string): void {
-    if (ticketGroups.isCollapsed(group)) ticketGroups.toggleGroup(group);
-    const container = [...document.querySelectorAll<HTMLElement>(TICKET_GROUP_TARGETS.group.selector)].find(
-        (element) => element.dataset.ticketGroup === group && element.dataset.ticketGroupScope === scope,
+  function selectGroupMembers(frame: HTMLElement, intent: TicketSelectionIntent = {}): void {
+    const members = groupMemberSlugs(frame);
+    if (members.length === 0) return;
+    const next = updateGroupSelection(
+        groupContainerOrder(frame),
+        { anchor: dependencies.ticketSelectionAnchor, selected: new Set(selectedTicketSlugs.value) },
+        members,
+        intent,
       ),
-      rows = container
-        ? [...container.querySelectorAll<HTMLElement>(TICKET_SELECTION_ACTIONS.selectTicketRow.selector)]
-        : [],
-      slugs = rows.map((row) => data(row).ticketSlug!);
+      selected = [...next.selected];
     // One ticket is an ordinary single selection, so the inspector shows it.
-    if (slugs.length === 1) void selectTickets(slugs[0], undefined, slugs, rows[0].dataset.ticketQualifiedId);
-    else if (slugs.length > 1) selectMany(slugs);
+    if (selected.length === 1) {
+      const row = frame.querySelector<HTMLElement>(`[data-ticket-slug="${CSS.escape(selected[0])}"]`);
+      void selectTickets(selected[0], undefined, [selected[0]], row?.dataset.ticketQualifiedId);
+      return;
+    }
+    selectMany(selected, next.anchor);
+  }
+  function groupFrame(group: string, scope: string): HTMLElement | undefined {
+    return [...document.querySelectorAll<HTMLElement>(TICKET_GROUP_TARGETS.group.selector)].find(
+      (element) => element.dataset.ticketGroup === group && element.dataset.ticketGroupScope === scope,
+    );
+  }
+  function selectGroup(group: string, scope: string): void {
+    const frame = groupFrame(group, scope);
+    if (frame) selectGroupMembers(frame);
   }
   lifetime.add(
     wireTicketCollection(document.body, {
@@ -393,6 +418,9 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       selectAll: (group, scope) => {
         ticketContextMenu.value = undefined;
         selectGroup(group, scope);
+      },
+      selectFrame: (_group, _scope, frame, intent) => {
+        selectGroupMembers(frame, intent);
       },
       rename: (group) => {
         ticketContextMenu.value = undefined;

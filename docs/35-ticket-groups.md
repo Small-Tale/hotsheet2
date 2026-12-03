@@ -226,8 +226,23 @@ menu. The menu offers **Select All in Group**, **Rename Group…**, and **Ungrou
 **Select All in Group** (HS2-EYEGDQ, Lucide `check-check`) selects the tickets that
 this one container shows, in drawn order: the whole group in the list view, or only the
 column's share of it in the column view, like a column header's Select All. A collapsed
-group is expanded first, so the tickets it selects are in view. A single
-ticket becomes an ordinary single selection. Selecting changes no ticket, so the item
+group stays collapsed and its hidden members are selected in place, as a column Select
+All takes them (HS2-3GHMPB, HS2-3SJ5G8). A single ticket becomes an ordinary single
+selection.
+
+**Selecting from the frame** (HS2-3GHMPB). A primary click on a group's frame selects
+that group's members in its container. The frame is the lowered panel and its inset,
+outside the ticket rows and the header's toggle and overflow controls; a collapsed group's
+frame is its header strip. The modifiers follow row selection:
+
+- **No modifier:** exactly the group's members.
+- **Cmd on macOS, Ctrl elsewhere:** if every member is already selected, deselect them;
+  otherwise add the rest. Other selections are kept either way.
+- **Shift:** extend from the selection anchor through the members, in drawn order with
+  collapsed groups' members where they sit.
+
+A plain click on empty list space outside any group still clears the selection. The
+keyboard path is the menu's Select All in Group. Selecting changes no ticket, so the item
 stays enabled for a source without group support. Rename uses the same dialog as
 New Group and enforces unique names; it is a registry edit by id, and it also names a
 placeholder group. A group flagged as a duplicate also offers **Merge Duplicate Groups**

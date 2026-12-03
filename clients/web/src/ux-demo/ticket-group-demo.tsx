@@ -198,6 +198,10 @@ function wireTicketGroupDemo(root: HTMLElement): () => void {
         ticketGroupSettings.menu.value = undefined;
         ticketGroupSettings.event.value = `Select all in “${label()}” requested for the ${scope === 'list' ? 'list' : `${scope} column`}.`;
       },
+      selectFrame: (_group, scope, _frame, intent) => {
+        const how = intent.range ? 'Range to' : intent.toggle ? 'Toggle' : 'Select';
+        ticketGroupSettings.event.value = `${how} “${label()}” from its frame in the ${scope === 'list' ? 'list' : `${scope} column`}.`;
+      },
       rename: () => {
         ticketGroupSettings.menu.value = undefined;
         ticketGroupSettings.event.value = `Rename requested for “${label()}”.`;

@@ -7,6 +7,7 @@ import {
   encodeHiddenTicketSlugs,
   isPlainTicketReselection,
   selectAllTickets,
+  updateGroupSelection,
   updateTicketSelection,
 } from './ticket-selection';
 
@@ -114,5 +115,53 @@ describe('ticket selection', () => {
     expect(isPlainTicketReselection(['HS2-A', 'HS2-B'], 'HS2-A', 'HS2-A')).toBe(false);
     expect(isPlainTicketReselection(['HS2-A'], 'HS2-A', 'HS2-A', { toggle: true })).toBe(false);
     expect(isPlainTicketReselection(['HS2-A'], 'HS2-A', 'HS2-A', { range: true })).toBe(false);
+  });
+});
+
+describe('HS2-3GHMPB selecting a group from its frame', () => {
+  // Drawn order: a, then group g (b, c; c could be collapsed), then d, e.
+  const order = ['a', 'b', 'c', 'd', 'e'];
+  const members = ['b', 'c'];
+  const state = (anchor: string | undefined, selected: string[]) => ({ anchor, selected: new Set(selected) });
+  const selected = (next: { selected: ReadonlySet<string> }) => [...next.selected].sort();
+
+  it('replaces the selection with exactly the members and anchors on the first', () => {
+    const next = updateGroupSelection(order, state('e', ['a', 'e']), members);
+    expect(selected(next)).toEqual(['b', 'c']);
+    expect(next.anchor).toBe('b');
+  });
+
+  it('toggles: adds the rest, then removes all members, keeping other selections', () => {
+    const added = updateGroupSelection(order, state('a', ['a', 'b']), members, { toggle: true });
+    expect(selected(added)).toEqual(['a', 'b', 'c']);
+    const removed = updateGroupSelection(order, added, members, { toggle: true });
+    expect(selected(removed)).toEqual(['a']);
+    // Empty, then refill.
+    const refilled = updateGroupSelection(order, state(undefined, []), members, { toggle: true });
+    expect(selected(refilled)).toEqual(['b', 'c']);
+  });
+
+  it('extends a range from the anchor through the members in either direction', () => {
+    expect(selected(updateGroupSelection(order, state('a', ['a']), members, { range: true }))).toEqual(['a', 'b', 'c']);
+    const before = updateGroupSelection(order, state('e', ['e']), members, { range: true });
+    expect(selected(before)).toEqual(['b', 'c', 'd', 'e']);
+    expect(before.anchor).toBe('e');
+    // Range with toggle adds to what is selected.
+    expect(
+      selected(updateGroupSelection(order, state('e', ['a', 'e']), members, { range: true, toggle: true })),
+    ).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('includes a collapsed group member the order lists, and one it does not draw', () => {
+    const collapsedOrder = ['a', 'b', 'c', 'd'];
+    expect(selected(updateGroupSelection(collapsedOrder, state('a', ['a']), ['b', 'c', 'x'], { range: true }))).toEqual(
+      ['a', 'b', 'c', 'x'],
+    );
+  });
+
+  it('falls back to a plain selection without a usable anchor, and ignores an empty group', () => {
+    expect(selected(updateGroupSelection(order, state('gone', ['a']), members, { range: true }))).toEqual(['b', 'c']);
+    const unchanged = state('a', ['a']);
+    expect(updateGroupSelection(order, unchanged, [], { toggle: true })).toBe(unchanged);
   });
 });

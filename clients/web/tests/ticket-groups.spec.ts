@@ -790,15 +790,19 @@ test('HS2-EYEGDQ selects all of a group’s tickets in the list or one column fr
     await expect.poll(() => selectedIn(view)).toEqual(members);
     await capture(page, 'select-all-in-group-list-light-1440');
 
-    // A collapsed group is expanded first, since a selection never holds hidden tickets.
+    // A collapsed group stays collapsed and its hidden members are selected in place (HS2-3GHMPB),
+    // as a column Select All takes them (HS2-3SJ5G8).
     await group(view, SEARCH).locator('[data-action="toggle-ticket-group"]').click();
     await expect(group(view, SEARCH).locator('[data-ticket-slug]')).toHaveCount(0);
     await group(view, SEARCH).locator('[data-component="list-header"]').click({ button: 'right' });
     await menu.getByRole('menuitem', { name: 'Select All in Group' }).click();
     await expect(group(view, SEARCH).locator('[data-action="toggle-ticket-group"]')).toHaveAttribute(
       'aria-expanded',
-      'true',
+      'false',
     );
+    await expect(page.locator('#app-right-rail')).toContainText('2 items selected');
+    await expect.poll(() => selectedIn(view)).toEqual([]);
+    await group(view, SEARCH).locator('[data-action="toggle-ticket-group"]').click();
     const searchMembers = await slugsIn(group(view, SEARCH));
     expect(searchMembers).toHaveLength(2);
     await expect.poll(() => selectedIn(view)).toEqual(searchMembers);
@@ -819,6 +823,112 @@ test('HS2-EYEGDQ selects all of a group’s tickets in the list or one column fr
     await notStarted.locator('[data-component="list-header"]').click({ button: 'right' });
     await menu.getByRole('menuitem', { name: 'Select All in Group' }).click();
     await expect.poll(() => selectedIn(columns)).toEqual(await slugsIn(notStarted));
+  }, page);
+});
+
+/**
+ * Click a group's frame: a point inside the group's lowered panel that is no ticket row and no control,
+ * found from the rendered page rather than a guessed offset (HS2-3GHMPB).
+ */
+async function clickFrame(target: Locator, modifiers: ('Shift' | 'ControlOrMeta')[] = []) {
+  const point = await target.evaluate((frame) => {
+    const box = frame.getBoundingClientRect();
+    for (const [x, y] of [
+      [box.left + 3, box.bottom - 3],
+      [box.right - 3, box.bottom - 3],
+      [box.left + 3, box.top + 3],
+      [box.right - 3, box.top + 3],
+    ]) {
+      const hit = document.elementFromPoint(x, y);
+      if (
+        hit &&
+        hit.closest('[data-component="ticket-group"]') === frame &&
+        !hit.closest('[data-action], button, a, input, [role="button"]')
+      )
+        return { x: x - box.left, y: y - box.top };
+    }
+    return undefined;
+  });
+  expect(point, 'a frame point outside rows and controls').toBeDefined();
+  await target.click({ position: point!, modifiers });
+}
+
+test('HS2-3GHMPB selects a group from its frame, with Cmd/Ctrl toggle and Shift range, collapsed included', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await withServer(async (server, tickets) => {
+    await open(page, server);
+    const view = list(page),
+      inspector = page.locator('#app-right-rail'),
+      selectedIn = (scope: Locator) =>
+        scope
+          .locator('[data-row-selected="true"]')
+          .evaluateAll((rows) =>
+            rows.map((row) => row.querySelector<HTMLElement>('[data-ticket-slug]')?.dataset.ticketSlug),
+          ),
+      boardGroup = group(view, BOARD),
+      searchGroup = group(view, SEARCH);
+    const boardMembers = await slugsIn(boardGroup),
+      searchMembers = await slugsIn(searchGroup);
+    expect(boardMembers).toHaveLength(3);
+
+    // No modifier: exactly the group's members, nothing else, and the group keeps its state.
+    await rowOf(view, tickets['Terminal drawer remembers last tab'].slug).click();
+    await clickFrame(boardGroup);
+    await expect.poll(() => selectedIn(view)).toEqual(boardMembers);
+    await expect(boardGroup.locator('[data-action="toggle-ticket-group"]')).toHaveAttribute('aria-expanded', 'true');
+    await capture(page, 'hs2-3ghmpb-frame-select-list-light-1440');
+
+    // Cmd/Ctrl adds another group, then removes it again; the first group stays selected.
+    await clickFrame(searchGroup, ['ControlOrMeta']);
+    await expect.poll(async () => (await selectedIn(view)).sort()).toEqual([...boardMembers, ...searchMembers].sort());
+    await clickFrame(searchGroup, ['ControlOrMeta']);
+    await expect.poll(() => selectedIn(view)).toEqual(boardMembers);
+
+    // Shift extends from the anchor (a plain row click) through the group's members, in drawn order.
+    const drawn = await slugsIn(view),
+      anchor = tickets['Terminal drawer remembers last tab'].slug;
+    await rowOf(view, anchor).click();
+    await clickFrame(searchGroup, ['Shift']);
+    const positions = [anchor, ...searchMembers].map((slug) => drawn.indexOf(slug));
+    const expected = drawn.slice(Math.min(...positions), Math.max(...positions) + 1);
+    await expect.poll(async () => (await selectedIn(view)).sort()).toEqual([...expected].sort());
+
+    // A collapsed group is selected in place: it stays collapsed and its hidden members count.
+    await searchGroup.locator('[data-action="toggle-ticket-group"]').click();
+    await expect(searchGroup.locator('[data-ticket-slug]')).toHaveCount(0);
+    await clickFrame(searchGroup);
+    await expect(inspector).toContainText('2 items selected');
+    await expect(searchGroup.locator('[data-action="toggle-ticket-group"]')).toHaveAttribute('aria-expanded', 'false');
+    await capture(page, 'hs2-3ghmpb-frame-select-collapsed-light-1440');
+    await searchGroup.locator('[data-action="toggle-ticket-group"]').click();
+    await expect.poll(() => selectedIn(view)).toEqual(searchMembers);
+
+    // Clicking the header label still toggles and does not select; the overflow still opens the menu.
+    await rowOf(view, anchor).click();
+    await boardGroup.locator('[data-action="toggle-ticket-group"]').click();
+    await expect(boardGroup.locator('[data-action="toggle-ticket-group"]')).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(() => selectedIn(view)).toEqual([anchor]);
+    await boardGroup.locator('[data-action="toggle-ticket-group"]').click();
+
+    // Phone width: the same frame selection in the list.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    await clickFrame(boardGroup);
+    await expect.poll(() => selectedIn(view)).toEqual(boardMembers);
+    await capture(page, 'hs2-3ghmpb-frame-select-list-light-390');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settle(page);
+
+    // A board column: only that column's share of the group.
+    await showView(page, 'Columns View');
+    const columns = board(page),
+      started = group(columns, BOARD, 'started');
+    await expect(started.locator('[data-ticket-slug]')).toHaveCount(2);
+    await clickFrame(started);
+    await expect.poll(() => selectedIn(columns)).toEqual(await slugsIn(started));
+    await capture(page, 'hs2-3ghmpb-frame-select-column-light-1440');
   }, page);
 });
 

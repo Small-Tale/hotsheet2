@@ -3,8 +3,10 @@ import { createScope } from 'kerfjs/scope';
 
 import { type MenuTrigger, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
 import { TICKET_GROUP_ACTIONS, TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';
+import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { closedPopupMenuRoot } from '../popup-menu-state';
 import { insideOrchestrationView } from './orchestration-timeline-interactions';
+import type { TicketSelectionIntent } from './ticket-selection';
 
 /**
  * Side effects for ticket group headers, the group header menu, and the group name dialog
@@ -21,6 +23,11 @@ export interface TicketGroupBindings {
   readonly openMenu: (group: string, x: number, y: number, scope: string, trigger?: MenuTrigger) => void;
   /** Select every ticket the group shows in `scope`: the list, or one board column (HS2-EYEGDQ). */
   readonly selectAll: (group: string, scope: string) => void;
+  /**
+   * A primary click on the group's frame, outside its rows and header controls (HS2-3GHMPB): select
+   * the group's members in that container, replacing, toggling (Cmd/Ctrl) or extending (Shift).
+   */
+  readonly selectFrame: (group: string, scope: string, frame: HTMLElement, intent: TicketSelectionIntent) => void;
   readonly rename: (group: string) => void;
   readonly ungroup: (group: string) => void;
   /** Merge every same-named duplicate group into this one (HS2-9KZSD4). */
@@ -33,6 +40,8 @@ export interface TicketGroupBindings {
 }
 
 const groupSelector = TICKET_GROUP_TARGETS.group.selector;
+/** What a frame click never claims: a ticket row, and any control inside the group, its header's included. */
+const FRAME_EXCLUSIONS = `${TICKET_SELECTION_ACTIONS.selectTicketRow.selector}, button, a, input, select, textarea, [role="button"], [data-action]`;
 const groupOf = (target: Element) =>
   (target as HTMLElement).dataset.ticketGroup ?? target.closest<HTMLElement>(groupSelector)?.dataset.ticketGroup;
 const scopeOf = (target: Element) => target.closest<HTMLElement>(groupSelector)?.dataset.ticketGroupScope ?? 'list';
@@ -105,6 +114,26 @@ export function wireTicketGroups(root: HTMLElement, bindings: TicketGroupBinding
           window.innerHeight,
         );
       bindings.openMenu(group, position.x, position.y, scopeOf(target));
+    }),
+  );
+  lifetime.add(
+    // HS2-3GHMPB: the frame (the lowered panel and its inset, outside rows and header controls)
+    // selects the group's members. The keyboard path stays the menu's Select All in Group.
+    delegate(root, 'click', groupSelector, (event, target) => {
+      const pointer = event as MouseEvent,
+        frame = target as HTMLElement,
+        pressed = pointer.target as Element | null;
+      if (pointer.button !== 0 || insideOrchestrationView(frame)) return;
+      const excluded = pressed?.closest(FRAME_EXCLUSIONS);
+      if (excluded && frame.contains(excluded)) return;
+      // A nested group (none today) would claim its own frame.
+      if (pressed?.closest(groupSelector) !== frame) return;
+      const group = frame.dataset.ticketGroup;
+      if (!group) return;
+      bindings.selectFrame(group, frame.dataset.ticketGroupScope ?? 'list', frame, {
+        range: pointer.shiftKey,
+        toggle: pointer.metaKey || pointer.ctrlKey,
+      });
     }),
   );
   lifetime.add(

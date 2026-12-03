@@ -43,6 +43,50 @@ export function updateTicketSelection(
 }
 
 /**
+ * Select a ticket group's members from a click on its frame (HS2-3GHMPB). `members` are the group's
+ * tickets in one container, collapsed members included; `orderedSlugs` is that container in drawn
+ * order with collapsed groups' members where they sit, as a column Select All reads it.
+ *
+ * - No modifier: exactly the members.
+ * - Toggle (Cmd on macOS, Ctrl elsewhere): when every member is selected, deselect them; otherwise
+ *   add the rest, keeping other selections.
+ * - Range (Shift): from the anchor through the members, as a row range runs; with toggle, added to
+ *   the selection. Without a usable anchor it is a plain selection.
+ *
+ * A plain or toggle click anchors on the first member, so a later range starts there.
+ */
+export function updateGroupSelection(
+  orderedSlugs: readonly string[],
+  state: TicketSelectionState,
+  members: readonly string[],
+  intent: TicketSelectionIntent = {},
+): TicketSelectionState {
+  if (members.length === 0) return state;
+  const first = members[0];
+  if (intent.range && state.anchor && orderedSlugs.includes(state.anchor)) {
+    const positions = [state.anchor, ...members]
+      .map((slug) => orderedSlugs.indexOf(slug))
+      .filter((index) => index >= 0);
+    const range = new Set([
+      ...orderedSlugs.slice(Math.min(...positions), Math.max(...positions) + 1),
+      // A member the order does not draw still belongs to the group's selection.
+      ...members,
+    ]);
+    return { anchor: state.anchor, selected: new Set(intent.toggle ? [...state.selected, ...range] : range) };
+  }
+  if (intent.toggle) {
+    const selected = new Set(state.selected),
+      all = members.every((slug) => selected.has(slug));
+    for (const slug of members) {
+      if (all) selected.delete(slug);
+      else selected.add(slug);
+    }
+    return { anchor: first, selected };
+  }
+  return { anchor: first, selected: new Set(members) };
+}
+
+/**
  * Select every ticket in `orderedSlugs`. The anchor is the first one a person can reach
  * (`reachableSlugs`, the rows drawn), so a later range selection starts from a visible row even
  * when the collection opens with a collapsed group (HS2-3SJ5G8).
