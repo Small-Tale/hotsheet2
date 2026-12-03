@@ -470,6 +470,100 @@ fn parse_date(value: &str, now: OffsetDateTime) -> Option<OffsetDateTime> {
     Some(time::PrimitiveDateTime::new(date, clock).assume_utc())
 }
 
+/// Compile a search into the store-evaluable form a ticket source runs itself (HS2-27QCGC).
+/// A query without Boolean operators is the conjunction of its terms.
+///
+/// # Errors
+/// A message naming the first term a source cannot evaluate (`has:commit`, `milestone:`,
+/// `has:milestone`, `due:`, `is:overdue`), or a query that does not parse.
+pub fn search_expression(
+    query: &str,
+    now: OffsetDateTime,
+) -> Result<crate::search_expression::SearchExpression, String> {
+    use crate::search_expression::SearchExpression as S;
+    let lexemes = lex(query);
+    let expr = if is_boolean(&lexemes) {
+        let mut parser = Parser { lexemes, cursor: 0 };
+        match parser.or() {
+            Some(expr) if parser.cursor == parser.lexemes.len() => expr,
+            _ => {
+                return Err(format!(
+                    "search expression '{}' does not parse",
+                    query.trim()
+                ));
+            }
+        }
+    } else {
+        lexemes
+            .into_iter()
+            .filter_map(|lexeme| match lexeme {
+                Lexeme::Term(value) => Some(Expr::Term(value)),
+                _ => None,
+            })
+            .reduce(|left, right| Expr::And(Box::new(left), Box::new(right)))
+            .ok_or_else(|| "search expression is empty".to_owned())?
+    };
+    fn compile(expr: Expr, now: OffsetDateTime) -> Result<S, String> {
+        Ok(match expr {
+            Expr::Term(raw) => S::Term(compile_term(&raw, now)?),
+            Expr::Not(inner) => S::Not(Box::new(compile(*inner, now)?)),
+            Expr::And(left, right) => S::And(
+                Box::new(compile(*left, now)?),
+                Box::new(compile(*right, now)?),
+            ),
+            Expr::Or(left, right) => S::Or(
+                Box::new(compile(*left, now)?),
+                Box::new(compile(*right, now)?),
+            ),
+        })
+    }
+    compile(expr, now)
+}
+
+fn compile_term(
+    raw: &str,
+    now: OffsetDateTime,
+) -> Result<crate::search_expression::SearchTerm, String> {
+    use crate::search_expression::{SearchDateField as F, SearchTerm as T};
+    let unsupported = || format!("search term '{raw}' is evaluated by the client");
+    Ok(match classify(raw, now) {
+        Term::Tag(name) => T::Tag(name),
+        Term::Group(key) => T::Group {
+            key,
+            ids: Vec::new(),
+        },
+        Term::HasGroup => T::HasGroup,
+        Term::Type(key) => T::Type(key),
+        Term::Is(state) if state == "waiting-on-you" => T::WaitingOnYou,
+        Term::Is(state) => T::Is(state.parse().map_err(|_| unsupported())?),
+        Term::HasAttachment => T::HasAttachment,
+        Term::HasMediaAnnotation => T::HasMediaAnnotation,
+        Term::Attachment(pattern) => T::Attachment(pattern),
+        Term::Date { field, after, at } => {
+            let (field, status) = match field {
+                DateField::Created => (F::Created, None),
+                DateField::Updated => (F::Updated, None),
+                DateField::Completed => (F::Completed, None),
+                DateField::Verified => (F::Verified, None),
+                DateField::Started => (F::Updated, Some(Status::Started)),
+                DateField::Archived => (F::Updated, Some(Status::Archive)),
+            };
+            T::Date {
+                field,
+                status,
+                after,
+                at,
+            }
+        }
+        Term::Text(text) => T::Text(text),
+        Term::HasCommit
+        | Term::Milestone(_)
+        | Term::HasMilestone
+        | Term::Due(_)
+        | Term::Overdue => return Err(unsupported()),
+    })
+}
+
 /// A parsed saved-view query, ready to test tickets against.
 #[derive(Debug, Clone)]
 pub struct ViewQuery {
@@ -770,7 +864,7 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
 
 /// A category id as the web `ticketTypeKey` writes it (HS2-Q5RDD1): lower case, with each
 /// run of whitespace or hyphens as one underscore.
-fn category_key(value: &str) -> String {
+pub(crate) fn category_key(value: &str) -> String {
     let mut key = String::new();
     let mut gap = false;
     for ch in value.trim().chars() {

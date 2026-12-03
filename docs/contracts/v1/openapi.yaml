@@ -6171,6 +6171,13 @@ paths:
           description: Comma-separated store-evaluable search states, all of which must hold (HS2-VGPV7R).
           schema:
             type: string
+        - name: expr
+          in: query
+          description: >-
+            A Boolean search (AND, OR, NOT, parentheses) the source evaluates itself (HS2-27QCGC); terms only the client
+            can evaluate are refused with code search_expression_unsupported.
+          schema:
+            type: string
         - name: claimed
           in: query
           schema:
@@ -11439,6 +11446,13 @@ paths:
         - name: is
           in: query
           description: Comma-separated store-evaluable search states, all of which must hold (HS2-VGPV7R).
+          schema:
+            type: string
+        - name: expr
+          in: query
+          description: >-
+            A Boolean search (AND, OR, NOT, parentheses) the source evaluates itself (HS2-27QCGC); terms only the client
+            can evaluate are refused with code search_expression_unsupported.
           schema:
             type: string
         - name: claimed
@@ -31280,6 +31294,9 @@ components:
           type: array
           items:
             type: string
+        expression_applied:
+          type: boolean
+          description: Present and true when every source evaluated the request's expr search (HS2-27QCGC).
       additionalProperties: true
     Ticket:
       type: object

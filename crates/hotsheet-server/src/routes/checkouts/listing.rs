@@ -148,13 +148,23 @@ fn list_checkout_ticket_page(
     let with_counts = params.counts.unwrap_or(true);
     let (items, next_cursor, counts, source_errors) =
         merge_checkout_page(state, reference, &params, page_size, with_counts)?;
-    serde_json::to_value(checkout_page::CheckoutTicketPage {
+    let mut page = serde_json::to_value(checkout_page::CheckoutTicketPage {
         items,
         next_cursor,
         counts: with_counts.then_some(counts),
         source_errors,
     })
-    .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))
+    .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    // HS2-27QCGC: tell the client its Boolean search ran in every source, so a host that
+    // predates `expr` (and ignores it) is never mistaken for a filtered page.
+    if params
+        .expr
+        .as_deref()
+        .is_some_and(|text| !text.trim().is_empty())
+    {
+        page["expression_applied"] = serde_json::Value::Bool(true);
+    }
+    Ok(page)
 }
 
 /// One bounded page of the checkout-wide merge: at most `page_size` rows in the global
@@ -211,7 +221,13 @@ fn merge_checkout_page(
                 .map(|source| checkout_page::provider_source_key(&source.connection_id)),
         )
         .collect::<Vec<_>>();
-    let merge_query = params.clone().into_query(state.store.root())?;
+    let mut merge_query = params.clone().into_query(state.store.root())?;
+    // HS2-27QCGC: each `group:` term also matches the ids the project's registry gives it.
+    if let Some((_, expression)) = merge_query.expression.as_mut() {
+        for (key, ids) in expression.group_terms_mut() {
+            *ids = crate::routes::groups::filter_ids_for_checkout(state, reference, key)?;
+        }
+    }
     let sort = merge_query.sort;
     let descending = merge_query.descending;
     let filters = checkout_page::filter_fingerprint(&merge_query, params.has_commit);
@@ -282,6 +298,7 @@ fn merge_checkout_page(
             if request.source < entries.len() {
                 let (store_id, entry) = &entries[request.source];
                 let mut query = params.clone().into_query(entry.store.root())?;
+                query.expression.clone_from(&merge_query.expression);
                 query.limit = Some(request.want);
                 query.page_after = None;
                 query.after_key = request.after.cloned().map(|key| AfterKey {
@@ -347,7 +364,8 @@ fn merge_checkout_page(
                     ..Default::default()
                 });
             }
-            let query = params.clone().into_query(state.store.root())?;
+            let mut query = params.clone().into_query(state.store.root())?;
+            query.expression.clone_from(&merge_query.expression);
             let page = match provider_read_query_after(
                 state,
                 &source.connection_id,

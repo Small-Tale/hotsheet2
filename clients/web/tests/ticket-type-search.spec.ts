@@ -93,12 +93,20 @@ test('searches ticket types and active claims through a real checkout index (HS2
     await expect(result(change.slug)).toBeVisible();
     await expect(result(bug.slug)).toHaveCount(0);
 
-    // A Boolean expression evaluates the type locally over every candidate.
+    // A Boolean expression with a type term.
     await page.getByRole('button', { name: 'Clear search' }).click();
+    ticketRequests.length = 0;
     await search.fill('type:feature OR type:requirement_change');
     await expect(result(feature.slug)).toBeVisible();
     await expect(result(change.slug)).toBeVisible();
     await expect(result(bug.slug)).toHaveCount(0);
+    // HS2-27QCGC: the real server evaluates the whole Boolean expression in its index.
+    expect(
+      ticketRequests.some(
+        (query) => new URLSearchParams(query).get('expr') === 'type:feature OR type:requirement_change',
+      ),
+    ).toBe(true);
+    expect(ticketRequests.every((query) => !new URLSearchParams(query).has('cursor'))).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('hs2-q5rdd1-boolean-wide.png'), animations: 'disabled' });
 
     for (const [label, width, height] of [

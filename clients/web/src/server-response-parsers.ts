@@ -1002,12 +1002,12 @@ export const parseCheckoutRelink = shape<{ checkouts: Checkout[]; connection_id:
 const ticketPage = shape<CheckoutTicketPage>(
   'ticket page',
   { items: listOf(parseTicketRow.check), counts: isObject },
-  { next_cursor: isString, source_errors: isStringArray },
+  { next_cursor: isString, source_errors: isStringArray, expression_applied: isBoolean },
 );
 const ticketRowsPage = shape<CheckoutTicketRowsPage>(
   'ticket page',
   { items: listOf(parseTicketRow.check) },
-  { next_cursor: isString, source_errors: isStringArray },
+  { next_cursor: isString, source_errors: isStringArray, expression_applied: isBoolean },
 );
 /** `page_size` requests always receive the page envelope; a bare row list is rejected (HS2-5T7QHE). */
 export const parseCheckoutTicketPage = ticketPage;

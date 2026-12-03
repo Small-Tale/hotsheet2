@@ -43,6 +43,9 @@ pub(crate) struct ListParams {
     /// Comma-separated store-evaluable `is:` states; every one must hold (HS2-VGPV7R).
     #[serde(rename = "is")]
     lifecycles: Option<String>,
+    /// A Boolean search the ticket source evaluates itself (HS2-27QCGC); a term only the
+    /// client can evaluate is refused with code `search_expression_unsupported`.
+    pub(crate) expr: Option<String>,
     /// `true` = only claimed tickets; `false` = only unclaimed.
     claimed: Option<bool>,
     /// `true` = only blocked tickets; `false` = only unblocked (HS2-T84F9F).
@@ -243,6 +246,22 @@ impl ListParams {
                 .unwrap_or_default(),
             // `is=active` reads leases at each request's own time (HS2-M9F08J).
             lifecycle_now: None,
+            expression: self
+                .expr
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+                .map(|text| {
+                    hotsheet_ticketing::saved_views::search_expression(
+                        text,
+                        time::OffsetDateTime::now_utc(),
+                    )
+                    .map(|expression| (text.trim().to_owned(), expression))
+                    .map_err(|error| {
+                        ApiError::new(StatusCode::BAD_REQUEST, error)
+                            .with_code("search_expression_unsupported")
+                    })
+                })
+                .transpose()?,
             claimed: self.claimed,
             blocked: self.blocked,
             created_after: self.created_after,

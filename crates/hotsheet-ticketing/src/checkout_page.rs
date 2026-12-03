@@ -130,6 +130,13 @@ pub fn filter_fingerprint(query: &TicketQuery, has_commit: Option<bool>) -> Stri
     canonical.attachment_patterns.dedup();
     // HS2-M9F08J: each page is evaluated at its own read time, so the time is not a filter.
     canonical.lifecycle_now = None;
+    // HS2-27QCGC: the expression's text binds the cursor; its relative dates resolve per read.
+    if let Some((source, _)) = canonical.expression.take() {
+        canonical.text = Some(format!(
+            "{}\u{1f}expr:{source}",
+            canonical.text.unwrap_or_default()
+        ));
+    }
     canonical.lifecycles.sort();
     canonical.lifecycles.dedup();
     let text = format!("{canonical:?}|has_commit={has_commit:?}");

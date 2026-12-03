@@ -6157,8 +6157,12 @@ the same meaning. A search without Boolean operators is one conjunction. Every
 alongside `tag:`, `group:` and the other qualifiers. The search then reads one bounded
 page and pages on demand like plain text, and the remaining words keep the server text
 filter (HS2-VGPV7R). `is:active` compares claim leases with the server's read time
-(HS2-M9F08J). Boolean expressions and searches with `is:waiting-on-you` are evaluated
-over all candidate pages.
+(HS2-M9F08J). A Boolean expression is sent whole as `expr=` and evaluated by every source
+(HS2-27QCGC). The search then reads bounded pages like any other, and sidebar counts read
+only matching pages. Each page counts as filtered only when it reports
+`expression_applied`. When a host refuses the expression (a client-only term such as
+`has:commit`, HS2-958JQ1) or predates `expr`, the client reads again without it and
+evaluates the expression over all candidate pages, as before.
 `type:bug` (alias `category:`) filters by ticket category. It completes the built-in
 categories plus any custom category on a loaded ticket, and composes with `is:` states
 in the same indexed request (HS2-Q5RDD1).

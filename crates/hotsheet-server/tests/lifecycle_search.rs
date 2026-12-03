@@ -126,3 +126,88 @@ async fn hs2_vgpv7r_lifecycle_states_filter_before_the_bounded_http_list() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{unsupported}");
     }
 }
+
+/// HS2-27QCGC: `expr=` evaluates a Boolean search in the index before the bounded list, and
+/// refuses a term only the client can evaluate with a stable code.
+#[tokio::test]
+async fn hs2_27qcgc_boolean_expressions_filter_in_the_http_index() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(directory.path(), &StoreMetadata::new("SY")).unwrap();
+    let now = Timestamp::new("2026-12-04T00:00:00Z");
+    for (title, status, tags) in [
+        ("Synthetic login bug", Status::Started, vec!["ui"]),
+        ("Synthetic search feature", Status::NotStarted, vec!["ui"]),
+        ("Synthetic cleanup", Status::Completed, vec![]),
+    ] {
+        let ticket = ops::create_by(
+            &store,
+            Ulid::new(),
+            "SY",
+            now.clone(),
+            NewTicket {
+                title: title.into(),
+                tags: tags.into_iter().map(str::to_owned).collect(),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        ops::update(
+            &store,
+            &ticket.id,
+            now.clone(),
+            TicketPatch {
+                status: Some(status),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let router = app(AppState::new(store, SECRET.into()).unwrap());
+    let list = |query: String| {
+        let router = router.clone();
+        async move {
+            let response = router
+                .oneshot(
+                    Request::builder()
+                        .uri(format!("/tickets?{query}"))
+                        .header("x-hotsheet-secret", SECRET)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let body: serde_json::Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                    .unwrap();
+            (status, body)
+        }
+    };
+    let encode = |text: &str| {
+        text.replace('%', "%25")
+            .replace(' ', "%20")
+            .replace('(', "%28")
+            .replace(')', "%29")
+            .replace(':', "%3A")
+    };
+    let (status, body) = list(format!(
+        "expr={}&limit=1",
+        encode("tag:ui AND NOT is:started")
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.as_array().unwrap().len(), 1);
+    assert_eq!(body[0]["title"], "Synthetic search feature");
+    let (_, body) = list(format!(
+        "expr={}",
+        encode("(is:closed OR login) AND NOT tag:ui")
+    ))
+    .await;
+    assert_eq!(body.as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body[0]["title"], "Synthetic cleanup");
+
+    let (status, body) = list(format!("expr={}", encode("has:commit OR tag:ui"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "search_expression_unsupported", "{body}");
+}

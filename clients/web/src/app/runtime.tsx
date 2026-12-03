@@ -14,7 +14,7 @@ import {
   phaseEstimatePresentation,
   projectTabTicketState,
 } from '../active-ticket-work';
-import { filterAdvancedSearchResults, usesAdvancedSearchExpression } from '../advanced-search';
+import { filterAdvancedSearchResults, needsLocalSearchEvaluation } from '../advanced-search';
 import {
   activeAdvisoryOperationId,
   advisoryRenewExpiry,
@@ -4998,10 +4998,13 @@ export async function startHotSheetWebClient() {
       }
       ticketNextCursor.value = page.next_cursor;
       if (searchQuery.value.trim() || searchTokens.value.length) {
+        // HS2-VGPV7R / HS2-27QCGC: a page the server already filtered by the whole search keeps
+        // every row; only terms left to the client are evaluated here.
         const effective = effectiveSearch(searchQuery.value, searchTokens.value),
-          matched = usesAdvancedSearchExpression(effective.text)
-            ? filterAdvancedSearchResults(rows, effective.text)
-            : rows,
+          matched =
+            page.expression_applied !== true && needsLocalSearchEvaluation(effective.text)
+              ? filterAdvancedSearchResults(rows, effective.text)
+              : rows,
           matches = searchMatchKeys.value ?? new Set<string>();
         for (const ticket of matched) matches.add(ticketSearchKey(ticket));
         searchMatchKeys.value = new Set(matches);

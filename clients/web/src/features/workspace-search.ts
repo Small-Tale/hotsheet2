@@ -11,7 +11,14 @@ import {
   usesAdvancedSearchExpression,
   usesBooleanSearchExpression,
 } from '../advanced-search';
-import { Api, type CheckoutTicketQuery, type CustomView, type TicketRow as WireTicketRow } from '../api';
+import {
+  Api,
+  ApiHttpError,
+  type CheckoutTicketPage,
+  type CheckoutTicketQuery,
+  type CustomView,
+  type TicketRow as WireTicketRow,
+} from '../api';
 import { DEFAULT_TICKET_CATEGORIES } from '../components/category-presentation';
 import {
   effectiveSearch,
@@ -291,6 +298,26 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     }
     return (row, term) => memberships.get(term.raw)?.has(ticketSearchKey(row)) ?? false;
   }
+  /**
+   * Read one search page; when the host refuses the Boolean `expr` (a term only the client can
+   * evaluate, HS2-27QCGC), read it again without `expr` and report the query that answered.
+   */
+  async function searchPage(
+    client: Api,
+    checkout: string,
+    pageSize: number,
+    cursor: string | undefined,
+    query: CheckoutTicketQuery,
+  ): Promise<{ page: CheckoutTicketPage; query: CheckoutTicketQuery }> {
+    try {
+      return { page: await client.checkoutTicketPage(checkout, pageSize, cursor, query), query };
+    } catch (reason) {
+      if (!query.expr || !(reason instanceof ApiHttpError) || reason.code !== 'search_expression_unsupported')
+        throw reason;
+      const local: CheckoutTicketQuery = { ...query, expr: undefined };
+      return { page: await client.checkoutTicketPage(checkout, pageSize, cursor, local), query: local };
+    }
+  }
   function searchRequest(effective: EffectiveTicketSearch, view: TicketScope): CheckoutTicketQuery {
     // HS2-VGPV7R: without Boolean operators the terms are one conjunction, so every token,
     // including each store-evaluable `is:` state, narrows the server query. A Boolean
@@ -300,8 +327,12 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       serverTokens = usesBooleanSearchExpression(effective.text) ? [] : effective.tokens,
       tokenFilters = tokenQuery(serverTokens),
       scope = searchScopeQuery(view);
+    // HS2-27QCGC: a Boolean expression goes to the server whole; the page reports whether
+    // every source evaluated it, and the local walk remains the fallback.
+    const boolean = usesBooleanSearchExpression(effective.text);
     return sortedTicketQuery({
       ...scope,
+      ...(boolean ? { expr: effective.text.trim() } : {}),
       text: storeText ?? (advanced ? '' : effective.text),
       ...tokenFilters,
       ...(isLoneWaitingSearch(effective) ? { source: 'git', status: scope.status ?? 'started' } : {}),
@@ -334,25 +365,42 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     view: TicketView,
     effective: EffectiveTicketSearch,
     state: SidebarSearchCounts,
-    first?: { rows: WireTicketRow[]; cursor?: string; query: CheckoutTicketQuery; sourceErrors?: string[] },
+    first?: {
+      rows: WireTicketRow[];
+      cursor?: string;
+      query: CheckoutTicketQuery;
+      sourceErrors?: string[];
+      applied?: boolean;
+    },
   ) {
-    const query = first?.query ?? searchRequest(effective, view),
-      active = () => activeSidebarSearchCount(state),
-      resolve = await prepareStructuredMembership(client, current, effective, view, active);
-    if (!active()) return;
-    let count = first ? matchedSearchRows(first.rows, effective, resolve).length : 0,
+    let query = first?.query ?? searchRequest(effective, view),
+      resolve: StructuredTermResolver | undefined,
+      resolved = false;
+    const active = () => activeSidebarSearchCount(state),
+      sourceErrors = new Set(first?.sourceErrors ?? []);
+    // HS2-27QCGC: a page the server filtered by the whole expression counts every row; a page
+    // read without `expr` (an older host, or a refused client-only term) is matched locally,
+    // with structured memberships read once.
+    const counted = async (items: WireTicketRow[], applied: boolean | undefined) => {
+      if (applied === true) return items.length;
+      if (!resolved) {
+        resolve = await prepareStructuredMembership(client, current, effective, view, active);
+        resolved = true;
+      }
+      if (resolve && sourceErrors.size)
+        throw new Error(`Structured search unavailable: ${[...sourceErrors].join(' · ')}`);
+      return matchedSearchRows(items, effective, resolve).length;
+    };
+    let count = first ? await counted(first.rows, first.applied) : 0,
       cursor = first?.cursor;
-    const sourceErrors = new Set(first?.sourceErrors ?? []);
-    if (resolve && sourceErrors.size)
-      throw new Error(`Structured search unavailable: ${[...sourceErrors].join(' · ')}`);
+    if (!active()) return;
     do {
       if (!first || cursor) {
-        const page = await client.checkoutTicketPage(current.id, 500, cursor, query);
-        count += matchedSearchRows(page.items, effective, resolve).length;
-        page.source_errors?.forEach((message) => sourceErrors.add(message));
-        if (resolve && sourceErrors.size)
-          throw new Error(`Structured search unavailable: ${[...sourceErrors].join(' · ')}`);
-        cursor = page.next_cursor;
+        const read = await searchPage(client, current.id, 500, cursor, query);
+        query = read.query;
+        read.page.source_errors?.forEach((message) => sourceErrors.add(message));
+        count += await counted(read.page.items, read.page.expression_applied);
+        cursor = read.page.next_cursor;
       } else cursor = undefined;
       first = undefined;
     } while (cursor && activeSidebarSearchCount(state));
@@ -367,7 +415,13 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     selected: TicketScope,
     effective: EffectiveTicketSearch,
     state: SidebarSearchCounts,
-    first: { rows: WireTicketRow[]; cursor?: string; query: CheckoutTicketQuery; sourceErrors?: string[] },
+    first: {
+      rows: WireTicketRow[];
+      cursor?: string;
+      query: CheckoutTicketQuery;
+      sourceErrors?: string[];
+      applied?: boolean;
+    },
     refreshEveryView: boolean,
   ) {
     const client = new Api(current.apiPath);
@@ -448,11 +502,12 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       };
     sidebarSearchCounts.value = countSidebar ? countState : undefined;
     try {
-      const query = searchRequest(effective, scope),
-        client = new Api(current.apiPath),
-        page = await client.checkoutTicketPage(current.id, 200, undefined, query),
+      const client = new Api(current.apiPath),
+        { page, query } = await searchPage(client, current.id, 200, undefined, searchRequest(effective, scope)),
         boolean = usesBooleanSearchExpression(effective.text),
-        collectAll = boolean || needsLocalSearchEvaluation(effective.text),
+        // HS2-27QCGC: a page every source filtered by the expression needs no local walk.
+        serverEvaluated = page.expression_applied === true,
+        collectAll = !serverEvaluated && (boolean || needsLocalSearchEvaluation(effective.text)),
         active = () =>
           generation === searchGeneration &&
           project()?.id === current.id &&
@@ -460,7 +515,9 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
           searchScope() === scope &&
           searchSignature() === signature,
         sourceErrors = new Set(page.source_errors ?? []);
-      const resolve = await prepareStructuredMembership(client, current, effective, scope, active);
+      const resolve = serverEvaluated
+        ? undefined
+        : await prepareStructuredMembership(client, current, effective, scope, active);
       if (!active()) return;
       if (resolve && sourceErrors.size)
         throw new Error(`Structured search unavailable: ${[...sourceErrors].join(' · ')}`);
@@ -480,7 +537,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
         : undefined;
       if (collectAll && !allMatches) return;
       const rows = collectAll ? allMatches! : page.items,
-        matched = collectAll ? rows : matchedSearchRows(rows, effective, resolve);
+        matched = collectAll || serverEvaluated ? rows : matchedSearchRows(rows, effective, resolve);
       if (!active()) return;
       ticketPageQuery.value = query;
       ticketNextCursor.value = collectAll ? undefined : page.next_cursor;
@@ -495,7 +552,13 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
           scope,
           barEffective,
           countState,
-          { rows, cursor: boolean ? undefined : page.next_cursor, query, sourceErrors: [...sourceErrors] },
+          {
+            rows,
+            cursor: collectAll ? undefined : page.next_cursor,
+            query,
+            sourceErrors: [...sourceErrors],
+            applied: serverEvaluated,
+          },
           !countsComplete,
         );
     } catch (reason) {

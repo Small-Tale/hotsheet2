@@ -723,6 +723,13 @@ typed locator.
 
 HS2-G94TFP fixes the WebKit native-modality focus assertion in `tests/ticket-reader-stack.spec.ts`. Containment now means that no page element outside the reader is focused; focus may leave the document for the browser chrome, as WebKit on macOS does on Shift+Tab from the heading because its default keyboard model skips buttons. The test passed 10/10 in WebKit and 3/3 in Chromium with retries off.
 
+HS2-27QCGC evaluates Boolean search expressions in the server:
+
+- `crates/hotsheet-index/src/tests.rs # hs2_27qcgc_boolean_expressions_match_the_file_scan` checks that the index's SQL equals the file scan for ten expressions (`NOT`/`OR`, groups with legacy names, tags in any case, `type:`, `is:`, dates and text), filters before a bounded page, and refuses client-only terms.
+- `crates/hotsheet-server/tests/lifecycle_search.rs # hs2_27qcgc_…` checks `expr=` over real HTTP, including the bound and the `search_expression_unsupported` code.
+- `runtime-split-controllers.test.ts` checks that a server-evaluated expression is one request that keeps rows a compact row could not match locally, and that a refused term falls back to the page walk.
+- `tests/ticket-type-search.spec.ts` sends an `OR` search to a real checkout as `expr` with no page walk.
+
 HS2-3AJS22 unifies paste and drag ticket copies:
 
 - `provider.rs # hs2_3ajs22_copy_options_retitle_keep_up_next_and_drop_dependencies` covers the copy options against a faithful copy's refusal.

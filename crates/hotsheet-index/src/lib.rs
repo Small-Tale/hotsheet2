@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use hotsheet_model::timestamp::TimestampSortKey;
 use hotsheet_model::{Ticket, Timestamp, Ulid, parse_file};
 use hotsheet_ticketing::store_git::StoreGitBaseline;
-use hotsheet_ticketing::{FsStore, SortKey, TicketCollection, TicketQuery};
+use hotsheet_ticketing::{FsStore, SortKey, TicketCollection, TicketLifecycle, TicketQuery};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use sha2::{Digest, Sha256};
@@ -1284,6 +1284,13 @@ impl Index {
                 args.push(Box::new(now));
             }
         }
+        // HS2-27QCGC: a Boolean search compiled to one SQL condition.
+        if let Some((_, expression)) = &q.expression {
+            let now = q
+                .lifecycle_now
+                .unwrap_or_else(time::OffsetDateTime::now_utc);
+            wheres.push(expression_sql(expression, &mut args, now));
+        }
         // Claimed / unclaimed — a lease holder is set or not (HS2-89).
         if let Some(want) = q.claimed {
             wheres.push(if want {
@@ -1765,6 +1772,111 @@ fn json_vec(s: String) -> Vec<String> {
 
 /// Turn free text into an FTS5 prefix-AND query (alphanumeric tokens + `*`), or
 /// `None` if there's nothing to match. Only alphanumerics survive, so it can't inject.
+/// Compile a [`hotsheet_ticketing::search_expression::SearchExpression`] over the
+/// `tickets t` row (HS2-27QCGC). Every term reads an indexed column or facet; text terms use
+/// the FTS table with the same prefix-AND tokens as the `text` filter.
+fn expression_sql(
+    expression: &hotsheet_ticketing::search_expression::SearchExpression,
+    args: &mut Vec<Box<dyn rusqlite::ToSql>>,
+    now: time::OffsetDateTime,
+) -> String {
+    use hotsheet_ticketing::search_expression::{
+        SearchDateField, SearchExpression as E, SearchTerm as T,
+    };
+    let rfc3339 = |at: time::OffsetDateTime| {
+        at.format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_default()
+    };
+    match expression {
+        E::Not(inner) => format!("NOT ({})", expression_sql(inner, args, now)),
+        E::And(left, right) => format!(
+            "({} AND {})",
+            expression_sql(left, args, now),
+            expression_sql(right, args, now)
+        ),
+        E::Or(left, right) => format!(
+            "({} OR {})",
+            expression_sql(left, args, now),
+            expression_sql(right, args, now)
+        ),
+        E::Term(term) => match term {
+            T::Tag(name) => {
+                args.push(Box::new(name.to_ascii_lowercase()));
+                "EXISTS (SELECT 1 FROM tags WHERE store_id=t.store_id AND ticket_id=t.id AND lower(tag)=?)"
+                    .into()
+            }
+            T::Group { key, ids } => {
+                let mut keys = vec![key.clone()];
+                keys.extend(ids.iter().cloned());
+                let placeholders = vec!["?"; keys.len()].join(",");
+                for key in keys {
+                    args.push(Box::new(key));
+                }
+                format!("(t.group_key IS NOT NULL AND t.group_key IN ({placeholders}))")
+            }
+            T::HasGroup => "t.group_key IS NOT NULL".into(),
+            T::Type(key) => {
+                args.push(Box::new(key.clone()));
+                "lower(replace(replace(t.category,' ','_'),'-','_')) = ?".into()
+            }
+            T::Is(state) => {
+                if *state == TicketLifecycle::Active {
+                    args.push(Box::new(rfc3339(now)));
+                }
+                state.sql().into()
+            }
+            T::WaitingOnYou => "(t.status = 'started' AND t.feedback_needed = 1)".into(),
+            T::HasAttachment => "t.attachment_names_json <> '[]'".into(),
+            T::HasMediaAnnotation => "t.has_media_annotation = 1".into(),
+            T::Attachment(pattern) => {
+                let sql_pattern = pattern
+                    .replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+                    .replace('*', "%");
+                args.push(Box::new(if pattern.contains('*') {
+                    sql_pattern
+                } else {
+                    format!("%{sql_pattern}%")
+                }));
+                "EXISTS (SELECT 1 FROM json_each(t.attachment_names_json) WHERE lower(value) LIKE lower(?) ESCAPE '\\')"
+                    .into()
+            }
+            T::Date {
+                field,
+                status,
+                after,
+                at,
+            } => {
+                let column = match field {
+                    SearchDateField::Created => "created_at",
+                    SearchDateField::Updated => "updated_at",
+                    SearchDateField::Completed => "completed_at",
+                    SearchDateField::Verified => "verified_at",
+                };
+                args.push(Box::new(rfc3339(*at)));
+                let op = if *after { ">=" } else { "<=" };
+                let compare = format!(
+                    "(t.{column} IS NOT NULL AND {COMPARE_TIMESTAMP_BOUND}(t.{column}, ?) {op} 0)"
+                );
+                match status {
+                    Some(status) => {
+                        format!("(t.status = '{}' AND {compare})", enum_str(status))
+                    }
+                    None => compare,
+                }
+            }
+            T::Text(text) => match fts_query(Some(text)) {
+                Some(query) => {
+                    args.push(Box::new(query));
+                    "t.rowid IN (SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ?)".into()
+                }
+                None => "0".into(),
+            },
+        },
+    }
+}
+
 fn fts_query(text: Option<&str>) -> Option<String> {
     let text = text?;
     let q = text

@@ -165,6 +165,9 @@ pub struct TicketQuery {
     /// When `lifecycles` are evaluated; `is:active` compares claim leases with it
     /// (HS2-M9F08J). `None` means the time of evaluation.
     pub lifecycle_now: Option<time::OffsetDateTime>,
+    /// A Boolean search the source evaluates itself (HS2-27QCGC), with the text it was
+    /// parsed from; the text, not the parsed relative dates, binds a page cursor.
+    pub expression: Option<(String, crate::search_expression::SearchExpression)>,
     /// `Some(true)` = only claimed tickets (a `claimed_by` is set); `Some(false)` = only
     /// unclaimed. `None` doesn't constrain (HS2-89).
     pub claimed: Option<bool>,
@@ -396,6 +399,14 @@ pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError
             && q.claimed.is_none_or(|want| t.claimed_by.is_some() == want)
             && q.blocked.is_none_or(|want| is_blocked(t, &done) == want)
             && lifecycles_match(&q.lifecycles, t, q.lifecycle_now)
+            && q.expression.as_ref().is_none_or(|(_, expression)| {
+                let contains = |needle: &str| matches_text(t, needle);
+                expression.matches(&search_subject(
+                    t,
+                    q.lifecycle_now.unwrap_or_else(time::OffsetDateTime::now_utc),
+                    &contains,
+                ))
+            })
             && group_keys.as_ref().is_none_or(|keys| {
                 t.group
                     .as_deref()
@@ -461,7 +472,7 @@ pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError
     Ok(tickets)
 }
 
-pub(crate) fn filename_glob_matches(pattern: &str, filename: &str) -> bool {
+pub fn filename_glob_matches(pattern: &str, filename: &str) -> bool {
     let pattern = pattern.to_lowercase();
     let filename = filename.to_lowercase();
     if !pattern.contains('*') {
@@ -638,6 +649,28 @@ pub fn lifecycle_facts(t: &Ticket, now: time::OffsetDateTime) -> crate::Lifecycl
             .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai),
         blocked_reason: t.blocked_reason.as_deref(),
         close_reason: t.close_reason,
+    }
+}
+
+/// What a [`crate::search_expression::SearchExpression`] reads from a stored ticket.
+pub fn search_subject<'a>(
+    t: &'a Ticket,
+    now: time::OffsetDateTime,
+    contains_text: &'a dyn Fn(&str) -> bool,
+) -> crate::search_expression::SearchSubject<'a> {
+    crate::search_expression::SearchSubject {
+        lifecycle: lifecycle_facts(t, now),
+        feedback_needed: t.feedback_needed(),
+        tags: &t.tags,
+        group: t.group.as_deref(),
+        category: &t.category,
+        attachment_names: t.attachments.iter().map(|a| a.filename.as_str()).collect(),
+        has_media_annotation: t.attachments.iter().any(|a| !a.annotations.is_empty()),
+        created_at: Some(t.created_at.as_str()),
+        updated_at: Some(t.updated_at.as_str()),
+        completed_at: t.completed_at.as_ref().map(Timestamp::as_str),
+        verified_at: t.verified_at.as_ref().map(Timestamp::as_str),
+        contains_text,
     }
 }
 

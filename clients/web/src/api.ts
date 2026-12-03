@@ -942,6 +942,8 @@ export interface CheckoutTicketQuery {
   is?: string;
   /** A category id, from a `type:` search term (HS2-Q5RDD1). */
   category?: string;
+  /** A Boolean search the server evaluates in every source (HS2-27QCGC). */
+  expr?: string;
   blocked?: boolean;
   close_reason?: TicketCloseReason;
   compact?: boolean;
@@ -984,6 +986,8 @@ export interface CheckoutTicketPage {
   next_cursor?: string;
   counts: CheckoutTicketCounts;
   source_errors?: string[];
+  /** Every source evaluated the request's `expr` search (HS2-27QCGC); absent from older hosts. */
+  expression_applied?: boolean;
 }
 /** Unpaged checkout rows retain the server's partial/truncated response headers. */
 export interface CheckoutTicketRows {
@@ -997,6 +1001,7 @@ export interface CheckoutTicketRowsPage {
   next_cursor?: string;
   counts: null;
   source_errors?: string[];
+  expression_applied?: boolean;
 }
 
 function checkoutPageParams(

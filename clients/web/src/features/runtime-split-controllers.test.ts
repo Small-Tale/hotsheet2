@@ -1191,6 +1191,83 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     expect(pushed.has('text')).toBe(false);
     expect(searchMatchKeys.value).toEqual(new Set(['git:HS2-LATE']));
   });
+  it('workspace Boolean search runs in the server index and falls back on a refused term (HS2-27QCGC)', async () => {
+    const searchQuery = signal(''),
+      searchTokens = signal<InlineSearchToken[]>([]),
+      searchMatchKeys = signal<Set<string> | undefined>(undefined),
+      calls: URL[] = [],
+      row = (slug: string, title: string): TicketRow => ({
+        connection_id: 'git',
+        native_id: slug,
+        qualified_id: `git:${slug}`,
+        id: slug,
+        slug,
+        title,
+        status: 'started',
+        up_next: false,
+        feedback_needed: false,
+        tags: [],
+        blocked_by: [],
+        claim_count: 0,
+      }),
+      counts = { total: 2, queued: 2, backlog: 0, archive: 0, open: 2, up_next: 0, active: 0, started: 2 };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url) => {
+        const value = new URL(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url, 'http://local');
+        calls.push(value);
+        const expr = value.searchParams.get('expr');
+        if (expr?.includes('has:commit'))
+          return Response.json(
+            { error: "search term 'has:commit' is evaluated by the client", code: 'search_expression_unsupported' },
+            { status: 400 },
+          );
+        // The server matched a ticket by text in its details, which a compact row cannot show.
+        if (expr)
+          return Response.json({ items: [row('HS2-DETAIL', 'Unrelated title')], counts, expression_applied: true });
+        return Response.json({
+          items: value.searchParams.has('cursor') ? [row('HS2-LATE', 'Late')] : [row('HS2-FIRST', 'First')],
+          next_cursor: value.searchParams.has('cursor') ? null : 'second',
+          counts,
+        });
+      }),
+    );
+    const owner = createWorkspaceSearchController({
+      searchQuery,
+      searchTokens,
+      searchHelpOpen: signal(false),
+      searchMatchKeys,
+      sidebarSearchCounts: signal<SidebarSearchCounts | undefined>(undefined),
+      selectedView: signal<TicketView>('all'),
+      searchAllTickets: signal(false),
+      error: signal(''),
+      ticketPageQuery: signal<CheckoutTicketQuery>({}),
+      ticketNextCursor: signal<string | undefined>(undefined),
+      tickets: signal<TicketRow[]>([]),
+      ticketRowsByProject: signal({}),
+      project: () => project('a'),
+      customViewFor: () => undefined,
+      customViewsFor: () => [],
+      activeWorkspaceSort: () => ({ sort: 'priority', sortDirection: 'descending' }),
+      ticketSearchKey: (ticket) => `${ticket.connection_id}:${ticket.native_id}`,
+      mergeTicketLinkRows: (_existing, incoming) => [...incoming],
+      refreshProject: vi.fn(async () => undefined),
+      resetBoardColumnPages: vi.fn(),
+      resetProgressiveTicketRendering: vi.fn(),
+      scheduleProjectSessionPersistence: vi.fn(),
+    });
+    replaceTicketSearch(owner.workspaceSearchModel, 'login OR is:blocked');
+    await owner.refreshTicketSearch();
+    expect(calls).toHaveLength(1);
+    expect(calls[0].searchParams.get('expr')).toBe('login OR is:blocked');
+    expect(searchMatchKeys.value).toEqual(new Set(['git:HS2-DETAIL']));
+    calls.length = 0;
+    replaceTicketSearch(owner.workspaceSearchModel, 'has:commit OR First');
+    await owner.refreshTicketSearch();
+    expect(calls[0].searchParams.get('expr')).toBe('has:commit OR First');
+    expect(calls.slice(1).every((url) => !url.searchParams.has('expr'))).toBe(true);
+    expect(calls.some((url) => url.searchParams.get('cursor') === 'second')).toBe(true);
+  });
   it('workspace Boolean search uses complete qualified membership and refuses unavailable NOT (HS2-DE9CMP)', async () => {
     const first: TicketRow = {
         connection_id: 'git',

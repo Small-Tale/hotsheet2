@@ -3394,3 +3394,119 @@ fn hs2_vgpv7r_lifecycle_states_match_the_file_scan_and_saved_views() {
         .unwrap();
     assert_eq!(page.len(), 2, "the state filters before the bounded page");
 }
+
+/// HS2-27QCGC: a Boolean search compiled to SQL matches the file scan's evaluation of the
+/// same expression, before a bounded page; client-only terms refuse to compile.
+#[test]
+fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
+    use hotsheet_ticketing::saved_views::search_expression;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let at = Timestamp::new("2026-08-19T00:00:00Z");
+    // (title, status, tags, category, group)
+    type Shape<'a> = (&'a str, Status, &'a [&'a str], &'a str, Option<&'a str>);
+    let shapes: [Shape; 6] = [
+        (
+            "Login bug",
+            Status::Started,
+            &["ui", "Auth"],
+            "bug",
+            Some("7K3M9P2QXA"),
+        ),
+        (
+            "Search feature",
+            Status::NotStarted,
+            &["ui"],
+            "feature",
+            None,
+        ),
+        (
+            "Old cleanup",
+            Status::Completed,
+            &[],
+            "task",
+            Some("legacy board"),
+        ),
+        (
+            "Backlog idea",
+            Status::Backlog,
+            &["later"],
+            "requirement_change",
+            None,
+        ),
+        ("Blocked fix", Status::Started, &["auth"], "bug", None),
+        ("Archived note", Status::Archive, &[], "issue", None),
+    ];
+    for (n, (title, status, tags, category, group)) in shapes.into_iter().enumerate() {
+        let created = ops::create(
+            &store,
+            ulid(&format!("01ARZ3NDEKTSV4RRFFQ69G5F{n:02}")),
+            "HS",
+            at.clone(),
+            NewTicket {
+                title: title.into(),
+                category: category.into(),
+                tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut ticket = store.read_ticket(&created.id).unwrap();
+        ticket.status = status;
+        ticket.group = group.map(str::to_owned);
+        if title == "Blocked fix" {
+            ticket.blocked_reason = Some("waits on a release".into());
+        }
+        store.write_ticket(&ticket).unwrap();
+    }
+    let index = Index::open_in_memory("s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+    let now = at.instant().unwrap();
+    let query = |text: &str| TicketQuery {
+        expression: Some((
+            text.to_owned(),
+            search_expression(text, now).unwrap_or_else(|error| panic!("{text}: {error}")),
+        )),
+        lifecycle_now: Some(now),
+        ..Default::default()
+    };
+    for (text, expected) in [
+        ("tag:ui AND NOT is:started", 1),
+        ("tag:auth OR type:feature", 3),
+        ("(is:open OR is:backlog) AND NOT tag:ui", 2),
+        ("NOT (is:closed OR is:backlog)", 3),
+        ("group:\"Legacy   Board\" OR type:requirement-change", 2),
+        ("is:blocked OR has:group", 3),
+        ("tag:AUTH is:started", 2),
+        ("login OR cleanup", 2),
+        ("created-after:2026-08-18 AND NOT is:archived", 5),
+        ("created-before:2026-08-18 OR is:verified", 0),
+    ] {
+        let indexed = index_ids(&index.query(&query(text)).unwrap());
+        assert_eq!(indexed, ops_ids(&store, &query(text)), "{text}");
+        assert_eq!(indexed.len(), expected, "{text}");
+    }
+    let page = index
+        .query(&TicketQuery {
+            limit: Some(1),
+            ..query("tag:ui OR tag:auth")
+        })
+        .unwrap();
+    assert_eq!(
+        page.len(),
+        1,
+        "the expression filters before the bounded page"
+    );
+    for client_only in [
+        "has:commit OR tag:ui",
+        "milestone:alpha",
+        "NOT is:overdue",
+        "due:<7d",
+    ] {
+        assert!(
+            search_expression(client_only, now).is_err(),
+            "{client_only}"
+        );
+    }
+}

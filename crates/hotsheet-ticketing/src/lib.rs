@@ -73,6 +73,7 @@ pub mod remote_servers;
 pub mod roster;
 pub mod saved_views;
 pub mod screensaver;
+pub mod search_expression;
 pub mod secrets;
 pub mod settings;
 pub mod settings_registry;

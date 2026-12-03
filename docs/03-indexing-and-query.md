@@ -855,6 +855,22 @@ query(filter, sort, text?, paging) -> TicketRow[]
   cursor fingerprint. `waiting-on-you` depends on hosted Git-source membership, so the
   filter rejects it, and any unknown value, with 400.
 
+  The `expr=` query parameter takes a Boolean search (`AND`, `OR`, `NOT`, parentheses, or
+  implicit `AND`) that every ticket source evaluates itself (HS2-27QCGC).
+  `saved_views::search_expression` compiles it into a `SearchExpression` of store-evaluable
+  terms: tags, groups (a checkout also resolves registry ids), `type:`, every `is:` state
+  including `waiting-on-you`, `has:group`, `has:attachment`, `has:media-annotation`,
+  `attachment:` globs, the lifecycle date bounds, and text.
+  - The SQLite index compiles the expression to one SQL condition before the page is cut.
+    Text terms use the FTS prefix tokens of the `text` filter.
+  - The file scan and provider pages evaluate the same expression in memory.
+  - `has:commit`, `milestone:`, `has:milestone`, `due:` and `is:overdue` are refused with
+    400 and code `search_expression_unsupported` (HS2-958JQ1).
+
+  The expression's text, not its relative dates, binds the cursor fingerprint. A checkout
+  page answering `expr` carries `expression_applied: true`. A host that predates the
+  parameter ignores it and omits the flag, so the client keeps its own evaluation.
+
 - **"me":** the `assignee` / `review_requested` person filters accept the sentinel
   `me`, resolved to the store's **git `user.email`** (the same identity assignment
   writes, §10.2) by the query builders in the CLI, server, and MCP shim (HS2-TCDTCH).
