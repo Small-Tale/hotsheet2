@@ -150,9 +150,20 @@ fn main() -> Result<()> {
     let backend: Box<dyn Backend> = match (path, cli.server, project_server) {
         // HS2-4BG2QN: like a CLI command, each serverless write asks the running host to
         // sync its store, or says the commits may be local only.
-        (Some(path), None, None) => Box::new(
-            CoreBackend::open(&path)?.with_host_sync_kick(hotsheet_plugins::hotsheet_home()),
-        ),
+        (Some(path), None, None) => {
+            // HS2-XB3DQN: only this in-process backend owns the note warnings.
+            // Stdout carries JSON-RPC, and a broad RUST_LOG must not add trace data.
+            let _ = tracing_subscriber::fmt()
+                .with_env_filter(tracing_subscriber::EnvFilter::new(
+                    "off,hotsheet_cli::orchestration::tickets=warn",
+                ))
+                .with_ansi(false)
+                .with_writer(std::io::stderr)
+                .try_init();
+            Box::new(
+                CoreBackend::open(&path)?.with_host_sync_kick(hotsheet_plugins::hotsheet_home()),
+            )
+        }
         (None, Some(server), None) => {
             let secret = cli
                 .secret

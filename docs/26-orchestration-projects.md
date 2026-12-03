@@ -792,6 +792,10 @@ identifiers, failure stage, stable code and process-local failure count. The
 run, validation or reopening result still stands. The diagnostic omits the
 note body, filesystem details and malformed identifiers from stored plans.
 
+Standalone MCP sends the ticket-note warnings to stderr using a fixed target
+and warning-level filter (HS2-XB3DQN). Its stdout carries JSON-RPC replies.
+Project and hosted MCP routes use the server's diagnostic sink.
+
 The machine that hosts a checkout keeps a separate journal of the sessions
 orchestrators start and stop there, in the same format (§26.16, HS2-CRBR8X).
 

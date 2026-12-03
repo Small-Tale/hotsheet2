@@ -4551,6 +4551,7 @@ production persistence defect.
 
 - Behavior: run activity, final validation and reopened provisional decisions use the same best-effort note writer. A failed lookup or append yields a warning with the operation, identifiers, failure stage, stable code and process-local count.
 - Runtime flow: `crates/hotsheet-cli/src/orchestration/tests/tickets.rs # hs2_rhbxez_existing_git_note_path_reports_failure_and_recovers` drives an isolated Git store through a missing ticket, obstructed append, malformed identifiers and successful recovery. It verifies the note kind and body and excludes fixture text, unvalidated IDs and local paths from warnings.
+- Standalone MCP (HS2-XB3DQN): `crates/hotsheet-mcp/tests/standalone_orchestration_warnings.rs` obstructs a synthetic run note, checks one safe stderr warning and parses its successful JSON-RPC response and subsequent request. A later successful note in the same process persists without a failure warning.
 
 ### Project Type and Orchestration settings (HS2-W27N1D)
 
