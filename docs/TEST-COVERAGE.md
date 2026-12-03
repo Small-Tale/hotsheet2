@@ -4138,6 +4138,9 @@ discard flow remains covered by its existing real-router test.
 
 ### Coordination assignment transition history (HS2-4273QB)
 
+`crates/hotsheet-cli/src/coordination/tests.rs # hs2_rdvnq7_transition_format_failure_preserves_history`
+pins the exact RFC3339 timestamp and actor and verifies that a typed formatting failure leaves prior history intact.
+
 - Behavior: assignment status retains ordered Offered, Accepted, Handoff, Verifying, Integrating, CI, Done, Blocked, and Review return instants with known role/id. Legacy records without the optional history remain readable. The throughput baseline prefers durable events while retaining conservative legacy proxies.
 - Unit: `crates/hotsheet-cli/src/coordination/tests.rs # hs2_4273qb_assignment_history_survives_replay_restart_and_reversed_transitions`; `crates/hotsheet-cli/src/coordination/review_return_tests.rs # hs2_65etrj_return_replays_after_restart_and_refill_without_losing_handoff`; `scripts/throughput-baseline.test.mjs # HS2-4273QB`.
 - Unit: `crates/hotsheet-cli/src/coordination/review_return_tests.rs # hs2_j6mp01` verifies typed code and status for invalid input, missing assignments, conflicts, corrupt stored evidence and unsupported sources. Each refusal preserves the original state.

@@ -646,6 +646,7 @@ impl Coordinator {
             Role::Integrator,
             integrator,
         )
+        .map_err(Into::into)
     }
 
     /// Open a batch: every member moves from handoff to integrating atomically. Refused

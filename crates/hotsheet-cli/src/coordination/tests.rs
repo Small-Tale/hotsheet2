@@ -324,6 +324,42 @@ fn hs2_2d3099_suspension_fences_replay_and_serial_resume() {
 }
 
 #[test]
+fn hs2_rdvnq7_transition_format_failure_preserves_history() {
+    let mut assignment = assignment("operation", "worker", "synthetic");
+    let at = time::OffsetDateTime::UNIX_EPOCH + time::Duration::nanoseconds(123_456_789);
+    assignment
+        .record_transition(TransitionKind::Offered, at, Role::Integrator, "integrator")
+        .unwrap();
+    let history = assignment.transitions.clone();
+    assert_eq!(
+        history,
+        [AssignmentTransition {
+            kind: TransitionKind::Offered,
+            at: "1970-01-01T00:00:00.123456789Z".into(),
+            actor: Some(TransitionActor {
+                role: Role::Integrator,
+                id: "integrator".into(),
+            }),
+        }]
+    );
+
+    let before_rfc3339 = time::Date::from_calendar_date(-1, time::Month::January, 1)
+        .unwrap()
+        .midnight()
+        .assume_utc();
+    assert!(matches!(
+        assignment.record_transition(
+            TransitionKind::Accepted,
+            before_rfc3339,
+            Role::Worker,
+            "worker",
+        ),
+        Err(time::error::Format::InvalidComponent("year"))
+    ));
+    assert_eq!(assignment.transitions, history);
+}
+
+#[test]
 fn hs2_4273qb_assignment_history_survives_replay_restart_and_reversed_transitions() {
     let (root, c) = fixture();
     let now = time::OffsetDateTime::now_utc().unix_timestamp();

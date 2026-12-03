@@ -293,7 +293,7 @@ impl Assignment {
         at: time::OffsetDateTime,
         role: Role,
         id: &str,
-    ) -> anyhow::Result<()> {
+    ) -> Result<(), time::error::Format> {
         self.transitions.push(AssignmentTransition {
             kind,
             at: at.format(&time::format_description::well_known::Rfc3339)?,
