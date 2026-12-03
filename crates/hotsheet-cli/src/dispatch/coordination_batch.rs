@@ -27,7 +27,11 @@ pub(super) fn run(
     command: CoordinationCmd,
     now: i64,
 ) -> Result<serde_json::Value> {
-    let policy = || StrategyPolicy::read(&hotsheet_ticketing::Settings::for_project(project));
+    let policy = || -> Result<_> {
+        let settings =
+            StrategyPolicy::settings_for_checkout(project, &hotsheet_plugins::hotsheet_home())?;
+        Ok(StrategyPolicy::read(&settings)?)
+    };
     // HS2-GT57BQ: batch and ci-staged keep their own breaker thresholds.
     let limits = || -> Result<_> {
         let strategy = coordinator
@@ -277,9 +281,9 @@ fn ledger_report(
     if let Some(staging) = Coordinator::staging_report(state, ledger) {
         report["staging"] = serde_json::to_value(staging)?;
     }
-    let settings = hotsheet_ticketing::Settings::for_project(project);
-    let policy = DevelopmentPolicy::read(&settings)?;
-    let integration = StrategyPolicy::read(&settings)?;
+    let settings =
+        StrategyPolicy::settings_for_checkout(project, &hotsheet_plugins::hotsheet_home())?;
+    let (policy, integration) = DevelopmentPolicy::read_pair(&settings)?;
     if let Some(goal) = policy
         .resolve(&integration, None, None)?
         .green_main_goal_minutes

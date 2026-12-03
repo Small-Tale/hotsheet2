@@ -11,9 +11,14 @@
 //! because such strategies deviate from shared rules such as `push-per-ticket`.
 
 use std::io;
+use std::path::Path;
 
+use hotsheet_ticketing::checkouts::{CheckoutError, CheckoutRegistry};
 use hotsheet_ticketing::{Scope, Settings, settings::SettingsError};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use super::development_strategy::DevelopmentPolicy;
 
 /// Failures shared by integration and development strategy policy (HS2-KT24W3).
 #[derive(Debug, thiserror::Error)]
@@ -283,6 +288,20 @@ pub struct StrategyReport {
 }
 
 impl StrategyPolicy {
+    /// Resolve the same linked legacy settings as the checkout API before any settings lock.
+    /// Unregistered checkouts retain project-root settings without assuming a ticket source.
+    pub fn settings_for_checkout(
+        project: &Path,
+        registry_home: &Path,
+    ) -> Result<Settings, CheckoutError> {
+        let registry = CheckoutRegistry::new(registry_home.join("checkouts.json"));
+        let registered = registry.checkout_identity_at_root(project)?;
+        Ok(registered.map_or_else(
+            || Settings::for_project(project),
+            |(checkout, _)| checkout.settings(),
+        ))
+    }
+
     pub fn report(self) -> StrategyReport {
         StrategyReport {
             policy: self,
@@ -392,11 +411,15 @@ impl StrategyPolicy {
     /// Read the committed project policy. Strategies are a project decision, so a
     /// machine-local or global value is never consulted.
     pub fn read(settings: &Settings) -> PolicyResult<Self> {
-        let Some(value) = settings.get(STRATEGY_POLICY_SETTING, Scope::Shared)? else {
+        Self::from_shared_map(&settings.map(Scope::Shared)?)
+    }
+
+    pub(super) fn from_shared_map(map: &Map<String, Value>) -> PolicyResult<Self> {
+        let Some(value) = map.get(STRATEGY_POLICY_SETTING) else {
             return Ok(Self::default());
         };
-        let policy: Self =
-            serde_json::from_value(value).map_err(|error| StrategyPolicyError::InvalidSetting {
+        let policy =
+            Self::deserialize(value).map_err(|error| StrategyPolicyError::InvalidSetting {
                 key: STRATEGY_POLICY_SETTING,
                 error,
             })?;
@@ -406,21 +429,37 @@ impl StrategyPolicy {
 
     /// Validate and replace the committed project policy.
     pub fn write(&self, settings: &Settings) -> PolicyResult<()> {
-        self.validate()?;
-        // HS2-BF79YX: changing the integration allowlist must not leave a
-        // selected project development preset pointing at a forbidden mode.
-        super::development_strategy::DevelopmentPolicy::read(settings)?.validate_against(self)?;
-        let mut normalized = self.clone();
-        for entry in &mut normalized.allowed {
-            entry.reason = entry.reason.trim().to_owned();
-        }
-        normalized.allowed.sort_by_key(|entry| entry.strategy);
-        settings.set(
-            STRATEGY_POLICY_SETTING,
-            serde_json::to_value(&normalized)?,
-            Scope::Shared,
-        )?;
-        Ok(())
+        Self::write_shared(settings, |_| Ok(self.clone())).map(|_| ())
+    }
+
+    /// Apply a headless edit to the current allowlist or default under the same lock.
+    pub fn update(
+        settings: &Settings,
+        edit: impl FnOnce(&mut Self) -> PolicyResult<()>,
+    ) -> PolicyResult<Self> {
+        Self::write_shared(settings, |map| {
+            let mut policy = Self::from_shared_map(map)?;
+            edit(&mut policy)?;
+            Ok(policy)
+        })
+    }
+
+    fn write_shared(
+        settings: &Settings,
+        select: impl FnOnce(&Map<String, Value>) -> PolicyResult<Self>,
+    ) -> PolicyResult<Self> {
+        settings.update_shared_value(STRATEGY_POLICY_SETTING, |map| {
+            let mut policy = select(map)?;
+            policy.validate()?;
+            // HS2-K155DM: validate the saved development policy against the
+            // proposed allowlist, including when a replacement repairs the existing key.
+            DevelopmentPolicy::from_shared_map(map)?.validate_against(&policy)?;
+            for entry in &mut policy.allowed {
+                entry.reason = entry.reason.trim().to_owned();
+            }
+            policy.allowed.sort_by_key(|entry| entry.strategy);
+            Ok((serde_json::to_value(&policy)?, policy))
+        })
     }
 
     /// Allow (or re-justify) a non-default strategy.

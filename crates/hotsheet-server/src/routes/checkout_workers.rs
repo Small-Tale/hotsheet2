@@ -242,9 +242,7 @@ pub(crate) async fn get_development_strategy(
     Query(query): Query<DevelopmentStrategyQuery>,
 ) -> Result<Json<DevelopmentReport>, ApiError> {
     let (_, settings) = crate::routes::project_tools::checkout_settings(&state, &reference)?;
-    let policy = DevelopmentPolicy::read(&settings)
-        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
-    let integration = StrategyPolicy::read(&settings)
+    let (policy, integration) = DevelopmentPolicy::read_pair(&settings)
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
     let mut report = policy
         .report(&integration)
@@ -279,9 +277,7 @@ pub(crate) async fn put_development_strategy(
     policy
         .write(&settings)
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
-    let policy = DevelopmentPolicy::read(&settings)
-        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
-    let integration = StrategyPolicy::read(&settings)
+    let (policy, integration) = DevelopmentPolicy::read_pair(&settings)
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
     note_strategy_change(&state, &checkout.id);
     Ok(Json(policy.report(&integration).map_err(|error| {

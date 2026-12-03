@@ -1690,13 +1690,33 @@ pub(crate) fn cmd_settings(store: &Path, cwd: &Path, cmd: SettingsCmd) -> Result
             if permission_automation {
                 hotsheet_ticketing::permission_automation::parse(parsed.clone())?;
             }
-            // A coded refusal (HS2-SZF152) names its stable code for scripts.
-            settings
-                .set(&key, parsed, scope)
-                .map_err(|error| match error.code() {
-                    Some(code) => anyhow::anyhow!("{error} ({code})"),
-                    None => error.into(),
-                })?;
+            use hotsheet_cli::coordination::{
+                DevelopmentPolicy, StrategyPolicy,
+                development_strategy::DEVELOPMENT_POLICY_SETTING,
+                strategy::STRATEGY_POLICY_SETTING,
+            };
+            match (scope, key.as_str()) {
+                (Scope::Shared, STRATEGY_POLICY_SETTING) => {
+                    let policy: StrategyPolicy = serde_json::from_value(parsed)?;
+                    policy.write(&settings)?;
+                }
+                (Scope::Shared, DEVELOPMENT_POLICY_SETTING) => {
+                    let policy: DevelopmentPolicy = serde_json::from_value(parsed)?;
+                    if policy.default_custom.is_some() {
+                        policy.validate_project_capabilities(settings.project_root())?;
+                    }
+                    policy.write(&settings)?;
+                }
+                _ => {
+                    // A coded refusal (HS2-SZF152) names its stable code for scripts.
+                    settings
+                        .set(&key, parsed, scope)
+                        .map_err(|error| match error.code() {
+                            Some(code) => anyhow::anyhow!("{error} ({code})"),
+                            None => error.into(),
+                        })?;
+                }
+            }
             if matches!(
                 key.as_str(),
                 hotsheet_ticketing::terminal_limits::HISTORY_LINES_SETTING

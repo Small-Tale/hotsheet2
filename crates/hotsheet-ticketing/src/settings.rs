@@ -161,6 +161,10 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub fn project_root(&self) -> &Path {
+        &self.project_root
+    }
+
     /// Legacy store-owned settings compatibility. New project-aware code should use
     /// [`Settings::for_project`] or [`Settings::with_legacy_stores`]. Keeping this
     /// constructor on the original paths prevents store-only callers from silently
@@ -389,6 +393,28 @@ impl Settings {
         let mut map = self.map(scope)?;
         map.insert(key.to_string(), value);
         self.write(scope, &map)
+    }
+
+    /// Derive a shared value from the locked scope snapshot, then persist it.
+    /// The callback must not re-enter a settings writer for the same scope.
+    pub fn update_shared_value<T, E>(
+        &self,
+        key: &str,
+        update: impl FnOnce(&Map<String, Value>) -> Result<(Value, T), E>,
+    ) -> Result<T, E>
+    where
+        E: From<SettingsError>,
+    {
+        let scope = Scope::Shared;
+        let _lock = self.lock_scope(scope)?;
+        let mut map = self.map(scope)?;
+        let (mut value, result) = update(&map)?;
+        Self::validate_set_value(key, &value, scope)?;
+        Self::normalize_written_value(key, &mut value, scope)?;
+        self.stamp_written_value(key, &mut value)?;
+        map.insert(key.to_owned(), value);
+        self.write(scope, &map)?;
+        Ok(result)
     }
 
     /// Compare the effective key and write while holding all contributing scope locks.

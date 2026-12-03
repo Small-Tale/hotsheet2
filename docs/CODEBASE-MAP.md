@@ -1552,7 +1552,11 @@ Steady Main, Risk Guided, CI First (HS2-ZGS7JP), and named custom policies), pre
 capability validation, and the CLI/REST report shared by
 `coordination development-strategy` and the authenticated checkout route (HS2-BF79YX,
 HS2-ARJNJV). The unset setting preserves the existing integration and risk-tier
-gate defaults; `scripts/gate-ticket-profile.mjs` reads an explicit setting for
+gate defaults. The typed writers and generic Shared CLI settings path for the
+two policy keys validate against the locked project settings map (HS2-K155DM).
+Coordination resolves the exact registered checkout before opening these
+settings so the first canonical write inherits the API's linked legacy values.
+`scripts/gate-ticket-profile.mjs` reads an explicit setting for
 local gate selection and enforces custom minimums. Under CI First,
 `scripts/gate-budget.mjs` and `scripts/local-gate.mjs` run a best-effort budgeted gate
 that defers unstarted stages to CI, `scripts/gate-browser-budget.mjs` caps browser cases

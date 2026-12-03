@@ -8,6 +8,7 @@ use std::path::Path;
 
 use hotsheet_ticketing::{Scope, Settings};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::strategy::{
     IntegrationStrategy, PolicyResult, StrategyPolicy, StrategyPolicyError, validate_staging_branch,
@@ -477,29 +478,62 @@ impl DevelopmentPolicy {
     /// An unset project retains its existing integration policy and risk-tier gate. A value is
     /// shared with all linked clients; machine-local settings never select policy.
     pub fn read(settings: &Settings) -> PolicyResult<Self> {
-        let Some(value) = settings.get(DEVELOPMENT_POLICY_SETTING, Scope::Shared)? else {
+        let map = settings.map(Scope::Shared)?;
+        let policy = Self::from_shared_map(&map)?;
+        if policy.configured {
+            policy.validate_against(&StrategyPolicy::from_shared_map(&map)?)?;
+        }
+        Ok(policy)
+    }
+
+    /// Observe the development selection and integration rules from one committed file.
+    pub fn read_pair(settings: &Settings) -> PolicyResult<(Self, StrategyPolicy)> {
+        let map = settings.map(Scope::Shared)?;
+        let policy = Self::from_shared_map(&map)?;
+        let integration = StrategyPolicy::from_shared_map(&map)?;
+        policy.validate_against(&integration)?;
+        Ok((policy, integration))
+    }
+
+    pub(super) fn from_shared_map(map: &Map<String, Value>) -> PolicyResult<Self> {
+        let Some(value) = map.get(DEVELOPMENT_POLICY_SETTING) else {
             return Ok(Self::default());
         };
-        let mut policy: Self =
-            serde_json::from_value(value).map_err(|error| StrategyPolicyError::InvalidSetting {
+        let mut policy =
+            Self::deserialize(value).map_err(|error| StrategyPolicyError::InvalidSetting {
                 key: DEVELOPMENT_POLICY_SETTING,
                 error,
             })?;
         policy.configured = true;
-        policy.validate_against(&StrategyPolicy::read(settings)?)?;
         Ok(policy)
     }
 
     pub fn write(&self, settings: &Settings) -> PolicyResult<()> {
-        let integration_policy = StrategyPolicy::read(settings)?;
-        let mut configured = self.clone();
-        configured.configured = true;
-        configured.validate_against(&integration_policy)?;
-        settings.set(
-            DEVELOPMENT_POLICY_SETTING,
-            serde_json::to_value(self)?,
-            Scope::Shared,
-        )?;
-        Ok(())
+        Self::write_shared(settings, |_| Ok(self.clone())).map(|_| ())
+    }
+
+    /// Apply a headless edit and report the policy committed under the shared lock.
+    pub fn update(
+        settings: &Settings,
+        edit: impl FnOnce(&mut Self) -> PolicyResult<()>,
+    ) -> PolicyResult<DevelopmentReport> {
+        Self::write_shared(settings, |map| {
+            let mut policy = Self::from_shared_map(map)?;
+            edit(&mut policy)?;
+            Ok(policy)
+        })
+    }
+
+    fn write_shared(
+        settings: &Settings,
+        select: impl FnOnce(&Map<String, Value>) -> PolicyResult<Self>,
+    ) -> PolicyResult<DevelopmentReport> {
+        settings.update_shared_value(DEVELOPMENT_POLICY_SETTING, |map| {
+            let mut policy = select(map)?;
+            let integration = StrategyPolicy::from_shared_map(map)?;
+            policy.configured = true;
+            policy.validate_against(&integration)?;
+            Ok((serde_json::to_value(&policy)?, policy.report(&integration)?))
+        })
     }
 }

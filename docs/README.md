@@ -269,6 +269,8 @@ Main green-main cadence in headless batch status and the live Workers view,
 with a target that
 escalates attention without authorizing a red promotion; Project Settings also
 shows the current checkout's live cadence and last green promotion (HS2-NBDXPW).
+HS2-K155DM gives the existing local policy writers a shared validation and
+write transaction for development and integration policy.
 HS2-F9062F makes the shared Hot Sheet worker, dispatcher and integrator skills
 resolve that policy at safe boundaries while retaining mandatory gates.
 HS2-BZ36JS adds an opt-in cooperative Git publication fence for this checkout's

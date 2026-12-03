@@ -1,8 +1,175 @@
 //! Versioned project development policy and override precedence (HS2-BF79YX).
 
 use super::development_strategy::*;
-use super::strategy::{IntegrationStrategy, StrategyPolicy, StrategyPolicyError};
+use super::strategy::{
+    IntegrationStrategy, STRATEGY_POLICY_SETTING, StrategyPolicy, StrategyPolicyError,
+};
 use hotsheet_ticketing::{Scope, Settings};
+
+fn overlapping_edits<T: Send, U: Send>(
+    enter_first: impl FnOnce(&dyn Fn()) -> T + Send,
+    start_second: impl FnOnce() -> U + Send,
+) -> (T, U) {
+    let (entered, wait_for_first) = std::sync::mpsc::channel();
+    let (ready, wait_for_second) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let first = scope.spawn(move || {
+            enter_first(&|| {
+                entered.send(()).unwrap();
+                wait_for_second.recv().unwrap();
+            })
+        });
+        let second = scope.spawn(move || {
+            wait_for_first.recv().unwrap();
+            ready.send(()).unwrap();
+            start_second()
+        });
+        (first.join().unwrap(), second.join().unwrap())
+    })
+}
+
+#[test]
+fn hs2_k155dm_conflicting_settings_writers_can_only_commit_one_valid_change() {
+    let project = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let settings = Settings::for_project_with_global_home(project.path(), home.path());
+    StrategyPolicy::update(&settings, |policy| {
+        policy.allow(IntegrationStrategy::CiStaged, "reviewed")
+    })
+    .unwrap();
+    let (stage, withdraw) = overlapping_edits(
+        |rendezvous| {
+            DevelopmentPolicy::update(&settings, |policy| {
+                policy.default = DevelopmentPreset::RiskGuided;
+                // This edit owns the Shared lock before the competing writer starts.
+                rendezvous();
+                Ok(())
+            })
+        },
+        || {
+            StrategyPolicy::update(&settings, |policy| {
+                policy.disallow(IntegrationStrategy::CiStaged)
+            })
+        },
+    );
+    assert_eq!(
+        stage.unwrap().effective.integration,
+        IntegrationStrategy::CiStaged
+    );
+    assert!(matches!(withdraw, Err(StrategyPolicyError::Conflict(_))));
+
+    let (saved, integration) = DevelopmentPolicy::read_pair(&settings).unwrap();
+    assert_eq!(saved.default, DevelopmentPreset::RiskGuided);
+    assert!(integration.is_allowed(IntegrationStrategy::CiStaged));
+    DevelopmentPolicy::default().write(&settings).unwrap();
+    let (withdraw, stage) = overlapping_edits(
+        |rendezvous| {
+            StrategyPolicy::update(&settings, |policy| {
+                policy.disallow(IntegrationStrategy::CiStaged)?;
+                rendezvous();
+                Ok(())
+            })
+        },
+        || {
+            DevelopmentPolicy {
+                default: DevelopmentPreset::RiskGuided,
+                ..DevelopmentPolicy::default()
+            }
+            .write(&settings)
+        },
+    );
+    withdraw.unwrap();
+    assert!(matches!(stage, Err(StrategyPolicyError::Conflict(_))));
+    let (saved, integration) = DevelopmentPolicy::read_pair(&settings).unwrap();
+    assert_eq!(saved.default, DevelopmentPreset::TicketAssured);
+    assert!(!integration.is_allowed(IntegrationStrategy::CiStaged));
+}
+
+#[test]
+fn hs2_k155dm_keeps_distinct_authorizations_and_preserves_or_repairs_shared_settings() {
+    let project = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let settings = Settings::for_project_with_global_home(project.path(), home.path());
+    let unrecognized = serde_json::json!({"state": [1, 2, 3]});
+    settings
+        .set("future-setting", unrecognized.clone(), Scope::Shared)
+        .unwrap();
+    let (batch, staged) = overlapping_edits(
+        |rendezvous| {
+            StrategyPolicy::update(&settings, |policy| {
+                policy.allow(IntegrationStrategy::Batch, "batch approval")?;
+                rendezvous();
+                Ok(())
+            })
+        },
+        || {
+            StrategyPolicy::update(&settings, |policy| {
+                policy.allow(IntegrationStrategy::CiStaged, "staged approval")
+            })
+        },
+    );
+    batch.unwrap();
+    staged.unwrap();
+    let (unconfigured, authorized) = DevelopmentPolicy::read_pair(&settings).unwrap();
+    assert!(!unconfigured.configured);
+    assert_eq!(authorized.default, IntegrationStrategy::Serial);
+    assert_eq!(
+        authorized
+            .allowed
+            .iter()
+            .map(|entry| entry.reason.as_str())
+            .collect::<Vec<_>>(),
+        ["batch approval", "staged approval"]
+    );
+    assert_eq!(
+        settings
+            .get(DEVELOPMENT_POLICY_SETTING, Scope::Shared)
+            .unwrap(),
+        None
+    );
+
+    // Simulate older on-disk input, including a corrupted value of the key
+    // being repaired. A refusal must keep the counterpart and all other keys.
+    let future_policy = serde_json::json!({"version": 999, "default": "ticket-assured"});
+    settings
+        .set(DEVELOPMENT_POLICY_SETTING, future_policy, Scope::Shared)
+        .unwrap();
+    let before = settings.map(Scope::Shared).unwrap();
+    assert!(matches!(
+        StrategyPolicy::default().write(&settings),
+        Err(StrategyPolicyError::Unsupported(_))
+    ));
+    assert_eq!(settings.map(Scope::Shared).unwrap(), before);
+    DevelopmentPolicy::default().write(&settings).unwrap();
+    assert_eq!(StrategyPolicy::read(&settings).unwrap(), authorized);
+
+    DevelopmentPolicy {
+        default: DevelopmentPreset::SteadyMain,
+        ..DevelopmentPolicy::default()
+    }
+    .write(&settings)
+    .unwrap();
+    settings
+        .set(
+            STRATEGY_POLICY_SETTING,
+            serde_json::json!({"default": "serial", "allowed": []}),
+            Scope::Shared,
+        )
+        .unwrap();
+    assert!(matches!(
+        DevelopmentPolicy::read_pair(&settings),
+        Err(StrategyPolicyError::Conflict(_))
+    ));
+    authorized.write(&settings).unwrap();
+    assert_eq!(
+        DevelopmentPolicy::read_pair(&settings).unwrap().0.default,
+        DevelopmentPreset::SteadyMain
+    );
+    assert_eq!(
+        settings.get("future-setting", Scope::Shared).unwrap(),
+        Some(unrecognized)
+    );
+}
 
 #[test]
 fn hs2_kt24w3_strategy_choices_and_settings_keep_typed_diagnostics() {

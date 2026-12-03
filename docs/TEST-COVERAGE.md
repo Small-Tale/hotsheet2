@@ -2019,6 +2019,12 @@ tests for versioned development presets, override precedence, invalid policy
 combinations, and migration with an unset setting. The unset path preserves the
 prior integration and risk-tier gate defaults; the new route is validated against
 the typed OpenAPI schema in `clients/web/tests/contracts.spec.ts`.
+HS2-K155DM covers both orderings of a competing staged default and withdrawal,
+preserves two distinct overlapping approvals and unknown settings, and rejects
+an unsupported counterpart without changing the saved file. The CLI fixture
+checks the same validation on generic shared settings writes and explicit repair.
+Its first canonical write preserves linked-store legacy settings, strategy
+authorizations and the selected development policy.
 HS2-ARJNJV extends that coverage with named custom policy round-trips, strict
 validation and capability errors, project/session/ticket precedence, version-one
 migration, built-in rollback, bounded AI test suggestions, and CLI/server contract

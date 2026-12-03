@@ -24,9 +24,9 @@ impl Coordinator {
                 self.speculation_ledger_locked()?,
             ))
         })?;
-        let settings = hotsheet_ticketing::Settings::for_project(&self.project);
-        let policy = super::development_strategy::DevelopmentPolicy::read(&settings)?;
-        let integration = super::strategy::StrategyPolicy::read(&settings)?;
+        let settings = StrategyPolicy::settings_for_checkout(&self.project, &self.registry_home)?;
+        let (policy, integration) =
+            super::development_strategy::DevelopmentPolicy::read_pair(&settings)?;
         let goal = policy
             .resolve(&integration, None, None)?
             .green_main_goal_minutes;

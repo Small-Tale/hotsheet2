@@ -41,6 +41,113 @@ const INTEGRATOR: [&str; 7] = [
     "integrator-session",
 ];
 
+fn git_policy_fixture() -> Fixture {
+    let mut fixture = Fixture::new();
+    fixture.store = hotsheet_ticketing::FsStore::init_git(
+        fixture.store.root(),
+        &hotsheet_ticketing::StoreMetadata::new("HS"),
+    )
+    .unwrap();
+    fixture
+}
+
+#[test]
+fn hs2_k155dm_first_coordination_write_keeps_registered_legacy_policy_and_keys() {
+    let f = git_policy_fixture();
+    let registry =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(f.home().join("checkouts.json"));
+    registry
+        .register(&f.project, None, None, vec![f.store.root().to_path_buf()])
+        .unwrap();
+    let legacy_path = f.store.root().join("hotsheet-settings.json");
+    let legacy = serde_json::json!({
+        "future_setting": { "ordered": [1, 2, 3] },
+        "integration_strategies": {
+            "default": "ci-staged",
+            "allowed": [{ "strategy": "ci-staged", "reason": "legacy approval" }]
+        },
+        "development_strategy": { "version": 1, "default": "risk-guided" }
+    });
+    let old_bytes = serde_json::to_vec(&legacy).unwrap();
+    std::fs::write(&legacy_path, &old_bytes).unwrap();
+    let canonical = f.project.join(".hotsheet2/settings.json");
+    assert!(!canonical.exists());
+    let initial = json(&f, &["development-strategies"]);
+    assert_eq!(initial["effective"]["source"], "project");
+    assert_eq!(initial["effective"]["preset"], "risk-guided");
+    assert!(!canonical.exists(), "reading materialized the project file");
+
+    let report = json(
+        &f,
+        &[
+            "strategy-allow",
+            "--strategy",
+            "batch",
+            "--reason",
+            "separate approval",
+        ],
+    );
+    assert_eq!(report["policy"]["default"], "ci-staged");
+    assert_eq!(
+        report["policy"]["allowed"],
+        serde_json::json!([
+            { "strategy": "batch", "reason": "separate approval" },
+            { "strategy": "ci-staged", "reason": "legacy approval" }
+        ])
+    );
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(canonical).unwrap()).unwrap();
+    assert_eq!(saved["future_setting"], legacy["future_setting"]);
+    assert_eq!(
+        saved["development_strategy"],
+        legacy["development_strategy"]
+    );
+    assert_eq!(std::fs::read(legacy_path).unwrap(), old_bytes);
+    assert_eq!(
+        json(&f, &["development-strategies"])["effective"],
+        initial["effective"]
+    );
+}
+
+#[test]
+fn hs2_k155dm_generic_shared_cli_writes_use_the_authoritative_policy_validation() {
+    let f = git_policy_fixture();
+    hotsheet_cli::link_store(f.store.root(), &f.project).unwrap();
+    let raw = |key, json| {
+        f.command(&["settings", "set", key, json, "--scope", "shared"])
+            .current_dir(&f.project)
+            .env_remove("HOTSHEET_STORE")
+            .output()
+            .unwrap()
+    };
+    let shared = f.project.join(".hotsheet2/settings.json");
+    let staged = r#"{"version":1,"default":"risk-guided"}"#;
+    let refused = raw("development_strategy", staged);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("not allowed"));
+    assert!(!shared.exists());
+    let allow = r#"{"default":"serial","allowed":[{"strategy":"ci-staged","reason":"reviewed"}]}"#;
+    assert!(raw("integration_strategies", allow).status.success());
+    assert!(raw("development_strategy", staged).status.success());
+    let before = std::fs::read(&shared).unwrap();
+    let refused = raw(
+        "integration_strategies",
+        r#"{"default":"serial","allowed":[]}"#,
+    );
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("not allowed"));
+    assert_eq!(std::fs::read(&shared).unwrap(), before);
+    let mut legacy: serde_json::Value = serde_json::from_slice(&before).unwrap();
+    legacy["integration_strategies"] = serde_json::json!({"default": "serial", "allowed": []});
+    std::fs::write(&shared, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    assert!(raw("integration_strategies", allow).status.success());
+    assert_eq!(
+        json(&f, &["development-strategies"])["effective"]["preset"],
+        "risk-guided"
+    );
+    assert_eq!(json(&f, &["strategies"])["policy"]["default"], "serial");
+}
+
 #[test]
 fn hs2_ney1qh_policy_commands_never_open_the_pool_and_validate_reasons() {
     let f = Fixture::new();

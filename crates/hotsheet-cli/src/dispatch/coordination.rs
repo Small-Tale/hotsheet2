@@ -141,16 +141,10 @@ impl Registration {
             );
             return Ok(StrategyRequest::default());
         }
-        let settings = hotsheet_ticketing::Settings::for_project(project);
-        let integration_policy = StrategyPolicy::read(&settings)?;
-        let development = DevelopmentPolicy::read(&settings)?;
-        let explicitly_selected = settings
-            .get(
-                hotsheet_cli::coordination::development_strategy::DEVELOPMENT_POLICY_SETTING,
-                hotsheet_ticketing::Scope::Shared,
-            )?
-            .is_some();
-        let selected = if explicitly_selected || self.development_strategy.is_some() {
+        let settings =
+            StrategyPolicy::settings_for_checkout(project, &hotsheet_plugins::hotsheet_home())?;
+        let (development, integration_policy) = DevelopmentPolicy::read_pair(&settings)?;
+        let selected = if development.configured || self.development_strategy.is_some() {
             let resolved = development.resolve_named(
                 &integration_policy,
                 self.development_strategy.as_deref(),
@@ -1639,7 +1633,8 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
     ) {
         return Ok(false);
     }
-    let settings = hotsheet_ticketing::Settings::for_project(project);
+    let settings =
+        StrategyPolicy::settings_for_checkout(project, &hotsheet_plugins::hotsheet_home())?;
     if matches!(
         command,
         CoordinationCmd::DevelopmentStrategies
@@ -1648,14 +1643,12 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
             | CoordinationCmd::DevelopmentCustomSelect { .. }
             | CoordinationCmd::DevelopmentStrategyResolve { .. }
     ) {
-        let mut policy = DevelopmentPolicy::read(&settings)?;
-        let integration = StrategyPolicy::read(&settings)?;
-        match command {
+        let report = match command {
             CoordinationCmd::DevelopmentStrategySet {
                 preset,
                 green_main_goal_minutes,
                 best_effort_budget_minutes,
-            } => {
+            } => DevelopmentPolicy::update(&settings, |policy| {
                 policy.default = *preset;
                 policy.default_custom = None;
                 if let Some(minutes) = green_main_goal_minutes {
@@ -1664,9 +1657,8 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
                 if let Some(minutes) = best_effort_budget_minutes {
                     policy.best_effort_budget_minutes = Some(*minutes);
                 }
-                policy.write(&settings)?;
-                policy = DevelopmentPolicy::read(&settings)?;
-            }
+                Ok(())
+            })?,
             CoordinationCmd::DevelopmentCustomSet {
                 name,
                 file,
@@ -1674,23 +1666,24 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
             } => {
                 let custom: CustomDevelopmentStrategy =
                     serde_json::from_slice(&std::fs::read(file)?)?;
-                policy.version = 2;
-                policy.custom.insert(name.clone(), custom);
-                if *select_default {
-                    policy.default_custom = Some(name.clone());
-                }
-                policy.validate_project_capabilities(project)?;
-                policy.write(&settings)?;
-                policy = DevelopmentPolicy::read(&settings)?;
+                DevelopmentPolicy::update(&settings, |policy| {
+                    policy.version = 2;
+                    policy.custom.insert(name.clone(), custom);
+                    if *select_default {
+                        policy.default_custom = Some(name.clone());
+                    }
+                    policy.validate_project_capabilities(project)
+                })?
             }
             CoordinationCmd::DevelopmentCustomSelect { name } => {
-                policy.version = 2;
-                policy.default_custom = Some(name.clone());
-                policy.validate_project_capabilities(project)?;
-                policy.write(&settings)?;
-                policy = DevelopmentPolicy::read(&settings)?;
+                DevelopmentPolicy::update(&settings, |policy| {
+                    policy.version = 2;
+                    policy.default_custom = Some(name.clone());
+                    policy.validate_project_capabilities(project)
+                })?
             }
             CoordinationCmd::DevelopmentStrategyResolve { session, ticket } => {
+                let (policy, integration) = DevelopmentPolicy::read_pair(&settings)?;
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&policy.resolve_named(
@@ -1701,40 +1694,39 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
                 );
                 return Ok(true);
             }
-            _ => {}
-        }
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&policy.report(&integration)?)?
-        );
+            _ => {
+                let (policy, integration) = DevelopmentPolicy::read_pair(&settings)?;
+                policy.report(&integration)?
+            }
+        };
+        println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(true);
     }
-    let mut policy = StrategyPolicy::read(&settings)?;
-    match command {
-        CoordinationCmd::StrategyAllow {
-            strategy,
-            reason,
-            max_red_batches,
-            max_red_minutes,
-            staging_branch,
-        } => {
-            let breaker = (max_red_batches.is_some() || max_red_minutes.is_some()).then(|| {
-                let defaults = hotsheet_cli::coordination::strategy::CircuitBreaker::default();
-                hotsheet_cli::coordination::strategy::CircuitBreaker {
-                    max_red_batches: max_red_batches.unwrap_or(defaults.max_red_batches),
-                    max_red_minutes: max_red_minutes.unwrap_or(defaults.max_red_minutes),
-                }
-            });
-            policy.allow_with_options(*strategy, reason, breaker, staging_branch.clone())?
-        }
-        CoordinationCmd::StrategyDisallow { strategy } => policy.disallow(*strategy)?,
-        CoordinationCmd::StrategyDefault { strategy } => policy.set_default(*strategy)?,
-        _ => {}
-    }
-    if !matches!(command, CoordinationCmd::Strategies) {
-        policy.write(&settings)?;
-        policy = StrategyPolicy::read(&settings)?;
-    }
+    let policy = if matches!(command, CoordinationCmd::Strategies) {
+        StrategyPolicy::read(&settings)?
+    } else {
+        StrategyPolicy::update(&settings, |policy| match command {
+            CoordinationCmd::StrategyAllow {
+                strategy,
+                reason,
+                max_red_batches,
+                max_red_minutes,
+                staging_branch,
+            } => {
+                let breaker = (max_red_batches.is_some() || max_red_minutes.is_some()).then(|| {
+                    let defaults = hotsheet_cli::coordination::strategy::CircuitBreaker::default();
+                    hotsheet_cli::coordination::strategy::CircuitBreaker {
+                        max_red_batches: max_red_batches.unwrap_or(defaults.max_red_batches),
+                        max_red_minutes: max_red_minutes.unwrap_or(defaults.max_red_minutes),
+                    }
+                });
+                policy.allow_with_options(*strategy, reason, breaker, staging_branch.clone())
+            }
+            CoordinationCmd::StrategyDisallow { strategy } => policy.disallow(*strategy),
+            CoordinationCmd::StrategyDefault { strategy } => policy.set_default(*strategy),
+            _ => unreachable!("non-integration policy command"),
+        })?
+    };
     println!("{}", serde_json::to_string_pretty(&policy.report())?);
     Ok(true)
 }
