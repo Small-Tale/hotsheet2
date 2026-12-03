@@ -1863,11 +1863,10 @@ test('HS2-NAA3HV makes a site the home site of its project from Settings', async
       await page.emulateMedia({ colorScheme: scheme });
       for (const [index, size] of [wide, { width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
         await page.setViewportSize(size);
+        // The phone layout has no project detail rail (HS2-AZTESX), so only the sidebar can cover it
+        // (HS2-ZAXDB8).
         if (size.width === 390)
-          for (const name of ['Hide Settings Sidebar', 'Hide Project Detail']) {
-            const hide = page.getByRole('button', { name, exact: true });
-            await hideIfShown(hide);
-          }
+          await hideIfShown(page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true }));
         const menu = await openSiteMenu();
         const box = await menu.boundingBox();
         expect(box!.x + box!.width).toBeLessThanOrEqual(size.width + 1);
@@ -1982,11 +1981,10 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
       await page.emulateMedia({ colorScheme: scheme });
       for (const [index, size] of [wide, { width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
         await page.setViewportSize(size);
+        // The phone layout has no project detail rail (HS2-AZTESX), so only the sidebar can cover it
+        // (HS2-ZAXDB8).
         if (size.width === 390)
-          for (const name of ['Hide Settings Sidebar', 'Hide Project Detail']) {
-            const hide = page.getByRole('button', { name, exact: true });
-            await hideIfShown(hide);
-          }
+          await hideIfShown(page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true }));
         const name = `${String(size.width)}${index === 3 ? '-after-390' : ''}-${scheme}-${browserName}`;
         await expect(rows.first()).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
