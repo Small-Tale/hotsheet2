@@ -590,15 +590,30 @@
       "kind": "component",
       "purpose": "Show CPU, memory, disk and network throughput, and GPU activity for the selected server host in the left sidebar.",
       "source": "src/components/host-gauges.tsx",
-      "publicExports": [{ "name": "HostGauges" }],
+      "publicExports": [
+        {
+          "name": "HostGauges"
+        }
+      ],
       "sourceLinks": ["src/components/host-gauges.tsx", "src/host-gauges.ts", "src/host-hardware-readings.ts"],
       "composition": {
-        "parents": { "mode": "any", "entries": [] },
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
         "contexts": ["application-ui"],
         "zones": [],
-        "children": { "mode": "any", "concepts": [], "requiredConcepts": [] },
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
         "state": [],
-        "wiring": { "required": false, "helpers": [], "obligations": [] },
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
         "responsive": {
           "owner": "component",
           "behaviors": [
@@ -608,9 +623,21 @@
             "The compact rail shows meaningful host totals. The expanded rail retains them and includes disk, interface, and GPU details."
           ]
         },
-        "layout": { "roles": ["feedback"], "geometry": { "margin": "none", "border": "none", "padding": "none" } }
+        "layout": {
+          "roles": ["feedback"],
+          "geometry": {
+            "margin": "none",
+            "border": "none",
+            "padding": "none"
+          }
+        }
       },
-      "boundaries": { "rootClass": null, "publicClasses": [], "publicTokens": [], "placeableClasses": [] },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
       "accessibility": {
         "obligations": [
           "Name the server host and each meter; use text for unavailable and stale readings.",
@@ -3866,7 +3893,7 @@
       },
       "selection": {
         "useWhen": ["Listing the AI sessions running on the machine Systems shows."],
-        "avoidWhen": ["Managing orchestrator sessions; use Settings \u203a Orchestration."],
+        "avoidWhen": ["Managing orchestrator sessions; use Settings › Orchestration."],
         "documentation": "../../docs/ux-components.md"
       }
     },
@@ -5035,7 +5062,7 @@
       "id": "ticket-group-merge-dialog",
       "name": "TicketGroupMergeDialog",
       "kind": "component",
-      "purpose": "Merge into\u2026 dialog for Project Settings \u203a Ticket groups: the tickets that move, a destination Select, and Merge groups.",
+      "purpose": "Merge into… dialog for Project Settings › Ticket groups: the tickets that move, a destination Select, and Merge groups.",
       "source": "src/components/ticket-group-merge-dialog.tsx",
       "publicExports": [
         {
@@ -5090,7 +5117,7 @@
       },
       "selection": {
         "useWhen": [
-          "Hot Sheet needs merge into\u2026 dialog for Project Settings \u203a Ticket groups: the tickets that move, a destination Select, and Merge groups."
+          "Hot Sheet needs merge into… dialog for Project Settings › Ticket groups: the tickets that move, a destination Select, and Merge groups."
         ],
         "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific TicketGroupMergeDialog behavior."],
         "documentation": "../../docs/ux-components.md"
@@ -6998,7 +7025,7 @@
       "id": "terminal-key-bar",
       "name": "TerminalKeyBar",
       "kind": "component",
-      "purpose": "Phone terminal accessory bar above the soft keyboard: Esc, Tab, sticky Ctrl/Alt/Shift (once or locked), arrows, and a More row with Copy/Paste, F1\u2013F12, and Home/End/PgUp/PgDn.",
+      "purpose": "Phone terminal accessory bar above the soft keyboard: Esc, Tab, sticky Ctrl/Alt/Shift (once or locked), arrows, and a More row with Copy/Paste, F1–F12, and Home/End/PgUp/PgDn.",
       "source": "src/components/terminal-key-bar.tsx",
       "publicExports": [
         {
@@ -7053,7 +7080,7 @@
       },
       "selection": {
         "useWhen": [
-          "Hot Sheet needs phone terminal accessory bar above the soft keyboard: Esc, Tab, sticky Ctrl/Alt/Shift (once or locked), arrows, and a More row with Copy/Paste, F1\u2013F12, and Home/End/PgUp/PgDn."
+          "Hot Sheet needs phone terminal accessory bar above the soft keyboard: Esc, Tab, sticky Ctrl/Alt/Shift (once or locked), arrows, and a More row with Copy/Paste, F1–F12, and Home/End/PgUp/PgDn."
         ],
         "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific TerminalKeyBar behavior."],
         "documentation": "../../docs/ux-components.md"
@@ -7195,20 +7222,52 @@
       "kind": "component",
       "purpose": "Prepare multiline text for the selected terminal, with send, save-draft and discard actions.",
       "source": "src/components/terminal-bulk-input-dialog.tsx",
-      "publicExports": [{ "name": "TerminalBulkInputDialog" }],
+      "publicExports": [
+        {
+          "name": "TerminalBulkInputDialog"
+        }
+      ],
       "sourceLinks": ["src/components/terminal-bulk-input-dialog.tsx"],
       "composition": {
-        "parents": { "mode": "any", "entries": [] },
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
         "contexts": ["application-ui"],
         "zones": [],
-        "children": { "mode": "any", "concepts": [], "requiredConcepts": [] },
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
         "state": [],
-        "wiring": { "required": false, "helpers": [], "obligations": [] },
-        "responsive": { "owner": "not-applicable", "behaviors": [] },
-        "layout": { "roles": ["controls"], "geometry": { "margin": "none", "border": "child", "padding": "child" } }
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
       },
-      "boundaries": { "rootClass": null, "publicClasses": [], "publicTokens": [], "placeableClasses": [] },
-      "accessibility": { "obligations": [] },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
       "diagnostics": [],
       "provenance": {
         "selection": "src/components/terminal-bulk-input-dialog.tsx",
@@ -9076,7 +9135,7 @@
       "id": "ticket-group-settings",
       "name": "TicketGroupSettings",
       "kind": "component",
-      "purpose": "Project Settings \u203a Ticket groups: every project group, empty ones included, with its ticket count and View tickets, Rename, Merge into, and Delete group actions.",
+      "purpose": "Project Settings › Ticket groups: every project group, empty ones included, with its ticket count and View tickets, Rename, Merge into, and Delete group actions.",
       "source": "src/components/ticket-group-settings.tsx",
       "publicExports": [
         {
@@ -9131,7 +9190,7 @@
       },
       "selection": {
         "useWhen": [
-          "Hot Sheet needs project Settings \u203a Ticket groups: every project group, empty ones included, with its ticket count and View tickets, Rename, Merge into, and Delete group actions."
+          "Hot Sheet needs project Settings › Ticket groups: every project group, empty ones included, with its ticket count and View tickets, Rename, Merge into, and Delete group actions."
         ],
         "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific TicketGroupSettings behavior."],
         "documentation": "../../docs/ux-components.md"
@@ -9141,7 +9200,7 @@
       "id": "accounts-settings",
       "name": "AccountsSettings",
       "kind": "component",
-      "purpose": "Machine-wide provider sign-ins with their sources and the projects using each; Sign out for an unused account, plus the empty and error states (App Settings \u2192 Accounts).",
+      "purpose": "Machine-wide provider sign-ins with their sources and the projects using each; Sign out for an unused account, plus the empty and error states (App Settings → Accounts).",
       "source": "src/components/ticket-sources-settings.tsx",
       "publicExports": [
         {
@@ -9196,7 +9255,7 @@
       },
       "selection": {
         "useWhen": [
-          "Hot Sheet needs machine-wide provider sign-ins with their sources and the projects using each; Sign out for an unused account, plus the empty and error states (App Settings \u2192 Accounts)."
+          "Hot Sheet needs machine-wide provider sign-ins with their sources and the projects using each; Sign out for an unused account, plus the empty and error states (App Settings → Accounts)."
         ],
         "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific AccountsSettings behavior."],
         "documentation": "../../docs/ux-components.md"
@@ -9712,7 +9771,7 @@
       "id": "remote-devices-settings",
       "name": "RemoteDevicesSettings",
       "kind": "component",
-      "purpose": "App Settings \u2192 Devices: this host's pairing requests and paired browsers, with approve, reject, revoke, read role, administrator, and host-access commands in each row's menu, and an administrator-required state for other sessions (HS2-DXM0YN, HS2-85W6BE).",
+      "purpose": "App Settings → Devices: this host's pairing requests and paired browsers, with approve, reject, revoke, read role, administrator, and host-access commands in each row's menu, and an administrator-required state for other sessions (HS2-DXM0YN, HS2-85W6BE).",
       "source": "src/components/remote-devices-settings.tsx",
       "publicExports": [
         {
@@ -9779,7 +9838,7 @@
       "id": "project-general-settings",
       "name": "ProjectGeneralSettings",
       "kind": "component",
-      "purpose": "Project Settings \u2192 General: the project-scoped settings that come first, starting with the Project Type select (Software or Orchestration), with a hint that says what the type means and that added projects stay while the type is Software (HS2-W27N1D).",
+      "purpose": "Project Settings → General: the project-scoped settings that come first, starting with the Project Type select (Software or Orchestration), with a hint that says what the type means and that added projects stay while the type is Software (HS2-W27N1D).",
       "source": "src/components/project-general-settings.tsx",
       "publicExports": [
         {
@@ -9846,7 +9905,7 @@
       "id": "project-time-zone-setting",
       "name": "ProjectTimeZoneSetting",
       "kind": "component",
-      "purpose": "Project Settings \u2192 General \u2192 Time Zone: the project's shared time_zone as a Select of UTC and every zone, each labeled with its name and current offset, defaulting to UTC; every due date ends at midnight in this zone (HS2-SZF152).",
+      "purpose": "Project Settings → General → Time Zone: the project's shared time_zone as a Select of UTC and every zone, each labeled with its name and current offset, defaulting to UTC; every due date ends at midnight in this zone (HS2-SZF152).",
       "source": "src/components/project-time-zone-setting.tsx",
       "publicExports": [
         {
@@ -9912,10 +9971,81 @@
       }
     },
     {
+      "id": "setting-scope-control",
+      "name": "SettingScopeControl",
+      "kind": "component",
+      "purpose": "A settings row's scope line (HS2-8D5S9E, HS2-BDW1BN concept A): a chip naming the scope that supplies the setting's value (Shared with project, Only on <machine>, All projects on <machine>, This browser, Built-in default) that opens a menu of only the scopes the setting allows, each naming where it is stored, plus an Overrides note and inline Reset when a narrower scope overrides a wider one.",
+      "source": "src/components/setting-scope-control.tsx",
+      "publicExports": [
+        {
+          "name": "SettingScopeControl"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/setting-scope-control.tsx",
+        "src/setting-scopes.ts",
+        "src/components/setting-scope-control-interactions.ts"
+      ],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": ["wireSettingScopeControls"],
+          "obligations": [
+            "A settings view that renders the chip wires wireSettingScopeControls with its move and reset writes (HS2-KGAA88)."
+          ]
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/setting-scope-control.tsx",
+        "composition": "src/components/setting-scope-control.tsx"
+      },
+      "selection": {
+        "useWhen": ["Hot Sheet needs the project's shared time zone, the zone due dates end in."],
+        "avoidWhen": [
+          "A per-device or per-channel zone, such as notifier quiet hours, which follow their own settings."
+        ],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "orchestration-settings",
       "name": "OrchestrationSettings",
       "kind": "component",
-      "purpose": "Project Settings \u2192 Orchestration for an Orchestration project: the projects it orchestrates as rows with place, connection badge and a menu (Show Project Tab, Stop Orchestrating\u2026), the + Add Project menu of other open projects with Open Another Project\u2026, an empty state, and the limits-only policy (HS2-W27N1D, HS2-XHQ1EH).",
+      "purpose": "Project Settings → Orchestration for an Orchestration project: the projects it orchestrates as rows with place, connection badge and a menu (Show Project Tab, Stop Orchestrating…), the + Add Project menu of other open projects with Open Another Project…, an empty state, and the limits-only policy (HS2-W27N1D, HS2-XHQ1EH).",
       "source": "src/components/orchestration-settings.tsx",
       "publicExports": [
         {
@@ -10184,7 +10314,7 @@
       "id": "orchestration-project-detail",
       "name": "OrchestrationProjectDetail",
       "kind": "component",
-      "purpose": "One orchestrated project's detail in the inspector: binding with every site's location (HS2-NGP2AK) and connection, the project's own limits with a help popup (HS2-Y737GM), the Auto limits under Advanced (HS2-25KT42) and Apply Limits (HS2-7WF6JD), this project's admission with Open in Systems (HS2-JF3EA3), held resources, sessions with Show in Drawer, Take Over\u2026 and Stop, and Stop Orchestrating\u2026; a section whose read fails says so in place (HS2-W27N1D); as the inspector panel, its toolbar's Actions for <name> menu for a project and for a site (HS2-M1T6KN, HS2-RD16CQ).",
+      "purpose": "One orchestrated project's detail in the inspector: binding with every site's location (HS2-NGP2AK) and connection, the project's own limits with a help popup (HS2-Y737GM), the Auto limits under Advanced (HS2-25KT42) and Apply Limits (HS2-7WF6JD), this project's admission with Open in Systems (HS2-JF3EA3), held resources, sessions with Show in Drawer, Take Over… and Stop, and Stop Orchestrating…; a section whose read fails says so in place (HS2-W27N1D); as the inspector panel, its toolbar's Actions for <name> menu for a project and for a site (HS2-M1T6KN, HS2-RD16CQ).",
       "source": "src/components/orchestration-project-detail.tsx",
       "publicExports": [
         {
@@ -10251,7 +10381,7 @@
       "id": "registered-projects-settings",
       "name": "RegisteredProjectsSettings",
       "kind": "component",
-      "purpose": "App Settings \u2192 Projects: every project registered with Hot Sheet on this computer, with a Folder Missing badge for a deleted or unmounted folder and Remove from Hot Sheet in each row's menu, which unregisters the project without deleting files (HS2-R806FZ).",
+      "purpose": "App Settings → Projects: every project registered with Hot Sheet on this computer, with a Folder Missing badge for a deleted or unmounted folder and Remove from Hot Sheet in each row's menu, which unregisters the project without deleting files (HS2-R806FZ).",
       "source": "src/components/registered-projects-settings.tsx",
       "publicExports": [
         {
@@ -10790,7 +10920,7 @@
         "publicTokens": []
       },
       "accessibility": {
-        "obligations": ["Inherits the rendered button\u2019s visible label."]
+        "obligations": ["Inherits the rendered button’s visible label."]
       },
       "diagnostics": [],
       "provenance": {
@@ -11437,7 +11567,7 @@
       "id": "standby-settings",
       "name": "StandbySettings",
       "kind": "component",
-      "purpose": "Machine-wide standby idle entry switch and threshold in App Settings \u2192 General (HS2-EQVZTZ).",
+      "purpose": "Machine-wide standby idle entry switch and threshold in App Settings → General (HS2-EQVZTZ).",
       "source": "src/components/standby-settings.tsx",
       "publicExports": [
         {
@@ -11500,7 +11630,7 @@
       "id": "host-disk-settings",
       "name": "HostDiskSettings",
       "kind": "component",
-      "purpose": "Machine-wide list of the disks host health monitors, with a Monitor switch, Forget, and Add Disk by path in App Settings \u2192 General (HS2-KBVZV1).",
+      "purpose": "Machine-wide list of the disks host health monitors, with a Monitor switch, Forget, and Add Disk by path in App Settings → General (HS2-KBVZV1).",
       "source": "src/components/host-disk-settings.tsx",
       "publicExports": [
         {
@@ -11563,7 +11693,7 @@
       "id": "feature-settings",
       "name": "FeatureSettings",
       "kind": "component",
-      "purpose": "App Settings \u203a Features (HS2-3GJZGG): one switch per non-core feature area, saved machine-wide at once, with Restore Defaults.",
+      "purpose": "App Settings › Features (HS2-3GJZGG): one switch per non-core feature area, saved machine-wide at once, with Restore Defaults.",
       "source": "src/components/feature-settings.tsx",
       "publicExports": [
         {
@@ -11689,7 +11819,7 @@
       "id": "theme-picker",
       "name": "ThemePicker",
       "kind": "component",
-      "purpose": "Auto, Light, or Dark theme choice in App Settings \u2192 General as Kerf RadioGroup tiles, each previewing its scheme (HS2-EFTHS6, HS2-VW7JVV).",
+      "purpose": "Auto, Light, or Dark theme choice in App Settings → General as Kerf RadioGroup tiles, each previewing its scheme (HS2-EFTHS6, HS2-VW7JVV).",
       "source": "src/components/theme-picker.tsx",
       "publicExports": [
         {

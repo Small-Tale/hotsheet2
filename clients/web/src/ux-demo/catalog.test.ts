@@ -237,6 +237,7 @@ describe('UX demo catalog', () => {
       'remote-devices-settings',
       'project-general-settings',
       'project-time-zone-setting',
+      'setting-scope-control',
       'orchestration-settings',
       'orchestration-policy-settings',
       'orchestration-project-detail',

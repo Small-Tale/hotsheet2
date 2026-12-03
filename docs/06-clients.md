@@ -1566,6 +1566,29 @@ commands`, and the server's command saves). Switching between Archive and Delete
   | App     | Projects             | `/checkouts` (the machine checkout registry, `HOTSHEET_HOME/checkouts.json`; docs/04 §4.4)                                                                                                                                                                                                                                          | this host, machine                |
   | App     | Keyboard             | `localStorage hotsheet.keyboard-shortcuts`                                                                                                                                                                                                                                                                                          | every project, browser            |
 
+  **Scope chip (HS2-8D5S9E, HS2-BDW1BN concept A).** `components/setting-scope-control.tsx` is
+  the per-setting scope line for the effective-first settings UI. It shows:
+
+  - a chip naming the scope that supplies the value: Shared with project, Only on `<machine>`,
+    All projects on `<machine>`, This browser, or Built-in default. A value from a wider scope
+    than the setting's default reads `From …`.
+  - a Kerf `PopupMenu` opened by the chip, offering only the scopes the setting's registry entry
+    allows (docs/04 §4.7.1). Each item names where the scope is stored, and the current one is
+    checked.
+  - for an overridden value, `Overrides <wider scope> (<value>)` and an inline Reset.
+
+  `setting-scopes.ts` holds the pure model:
+
+  - Moving to a wider scope writes there and removes the narrower source.
+  - Moving to a narrower scope keeps the wider value, which then serves as the override's
+    fallback.
+  - Reset removes the source, so the next wider value or the built-in default applies.
+
+  `wireSettingScopeControls` routes the menu and Reset to a view's move and reset handlers.
+  The views adopt the chip in HS2-KGAA88. Until Kerf fields take a label accessory
+  (KF-CTDQ42), the chip sits on its own line under a control's hint. The UX demo
+  (`setting-scope-control`) shows every state.
+
   The settings workspace and ticket-source setup flow are component-owned surfaces:
   `components/settings-workspace.tsx`, `ticket-sources-settings.tsx`,
   `ticket-source-setup-dialog.tsx`, and `provider-setup-form.tsx` own their markup.

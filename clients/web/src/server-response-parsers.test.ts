@@ -44,6 +44,8 @@ import {
   parseRepositoryStatus,
   parseRulesyncUpdateReport,
   parseServerCompatibility,
+  parseSettingProvenance,
+  parseSettingsProvenance,
   parseStoredTicket,
   parseStringList,
   parseTerminalInfo,
@@ -575,6 +577,49 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
     [parseFullTicket, ticket],
     // HS2-SZF152: the project time zone, with and without a hand-edited invalid value.
     [parseTimeZoneSettings, { time_zone: 'Europe/Berlin' }],
+    // HS2-Y3D3SW / HS2-8D5S9E: a registered setting's provenance, and a built-in default.
+    [
+      parseSettingProvenance,
+      {
+        key: 'k',
+        scopes: ['global', 'shared', 'local'],
+        default_scope: 'shared',
+        effective: true,
+        source: 'local',
+        layers: { global: null, shared: false, local: true },
+      },
+    ],
+    [
+      parseSettingsProvenance,
+      {
+        settings: [
+          {
+            key: 'k',
+            scopes: ['global', 'shared', 'local'],
+            default_scope: 'shared',
+            effective: true,
+            source: 'local',
+            layers: { global: null, shared: false, local: true },
+          },
+        ],
+      },
+    ],
+    [
+      parseSettingProvenance,
+      {
+        ...{
+          key: 'k',
+          scopes: ['global', 'shared', 'local'],
+          default_scope: 'shared',
+          effective: true,
+          source: 'local',
+          layers: { global: null, shared: false, local: true },
+        },
+        source: null,
+        effective: null,
+        layers: { global: null, shared: null, local: null },
+      },
+    ],
     [
       parseTimeZoneSettings,
       { time_zone: 'UTC', invalid_value: 5, diagnostic: 'The project time zone 5 is not known.' },
@@ -695,6 +740,49 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
     ],
     [parseTrashSettings, { trash_cleanup_days: Number.NaN }],
     [parseTimeZoneSettings, {}],
+    [
+      parseSettingProvenance,
+      {
+        ...{
+          key: 'k',
+          scopes: ['global', 'shared', 'local'],
+          default_scope: 'shared',
+          effective: true,
+          source: 'local',
+          layers: { global: null, shared: false, local: true },
+        },
+        source: 'browser',
+      },
+    ],
+    [
+      parseSettingProvenance,
+      {
+        ...{
+          key: 'k',
+          scopes: ['global', 'shared', 'local'],
+          default_scope: 'shared',
+          effective: true,
+          source: 'local',
+          layers: { global: null, shared: false, local: true },
+        },
+        scopes: ['everywhere'],
+      },
+    ],
+    [
+      parseSettingProvenance,
+      {
+        ...{
+          key: 'k',
+          scopes: ['global', 'shared', 'local'],
+          default_scope: 'shared',
+          effective: true,
+          source: 'local',
+          layers: { global: null, shared: false, local: true },
+        },
+        layers: { global: null },
+      },
+    ],
+    [parseSettingsProvenance, { settings: 'none' }],
     [parseTimeZoneSettings, { time_zone: 'UTC', diagnostic: 5 }],
     [parseCustomView.list, null],
     [parseAiToolDefaults, { tool: 'claude', providers: { claude: 'opus' } }],

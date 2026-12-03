@@ -59,6 +59,7 @@ import { demoModule as repositorySize } from './repository-size-demo';
 import { demoModule as repositoryStatus } from './repository-status-demo';
 import { demoModule as searchScopeToolbar } from './search-scope-toolbar-demo';
 import { demoModule as select } from './select-demo';
+import { demoModule as settingScopeControl } from './setting-scope-control-demo';
 import { demoModule as setupSettings } from './setup-settings-demo';
 import { demoModule as standby } from './standby-demo';
 import { demoModule as statsDashboard } from './stats-dashboard-demo';
@@ -121,6 +122,7 @@ export const demoModules: readonly DemoModule[] = [
   remoteDevicesSettings,
   projectGeneralSettings,
   projectTimeZoneSetting,
+  settingScopeControl,
   orchestrationSettings,
   orchestrationPolicySettings,
   orchestrationLimitsHelp,

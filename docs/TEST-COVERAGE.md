@@ -3779,6 +3779,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `crates/hotsheet-ticketing/src/settings_registry.rs` tests `hs2_y3d3sw_*` (registry invariants, time-zone rule agreement, layer precedence matrix, override/reset/refill sequence, refusals, scope names).
 - Integration: `crates/hotsheet-server/tests/http.rs # hs2_y3d3sw_generic_settings_routes_report_provenance_and_write_one_scope` on the real router (shared, local override, feature-route parity, Reset, Global in the machine home, refusals, time-zone canonical spelling and clear).
 
+### Settings scope chip (HS2-8D5S9E)
+
+- Behavior: the per-setting scope chip names the scope that supplies the value (inherited, built-in, browser-only, overridden). Its menu offers only the allowed scopes, with where each is stored. Moving and resetting follow the documented plans, with an inline Reset for an override.
+- Unit: `clients/web/src/setting-scopes.test.ts` (labels, state, move and reset plans, value text); `clients/web/src/components/setting-scope-control.test.ts` (markup per state, disabled); `clients/web/src/components/setting-scope-control-interactions.test.ts` (move and reset routing); `clients/web/src/server-response-parsers.test.ts` (provenance parsers).
+- End to end: `clients/web/tests/setting-scope-control.spec.ts # the settings scope chip moves a setting between scopes and resets it` through the UX demo's production wiring (menu choices, checked state, wider and narrower moves, inline Reset, keyboard open and Escape, widths 1280/768/390, dark), in Chromium and WebKit. The real settings views are covered by HS2-KGAA88.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

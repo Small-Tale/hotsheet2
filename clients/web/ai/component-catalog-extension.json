@@ -2541,6 +2541,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "setting-scope-control",
+      "name": "SettingScopeControl",
+      "kind": "component",
+      "purpose": "A settings row's scope line (HS2-8D5S9E, HS2-BDW1BN concept A): a chip naming the scope that supplies the setting's value (Shared with project, Only on <machine>, All projects on <machine>, This browser, Built-in default) that opens a menu of only the scopes the setting allows, each naming where it is stored, plus an Overrides note and inline Reset when a narrower scope overrides a wider one.",
+      "useWhen": [
+        "Hot Sheet needs the project's shared time zone, the zone due dates end in."
+      ],
+      "avoidWhen": [
+        "A per-device or per-channel zone, such as notifier quiet hours, which follow their own settings."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/setting-scope-control.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "settings-navigation",
       "name": "SettingsNavigation",
       "kind": "component",

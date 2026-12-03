@@ -408,6 +408,7 @@ export const demoCatalog: DemoCategory[] = [
       cataloged('remote-devices-settings', ['list-action-row']),
       cataloged('project-general-settings', ['select']),
       cataloged('project-time-zone-setting', ['select']),
+      cataloged('setting-scope-control', ['badge', 'button', 'row', 'text']),
       cataloged('orchestration-settings', ['list-action-row', 'orchestration-policy-settings']),
       cataloged('orchestration-policy-settings'),
       cataloged('orchestration-project-detail', [

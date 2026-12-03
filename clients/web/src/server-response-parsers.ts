@@ -88,6 +88,8 @@ import type {
   RepositorySizeReport,
   RepositoryStatus,
   RulesyncUpdateReport,
+  SettingProvenance,
+  SettingScope,
   SourceDetach,
   TerminalInfo,
   TerminalLimits,
@@ -1742,6 +1744,26 @@ export const parseNotificationChannelRemoval = shape<NotificationChannelRemoval>
 });
 
 export const parseTrashSettings = shape<TrashSettings>('trash settings', { trash_cleanup_days: isNumber });
+const isSettingScope = (field: unknown): field is SettingScope =>
+  field === 'global' || field === 'shared' || field === 'local';
+/** Where a registered setting's value comes from (HS2-Y3D3SW). */
+export const parseSettingProvenance: ResponseParser<SettingProvenance> = (value) => {
+  const what = 'setting provenance',
+    body = record(value, what);
+  requiredString(body, 'key', what);
+  if (!Array.isArray(body.scopes) || !body.scopes.every(isSettingScope) || !isSettingScope(body.default_scope))
+    invalid(what);
+  if (body.source !== null && !isSettingScope(body.source)) invalid(what);
+  const layers = record(body.layers, what);
+  for (const layer of ['global', 'shared', 'local']) if (!(layer in layers)) invalid(what);
+  if (!('effective' in body)) invalid(what);
+  return body as unknown as SettingProvenance;
+};
+export const parseSettingsProvenance: ResponseParser<{ settings: SettingProvenance[] }> = (value) => {
+  const body = record(value, 'settings provenance');
+  list(body.settings, 'settings provenance', parseSettingProvenance);
+  return body as unknown as { settings: SettingProvenance[] };
+};
 /** The project time zone in effect (HS2-SZF152). */
 export const parseTimeZoneSettings: ResponseParser<TimeZoneSettings> = (value) => {
   const what = 'time zone settings',

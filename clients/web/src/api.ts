@@ -128,6 +128,8 @@ import {
   parseRepositoryStatus,
   parseRulesyncUpdateReport,
   parseServerCompatibility,
+  parseSettingProvenance,
+  parseSettingsProvenance,
   parseSourceDetach,
   parseStoredTicket,
   parseStringList,
@@ -1746,6 +1748,20 @@ export interface TimeZoneSettings {
   time_zone: string;
   invalid_value?: unknown;
   diagnostic?: string;
+}
+/** A core settings layer (HS2-Y3D3SW): every project on this machine, committed with the project, or this checkout only. */
+export type SettingScope = 'global' | 'shared' | 'local';
+/** Where a registered setting's effective value comes from (HS2-Y3D3SW, `docs/04` §4.7.1). */
+export interface SettingProvenance {
+  key: string;
+  /** The scopes a write may target, widest first. */
+  scopes: SettingScope[];
+  default_scope: SettingScope;
+  /** The effective value; `null` when the built-in default applies. */
+  effective: unknown;
+  /** The most specific layer that sets the key; `null` means the built-in default. */
+  source: SettingScope | null;
+  layers: { global: unknown; shared: unknown; local: unknown };
 }
 /** How many Trash tickets a retention of `trash_cleanup_days` would purge right now (HS2-KPD942). */
 export interface TrashPurgePreview {
@@ -3651,6 +3667,29 @@ export class Api {
     this.parsed(
       parseTrashPurgePreview,
       `/checkouts/${encodeURIComponent(checkoutId)}/trash/purge-preview?days=${encodeURIComponent(days)}`,
+    );
+  /** The registered settings' provenance (HS2-Y3D3SW); every registered key when `keys` is absent. */
+  settingsProvenance = (checkoutId: string, keys?: readonly string[]) =>
+    this.parsed(
+      parseSettingsProvenance,
+      `/checkouts/${encodeURIComponent(checkoutId)}/settings${keys ? `?keys=${encodeURIComponent(keys.join(','))}` : ''}`,
+    ).then((result) => result.settings);
+  /** Write one registered key to one allowed scope (HS2-Y3D3SW). */
+  saveSettingScope = (checkoutId: string, key: string, scope: SettingScope, value: unknown) =>
+    this.parsed(
+      parseSettingProvenance,
+      `/checkouts/${encodeURIComponent(checkoutId)}/settings/${encodeURIComponent(key)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ scope, value }),
+      },
+    );
+  /** Remove one registered key from one scope, so a wider layer or the built-in default applies (HS2-Y3D3SW). */
+  resetSettingScope = (checkoutId: string, key: string, scope: SettingScope) =>
+    this.parsed(
+      parseSettingProvenance,
+      `/checkouts/${encodeURIComponent(checkoutId)}/settings/${encodeURIComponent(key)}?scope=${scope}`,
+      { method: 'DELETE' },
     );
   timeZoneSettings = (checkoutId: string) =>
     this.parsed(parseTimeZoneSettings, `/checkouts/${encodeURIComponent(checkoutId)}/time-zone-settings`);
