@@ -1,4 +1,4 @@
-//! Native, read-only verification of the guarded writer's immutable evidence.
+//! Native verification of managed publication evidence and guarded owner handover.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -7,8 +7,8 @@ use hotsheet_model::{ProjectTicketRef, Ulid};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
-    CompletionStore, PublicationEvidence, PublicationRun, SerialCompletionError, authority_git,
-    authority_marker, authority_refs, fetch_authority_commit, valid_oid,
+    CompletionError, CompletionStore, PublicationEvidence, PublicationRun, SerialCompletionError,
+    authority_git, authority_marker, authority_refs, fetch_authority_commit, valid_oid,
 };
 use crate::checkouts::Checkout;
 
@@ -193,16 +193,85 @@ impl GithubCodeOrigin {
         self.require_managed_origin()
     }
 
+    pub(super) fn paired_acquisition_is_current(
+        &self,
+        binding: &PairedOwnerBinding,
+        repository_id: u64,
+    ) -> Result<bool, SerialCompletionError> {
+        self.require_reviewed_pair(binding, repository_id)?;
+        let refs = authority_refs(&self.root, ORIGIN, &[CODE_OWNER])?;
+        let current = refs.get(CODE_OWNER).map(String::as_str);
+        if current == Some(binding.acquisition.as_str()) {
+            return Ok(true);
+        }
+        if current == binding.object.predecessor.as_deref() {
+            return Ok(false);
+        }
+        Err(SerialCompletionError::Evidence)
+    }
+
+    pub(super) fn publish_prepared_acquisition(
+        &self,
+        acquisition: &CodeOwnerAcquisition,
+    ) -> Result<(), SerialCompletionError> {
+        self.require_predecessor(acquisition)?;
+        self.require_transfer_hook()?;
+        if self.prepared_acquisition(acquisition.operation)? != *acquisition {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let previous = acquisition.predecessor();
+        let zero = "0".repeat(acquisition.oid().len());
+        let lease = format!(
+            "--force-with-lease={CODE_OWNER}:{}",
+            previous.unwrap_or_default()
+        );
+        let update = format!("{}:{CODE_OWNER}", acquisition.oid());
+        let authorization = format!("{}:{}", previous.unwrap_or(&zero), acquisition.oid());
+        let result = crate::git::command_in(&self.root)
+            .args([
+                "--no-replace-objects",
+                "push",
+                "--atomic",
+                "--no-follow-tags",
+                &lease,
+                "--",
+                &self.origin,
+                &update,
+            ])
+            .env_remove("HOTSHEET_MAIN_WINDOW_TOKEN")
+            .env("HOTSHEET_PUBLICATION_CLAIM", authorization)
+            .env("HOTSHEET_PAIRED_HANDOVER_ORIGIN", &self.origin)
+            .output();
+        if result.is_ok_and(|output| output.status.success()) {
+            return Ok(());
+        }
+        // A transport failure can arrive after the exact code ref was accepted.
+        self.confirm_acquisition(acquisition)
+            .map_err(|_| CompletionError::RemoteUnconfirmed.into())
+    }
+
+    pub(super) fn require_transfer_hook(&self) -> Result<(), SerialCompletionError> {
+        let (found, hooks_path, _) = authority_git(
+            &self.root,
+            &["config", "--path", "--get-all", "core.hooksPath"],
+        );
+        let hooks_path = Path::new(hooks_path.trim());
+        let hooks = self.root.join(".githooks");
+        if !found
+            || (hooks_path != Path::new(".githooks") && hooks_path != hooks)
+            || !crate::git::is_executable_file(&hooks.join("pre-push"))
+        {
+            return Err(SerialCompletionError::TransferHook);
+        }
+        Ok(())
+    }
+
     pub(super) fn recover_paired_acquisition(
         &self,
         binding: &PairedOwnerBinding,
         repository_id: u64,
     ) -> Result<(), SerialCompletionError> {
-        if binding.repository_id != repository_id || !binding.slug.eq_ignore_ascii_case(&self.slug)
-        {
-            return Err(SerialCompletionError::Binding);
-        }
-        self.require_managed_origin()?;
+        self.require_reviewed_pair(binding, repository_id)?;
         let refs = authority_refs(&self.root, ORIGIN, &[CODE_OWNER])?;
         if refs.get(CODE_OWNER) != Some(&binding.acquisition) {
             return Err(SerialCompletionError::Evidence);
@@ -214,6 +283,27 @@ impl GithubCodeOrigin {
             return Err(SerialCompletionError::Evidence);
         }
         self.require_managed_origin()
+    }
+
+    pub(super) fn confirm_paired_history(
+        &self,
+        binding: &PairedOwnerBinding,
+        repository_id: u64,
+    ) -> Result<(), SerialCompletionError> {
+        self.require_reviewed_pair(binding, repository_id)?;
+        self.observe_paired_history(binding)?;
+        Ok(())
+    }
+
+    fn require_reviewed_pair(
+        &self,
+        binding: &PairedOwnerBinding,
+        repository_id: u64,
+    ) -> Result<(), SerialCompletionError> {
+        if binding.repository_id != repository_id {
+            return Err(SerialCompletionError::Binding);
+        }
+        self.require_paired_origin(binding)
     }
 
     pub(super) fn observe_paired_owner(

@@ -44,6 +44,8 @@ pub enum SerialCompletionError {
     ProviderUnavailable,
     #[error("the paired acquisition is beyond the bounded code-owner history")]
     ReadyHistoryLimit,
+    #[error("managed owner transfer requires the installed code pre-push hook")]
+    TransferHook,
 }
 
 /// Candidate Git objects only. These values do not prove reviewed code publication or CI.
@@ -158,6 +160,47 @@ impl<'a> SerialCompletion<'a> {
             store_identity,
             checkout_root: &checkout.root,
         })
+    }
+
+    /// Begin a supervised transfer from the exact reviewed paired Ready marker.
+    pub fn prepare_paired_handover(
+        &self,
+        code: &GithubCodeOrigin,
+        repository_id: u64,
+        operation: Ulid,
+        ready: &str,
+    ) -> Result<String, SerialCompletionError> {
+        if !valid_oid(ready) {
+            return Err(CompletionError::Invalid.into());
+        }
+        code.require_checkout_root(self.checkout_root)?;
+        code.require_transfer_hook()?;
+        self.current_ticket()?;
+        let predecessor = self.store.read_owner(ready)?;
+        if predecessor.state != OwnerState::Ready || predecessor.paired.is_none() {
+            return Err(CompletionError::OwnerChanged.into());
+        }
+        let acquisition = code.prepared_acquisition(operation)?;
+        self.store
+            .prepare_paired_owner(code, repository_id, &acquisition, Some(ready))
+    }
+
+    /// Transfer the exact prepared acquisition and activate its paired ticket
+    /// epoch. A confirmed transfer or activation can be observed on retry.
+    pub fn finish_paired_handover(
+        &self,
+        code: &GithubCodeOrigin,
+        repository_id: u64,
+        operation: Ulid,
+        pending: &str,
+    ) -> Result<String, SerialCompletionError> {
+        if !valid_oid(pending) {
+            return Err(CompletionError::Invalid.into());
+        }
+        code.require_checkout_root(self.checkout_root)?;
+        self.current_ticket()?;
+        self.store
+            .finish_paired_handover(code, repository_id, operation, pending)
     }
 
     /// Read the exact remote publication, immutable intent and provider verdict.

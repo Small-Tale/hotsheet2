@@ -1649,6 +1649,11 @@ exact Ready-to-Pending transfer after a later code publication, stale
 predecessor and wrong repository refusal, retry of the same Pending operation,
 and recovery after the guarded code transfer. The paired reservation fixture
 refuses a successor while the admitted operation remains Reserved.
+The supervised handover fixture exercises the installed pre-push guard, a
+refused activation after the code transfer, continuation after removing the
+local acquisition anchor, and idempotent recovery from the paired Ready ref.
+The CLI parser checks the qualified native operator route and local-store
+side effect exclusion.
 HS2-ZGW4XK exercises legacy marker adoption, the exact guarded code CAS after
 more than 64 pointer-bearing markers, same-clone reacquisition and refusal of a
 stale or malformed pointer. The native Ready fixture covers continuity through

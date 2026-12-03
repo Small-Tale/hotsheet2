@@ -158,6 +158,22 @@ operation or deliberately abandon it before another owner can prepare a
 successor. The new clone can prepare locally while offline. The compiled ticket
 transition and code transfer still require the two remotes.
 
+For an existing paired owner, use `node scripts/main-integration-window.mjs
+publication prepare <operation-ULID> <code-owner-marker>` to retain the exact
+local acquisition. Use `hotsheet-cli managed-handover --actor-role human
+--ticket <qualified-ticket> --ticket-branch <full-ticket-ref> --operation
+<operation-ULID> --repository-id <reviewed-GitHub-ID> prepare --ready
+<ticket-owner-marker>` to fence the existing epoch. The ticket-side owner
+marker is the observed `refs/hotsheet/completion-owner` of the reviewed
+ticket origin. Repeat the command with `finish --pending <returned-marker>`
+to transfer the prepared code ref through the installed guard and activate
+the exact Pending epoch. Retry the same finish operation after an unavailable
+ticket remote or an interrupted acknowledgement. Once code origin holds the
+acquisition, finish can recover using the durable Pending marker without
+the local anchor. A confirmed Ready successor can also be returned again.
+Production rollout requires receiver or writer permissions that limit owner
+transfers to this supervised path.
+
 The native paired continuation (HS2-6S70BY) keeps the version 2 code association
 through Ready, Reserved and Ready again. Admission checks the locally held
 acquisition and verified publication before reserving the live claim. A

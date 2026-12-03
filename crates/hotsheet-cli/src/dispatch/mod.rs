@@ -103,6 +103,7 @@ impl Cmd {
             | MergeDriver { .. } => Group::Store,
             New(_)
             | ManagedComplete(_)
+            | ManagedHandover(_)
             | LinkFollowUp { .. }
             | Ls { .. }
             | Show { .. }
@@ -208,6 +209,7 @@ impl Cmd {
                 | Cmd::Remote(_)
                 | Cmd::Orchestration(_)
                 | Cmd::ManagedComplete(_)
+                | Cmd::ManagedHandover(_)
                 | Cmd::Bootstrap { .. }
                 | Cmd::Link { .. }
                 | Cmd::Checkout { .. }
@@ -247,6 +249,7 @@ impl Cmd {
                 | Cmd::Init { .. }
                 | Cmd::Coordination(_)
                 | Cmd::ManagedComplete(_)
+                | Cmd::ManagedHandover(_)
                 | Cmd::Bootstrap { .. }
                 | Cmd::Link { .. }
                 | Cmd::Checkout { .. }

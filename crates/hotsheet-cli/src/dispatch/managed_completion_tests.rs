@@ -56,6 +56,31 @@ fn check_exact_command() {
     assert!(parse_ticket("git:HS2-NATIVE").is_err());
     assert!(parse_ticket(&qualified.to_ascii_lowercase()).is_err());
     assert!(parse_ticket(&format!("{qualified}:extra")).is_err());
+
+    let cli = crate::Cli::try_parse_from([
+        "hotsheet-cli",
+        "managed-handover",
+        "--ticket",
+        &qualified,
+        "--ticket-branch",
+        "refs/heads/main",
+        "--operation",
+        TICKET,
+        "--repository-id",
+        "25",
+        "finish",
+        "--pending",
+        "0123456789012345678901234567890123456789",
+    ])
+    .expect("parse the exact supervised handover route");
+    assert!(!cli.command.resolves_store_path());
+    assert!(!cli.command.refreshes_worklists());
+    assert!(!crate::writes_tickets(&cli.command));
+    let crate::Cmd::ManagedHandover(args) = cli.command else {
+        panic!("managed handover must route to the native operator");
+    };
+    assert_eq!(args.ticket.qualified(), qualified);
+    assert!(matches!(args.action, HandoverAction::Finish { .. }));
 }
 
 #[test]

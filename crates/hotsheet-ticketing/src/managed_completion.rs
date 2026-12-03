@@ -341,6 +341,9 @@ impl<'a> CompletionStore<'a> {
             Some(binding) => code.require_paired_predecessor(&binding, &paired)?,
             None => code.require_predecessor(acquisition)?,
         }
+        if code.pair_prepared(reviewed_repository_id, acquisition)? != paired {
+            return Err(SerialCompletionError::Evidence);
+        }
         if self.paired_ticket_origin()? != ticket_origin {
             return Err(SerialCompletionError::Binding);
         }
@@ -350,6 +353,60 @@ impl<'a> CompletionStore<'a> {
             ..Owner::new(self.branch, acquisition.epoch(), OwnerState::Pending)
         };
         Ok(self.write_pending_owner(&owner, expected)?)
+    }
+
+    fn finish_paired_handover(
+        &self,
+        code: &GithubCodeOrigin,
+        repository_id: u64,
+        operation: Ulid,
+        pending: &str,
+    ) -> Result<String, SerialCompletionError> {
+        let ticket_origin = self.paired_ticket_origin()?;
+        let current = self
+            .refs(&[OWNER_REF])?
+            .remove(OWNER_REF)
+            .ok_or(CompletionError::OwnerChanged)?;
+        let owner = self.read_owner(&current)?;
+        let binding = owner.paired.ok_or(CompletionError::OwnerChanged)?;
+        if binding.operation != operation {
+            return Err(CompletionError::OperationConflict.into());
+        }
+        if owner.state == OwnerState::Ready {
+            let (ok, parents, _) = self.git(&["show", "-s", "--format=%P", &current]);
+            if !ok || parents.trim() != pending {
+                return Err(CompletionError::OwnerChanged.into());
+            }
+            let predecessor = self.read_owner(pending)?;
+            if predecessor.state != OwnerState::Pending
+                || predecessor.identity != owner.identity
+                || predecessor.paired.as_ref() != Some(&binding)
+            {
+                return Err(CompletionError::OwnerChanged.into());
+            }
+            code.confirm_paired_history(&binding, repository_id)?;
+            self.require_owner_marker(&current)?;
+            if self.paired_ticket_origin()? != ticket_origin {
+                return Err(SerialCompletionError::Binding);
+            }
+            return Ok(current);
+        }
+        if owner.state != OwnerState::Pending || current != pending {
+            return Err(CompletionError::OwnerChanged.into());
+        }
+        if !code.paired_acquisition_is_current(&binding, repository_id)? {
+            let acquisition = code.prepared_acquisition(operation)?;
+            if code.pair_prepared(repository_id, &acquisition)? != binding {
+                return Err(CompletionError::OperationConflict.into());
+            }
+            if self.paired_ticket_origin()? != ticket_origin {
+                return Err(SerialCompletionError::Binding);
+            }
+            self.require_owner_marker(pending)?;
+            code.publish_prepared_acquisition(&acquisition)?;
+        }
+        self.recover_paired_owner(pending, operation, code, repository_id)?
+            .activate()
     }
 
     /// Recover from current paired Pending and the actual code origin after loss

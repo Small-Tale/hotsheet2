@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use clap::Args;
+use clap::{Args, Subcommand};
 use hotsheet_cli::publication_ci::{GITHUB_API_ORIGIN, read_run};
 use hotsheet_extsync::{ConnectionRead, public_connection_access_token};
 use hotsheet_model::{ProjectTicketRef, Ulid};
@@ -60,6 +60,38 @@ pub(crate) struct ManagedCompletionArgs {
     github_connection: Option<String>,
 }
 
+#[derive(Debug, Args)]
+pub(crate) struct ManagedHandoverArgs {
+    /// Exact linked Git ticket selector in @project/connection:ULID form.
+    #[arg(long, value_parser = parse_ticket)]
+    ticket: ProjectTicketRef,
+    /// Full canonical Git ticket branch.
+    #[arg(long)]
+    ticket_branch: String,
+    /// The stable local acquisition operation.
+    #[arg(long)]
+    operation: Ulid,
+    /// The numeric GitHub.com repository ID recorded in the existing pairing.
+    #[arg(long)]
+    repository_id: u64,
+    #[command(subcommand)]
+    action: HandoverAction,
+}
+
+#[derive(Debug, Subcommand)]
+enum HandoverAction {
+    /// Compare the exact reviewed Ready ref and retain the successor as Pending.
+    Prepare {
+        #[arg(long)]
+        ready: String,
+    },
+    /// Transfer the exact code acquisition, then activate the exact Pending ref.
+    Finish {
+        #[arg(long)]
+        pending: String,
+    },
+}
+
 fn parse_ticket(value: &str) -> Result<ProjectTicketRef, &'static str> {
     ProjectTicketRef::from_qualified(value)
         .filter(|ticket| {
@@ -94,17 +126,56 @@ pub(super) fn run(args: ManagedCompletionArgs, ctx: &Ctx) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn run_handover(args: ManagedHandoverArgs, ctx: &Ctx) -> Result<()> {
+    ctx.actor
+        .as_ref()
+        .context("managed handover requires explicit --actor-role")?;
+    let home = hotsheet_plugins::hotsheet_home();
+    let checkout = reviewed_checkout(&home, &args.ticket)?;
+    let store = checkout.verified_git_source(&args.ticket.connection_id)?;
+    let gate = ticket_gate_at(&home, &store)?.ok_or(SerialCompletionError::Binding)?;
+    let serial = SerialCompletion::bind(&checkout, &args.ticket, &gate, &args.ticket_branch)?;
+    let code = GithubCodeOrigin::from_checkout(&checkout)?;
+    let report = match args.action {
+        HandoverAction::Prepare { ready } => {
+            let pending = serial.prepare_paired_handover(
+                &code,
+                args.repository_id,
+                args.operation,
+                &ready,
+            )?;
+            json!({ "operation": args.operation, "pending": pending })
+        }
+        HandoverAction::Finish { pending } => {
+            let ready = serial.finish_paired_handover(
+                &code,
+                args.repository_id,
+                args.operation,
+                &pending,
+            )?;
+            json!({ "operation": args.operation, "ready": ready })
+        }
+    };
+    println!("{report}");
+    Ok(())
+}
+
+fn reviewed_checkout(home: &Path, ticket: &ProjectTicketRef) -> Result<Checkout> {
+    let checkout =
+        CheckoutRegistry::new(home.join("checkouts.json")).describe(&ticket.project_id)?;
+    if checkout.id != ticket.project_id {
+        return Err(SerialCompletionError::Binding.into());
+    }
+    Ok(checkout)
+}
+
 fn execute(
     args: &ManagedCompletionArgs,
     actor: &MutationActor,
     home: &Path,
     provider: impl FnOnce(&Checkout, &str, &str, u64) -> Result<GithubRun, SerialCompletionError>,
 ) -> Result<VerifiedCompletion> {
-    let checkout =
-        CheckoutRegistry::new(home.join("checkouts.json")).describe(&args.ticket.project_id)?;
-    if checkout.id != args.ticket.project_id {
-        return Err(SerialCompletionError::Binding.into());
-    }
+    let checkout = reviewed_checkout(home, &args.ticket)?;
     let store = checkout.verified_git_source(&args.ticket.connection_id)?;
     let gate = ticket_gate_at(home, &store)?.ok_or(SerialCompletionError::Binding)?;
     let serial = SerialCompletion::bind(&checkout, &args.ticket, &gate, &args.ticket_branch)?;

@@ -27,6 +27,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
     let actor = ctx.actor.as_ref();
     match cmd {
         Cmd::ManagedComplete(args) => super::managed_completion::run(args, ctx),
+        Cmd::ManagedHandover(args) => super::managed_completion::run_handover(args, ctx),
         Cmd::New(args) => cmd_new(actor, path, args),
         Cmd::LinkFollowUp { source, target } => cmd_link_follow_up(path, &source, &target),
         Cmd::Ls { filters } => cmd_ls(path, &filters),

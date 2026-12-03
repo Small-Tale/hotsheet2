@@ -98,6 +98,17 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     main_remote_sha="$remote_sha"
   fi
 done
+paired_origin="${HOTSHEET_PAIRED_HANDOVER_ORIGIN:-}"
+if [[ -n "$paired_origin" ]]; then
+  # Native paired handover pins the literal destination and its actual Git URL.
+  if [[ "$managed" != true || "$remote_name" != "$paired_origin" || "${2:-}" != "$paired_origin" ||
+        "$total_updates" -ne 1 || "$marker_updates" -ne 1 || "$protected_updates" -ne 0 ||
+        -n "${HOTSHEET_MAIN_WINDOW_TOKEN:-}" ]]; then
+    echo 'Paired owner handover requires one exact update on the reviewed origin' >&2
+    exit 1
+  fi
+  remote_name=origin
+fi
 if [[ "$managed" == true && ( "$protected_updates" -gt 0 || "$marker_updates" -gt 0 ) ]]; then
   if [[ "$remote_name" == origin && "$marker_updates" -eq 1 ]]; then
     if [[ "$total_updates" -eq 1 && "$protected_updates" -eq 0 && -z "${HOTSHEET_MAIN_WINDOW_TOKEN:-}" ]]; then

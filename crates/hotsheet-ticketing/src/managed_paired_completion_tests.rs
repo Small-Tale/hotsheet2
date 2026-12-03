@@ -424,6 +424,17 @@ fn check_paired_operation(abandon: bool) {
     assert_eq!(owner.state, OwnerState::Ready);
     assert_eq!(owner.identity, acquisition.epoch());
     assert_eq!(owner.paired.as_ref(), Some(&pairing));
+    assert!(matches!(
+        store.finish_paired_handover(
+            &reviewed,
+            REPOSITORY_ID,
+            owner_op,
+            &reservation.owner_marker,
+        ),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OwnerChanged
+        ))
+    ));
     assert_eq!(
         store
             .inspect_paired_ready_owner(&reviewed)

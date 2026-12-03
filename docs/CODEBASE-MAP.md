@@ -1600,6 +1600,8 @@ and durable ticket pairing through a bounded exact code-owner history.
 Paired successor preparation uses that remote history to verify the exact
 code predecessor, then compares the paired ticket Ready ref before fencing
 it with the new Pending acquisition (HS2-P0G8XN).
+The `managed-handover` operator uses the registered serial ticket authority,
+guarded code CAS, and independently confirmed Ready successor.
 The native paired continuation in `managed_completion_serial.rs` keeps the
 exact code acquisition through reservation, finalization and abandonment
 (HS2-6S70BY). An admitted retry uses retained CI evidence and the exact

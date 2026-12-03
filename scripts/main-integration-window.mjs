@@ -836,17 +836,23 @@ function managedPushArgs(previous) {
 
 async function publicationCommand(repo, args) {
   if (!managedPublication(repo)) throw new Error('Managed publication is not enabled in this clone');
+  const [action, expected, ...extra] = args;
+  if (action === 'prepare') {
+    if (extra.length !== 1) throw new Error('Use publication prepare <operation ULID> <unowned|inspected marker SHA>');
+    const predecessor = extra[0] === 'unowned' ? null : extra[0];
+    console.log(JSON.stringify(prepareCompletionEpochCandidate(repo, expected, predecessor)));
+    return;
+  }
   if (!acceptedHooksPath(repo, git(repo, ['config', '--get', 'core.hooksPath'])))
     throw new Error('Run scripts/install-git-hooks.sh before claiming managed publication');
   requireSingleRemote(repo, 'origin');
-  const [action, expected, ...extra] = args;
   if (
     extra.length ||
     (action === 'status'
       ? expected !== undefined
       : action !== 'claim' || (expected !== 'unowned' && !fullSha.test(expected)))
   )
-    throw new Error('Use publication status or publication claim <unowned|inspected marker SHA>');
+    throw new Error('Use publication status, claim <unowned|inspected marker SHA>, or prepare <operation ULID> <marker>');
   const refs = await publicationRefs(repo);
   const previous = refs[publicationRef];
   let marker = null;

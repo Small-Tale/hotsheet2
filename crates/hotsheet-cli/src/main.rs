@@ -10,7 +10,7 @@ mod dispatch;
 
 use dispatch::coordination::CoordinationArgs;
 use dispatch::jobs::JobCmd;
-use dispatch::managed_completion::ManagedCompletionArgs;
+use dispatch::managed_completion::{ManagedCompletionArgs, ManagedHandoverArgs};
 use dispatch::notify::NotifyCmd;
 use dispatch::orchestration::OrchestrationArgs;
 use dispatch::providers::{
@@ -90,6 +90,8 @@ enum Cmd {
     Coordination(CoordinationArgs),
     /// Finalize one verified managed Git completion, or recover its existing receipt.
     ManagedComplete(ManagedCompletionArgs),
+    /// Transfer a paired managed Git owner through its exact Pending epoch.
+    ManagedHandover(ManagedHandoverArgs),
     /// Initialize a git-backed store here, or create and link a standalone one.
     Init {
         /// Display prefix for ticket slugs (e.g. HS → HS-7F3K9Q).
@@ -1298,6 +1300,7 @@ fn writes_tickets(cmd: &Cmd) -> bool {
         && !matches!(
             cmd,
             Cmd::ManagedComplete(_)
+                | Cmd::ManagedHandover(_)
                 | Cmd::Ls { .. }
                 | Cmd::Show { .. }
                 | Cmd::Note { .. }

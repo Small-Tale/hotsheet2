@@ -247,6 +247,14 @@ fn hs2_p0g8xn_guarded_code_retry_preserves_pending_until_native_confirmation() {
 
 #[test]
 fn hs2_p0g8xn_paired_successor_fences_ready_before_guarded_code_transfer() {
+    use crate::checkouts::CheckoutRegistry;
+    use crate::claim_gate::{HolderKey, TicketGate};
+    use crate::gitref_cas::GitRefCas;
+    use crate::managed_completion::SerialCompletion;
+    use crate::orchestration::OfflinePolicy;
+    use crate::{FsStore, ManagedCompletionMode, STORE_METADATA_FILE, StoreMetadata};
+    use hotsheet_model::ProjectTicketRef;
+
     let fixture = Fixture::new();
     let root = fixture._root.path();
     let remote = root.join("successor-code.git");
@@ -269,6 +277,28 @@ fn hs2_p0g8xn_paired_successor_fences_ready_before_guarded_code_transfer() {
     let next = GithubCodeOrigin::fixture(next_code.clone());
     let before = fixture.store();
     let after = CompletionStore::new(&fixture.successor, BRANCH).unwrap();
+    let ticket_checkout = fixture.successor.repository();
+    let mut metadata = StoreMetadata::new("HS");
+    metadata.managed_completion = Some(ManagedCompletionMode::CooperativeGit);
+    FsStore::init(ticket_checkout, &metadata).unwrap();
+    command(ticket_checkout, &["add", "--", STORE_METADATA_FILE]);
+    let ticket_head = super::commit(ticket_checkout, "Configure synthetic handover");
+    command(ticket_checkout, &["push", "--quiet", "origin", "HEAD:main"]);
+    let checkout = CheckoutRegistry::new(root.join("successor-registration.json"))
+        .register(&next_code, None, None, vec![ticket_checkout.to_owned()])
+        .unwrap();
+    let ticket = ProjectTicketRef {
+        project_id: checkout.id.clone(),
+        connection_id: checkout.sources[0].connection_id.clone(),
+        native_id: fixture.request.ticket.to_string(),
+    };
+    let gate = TicketGate {
+        configuration: "synthetic-handover".into(),
+        cas: GitRefCas::new(ticket_checkout, "origin"),
+        offline: OfflinePolicy::FailClosed,
+        holder: HolderKey::Plain,
+    };
+    let serial = SerialCompletion::bind(&checkout, &ticket, &gate, BRANCH).unwrap();
     let repository_id = 4912;
     let initial_op = Ulid::new();
     let initial_prepared = prepare_script(&previous_code, initial_op, None);
@@ -335,8 +365,8 @@ fn hs2_p0g8xn_paired_successor_fences_ready_before_guarded_code_transfer() {
     assert_eq!(fixture.snapshot(), ready_refs);
     assert_eq!(command(&remote, &["rev-parse", CODE_OWNER_REF]), published);
 
-    let pending_successor = after
-        .prepare_paired_owner(&next, repository_id, &successor, Some(&ready))
+    let pending_successor = serial
+        .prepare_paired_handover(&next, repository_id, successor_op, &ready)
         .unwrap();
     assert_eq!(
         before
@@ -353,23 +383,75 @@ fn hs2_p0g8xn_paired_successor_fences_ready_before_guarded_code_transfer() {
     );
     assert_eq!(command(&remote, &["rev-parse", CODE_OWNER_REF]), published);
 
-    let acknowledgement = guarded_code_update(&next_code, &successor);
-    assert!(
-        acknowledgement.status.success(),
-        "{}",
-        String::from_utf8_lossy(&acknowledgement.stderr)
+    command(&next_code, &["config", "core.hooksPath", ".missing-hooks"]);
+    assert!(matches!(
+        serial.finish_paired_handover(&next, repository_id, successor_op, &pending_successor),
+        Err(SerialCompletionError::TransferHook)
+    ));
+    assert_eq!(command(&remote, &["rev-parse", CODE_OWNER_REF]), published);
+    command(&next_code, &["config", "core.hooksPath", ".githooks"]);
+    // Keep the actual tracked hook, with the same portable zsh wrapper
+    // that the earlier guarded fixture adds to its own Git process.
+    let hooks = next_code.join(".githooks");
+    std::fs::rename(hooks.join("pre-push"), hooks.join("original-pre-push")).unwrap();
+    write_fixture(
+        &next_code,
+        ".githooks/pre-push",
+        "#!/bin/sh\nPATH=\"$PWD/bin:$PATH\" exec bash .githooks/original-pre-push \"$@\"\n",
     );
+    executable(&hooks.join("pre-push"));
+    let refuse_activation = fixture.remote.join("hooks/pre-receive");
+    std::fs::write(&refuse_activation, "#!/bin/sh\nexit 1\n").unwrap();
+    executable(&refuse_activation);
+    assert!(matches!(
+        serial.finish_paired_handover(&next, repository_id, successor_op, &pending_successor),
+        Err(SerialCompletionError::Completion(
+            CompletionError::RemoteUnconfirmed
+        ))
+    ));
+    assert_eq!(
+        command(&remote, &["rev-parse", CODE_OWNER_REF]),
+        successor.oid()
+    );
+    assert_eq!(
+        after.refs(&[OWNER_REF]).unwrap()[OWNER_REF],
+        pending_successor
+    );
+    std::fs::remove_file(refuse_activation).unwrap();
+    command(
+        &next_code,
+        &[
+            "update-ref",
+            "-d",
+            &format!("refs/hotsheet/local-completion-acquisitions/{successor_op}"),
+        ],
+    );
+    assert!(next.prepared_acquisition(successor_op).is_err());
     let ready_successor = before
-        .recover_paired_owner(&pending_successor, successor_op, &next, repository_id)
-        .unwrap()
-        .activate()
+        .finish_paired_handover(&next, repository_id, successor_op, &pending_successor)
         .unwrap();
+    assert_eq!(
+        serial
+            .finish_paired_handover(&next, repository_id, successor_op, &pending_successor)
+            .unwrap(),
+        ready_successor
+    );
+    assert!(matches!(
+        after.finish_paired_handover(&next, repository_id, successor_op, &ready),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OwnerChanged
+        ))
+    ));
     assert!(before.inspect_paired_ready_owner(&first).is_err());
     let authority = after.inspect_paired_ready_owner(&next).unwrap();
     assert_eq!(authority.ticket_marker(), ready_successor);
     assert_eq!(authority.acquisition(), successor.oid());
     assert_eq!(authority.code_head(), Some(head.as_str()));
-    fixture.assert_pending(&fixture.request.claim);
+    let claim_ref = GitRefCas::ticket_ref(&fixture.request.ticket);
+    let refs = after.refs(&[BRANCH, &claim_ref]).unwrap();
+    assert_eq!(refs[BRANCH], ticket_head);
+    assert_eq!(refs[&claim_ref], fixture.request.claim);
+    assert!(after.receipt(fixture.request.operation).unwrap().is_none());
 }
 
 #[test]

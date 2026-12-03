@@ -1647,6 +1647,9 @@ test('HS2-P0G8XN retains the exact prepared acquisition for the existing guard w
       'scripts/ci-gate.mjs', 'clients/web/scripts/repository-env.mjs', '.githooks/pre-push',
     ]) put(resolve(repo, path), readFileSync(resolve(source, path)));
     const claimed = 'scripts/main-integration-window.mjs';
+    const prepareCommand = (...input) => run('node', [claimed, 'publication', 'prepare', ...input], repo, env);
+    assert.deepEqual(JSON.parse(prepareCommand(operation, predecessor)), prepared);
+    assert.throws(() => prepareCommand(operation), /publication prepare/);
     const check = (previous) =>
       run('node', [claimed, 'verify-publication-claim', 'origin', previous, prepared.acquisition], repo, {
         ...env,
@@ -1654,6 +1657,13 @@ test('HS2-P0G8XN retains the exact prepared acquisition for the existing guard w
       });
     assert.equal(check(predecessor), '');
     assert.throws(() => check(zero), /does not match the managed publication action/);
+    assert.throws(
+      () => run('bash', ['.githooks/pre-push', 'reviewed-origin', 'changed-origin'], repo, {
+        ...env,
+        HOTSHEET_PAIRED_HANDOVER_ORIGIN: 'reviewed-origin',
+      }, `${prepared.acquisition} ${prepared.acquisition} refs/hotsheet/integration-owner ${predecessor}\n`),
+      /one exact update on the reviewed origin/,
+    );
     for (const [sourceRef, destination] of [[anchor, 'refs/hotsheet/integration-owner'], [prepared.acquisition, anchor]]) {
       assert.throws(
         () => run('bash', ['.githooks/pre-push', 'origin', 'synthetic-unused'], repo, env,
