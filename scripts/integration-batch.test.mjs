@@ -22,6 +22,7 @@ import {
   recover,
 } from './integration-batch.mjs';
 import { integrationRecordPath } from './integration-record.mjs';
+import { inspectStagedBatchAnchor } from './staged-batch-anchor.mjs';
 
 const MAIN = 'b'.repeat(40);
 const SOURCE_1 = '1'.repeat(40);
@@ -809,6 +810,132 @@ test('HS2-706ETM refuses altered ancestry and rechecks the projected stage ident
     run,
     recordIntegrationFn: () => assert.fail('unexpected integration record'),
   }), /operations changed during recovery/);
+});
+
+test('HS2-91NE78 inspects detached staged sources retained only by an exact portable anchor', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'hs2-staged-anchor-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const remote = join(root, 'remote.git');
+  const writer = join(root, 'writer');
+  const reader = join(root, 'reader');
+  const env = withoutGitRepositoryEnv({
+    PATH: process.env.PATH,
+    HOME: root,
+    GIT_AUTHOR_NAME: 'Hot Sheet Test',
+    GIT_AUTHOR_EMAIL: 'test@invalid.example',
+    GIT_COMMITTER_NAME: 'Hot Sheet Test',
+    GIT_COMMITTER_EMAIL: 'test@invalid.example',
+    GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z',
+    GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z',
+    GIT_CONFIG_GLOBAL: join(root, 'gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1',
+  });
+  const executeGit = (cwd, args, input) =>
+    execFileSync('git', args, { cwd, env, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  const git = (cwd, ...args) => executeGit(cwd, args);
+  const commit = (subject) => {
+    git(writer, 'commit', '-qm', subject, '--allow-empty');
+    return git(writer, 'rev-parse', 'HEAD');
+  };
+  git(root, 'init', '-q', '--bare', '-b', 'main', remote);
+  git(root, 'clone', '-q', '--no-local', remote, writer);
+  const base = commit('synthetic base');
+  const sourceOne = git(writer, 'commit-tree', `${base}^{tree}`, '-p', base, '-m', 'detached original one');
+  const sourceTwo = git(writer, 'commit-tree', `${base}^{tree}`, '-p', base, '-m', 'detached original two');
+  const stagedOne = commit('first staged shipping change');
+  const promoted = commit('second staged shipping change');
+  git(writer, 'push', '-q', 'origin', 'main');
+  git(root, 'clone', '-q', '--no-local', remote, reader);
+  for (const source of [sourceOne, sourceTwo])
+    assert.throws(() => git(reader, 'cat-file', '-e', `${source}^{commit}`));
+
+  const nativeId = '01M80000000000000000000000';
+  const member = (storeInstance, source, shipping) => ({
+    storeInstance, ticketBranch: 'refs/heads/main', nativeId, operation: 'op-one', source, shipping: [shipping],
+  });
+  const value = {
+    version: 1,
+    codeRepository: 'github.com:123',
+    promoted,
+    stages: [
+      { id: 'one', parent: null, branch: 'integration', base, staged: stagedOne,
+        members: [member('01M80000000000000000000001', sourceOne, stagedOne)] },
+      { id: 'two', parent: 'one', branch: 'integration', base: stagedOne, staged: promoted,
+        members: [
+          member('01M80000000000000000000002', sourceTwo, promoted),
+          member('01M80000000000000000000003', sourceOne, promoted),
+        ] },
+    ],
+    reportedCi: { workflow: 'CI', branch: 'integration', head: promoted, runId: 21, attempt: 2 },
+  };
+  const parents = [promoted, sourceOne, sourceTwo];
+  const anchorMessage = (message, retained = parents) => executeGit(writer, [
+    'commit-tree', `${promoted}^{tree}`, ...retained.flatMap((id) => ['-p', id]), '-F', '-',
+  ], message);
+  const anchor = anchorMessage(JSON.stringify(value, null, 2));
+  assert.throws(() => inspectStagedBatchAnchor(reader, anchor), /Git evidence unavailable: cat-file/);
+  git(writer, 'push', '-q', 'origin', `${anchor}:refs/heads/synthetic-evidence`);
+  const script = fileURLToPath(new URL('./staged-batch-anchor.mjs', import.meta.url));
+  const trace = join(root, 'offline-git-trace.jsonl');
+  git(reader, 'config', 'remote.origin.promisor', 'true');
+  const offline = spawnSync(process.execPath, [script, anchor], {
+    cwd: reader,
+    env: { ...env, GIT_TRACE2_EVENT: trace, GIT_NO_LAZY_FETCH: '0', GIT_ALLOW_PROTOCOL: 'file' },
+    encoding: 'utf8',
+  });
+  assert.equal(offline.status, 1, offline.stderr);
+  assert.match(offline.stderr, /requires a full non-promisor Git repository/);
+  const commands = readFileSync(trace, 'utf8').trim().split('\n').map((line) => JSON.parse(line).argv).filter(Boolean);
+  assert.ok(commands.some((args) => args.includes('--get-regexp')));
+  assert.equal(commands.some((args) => args.includes('cat-file') || args.includes('fetch')), false);
+  git(reader, 'config', '--unset', 'remote.origin.promisor');
+  assert.throws(() => git(reader, 'cat-file', '-e', `${anchor}^{commit}`));
+  git(reader, 'fetch', '-q', '--no-tags', 'origin', 'refs/heads/synthetic-evidence');
+  assert.equal(git(reader, 'rev-parse', 'FETCH_HEAD'), anchor);
+  for (const source of [sourceOne, sourceTwo])
+    assert.throws(() => git(reader, 'merge-base', '--is-ancestor', source, promoted));
+
+  const refs = [writer, reader, remote].map((repo) => git(repo, 'show-ref'));
+  const expected = { version: 1, anchor, codeRepository: value.codeRepository, promoted,
+    stages: value.stages, reportedCi: value.reportedCi };
+  assert.deepEqual(inspectStagedBatchAnchor(writer, anchor), expected);
+  assert.deepEqual(inspectStagedBatchAnchor(reader, anchor), expected);
+  const cli = spawnSync(process.execPath, [script, anchor], { cwd: reader, env, encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.deepEqual(JSON.parse(cli.stdout), expected);
+  assert.throws(() => inspectStagedBatchAnchor(reader, git(reader, 'rev-parse', `${promoted}^{tree}`)), /original commit object/);
+  assert.throws(() => inspectStagedBatchAnchor(reader, 'HEAD'), /full Git object IDs/);
+
+  const reject = (change, error) => {
+    const changed = structuredClone(value);
+    change(changed);
+    assert.throws(() => inspectStagedBatchAnchor(writer, anchorMessage(JSON.stringify(changed))), error);
+  };
+  for (const retained of [[promoted, sourceOne], [promoted, sourceTwo, sourceOne], [...parents, base]])
+    assert.throws(() => inspectStagedBatchAnchor(writer, anchorMessage(JSON.stringify(value), retained)), /ordered original sources/);
+  reject((data) => { data.stages[0].members[0].shipping = [promoted]; }, /Git evidence unavailable: merge-base/);
+  reject((data) => { data.stages[1].base = base; }, /recorded predecessor/);
+  reject((data) => { data.stages[1].members[0].storeInstance = value.stages[0].members[0].storeInstance; }, /repeats a qualified/);
+  for (const changed of [{ branch: 'main' }, { head: stagedOne }, { attempt: 0 }, { workflow: 'Platforms' }])
+    reject((data) => { Object.assign(data.reportedCi, changed); }, /reported exact tip CI/);
+  reject((data) => { data.stages = Array(65).fill(data.stages[0]); }, /bounded nonempty stage sequence/);
+  reject((data) => { data.stages[0].members = Array(257).fill(data.stages[0].members[0]); }, /bounded nonempty member sequence/);
+  reject((data) => { data.stages[0].members[0].shipping = Array(1025).fill(stagedOne); }, /bounded nonempty shipping sequence/);
+  const duplicateVersion = JSON.stringify(value).replace('{"version":1', '{"version":2,"version":1');
+  assert.throws(() => inspectStagedBatchAnchor(writer, anchorMessage(duplicateVersion)), /unambiguous JSON/);
+  const oversize = anchorMessage(JSON.stringify({ value: 'x'.repeat(256 * 1024) }));
+  assert.throws(() => inspectStagedBatchAnchor(writer, oversize), /Git evidence size limit/);
+
+  const common = git(reader, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+  mkdirSync(join(common, 'info'), { recursive: true });
+  for (const name of ['info/grafts', 'shallow']) {
+    const metadata = join(common, name);
+    writeFileSync(metadata, '');
+    assert.throws(() => inspectStagedBatchAnchor(reader, anchor), /accessible history without local grafts or shallow boundaries/);
+    rmSync(metadata);
+  }
+  assert.deepEqual([writer, reader, remote].map((repo) => git(repo, 'show-ref')), refs);
+  assert.equal(existsSync(join(common, 'hotsheet-integrations')), false);
 });
 
 test('HS2-GT57BQ CI runs on the default staging branch the strategy and push wrapper use', () => {

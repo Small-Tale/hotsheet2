@@ -55,6 +55,32 @@ export function normalizedMapping({ ticket, operation, remote, branch, source, s
   };
 }
 
+/** Verify one staged range using a caller-supplied original-object Git reader. */
+export function verifyStagedCommitRange(git, { base, staged, promoted, members }, readMapping) {
+  const requireCommit = (commit) => {
+    if (!sha.test(commit ?? '') || git('cat-file', '-t', commit) !== 'commit')
+      throw new Error('The saved staged proof requires exact Git commits');
+  };
+  const requireAncestor = (older, newer) => git('merge-base', '--is-ancestor', older, newer);
+  requireCommit(base);
+  requireCommit(staged);
+  if (base.toLowerCase() === staged.toLowerCase() || !Array.isArray(members) || !members.length)
+    throw new Error('The saved staged batch must have a nonempty base-to-stage range and members');
+  requireAncestor(base, staged);
+  requireAncestor(staged, promoted);
+  for (const member of members) {
+    const mapping = readMapping(member);
+    requireCommit(mapping.source_commits[0]);
+    for (const shipping of mapping.shipping_commits) {
+      requireCommit(shipping);
+      if (shipping === base.toLowerCase())
+        throw new Error('A staged shipping commit must follow its own batch base');
+      requireAncestor(base, shipping);
+      requireAncestor(shipping, staged);
+    }
+  }
+}
+
 function completionMapping({ ticket, operation, source }, head) {
   if (typeof operation !== 'string' || !ulid.test(operation))
     throw new Error('Invalid managed completion publication intent');

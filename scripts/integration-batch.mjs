@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { readBatchJournal, requireJournalMain, verifyJournalMembers, verifyJournalProof } from './batch-publication-journal.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { latestGreenRun } from './ci-gate.mjs';
-import { normalizedMapping, recordIntegration } from './integration-record.mjs';
+import { normalizedMapping, recordIntegration, verifyStagedCommitRange } from './integration-record.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SHA = /^[0-9a-f]{40}$/i;
@@ -401,22 +401,11 @@ function stagedProofIdentity(batch) {
 }
 
 function checkStagedMembers(git, stack, project, promoted) {
-  const requireCommit = (sha) => {
-    if (!SHA.test(sha ?? '') || git('cat-file', '-t', sha) !== 'commit')
-      throw new Error('The saved staged proof requires exact Git commits');
-  };
-  const requireAncestor = (older, newer) => git('merge-base', '--is-ancestor', older, newer);
   const operations = new Set();
   const tickets = new Set();
   for (const batch of stack) {
     const { base_commit: base, staged_commit: staged } = batch.staging;
-    requireCommit(base);
-    requireCommit(staged);
-    if (base.toLowerCase() === staged.toLowerCase() || !Array.isArray(batch.tickets) || !batch.tickets.length)
-      throw new Error('The saved staged batch must have a nonempty base-to-stage range and members');
-    requireAncestor(base, staged);
-    requireAncestor(staged, promoted);
-    for (const member of batch.tickets) {
+    verifyStagedCommitRange(git, { base, staged, promoted, members: batch.tickets }, (member) => {
       if (
         typeof member.assignment !== 'string' ||
         typeof member.ticket?.connection_id !== 'string' ||
@@ -436,15 +425,8 @@ function checkStagedMembers(git, stack, project, promoted) {
         throw new Error('The saved staged members require unique operations and qualified tickets');
       operations.add(mapping.operation);
       tickets.add(ticket);
-      requireCommit(mapping.source_commits[0]);
-      for (const shipping of mapping.shipping_commits) {
-        requireCommit(shipping);
-        if (shipping === base.toLowerCase())
-          throw new Error('A staged shipping commit must follow its own batch base');
-        requireAncestor(base, shipping);
-        requireAncestor(shipping, staged);
-      }
-    }
+      return mapping;
+    });
   }
 }
 

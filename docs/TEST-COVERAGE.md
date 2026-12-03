@@ -4498,6 +4498,13 @@ Authority report and switch refusals in `crates/hotsheet-cli/src/coordination/au
   false ancestry from replacements or grafts, a child-stage shipping commit in
   the parent, duplicate mappings, and changed projected stage boundaries before
   integration records are written.
+- Portable evidence. `scripts/integration-batch.test.mjs # HS2-91NE78` uses two
+  disposable clones and an original source object reachable in the receiver only
+  through the selected anchor. It compares read-only CLI and library output,
+  verifies scoped cross-store identity, and refuses missing or noncommit anchors,
+  wrong parent lists, out-of-stage shipping, duplicates, CI identity mismatch,
+  oversized evidence and unsupported local history. A disposable reader with
+  promisor configuration refuses a missing anchor before object lookup or fetch.
 
 ### Ordinary batch projection recovery (HS2-FGNNZP)
 

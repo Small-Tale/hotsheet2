@@ -3621,6 +3621,30 @@ ignores Git replacement objects and refuses a local graft file. It checks the
 ordered qualified member mappings and the exact stack boundaries again before
 writing the integration records.
 
+**Inspect a portable staged evidence anchor (HS2-91NE78).** From a code
+checkout that already has the object, run
+`node scripts/staged-batch-anchor.mjs <full-anchor-sha>`. The original commit
+must have the promoted tip as its first parent, followed by every distinct
+original source commit in its first reviewed appearance. The read-only
+inspector verifies the chronological stage chain, each member's shipping range
+and complete local Git history before returning JSON.
+Use a full Git checkout. Inspection refuses partial or promisor declarations
+before looking up objects, and disables Git's lazy fetching and transport.
+The commit may occupy up to 256 KiB and describe up to 64 stages, 256
+members and 1,024 shipping OIDs.
+
+The V1 commit message uses compact or two-space JSON with `version`,
+`codeRepository` (the reported `github.com:<numeric-id>`), `promoted`,
+`stages` and `reportedCi`. Each stage has `id`, `parent` (null for the first
+stage), `branch`, `base`, `staged` and `members`. A member has
+`storeInstance`, `ticketBranch`, `nativeId`, `operation`, `source` and
+`shipping` (an array). The reported historical CI identity has `workflow`,
+`branch`, `head`, `runId` and `attempt`. Inspection uses locally available
+objects only. Reported repository and CI identifiers still require separate
+trusted verification before the owner, claim and ticket CAS can authorize a
+terminal change. Anchor publication and receipt projection remain with
+HS2-Q0SN8S.
+
 **Main moved (decision).** When `main` moved and no longer fast-forwards to a green
 staged SHA, `push.sh --promote` refuses and `main` is untouched. `batch-promote` also
 refuses any SHA other than the green staged one. The integrator re-stages the batch
