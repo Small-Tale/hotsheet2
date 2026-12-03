@@ -283,196 +283,6 @@ export function GuidanceSettings(props: GuidanceSettingsProps) {
             </List>
           </section>
         )}
-        <DialogSurface
-          label="Guidance Source Updates"
-          size="medium"
-          maxHeight="viewport"
-          rootAttributes={{
-            'data-key': 'guidance-updates-dialog',
-            'data-guidance-updates-dialog': '',
-            'data-dialog-component': 'guidance-updates-dialog',
-            'data-controlled-open': String(Boolean(props.updatesOpen)),
-          }}
-        >
-          <section aria-label="Guidance Source Updates" data-guidance-updates="">
-            <List gap="xs">
-              <Text tone="quiet" size="compact">
-                {props.updatesCheckedAt
-                  ? `Last checked ${new Date(props.updatesCheckedAt).toLocaleString()}. Pins remain unchanged until you refresh a reviewed source.`
-                  : 'Check registered sources for revisions and other branches or tags. Pins remain unchanged.'}
-              </Text>
-              <Button
-                action={COMMANDS_AND_AI_ACTIONS.checkGuidanceUpdates.value}
-                disabled={props.updatesLoading || loading}
-                tone="brand"
-              >
-                {props.updatesLoading ? 'Checking sources…' : 'Check again'}
-              </Button>
-              {!overview?.sources.length && <Text tone="quiet">Register a source to check for updates.</Text>}
-              {props.updatesError ? (
-                <StateBanner
-                  title="Source Check Failed"
-                  detail={`${props.updatesError} Previous results may be stale.`}
-                  tone="warning"
-                  urgency="status"
-                  copyLayout="stacked"
-                />
-              ) : null}
-              {overview?.sources.map((source) => {
-                const update = props.updates?.find((item) => item.id === source.id);
-                const pendingRules = source.rules.filter(
-                  (rule) => rule.selected && rule.installed_version !== rule.version,
-                );
-                return (
-                  <div data-guidance-update-source={source.id}>
-                    <List gap="xs">
-                      {update?.state === 'revision_changed' && (
-                        <StateBanner
-                          title={`${source.id} Has A Different Source Revision`}
-                          detail={`Pinned ${source.commit.slice(0, 12)}; observed ${update.observed_commit?.slice(0, 12)}. Review selected guidance before refreshing.`}
-                          tone="info"
-                          urgency="status"
-                          copyLayout="stacked"
-                        />
-                      )}
-                      {update?.state === 'tag_moved' && (
-                        <StateBanner
-                          title={`${source.id} Tag Moved`}
-                          detail="This tag now points to a different commit. Verify the source manually before choosing a new pin."
-                          tone="warning"
-                          copyLayout="stacked"
-                          urgency="status"
-                        />
-                      )}
-                      <Text>
-                        {source.id}:{' '}
-                        {update
-                          ? {
-                              current: 'source is current',
-                              revision_changed: 'source revision changed',
-                              pinned: 'source is pinned',
-                              tag_moved: 'tag moved; review manually',
-                              check_failed: 'source status is unknown',
-                            }[update.state]
-                          : 'not checked'}
-                      </Text>
-                      {update?.observed_commit ? (
-                        <Text tone="quiet" size="compact">
-                          Observed {update.observed_commit.slice(0, 12)} · pinned {source.commit.slice(0, 12)}
-                        </Text>
-                      ) : null}
-                      {update?.reason ? (
-                        <Text tone="quiet" size="compact">
-                          {update.reason}
-                        </Text>
-                      ) : null}
-                      {!!update?.other_refs.length && (
-                        <List gap="xs">
-                          <Text size="compact">Other available branches and tags for manual review:</Text>
-                          {update.other_refs.map((item) => (
-                            <Text tone="quiet" size="compact">
-                              {item.reference} · {item.commit.slice(0, 12)}
-                            </Text>
-                          ))}
-                          {update.other_refs_truncated && (
-                            <Text tone="quiet" size="compact">
-                              More refs are available in the source repository.
-                            </Text>
-                          )}
-                        </List>
-                      )}
-                      {update?.other_refs_reason ? (
-                        <Text tone="quiet" size="compact">
-                          Other refs could not be checked: {update.other_refs_reason}.
-                        </Text>
-                      ) : null}
-                      {!!pendingRules.length && (
-                        <Text tone="quiet" size="compact">
-                          {pendingRules.length} selected rule(s) still need Apply Selected Guidance at the pinned
-                          version.
-                        </Text>
-                      )}
-                      {update?.state === 'revision_changed' && (
-                        <Button
-                          action={COMMANDS_AND_AI_ACTIONS.reviewGuidanceSource.value}
-                          disabled={props.reviewLoading || loading}
-                        >
-                          Review Changes
-                        </Button>
-                      )}
-                    </List>
-                  </div>
-                );
-              })}
-              {props.reviewError ? (
-                <StateBanner
-                  title="Review Failed"
-                  detail={props.reviewError}
-                  tone="warning"
-                  urgency="status"
-                  copyLayout="stacked"
-                />
-              ) : null}
-              {props.review && (
-                <section aria-label={`${props.review.update.id} Update Review`} data-guidance-review="">
-                  <List gap="xs">
-                    <Text variant="h3">Review {props.review.update.id}</Text>
-                    {props.review.update.state !== 'revision_changed' && (
-                      <Text tone="quiet">
-                        {
-                          {
-                            current: 'The source is current.',
-                            pinned: 'This ref is pinned.',
-                            tag_moved: 'The tag moved. Verify it manually before choosing a new pin.',
-                            check_failed: 'The source could not be checked.',
-                          }[props.review.update.state]
-                        }
-                      </Text>
-                    )}
-                    {props.review.update.state === 'revision_changed' && (
-                      <Text tone="quiet" size="compact">
-                        Pinned {props.review.update.pinned_commit} · candidate {props.review.update.observed_commit}
-                      </Text>
-                    )}
-                    {props.review.update.state === 'revision_changed' &&
-                      (props.review.changes.length ? (
-                        props.review.changes.map((change) => (
-                          <Text>
-                            {change.kind} {change.name}: {change.change}
-                            {change.before_version !== null && ` v${change.before_version}`}
-                            {change.after_version !== null && ` → v${change.after_version}`}
-                            {change.selected ? ' · selected' : ' · not selected'}
-                          </Text>
-                        ))
-                      ) : (
-                        <Text tone="quiet">No rule or skill content changed at this revision.</Text>
-                      ))}
-                    {props.review.update.state === 'revision_changed' && (
-                      <Text tone="quiet" size="compact">
-                        Refreshing replaces the pin after checking this exact commit again. Apply selected guidance
-                        separately to install it; local edits remain protected.
-                      </Text>
-                    )}
-                    {props.review.update.state === 'revision_changed' && removedSelected && (
-                      <Text tone="quiet" size="compact">
-                        This candidate removes selected guidance. Deselect and apply those entries at the old pin, then
-                        review the source again.
-                      </Text>
-                    )}
-                    {props.review.update.state === 'revision_changed' && (
-                      <Button
-                        action={COMMANDS_AND_AI_ACTIONS.refreshReviewedGuidance.value}
-                        disabled={loading || props.reviewLoading || removedSelected}
-                      >
-                        Refresh Reviewed Pin
-                      </Button>
-                    )}
-                  </List>
-                </section>
-              )}
-            </List>
-          </section>
-        </DialogSurface>
         <Grid minColumnWidth={rem(14)} gap="m">
           <TextField name="guidance-source-id" label="Source ID" value={sourceId} />
           <TextField
@@ -780,6 +590,197 @@ export function GuidanceSettings(props: GuidanceSettingsProps) {
           {message}
         </Text>
       </List>
+      {/* HS2-TDBXA7: outside the List, after a stable sibling, so a conditional section appearing or
+          disappearing never moves this keyed dialog; WebKit drops a moved modal dialog's modality. */}
+      <DialogSurface
+        label="Guidance Source Updates"
+        size="medium"
+        maxHeight="viewport"
+        rootAttributes={{
+          'data-key': 'guidance-updates-dialog',
+          'data-guidance-updates-dialog': '',
+          'data-dialog-component': 'guidance-updates-dialog',
+          'data-controlled-open': String(Boolean(props.updatesOpen)),
+        }}
+      >
+        <section aria-label="Guidance Source Updates" data-guidance-updates="">
+          <List gap="xs">
+            <Text tone="quiet" size="compact">
+              {props.updatesCheckedAt
+                ? `Last checked ${new Date(props.updatesCheckedAt).toLocaleString()}. Pins remain unchanged until you refresh a reviewed source.`
+                : 'Check registered sources for revisions and other branches or tags. Pins remain unchanged.'}
+            </Text>
+            <Button
+              action={COMMANDS_AND_AI_ACTIONS.checkGuidanceUpdates.value}
+              disabled={props.updatesLoading || loading}
+              tone="brand"
+            >
+              {props.updatesLoading ? 'Checking sources…' : 'Check again'}
+            </Button>
+            {!overview?.sources.length && <Text tone="quiet">Register a source to check for updates.</Text>}
+            {props.updatesError ? (
+              <StateBanner
+                title="Source Check Failed"
+                detail={`${props.updatesError} Previous results may be stale.`}
+                tone="warning"
+                urgency="status"
+                copyLayout="stacked"
+              />
+            ) : null}
+            {overview?.sources.map((source) => {
+              const update = props.updates?.find((item) => item.id === source.id);
+              const pendingRules = source.rules.filter(
+                (rule) => rule.selected && rule.installed_version !== rule.version,
+              );
+              return (
+                <div data-guidance-update-source={source.id}>
+                  <List gap="xs">
+                    {update?.state === 'revision_changed' && (
+                      <StateBanner
+                        title={`${source.id} Has A Different Source Revision`}
+                        detail={`Pinned ${source.commit.slice(0, 12)}; observed ${update.observed_commit?.slice(0, 12)}. Review selected guidance before refreshing.`}
+                        tone="info"
+                        urgency="status"
+                        copyLayout="stacked"
+                      />
+                    )}
+                    {update?.state === 'tag_moved' && (
+                      <StateBanner
+                        title={`${source.id} Tag Moved`}
+                        detail="This tag now points to a different commit. Verify the source manually before choosing a new pin."
+                        tone="warning"
+                        copyLayout="stacked"
+                        urgency="status"
+                      />
+                    )}
+                    <Text>
+                      {source.id}:{' '}
+                      {update
+                        ? {
+                            current: 'source is current',
+                            revision_changed: 'source revision changed',
+                            pinned: 'source is pinned',
+                            tag_moved: 'tag moved; review manually',
+                            check_failed: 'source status is unknown',
+                          }[update.state]
+                        : 'not checked'}
+                    </Text>
+                    {update?.observed_commit ? (
+                      <Text tone="quiet" size="compact">
+                        Observed {update.observed_commit.slice(0, 12)} · pinned {source.commit.slice(0, 12)}
+                      </Text>
+                    ) : null}
+                    {update?.reason ? (
+                      <Text tone="quiet" size="compact">
+                        {update.reason}
+                      </Text>
+                    ) : null}
+                    {!!update?.other_refs.length && (
+                      <List gap="xs">
+                        <Text size="compact">Other available branches and tags for manual review:</Text>
+                        {update.other_refs.map((item) => (
+                          <Text tone="quiet" size="compact">
+                            {item.reference} · {item.commit.slice(0, 12)}
+                          </Text>
+                        ))}
+                        {update.other_refs_truncated && (
+                          <Text tone="quiet" size="compact">
+                            More refs are available in the source repository.
+                          </Text>
+                        )}
+                      </List>
+                    )}
+                    {update?.other_refs_reason ? (
+                      <Text tone="quiet" size="compact">
+                        Other refs could not be checked: {update.other_refs_reason}.
+                      </Text>
+                    ) : null}
+                    {!!pendingRules.length && (
+                      <Text tone="quiet" size="compact">
+                        {pendingRules.length} selected rule(s) still need Apply Selected Guidance at the pinned version.
+                      </Text>
+                    )}
+                    {update?.state === 'revision_changed' && (
+                      <Button
+                        action={COMMANDS_AND_AI_ACTIONS.reviewGuidanceSource.value}
+                        disabled={props.reviewLoading || loading}
+                      >
+                        Review Changes
+                      </Button>
+                    )}
+                  </List>
+                </div>
+              );
+            })}
+            {props.reviewError ? (
+              <StateBanner
+                title="Review Failed"
+                detail={props.reviewError}
+                tone="warning"
+                urgency="status"
+                copyLayout="stacked"
+              />
+            ) : null}
+            {props.review && (
+              <section aria-label={`${props.review.update.id} Update Review`} data-guidance-review="">
+                <List gap="xs">
+                  <Text variant="h3">Review {props.review.update.id}</Text>
+                  {props.review.update.state !== 'revision_changed' && (
+                    <Text tone="quiet">
+                      {
+                        {
+                          current: 'The source is current.',
+                          pinned: 'This ref is pinned.',
+                          tag_moved: 'The tag moved. Verify it manually before choosing a new pin.',
+                          check_failed: 'The source could not be checked.',
+                        }[props.review.update.state]
+                      }
+                    </Text>
+                  )}
+                  {props.review.update.state === 'revision_changed' && (
+                    <Text tone="quiet" size="compact">
+                      Pinned {props.review.update.pinned_commit} · candidate {props.review.update.observed_commit}
+                    </Text>
+                  )}
+                  {props.review.update.state === 'revision_changed' &&
+                    (props.review.changes.length ? (
+                      props.review.changes.map((change) => (
+                        <Text>
+                          {change.kind} {change.name}: {change.change}
+                          {change.before_version !== null && ` v${change.before_version}`}
+                          {change.after_version !== null && ` → v${change.after_version}`}
+                          {change.selected ? ' · selected' : ' · not selected'}
+                        </Text>
+                      ))
+                    ) : (
+                      <Text tone="quiet">No rule or skill content changed at this revision.</Text>
+                    ))}
+                  {props.review.update.state === 'revision_changed' && (
+                    <Text tone="quiet" size="compact">
+                      Refreshing replaces the pin after checking this exact commit again. Apply selected guidance
+                      separately to install it; local edits remain protected.
+                    </Text>
+                  )}
+                  {props.review.update.state === 'revision_changed' && removedSelected && (
+                    <Text tone="quiet" size="compact">
+                      This candidate removes selected guidance. Deselect and apply those entries at the old pin, then
+                      review the source again.
+                    </Text>
+                  )}
+                  {props.review.update.state === 'revision_changed' && (
+                    <Button
+                      action={COMMANDS_AND_AI_ACTIONS.refreshReviewedGuidance.value}
+                      disabled={loading || props.reviewLoading || removedSelected}
+                    >
+                      Refresh Reviewed Pin
+                    </Button>
+                  )}
+                </List>
+              </section>
+            )}
+          </List>
+        </section>
+      </DialogSurface>
       <DialogSurface
         label="AI Guidance Recommendations"
         size="medium"

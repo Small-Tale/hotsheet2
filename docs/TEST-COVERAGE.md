@@ -3734,6 +3734,11 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Behavior: attachment add failures, unreadable files, refused group updates and removals, and a new ticket's unattached files are announced in one toast instead of the app-wide error banner, and the Attachments tab keeps its status line.
 - End to end: `clients/web/tests/providers.spec.ts # renders attachment identity from a selected real ticket` checks the unreadable-file toast with no banner, then refuses one removal and checks its toast, status line and kept row before the retry removes it (Chromium and WebKit).
 
+### Guidance updates dialog keeps Escape in WebKit (HS2-TDBXA7)
+
+- Behavior: the Guidance Source Updates dialog stays modal through the re-render after Refresh Reviewed Pin, so Escape closes it in WebKit as in Chromium. It renders after the main settings list, so conditional sections never move it.
+- End to end: `clients/web/tests/guidance.spec.ts # Project guidance reviews a changed source revision before refreshing its pin` presses Escape after the refresh; it passes 2 of 2 in WebKit and Chromium and failed in WebKit before the fix. KF-NTGERK asks Kerf's `openDialog` to restore a moved dialog's modality.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.
