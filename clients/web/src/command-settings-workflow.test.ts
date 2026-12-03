@@ -323,6 +323,50 @@ describe('command settings workflow (HS2-1M05KF)', () => {
     expect(saved).toEqual(['latest']);
   });
 
+  it('announces each refused command or group save beside its inline record, never a validation (HS2-M4P3QM)', async () => {
+    const announced: string[] = [],
+      messages: string[] = [];
+    let definitions = [shell('a')],
+      refuse: Error | undefined = new Error('Synthetic refusal.');
+    const saves = new CommandSettingsSaves({
+      projectPath: () => '/api/a',
+      definitions: () => definitions,
+      groups: () => ['Ideas'],
+      setMessage: (_id, message) => {
+        messages.push(message);
+      },
+      saveFailed: (_id, message) => {
+        announced.push(message);
+      },
+      commandSaved: () => undefined,
+      groupsLoaded: () => undefined,
+      saveCommands: async (_path, items) => {
+        if (refuse) throw refuse;
+        return items;
+      },
+      saveGroups: async () => {
+        if (refuse) throw refuse;
+        return undefined;
+      },
+    });
+    await saves.save('a');
+    await saves.saveGroups('a');
+    refuse = new ApiHttpError('conflict', 409);
+    await saves.save('a');
+    const conflict = 'Command settings changed elsewhere. Copy your draft, then reload to review the latest settings.';
+    expect(announced).toEqual(['Synthetic refusal.', 'Synthetic refusal.', conflict]);
+    expect(messages.at(-1)).toBe(conflict);
+    // An invalid draft is field feedback, so it stays inline only; a successful save announces nothing.
+    definitions = [{ ...shell('a'), command: '' }];
+    refuse = undefined;
+    await saves.save('a');
+    expect(announced).toHaveLength(3);
+    expect(messages.at(-1)).not.toBe('');
+    definitions = [shell('b')];
+    await saves.save('a');
+    expect(announced).toHaveLength(3);
+  });
+
   it('serializes group writes and ignores refreshes until the latest group save settles', async () => {
     const first = deferred<undefined>(),
       second = deferred<undefined>(),

@@ -291,6 +291,12 @@ test.describe('production prompt replacements (HS2-WMZ6Z5)', () => {
       await expect(page.locator('[data-component="command-settings-editor"]')).toContainText(
         'Synthetic operation rejected.',
       );
+      // HS2-M4P3QM: the refused save is also announced through the toast, beside its inline record.
+      await expect(
+        page
+          .locator('.app-toast')
+          .filter({ hasText: 'Could not save command settings. Synthetic operation rejected.' }),
+      ).toHaveCount(1);
       app.failApiWhen(() => false);
       await open();
       await name.fill('Later');

@@ -1247,7 +1247,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   session after a newer one commits (HS2-HRN55S). Command and kept-group reads also provide
   persisted-content revisions; writes must match their last read revision, so another tab's
   changes produce a conflict instead of a silent overwrite. The editor keeps its draft and
-  asks the user to copy it before reloading current settings (HS2-X2A3C1). A late save result
+  asks the user to copy it before reloading current settings (HS2-X2A3C1). A refused command or
+  group save, including that conflict, is also announced in one toast ("Could not save command
+  settings. …") while the editor keeps the reason inline until the next save; an invalid draft
+  stays field feedback only (HS2-M4P3QM). A late save result
   cannot replace a newer local
   edit or a reopened project's settings; group writes run in edit
   order and an in-flight group save keeps an older refresh from discarding an empty group.

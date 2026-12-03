@@ -197,6 +197,8 @@ export interface CommandSettingsSavePort {
   /** HS2-WMZ6Z5: only the current group save publishes an outcome to its message owner. */
   groupsSaved?(projectId: string): void;
   groupsFailed?(projectId: string): void;
+  /** HS2-M4P3QM: a refused command or group save is also announced, beside its inline record. */
+  saveFailed?(projectId: string, message: string): void;
   nextWriteOrder?(): { session: string; sequence: number };
   saveCommands(
     path: string,
@@ -359,15 +361,13 @@ export class CommandSettingsSaves {
   }
 
   private saveError(projectId: string, reason: unknown): void {
+    let message: string;
     if (reason instanceof ApiHttpError && reason.status === 409) {
       this.conflicts.add(projectId);
-      this.port.setMessage(
-        projectId,
-        'Command settings changed elsewhere. Copy your draft, then reload to review the latest settings.',
-      );
-      return;
-    }
-    this.port.setMessage(projectId, reason instanceof Error ? reason.message : String(reason));
+      message = 'Command settings changed elsewhere. Copy your draft, then reload to review the latest settings.';
+    } else message = reason instanceof Error ? reason.message : String(reason);
+    this.port.setMessage(projectId, message);
+    this.port.saveFailed?.(projectId, message);
   }
 
   /** `since` is the refresh's `writeVersion`; groups read before a later group write are stale. */

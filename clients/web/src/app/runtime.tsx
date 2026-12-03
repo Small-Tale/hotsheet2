@@ -1318,7 +1318,7 @@ export async function startHotSheetWebClient() {
     commandRunFor,
     commandIcon,
     commandDialogSurface,
-  } = createCommandsController({ projects, selectedProjectId, storedWorkspacePreferences, tickets });
+  } = createCommandsController({ projects, selectedProjectId, storedWorkspacePreferences, tickets, showToast });
   const commandSchedules = createCommandSchedulesController(() => project());
   const driveConversations = createDriveConversationsController({
     projects,

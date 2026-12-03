@@ -31,6 +31,8 @@ export interface CommandsDependencies {
   /** The open project's loaded tickets, so AI launch history shows each queued ticket's status (HS2-PWNPM2). */
   tickets?: Signal<readonly TicketRow[]>;
   storedWorkspacePreferences: Pick<WorkspacePreferences, 'commandGroupExpanded' | 'commandGroupsCollapsed'>;
+  /** Announces a refused command settings save; the editor keeps the inline record (HS2-M4P3QM). */
+  showToast?: (message: string) => void;
 }
 
 const COMMAND_WRITE_ORDER_KEY = 'hotsheet.command-write-order.v1';
@@ -74,6 +76,7 @@ export function createCommandsController({
   selectedProjectId,
   storedWorkspacePreferences,
   tickets,
+  showToast,
 }: CommandsDependencies) {
   const commandDefinitions = signal<CommandDefinition[]>([]),
     commandRuns = signal<CommandRun[]>([]),
@@ -219,6 +222,9 @@ export function createCommandsController({
     definitions: commandSettingsDefinitions,
     groups: commandSettingsExtraGroups,
     setMessage: setCommandSettingsMessage,
+    saveFailed: (_projectId, message) => {
+      showToast?.(`Could not save command settings. ${message}`);
+    },
     commandSaved: (projectId, definitions) => {
       if (selectedProjectId.value === projectId) commandDefinitions.value = definitions;
     },

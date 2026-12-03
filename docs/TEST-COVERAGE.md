@@ -3707,6 +3707,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - End to end: `clients/web/tests/providers.spec.ts # HS2-EK5W6H` exercises a rejected provider change and successful retry in the shipped Settings view, including reload and responsive states.
 - Manual: See `docs/manual-test-plan.md # Refused AI defaults saves (HS2-EK5W6H)`.
 
+### Refused command settings saves (HS2-M4P3QM)
+
+- Behavior: Project Settings → Commands announces a refused command or group save, including a revision conflict, in one toast while the editor keeps the inline reason until the next save. An invalid draft stays inline field feedback.
+- Unit: `clients/web/src/command-settings-workflow.test.ts # announces each refused command or group save beside its inline record, never a validation (HS2-M4P3QM)`.
+- End to end: `clients/web/tests/native-prompt-replacements.spec.ts # creates groups through real command settings, retains validation, resets on cancel and recovers failed writes` asserts the toast for a refused group save on the real server.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.
