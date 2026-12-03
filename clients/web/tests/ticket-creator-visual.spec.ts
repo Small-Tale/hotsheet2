@@ -41,15 +41,27 @@ test('quietly paints ordinary AI ticket surfaces without dimming content', async
     await page.goto('/');
     await openMockedProject(page);
 
-    const surfaceAlpha = (row: Locator) =>
-      row.locator('[data-component="summary-row"]').evaluate((node) => {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 1;
-        const context = canvas.getContext('2d')!;
-        context.fillStyle = getComputedStyle(node).backgroundColor;
-        context.fillRect(0, 0, 1, 1);
-        return context.getImageData(0, 0, 1, 1).data[3];
-      });
+    // HS2-RK20BH: a resize can re-render the row after the locator resolves it. A detached node has
+    // no computed background, and the canvas then paints its default opaque black (alpha 255), so a
+    // reading is only taken from a connected node; the locator re-resolves until it has one.
+    const surfaceAlpha = async (row: Locator) => {
+      let alpha: number | null = null;
+      await expect
+        .poll(async () => {
+          alpha = await row.locator('[data-component="summary-row"]').evaluate((node) => {
+            if (!node.isConnected) return null;
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 1;
+            const context = canvas.getContext('2d')!;
+            context.fillStyle = getComputedStyle(node).backgroundColor;
+            context.fillRect(0, 0, 1, 1);
+            return context.getImageData(0, 0, 1, 1).data[3];
+          });
+          return alpha;
+        })
+        .not.toBeNull();
+      return alpha;
+    };
     for (const presentation of ['list', 'column'] as const) {
       if (presentation === 'column') await page.getByLabel('Columns View').click();
       const view = page.locator(
