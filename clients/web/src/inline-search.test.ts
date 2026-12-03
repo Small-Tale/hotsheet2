@@ -190,6 +190,13 @@ describe('inline advanced-search tokens', () => {
     expect(tokenFromRaw('category:"Requirement change"')).toMatchObject({ kind: 'type', value: 'requirement_change' });
     expect(tokenFromRaw('type:requirement-change')?.value).toBe('requirement_change');
     expect(tokenFromRaw('type:""')).toBeUndefined();
+    // HS2-PGFFR4: an unknown type is still a type chip; projects may define custom categories.
+    expect(tokenFromRaw('type:NoSuch-Kind')).toMatchObject({
+      kind: 'type',
+      value: 'nosuch_kind',
+      label: 'type:nosuch_kind',
+    });
+    expect(tokenQuery([tokenFromRaw('type:nosuch')!])).toEqual({ category: 'nosuch' });
     expect(consumeSearchToken('login type:feature ')).toMatchObject({
       text: 'login',
       token: { kind: 'type', value: 'feature' },

@@ -213,6 +213,10 @@ describe('store-evaluated is: terms (HS2-VGPV7R)', () => {
     expect(matchesSearchExpression(change, 'type:bug')).toBe(false);
     expect(matchesSearchExpression(change, 'category:requirement-change OR type:bug')).toBe(true);
     expect(matchesSearchExpression(bug, 'NOT type:bug')).toBe(false);
+    // HS2-PGFFR4: an unknown type matches nothing, alone or as one Boolean branch.
+    expect(matchesSearchExpression(bug, 'type:nosuch')).toBe(false);
+    expect(matchesSearchExpression(bug, 'type:nosuch OR type:bug')).toBe(true);
+    expect(matchesSearchExpression(bug, 'NOT type:nosuch')).toBe(true);
   });
   it('lists the same store-evaluable states as the server lifecycle filter', () => {
     const rust = readFileSync(new URL('../../../crates/hotsheet-ticketing/src/lifecycle.rs', import.meta.url), 'utf8'),

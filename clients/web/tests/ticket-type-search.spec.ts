@@ -4,7 +4,7 @@ import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
-test('searches ticket types and active claims through a real checkout index (HS2-Q5RDD1, HS2-M9F08J)', async ({
+test('searches ticket types and active claims through a real checkout index (HS2-Q5RDD1, HS2-M9F08J, HS2-PGFFR4)', async ({
   page,
 }, testInfo) => {
   test.setTimeout(120_000);
@@ -92,6 +92,25 @@ test('searches ticket types and active claims through a real checkout index (HS2
     await expect(page.getByRole('button', { name: 'Remove type:requirement_change' })).toBeVisible();
     await expect(result(change.slug)).toBeVisible();
     await expect(result(bug.slug)).toHaveCount(0);
+
+    // HS2-PGFFR4: an unknown type commits a chip and lists nothing, through the index.
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    ticketRequests.length = 0;
+    await search.fill('type:nosuch ');
+    await expect(page.locator('[data-component="search-field-token"][data-token-value="type:nosuch"]')).toBeVisible();
+    // Wait for the indexed request first so the empty list is its answer, not a transition.
+    await expect
+      .poll(() => ticketRequests.some((query) => new URLSearchParams(query).get('category') === 'nosuch'))
+      .toBe(true);
+    await expect(page.locator('[data-component="ticket-list"] [data-ticket-slug]')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('hs2-pgffr4-unknown-type-wide.png'), animations: 'disabled' });
+
+    // An unknown branch of a Boolean expression drops out without hiding the known one.
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    await search.fill('type:nosuch OR type:feature');
+    await expect(result(feature.slug)).toBeVisible();
+    await expect(result(bug.slug)).toHaveCount(0);
+    await expect(result(change.slug)).toHaveCount(0);
 
     // A Boolean expression with a type term.
     await page.getByRole('button', { name: 'Clear search' }).click();

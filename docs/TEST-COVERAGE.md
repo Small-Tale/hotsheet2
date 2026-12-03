@@ -2349,6 +2349,7 @@ HS2-Q5RDD1 covers `type:` search:
 - `advanced-search.test.ts` checks the Boolean evaluator.
 - `ticket-search-field.test.ts` and `providers.spec.ts` count the new help chips.
 - `tests/ticket-type-search.spec.ts` runs a real checkout: `type:bug`, `type:bug is:started` in one indexed request, the `category:` alias, and `OR`. It captures wide, medium, phone and returned-wide states.
+- HS2-PGFFR4 adds unknown types: `saved_views.rs # hs2_pgffr4_unknown_types_match_nothing`, parser and evaluator cases, and the real-checkout spec searches `type:nosuch` (a chip, an indexed `category=nosuch` request, no rows) and `type:nosuch OR type:feature`.
 
 HS2-VGPV7R covers indexed `is:` search states:
 

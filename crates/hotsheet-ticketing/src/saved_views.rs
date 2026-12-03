@@ -1012,6 +1012,17 @@ mod tests {
     }
 
     #[test]
+    fn hs2_pgffr4_unknown_types_match_nothing() {
+        let mut t = ticket();
+        t.category = "bug".into();
+        assert!(!matches("type:nosuch", &t));
+        assert!(!matches("category:no-such-kind", &t));
+        assert!(matches("NOT type:nosuch", &t));
+        assert!(matches("type:nosuch OR type:bug", &t));
+        assert!(!matches("type:nosuch AND type:bug", &t));
+    }
+
+    #[test]
     fn boolean_expressions_follow_precedence_and_parentheses() {
         let t = ticket();
         assert!(matches("tag:docs AND NOT is:completed", &t));
