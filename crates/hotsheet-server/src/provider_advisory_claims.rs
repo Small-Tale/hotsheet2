@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use hotsheet_extsync::ConnectionRead;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::advisory_claim::{
     AdvisoryClaimEvent, AdvisoryClaimEventKind, AdvisoryClaimProjection, reconcile_claims,
@@ -16,7 +17,10 @@ use crate::AppState;
 use crate::api_error::ApiError;
 use crate::events::ChangeEvent;
 use crate::routes::checkout_tickets::checkout_source_for_create;
-use crate::routes::providers::{provider_for, provider_transfer_error};
+use crate::routes::providers::{provider_for, provider_from_read, provider_transfer_error};
+
+#[cfg(test)]
+mod routing_tests;
 
 #[derive(Deserialize)]
 pub struct ClaimRequest {
@@ -287,14 +291,49 @@ pub fn replay_pending_once(
 
 /// The single live advisory claim's worker, only when routing to it is safe (HS2-H9Z9KZ):
 /// remote-verified, not provisional, not conflicted, and exactly one claim. A non-Jira source
-/// or any read failure means there is no claimed session to prefer.
+/// or any read failure means there is no claimed session to prefer. HS2-ZKT5SB:
+/// the same checkout link and configured provider must still own the read.
 pub(crate) fn safe_claim_worker(
     state: &AppState,
     checkout: &str,
     connection_id: &str,
     native_id: &str,
 ) -> Option<String> {
-    let (project_scope, provider) = source(state, checkout, connection_id, native_id).ok()?;
+    let selected = state.checkout_registry.resolve(checkout).ok()?;
+    let link = selected.source(connection_id)?;
+    if link.provider != "jira" || native_id.is_empty() {
+        return None;
+    }
+    let registry = state.provider_config();
+    let configured_connection = || {
+        registry.load().map(|connections| {
+            connections
+                .into_iter()
+                .find(|connection| connection.id == connection_id)
+        })
+    };
+    let configured = configured_connection().ok()?;
+    let provider = match &configured {
+        Some(connection)
+            if !connection.disabled
+                && connection.provider == link.provider
+                && connection.locator == link.locator =>
+        {
+            let keys = state.key_registry();
+            let read = ConnectionRead::capture(&registry, connection, &keys).ok()?;
+            provider_from_read(state, &read).ok()?
+        }
+        Some(_) => return None,
+        None => state.injected_providers.get(connection_id).ok()?,
+    };
+    let descriptor = provider.descriptor();
+    if descriptor.connection_id != connection_id
+        || descriptor.provider != link.provider
+        || descriptor.locator != link.locator
+        || !descriptor.capabilities.advisory_claims
+    {
+        return None;
+    }
     let ticket = TicketRef {
         connection_id: connection_id.to_string(),
         native_id: native_id.to_string(),
@@ -302,12 +341,19 @@ pub(crate) fn safe_claim_worker(
     let now_ms = now_epoch().saturating_mul(1000);
     let status = local_status(
         state,
-        &project_scope,
+        &selected.id,
         &ticket,
         provider.advisory_claims(native_id, now_ms, 60_000),
         now_ms,
     )
     .ok()?;
+    let current = state.checkout_registry.resolve(checkout).ok()?;
+    if current.id != selected.id
+        || current.source(connection_id) != Some(link)
+        || configured_connection().ok()? != configured
+    {
+        return None;
+    }
     match status.projection.claims.as_slice() {
         [claim]
             if status.remote_verified

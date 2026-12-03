@@ -257,6 +257,12 @@ settled rows after the seven-day retry window. `provider-advisory-claim` is the
 headless equivalent and uses the same ledger path. A future external automatic
 handoff consumer must require a remote-verified, non-provisional, conflict-free
 response; no external automatic handoff consumer is shipped yet.
+
+When routing human feedback, the server prefers a single verified Jira advisory
+worker only while the same checkout link and configured provider own the read
+(HS2-ZKT5SB). If either changes while Jira is responding, routing uses the
+existing no-claim fallback. This read does not replay provisional claim writes.
+
 The status also exposes `pending_operations` with each local operation's
 `queued`, `confirmed`, `needs_attention`, or `expired` state; the original
 `pending_operation_ids` remains for older clients. The shipped MCP status/event
