@@ -5,7 +5,9 @@
 use std::time::{Duration, Instant};
 
 use hotsheet_jobs::JobStore;
-use hotsheet_ticketing::orchestration::{GateError, GateState, TargetAction};
+use hotsheet_ticketing::orchestration::{
+    AuditJournal, AuditOutcome, GateError, GateState, PlacementAction, TargetAction,
+};
 use hotsheet_ticketing::{NewTicket, ops};
 use serde_json::json;
 
@@ -235,6 +237,113 @@ pub(super) fn sync(r: &Remote, wait_ms: u64, tx: &mut Transaction<'_>) -> RunGat
             tx,
         )
         .unwrap()
+}
+
+#[test]
+fn hs2_jgat4h_obstructed_audit_writes_report_codes_without_changing_decisions() {
+    let mut rng = Rng(119);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let r = remote(&mut tx);
+    let blocking_path = |home: &Path, owner: &str| {
+        let journal = AuditJournal::new(home, owner).unwrap();
+        std::fs::create_dir_all(journal.directory()).unwrap();
+        let path = journal.directory().join(format!("{owner}.jsonl"));
+        std::fs::create_dir(&path).unwrap();
+        path
+    };
+    let host_checkout = &r.peer.hosted.target.id;
+    let host_audit = blocking_path(&r.peer.hosted.home, host_checkout);
+    let trace = tempfile::NamedTempFile::new().unwrap();
+    let writer = trace.reopen().unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || writer.try_clone().unwrap())
+        .finish();
+    let outcome = super::super::scheduler::DecisionOutcome {
+        action: PlacementAction::Start,
+        target_id: id(1),
+        session_id: None,
+        step_id: None,
+        outcome: "synthetic_decision_detail".into(),
+        detail: None,
+        operation_id: "synthetic-operation".into(),
+        run_id: None,
+    };
+
+    tracing::subscriber::with_default(subscriber, || {
+        let refused = r.runtime.gate_link(
+            &r.owner,
+            &r.run,
+            serde_json::from_value(json!({"commit": sha('a')})).unwrap(),
+            Some(&worker()),
+            &mut tx,
+        );
+        assert!(matches!(
+            refused,
+            Err(OrchestrationError::Gate(GateError::RepositoryMismatch))
+        ));
+        assert!(r.host_jobs().is_empty());
+        std::fs::remove_dir(host_audit).unwrap();
+
+        let scheduler = fixture();
+        let own_journal = AuditJournal::new(&scheduler.home, &scheduler.owner.id).unwrap();
+        let own_audit = blocking_path(&scheduler.home, &scheduler.owner.id);
+        let record_scheduler = || {
+            scheduler.runtime.scheduler_audit(
+                &scheduler.owner.id,
+                "scheduler_start",
+                &outcome,
+                true,
+                None,
+                tx.clock.now_ms(),
+            );
+        };
+        record_scheduler();
+        std::fs::remove_dir(own_audit).unwrap();
+        record_scheduler();
+        let audit = own_journal.read(0, 100).unwrap();
+        assert_eq!(
+            audit
+                .entries
+                .iter()
+                .filter(|entry| entry.record.action == "scheduler_start"
+                    && entry.record.outcome == AuditOutcome::Succeeded)
+                .count(),
+            1
+        );
+    });
+
+    let trace = std::fs::read_to_string(trace.path()).unwrap();
+    let warnings = trace
+        .lines()
+        .filter(|line| line.contains("orchestration audit entry not written"))
+        .collect::<Vec<_>>();
+    assert_eq!(warnings.len(), 2);
+    assert!(warnings[0].contains("hosted_gate_watch") && warnings[0].contains(host_checkout));
+    assert!(
+        warnings[1].contains("scheduler_start")
+            && warnings[1].contains("synthetic-operation")
+            && warnings[1].contains(&outcome.target_id)
+    );
+    let mut failures = warnings.iter().map(|line| {
+        line.split_once("failures=")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+    });
+    assert!(failures.next().unwrap() < failures.next().unwrap());
+    assert!(warnings.iter().all(|line| line.contains("invalid_request")
+        && !line.contains("synthetic_decision_detail")
+        && !line.contains("widgets")
+        && !line.contains(r.peer.hosted.home.to_str().unwrap())));
 }
 
 #[test]

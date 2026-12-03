@@ -14,6 +14,8 @@
 //!    `permission_required` with the request id. Nothing waits for the answer.
 //!
 //! Every answer is written to the audit journal.
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
     AccessDecision, AccessRequest, Asked, AuditJournal, AuditOutcome, AuditPage, AuditRecord,
@@ -26,6 +28,7 @@ use super::*;
 /// How often `authorize` resolves again after losing a race with another resolution
 /// of the same target.
 pub(super) const RESOLVE_ATTEMPTS: usize = 8;
+static BEST_EFFORT_AUDIT_WRITE_FAILURES: AtomicU64 = AtomicU64::new(0);
 
 /// Proof that one actor may perform one action now. Later steps report their result
 /// with [`OrchestrationRuntime::record_outcome`] under the same operation id; a
@@ -178,6 +181,28 @@ impl OrchestrationRuntime {
         journal
             .append_unless(record.clone(), |previous| check.sees(previous))
             .map(|_| ())
+    }
+
+    /// HS2-JGAT4H: preserve the caller's decision if writing its audit entry fails.
+    pub(super) fn record_best_effort_audit(&self, owner_id: &str, record: AuditRecord) {
+        let target_id = record.target_id.clone();
+        let operation_id = record.operation_id.clone();
+        let action = record.action.clone();
+        if let Err(error) = self.audit_record(owner_id, record) {
+            let failures = BEST_EFFORT_AUDIT_WRITE_FAILURES
+                .fetch_add(1, Ordering::Relaxed)
+                .saturating_add(1);
+            tracing::warn!(
+                operation = "orchestration_audit_append",
+                owner_checkout_id = owner_id,
+                target_id = target_id.as_deref(),
+                operation_id = operation_id.as_deref(),
+                audit_action = action,
+                error = error.code(),
+                failures,
+                "orchestration audit entry not written"
+            );
+        }
     }
 
     /// A fresh resolution that survives contention on this machine. Every resolution

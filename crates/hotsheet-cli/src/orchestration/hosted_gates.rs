@@ -352,7 +352,7 @@ impl OrchestrationRuntime {
         }
         if check == RepositoryCheck::Mismatch {
             let refused = GateError::RepositoryMismatch;
-            let _ = self.audit_record(
+            self.record_best_effort_audit(
                 &checkout.id,
                 AuditRecord {
                     at_ms: tx.clock.now_ms(),

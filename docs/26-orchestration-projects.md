@@ -779,6 +779,12 @@ ticket content, credentials and origins are rejected at the journal boundary. Ev
 forgotten rule (`permission_remember`, `permission_forget`), and the reported result
 of an authorized action are recorded under the same operation id.
 
+Scheduler decisions and hosted CI repository-mismatch refusals use best-effort
+audit writes (HS2-JGAT4H). If an append fails, the runtime keeps the scheduler
+decision or typed refusal and reports the append operation, identifiers, stable
+error code and process-local failure count through tracing. The CLI writes these
+warnings to stderr.
+
 The machine that hosts a checkout keeps a separate journal of the sessions
 orchestrators start and stop there, in the same format (§26.16, HS2-CRBR8X).
 

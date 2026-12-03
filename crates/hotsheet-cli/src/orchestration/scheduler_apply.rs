@@ -89,7 +89,7 @@ impl OrchestrationRuntime {
         actor: Option<&MutationActor>,
         now_ms: u64,
     ) {
-        let _ = self.audit_record(
+        self.record_best_effort_audit(
             owner_id,
             AuditRecord {
                 at_ms: now_ms,

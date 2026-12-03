@@ -4438,6 +4438,12 @@ production persistence defect.
 
 - **Ticket-flow and usage dashboards (HS2-38RJMK):** `crates/hotsheet-server/tests/http.rs # checkout_analytics_reports_linked_store_and_missing_checkout` covers the checkout-scoped real API. `clients/web/src/stats-summary.test.ts` covers shared-store deduplication, UTC throughput gaps, unavailable provider counts, and small cost formatting. `clients/web/src/components/stats-dashboard.test.ts` covers the empty and partial states and keys each per-project error banner through Kerf `rootAttributes` (HS2-QCVKZ5); `clients/web/src/kerf-ui-profile.test.ts` refuses bare `data-*` props on any StateBanner. `clients/web/tests/providers.spec.ts # shows the project confidence calibration from the real server` now exercises the shipped Stats dashboard and cross-project switch at wide, medium, narrow, and restored-wide sizes. Historical cumulative flow requires HS2-XKXE7V.
 
+### Scheduler and hosted gate audit write failures (HS2-JGAT4H)
+
+- Behavior: an unavailable audit append keeps the scheduler decision or hosted gate mismatch refusal. The runtime logs the failed operation, opaque IDs, stable error code and process-local failure count.
+- Runtime flow: `crates/hotsheet-cli/src/orchestration/tests/hosted_gates.rs # hs2_jgat4h_obstructed_audit_writes_report_codes_without_changing_decisions` exercises both actual call sites and real isolated journal storage. It checks refusing the unrelated repository without starting a watch, saving healthy scheduler evidence, and emitting content-free warnings when storage rejects an append.
+- CLI output: `crates/hotsheet-cli/tests/orchestration_diagnostics.rs # hs2_a7qxh9` covers the CLI stderr tracing path and structured stdout.
+
 ### Project Type and Orchestration settings (HS2-W27N1D)
 
 - `project_type_tests.rs` (core) reads the setting (absent and null as Software, unknown
