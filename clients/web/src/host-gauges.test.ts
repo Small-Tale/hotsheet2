@@ -34,7 +34,7 @@ function health(available: number | null, total: number | null, deadline = now +
   };
 }
 
-function fastCpu(percent: number, ago: number): HostCpuFeedState {
+function fastCpu(percent: number, ago: number): Required<Pick<HostCpuFeedState, 'frame'>> {
   return {
     frame: {
       seq: 7,
@@ -53,6 +53,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       hostName: 'Studio',
       cpu: { status: 'live', percent: 0, valueText: '0%' },
       memory: { status: 'live', percent: 50, valueText: '50%, 16 GB of 32 GB used' },
+      cpuCores: [0],
       cpuTrend: [32, 17],
     });
     expect(hostGaugeReadings(health(0, gib), undefined, 'Remote host', now).memory).toMatchObject({
@@ -71,6 +72,28 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(
       hostGaugeReadings(sampled, { ...fastCpu(99, 1_000), error: 'offline' }, 'This Computer', now).cpu,
     ).toMatchObject({ percent: 12 });
+  });
+
+  it('HS2-H6CKF2 keeps ordered core values only while the whole frame is usable', () => {
+    const sampled = health(gib, 16 * gib);
+    const frame = { ...fastCpu(40, 2_000).frame, core_percent: [0, 100, 19.5] };
+    expect(hostGaugeReadings(sampled, { frame }, 'Build server', now)).toMatchObject({
+      cpu: { status: 'live', percent: 40 },
+      cpuCores: [0, 100, 19.5],
+      cpuTrend: [32, 17],
+    });
+    for (const feed of [
+      { frame: { ...frame, core_percent: [] } },
+      { frame: { ...frame, core_percent: [10, Number.NaN] } },
+      { frame: { ...frame, status: 'unsupported' as const } },
+      { frame: { ...frame, status: 'unavailable' as const } },
+      { frame, error: 'offline' },
+      fastCpu(40, 15_000),
+    ]) {
+      const readings = hostGaugeReadings(sampled, feed, 'Build server', now);
+      expect(readings.cpuTrend).toEqual([32, 17]);
+      expect(readings.cpuCores).toBeUndefined();
+    }
   });
 
   it('distinguishes expired and missing host samples and preserves host identity', () => {

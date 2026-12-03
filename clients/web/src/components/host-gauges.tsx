@@ -5,6 +5,7 @@ import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
 
 import type { HostGaugeReading, HostGaugeReadings } from '../host-gauges';
+import { CpuCoreMeter } from './cpu-core-meter';
 import { GlanceSparkline } from './glance-sparkline';
 
 function hostMeter(label: 'CPU' | 'Memory', reading: HostGaugeReading, compact: boolean) {
@@ -74,9 +75,13 @@ export function HostGauges({
           {hostMeter('CPU', readings.cpu, compact)}
           {hostMeter('Memory', readings.memory, compact)}
         </Row>
-        {showTrend && readings.cpuTrend.length > 1 && (
-          <GlanceSparkline values={readings.cpuTrend} max={100} tone="brand" label="Recent CPU usage, percent" />
-        )}
+        {showTrend &&
+          !compact &&
+          (readings.cpuCores ? (
+            <CpuCoreMeter cores={readings.cpuCores} />
+          ) : readings.cpuTrend.length > 1 ? (
+            <GlanceSparkline values={readings.cpuTrend} max={100} tone="brand" label="Recent CPU usage, percent" />
+          ) : null)}
       </List>
     </section>
   );

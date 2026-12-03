@@ -10,6 +10,7 @@ export interface HostGaugeReadings {
   hostName: string;
   cpu: HostGaugeReading;
   memory: HostGaugeReading;
+  cpuCores?: readonly number[];
   cpuTrend: readonly number[];
 }
 
@@ -52,6 +53,7 @@ export function hostGaugeReadings(
   const fastPercent = frame?.status === 'live' ? asPercent(frame.busy_percent) : undefined;
   const fastAt = Date.parse(frame?.sampled_at ?? '');
   const fastStale = Boolean(cpuFeed?.error) || !Number.isFinite(fastAt) || nowMs - fastAt >= FAST_FRAME_MAX_AGE_MS;
+  const cores = frame?.status === 'live' && !fastStale ? frame.core_percent : undefined;
   const sampledPercent = asPercent(snapshot?.signals.cpu.busy_percent);
   const cpu =
     fastPercent !== undefined && !fastStale
@@ -71,6 +73,7 @@ export function hostGaugeReadings(
     hostName: snapshot?.host.name.trim() || fallbackName,
     cpu,
     memory,
+    ...(cores?.length && cores.every((value) => asPercent(value) !== undefined) ? { cpuCores: cores } : {}),
     cpuTrend: stale ? [] : recentCpuTrend(snapshot?.signals.cpu.history),
   };
 }

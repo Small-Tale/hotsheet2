@@ -210,7 +210,7 @@ export const demoCatalog: DemoCategory[] = [
           cataloged('glance-sparkline'),
           cataloged('cpu-core-meter'),
           cataloged('grid-sidebar-gauges', ['glance-gauge']),
-          cataloged('host-gauges', ['gauge', 'glance-sparkline', 'list', 'row', 'text']),
+          cataloged('host-gauges', ['gauge', 'cpu-core-meter', 'glance-sparkline', 'list', 'row', 'text']),
           cataloged('standby-screen', ['glance-gauge']),
           cataloged('away-digest-dialog', ['surface-scaffold', 'button', 'list', 'text', 'row']),
           cataloged('repository-size', ['state-banner', 'value-table', 'badge']),

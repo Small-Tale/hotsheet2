@@ -603,14 +603,18 @@
           "owner": "component",
           "behaviors": [
             "The CPU and memory readings wrap within the available sidebar width.",
-            "Compact Project Live pairs each label and reading inline and keeps a visible caption for remote hosts."
+            "Compact Project Live pairs each label and reading inline and keeps a visible caption for remote hosts.",
+            "The expanded CPU graph uses the live per-core meter when available or the aggregate trend (HS2-H6CKF2)."
           ]
         },
         "layout": { "roles": ["feedback"], "geometry": { "margin": "none", "border": "none", "padding": "none" } }
       },
       "boundaries": { "rootClass": null, "publicClasses": [], "publicTokens": [], "placeableClasses": [] },
       "accessibility": {
-        "obligations": ["Name the server host and each meter; use text for unavailable and stale readings."]
+        "obligations": [
+          "Name the server host and each meter; use text for unavailable and stale readings.",
+          "Keep the aggregate CPU reading visible when the graph shows the named per-core readings."
+        ]
       },
       "diagnostics": [],
       "provenance": {

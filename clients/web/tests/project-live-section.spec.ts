@@ -1366,3 +1366,104 @@ test('a Live CI chip opens its run page without toggling Live (HS2-P46CQ5)', asy
     await fixture.stop(page);
   }
 });
+
+test('HS2-H6CKF2 expands the selected remote CPU graph and keeps the aggregate reading', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  let endLiveFrame = () => {};
+  const frameUnavailable = new Promise<void>((resolve) => {
+    endLiveFrame = resolve;
+  });
+  try {
+    const now = Date.now();
+    const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', server.checkoutId);
+    const remotePath = `/__hotsheet/project-api/${encodeURIComponent(remoteId)}`;
+    const snapshot = demoHostHealth('normal');
+    snapshot.host.name = 'Remote build host';
+    snapshot.sampled_at = new Date(now).toISOString();
+    snapshot.valid_until_ms = now + 60_000;
+    snapshot.signals.cpu.busy_percent = 18;
+    snapshot.signals.memory.available_bytes = 16 * 1024 ** 3;
+    snapshot.signals.memory.total_bytes = 32 * 1024 ** 3;
+    snapshot.signals.cpu.history = {
+      bucket_seconds: 300,
+      ends_at: snapshot.sampled_at,
+      average_percent: [20, 31, 18],
+    };
+    const cores = Array.from({ length: 8 }, () => [0, 100, 35, 41]).flat();
+
+    await page.clock.setFixedTime(now);
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openProject(
+      page,
+      server,
+      async () => {
+        await page.route(`**${remotePath}/host-health`, (route) => route.fulfill({ json: snapshot }));
+        await page.route(`**${remotePath}/host-health/cpu*`, async (route) => {
+          const after = new URL(route.request().url()).searchParams.get('after');
+          if (after === '1') await frameUnavailable;
+          else if (after !== null) return;
+          const live = after === null;
+          await route
+            .fulfill({
+              json: {
+                seq: live ? 1 : 2,
+                status: live ? 'live' : 'unavailable',
+                busy_percent: live ? 44 : null,
+                core_percent: live ? cores : [],
+                sampled_at: live ? snapshot.sampled_at : null,
+                interval_ms: 2_000,
+              },
+            })
+            .catch(() => undefined);
+        });
+      },
+      remoteId,
+    );
+
+    const live = page
+      .locator('section[aria-label="Project sidebar"]')
+      .first()
+      .locator('[data-component="project-live-section"]');
+    const host = live.getByRole('region', { name: 'Server Host: Remote build host' });
+    const cpu = host.getByRole('meter', { name: 'CPU' });
+    const memory = host.getByRole('meter', { name: 'Memory' });
+    const coreMeter = host.getByRole('img', { name: /^32 cores: core 1 0%, core 2 100%/ });
+    const trend = host.getByRole('img', { name: 'Recent CPU usage, percent' });
+    await expect(cpu).toHaveAttribute('aria-valuenow', '44');
+    await expect(memory).toHaveAttribute('aria-valuenow', '50');
+    await expect(coreMeter).toHaveCount(0);
+    await expect(trend).toHaveCount(0);
+    await host.screenshot({ path: testInfo.outputPath('hs2-h6ckf2-compact.png') });
+
+    await live.getByRole('button', { name: /^Show live details\. / }).click();
+    await expect(coreMeter).toBeVisible();
+    await expect(trend).toHaveCount(0);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1280, 760, 390, 1280].entries()) {
+        await showProjectSidebarAt(page, width);
+        await expect(coreMeter).toBeVisible();
+        await expect(cpu).toHaveAttribute('aria-valuenow', '44');
+        await expect(memory).toHaveAttribute('aria-valuenow', '50');
+        expect(await host.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        await host.screenshot({ path: testInfo.outputPath(`hs2-h6ckf2-cores-${scheme}-${step}-${width}.png`) });
+      }
+    }
+
+    endLiveFrame();
+    await expect(coreMeter).toHaveCount(0);
+    await expect(trend).toBeVisible();
+    await expect(cpu).toHaveAttribute('aria-valuenow', '18');
+    await host.screenshot({ path: testInfo.outputPath('hs2-h6ckf2-aggregate-fallback.png') });
+    await live.getByRole('button', { name: /^Show compact live summary\. / }).click();
+    await expect(trend).toHaveCount(0);
+    await expect(cpu).toHaveAttribute('aria-valuenow', '18');
+  } finally {
+    endLiveFrame();
+    await server.stop(page);
+  }
+});

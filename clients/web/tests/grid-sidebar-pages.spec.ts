@@ -194,6 +194,11 @@ test('HS2-EQFKM2 the Workspace Grid Gauges page names the selected project host'
     snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
     snapshot.signals.memory.available_bytes = 32 * gib;
     snapshot.signals.memory.total_bytes = 32 * gib;
+    snapshot.signals.cpu.history = {
+      bucket_seconds: 300,
+      ends_at: snapshot.sampled_at,
+      average_percent: [12, 14, 17],
+    };
     await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
     await page.route('**/host-health/cpu*', (route) =>
       route.fulfill({
@@ -212,6 +217,8 @@ test('HS2-EQFKM2 the Workspace Grid Gauges page names the selected project host'
   await expect(host).toHaveCount(0);
   await pager.getByRole('tab', { name: 'Gauges' }).click();
   await expect(host.getByRole('meter', { name: 'Memory' })).toHaveAttribute('aria-valuenow', '0');
+  await expect(host.getByRole('img', { name: 'Recent CPU usage, percent' })).toBeVisible();
+  await expect(host.locator('[data-component="cpu-core-meter"]')).toHaveCount(0);
   await host.screenshot({ path: testInfo.outputPath('hs2-eqfkm2-workspace-grid-gauges.png') });
   await pager.getByRole('tab', { name: 'Triage' }).click();
   await expect(host).toHaveCount(0);

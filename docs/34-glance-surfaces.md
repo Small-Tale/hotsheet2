@@ -330,6 +330,11 @@ The Gauges page also shows the same CPU and memory row for the server hosting th
 (HS2-EQFKM2). It identifies that host above the project activity groups, which continue to show
 per-project and All Projects work metrics.
 
+The expanded Project Live and Grid Gauges CPU graphs show per-core busy percentages when the
+selected host supplies a fresh frame (HS2-H6CKF2). Both keep the aggregate CPU reading visible and
+use its recent history graph when per-core values are unavailable. Compact Project Live keeps its
+aggregate CPU glance.
+
 ## 34.8 Stats Right now (HS2-ERTNJ7, HS2-NS0AYR, HS2-9AN4DN shipped; HS2-DTAVQA partial)
 
 A **Right now** section above the existing "Ticket flow and usage" on the Stats page, approved as

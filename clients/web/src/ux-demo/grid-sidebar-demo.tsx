@@ -140,6 +140,9 @@ export function TerminalOperationsSidebarDemo() {
 function HostGaugesDemo() {
   return (
     <>
+      <CatalogExample label="Per-Core Readings" viewport={{ width: 'sidebar' }}>
+        <HostGauges readings={{ ...hostGaugeDemoReadings, cpuCores: [12, 81, 64, 46, 0, 35, 18, 82] }} showTrend />
+      </CatalogExample>
       <CatalogExample label="Current Readings" viewport={{ width: 'sidebar' }}>
         <HostGauges readings={hostGaugeDemoReadings} showTrend />
       </CatalogExample>
