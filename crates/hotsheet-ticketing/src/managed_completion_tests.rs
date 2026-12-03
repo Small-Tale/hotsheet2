@@ -725,6 +725,223 @@ fn commit(path: &Path, outcome: &str) -> String {
 }
 
 #[test]
+fn hs2_mrcxpx_sync_pulls_a_canonical_receipt_and_keeps_stale_completion_local() {
+    use crate::{FsStore, ManagedCompletionMode, StoreMetadata, SyncReport, ops, sync_once};
+
+    let fixture = Fixture::new();
+    let stale = fixture.owner.repository();
+    let canonical = fixture.successor.repository();
+    let mut metadata = StoreMetadata::new("HS");
+    metadata.managed_completion = Some(ManagedCompletionMode::CooperativeGit);
+    let store = FsStore::init(canonical, &metadata)
+        .unwrap()
+        .with_deferred_push();
+    assert!(store.autocommit("Synthetic managed policy").unwrap());
+    let base = command(canonical, &["rev-parse", "HEAD"]);
+    command(canonical, &["push", "-q", "origin", "HEAD:main"]);
+    let fresh = fixture._root.path().join("fresh");
+    command(
+        fixture._root.path(),
+        &[
+            "clone",
+            "-q",
+            "--no-local",
+            fixture.remote.to_str().unwrap(),
+            fresh.to_str().unwrap(),
+        ],
+    );
+    command(&fresh, &["config", "user.name", "Synthetic"]);
+    command(
+        &fresh,
+        &["config", "user.email", "synthetic@example.invalid"],
+    );
+    let diverged = fixture._root.path().join("diverged");
+    command(
+        fixture._root.path(),
+        &[
+            "clone",
+            "-q",
+            "--no-local",
+            fixture.remote.to_str().unwrap(),
+            diverged.to_str().unwrap(),
+        ],
+    );
+    crate::sync::tests::identity(&diverged);
+    let pending = FsStore::open(&diverged).unwrap().with_deferred_push();
+    let ordinary_id = Ulid::new();
+    ops::create(
+        &pending,
+        ordinary_id,
+        "HS",
+        Timestamp::new("2026-01-02T00:00:00Z"),
+        ops::NewTicket {
+            title: "Ordinary offline preparation".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let stale_path = stale.join(&fixture.ticket_path);
+    let stale_bytes = std::fs::read(&stale_path).unwrap();
+    let mut legitimate = parse_file(std::str::from_utf8(&stale_bytes).unwrap()).unwrap();
+    legitimate.title = "Canonical synthetic completion".into();
+    write_fixture(
+        canonical,
+        &fixture.ticket_path,
+        &to_file_string(&legitimate),
+    );
+    let completed = commit(canonical, "Trusted synthetic completion");
+    let request = CompletionRequest {
+        branch_base: base,
+        completed_ticket: completed.clone(),
+        ..fixture.request.clone()
+    };
+    let authority = CompletionStore::new(&fixture.successor, BRANCH).unwrap();
+    authority.reserve(&request, || EXPIRY - 1).unwrap();
+    let receipt = authority
+        .finalize(request.owner, request.operation)
+        .unwrap();
+    let confirmed = fixture.snapshot();
+
+    assert_eq!(sync_once(stale), SyncReport::Rejected);
+    assert_eq!(std::fs::read(&stale_path).unwrap(), stale_bytes);
+    assert_eq!(fixture.snapshot(), confirmed);
+    assert_eq!(
+        sync_once(&fresh),
+        SyncReport::Synced {
+            pulled: true,
+            pushed: false
+        }
+    );
+    assert_eq!(fixture.snapshot(), confirmed);
+    let fresh_claims = GitRefCas::new(&fresh, "origin");
+    let fresh_authority = CompletionStore::new(&fresh_claims, BRANCH).unwrap();
+    assert_eq!(
+        fresh_authority.receipt(request.operation).unwrap(),
+        Some(receipt.clone())
+    );
+    assert_eq!(command(&fresh, &["rev-parse", "HEAD"]), completed);
+    assert_eq!(
+        sync_once(&diverged),
+        SyncReport::Synced {
+            pulled: true,
+            pushed: true
+        }
+    );
+    assert_eq!(
+        pending.read_ticket(&request.ticket).unwrap().status,
+        Status::Completed
+    );
+    assert_eq!(
+        pending.read_ticket(&ordinary_id).unwrap().status,
+        Status::NotStarted
+    );
+    assert_eq!(
+        fresh_authority.receipt(request.operation).unwrap(),
+        Some(receipt.clone())
+    );
+    command(&fresh, &["pull", "-q", "--ff-only"]);
+    command(canonical, &["pull", "-q", "--ff-only"]);
+    let reviewed_base = command(&fresh, &["rev-parse", "HEAD"]);
+    let local = FsStore::open(&fresh).unwrap().with_deferred_push();
+    let updated = ops::update(
+        &local,
+        &request.ticket,
+        Timestamp::new("2026-01-02T00:00:00Z"),
+        ops::TicketPatch {
+            title: Some("Ordinary synthetic edit".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(updated.status, Status::Completed);
+    // A custom fetch mapping can rename the tracking ref. Keep a second
+    // remote branch at the same old SHA so a misdirected lease could succeed.
+    command(
+        &fixture.remote,
+        &["update-ref", "refs/heads/renamed", &reviewed_base],
+    );
+    let decoy = fixture._root.path().join("decoy.git");
+    command(
+        fixture._root.path(),
+        &[
+            "clone",
+            "-q",
+            "--mirror",
+            fixture.remote.to_str().unwrap(),
+            decoy.to_str().unwrap(),
+        ],
+    );
+    let raw = "file:///synthetic-managed-alias";
+    command(&fresh, &["remote", "set-url", "origin", raw]);
+    command(&fresh, &["remote", "set-url", "--push", "origin", raw]);
+    command(
+        &fresh,
+        &[
+            "config",
+            &format!("url.{}.insteadOf", fixture.remote.display()),
+            raw,
+        ],
+    );
+    command(
+        &fresh,
+        &[
+            "config",
+            &format!("url.{}.insteadOf", decoy.display()),
+            fixture.remote.to_str().unwrap(),
+        ],
+    );
+    command(
+        &fresh,
+        &[
+            "config",
+            &format!("url.{}.pushInsteadOf", decoy.display()),
+            raw,
+        ],
+    );
+    command(
+        &fresh,
+        &[
+            "config",
+            "remote.origin.fetch",
+            "refs/heads/main:refs/remotes/origin/renamed",
+        ],
+    );
+    command(&fresh, &["fetch", "--quiet"]);
+    assert_eq!(
+        command(&fresh, &["rev-parse", "--symbolic-full-name", "@{u}"]),
+        "refs/remotes/origin/renamed"
+    );
+    let reviewed = crate::sync_managed::prepare_push(&fresh).unwrap().unwrap();
+    write_fixture(canonical, "synthetic-setting.txt", "ordinary peer update\n");
+    let advanced = commit(canonical, "Ordinary peer update");
+    command(canonical, &["push", "-q", "origin", "HEAD:main"]);
+    assert!(!reviewed.push(&fresh).ok);
+    assert_eq!(command(&fixture.remote, &["rev-parse", BRANCH]), advanced);
+    assert_eq!(command(&decoy, &["rev-parse", BRANCH]), reviewed_base);
+    assert_eq!(
+        command(&fixture.remote, &["rev-parse", "refs/heads/renamed"]),
+        reviewed_base
+    );
+    assert_eq!(
+        sync_once(&fresh),
+        SyncReport::Synced {
+            pulled: true,
+            pushed: true
+        }
+    );
+    assert_eq!(
+        fresh_authority.receipt(request.operation).unwrap(),
+        Some(receipt)
+    );
+    assert_eq!(
+        command(&fixture.remote, &["rev-parse", "refs/heads/renamed"]),
+        reviewed_base
+    );
+    assert_eq!(command(&decoy, &["rev-parse", BRANCH]), reviewed_base);
+}
+
+#[test]
 fn hs2_7j9j01_a_live_reservation_survives_expiry_and_recovers_once() {
     let fixture = Fixture::new();
     let store = fixture.store();

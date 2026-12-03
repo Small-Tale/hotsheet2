@@ -1576,6 +1576,19 @@ stale branch and owner, refusal without atomic push, exact terminal ticket
 validation, cancellation, and repeat receipt recovery in a fresh clone. Exact
 publication and covering CI checks through the serial integrator are tracked in
 HS2-RZ7DB9. Staged and batch projection coverage is tracked in HS2-Q0SN8S.
+HS2-MRCXPX checks managed Trash, Archive, restore and direct/provider Move
+refusals against real local Git stores. The refused routes preserve ticket
+bytes, branch refs, the shared claim and destination contents. Ordinary Copy
+and restoration to an open state remain covered. HTTP and serverless MCP
+assert the typed lifecycle conflict.
+The sync witness retains a stale pre-opt-in completion locally, fast-forwards
+a fresh clone to the actual canonical receipt, and retains an unrelated offline
+edit across receipt replay. It rejects a pinned push after its expected branch
+moves. The renamed tracking branch and chained URL rewrite do not redirect
+publication to their decoys. A late dirty terminal write refuses under the
+replay lock, and an unfinished managed merge stays paused. A real shallow
+clone or a local graft file leaves the managed publication candidate and
+remote branch untouched.
 The HS2-RZ7DB9 serial preparation witness in the same suite checks exact registry
 binding, claim and confidence refusal, isolated single-ticket Git object creation,
 and receipt recovery in a fresh clone through Verified and reopen transitions.

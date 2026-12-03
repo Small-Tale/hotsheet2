@@ -1580,6 +1580,12 @@ cleanup. `managed_completion_serial.rs` binds the registered Git ticket source,
 prepares an isolated terminal Git object and checks whether a historical receipt
 still covers the current completion cycle. The runnable serial integration entry
 point and code-publication proof binding are tracked in HS2-RZ7DB9.
+`ops.rs` guards ordinary lifecycle changes to managed tickets.
+`provider.rs` checks source retirement before a provider Move may create a
+destination (HS2-MRCXPX).
+`sync_managed.rs` checks outgoing original Git objects and pins the fast-forward
+publication to the reviewed branch and commit. Headless managed commits leave
+remote publication to that sync path.
 `managed_publication.rs` independently reads the reviewed code origin, immutable
 ticket intent, exact CI run and prepared owner acquisition. The cross-language
 handover fixture is in `managed_handover_tests.rs` (HS2-YDF0P6, HS2-P0G8XN).

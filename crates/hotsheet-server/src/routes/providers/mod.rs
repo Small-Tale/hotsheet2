@@ -25,11 +25,10 @@ use axum::http::StatusCode;
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::MergeKey;
-use hotsheet_ticketing::ops::OpError;
 use hotsheet_ticketing::wire::ApiAttachment;
 use hotsheet_ticketing::{
-    ApiTicket, FsStore, GitProvider, MANAGED_COMPLETION_REQUIRED, ProviderConnection,
-    ProviderError, ProviderRegistry, StoreError, TicketQuery, TicketRef,
+    ApiTicket, FsStore, GitProvider, ProviderConnection, ProviderError, ProviderRegistry,
+    TicketQuery, TicketRef, TransferError,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -1248,20 +1247,19 @@ pub(crate) async fn copy_provider_attachment(
 }
 
 pub(crate) fn provider_transfer_error(error: impl std::fmt::Display + 'static) -> ApiError {
-    let provider = (&error as &dyn std::any::Any).downcast_ref::<ProviderError>();
+    let typed = &error as &dyn std::any::Any;
+    let provider = typed.downcast_ref::<ProviderError>();
+    let managed_code = provider
+        .and_then(ProviderError::managed_lifecycle_code)
+        .or_else(|| {
+            typed
+                .downcast_ref::<TransferError>()
+                .and_then(TransferError::managed_lifecycle_code)
+        });
     if provider.is_some_and(ProviderError::is_changed_since_read) {
         ApiError::ticket_changed(error.to_string())
-    } else if matches!(
-        provider,
-        Some(
-            ProviderError::Store(StoreError::ManagedCompletionRequired { .. })
-                | ProviderError::Operation(OpError::Store(
-                    StoreError::ManagedCompletionRequired { .. }
-                ))
-        )
-    ) {
-        ApiError::new(StatusCode::CONFLICT, error.to_string())
-            .with_code(MANAGED_COMPLETION_REQUIRED)
+    } else if let Some(code) = managed_code {
+        ApiError::new(StatusCode::CONFLICT, error.to_string()).with_code(code)
     } else {
         ApiError::new(StatusCode::CONFLICT, error.to_string())
     }
@@ -1273,7 +1271,9 @@ mod tests {
     use crate::api_error::TICKET_CHANGED_CODE;
     use axum::response::IntoResponse;
     use hotsheet_ticketing::ProviderError;
+    use hotsheet_ticketing::ops::OpError;
     use hotsheet_ticketing::provider::{ISSUE_CHANGED_SINCE_READ, TICKET_CHANGED_SINCE_READ};
+    use hotsheet_ticketing::{MANAGED_COMPLETION_REQUIRED, StoreError};
 
     #[tokio::test]
     async fn hs2_rz7db9_direct_and_provider_completion_refusals_are_typed_conflicts() {
@@ -1288,6 +1288,22 @@ mod tests {
             let (status, body) = rendered(error).await;
             assert_eq!(status, StatusCode::CONFLICT);
             assert_eq!(body["code"], MANAGED_COMPLETION_REQUIRED);
+        }
+    }
+
+    #[tokio::test]
+    async fn hs2_mrcxpx_lifecycle_and_provider_move_refusals_are_typed_conflicts() {
+        let refusal = || StoreError::ManagedLifecycleUnsupported {
+            slug: "HS-SYNTH".into(),
+        };
+        for error in [
+            ApiError::from(refusal()),
+            provider_transfer_error(ProviderError::Store(refusal())),
+            provider_transfer_error(TransferError::Provider(ProviderError::Store(refusal()))),
+        ] {
+            let (status, body) = rendered(error).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            assert_eq!(body["code"], "managed_lifecycle_unsupported");
         }
     }
 

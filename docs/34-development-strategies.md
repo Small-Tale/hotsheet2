@@ -49,6 +49,27 @@ reserved completion can finish after the claim's lease expires. The legacy
 expiry sweep preserves the reserved marker. Renewal of the same claim attempt
 keeps the reservation and a replacement claim fences it.
 
+For an opted-in store, ordinary lifecycle actions cannot move an open ticket
+into Archive, Trash or a moved tombstone. Restoring a legacy Trash ticket to
+an open status remains available. A restore into Completed or Verified
+requires canonical completion. Identity-preserving moves require both Git
+stores to support ordinary lifecycle changes. A provider Move refuses a
+managed source before creating a destination ticket. Explicit Copy still
+creates a fresh open ticket with source provenance (HS2-MRCXPX).
+
+Managed headless edits commit locally and leave publication to sync. Sync
+reviews every outgoing commit before replaying diverged work and again
+before pushing. Review requires complete Git history with no local grafts.
+It refuses unauthorized terminal transitions, hard removals
+and changes to the established managed store identity or policy. It keeps
+refused local commits available for recovery. A clean clone can pull the
+canonical ticket change and recover its receipt from the remote. Ordinary
+approved edits can publish as an exact fast-forward of the tracked origin branch. Initial
+managed setup needs an established canonical branch. Sync uses the configured
+origin branch when its local tracking ref has a different name. An unfinished
+managed merge or rebase stays paused for review. Raw Git and writable older
+clients remain subject to the receiver policy for rollout.
+
 An incoming owner first prepares a pending ticket epoch to fence the previous
 owner. The integration caller verifies the code-owner transfer before activating
 that epoch. Finalization compares and advances the current epoch and canonical

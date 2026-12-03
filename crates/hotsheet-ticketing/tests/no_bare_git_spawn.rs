@@ -407,6 +407,14 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         "cwd=1",
         Verdict::Safe("git::command_in(): bare `git` without a PATH change"),
     ),
+    (
+        // HS2-MRCXPX: only Git config indices vary. The two prefixes are fixed.
+        "hotsheet-ticketing/src/sync_managed.rs",
+        "env_dynamic=2",
+        Verdict::Safe(
+            "git::command_in(): GIT_CONFIG_KEY and GIT_CONFIG_VALUE only, with unchanged PATH",
+        ),
+    ),
 ];
 
 /// Fork-trigger counts of compacted production `text`, as `name=count` sorted by name.

@@ -989,6 +989,13 @@ pub fn update_if<E: From<StoreError>>(
         precondition(&t)?;
         if matches!(patch.status, Some(Status::Completed | Status::Verified)) {
             guard_ordinary_completion(store, &t)?;
+        } else if is_open(&t)
+            && matches!(
+                patch.status,
+                Some(Status::Deleted | Status::Archive | Status::Moved)
+            )
+        {
+            guard_ordinary_retirement(store, &t)?;
         }
         let before = t.clone();
         let previous_phase = t.started_phase;
@@ -1138,12 +1145,23 @@ pub(crate) fn prepare_completed_status(
 
 /// Read policy under the caller's ticket transaction, before changing the ticket or its claim.
 fn guard_ordinary_completion(store: &FsStore, ticket: &Ticket) -> Result<(), StoreError> {
-    if matches!(
-        ticket.status,
-        Status::NotStarted | Status::Started | Status::Backlog
-    ) && store.metadata()?.managed_completion == Some(ManagedCompletionMode::CooperativeGit)
+    if !matches!(ticket.status, Status::Completed | Status::Verified)
+        && store.metadata()?.managed_completion == Some(ManagedCompletionMode::CooperativeGit)
     {
         return Err(StoreError::ManagedCompletionRequired {
+            slug: ticket.slug.clone(),
+        });
+    }
+    Ok(())
+}
+
+/// Managed authority cannot be hidden or moved through an ordinary transfer.
+pub(crate) fn guard_ordinary_retirement(
+    store: &FsStore,
+    ticket: &Ticket,
+) -> Result<(), StoreError> {
+    if store.metadata()?.managed_completion == Some(ManagedCompletionMode::CooperativeGit) {
+        return Err(StoreError::ManagedLifecycleUnsupported {
             slug: ticket.slug.clone(),
         });
     }
@@ -1646,7 +1664,11 @@ fn purge_trash_locked(
 ) -> Result<Vec<Ticket>, OpError> {
     let mut purged = Vec::new();
     let mut paths = Vec::new();
-    for ticket in trash_due_for_purge(store, now, retention_days)? {
+    let candidates = trash_due_for_purge(store, now, retention_days)?;
+    if let Some(first) = candidates.first() {
+        guard_ordinary_retirement(store, first)?;
+    }
+    for ticket in candidates {
         let file = store.ticket_path(&ticket.id);
         let attachments = store.attachment_dir(&ticket.id);
         std::fs::remove_file(&file).map_err(StoreError::from)?;
@@ -2863,6 +2885,8 @@ pub fn move_ticket(
 ) -> Result<MoveOutcome, OpError> {
     src.with_store_pair_transaction(dest, || {
         let orig = src.read_ticket(id)?;
+        guard_ordinary_retirement(src, &orig)?;
+        guard_ordinary_retirement(dest, &orig)?;
         let dest_prefix = dest.metadata()?.ticket_prefix;
 
         // Destination: same ULID, destination slug; it's the live instance.

@@ -296,6 +296,140 @@ fn hs2_rz7db9_ordinary_completion_preserves_the_shared_claim_and_ticket() {
 }
 
 #[test]
+fn hs2_mrcxpx_refused_lifecycle_changes_preserve_store_refs_and_the_shared_claim() {
+    use crate::{GitProvider, ProviderRegistry, TicketRef, copy_between, move_between};
+
+    let f = fleet(3, OfflinePolicy::FailClosed);
+    let [claimed, completed_trash, open_trash] = f.tickets.as_slice() else {
+        panic!("expected three synthetic tickets");
+    };
+    let update_status = |id, status| {
+        ops::update(
+            &f.a,
+            id,
+            now(),
+            ops::TicketPatch {
+                status: Some(status),
+                ..Default::default()
+            },
+        )
+    };
+    update_status(completed_trash, Status::Completed).unwrap();
+    update_status(completed_trash, Status::Deleted).unwrap();
+    update_status(open_trash, Status::Deleted).unwrap();
+    let mut metadata = f.a.metadata().unwrap();
+    metadata.managed_completion = Some(ManagedCompletionMode::CooperativeGit);
+    FsStore::init(f.a.root(), &metadata).unwrap();
+    f.a.autocommit_paths(
+        "Record synthetic managed mode",
+        &[f.a.root().join(STORE_METADATA_FILE)],
+    )
+    .unwrap();
+    git(f.a.root(), &["push", "-q", "origin", "main"]);
+    claim(&f.a, claimed, "worker-a").unwrap();
+
+    let other = tempfile::tempdir().unwrap();
+    let destination = FsStore::init(other.path(), &StoreMetadata::new("DST")).unwrap();
+    let before_ticket = std::fs::read(f.a.ticket_path(claimed)).unwrap();
+    let before_head = git(f.a.root(), &["rev-parse", "HEAD"]);
+    let refs_before = git(
+        &f.bare,
+        &["for-each-ref", "--format=%(refname) %(objectname)"],
+    );
+    for next in [Status::Deleted, Status::Archive, Status::Moved] {
+        assert!(matches!(
+            update_status(claimed, next),
+            Err(StoreError::ManagedLifecycleUnsupported { .. })
+        ));
+    }
+    assert!(matches!(
+        ops::restore(&f.a, completed_trash, now()),
+        Err(OpError::Store(StoreError::ManagedCompletionRequired { .. }))
+    ));
+    assert!(matches!(
+        ops::purge_trash(&f.a, &now().plus_minutes(1), 0),
+        Err(OpError::Store(
+            StoreError::ManagedLifecycleUnsupported { .. }
+        ))
+    ));
+    assert_eq!(
+        f.a.read_ticket(completed_trash).unwrap().status,
+        Status::Deleted
+    );
+    assert_eq!(f.a.read_ticket(open_trash).unwrap().status, Status::Deleted);
+    assert!(matches!(
+        ops::move_ticket(&f.a, &destination, claimed, "synthetic-destination", now()),
+        Err(OpError::Store(
+            StoreError::ManagedLifecycleUnsupported { .. }
+        ))
+    ));
+    let registry = ProviderRegistry::default();
+    registry
+        .register(Arc::new(GitProvider::new("managed", f.a.clone())))
+        .unwrap();
+    registry
+        .register(Arc::new(GitProvider::new(
+            "destination",
+            destination.clone(),
+        )))
+        .unwrap();
+    let source = TicketRef {
+        connection_id: "managed".into(),
+        native_id: claimed.to_string(),
+    };
+    let refusal = move_between(
+        &registry,
+        source.clone(),
+        "destination",
+        "synthetic-move",
+        now(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        refusal.managed_lifecycle_code(),
+        Some("managed_lifecycle_unsupported")
+    );
+    assert!(destination.list_tickets().unwrap().is_empty());
+    assert_eq!(
+        std::fs::read(f.a.ticket_path(claimed)).unwrap(),
+        before_ticket
+    );
+    assert_eq!(git(f.a.root(), &["rev-parse", "HEAD"]), before_head);
+    assert_eq!(
+        git(
+            &f.bare,
+            &["for-each-ref", "--format=%(refname) %(objectname)"]
+        ),
+        refs_before
+    );
+
+    let copied = ops::copy_ticket(&f.a, &destination, claimed, Ulid::new(), now()).unwrap();
+    assert_eq!(copied.status, Status::NotStarted);
+    assert_eq!(copied.copied_from, Some(*claimed));
+    assert!(copied.claimed_by.is_none());
+    assert!(matches!(
+        ops::move_ticket(&destination, &f.a, &copied.id, "synthetic-managed", now()),
+        Err(OpError::Store(
+            StoreError::ManagedLifecycleUnsupported { .. }
+        ))
+    ));
+    assert!(!f.a.ticket_path(&copied.id).exists());
+    assert_eq!(destination.read_ticket(&copied.id).unwrap(), copied);
+    let provider_copy =
+        copy_between(&registry, source, "destination", "synthetic-copy", now()).unwrap();
+    assert!(!provider_copy.moved);
+    assert_eq!(destination.list_tickets().unwrap().len(), 2);
+    assert_eq!(
+        ops::restore(&f.a, open_trash, now()).unwrap().status,
+        Status::NotStarted
+    );
+    assert_eq!(
+        f.a.read_ticket(claimed).unwrap().claimed_by.as_deref(),
+        Some("worker-a")
+    );
+}
+
+#[test]
 fn hs2_wjf0d8_concurrent_claims_from_two_clones_have_exactly_one_winner() {
     let f = fleet(4, OfflinePolicy::FailClosed);
     for id in &f.tickets {

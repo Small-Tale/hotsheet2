@@ -268,6 +268,10 @@ pub enum StoreError {
         "{MANAGED_COMPLETION_REQUIRED}: {slug} requires verified serial completion on its canonical Git store"
     )]
     ManagedCompletionRequired { slug: String },
+    #[error(
+        "{MANAGED_LIFECYCLE_UNSUPPORTED}: this lifecycle operation is unavailable for managed ticket {slug}"
+    )]
+    ManagedLifecycleUnsupported { slug: String },
     /// HS2-K6KG1T: a started phase was requested for a ticket that is not Started.
     #[error(
         "{slug} is {status}, not Started, so it has no started phase. Set the status to started in the same edit, or claim it, which starts it."
@@ -351,8 +355,18 @@ pub enum StoreError {
 
 /// Stable refusal for ordinary writes to a managed store's completion state.
 pub const MANAGED_COMPLETION_REQUIRED: &str = "managed_completion_required";
+const MANAGED_LIFECYCLE_UNSUPPORTED: &str = "managed_lifecycle_unsupported";
 
 impl StoreError {
+    /// Stable error code for a refusal from the managed ticket authority.
+    pub fn managed_lifecycle_code(&self) -> Option<&'static str> {
+        match self {
+            Self::ManagedCompletionRequired { .. } => Some(MANAGED_COMPLETION_REQUIRED),
+            Self::ManagedLifecycleUnsupported { .. } => Some(MANAGED_LIFECYCLE_UNSUPPORTED),
+            _ => None,
+        }
+    }
+
     /// Match an underlying filesystem kind regardless of whether the error has
     /// path/operation context attached.
     pub fn is_io_kind(&self, kind: std::io::ErrorKind) -> bool {
@@ -1175,6 +1189,9 @@ impl FsStore {
             // process also asks a running host to sync this store (see
             // [`take_headless_published_stores`]).
             record_headless_published_store(&self.root);
+            if crate::sync_managed::requires_guarded_sync(&self.root) {
+                return Ok(true);
+            }
             if let Ok(mut child) = crate::git::command()
                 .arg("-C")
                 .arg(&self.root)

@@ -4404,7 +4404,16 @@ mod core_backend {
                             (self.now)(),
                         )
                     }
-                    .map_err(|e| bad_request(e.to_string()))?;
+                    .map_err(|error| {
+                        if error.managed_lifecycle_code().is_some() {
+                            BackendError {
+                                status: Some(409),
+                                message: error.to_string(),
+                            }
+                        } else {
+                            bad_request(error.to_string())
+                        }
+                    })?;
                     Ok(to_value(&outcome))
                 }
                 "POST" if release_id(path).is_some() => {
@@ -4982,7 +4991,8 @@ mod core_backend {
             | StoreError::GroupRegistryRequired(_)
             | StoreError::MilestoneLink(_)
             | StoreError::InvalidNoteKindEdit => 400,
-            StoreError::Admission(_) | StoreError::ManagedCompletionRequired { .. } => 409,
+            StoreError::Admission(_) => 409,
+            error if error.managed_lifecycle_code().is_some() => 409,
             error if error.is_io_kind(std::io::ErrorKind::NotFound) => 404,
             _ => 500,
         };
@@ -6546,6 +6556,51 @@ mod tests {
             assert!(error.message.contains(MANAGED_COMPLETION_REQUIRED));
         }
         assert_eq!(store.read_ticket(&native_id).unwrap(), before);
+    }
+
+    #[test]
+    fn hs2_mrcxpx_managed_lifecycle_and_move_are_serverless_conflicts_before_writes() {
+        let source_root = tempfile::tempdir().unwrap();
+        let mut metadata = StoreMetadata::new("HS");
+        metadata.managed_completion =
+            Some(hotsheet_ticketing::ManagedCompletionMode::CooperativeGit);
+        let source = FsStore::init_git(source_root.path(), &metadata).unwrap();
+        let backend = CoreBackend::new(source.clone());
+        let created = call(
+            &backend,
+            "hotsheet_create",
+            json!({"title": "Synthetic managed ticket"}),
+        );
+        let id = created["id"].as_str().unwrap();
+        let native_id = Ulid::from_string(id).unwrap();
+        let before = source.read_ticket(&native_id).unwrap();
+        let destination_root = tempfile::tempdir().unwrap();
+        let destination =
+            FsStore::init_git(destination_root.path(), &StoreMetadata::new("DS")).unwrap();
+        for (method, path, body) in [
+            (
+                "PATCH",
+                format!("/tickets/{id}"),
+                json!({"status": "deleted"}),
+            ),
+            (
+                "POST",
+                "/provider-transfers/move".into(),
+                json!({
+                    "source": {"connection_id": hotsheet_ticketing::git_connection_id(&source), "native_id": id},
+                    "destination_connection": hotsheet_ticketing::git_connection_id(&destination),
+                    "destination_locator": destination.root(),
+                    "operation_id": "synthetic-managed-move",
+                    "confirm": true,
+                }),
+            ),
+        ] {
+            let error = backend.send(method, &path, &body).unwrap_err();
+            assert_eq!(error.status, Some(409));
+            assert!(error.message.contains("managed_lifecycle_unsupported"));
+        }
+        assert_eq!(source.read_ticket(&native_id).unwrap(), before);
+        assert!(destination.list_tickets().unwrap().is_empty());
     }
 
     /// A renew reports `eta_expired` against the backend's own clock (HS2-DQQ0AX): false

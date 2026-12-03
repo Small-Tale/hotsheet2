@@ -49,7 +49,7 @@
 
 use std::io::Write as _;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use crate::store::{lock_git_transaction, lock_history_sync};
 use crate::sync_health::{
@@ -309,6 +309,12 @@ fn cycle_steps(
         // rebase or merge. HS2-QR1K8R: one that needs no judgment is continued first.
         match integration_in_progress(store_path) {
             Some(kind) => {
+                if crate::sync_managed::requires_guarded_sync(store_path) {
+                    return failed(
+                        SyncReport::RebaseInProgress,
+                        "review the unfinished managed Git replay before continuing or aborting it",
+                    );
+                }
                 if let Continued::Stalled { reason } = continue_unfinished(store_path, kind) {
                     return failed(SyncReport::RebaseInProgress, reason);
                 }
@@ -407,6 +413,12 @@ fn exchange(store_path: &Path, limits: SyncLimits) -> Exchange {
     // A raced first publish is reported as such: without an upstream, a retry cannot
     // integrate what the other pusher published.
     if !git_ok(store_path, &["rev-parse", "--verify", "--quiet", "@{u}"]) {
+        if crate::sync_managed::requires_guarded_sync(store_path) {
+            return finished(failed(
+                SyncReport::Rejected,
+                "managed Git sync requires an established canonical origin branch",
+            ));
+        }
         let push = git_run(store_path, &["push", "--quiet", "-u", "origin", "HEAD"]);
         return finished(if push.ok {
             (
@@ -422,7 +434,6 @@ fn exchange(store_path: &Path, limits: SyncLimits) -> Exchange {
     }
 
     let (ahead, behind) = ahead_behind(store_path);
-
     // Integrate incoming commits by replaying local ones onto the upstream (through the
     // merge driver).
     let mut pulled = false;
@@ -444,7 +455,11 @@ fn exchange(store_path: &Path, limits: SyncLimits) -> Exchange {
     if ahead > 0 || pulled {
         let (ahead_now, _) = ahead_behind(store_path);
         if ahead_now > 0 {
-            let push = git_run(store_path, &["push", "--quiet"]);
+            let push = match crate::sync_managed::prepare_push(store_path) {
+                Ok(Some(candidate)) => candidate.push(store_path),
+                Ok(None) => git_run(store_path, &["push", "--quiet"]),
+                Err(error) => return finished(failed(SyncReport::Rejected, error.to_string())),
+            };
             if push.ok {
                 pushed = true;
             } else {
@@ -482,6 +497,8 @@ fn integrate(store_path: &Path, limits: SyncLimits) -> Result<(), (SyncReport, C
         // replay of this cycle ran) commits only once it takes the lock; commit it here
         // so the replay includes it.
         commit_pending_checked(store_path)?;
+        crate::sync_managed::check_replay(store_path)
+            .map_err(|error| failed(SyncReport::Rejected, error.to_string()))?;
         let heads = current_heads(store_path);
         // HS2-ADHFKZ: the same divergence already failed to merge; replaying thousands
         // of local commits again cannot change the answer.
@@ -1328,13 +1345,11 @@ pub(crate) struct GitRun {
 }
 
 pub(crate) fn git_run(root: &Path, args: &[&str]) -> GitRun {
-    match crate::git::command()
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-    {
+    git_run_command(crate::git::command_in(root).args(args))
+}
+
+pub(crate) fn git_run_command(command: &mut Command) -> GitRun {
+    match command.output() {
         Ok(out) => GitRun {
             ok: out.status.success(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -1376,6 +1391,9 @@ mod local_lock_tests;
 mod lock_tests;
 #[cfg(test)]
 mod machine_provider_tests;
+#[cfg(test)]
+#[path = "sync_managed_tests.rs"]
+mod managed_tests;
 #[cfg(test)]
 mod merge_driver_tests;
 #[cfg(test)]

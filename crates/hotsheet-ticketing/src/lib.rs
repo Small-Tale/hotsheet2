@@ -85,6 +85,7 @@ pub mod sync;
 pub mod sync_ai;
 pub mod sync_health;
 pub mod sync_locks;
+mod sync_managed;
 pub mod sync_replay;
 pub mod sync_saved_writes;
 pub mod sync_stale_locks;

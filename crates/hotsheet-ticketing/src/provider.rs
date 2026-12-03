@@ -1204,6 +1204,16 @@ fn expect_token(
 }
 
 impl ProviderError {
+    /// Stable code carried by a managed Git store's lifecycle refusal.
+    pub fn managed_lifecycle_code(&self) -> Option<&'static str> {
+        match self {
+            Self::Store(error) | Self::Operation(OpError::Store(error)) => {
+                error.managed_lifecycle_code()
+            }
+            _ => None,
+        }
+    }
+
     /// A stale `expected_token`, which a client may resolve by re-reading and retrying; every
     /// other conflict is a refusal (HS2-9S8CV1).
     pub fn is_changed_since_read(&self) -> bool {
@@ -1327,6 +1337,10 @@ pub trait TicketProvider: Send + Sync {
     }
     fn find_transfer(&self, operation_id: &str) -> Result<Option<ApiTicket>, ProviderError>;
     fn get(&self, native_id: &str) -> Result<ApiTicket, ProviderError>;
+    /// Validate source retirement before a move creates its destination copy.
+    fn check_source_retirement(&self, _native_id: &str) -> Result<(), ProviderError> {
+        Ok(())
+    }
     fn create(
         &self,
         ctx: MutationContext,
@@ -1925,6 +1939,11 @@ impl TicketProvider for GitProvider {
     fn get(&self, native_id: &str) -> Result<ApiTicket, ProviderError> {
         let ticket = self.ticket(native_id)?;
         Ok(ApiTicket::from_provider(&ticket, &self.connection_id, None))
+    }
+
+    fn check_source_retirement(&self, native_id: &str) -> Result<(), ProviderError> {
+        let ticket = self.ticket(native_id)?;
+        Ok(ops::guard_ordinary_retirement(&self.store, &ticket)?)
     }
 
     fn create(
@@ -2592,6 +2611,16 @@ pub enum TransferError {
     },
 }
 
+impl TransferError {
+    /// Preserve a source authority refusal through the transfer adapters.
+    pub fn managed_lifecycle_code(&self) -> Option<&'static str> {
+        match self {
+            Self::Provider(error) => error.managed_lifecycle_code(),
+            _ => None,
+        }
+    }
+}
+
 /// How a move retires its source once the destination exists (HS2-DAG8P8): close it where
 /// the provider can close, otherwise move it to the provider's Trash (Jira's label-only
 /// Trash, HS2-73Z1R8). Both steps are idempotent, so a retry repeats them safely.
@@ -2933,6 +2962,7 @@ pub fn move_between(
     // operation waits for the first attempt instead of interleaving with it.
     let transfer_lock = registry.transfer_lock(operation_id)?;
     let _guard = transfer_lock.lock_or_recover();
+    source_provider.check_source_retirement(&source.native_id)?;
     let mut outcome = copy_locked(
         registry,
         source.clone(),
