@@ -5201,8 +5201,18 @@ mod stream_proof_tests {
                         && !handle.native_bridge_held()
                 },
             );
-            for ticket in written.lock().unwrap().iter() {
-                assert!(indexed(&entry, ticket), "{} was lost", ticket.title);
+            // HS2-A236JV: the guarantee is that no write around the unproven registration is
+            // lost, so each must reach the index within the same bound. A snapshot right after the
+            // stream went live raced the bridge's catch-up of the last pre-proof write under load.
+            let tickets = written.lock().unwrap().clone();
+            for ticket in &tickets {
+                wait_within_bound(
+                    &format!(
+                        "{} to be indexed, not lost (dropped_probes={dropped_probes})",
+                        ticket.title
+                    ),
+                    || indexed(&entry, ticket),
+                );
             }
             // Two unanswered probes register the directory again.
             assert_eq!(
