@@ -137,6 +137,72 @@ pub struct IsolatedCodexHome {
     daemon_program: Option<String>,
 }
 
+const MCP_CONFIG_PREFIX: &str = "hs2-mcp-";
+/// A config from a build that did not record its owner is kept this long, because a session
+/// started before the upgrade may still read it.
+const UNOWNED_MCP_CONFIG_AGE: std::time::Duration =
+    std::time::Duration::from_secs(7 * 24 * 60 * 60);
+
+#[cfg(unix)]
+fn process_alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 only checks that the process exists; no signal is delivered.
+    let signalled = unsafe { libc::kill(pid, 0) == 0 };
+    signalled || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(not(unix))]
+fn process_alive(_pid: u32) -> bool {
+    // Without a cheap liveness probe, keep every owned config.
+    true
+}
+
+/// Remove launch-scoped Claude MCP configs (`hs2-mcp-<pid>-*.json`) whose owning process is
+/// gone, and owner-less ones from older builds once they are a week old (HS2-3FCV2C). Returns
+/// the removed paths. A file that cannot be read or removed is left alone.
+pub(crate) fn sweep_orphaned_mcp_configs(
+    dir: &Path,
+    alive: impl Fn(u32) -> bool,
+    now: std::time::SystemTime,
+) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut removed = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(rest) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(MCP_CONFIG_PREFIX))
+            .and_then(|rest| rest.strip_suffix(".json"))
+        else {
+            continue;
+        };
+        let owner = rest
+            .split_once('-')
+            .and_then(|(pid, _)| pid.parse::<u32>().ok());
+        let orphaned = match owner {
+            Some(pid) => pid != std::process::id() && !alive(pid),
+            None => entry
+                .metadata()
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= UNOWNED_MCP_CONFIG_AGE),
+        };
+        let path = entry.path();
+        if orphaned
+            && entry.file_type().is_ok_and(|kind| kind.is_file())
+            && std::fs::remove_file(&path).is_ok()
+        {
+            removed.push(path);
+        }
+    }
+    removed
+}
+
 /// Copy Claude's selected MCP config into a launch-scoped file with an explicit
 /// Hot Sheet home. The project config stays portable; the child cannot fall back
 /// to a different machine registry if Claude filters its environment (HS2-2KNVV0).
@@ -167,10 +233,14 @@ pub fn pin_claude_mcp_home(
     );
     env.insert("HOTSHEET_ACTOR_ROLE".into(), "ai".into());
     env.insert("HOTSHEET_ACTOR_ID".into(), actor_id.into());
+    let temp = std::env::temp_dir();
+    // HS2-3FCV2C: a host that exits before dropping its launch leaves the config behind, so
+    // each launch names its owner and clears the configs of launches whose process is gone.
+    sweep_orphaned_mcp_configs(&temp, process_alive, std::time::SystemTime::now());
     let mut output = tempfile::Builder::new()
-        .prefix("hs2-mcp-")
+        .prefix(&format!("{MCP_CONFIG_PREFIX}{}-", std::process::id()))
         .suffix(".json")
-        .tempfile()
+        .tempfile_in(&temp)
         .context("creating launch-scoped Claude MCP config")?;
     serde_json::to_writer_pretty(&mut output, &config)?;
     output.write_all(b"\n")?;
@@ -691,6 +761,67 @@ fn is_executable_file(p: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_3fcv2c_sweeps_configs_of_gone_launches_and_keeps_live_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "{}").unwrap();
+            path
+        };
+        let me = std::process::id();
+        let gone = write("hs2-mcp-4000001-abc123.json");
+        let live = write("hs2-mcp-4000002-def456.json");
+        let own = write(&format!("hs2-mcp-{me}-ghi789.json"));
+        let legacy = write("hs2-mcp-Xy12Zq.json");
+        let unrelated = write("other-4000001-abc.json");
+        let alive = |pid: u32| pid == 4000002;
+        let now = std::time::SystemTime::now();
+        // A recent owner-less config may belong to a session started before the upgrade.
+        let removed = sweep_orphaned_mcp_configs(dir.path(), alive, now);
+        assert_eq!(removed, vec![gone.clone()]);
+        for kept in [&live, &own, &legacy, &unrelated] {
+            assert!(kept.exists(), "{}", kept.display());
+        }
+        // A week later the owner-less config is swept too; owned live ones stay.
+        let later = now + UNOWNED_MCP_CONFIG_AGE + std::time::Duration::from_secs(1);
+        assert_eq!(
+            sweep_orphaned_mcp_configs(dir.path(), alive, later),
+            vec![legacy]
+        );
+        assert!(live.exists() && own.exists() && unrelated.exists());
+        // A missing directory sweeps nothing.
+        assert!(sweep_orphaned_mcp_configs(&dir.path().join("missing"), alive, now).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hs2_3fcv2c_the_launch_config_names_its_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("mcp.json");
+        std::fs::write(
+            &source,
+            r#"{"mcpServers":{"hotsheet":{"command":"hotsheet-mcp"}}}"#,
+        )
+        .unwrap();
+        let file = pin_claude_mcp_home(&source, "hotsheet", dir.path(), "claude").unwrap();
+        let name = file
+            .path()
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            name.starts_with(&format!("hs2-mcp-{}-", std::process::id())),
+            "{name}"
+        );
+        assert!(process_alive(std::process::id()));
+        let path = file.path().to_owned();
+        drop(file);
+        assert!(!path.exists());
+    }
 
     #[test]
     fn prepend_path_puts_dirs_first_and_dedups() {

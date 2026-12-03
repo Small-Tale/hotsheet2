@@ -2051,7 +2051,10 @@ to override). The launch pins the selected `HOTSHEET_HOME` in both the tool envi
 and its Hot Sheet MCP server entry, so a tool that filters inherited environment
 variables cannot register the checkout in another machine home (HS2-2KNVV0). For
 Claude, a temporary copy of the selected MCP config carries that home; the portable
-project config stays unchanged. The safety primitives live in
+project config stays unchanged. That copy is named `hs2-mcp-<pid>-*.json` after the
+launching process. Each launch removes copies whose owner process has exited, plus
+owner-less copies from older builds once they are a week old, so a host that exits without
+dropping its launch cannot leave them behind indefinitely (HS2-3FCV2C). The safety primitives live in
 `crates/hotsheet-aitools/src/launch_safety.rs`.
 
 **Project settings (core-owned; shared + local scopes — §4.9):**
