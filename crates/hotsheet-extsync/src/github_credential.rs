@@ -148,19 +148,42 @@ pub fn connection_access_token<S: SecretStore>(
     read: &ConnectionRead<'_, S>,
     now: i64,
 ) -> Result<String, GitHubCredentialError> {
-    connection_token_with(read, now, |client_id, web_base, refresh| {
+    connection_token_with(read, now, None, |client_id, web_base, refresh| {
         Ok(GitHubDeviceClient::live(client_id, web_base).refresh(refresh)?)
     })
+}
+
+/// Read a reviewed source for a client pinned to the public GitHub.com API.
+/// A stored enterprise device grant must never refresh or reach that API.
+pub fn public_connection_access_token<S: SecretStore>(
+    read: &ConnectionRead<'_, S>,
+    now: i64,
+) -> Result<String, GitHubCredentialError> {
+    connection_token_with(
+        read,
+        now,
+        Some("https://github.com"),
+        |client_id, web_base, refresh| {
+            Ok(GitHubDeviceClient::live(client_id, web_base).refresh(refresh)?)
+        },
+    )
 }
 
 fn connection_token_with<S: SecretStore>(
     read: &ConnectionRead<'_, S>,
     now: i64,
+    required_web_origin: Option<&str>,
     refresh: impl FnOnce(&str, &str, &str) -> Result<GitHubTokenBundle, GitHubCredentialError>,
 ) -> Result<String, GitHubCredentialError> {
     read.check()?;
     let connection = read.connection();
     let reference = credential_reference(connection)?;
+    if let Some(expected) = required_web_origin {
+        if connection.provider != "github" {
+            return Err(EndpointError::Conflict.into());
+        }
+        require_labeled_origin(read.keys, reference, expected)?;
+    }
     let raw = read.keys.get(reference)?;
     if connection.provider != "github" {
         return Ok(raw);
@@ -177,6 +200,14 @@ fn connection_token_with<S: SecretStore>(
                 BundleOrigin::Known(site.into())
             }),
     };
+    if let Some(expected) = required_web_origin {
+        require_labeled_origin(read.keys, reference, expected)?;
+        match &origin {
+            BundleOrigin::Missing => {}
+            BundleOrigin::Invalid => return Err(EndpointError::Unavailable.into()),
+            BundleOrigin::Known(site) => require_web_origin(expected, site)?,
+        }
+    }
     validate_bundle_origin(connection, &origin)?;
     read.check()?;
     let token = resolve_token(
@@ -195,6 +226,31 @@ fn connection_token_with<S: SecretStore>(
     )?;
     read.check()?;
     Ok(token)
+}
+
+fn require_labeled_origin<S: SecretStore>(
+    keys: &KeyRegistry<S>,
+    reference: &str,
+    expected: &str,
+) -> Result<(), GitHubCredentialError> {
+    if let Some(site) = keys
+        .list()?
+        .into_iter()
+        .find(|key| key.provider == reference)
+        .and_then(|key| key.site)
+    {
+        require_web_origin(expected, &site)?;
+    }
+    Ok(())
+}
+
+fn require_web_origin(expected: &str, site: &str) -> Result<(), EndpointError> {
+    let site = hotsheet_ticketing::github_origin::normalize_web_base(site)
+        .map_err(|_| EndpointError::Unavailable)?;
+    if site != expected {
+        return Err(EndpointError::Drift);
+    }
+    Ok(())
 }
 
 /// Resolve a bundle already read from the keychain, for an explicit account lookup that

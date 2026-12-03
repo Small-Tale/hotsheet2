@@ -27,7 +27,7 @@ pub use github::{
 pub use github_attachments::GitHubAttachmentRepository;
 pub use github_credential::{
     ConnectionRead, GitHubCredentialError, access_token_from_raw, connection_access_token,
-    credentials_with_sites, store_device_authorization,
+    credentials_with_sites, public_connection_access_token, store_device_authorization,
 };
 pub use github_device::{
     AppInstallation, DeviceAuthorization, DevicePoll, GitHubDeviceClient, GitHubDeviceError,

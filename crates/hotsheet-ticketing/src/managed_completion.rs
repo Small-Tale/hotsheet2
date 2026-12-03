@@ -1079,10 +1079,12 @@ fn valid_oid(oid: &str) -> bool {
 mod publication;
 #[path = "managed_completion_serial.rs"]
 mod serial;
-pub use publication::{CodeOwnerAcquisition, GithubCodeOrigin, GithubRun, PublicationCheck};
+pub use publication::{
+    CodeOwnerAcquisition, GithubCodeOrigin, GithubRun, PublicationCheck, VerifiedPublication,
+};
 pub use serial::{
-    PreparedTicketCommit, PublicationEvidence, PublicationRun, ReceiptCycle, SerialCompletion,
-    SerialCompletionError, SerialExecution, VerifiedCompletion,
+    PublicationEvidence, PublicationRun, ReceiptCycle, SerialCompletion, SerialCompletionError,
+    SerialExecution, VerifiedCompletion,
 };
 
 #[cfg(test)]

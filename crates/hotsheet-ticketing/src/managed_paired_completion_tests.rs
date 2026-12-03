@@ -1,3 +1,6 @@
+//! These paired completion fixtures execute POSIX receiver hooks.
+#![cfg(unix)]
+
 use std::path::Path;
 
 use hotsheet_model::{Confidence, NoteKind, ProjectTicketRef, StartedPhase, Status, Timestamp};

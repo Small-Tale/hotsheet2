@@ -10,6 +10,7 @@ mod dispatch;
 
 use dispatch::coordination::CoordinationArgs;
 use dispatch::jobs::JobCmd;
+use dispatch::managed_completion::ManagedCompletionArgs;
 use dispatch::notify::NotifyCmd;
 use dispatch::orchestration::OrchestrationArgs;
 use dispatch::providers::{
@@ -87,6 +88,8 @@ enum Cmd {
     Orchestration(OrchestrationArgs),
     /// Coordinate independent local integrator/worker sessions with durable exact assignments.
     Coordination(CoordinationArgs),
+    /// Finalize one verified managed Git completion, or recover its existing receipt.
+    ManagedComplete(ManagedCompletionArgs),
     /// Initialize a git-backed store here, or create and link a standalone one.
     Init {
         /// Display prefix for ticket slugs (e.g. HS → HS-7F3K9Q).
@@ -1288,13 +1291,14 @@ fn main() -> Result<()> {
     result
 }
 
-/// Commands that never write tickets need no notification watch.
+/// Only commands that write to the local ticket store need a notification watch.
 fn writes_tickets(cmd: &Cmd) -> bool {
     use dispatch::Group;
     matches!(cmd.group(), Group::Tickets | Group::Claims)
         && !matches!(
             cmd,
-            Cmd::Ls { .. }
+            Cmd::ManagedComplete(_)
+                | Cmd::Ls { .. }
                 | Cmd::Show { .. }
                 | Cmd::Note { .. }
                 | Cmd::Read { .. }

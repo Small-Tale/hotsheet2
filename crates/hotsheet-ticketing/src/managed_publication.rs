@@ -22,6 +22,7 @@ const WORKFLOW_MAIN: &str = ".github/workflows/ci.yml@refs/heads/main";
 pub(super) const READY_HISTORY_LIMIT: usize = 64;
 
 /// The code repository rooted in the registered checkout and its reviewed GitHub origin.
+#[derive(Debug, Clone)]
 pub struct GithubCodeOrigin {
     root: PathBuf,
     origin: String,
@@ -473,6 +474,40 @@ pub struct PublicationCheck<'a> {
     pub run_attempt: u32,
 }
 
+/// A fresh publication checked against the reviewed remote Git refs and exact CI run.
+/// Only the verifier can construct it. Receipt data alone cannot admit a new write.
+#[derive(Debug, Clone)]
+pub struct VerifiedPublication {
+    code: GithubCodeOrigin,
+    main: String,
+    evidence: PublicationEvidence,
+}
+
+impl VerifiedPublication {
+    pub fn evidence(&self) -> &PublicationEvidence {
+        &self.evidence
+    }
+
+    /// Require the shipping commit and its CI head in the same canonical main
+    /// history just verified. A changed tip requires a new proof.
+    pub(super) fn check_remote_commits(
+        self,
+        checkout_root: &str,
+    ) -> Result<PublicationEvidence, SerialCompletionError> {
+        self.code.require_checkout_root(checkout_root)?;
+        self.code.require_managed_origin()?;
+        let current = authority_refs(&self.code.root, ORIGIN, &[MAIN])?;
+        let run_head = &self.evidence.gate.head;
+        if current.get(MAIN) != Some(&self.main)
+            || !ancestor(&self.code.root, &self.evidence.code_head, run_head)
+            || !ancestor(&self.code.root, run_head, &self.main)
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(self.evidence)
+    }
+}
+
 /// The minimal GitHub Actions response consumed by the reviewed read path.
 #[derive(Deserialize)]
 pub struct GithubRun {
@@ -592,7 +627,7 @@ pub(super) fn verify(
     code: &GithubCodeOrigin,
     check: &PublicationCheck<'_>,
     provider: impl FnOnce(&str, u64) -> Result<GithubRun, SerialCompletionError>,
-) -> Result<PublicationEvidence, SerialCompletionError> {
+) -> Result<VerifiedPublication, SerialCompletionError> {
     let invalid = || SerialCompletionError::Evidence;
     code.require_managed_origin()?;
     let ticket_remote = matching_remote(store.repository, store.remote)?;
@@ -677,7 +712,7 @@ pub(super) fn verify(
     {
         return Err(invalid());
     }
-    Ok(PublicationEvidence {
+    let evidence = PublicationEvidence {
         version: 1,
         operation: check.operation,
         ticket,
@@ -693,6 +728,11 @@ pub(super) fn verify(
             attempt: run.run_attempt,
             head: run.head_sha,
         },
+    };
+    Ok(VerifiedPublication {
+        code: code.clone(),
+        main: main.clone(),
+        evidence,
     })
 }
 

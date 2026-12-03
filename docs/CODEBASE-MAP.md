@@ -1582,6 +1582,9 @@ point and code-publication proof binding are tracked in HS2-RZ7DB9.
 `managed_publication.rs` independently reads the reviewed code origin, immutable
 ticket intent, exact CI run and prepared owner acquisition. The cross-language
 handover fixture is in `managed_handover_tests.rs` (HS2-YDF0P6, HS2-P0G8XN).
+`hotsheet-cli/src/dispatch/managed_completion.rs` routes `managed-complete`
+through the registered Git source, paired owner and reviewed GitHub.com
+credential. `publication_ci.rs` owns the bounded exact-run request.
 Ordinary code publications carry the acquisition OID through the exact owner
 marker CAS. The native Ready reader checks pointer continuity and the retained
 acquisition object (HS2-ZGW4XK).

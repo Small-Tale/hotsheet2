@@ -7,7 +7,7 @@ use hotsheet_sync::secret::SecretString;
 use hotsheet_ticketing::managed_completion::GithubRun;
 use ureq::http::{HeaderValue, Request, StatusCode};
 
-const API: &str = "https://api.github.com";
+pub const GITHUB_API_ORIGIN: &str = "https://api.github.com";
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -79,13 +79,15 @@ fn run_request(
     let mut auth = HeaderValue::from_str(&format!("Bearer {}", credential.expose()))
         .map_err(|_| PublicationCiError::Credential)?;
     auth.set_sensitive(true);
-    Request::get(format!("{API}/repos/{repository}/actions/runs/{run_id}"))
-        .header("Authorization", auth)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .header("User-Agent", "hotsheet-cli")
-        .body(())
-        .map_err(|_| PublicationCiError::Selector)
+    Request::get(format!(
+        "{GITHUB_API_ORIGIN}/repos/{repository}/actions/runs/{run_id}"
+    ))
+    .header("Authorization", auth)
+    .header("Accept", "application/vnd.github+json")
+    .header("X-GitHub-Api-Version", "2022-11-28")
+    .header("User-Agent", "hotsheet-cli")
+    .body(())
+    .map_err(|_| PublicationCiError::Selector)
 }
 
 fn decode_run(status: StatusCode, body: impl Read) -> Result<GithubRun, PublicationCiError> {

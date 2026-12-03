@@ -15,6 +15,7 @@ mod job_ci_rest;
 mod job_github;
 mod job_gitlab;
 pub(crate) mod jobs;
+pub(crate) mod managed_completion;
 pub(crate) mod milestones;
 pub(crate) mod native_auth_profile;
 pub(crate) mod notify;
@@ -101,6 +102,7 @@ impl Cmd {
             | PurgeTrash { .. }
             | MergeDriver { .. } => Group::Store,
             New(_)
+            | ManagedComplete(_)
             | LinkFollowUp { .. }
             | Ls { .. }
             | Show { .. }
@@ -205,6 +207,7 @@ impl Cmd {
             Cmd::Init { .. }
                 | Cmd::Remote(_)
                 | Cmd::Orchestration(_)
+                | Cmd::ManagedComplete(_)
                 | Cmd::Bootstrap { .. }
                 | Cmd::Link { .. }
                 | Cmd::Checkout { .. }
@@ -243,6 +246,7 @@ impl Cmd {
                 | Cmd::Orchestration(_)
                 | Cmd::Init { .. }
                 | Cmd::Coordination(_)
+                | Cmd::ManagedComplete(_)
                 | Cmd::Bootstrap { .. }
                 | Cmd::Link { .. }
                 | Cmd::Checkout { .. }

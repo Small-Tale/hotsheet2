@@ -1610,6 +1610,19 @@ or missing proofs leave the canonical ticket and claim unchanged. The typed
 native read proof is exercised through the existing receipt and reopen witness.
 The CLI transport fixture checks the pinned single-run request, sensitive
 credential header, disabled redirects and synthetic provider response parsing.
+The CLI command tests check exact qualified ticket parsing independent of a
+local or ambient store and require a linked, enabled GitHub.com source for the
+same reviewed code repository before selecting a credential.
+The pinned credential cases refuse enterprise grant bundles and account
+metadata before refresh or API access, while public grants and reviewed
+personal tokens stay usable.
+The native command fixture uses disposable code and ticket Git remotes to
+exercise compiled dispatch and completion logic with a synthetic run result.
+It checks refusal of the wrong numeric repository, one canonical terminal
+write, and receipt recovery before and after reopening with no provider
+read or second write.
+The native serial fixture refuses a fresh proof from another checkout and
+refuses a previously verified proof after either code or ticket main changes.
 HS2-P0G8XN uses a local Git repository to verify deterministic acquisition
 encoding, a new epoch on same-clone reacquisition, and refusal of ordinary
 publication, another owner and ambiguous predecessors.

@@ -36,13 +36,19 @@ pub enum SerialCompletionError {
         "the verified publication does not match the reviewed operation, source, and canonical ticket branch"
     )]
     Evidence,
+    #[error(
+        "fresh managed completion requires a reviewed GitHub.com source for the code repository"
+    )]
+    ProviderBinding,
+    #[error("the reviewed GitHub.com credential or exact CI run is unavailable")]
+    ProviderUnavailable,
     #[error("the paired acquisition is beyond the bounded code-owner history")]
     ReadyHistoryLimit,
 }
 
 /// Candidate Git objects only. These values do not prove reviewed code publication or CI.
 #[derive(Debug, PartialEq, Eq)]
-pub struct PreparedTicketCommit {
+pub(super) struct PreparedTicketCommit {
     pub ticket: Ulid,
     pub branch_base: String,
     pub completed_ticket: String,
@@ -161,7 +167,7 @@ impl<'a> SerialCompletion<'a> {
         code: &GithubCodeOrigin,
         check: &PublicationCheck<'_>,
         provider: impl FnOnce(&str, u64) -> Result<GithubRun, SerialCompletionError>,
-    ) -> Result<PublicationEvidence, SerialCompletionError> {
+    ) -> Result<publication::VerifiedPublication, SerialCompletionError> {
         code.require_checkout_root(self.checkout_root)?;
         let (ticket_base, _) = self.current_ticket()?;
         publication::verify(
@@ -180,7 +186,7 @@ impl<'a> SerialCompletion<'a> {
     pub fn finalize_verified(
         &self,
         operation: &SerialExecution<'_>,
-        verify: impl FnOnce() -> Result<PublicationEvidence, SerialCompletionError>,
+        verify: impl FnOnce() -> Result<publication::VerifiedPublication, SerialCompletionError>,
         clock: impl Fn() -> Timestamp,
     ) -> Result<VerifiedCompletion, SerialCompletionError> {
         self.finalize_with_authority(operation, None, verify, clock)
@@ -192,7 +198,7 @@ impl<'a> SerialCompletion<'a> {
         &self,
         code: &GithubCodeOrigin,
         operation: &SerialExecution<'_>,
-        verify: impl FnOnce() -> Result<PublicationEvidence, SerialCompletionError>,
+        verify: impl FnOnce() -> Result<publication::VerifiedPublication, SerialCompletionError>,
         clock: impl Fn() -> Timestamp,
     ) -> Result<VerifiedCompletion, SerialCompletionError> {
         code.require_checkout_root(self.checkout_root)?;
@@ -203,7 +209,7 @@ impl<'a> SerialCompletion<'a> {
         &self,
         operation: &SerialExecution<'_>,
         code: Option<&GithubCodeOrigin>,
-        verify: impl FnOnce() -> Result<PublicationEvidence, SerialCompletionError>,
+        verify: impl FnOnce() -> Result<publication::VerifiedPublication, SerialCompletionError>,
         clock: impl Fn() -> Timestamp,
     ) -> Result<VerifiedCompletion, SerialCompletionError> {
         if let Some(recovered) = self.recover_verified(operation)? {
@@ -222,8 +228,9 @@ impl<'a> SerialCompletion<'a> {
             {
                 return Err(CompletionError::OwnerChanged.into());
             }
-            let publication = verify()?;
-            self.check_publication(operation, &publication)?;
+            let verified = verify()?;
+            self.check_publication(operation, verified.evidence())?;
+            let publication = verified.check_remote_commits(self.checkout_root)?;
             let prepared = self.prepare(operation.worker, operation.actor, &clock())?;
             if prepared.branch_base != publication.ticket_base {
                 return Err(SerialCompletionError::Evidence);
@@ -231,7 +238,7 @@ impl<'a> SerialCompletion<'a> {
             let request = CompletionRequest {
                 operation: operation.operation,
                 owner: operation.owner,
-                ticket: self.ticket,
+                ticket: prepared.ticket,
                 branch_base: prepared.branch_base,
                 completed_ticket: prepared.completed_ticket,
                 claim: prepared.claim,
@@ -428,7 +435,7 @@ impl<'a> SerialCompletion<'a> {
     /// Prepare a single-ticket candidate from the current canonical branch and claim.
     /// Existing scored notes are part of the candidate. A new note can be prepared
     /// through the ordinary note path before selecting this branch snapshot.
-    pub fn prepare(
+    pub(super) fn prepare(
         &self,
         worker: &str,
         actor: &MutationActor,

@@ -87,13 +87,24 @@ exposes the earlier completion as a historical receipt.
 The native read verifier resolves a registered GitHub.com origin, verifies
 the exact code-owner ancestry, and reads the immutable intent through the
 effective Git-ref claim repository and remote (HS2-YDF0P6). It checks the
-provider's numeric repository owner, workflow, push event, branch, exact run
-and attempt, and green coverage. The compiled terminal entry point still
-requires a proven association between the local code owner and ticket epoch.
-The CLI library can read the exact run at the fixed GitHub.com API with an
-already selected credential. The request disables redirects and uses the
-shared bounded HTTP configuration. The eventual owner-gated caller must
-select the reviewed GitHub.com credential and connect the provider read.
+provider's numeric repository identity, workflow, push event, branch, exact run
+and attempt, and green coverage. The native `hotsheet-cli managed-complete`
+operator requires an explicit actor role and an exact
+`@project/connection:ULID` ticket. Its arguments identify the canonical
+ticket branch, immutable publication operation and code marker, owner epoch,
+repository ID, CI run and attempt, and original worker and claim attempt.
+For fresh admission, `--github-connection` selects the checkout's enabled,
+reviewed GitHub.com source for the code repository. The native request uses
+the fixed GitHub.com API, disables redirects, and applies the shared HTTP
+bounds. A saved credential with a different recorded or bundled web origin
+is refused before refresh or API access. Omit the credential selector to
+recover an admitted operation or read its confirmed receipt. The operator
+reports the current or historical receipt and its publication as JSON. It
+still requires a proven association
+between the local code owner and ticket epoch before a terminal mutation.
+Fresh admission also requires the verifier's non-serializable publication
+proof and checks its observed canonical main tip before preparing the
+terminal change. An admitted reservation keeps its existing durable proof.
 An owner transfer candidate can bind the existing clone identity to the
 exact guarded acquisition marker and predecessor (HS2-P0G8XN). Its fresh
 acquisition generation maps bit for bit to the ticket epoch's ULID format.

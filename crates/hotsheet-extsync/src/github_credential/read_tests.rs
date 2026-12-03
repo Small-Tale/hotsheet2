@@ -140,7 +140,7 @@ fn hs2_6h8zy6_selected_read_refuses_site_failure_before_any_secret_get() {
             None => std::fs::remove_file(f._home.path().join("keys.json")).unwrap(),
         }
         assert!(matches!(
-            connection_token_with(&read, 1000, |_, _, _| panic!("no refresh on refusal")),
+            connection_token_with(&read, 1000, None, |_, _, _| panic!("no refresh on refusal")),
             Err(GitHubCredentialError::Endpoint(_))
         ));
         assert_eq!(f.secrets.gets.load(Ordering::SeqCst), 0);
@@ -186,7 +186,9 @@ fn hs2_6h8zy6_pending_all_decision_kinds_refuse_existing_and_new_read_before_get
             )
             .unwrap();
         assert!(matches!(
-            connection_token_with(&read, 1000, |_, _, _| panic!("pending cannot refresh")),
+            connection_token_with(&read, 1000, None, |_, _, _| panic!(
+                "pending cannot refresh"
+            )),
             Err(GitHubCredentialError::Endpoint(EndpointError::Pending))
         ));
         assert!(matches!(
@@ -208,7 +210,7 @@ fn hs2_6h8zy6_selected_bundle_origin_invalid_or_changed_never_refreshes() {
         let f = Fixture::new("inferred");
         *f.secrets.value.lock().unwrap() = raw(site);
         assert!(matches!(
-            connection_token_with(&f.read(), 1000, |_, _, _| panic!(
+            connection_token_with(&f.read(), 1000, None, |_, _, _| panic!(
                 "no refresh on bundle mismatch"
             )),
             Err(GitHubCredentialError::Endpoint(_))
@@ -232,13 +234,13 @@ fn hs2_6h8zy6_source_change_during_real_get_refuses_old_proof_and_fresh_read_can
             .unwrap();
     }));
     assert!(matches!(
-        connection_token_with(&read, 159, |_, _, _| panic!("not due")),
+        connection_token_with(&read, 159, None, |_, _, _| panic!("not due")),
         Err(GitHubCredentialError::Endpoint(EndpointError::Conflict))
     ));
     let changed = f.registry.load().unwrap().remove(0);
     let fresh = ConnectionRead::capture(&f.registry, &changed, &f.keys).unwrap();
     assert_eq!(
-        connection_token_with(&fresh, 159, |_, _, _| panic!("not due")).unwrap(),
+        connection_token_with(&fresh, 159, None, |_, _, _| panic!("not due")).unwrap(),
         "old"
     );
     assert!(
@@ -258,7 +260,7 @@ fn hs2_6h8zy6_site_change_during_get_refuses_token_without_backfilling_metadata(
             .unwrap();
     }));
     assert!(matches!(
-        connection_token_with(&f.read(), 159, |_, _, _| panic!("not due")),
+        connection_token_with(&f.read(), 159, None, |_, _, _| panic!("not due")),
         Err(GitHubCredentialError::Endpoint(EndpointError::Drift))
     ));
     assert_eq!(
@@ -272,7 +274,7 @@ fn hs2_6h8zy6_site_change_during_get_refuses_token_without_backfilling_metadata(
 fn hs2_6h8zy6_source_change_during_refresh_refuses_save_and_token() {
     let f = Fixture::new("inferred");
     let refreshed = AtomicUsize::new(0);
-    let result = connection_token_with(&f.read(), 1000, |_, _, _| {
+    let result = connection_token_with(&f.read(), 1000, None, |_, _, _| {
         refreshed.fetch_add(1, Ordering::SeqCst);
         f.registry
             .update(|sources| {
@@ -308,7 +310,7 @@ fn hs2_6h8zy6_source_change_during_secret_save_refuses_return_after_performed_wr
             .unwrap();
     }));
     assert!(matches!(
-        connection_token_with(&f.read(), 1000, |_, _, _| Ok(token("new"))),
+        connection_token_with(&f.read(), 1000, None, |_, _, _| Ok(token("new"))),
         Err(GitHubCredentialError::Endpoint(_))
     ));
     assert_eq!(
@@ -324,22 +326,85 @@ fn hs2_6h8zy6_fixed_explicit_and_legacy_reads_do_not_need_site_metadata_and_pat_
         let f = Fixture::new(kind);
         std::fs::write(f._home.path().join("keys.json"), "invalid").unwrap();
         assert_eq!(
-            connection_token_with(&f.read(), 159, |_, _, _| panic!("not due")).unwrap(),
+            connection_token_with(&f.read(), 159, None, |_, _, _| panic!("not due")).unwrap(),
             "old"
         );
     }
     let f = Fixture::new("inferred");
     *f.secrets.value.lock().unwrap() = "synthetic-personal-token".into();
     assert_eq!(
-        connection_token_with(&f.read(), 159, |_, _, _| panic!("PAT never refreshes")).unwrap(),
+        connection_token_with(&f.read(), 159, None, |_, _, _| panic!(
+            "PAT never refreshes"
+        ))
+        .unwrap(),
         "synthetic-personal-token"
     );
     f.keys
         .record_site("synthetic-read-account", "https://other.test")
         .unwrap();
     assert!(
-        connection_token_with(&f.read(), 159, |_, _, _| panic!("PAT never refreshes")).is_err()
+        connection_token_with(&f.read(), 159, None, |_, _, _| panic!(
+            "PAT never refreshes"
+        ))
+        .is_err()
     );
+}
+
+#[test]
+fn hs2_ydf0p6_pinned_public_credential_refuses_known_enterprise_before_refresh() {
+    for kind in ["explicit", "legacy"] {
+        let f = Fixture::new(kind);
+        *f.secrets.value.lock().unwrap() = raw(json!("https://enterprise.example.test"));
+        assert!(matches!(
+            connection_token_with(&f.read(), 1000, Some("https://github.com"), |_, _, _| {
+                panic!("an enterprise device grant must not refresh for the pinned public API")
+            }),
+            Err(GitHubCredentialError::Endpoint(EndpointError::Drift))
+        ));
+        assert_eq!(f.secrets.gets.load(Ordering::SeqCst), 1);
+        assert_eq!(f.secrets.sets.load(Ordering::SeqCst), 1);
+
+        *f.secrets.value.lock().unwrap() = "synthetic-personal-token".into();
+        f.keys
+            .record_site("synthetic-read-account", "https://enterprise.example.test")
+            .unwrap();
+        assert!(matches!(
+            public_connection_access_token(&f.read(), 1000),
+            Err(GitHubCredentialError::Endpoint(EndpointError::Drift))
+        ));
+        assert_eq!(f.secrets.gets.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[test]
+fn hs2_ydf0p6_pinned_public_credential_rechecks_a_relabel_after_get() {
+    let f = Fixture::new("explicit");
+    *f.secrets.value.lock().unwrap() = "synthetic-personal-token".into();
+    let keys = KeyRegistry::new(f._home.path(), f.secrets.clone());
+    *f.secrets.after_get.lock().unwrap() = Some(Box::new(move || {
+        keys.record_site("synthetic-read-account", "https://enterprise.example.test")
+            .unwrap();
+    }));
+    assert!(matches!(
+        public_connection_access_token(&f.read(), 159),
+        Err(GitHubCredentialError::Endpoint(EndpointError::Drift))
+    ));
+    assert_eq!(f.secrets.gets.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn hs2_ydf0p6_pinned_public_credential_preserves_public_app_and_reviewed_pat() {
+    let f = Fixture::new("explicit");
+    assert_eq!(
+        public_connection_access_token(&f.read(), 159).unwrap(),
+        "old"
+    );
+    *f.secrets.value.lock().unwrap() = "synthetic-personal-token".into();
+    assert_eq!(
+        public_connection_access_token(&f.read(), 159).unwrap(),
+        "synthetic-personal-token"
+    );
+    assert_eq!(f.secrets.sets.load(Ordering::SeqCst), 1);
 }
 
 #[test]

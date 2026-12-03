@@ -7,11 +7,9 @@ use hotsheet_model::{StartedPhase, Ticket, Timestamp, to_file_string};
 const BRANCH: &str = "refs/heads/main";
 const EXPIRY: u64 = 20_000;
 
-#[cfg(unix)]
 #[path = "managed_handover_tests.rs"]
 mod handover;
 
-#[cfg(unix)]
 #[path = "managed_paired_completion_tests.rs"]
 mod paired;
 
@@ -338,7 +336,7 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
             Ok(serde_json::from_value(provider_run).unwrap())
         })
         .unwrap();
-    assert_eq!(verified, expected);
+    assert_eq!(verified.evidence(), &expected);
     assert_eq!(a.cas.read(&claim_ref).unwrap().unwrap().0, before_ref);
     assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
     let clock = || finish_at.clone();
@@ -347,17 +345,45 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
         Err(SerialCompletionError::Evidence)
     ));
     assert!(matches!(
-        serial.finalize_verified(
-            &execution,
-            || {
-                let mut wrong = verified.clone();
-                wrong.ticket_base = "f".repeat(40);
-                Ok(wrong)
-            },
-            clock
-        ),
+        verified
+            .clone()
+            .check_remote_commits(&owner.to_string_lossy()),
+        Err(SerialCompletionError::Binding)
+    ));
+    let replaced = marker_commit(
+        &code_remote,
+        &serde_json::json!({"synthetic": "replaced main"}),
+        &[],
+    )
+    .unwrap();
+    command(&code_remote, &["update-ref", BRANCH, &replaced, &code_head]);
+    assert!(matches!(
+        serial.finalize_verified(&execution, || Ok(verified.clone()), clock),
         Err(SerialCompletionError::Evidence)
     ));
+    command(&code_remote, &["update-ref", BRANCH, &code_head, &replaced]);
+    let tree = command(&bare, &["show", "-s", "--format=%T", &before_head]);
+    let changed = command(
+        &bare,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit-tree",
+            &tree,
+            "-p",
+            &before_head,
+            "-m",
+            "Synthetic concurrent branch advance",
+        ],
+    );
+    command(&bare, &["update-ref", BRANCH, &changed, &before_head]);
+    assert!(matches!(
+        serial.finalize_verified(&execution, || Ok(verified.clone()), clock),
+        Err(SerialCompletionError::Evidence)
+    ));
+    command(&bare, &["update-ref", BRANCH, &before_head, &changed]);
     assert_eq!(a.cas.read(&claim_ref).unwrap().unwrap().0, before_ref);
     assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
     #[cfg(unix)]
@@ -453,7 +479,7 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
     let ReceiptCycle::Current(receipt) = result.cycle else {
         panic!("expected current canonical cycle");
     };
-    assert_eq!(result.publication, verified);
+    assert_eq!(&result.publication, verified.evidence());
     assert_eq!(receipt.request.completed_ticket, candidate.completed_ticket);
     assert_eq!(
         command(&bare, &["rev-parse", BRANCH]),
@@ -486,7 +512,7 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
             .unwrap(),
         VerifiedCompletion {
             cycle: ReceiptCycle::Current(receipt.clone()),
-            publication: verified.clone()
+            publication: verified.evidence().clone()
         }
     );
     let wrong_run = SerialExecution {
@@ -543,7 +569,7 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
             recovered.recover_verified(&execution).unwrap(),
             Some(VerifiedCompletion {
                 cycle: expected,
-                publication: verified.clone()
+                publication: verified.evidence().clone()
             })
         );
     }
