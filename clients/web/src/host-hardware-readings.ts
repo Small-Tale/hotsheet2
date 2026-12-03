@@ -1,0 +1,101 @@
+import type { HostDiskRates, HostHardwareFeedState, HostNetworkRates } from './host-hardware-feed';
+
+type Availability = 'ready' | 'unsupported' | 'unavailable' | 'warming_up';
+type Reading = { label: string; value: string };
+
+export interface HostHardwareRow {
+  kind: 'disk' | 'network' | 'gpu';
+  name: string;
+  status: Availability;
+  summary: Reading[];
+  devices: { id: string; name: string; readings: Reading[]; operations?: Reading[] }[];
+}
+
+const MAX_AGE = 15_000;
+const RATE_UNITS = ['B/s', 'kB/s', 'MB/s', 'GB/s', 'TB/s'] as const;
+const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+function bytesPerSecond(rate: number) {
+  if (rate > 0 && rate < 1) return '<1 B/s';
+  const scale = rate === 0 ? 0 : Math.min(Math.floor(Math.log10(rate) / 3), RATE_UNITS.length - 1);
+  return `${decimal.format(rate / 1000 ** scale)} ${RATE_UNITS[scale]}`;
+}
+
+function reading(label: string, value: number | null, format: (value: number) => string): Reading[] {
+  return value === null ? [] : [{ label, value: format(value) }];
+}
+
+function diskRates(rates: HostDiskRates | null): Reading[] {
+  if (!rates) return [];
+  return [
+    ...reading('Read', rates.read_bytes_per_second, bytesPerSecond),
+    ...reading('Write', rates.write_bytes_per_second, bytesPerSecond),
+  ];
+}
+
+function diskOperations(rates: HostDiskRates): Reading[] {
+  const operationRate = (rate: number) => `${rate > 0 && rate < 0.1 ? '<0.1' : decimal.format(rate)} ops/s`;
+  return [
+    ...reading('Read', rates.read_operations_per_second, operationRate),
+    ...reading('Write', rates.write_operations_per_second, operationRate),
+  ];
+}
+
+function networkRates(rates: HostNetworkRates | null): Reading[] {
+  if (!rates) return [];
+  return [
+    ...reading('RX', rates.receive_bytes_per_second, bytesPerSecond),
+    ...reading('TX', rates.transmit_bytes_per_second, bytesPerSecond),
+  ];
+}
+
+function gpuReading(percent: number | null): Reading[] {
+  return reading('Activity', percent, (value) => `${value}%`);
+}
+
+export function hostHardwareRows(feed: HostHardwareFeedState | undefined, nowMs: number): HostHardwareRow[] {
+  const names = { disk: 'Disk I/O', network: 'Network I/O', gpu: 'GPU' } as const;
+  const frame = feed?.frame;
+  if (!feed || (!frame && !feed.error) || (frame?.status === 'unsupported' && !frame.readings)) return [];
+  const sampleAge = nowMs - Date.parse(frame?.sampled_at ?? '');
+  const usable = frame?.status === 'unsupported' || (Number.isFinite(sampleAge) && sampleAge < MAX_AGE);
+  const metrics = usable && !feed.error ? frame?.readings : undefined;
+  if (!metrics) {
+    const status = !feed.error && frame?.status === 'starting' ? 'warming_up' : 'unavailable';
+    return (['disk', 'network', 'gpu'] as const).map((kind) => ({
+      kind,
+      name: names[kind],
+      status,
+      summary: [],
+      devices: [],
+    }));
+  }
+  return [
+    {
+      kind: 'disk',
+      name: names.disk,
+      status: metrics.disk.status,
+      summary: diskRates(metrics.disk.aggregate),
+      devices: metrics.disk.devices.map(({ id, name, rates }) => ({
+        id,
+        name,
+        readings: diskRates(rates),
+        operations: diskOperations(rates),
+      })),
+    },
+    {
+      kind: 'network',
+      name: names.network,
+      status: metrics.network.status,
+      summary: networkRates(metrics.network.aggregate),
+      devices: metrics.network.interfaces.map(({ id, name, rates }) => ({ id, name, readings: networkRates(rates) })),
+    },
+    {
+      kind: 'gpu',
+      name: names.gpu,
+      status: metrics.gpu.status,
+      summary: gpuReading(metrics.gpu.summary_percent),
+      devices: metrics.gpu.devices.map(({ id, name, percent }) => ({ id, name, readings: gpuReading(percent) })),
+    },
+  ];
+}

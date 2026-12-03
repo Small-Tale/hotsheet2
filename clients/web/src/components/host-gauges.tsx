@@ -5,6 +5,7 @@ import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
 
 import type { HostGaugeReading, HostGaugeReadings } from '../host-gauges';
+import type { HostHardwareRow } from '../host-hardware-readings';
 import { CpuCoreMeter } from './cpu-core-meter';
 import { GlanceSparkline } from './glance-sparkline';
 
@@ -51,6 +52,65 @@ function hostMeter(label: 'CPU' | 'Memory', reading: HostGaugeReading, compact: 
   );
 }
 
+const HARDWARE_STATUS = {
+  ready: 'No host total',
+  unsupported: 'Unsupported',
+  unavailable: 'Unavailable',
+  warming_up: 'Warming up',
+};
+
+function rateValues(readings: HostHardwareRow['summary'], fallback: string) {
+  return (
+    <Row gap="xs" wrap>
+      {readings.length ? (
+        readings.map(({ label, value }) => (
+          <Text variant="span" size="compact" tone="quiet" wrap="nowrap">
+            {label} {value}
+          </Text>
+        ))
+      ) : (
+        <Text variant="span" size="compact" tone="quiet">
+          {fallback}
+        </Text>
+      )}
+    </Row>
+  );
+}
+
+function hardwareRow(row: HostHardwareRow, compact: boolean) {
+  const label = (
+    <Text variant="span" size="compact">
+      {row.name}
+    </Text>
+  );
+  const attributes = { 'data-host-hardware': row.kind, 'data-reading-status': row.status, 'data-key': row.kind };
+  if (compact) {
+    return (
+      row.summary.length > 0 && (
+        <Row gap="xs" vAlign="baseline" wrap rootAttributes={attributes}>
+          {label}
+          {rateValues(row.summary, '')}
+        </Row>
+      )
+    );
+  }
+  return (
+    <List gap="2xs" rootAttributes={attributes}>
+      {label}
+      {rateValues(row.summary, HARDWARE_STATUS[row.status])}
+      {row.devices.map(({ id, name, readings, operations }) => (
+        <List gap="none" rootAttributes={{ 'data-key': id, 'data-host-hardware-device': id }}>
+          <Text variant="span" size="compact" wrap="truncate" title={name}>
+            {name}
+          </Text>
+          {(readings.length > 0 || !operations?.length) && rateValues(readings, 'Unavailable')}
+          {operations && operations.length > 0 && rateValues(operations, '')}
+        </List>
+      ))}
+    </List>
+  );
+}
+
 /** The project Live section and the Workspace Grid Gauges page share a host readout (HS2-EQFKM2). */
 export function HostGauges({
   readings,
@@ -82,6 +142,7 @@ export function HostGauges({
           ) : readings.cpuTrend.length > 1 ? (
             <GlanceSparkline values={readings.cpuTrend} max={100} tone="brand" label="Recent CPU usage, percent" />
           ) : null)}
+        {readings.hardware?.map((row) => hardwareRow(row, compact))}
       </List>
     </section>
   );

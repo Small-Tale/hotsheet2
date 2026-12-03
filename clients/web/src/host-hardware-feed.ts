@@ -1,0 +1,109 @@
+import type { HostCpuStatus, HostPollFeedState } from './host-cpu-feed';
+import { type ResponseParser, ServerResponseShapeError } from './server-response-parsers';
+
+type Availability = 'unsupported' | 'unavailable' | 'warming_up' | 'ready';
+
+export interface HostDiskRates {
+  read_bytes_per_second: number | null;
+  write_bytes_per_second: number | null;
+  read_operations_per_second: number | null;
+  write_operations_per_second: number | null;
+}
+
+export interface HostNetworkRates {
+  receive_bytes_per_second: number | null;
+  transmit_bytes_per_second: number | null;
+}
+
+interface NamedReading {
+  id: string;
+  name: string;
+}
+
+export interface HostHardwareReadings {
+  disk: {
+    status: Availability;
+    aggregate: HostDiskRates | null;
+    devices: (NamedReading & { rates: HostDiskRates })[];
+  };
+  network: {
+    status: Availability;
+    aggregate: HostNetworkRates | null;
+    interfaces: (NamedReading & { rates: HostNetworkRates })[];
+  };
+  gpu: {
+    status: Exclude<Availability, 'warming_up'>;
+    summary_percent: number | null;
+    devices: (NamedReading & { percent: number | null })[];
+  };
+}
+
+export interface HostHardwareFrame {
+  seq: number;
+  status: HostCpuStatus;
+  sampled_at: string | null;
+  interval_ms: number;
+  readings: HostHardwareReadings | null;
+}
+
+const STATUSES = new Set(['unsupported', 'starting', 'live', 'unavailable']);
+const AVAILABILITY = new Set(['unsupported', 'unavailable', 'warming_up', 'ready']);
+const GPU_AVAILABILITY = new Set(['unsupported', 'unavailable', 'ready']);
+const DISK_RATES = [
+  'read_bytes_per_second',
+  'write_bytes_per_second',
+  'read_operations_per_second',
+  'write_operations_per_second',
+];
+const NETWORK_RATES = ['receive_bytes_per_second', 'transmit_bytes_per_second'];
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const number = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const nullablePercent = (value: unknown) => value === null || (number(value) && value <= 100);
+const named = (value: unknown): value is Record<string, unknown> & NamedReading =>
+  record(value) && typeof value.id === 'string' && typeof value.name === 'string';
+const rates = (value: unknown, fields: readonly string[]) =>
+  record(value) && fields.every((key) => value[key] === null || number(value[key]));
+
+function io(value: unknown, rowsField: string, rateFields: readonly string[]) {
+  return (
+    record(value) &&
+    typeof value.status === 'string' &&
+    AVAILABILITY.has(value.status) &&
+    (value.aggregate === null || rates(value.aggregate, rateFields)) &&
+    Array.isArray(value[rowsField]) &&
+    value[rowsField].every((item) => named(item) && rates(item.rates, rateFields))
+  );
+}
+
+function hardware(value: unknown) {
+  if (!record(value) || !io(value.disk, 'devices', DISK_RATES) || !io(value.network, 'interfaces', NETWORK_RATES))
+    return false;
+  const gpu = value.gpu;
+  return (
+    record(gpu) &&
+    typeof gpu.status === 'string' &&
+    GPU_AVAILABILITY.has(gpu.status) &&
+    nullablePercent(gpu.summary_percent) &&
+    Array.isArray(gpu.devices) &&
+    gpu.devices.every((item) => named(item) && nullablePercent(item.percent))
+  );
+}
+
+export const parseHostHardwareFrame: ResponseParser<HostHardwareFrame> = (value) => {
+  if (
+    !record(value) ||
+    !number(value.seq) ||
+    !Number.isSafeInteger(value.seq) ||
+    typeof value.status !== 'string' ||
+    !STATUSES.has(value.status) ||
+    (value.sampled_at !== null && typeof value.sampled_at !== 'string') ||
+    !number(value.interval_ms) ||
+    (value.readings !== null && !hardware(value.readings))
+  )
+    throw new ServerResponseShapeError('live hardware');
+  return value as unknown as HostHardwareFrame;
+};
+
+export type HostHardwareFeedState = HostPollFeedState<HostHardwareFrame>;

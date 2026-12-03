@@ -10,6 +10,7 @@ import {
 } from './command-schedules';
 import { type FeatureSettingsChange, parseFeatureSettings } from './feature-areas';
 import { parseHostCpuFrame } from './host-cpu-feed';
+import { type HostHardwareFrame, parseHostHardwareFrame } from './host-hardware-feed';
 import { type HostHealthConfiguredThresholds, parseHostHealth, parseHostHealthThresholds } from './host-health';
 import {
   assertHostAction,
@@ -3355,6 +3356,22 @@ export class Api {
       { signal },
       false,
     );
+  /** One shared cursor for host disk, network and GPU sampling. */
+  hostHardware = async (after: number | undefined, signal: AbortSignal): Promise<HostHardwareFrame> => {
+    try {
+      return await this.parsed(
+        parseHostHardwareFrame,
+        `/host-health/hardware?timeout_ms=10000${after === undefined ? '' : `&after=${after}`}`,
+        { signal },
+        false,
+      );
+    } catch (error) {
+      // Servers from before this endpoint shipped answer 404. One request is enough for that host.
+      if (error instanceof ApiHttpError && error.status === 404)
+        return { seq: 0, status: 'unsupported', sampled_at: null, interval_ms: 0, readings: null };
+      throw error;
+    }
+  };
   hostHealthThresholds = () => this.parsed(parseHostHealthThresholds, '/host-health/thresholds');
   /** Include or ignore one disk in host health (HS2-NHK8V8); answers with the updated snapshot. */
   setHostHealthDisk = (id: string, monitor: boolean) =>

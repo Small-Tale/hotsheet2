@@ -17,7 +17,10 @@
 
 pub(crate) mod capabilities;
 pub(crate) mod capacity;
+mod gpu;
+mod io;
 pub(crate) mod live_cpu;
+pub(crate) mod live_hardware;
 pub(crate) mod routes;
 pub(crate) mod sign_in_recheck;
 pub(crate) mod source;
@@ -1304,6 +1307,7 @@ pub(crate) struct HostHealth {
     pub(crate) monitor: Mutex<Monitor>,
     /// The live CPU feed (HS2-CPFBWP).
     pub(crate) live_cpu: live_cpu::LiveCpu,
+    pub(crate) live_hardware: live_hardware::LiveHardware,
     started: std::sync::atomic::AtomicBool,
 }
 
@@ -1312,6 +1316,7 @@ impl Default for HostHealth {
         Self {
             monitor: Mutex::new(Monitor::new(HostIdentity::current())),
             live_cpu: live_cpu::LiveCpu::default(),
+            live_hardware: live_hardware::LiveHardware::default(),
             started: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -1416,6 +1421,7 @@ impl AppState {
             return;
         }
         self.spawn_host_health_sampler_with(Box::new(source::SystemSource::new(self.store.root())));
+        self.host_health.live_hardware.enable();
         // The live CPU feed reads per-core ticks only where the platform has a reader; elsewhere
         // it answers `unsupported` and the client stops asking (HS2-CPFBWP).
         if source::core_ticks_supported() {

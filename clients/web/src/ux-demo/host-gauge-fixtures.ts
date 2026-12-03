@@ -1,10 +1,51 @@
 import type { HostGaugeReadings } from '../host-gauges';
+import type { HostHardwareFrame } from '../host-hardware-feed';
+import { hostHardwareRows } from '../host-hardware-readings';
+
+export function demoHardwareFrame(now: number): HostHardwareFrame {
+  const diskRates = {
+    read_bytes_per_second: 2_000_000,
+    write_bytes_per_second: 0,
+    read_operations_per_second: 42,
+    write_operations_per_second: 0,
+  };
+  const linkRates = { receive_bytes_per_second: 8_000, transmit_bytes_per_second: 2_000 };
+  return {
+    seq: 1,
+    status: 'live',
+    sampled_at: new Date(now).toISOString(),
+    interval_ms: 2_000,
+    readings: {
+      disk: {
+        status: 'ready',
+        aggregate: diskRates,
+        devices: [{ id: 'disk-external', name: 'External SSD', rates: diskRates }],
+      },
+      network: {
+        status: 'ready',
+        aggregate: linkRates,
+        interfaces: [
+          { id: 'network-wifi', name: 'Wi-Fi (en0)', rates: linkRates },
+          {
+            id: 'network-tunnel',
+            name: 'utun1',
+            rates: { receive_bytes_per_second: 5_000, transmit_bytes_per_second: 1_000 },
+          },
+        ],
+      },
+      gpu: { status: 'ready', summary_percent: 0, devices: [{ id: 'gpu', name: 'GPU 1', percent: 0 }] },
+    },
+  };
+}
+
+const sampleTime = Date.UTC(2026, 0, 1);
 
 export const hostGaugeDemoReadings: HostGaugeReadings = {
   hostName: 'Studio',
   cpu: { status: 'live', percent: 42, valueText: '42%' },
   memory: { status: 'live', percent: 66, valueText: '66%, 21 GB of 32 GB used' },
   cpuTrend: [24, 32, 17, 54, 42],
+  hardware: hostHardwareRows({ frame: demoHardwareFrame(sampleTime) }, sampleTime),
 };
 
 export const remoteHostGaugeDemoReadings: HostGaugeReadings = {

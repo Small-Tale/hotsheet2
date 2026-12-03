@@ -16353,6 +16353,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /host-health/hardware:
+    get:
+      operationId: get_live_hardware
+      description: >
+        Disk, network, and GPU activity on the server that serves this request. Live readers are available on macOS when
+        the host sampler is enabled. When after equals the current sequence, the server waits for a new frame or the
+        requested timeout. A missing, older, or ahead-of-server sequence returns the current frame at once.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+        - name: timeout_ms
+          in: query
+          required: false
+          description: A zero wait returns immediately. The server caps waits at 25000 ms.
+          schema:
+            type: integer
+            minimum: 0
+            default: 10000
+      responses:
+        '200':
+          description: Current host hardware frame.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostHardwareFrame'
   /host-health/disks:
     put:
       operationId: put_host_health_disk
@@ -37379,6 +37408,221 @@ components:
             type: number
         interval_ms:
           type: integer
+      additionalProperties: false
+    HostHardwareFrame:
+      type: object
+      required:
+        - seq
+        - status
+        - sampled_at
+        - interval_ms
+        - readings
+      properties:
+        seq:
+          type: integer
+          minimum: 0
+        status:
+          description: >
+            A live frame contains per-signal readings. Starting waits for the first sample. Unavailable describes a
+            failed sampling task. Unsupported describes a disabled sampler or a platform without a reader.
+          enum:
+            - live
+            - starting
+            - unavailable
+            - unsupported
+        sampled_at:
+          description: Time the frame's readings were taken, when available.
+          type:
+            - string
+            - 'null'
+          format: date-time
+        interval_ms:
+          description: The server's sampling cadence while a client is watching.
+          type: integer
+          minimum: 1
+        readings:
+          description:
+            Starting and sampling task failures have null readings. Unsupported frames include unsupported disk,
+            network, and GPU readings.
+          anyOf:
+            - $ref: '#/components/schemas/HostHardwareReadings'
+            - type: 'null'
+      additionalProperties: false
+    HostHardwareReadings:
+      type: object
+      required:
+        - disk
+        - network
+        - gpu
+      properties:
+        disk:
+          $ref: '#/components/schemas/HostDiskIoFrame'
+        network:
+          $ref: '#/components/schemas/HostNetworkIoFrame'
+        gpu:
+          $ref: '#/components/schemas/HostGpuReadings'
+      additionalProperties: false
+    HostIoStatus:
+      description: >
+        Unsupported means this platform has no reader. Unavailable means a supported reader failed. Warming_up needs
+        another usable counter snapshot. Ready can include null individual rates.
+      enum:
+        - unsupported
+        - unavailable
+        - warming_up
+        - ready
+    HostDiskIoFrame:
+      type: object
+      required:
+        - status
+        - aggregate
+        - devices
+      properties:
+        status:
+          $ref: '#/components/schemas/HostIoStatus'
+        aggregate:
+          description: Physical whole-device rates, or null when the total cannot be measured.
+          anyOf:
+            - $ref: '#/components/schemas/HostDiskIoRates'
+            - type: 'null'
+        devices:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - name
+              - rates
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              rates:
+                $ref: '#/components/schemas/HostDiskIoRates'
+            additionalProperties: false
+      additionalProperties: false
+    HostDiskIoRates:
+      type: object
+      description: Each field is null until a usable interval exists. Zero is a measured interval with no activity.
+      required:
+        - read_bytes_per_second
+        - write_bytes_per_second
+        - read_operations_per_second
+        - write_operations_per_second
+      properties:
+        read_bytes_per_second:
+          type:
+            - number
+            - 'null'
+          minimum: 0
+        write_bytes_per_second:
+          type:
+            - number
+            - 'null'
+          minimum: 0
+        read_operations_per_second:
+          type:
+            - number
+            - 'null'
+          minimum: 0
+        write_operations_per_second:
+          type:
+            - number
+            - 'null'
+          minimum: 0
+      additionalProperties: false
+    HostNetworkIoFrame:
+      type: object
+      required:
+        - status
+        - aggregate
+        - interfaces
+      properties:
+        status:
+          $ref: '#/components/schemas/HostIoStatus'
+        aggregate:
+          description: Physical interface rates, or null when the total cannot be measured.
+          anyOf:
+            - $ref: '#/components/schemas/HostNetworkIoRates'
+            - type: 'null'
+        interfaces:
+          description: Non-loopback interfaces. A bridge or tunnel can have a reading without contributing to the total.
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - name
+              - rates
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              rates:
+                $ref: '#/components/schemas/HostNetworkIoRates'
+            additionalProperties: false
+      additionalProperties: false
+    HostNetworkIoRates:
+      type: object
+      description: Each field is null until a usable interval exists. Zero is a measured interval with no traffic.
+      required:
+        - receive_bytes_per_second
+        - transmit_bytes_per_second
+      properties:
+        receive_bytes_per_second:
+          type:
+            - number
+            - 'null'
+          minimum: 0
+        transmit_bytes_per_second:
+          type:
+            - number
+            - 'null'
+          minimum: 0
+      additionalProperties: false
+    HostGpuReadings:
+      type: object
+      required:
+        - status
+        - summary_percent
+        - devices
+      properties:
+        status:
+          enum:
+            - unsupported
+            - unavailable
+            - ready
+        summary_percent:
+          description: Driver activity percent when there is exactly one device and a usable reading. Otherwise null.
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          maximum: 100
+        devices:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - name
+              - percent
+            properties:
+              id:
+                description: Opaque device identifier for the host's current boot.
+                type: string
+              name:
+                type: string
+              percent:
+                description: Device activity percent over a driver-defined sampling window, or null if unavailable.
+                type:
+                  - integer
+                  - 'null'
+                minimum: 0
+                maximum: 100
+            additionalProperties: false
       additionalProperties: false
     HostHealthSnapshot:
       type: object

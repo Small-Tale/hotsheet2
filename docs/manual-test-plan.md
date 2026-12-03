@@ -1360,6 +1360,20 @@ long page vertically and confirm the dots stay fixed at the bottom. Reload and
 confirm the last page returns. Kerf browser-tests a real swipe in Chromium only
 (`KF-0QJ2K3`); the Hot Sheet suite covers dots, arrow keys, and trackpad scroll.
 
+### Selected host gauges and CI layout
+
+Open the Project Live sidebar and Workspace Grid Gauges with synthetic projects. On a supported
+macOS host, generate disk, network, and GPU activity. Check that compact Live shows readable totals
+and expanded views keep those totals with the device details. Transfer data through a VPN and verify
+the physical-link total stays separate from the tunnel row. Where a physical external disk is
+available, reconnect it and verify its rate appears after two readings. Confirm the selected host's
+name and readings when switching between projects on different servers (HS2-Y85WKB, HS2-YQBEC0,
+HS2-TZBFQN). Check that an expanded CPU graph with core readings keeps the aggregate value visible
+(HS2-H6CKF2).
+
+Use the sidebar CI fixture to move from `9:59` to `10:00` and from `59:59` to `1:00:00`. Compare the
+branch row position and verify the CI context action at each face (HS2-JR5ADM).
+
 ### Jira advisory process claims (HS2-BPKM76)
 
 For HS2-2MZWZT, open the same Jira ticket in the web inspector and reader at

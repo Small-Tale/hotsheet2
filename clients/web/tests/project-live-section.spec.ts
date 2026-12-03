@@ -3,8 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { expect, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import type { HostHardwareFrame } from '../src/host-hardware-feed';
 import { isMobileViewport } from '../src/mobile-layout';
 import { remoteProjectId } from '../src/remote-projects/identity';
+import { demoHardwareFrame } from '../src/ux-demo/host-gauge-fixtures';
 import { demoHostHealth, demoLiveCiRuns, demoLiveState } from '../src/ux-demo/live-section-fixtures';
 import { fakeGithubActions } from './fake-github-actions';
 import { openMockedProject, projectTab } from './open-mocked-project';
@@ -1464,6 +1466,159 @@ test('HS2-H6CKF2 expands the selected remote CPU graph and keeps the aggregate r
     await expect(cpu).toHaveAttribute('aria-valuenow', '18');
   } finally {
     endLiveFrame();
+    await server.stop(page);
+  }
+});
+
+test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and expanded device readings', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  let releaseReady = () => {};
+  let releaseDegraded = () => {};
+  const waitForReady = new Promise<void>((resolve) => {
+    releaseReady = resolve;
+  });
+  const waitForDegraded = new Promise<void>((resolve) => {
+    releaseDegraded = resolve;
+  });
+  try {
+    const now = Date.now();
+    const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', server.checkoutId);
+    const remotePath = `/__hotsheet/project-api/${encodeURIComponent(remoteId)}`;
+    const snapshot = demoHostHealth('normal');
+    snapshot.host.name = 'Remote hardware host';
+    snapshot.sampled_at = new Date(now).toISOString();
+    snapshot.valid_until_ms = now + 60_000;
+    snapshot.signals.memory.available_bytes = 16 * 1024 ** 3;
+    snapshot.signals.memory.total_bytes = 32 * 1024 ** 3;
+    const ready = { ...demoHardwareFrame(now), seq: 2 };
+    const readings = ready.readings;
+    if (!readings) throw new Error('Hardware demo fixture has no ready readings');
+    const degraded: HostHardwareFrame = {
+      ...ready,
+      seq: 3,
+      readings: {
+        disk: { status: 'unavailable', aggregate: null, devices: [] },
+        network: { status: 'unsupported', aggregate: null, interfaces: [] },
+        gpu: {
+          status: 'ready',
+          summary_percent: null,
+          devices: [
+            { id: 'gpu', name: 'GPU 1', percent: 0 },
+            { id: 'gpu-two', name: 'GPU 2', percent: 64 },
+          ],
+        },
+      },
+    };
+    let frame: HostHardwareFrame = {
+      seq: 1,
+      status: 'starting',
+      sampled_at: null,
+      interval_ms: 2_000,
+      readings: null,
+    };
+
+    await page.clock.setFixedTime(now);
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const firstHardwareRequest = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === `${remotePath}/host-health/hardware` && !url.searchParams.has('after');
+    });
+    await openProject(
+      page,
+      server,
+      async () => {
+        await page.route(`**${remotePath}/host-health`, (route) => route.fulfill({ json: snapshot }));
+        await page.route(`**${remotePath}/host-health/hardware*`, async (route) => {
+          const after = new URL(route.request().url()).searchParams.get('after');
+          if (after === '1') await waitForReady;
+          else if (after === '2') await waitForDegraded;
+          else if (after !== null) return;
+          await route.fulfill({ json: frame }).catch(() => undefined);
+        });
+      },
+      remoteId,
+    );
+    expect(new URL((await firstHardwareRequest).url()).searchParams.get('timeout_ms')).toBe('10000');
+
+    const live = page
+      .locator('section[aria-label="Project sidebar"]')
+      .first()
+      .locator('[data-component="project-live-section"]');
+    const host = live.getByRole('region', { name: 'Server Host: Remote hardware host' });
+    const disk = host.locator('[data-host-hardware="disk"]');
+    const network = host.locator('[data-host-hardware="network"]');
+    const gpu = host.locator('[data-host-hardware="gpu"]');
+    const device = host.locator('[data-host-hardware-device]');
+    const diskDevice = disk.locator('[data-host-hardware-device="disk-external"]');
+    const expand = live.getByRole('button', { name: /^Show live details\. / });
+    const collapse = live.getByRole('button', { name: /^Show compact live summary\. / });
+    await expect(disk).toHaveCount(0);
+    await expand.click();
+    await expect(disk).toHaveAttribute('data-reading-status', 'warming_up');
+    await expect(disk).toContainText('Warming up');
+
+    frame = ready;
+    releaseReady();
+    await expect(disk).toHaveAttribute('data-reading-status', 'ready');
+    await collapse.click();
+    await expect(disk).toContainText('Read 2 MB/s');
+    await expect(disk).toContainText('Write 0 B/s');
+    await expect(network).toContainText('RX 8 kB/s');
+    await expect(network).toContainText('TX 2 kB/s');
+    await expect(gpu).toContainText('Activity 0%');
+    await expect(device).toHaveCount(0);
+    await host.screenshot({ path: testInfo.outputPath('sidebar-hardware-compact.png') });
+
+    await expand.click();
+    await expect(disk.getByText('Read 2 MB/s', { exact: true })).toHaveCount(2);
+    await expect(network.getByText('RX 8 kB/s', { exact: true })).toHaveCount(2);
+    await expect(diskDevice).toContainText('Read 42 ops/s');
+    await expect(diskDevice).toContainText('External SSD');
+    await expect(network.locator('[data-host-hardware-device="network-tunnel"]')).toContainText('utun1');
+    await expect(network.locator('[data-host-hardware-device="network-tunnel"]')).toContainText('RX 5 kB/s');
+    await expect(gpu.locator('[data-host-hardware-device="gpu"]')).toContainText('Activity 0%');
+
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1280, 760, 390, 1280].entries()) {
+        await showProjectSidebarAt(page, width);
+        await expect(disk).toBeVisible();
+        await expect(network).toBeVisible();
+        await expect(gpu).toBeVisible();
+        const [bytes, readOps, writeOps] = await Promise.all(
+          ['Read 2 MB/s', 'Read 42 ops/s', 'Write 0 ops/s'].map((reading) =>
+            diskDevice.getByText(reading, { exact: true }).boundingBox(),
+          ),
+        );
+        expect(bytes?.y).toBeLessThan(readOps?.y ?? Number.NaN);
+        expect(Math.abs((readOps?.y ?? Number.NaN) - (writeOps?.y ?? Number.NaN))).toBeLessThanOrEqual(1);
+        expect(await host.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+        await host.screenshot({ path: testInfo.outputPath(`sidebar-hardware-${scheme}-${step}-${width}.png`) });
+      }
+    }
+
+    frame = degraded;
+    releaseDegraded();
+    await expect(disk).toHaveAttribute('data-reading-status', 'unavailable');
+    await expect(disk).toContainText('Unavailable');
+    await expect(network).toHaveAttribute('data-reading-status', 'unsupported');
+    await expect(network).toContainText('Unsupported');
+    await expect(gpu).toContainText('No host total');
+    await expect(gpu.locator('[data-host-hardware-device="gpu"]')).toContainText('Activity 0%');
+    await expect(gpu.locator('[data-host-hardware-device="gpu-two"]')).toContainText('Activity 64%');
+    await expect(gpu.getByText(/^Activity /)).toHaveCount(2);
+    await host.screenshot({ path: testInfo.outputPath('sidebar-hardware-degraded.png') });
+    await collapse.click();
+    await expect(host.locator('[data-host-hardware]')).toHaveCount(0);
+  } finally {
+    releaseReady();
+    releaseDegraded();
     await server.stop(page);
   }
 });

@@ -3023,6 +3023,10 @@ pub fn app(state: AppState) -> Router {
         .route("/host-health/provider-usage", get(provider_usage::snapshot))
         // The live CPU long poll (HS2-CPFBWP): answers when the fast sampler has a newer frame.
         .route("/host-health/cpu", get(host_health::live_cpu::get_live_cpu))
+        .route(
+            "/host-health/hardware",
+            get(host_health::live_hardware::get_live_hardware),
+        )
         // Include or ignore a detected disk (HS2-NHK8V8).
         .route(
             "/host-health/disks",

@@ -335,6 +335,12 @@ selected host supplies a fresh frame (HS2-H6CKF2). Both keep the aggregate CPU r
 use its recent history graph when per-core values are unavailable. Compact Project Live keeps its
 aggregate CPU glance.
 
+The same selected host supplies disk read and write throughput, network RX and TX throughput, and
+GPU activity when its platform exposes those measurements (HS2-YQBEC0, HS2-Y85WKB, HS2-TZBFQN).
+Compact Live shows host totals when available. The expanded sidebar and Grid Gauges show individual
+disks, network interfaces, and GPUs, with disk operation rates when reported. See
+[live hardware readings](host-health.md#live-disk-network-and-gpu-activity) for the sampling and aggregation rules.
+
 ## 34.8 Stats Right now (HS2-ERTNJ7, HS2-NS0AYR, HS2-9AN4DN shipped; HS2-DTAVQA partial)
 
 A **Right now** section above the existing "Ticket flow and usage" on the Stats page, approved as

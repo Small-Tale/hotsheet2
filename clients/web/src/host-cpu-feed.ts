@@ -39,11 +39,13 @@ export const parseHostCpuFrame: ResponseParser<HostCpuFrame> = (value) => {
   return value as unknown as HostCpuFrame;
 };
 
-export interface HostCpuFeedState {
-  frame?: HostCpuFrame;
+export interface HostPollFeedState<Frame> {
+  frame?: Frame;
   /** Set while the last request failed; the next attempt waits `retryMs`. */
   error?: string;
 }
+
+export type HostCpuFeedState = HostPollFeedState<HostCpuFrame>;
 
 type Transport = { hostCpu: (after: number | undefined, signal: AbortSignal) => Promise<HostCpuFrame> };
 
@@ -78,10 +80,18 @@ const sleep = (ms: number, abort: AbortSignal) =>
  * per-core reader costs one request per start.
  */
 export function createHostCpuFeed(transport: () => Transport, options: HostCpuFeedOptions = {}) {
+  return createHostPollFeed((after, abort) => transport().hostCpu(after, abort), options);
+}
+
+/** A server-paced stream of snapshots sharing the host CPU cursor and availability semantics. */
+export function createHostPollFeed<Frame extends { seq: number; status: HostCpuStatus }>(
+  fetchFrame: (after: number | undefined, abort: AbortSignal) => Promise<Frame>,
+  options: HostCpuFeedOptions = {},
+) {
   const retryMs = options.retryMs ?? 1_000,
     maxRetryMs = options.maxRetryMs ?? 30_000,
     wait = options.wait ?? sleep;
-  const state = signal<HostCpuFeedState>({});
+  const state = signal<HostPollFeedState<Frame>>({});
   let controller: AbortController | undefined;
 
   async function loop(abort: AbortSignal) {
@@ -90,7 +100,7 @@ export function createHostCpuFeed(transport: () => Transport, options: HostCpuFe
     let delay = retryMs;
     while (!stopped()) {
       try {
-        const frame = await transport().hostCpu(state.peek().frame?.seq, abort);
+        const frame = await fetchFrame(state.peek().frame?.seq, abort);
         if (stopped()) return;
         state.value = { frame };
         if (frame.status === 'unsupported') return;

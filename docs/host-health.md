@@ -265,6 +265,40 @@ per-core CPU every 2 seconds:
   The This Mac CPU card shows the live busy percent, the core count, and a per-core meter
   (`CpuCoreMeter`). It falls back to the snapshot whenever the feed has no live frame.
 
+## Live disk, network, and GPU activity
+
+The selected host serves `GET /host-health/hardware` through one demand-driven long poll.
+The first request starts sampling. Sampling repeats at a two-second cadence while watched and
+stops after fifteen seconds without interest. A request holding the current sequence can wait
+for a newer frame or return it on timeout. A zero timeout returns immediately, the default is
+ten seconds, and the server caps waits at twenty-five seconds. These frames stay off the
+threshold event ring. Disabling the host sampler or selecting an unsupported platform yields
+unsupported disk, network and GPU readings. Starting and sampling-task failures carry no readings.
+
+The initial readers are macOS-only. They use native IORegistry disk and GPU properties and
+the interface statistics reported by the routing subsystem. They run as the existing host user.
+
+- Disk rates compare cumulative bytes and operations for physical whole devices. Synthesized
+  volumes and virtual disk layers do not contribute to the total.
+- Network rates compare receive and transmit byte counters. Each physical interface contributes
+  at most once to the total. Non-loopback virtual interfaces can retain their individual rates.
+- GPU activity uses the driver's device percent over its own sampling window (HS2-TZBFQN).
+  One measured device supplies the summary. Multiple devices are shown individually, with no
+  aggregate or inferred engine rates. Verification on Apple M5 Pro observed the counter
+  rise under synthetic Metal compute and fall back after dispatch ended.
+- First readings, reset or replaced counters and incomplete measurements can leave an individual
+  rate or aggregate empty. A completed interval with no recorded activity is zero.
+
+### Host memory bandwidth
+
+The measured DRAM-throughput investigation (HS2-Z6M1W2) has no verified reader in this feed.
+macOS IORegistry memory size is occupancy. Public Metal performance tooling can profile GPU
+bandwidth for an app or pass. It does not expose a documented aggregate host DRAM counter for
+this reader. Private controller descriptors on Apple silicon do not establish units, accounting
+coverage or sampling overhead. The model-specific Linux memory-controller candidate needs a
+physical host with existing permitted counter access and verified bytes-per-event and controller
+scope. The sidebar publishes neither an inferred bandwidth nor an unverified CPU/GPU/media split.
+
 ## Capacity readings
 
 Orchestration capacity (HS2-J8PRTV, [26](26-orchestration-projects.md) §26.10) reads the host

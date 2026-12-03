@@ -251,9 +251,10 @@ import {
   guidanceUpdateCacheIsFresh,
 } from '../guidance-update-cache';
 import { projectHaltedSessions } from '../halted-sessions';
-import { createHostCpuFeed } from '../host-cpu-feed';
+import { createHostCpuFeed, createHostPollFeed } from '../host-cpu-feed';
 import { createHostDiskChoices } from '../host-disk-choices';
 import { hostGaugeReadings } from '../host-gauges';
+import { hostHardwareRows } from '../host-hardware-readings';
 import { createHostHealthResource } from '../host-health-resource';
 import { effectiveSearch, type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { beginInteractionTiming } from '../interaction-performance';
@@ -327,7 +328,7 @@ import { createRenderMetrics } from '../render-metrics';
 import { computeServerBusyBarCount, serverBusy, serverBusyMessage } from '../server-busy';
 import { parseGuidanceSourceUpdates } from '../server-response-parsers';
 import { restoreSectionTabs, selectionRestorable, type SessionSectionTabs } from '../session-restore-guard';
-import { createSidebarHostCpu } from '../sidebar-host-cpu';
+import { createSidebarHostCpu, createSidebarHostFeed } from '../sidebar-host-cpu';
 import { interleaveByRank } from '../tab-order';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import {
@@ -5228,6 +5229,9 @@ export async function startHotSheetWebClient() {
   const sidebarCpu = createSidebarHostCpu((apiPath) =>
     createHostCpuFeed(() => new Api(apiPath, '', { trackBusy: false })),
   );
+  const sidebarHardware = createSidebarHostFeed((apiPath) =>
+    createHostPollFeed(new Api(apiPath, '', { trackBusy: false }).hostHardware),
+  );
   const hostGaugesShown = signal(false);
   const pageVisible = signal(document.visibilityState !== 'hidden');
   // Disk choices for host health (HS2-NHK8V8): saved through the same server, then the snapshot re-read.
@@ -5253,12 +5257,16 @@ export async function startHotSheetWebClient() {
     if (!featureOn('live-activity')) return undefined;
     const remote = isRemoteProjectId(current.id);
     const health = remote ? remoteHostHealth.reading(current.id) : hostHealth.state.value;
-    return hostGaugeReadings(
-      health,
-      sidebarCpu.reading(current.apiPath),
-      remote ? (current.remoteHost ?? 'Remote host') : 'This Computer',
-      Math.max(liveClock.value, Date.now()),
-    );
+    const now = Math.max(liveClock.value, Date.now());
+    return {
+      ...hostGaugeReadings(
+        health,
+        sidebarCpu.reading(current.apiPath),
+        remote ? (current.remoteHost ?? 'Remote host') : 'This Computer',
+        now,
+      ),
+      hardware: hostHardwareRows(sidebarHardware.reading(current.apiPath), now),
+    };
   };
   // The compact CI chip's `CI · 1:05` face moves each second (HS2-505PHC): a second render-only clock,
   // running only while the page and sidebar show, the section is compact, and the selected project's
@@ -6869,7 +6877,9 @@ export async function startHotSheetWebClient() {
     const visible = !sidebarCollapsed.value && pageVisible.value && featureOn('live-activity') && current !== undefined;
     hostGaugesShown.value =
       visible && (onProject || onGrid || (shellMode.value === 'stats' && Boolean(statsProjectId.value)));
-    sidebarCpu.select(visible && (onProject || onGrid) ? current.apiPath : undefined);
+    const hostPath = visible && (onProject || onGrid) ? current.apiPath : undefined;
+    sidebarCpu.select(hostPath);
+    sidebarHardware.select(hostPath);
   });
   const { notWorkingSurfaceProps, attachmentItems, selectedInspectorProps, previewInspectorProps } =
     createInspectorSurface({
@@ -8905,6 +8915,7 @@ export async function startHotSheetWebClient() {
       hostCpu.stop();
       disposeSidebarCpu();
       sidebarCpu.dispose();
+      sidebarHardware.dispose();
       systems.dispose();
       hostHealth.dispose();
       remoteHostHealth.reset();

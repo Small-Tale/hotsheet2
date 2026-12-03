@@ -1468,6 +1468,48 @@ mod server {
     }
 
     #[tokio::test]
+    async fn hs2_tzbfqn_hardware_route_returns_an_unsupported_frame_when_off() {
+        use std::time::Duration;
+
+        let (_dir, state) = state();
+        let router = app(state);
+        let expected = serde_json::json!({
+            "seq": 0,
+            "status": "unsupported",
+            "sampled_at": null,
+            "interval_ms": 2000,
+            "readings": {
+                "disk": { "status": "unsupported", "aggregate": null, "devices": [] },
+                "network": { "status": "unsupported", "aggregate": null, "interfaces": [] },
+                "gpu": { "status": "unsupported", "summary_percent": null, "devices": [] }
+            }
+        });
+
+        // No request starts a hardware reader or waits for a new frame while disabled.
+        for uri in [
+            "/host-health/hardware",
+            "/host-health/hardware?after=0&timeout_ms=0",
+            "/host-health/hardware?after=0&timeout_ms=18446744073709551615",
+            "/host-health/hardware?after=900&timeout_ms=25000",
+        ] {
+            let (status, frame) =
+                tokio::time::timeout(Duration::from_secs(2), json(&router, "GET", uri, None))
+                    .await
+                    .expect("a disabled sampler does not long poll");
+            assert_eq!(status, StatusCode::OK, "{uri}");
+            assert_eq!(frame, expected, "{uri}");
+        }
+
+        for uri in [
+            "/host-health/hardware?after=-1&timeout_ms=0",
+            "/host-health/hardware?after=0&timeout_ms=-1",
+        ] {
+            let (status, _) = json(&router, "GET", uri, None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        }
+    }
+
+    #[tokio::test]
     async fn cpfbwp_live_cpu_long_poll_serves_newer_frames_only_while_watched() {
         use std::time::Duration;
         let (_dir, state) = state();

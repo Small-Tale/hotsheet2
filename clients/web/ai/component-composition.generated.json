@@ -3475,7 +3475,7 @@
       "id": "host-gauges",
       "name": "HostGauges",
       "kind": "component",
-      "purpose": "Show the selected server host's CPU utilization, physical memory used, and reading freshness in the left sidebar.",
+      "purpose": "Show CPU, memory, disk and network throughput, and GPU activity for the selected server host in the left sidebar.",
       "publicExports": [
         {
           "name": "HostGauges"
@@ -3483,7 +3483,8 @@
       ],
       "sourceLinks": [
         "src/components/host-gauges.tsx",
-        "src/host-gauges.ts"
+        "src/host-gauges.ts",
+        "src/host-hardware-readings.ts"
       ],
       "source": "src/components/host-gauges.tsx",
       "parents": {
@@ -3510,7 +3511,8 @@
         "behaviors": [
           "The CPU and memory readings wrap within the available sidebar width.",
           "Compact Project Live pairs each label and reading inline and keeps a visible caption for remote hosts.",
-          "The expanded CPU graph uses the live per-core meter when available or the aggregate trend (HS2-H6CKF2)."
+          "The expanded CPU graph uses the live per-core meter when available or the aggregate trend (HS2-H6CKF2).",
+          "The compact rail shows meaningful host totals. The expanded rail retains them and includes disk, interface, and GPU details."
         ]
       },
       "layout": {

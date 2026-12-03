@@ -1147,7 +1147,7 @@
       "id": "host-gauges",
       "name": "HostGauges",
       "kind": "component",
-      "purpose": "Show the selected server host's CPU utilization, physical memory used, and reading freshness in the left sidebar.",
+      "purpose": "Show CPU, memory, disk and network throughput, and GPU activity for the selected server host in the left sidebar.",
       "useWhen": [
         "A sidebar shows the CPU and memory of one identified server host (HS2-EQFKM2)."
       ],
