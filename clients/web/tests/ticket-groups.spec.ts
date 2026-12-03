@@ -473,6 +473,68 @@ async function drag(page: Page, source: Locator, target: Locator, over?: () => P
   await page.mouse.up();
 }
 
+test('HS2-4AYKJK drags a board group to another column, collapsed members included, and moves it from the menu', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await withServer(async (server, tickets) => {
+    await open(page, server);
+    await showView(page, 'Columns View');
+    const columns = board(page),
+      completed = columns.locator('[data-column-id="completed"]'),
+      notStarted = columns.locator('[data-column-id="not-started"]'),
+      menu = page.locator('[data-ticket-group-menu="true"]'),
+      persist = tickets['Persist column widths per view'],
+      flicker = tickets['Fix flicker when board reconnects'],
+      drag_ = tickets['Drag tickets between columns keeps order'];
+    const started = group(columns, BOARD, 'started');
+    await expect(started.locator('[data-ticket-slug]')).toHaveCount(2);
+    await expect(started).toHaveAttribute('draggable', 'true');
+
+    // Dragging the group by its header moves both members to Completed, still grouped.
+    await drag(page, started.locator('[data-component="list-header"]'), completed, async () => {
+      await expect(completed).toHaveAttribute('data-dragging-ticket', 'true');
+      await capture(page, 'hs2-4aykjk-drag-group-over-column-light-1440');
+    });
+    await expect.poll(() => statusAndGroupOf(server, persist.id)).toEqual(['completed', BOARD]);
+    await expect.poll(() => statusAndGroupOf(server, flicker.id)).toEqual(['completed', BOARD]);
+    await expect(group(columns, BOARD, 'completed').locator('[data-ticket-slug]')).toHaveCount(2);
+    // The Not Started member did not move.
+    await expect.poll(() => statusAndGroupOf(server, drag_.id)).toEqual(['not_started', BOARD]);
+    await capture(page, 'hs2-4aykjk-group-moved-light-1440');
+
+    // One undo restores the whole move.
+    await rowOf(completed, persist.slug).focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => statusAndGroupOf(server, persist.id)).toEqual(['started', BOARD]);
+    await expect.poll(() => statusAndGroupOf(server, flicker.id)).toEqual(['started', BOARD]);
+
+    // A collapsed group drags as a whole: its hidden member moves too.
+    const searchNotStarted = group(columns, SEARCH, 'not-started'),
+      hidden = tickets['Document group: search syntax'];
+    await searchNotStarted.locator('[data-action="toggle-ticket-group"]').click();
+    await expect(searchNotStarted.locator('[data-ticket-slug]')).toHaveCount(0);
+    await drag(page, searchNotStarted.locator('[data-component="list-header"]'), completed);
+    await expect.poll(() => statusAndGroupOf(server, hidden.id)).toEqual(['completed', SEARCH]);
+    await expect(group(columns, SEARCH, 'not-started')).toHaveCount(0);
+
+    // Dragging a group onto its own column changes nothing.
+    await drag(page, started.locator('[data-component="list-header"]'), columns.locator('[data-column-id="started"]'));
+    await expect.poll(() => statusAndGroupOf(server, persist.id)).toEqual(['started', BOARD]);
+
+    // The keyboard path: the group menu's Move Group to › Not Started.
+    await started.locator('[data-component="list-header"]').click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Move Group to' }).click();
+    await expect(menu.getByRole('menuitem', { name: 'Started', exact: true })).toHaveCount(0);
+    await capture(page, 'hs2-4aykjk-move-group-menu-light-1440');
+    await menu.getByRole('menuitem', { name: 'Not Started' }).click();
+    await expect.poll(() => statusAndGroupOf(server, persist.id)).toEqual(['not_started', BOARD]);
+    await expect.poll(() => statusAndGroupOf(server, flicker.id)).toEqual(['not_started', BOARD]);
+    await expect(group(columns, BOARD, 'not-started').locator('[data-ticket-slug]')).toHaveCount(3);
+    await expect(notStarted).toBeVisible();
+  }, page);
+});
+
 test('HS2-PRXD39 drags tickets into and out of groups', async ({ page }) => {
   test.setTimeout(180_000);
   await withServer(async (server, tickets) => {

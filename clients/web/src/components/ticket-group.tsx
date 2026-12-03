@@ -30,6 +30,11 @@ export interface TicketGroupProps {
    * them for a column header's Select All and ⌘A, which select hidden members too (HS2-3SJ5G8).
    */
   memberSlugs?: readonly string[];
+  /**
+   * A group in a board status column drags as a whole, members included, to move them to another
+   * column (HS2-4AYKJK). Its rows stay individually draggable.
+   */
+  draggable?: boolean;
   children?: SafeHtml | SafeHtml[];
 }
 
@@ -49,6 +54,7 @@ export function TicketGroup({
   collapsed = false,
   dropTarget = false,
   memberSlugs = [],
+  draggable = false,
   children,
 }: TicketGroupProps) {
   const key = ticketGroupKey(group),
@@ -65,6 +71,7 @@ export function TicketGroup({
       data-collapsed={String(collapsed)}
       data-drop-target={dropTarget ? 'true' : undefined}
       data-ticket-group-hidden-slugs={collapsed ? encodeHiddenTicketSlugs(memberSlugs) : undefined}
+      draggable={draggable ? 'true' : undefined}
       role="group"
       aria-label={`${name} group`}
     >

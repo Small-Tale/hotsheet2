@@ -28,6 +28,7 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
     openMenu: vi.fn(),
     selectAll: vi.fn(),
     selectFrame: vi.fn(),
+    moveTo: vi.fn(),
     rename: vi.fn(),
     ungroup: vi.fn(),
     merge: vi.fn(),
@@ -230,6 +231,15 @@ describe('wireTicketGroups (HS2-WZ3JGZ, HS2-TX17CM, HS2-8CDFKR)', () => {
       ['7K3M9P2QXA', 'started', { range: false, toggle: true }],
       ['7K3M9P2QXA', 'started', { range: true, toggle: false }],
     ]);
+  });
+
+  it('routes Move Group to with the group, its column and the status (HS2-4AYKJK)', () => {
+    const move = handler('click', '[data-action="move-ticket-group"]');
+    move(fake(), {
+      dataset: { ticketGroup: 'G1', ticketGroupScope: 'started', ticketMoveStatus: 'completed' },
+    } as unknown as Element);
+    move(fake(), { dataset: { ticketGroup: 'G1', ticketGroupScope: 'started' } } as unknown as Element);
+    expect(bindings.moveTo.mock.calls).toEqual([['G1', 'started', 'completed']]);
   });
 
   it('routes Merge Duplicate Groups with the group id (HS2-9KZSD4)', () => {

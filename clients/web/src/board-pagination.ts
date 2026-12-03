@@ -28,6 +28,22 @@ export function boardColumnStatus(columnId: string): string | undefined {
   }
 }
 
+/**
+ * The status columns a board group's members can move to from column `columnId` (HS2-4AYKJK), in
+ * board order: every other status column, without Verified while the project merges it into
+ * Completed. Empty for a column that is not status-scoped.
+ */
+export function boardGroupMoveTargets(
+  columnId: string,
+  hideVerified: boolean,
+): ('not_started' | 'started' | 'completed' | 'verified')[] {
+  if (!boardColumnStatus(columnId)) return [];
+  const own = new Set(boardColumnStatuses(columnId, hideVerified));
+  return (['not_started', 'started', 'completed', 'verified'] as const).filter(
+    (status) => !own.has(status) && !(hideVerified && status === 'verified'),
+  );
+}
+
 /** The ordered list of wire statuses a board column paginates, paged in turn (HS2-F2N4ZN). Most
  * columns own a single status, but when the "Hide Verified column" project setting merges Verified
  * into Completed, the Completed column pages `completed` first and then `verified`, so verified rows

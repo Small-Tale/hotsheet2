@@ -244,7 +244,21 @@ frame is its header strip. The modifiers follow row selection:
   collapsed groups' members where they sit.
 
 A plain click on empty list space outside any group still clears the selection. The
-keyboard path is the menu's Select All in Group. Selecting changes no ticket, so the item
+keyboard path is the menu's Select All in Group.
+
+**Moving a group between board columns** (HS2-4AYKJK). On the board, a group in a status
+column can be dragged by its frame or header onto another status column. All of the
+group's members in that column move there and stay grouped, including a collapsed group's
+hidden members. The move is one undoable batch status change.
+
+- A drag that starts on a ticket row is still that ticket's drag.
+- Dropping a group on its own column changes nothing.
+- A dragged group is never dropped into another group.
+
+The keyboard path is the group menu's **Move Group to** (Lucide `columns-3`). It lists each
+other status column, without Verified while it is merged into Completed. It is disabled with
+a reason when a member's provider cannot change status. List groups are not draggable.
+Reordering and merging groups by drag are out of scope. Selecting changes no ticket, so the item
 stays enabled for a source without group support. Rename uses the same dialog as
 New Group and enforces unique names; it is a registry edit by id, and it also names a
 placeholder group. A group flagged as a duplicate also offers **Merge Duplicate Groups**

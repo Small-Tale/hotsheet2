@@ -28,6 +28,8 @@ export interface TicketGroupBindings {
    * the group's members in that container, replacing, toggling (Cmd/Ctrl) or extending (Shift).
    */
   readonly selectFrame: (group: string, scope: string, frame: HTMLElement, intent: TicketSelectionIntent) => void;
+  /** Move Group to › a status: the group's members in `scope` move to that column (HS2-4AYKJK). */
+  readonly moveTo: (group: string, scope: string, status: string) => void;
   readonly rename: (group: string) => void;
   readonly ungroup: (group: string) => void;
   /** Merge every same-named duplicate group into this one (HS2-9KZSD4). */
@@ -140,6 +142,13 @@ export function wireTicketGroups(root: HTMLElement, bindings: TicketGroupBinding
     delegate(root, 'click', TICKET_GROUP_ACTIONS.selectTicketGroup.selector, (_event, target) => {
       const { ticketGroup, ticketGroupScope } = (target as HTMLElement).dataset;
       if (ticketGroup) bindings.selectAll(ticketGroup, ticketGroupScope ?? 'list');
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', TICKET_GROUP_ACTIONS.moveTicketGroup.selector, (_event, target) => {
+      const { ticketGroup, ticketGroupScope, ticketMoveStatus } = (target as HTMLElement).dataset;
+      if (ticketGroup && ticketGroupScope && ticketMoveStatus)
+        bindings.moveTo(ticketGroup, ticketGroupScope, ticketMoveStatus);
     }),
   );
   lifetime.add(

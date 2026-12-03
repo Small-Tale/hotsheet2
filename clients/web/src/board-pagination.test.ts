@@ -6,6 +6,7 @@ import {
   type BoardColumnPage,
   boardColumnStatus,
   boardColumnStatuses,
+  boardGroupMoveTargets,
   isPerColumnBoardView,
   nextBoardColumnFetch,
 } from './board-pagination';
@@ -157,5 +158,19 @@ describe('board pagination', () => {
       expect(nextBoardColumnFetch(statuses, page)).toBeUndefined();
       expect(boardColumnHasMore(14, 14, page)).toBe(false);
     });
+  });
+});
+
+describe('HS2-4AYKJK board group move targets', () => {
+  it('lists every other status column in board order', () => {
+    expect(boardGroupMoveTargets('started', false)).toEqual(['not_started', 'completed', 'verified']);
+    expect(boardGroupMoveTargets('not-started', false)).toEqual(['started', 'completed', 'verified']);
+    expect(boardGroupMoveTargets('verified', false)).toEqual(['not_started', 'started', 'completed']);
+  });
+  it('drops Verified while it is merged into Completed, and offers nothing outside status columns', () => {
+    expect(boardGroupMoveTargets('started', true)).toEqual(['not_started', 'completed']);
+    expect(boardGroupMoveTargets('completed', true)).toEqual(['not_started', 'started']);
+    expect(boardGroupMoveTargets('list', false)).toEqual([]);
+    expect(boardGroupMoveTargets('backlog', false)).toEqual([]);
   });
 });

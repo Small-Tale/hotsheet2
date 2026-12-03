@@ -14,6 +14,7 @@ import { type ProjectTabBarMode } from '../components/project-tab-bar';
 import { type AppTabMenuState } from '../components/project-tab-context-menu';
 import { type RepositoryFileMenu } from '../components/repository-status-popover';
 import { type TerminalEditMenuState } from '../components/terminal-clipboard-dialogs';
+import { groupMemberSlugs } from '../components/ticket-collection-interactions';
 import { type SavedViewContextMenuState } from '../components/view-navigation';
 import { type WorkspaceViewMode } from '../components/workspace-header';
 import {
@@ -97,7 +98,8 @@ export interface ShellAndGlobalInteractionsDependencies {
   readonly terminalDrawerMin: Signal<number>;
   readonly syncTerminalDrawerMaximum: () => void;
   readonly updateTerminalDrawerBounds: (target: HTMLElement, rect?: Pick<DOMRectReadOnly, 'width' | 'height'>) => void;
-  draggedTickets: { slugs: string[]; source: Project } | undefined;
+  /** A ticket drag in progress; `wholeGroup` marks a dragged board group (HS2-4AYKJK). */
+  draggedTickets: { slugs: string[]; source: Project; wholeGroup?: boolean } | undefined;
   readonly project: () => Project | undefined;
   readonly selectedTicketSlugs: Signal<string[]>;
   readonly tickets: Signal<WireTicketRow[]>;
@@ -501,6 +503,23 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
       }
     }),
   );
+  // HS2-4AYKJK: a group in a board status column drags as a whole, collapsed members included; a
+  // drag that starts on one of its rows stays that row's drag.
+  lifetime.add(
+    delegate(document.body, 'dragstart', '[data-component="ticket-group"][draggable="true"]', (event, target) => {
+      if ((event.target as Element).closest(TICKET_SELECTION_ACTIONS.selectTicketRow.selector)) return;
+      const source = project(),
+        slugs = groupMemberSlugs(target);
+      if (!source || slugs.length === 0) return;
+      dependencies.draggedTickets = { slugs, source, wholeGroup: true };
+      target.addEventListener('dragend', clearTicketDrag, { once: true });
+      const transfer = (event as DragEvent).dataTransfer;
+      if (transfer) {
+        transfer.effectAllowed = 'copyMove';
+        transfer.setData('application/x-hotsheet-tickets', slugs.join(','));
+      }
+    }),
+  );
   function overTicketDropTarget(event: Event, target: Element) {
     const drag = dependencies.draggedTickets;
     if (!drag) return;
@@ -558,7 +577,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     return group && (!within || within.contains(group)) ? group : undefined;
   }
   const groupableDrag = () => {
-    const drag = dependencies.draggedTickets,
+    const drag = dependencies.draggedTickets?.wholeGroup ? undefined : dependencies.draggedTickets,
       // The handler-transition tests wire this module with partial dependencies, so the controller may be absent.
       groups = ticketGroups as typeof ticketGroups | undefined;
     return drag && groups && project()?.id === drag.source.id && !groups.disabledReason(drag.slugs) ? drag : undefined;

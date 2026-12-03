@@ -4,6 +4,7 @@ import { Badge } from '@kerfjs/ui/badge';
 import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
 
+import { boardColumnStatus } from '../board-pagination';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { columnTicketDropKey } from '../ticket-drop-target';
 import { ticketGroupSegments } from '../ticket-groups';
@@ -93,6 +94,7 @@ export function TicketBoardColumn({
               collapsed={collapsedGroups.includes(segment.key)}
               dropTarget={dropGroup === segment.key}
               memberSlugs={segment.items.map((ticket) => ticket.slug)}
+              draggable={boardColumnStatus(id) !== undefined}
             >
               {segment.items.map((ticket) => (
                 <TicketRow {...ticket} presentation="column" />

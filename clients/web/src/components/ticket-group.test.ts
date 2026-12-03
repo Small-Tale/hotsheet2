@@ -150,6 +150,45 @@ describe('TicketGroupContextMenu (HS2-8CDFKR)', () => {
     expect(markup).not.toContain('aria-disabled="true"');
   });
 
+  it('offers Move Group to › each other status column only in a board column (HS2-4AYKJK)', () => {
+    const list = String(TicketGroupContextMenu({ x: 0, y: 0, group: 'Board' })),
+      column = String(
+        TicketGroupContextMenu({
+          x: 0,
+          y: 0,
+          group: 'Board',
+          scope: 'started',
+          moveTargets: ['not_started', 'completed'],
+        }),
+      );
+    expect(list).not.toContain('Move Group to');
+    expect(column).toContain('Move Group to');
+    expect(column.match(/data-action="move-ticket-group"/g)).toHaveLength(2);
+    expect(column).toContain('data-ticket-move-status="not_started"');
+    expect(column).toContain('data-ticket-move-status="completed"');
+    expect(column).not.toContain('data-ticket-move-status="started"');
+    const blocked = String(
+      TicketGroupContextMenu({
+        x: 0,
+        y: 0,
+        group: 'Board',
+        scope: 'started',
+        moveTargets: ['completed'],
+        moveDisabledReason: 'No updates',
+      }),
+    );
+    expect(blocked).toContain('aria-disabled="true"');
+  });
+
+  it('makes a board column group draggable as a whole, never a list group (HS2-4AYKJK)', () => {
+    const board = String(
+        TicketGroup({ group: 'B', name: 'B', count: 1, scope: 'started', draggable: true, children: [] }),
+      ),
+      list = String(TicketGroup({ group: 'B', name: 'B', count: 1, scope: 'list', children: [] }));
+    expect(board).toMatch(/data-component="ticket-group"[^>]*draggable="true"/);
+    expect(list).not.toContain('draggable="true"');
+  });
+
   it('leads with Select All in Group for the container it was opened on (HS2-EYEGDQ)', () => {
     const list = String(TicketGroupContextMenu({ x: 0, y: 0, group: 'Board' })),
       column = String(TicketGroupContextMenu({ x: 0, y: 0, group: 'Board', scope: 'started' }));

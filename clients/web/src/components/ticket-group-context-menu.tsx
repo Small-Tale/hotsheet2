@@ -1,10 +1,11 @@
 import { uiColor } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu, type PopupMenuEntry } from '@kerfjs/ui/popup-menu';
-import { CheckCheck, Merge, Pencil, Ungroup } from 'lucide';
+import { CheckCheck, Columns3, Merge, Pencil, Ungroup } from 'lucide';
 
 import { contextMenuAnchor } from '../context-menu-position';
 import { TICKET_GROUP_ACTIONS } from '../interaction-attrs/ticket-groups';
+import { statusPresentation, type TicketStatus } from './status-badge';
 
 export interface TicketGroupContextMenuProps {
   x: number;
@@ -19,6 +20,13 @@ export interface TicketGroupContextMenuProps {
   mergeable?: boolean;
   /** Why the group cannot be changed, such as a provider without group support. */
   disabledReason?: string;
+  /**
+   * The board status columns the group's members in this column can move to (HS2-4AYKJK): the
+   * keyboard path for dragging the group. Absent in the list.
+   */
+  moveTargets?: readonly TicketStatus[];
+  /** Why the members cannot change status, such as a provider without updates. */
+  moveDisabledReason?: string;
 }
 
 /**
@@ -36,6 +44,8 @@ export function TicketGroupContextMenu({
   name = group,
   mergeable = false,
   disabledReason,
+  moveTargets = [],
+  moveDisabledReason,
 }: TicketGroupContextMenuProps) {
   const disabled = Boolean(disabledReason),
     entries: PopupMenuEntry[] = [
@@ -46,6 +56,29 @@ export function TicketGroupContextMenu({
         icon: <LucideIcon size="s" icon={CheckCheck} name="check-check" color={uiColor('neutral-on-quiet')} />,
         attributes: { 'data-ticket-group': group, 'data-ticket-group-scope': scope },
       },
+      ...(moveTargets.length
+        ? [
+            {
+              label: 'Move Group to',
+              disabled: Boolean(moveDisabledReason),
+              disabledReason: moveDisabledReason,
+              icon: <LucideIcon size="s" icon={Columns3} name="columns-3" color={uiColor('neutral-on-quiet')} />,
+              submenu: moveTargets.map((status) => {
+                const choice = statusPresentation(status);
+                return {
+                  label: choice.label,
+                  action: TICKET_GROUP_ACTIONS.moveTicketGroup.value,
+                  icon: <LucideIcon size="s" icon={choice.icon} name={choice.iconName} />,
+                  attributes: {
+                    'data-ticket-group': group,
+                    'data-ticket-group-scope': scope,
+                    'data-ticket-move-status': status,
+                  },
+                };
+              }),
+            },
+          ]
+        : []),
       { kind: 'divider' },
       {
         label: 'Rename Group…',

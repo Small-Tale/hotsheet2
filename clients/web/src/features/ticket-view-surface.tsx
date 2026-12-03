@@ -1,6 +1,7 @@
 import type { Signal } from 'kerfjs';
 
 import { type Capabilities, type CustomView, type TicketRow as WireTicketRow } from '../api';
+import { boardGroupMoveTargets } from '../board-pagination';
 import { TicketContextMenuSurface, type TicketContextMenuSurfaceProps } from '../components/reader-overlay-surfaces';
 import { type TicketStatus } from '../components/status-badge';
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
@@ -46,6 +47,8 @@ export interface TicketViewSurfaceDependencies {
   ticketGroupMergeable: (group: string) => boolean;
   /** An Add to Group › Automatic request is running (HS2-4C32A0). */
   automaticGroupBusy: () => boolean;
+  /** The project merges Verified into Completed, so the board has no Verified column. */
+  hideVerifiedColumn?: () => boolean;
 }
 
 /**
@@ -125,6 +128,11 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
             name: ticketGroupName(menu.group),
             mergeable: ticketGroupMergeable(menu.group),
             disabledReason: ticketGroupDisabledReason(members, capabilitiesFor),
+            // HS2-4AYKJK: Move Group to › another status column, for a group in a board column.
+            moveTargets: boardGroupMoveTargets(menu.groupScope ?? 'list', dependencies.hideVerifiedColumn?.() ?? false),
+            moveDisabledReason: canBulkUpdate(members, capabilitiesFor)
+              ? undefined
+              : 'One or more tickets in this group do not support status changes.',
           }}
           closeDialog={ticketCloseDialog.value}
         />

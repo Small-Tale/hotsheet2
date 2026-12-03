@@ -92,7 +92,8 @@ export interface SearchAndComposerInteractionsDependencies {
   readonly composerUnrestoredAttachments: Signal<StoredPendingAttachment[]>;
   readonly composerAttachmentMessage: Signal<string>;
   readonly composerAttachmentError: Signal<boolean>;
-  draggedTickets: { slugs: string[]; source: Project } | undefined;
+  /** A ticket drag in progress; `wholeGroup` marks a dragged board group (HS2-4AYKJK). */
+  draggedTickets: { slugs: string[]; source: Project; wholeGroup?: boolean } | undefined;
   readonly submitNewTicket: () => Promise<void>;
   readonly tickets: Signal<WireTicketRow[]>;
   readonly history: (projectId?: string) => TicketHistory;

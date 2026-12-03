@@ -6853,6 +6853,7 @@ export async function startHotSheetWebClient() {
     ticketGroupName: (group) => ticketGroups.displayName(group),
     ticketGroupMergeable: (group) => ticketGroups.hasDuplicates(group),
     automaticGroupBusy: () => automaticGroupBusy.value !== undefined,
+    hideVerifiedColumn,
   });
   const terminalOperationsSurface = createTerminalOperationsSurface({
     partialSourcesByProject,

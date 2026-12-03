@@ -425,6 +425,18 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       selectFrame: (_group, _scope, frame, intent) => {
         selectGroupMembers(frame, intent);
       },
+      // HS2-4AYKJK: the keyboard twin of dragging a board group to another column. The members this
+      // column holds, collapsed ones included, move in one undoable batch, and stay grouped.
+      moveTo: (group, scope, status) => {
+        ticketContextMenu.value = undefined;
+        const frame = groupFrame(group, scope);
+        if (!frame) return;
+        const members = new Set(groupMemberSlugs(frame)),
+          eligible = tickets.value
+            .filter((ticket) => members.has(ticket.slug) && ticket.status !== status)
+            .map((ticket) => ticket.slug);
+        if (eligible.length) void executeBulkTicketAction({ kind: 'field', field: 'status', value: status }, eligible);
+      },
       rename: (group) => {
         ticketContextMenu.value = undefined;
         ticketGroups.openRenameGroup(group);
