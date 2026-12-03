@@ -4243,6 +4243,11 @@ pins the exact RFC3339 timestamp and actor and verifies that a typed formatting 
 - Unit: `crates/hotsheet-cli/src/coordination/strategy.rs # hs2_ney1qh_*` covers registry names, policy validation, resolution and shared-only settings; `crates/hotsheet-cli/src/coordination/strategy_tests.rs # hs2_ney1qh_*` covers serial byte stability, refused and accepted schema-eight upgrade, per-generation fixing and renewal, non-integrator refusal, the schema fence, an older schema-seven pool and worker/serial-rule behavior on a schema-eight pool; `clients/web/src/worker-view-model.test.ts` and `clients/web/src/components/worker-columns.test.ts # HS2-NEY1QH` cover parsing and the integrator badge; `crates/hotsheet-plugins/src/tests.rs # hs2_ney1qh_*` pins the mirrored skill text.
 - End to end: `crates/hotsheet-cli/tests/coordination_strategy.rs # hs2_ney1qh_*` drives separate CLI processes for policy commands, register refusal and acceptance, invalid committed policy, and a serial integrator `next` with a waiting worker; `crates/hotsheet-cli/tests/coordination_dispatcher.rs # hs2_twzw7x_capabilities_never_open_and_legacy_pools_stay_schema_three` pins the advertised schema; `crates/hotsheet-server/tests/http.rs # hs2_ney1qh_integration_strategy_policy_and_active_strategy_round_trip_over_rest` and `crates/hotsheet-mcp/src/lib.rs # hs2_dbecd0_worker_tool_matches_registered_headless_projection` cover REST and MCP.
 - Manual: real-app visual review of the integrator badge and the GUI policy editor are HS2-SVD5WA.
+- Recovery: `scripts/integration-batch.test.mjs # HS2-MYCHV4` uses a bare code
+  remote and two clones to verify replay of the exact green promotion after the
+  staging branch advanced. The cases cover stale tracking, unavailable origin,
+  mismatched CI and member mappings, and interruption before all local records
+  could be written.
 
 ### Worker preferences and requests (HS2-6WFCZR)
 

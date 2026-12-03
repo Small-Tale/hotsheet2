@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { waitingCommit } from './ci-gate.mjs';
 import {
@@ -17,9 +17,11 @@ import {
   manifestNote,
   parseArgs,
   promote,
+  reconcilePromoted,
   record,
   recover,
 } from './integration-batch.mjs';
+import { integrationRecordPath } from './integration-record.mjs';
 
 const MAIN = 'b'.repeat(40);
 const SOURCE_1 = '1'.repeat(40);
@@ -581,6 +583,162 @@ test('HS2-GT57BQ promotion is refused for unpromotable batches and when main mov
   assert.ok(!moved.calls.some((call) => call.args?.includes('batch-promote')));
   assert.equal(moved.ledger.batches['batch-1'].state, 'green');
   assert.equal(parseArgs(['promote', '--project', '/p', '--store', '/s', '--batch', 'b', '--integrator-id', 'i', '--integrator-session', 'g']).action, 'promote');
+});
+
+function publishedStagedTip(t) {
+  const directory = scratch(t);
+  const home = join(directory, 'home');
+  const remote = join(directory, 'code.git');
+  const publisher = join(directory, 'publisher');
+  const recovery = join(directory, 'recovery');
+  const github = 'https://github.com/synthetic/orchestration.git';
+  mkdirSync(home);
+  const env = withoutGitRepositoryEnv({
+    PATH: process.env.PATH,
+    HOME: home,
+    GIT_AUTHOR_NAME: 'Hot Sheet Test',
+    GIT_AUTHOR_EMAIL: 'test@invalid.example',
+    GIT_COMMITTER_NAME: 'Hot Sheet Test',
+    GIT_COMMITTER_EMAIL: 'test@invalid.example',
+    GIT_CONFIG_GLOBAL: join(directory, 'empty.gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1',
+  });
+  const git = (cwd, ...args) =>
+    execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  const commit = (subject) => {
+    git(publisher, 'commit', '-qm', subject, '--allow-empty');
+    return git(publisher, 'rev-parse', 'HEAD');
+  };
+  git(directory, 'init', '-q', '--bare', '-b', 'main', remote);
+  git(directory, 'clone', '-q', remote, publisher);
+  const base = commit('start');
+  git(publisher, 'push', '-q', 'origin', 'main');
+  git(directory, 'clone', '-q', remote, recovery);
+  git(recovery, 'remote', 'set-url', 'origin', github);
+  git(recovery, 'config', `url.${pathToFileURL(remote).href}.insteadOf`, github);
+  git(publisher, 'switch', '-qc', 'integration');
+  const parent = commit('staged parent');
+  const sha = commit('exact green tip');
+  git(publisher, 'push', '-q', 'origin', 'integration', `${sha}:refs/heads/main`);
+  const later = commit('subsequent staging work');
+  git(publisher, 'push', '-q', 'origin', 'integration');
+  const item = (id, staged, stageBase, member, source) => ({
+    ...stagedBatch('green'),
+    id,
+    run: '21',
+    staging: { branch: 'integration', base_commit: stageBase, staged_commit: staged },
+    tickets: [{ ...batch().tickets[member], source_commit: source, shipping_commits: [staged] }],
+  });
+  const ledger = { batches: {
+    'parent': item('parent', parent, base, 0, parent),
+    'batch-1': item('batch-1', sha, parent, 1, sha),
+  } };
+  ledger.batches.parent.staging.implied_by = 'batch-1';
+  ledger.batches['batch-1'].staging.parent = 'parent';
+  const calls = [];
+  const evidence = { ...stagedRun('success'), headSha: sha, headBranch: 'integration' };
+  const run = (binary, args, extra = {}) => {
+    calls.push({ binary, args });
+    const reply = (value) => ({ status: 0, stdout: JSON.stringify(value), stderr: '' });
+    if (binary === 'git') {
+      assert.equal(extra.cwd, recovery);
+      return spawnSync(binary, args, { ...extra, env, encoding: 'utf8' });
+    }
+    if (binary === 'gh') {
+      assert.equal(extra.cwd, recovery);
+      assert.deepEqual(args.slice(0, 5), ['run', 'view', '21', '--repo', 'github.com/synthetic/orchestration']);
+      return reply(evidence);
+    }
+    assert.equal(binary, options.cli);
+    const sub = args[args.indexOf('--project') + 2];
+    if (sub === 'batch-status') return reply(ledger);
+    if (sub === 'status') return reply({ state: { project_id: 'hotsheet2-0123456789ab' } });
+    assert.equal(sub, 'batch-promote');
+    assert.deepEqual(args.slice(-8), [
+      '--id', 'integrator', '--session', 'session', '--batch', 'batch-1', '--main-commit', sha,
+    ]);
+    assert.equal(git(recovery, 'rev-parse', 'refs/remotes/origin/main'), sha);
+    for (const stage of Object.values(ledger.batches)) {
+      stage.state = 'promoted';
+      stage.main_commit = sha;
+    }
+    return reply(ledger.batches['batch-1']);
+  };
+  return {
+    base, sha, later, git, publisher, recovery, remote, evidence, calls, ledger, run,
+    options: { ...options, project: recovery, mainCommit: sha },
+  };
+}
+
+test('HS2-MYCHV4 two clones project an already-published exact tip after staging advanced', (t) => {
+  const f = publishedStagedTip(t);
+  assert.equal(f.git(f.recovery, 'rev-parse', 'refs/remotes/origin/main'), f.base);
+  assert.equal(f.git(f.remote, 'rev-parse', 'refs/heads/integration'), f.later);
+  const before = f.git(f.remote, 'show-ref');
+  assert.throws(() => reconcilePromoted(f.options, {
+    run: f.run,
+    recordIntegrationFn: () => { throw new Error('interrupted local projection'); },
+  }), /interrupted local projection/);
+  const first = reconcilePromoted(f.options, { run: f.run });
+  assert.deepEqual(first.tickets.map(({ batch }) => batch), ['parent', 'batch-1']);
+  assert.equal(first.status, 'reconciled');
+  const path = integrationRecordPath(f.recovery, '@hotsheet2-0123456789ab/git-local:native-2', 'op-2');
+  const recorded = readFileSync(path, 'utf8');
+  assert.deepEqual(JSON.parse(recorded).shipping_commits, [f.sha]);
+  assert.deepEqual(reconcilePromoted(f.options, { run: f.run }), first);
+  assert.equal(readFileSync(path, 'utf8'), recorded);
+  assert.equal(f.git(f.remote, 'show-ref'), before);
+  assert.ok(!f.calls.some(({ binary, args }) => binary === 'bash' || (binary === 'git' && args[0] === 'push')));
+});
+
+test('HS2-MYCHV4 local Green cannot stand in for the recorded exact staging push result', (t) => {
+  const f = publishedStagedTip(t);
+  const changes = [
+    { conclusion: 'failure' },
+    { status: 'in_progress' },
+    { headSha: f.later },
+    { headBranch: 'main' },
+    { event: 'pull_request' },
+    { workflowName: 'Platforms' },
+    { databaseId: 22 },
+  ];
+  const original = { ...f.evidence };
+  for (const change of changes) {
+    Object.assign(f.evidence, original, change);
+    assert.throws(() => reconcilePromoted(f.options, { run: f.run }), /recorded run does not verify/);
+  }
+  f.ledger.batches['batch-1'].staging.implied_by = 'elsewhere';
+  assert.throws(() => reconcilePromoted(f.options, { run: f.run }), /directly recorded CI run/);
+  assert.ok(!f.calls.some(({ args }) => args.includes('batch-promote') || args[0] === 'fetch'));
+});
+
+test('HS2-MYCHV4 stale tracking, unavailable origin and mismatched mappings fail closed', (t) => {
+  const f = publishedStagedTip(t);
+  const member = f.ledger.batches['batch-1'].tickets[0];
+  f.git(f.recovery, 'fetch', '-q', 'origin', 'integration');
+  member.shipping_commits = [f.later];
+  assert.throws(() => reconcilePromoted(f.options, { run: f.run }), /git merge-base failed/);
+  member.shipping_commits = [f.sha];
+  f.git(f.publisher, 'push', '-q', 'origin', `${f.later}:refs/heads/main`);
+  assert.equal(f.git(f.recovery, 'rev-parse', 'refs/remotes/origin/main'), f.sha);
+  assert.throws(() => reconcilePromoted(f.options, { run: f.run }), /Actual origin\/main does not equal/);
+  f.git(f.recovery, 'config', '--unset-all', `url.${pathToFileURL(f.remote).href}.insteadOf`);
+  f.git(f.recovery, 'config', `url.${pathToFileURL(join(dirname(f.remote), 'absent')).href}.insteadOf`, 'https://github.com/synthetic/orchestration.git');
+  assert.throws(() => reconcilePromoted(f.options, { run: f.run }), /git ls-remote failed/);
+  assert.ok(!f.calls.some(({ args }) => args.includes('batch-promote')));
+});
+
+test('HS2-MYCHV4 recovery refuses to write a member mapping changed during projection', (t) => {
+  const f = publishedStagedTip(t);
+  const run = (binary, args, extra) => {
+    const result = f.run(binary, args, extra);
+    if (args.includes('batch-promote')) f.ledger.batches['batch-1'].tickets[0].assignment = 'different-operation';
+    return result;
+  };
+  assert.throws(() => reconcilePromoted(f.options, {
+    run,
+    recordIntegrationFn: () => assert.fail('unexpected integration record'),
+  }), /operations changed during recovery/);
 });
 
 test('HS2-GT57BQ CI runs on the default staging branch the strategy and push wrapper use', () => {

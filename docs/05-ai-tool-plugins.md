@@ -3562,6 +3562,19 @@ policy in `AGENTS.md`. The integrator registers with `--strategy ci-staged`.
 is `promoted`. A red staged batch never reached `main`, so its members are re-staged
 rather than completed.
 
+**Replay an already published promotion (HS2-MYCHV4).** If the fast-forward
+landed before local recording finished, run `node scripts/integration-batch.mjs
+reconcile-promoted --project <checkout> --store <source> --batch <id>
+--main-commit <exact-sha> --integrator-id <id> --integrator-session <session>`
+for the reviewed tip batch. Recovery confirms the recorded direct successful
+staging CI run on the named GitHub origin and the exact SHA on actual
+`origin/main`. It replays the local promotion ledger and immutable integration
+mappings for that tip and its promoted stack. An interrupted mapping write can
+be replayed under the same batch and SHA. A different or unavailable remote tip,
+missing CI evidence, or conflicting mapping requires inspection. Any new code
+push uses the ordinary promotion command. Ticket completion and its receipts
+remain separate from the local projection.
+
 **Main moved (decision).** When `main` moved and no longer fast-forwards to a green
 staged SHA, `push.sh --promote` refuses and `main` is untouched. `batch-promote` also
 refuses any SHA other than the green staged one. The integrator re-stages the batch

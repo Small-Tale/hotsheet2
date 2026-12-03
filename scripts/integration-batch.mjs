@@ -9,6 +9,7 @@
 //   node scripts/integration-batch.mjs ci      --project <main> --store <store> --batch <id> --integrator-id <id> --integrator-session <s>
 //   node scripts/integration-batch.mjs recover --project <main> --store <store> --integrator-id <id> --integrator-session <s>
 //   node scripts/integration-batch.mjs promote --project <main> --store <store> --batch <id> --integrator-id <id> --integrator-session <s>
+//   node scripts/integration-batch.mjs reconcile-promoted --project <main> --store <store> --batch <id> --main-commit <exact-sha> --integrator-id <id> --integrator-session <s>
 //
 // HS2-GT57BQ (ci-staged): `record` notes the staged SHA as each ticket's CI gate commit and defers
 // the integration record; `ci` reads the run on the staging branch; `promote` fast-forwards main
@@ -25,13 +26,15 @@ import { recordIntegration } from './integration-record.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SHA = /^[0-9a-f]{40}$/i;
+const GITHUB_ORIGIN =
+  /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([a-z0-9_.-]+)\/([a-z0-9_.-]+?)(?:\.git)?$/i;
 export const MARKER = 'batch-manifest:';
 const RED = new Set(['failure', 'timed_out', 'startup_failure']);
 
-export function command(binary, args, { input, cwd } = {}) {
+export function command(binary, args, { input, cwd, timeout } = {}) {
   // HS2-KKDZF4: `git` and the CLI it may start never inherit a hook's repository environment.
   const env = withoutGitRepositoryEnv(process.env);
-  const result = spawnSync(binary, args, { encoding: 'utf8', input, cwd, env, maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnSync(binary, args, { encoding: 'utf8', input, cwd, env, timeout, maxBuffer: 64 * 1024 * 1024 });
   if (result.error) throw result.error;
   return result;
 }
@@ -342,6 +345,11 @@ export function promote(options, { run = command, recordIntegrationFn = recordIn
   const promoted = Object.values(ledger.batches ?? {}).filter(
     (item) => item.staging && item.state === 'promoted' && item.main_commit === sha,
   );
+  const tickets = recordPromotedMappings(options, project, promoted, recordIntegrationFn);
+  return { batch: batch.id, status: 'promoted', main_commit: sha, completable: true, tickets };
+}
+
+function recordPromotedMappings(options, project, promoted, recordIntegrationFn) {
   const tickets = [];
   for (const item of promoted)
     for (const ticket of item.tickets) {
@@ -354,7 +362,115 @@ export function promote(options, { run = command, recordIntegrationFn = recordIn
       });
       tickets.push({ batch: item.id, slug: ticket.slug, integration: 'recorded' });
     }
-  return { batch: batch.id, status: 'promoted', main_commit: sha, completable: true, tickets };
+  return tickets;
+}
+
+function promotionStack(ledger, tip, sha) {
+  const stack = [];
+  const seen = new Set();
+  for (let id = tip.id; id; ) {
+    const batch = ledger.batches?.[id];
+    if (
+      seen.has(id) ||
+      batch?.id !== id ||
+      batch.staging?.branch !== tip.staging.branch ||
+      !['green', 'promoted'].includes(batch.state)
+    )
+      throw new Error('The saved staged promotion stack is incomplete or inconsistent');
+    seen.add(id);
+    if (batch.state === 'green' || batch.main_commit === sha) stack.push(batch);
+    id = batch.staging.parent;
+  }
+  return stack.reverse();
+}
+
+function mappingIdentity(batch) {
+  return JSON.stringify(batch.tickets.map(({ assignment, ticket, source_commit, shipping_commits }) =>
+    [assignment, ticket.connection_id, ticket.native_id, source_commit, shipping_commits],
+  ));
+}
+
+/** HS2-MYCHV4: recover local projections of an already published exact staged tip. */
+export function reconcilePromoted(options, { run = command, recordIntegrationFn = recordIntegration } = {}) {
+  const { ledger, batch } = batchOf(options, run);
+  const sha = options.mainCommit;
+  if (
+    !SHA.test(sha ?? '') ||
+    batch.id !== options.batch ||
+    batch.staging?.staged_commit !== sha ||
+    typeof batch.staging.branch !== 'string' ||
+    !['green', 'promoted'].includes(batch.state) ||
+    (batch.state === 'promoted' && batch.main_commit !== sha)
+  )
+    throw new Error('Recovery requires the exact staged SHA of the reviewed green or promoted tip batch');
+  const runId = Number(batch.run);
+  if (batch.staging.implied_by || !/^[1-9][0-9]*$/.test(batch.run ?? '') || !Number.isSafeInteger(runId))
+    throw new Error('Recovery requires a directly recorded CI run for the exact staged tip');
+  const stack = promotionStack(ledger, batch, sha);
+  const project = projectId(options, run);
+  const execOptions = { cwd: options.project, timeout: 120_000 };
+  const git = (...args) => ok(run('git', args, execOptions), `git ${args[0]}`).trim();
+  const github = GITHUB_ORIGIN.exec(git('config', '--get-all', 'remote.origin.url'));
+  const fetchUrl = git('remote', 'get-url', '--all', 'origin');
+  if (
+    !github ||
+    !fetchUrl ||
+    fetchUrl.includes('\n') ||
+    fetchUrl !== git('remote', 'get-url', '--push', '--all', 'origin')
+  )
+    throw new Error('Recovery requires one GitHub origin with matching fetch and push URLs');
+  const requireExactMain = () => {
+    if (git('ls-remote', '--exit-code', '--refs', 'origin', 'refs/heads/main') !== `${sha}\trefs/heads/main`)
+      throw new Error('Actual origin/main does not equal the reviewed staged SHA');
+  };
+  requireExactMain();
+  const evidence = JSON.parse(ok(run('gh', [
+    'run', 'view', String(runId), '--repo', `github.com/${github[1]}/${github[2]}`, '--json',
+    'databaseId,status,conclusion,headSha,headBranch,event,workflowName,createdAt',
+  ], execOptions), 'read the recorded staging CI run'));
+  if (evidence?.databaseId !== runId || evidence.headSha !== sha || !latestGreenRun([evidence], batch.staging.branch))
+    throw new Error('The recorded run does not verify a successful exact staging CI push');
+  git('fetch', '--no-tags', 'origin', 'refs/heads/main');
+  if (git('rev-parse', '--verify', 'refs/remotes/origin/main') !== sha)
+    throw new Error('Fetched origin/main differs from the reviewed staged SHA');
+  // Source objects and shipping ancestry must be available before changing the local batch ledger.
+  const operations = new Set();
+  for (const item of stack) {
+    if (!SHA.test(item.staging.staged_commit ?? ''))
+      throw new Error('The saved staged promotion stack has a missing exact commit');
+    git('merge-base', '--is-ancestor', item.staging.staged_commit, sha);
+    for (const member of item.tickets) {
+      if (
+        !member.assignment ||
+        operations.has(member.assignment) ||
+        !SHA.test(member.source_commit ?? '') ||
+        !Array.isArray(member.shipping_commits) ||
+        !member.shipping_commits.length ||
+        !member.shipping_commits.every((commit) => SHA.test(commit))
+      )
+        throw new Error('The saved staged member needs a unique operation and exact source and shipping commits');
+      operations.add(member.assignment);
+      git('cat-file', '-e', `${member.source_commit}^{commit}`);
+      for (const commit of member.shipping_commits) git('merge-base', '--is-ancestor', commit, sha);
+    }
+  }
+  requireExactMain();
+  coordination(options, ['batch-promote', ...identity(options), '--batch', batch.id, '--main-commit', sha], run);
+  const projected = coordination(options, ['batch-status'], run);
+  const promoted = stack.map((expected) => {
+    const current = projected.batches?.[expected.id];
+    if (
+      current?.id !== expected.id ||
+      current.state !== 'promoted' ||
+      current.main_commit !== sha ||
+      current.staging?.staged_commit !== expected.staging.staged_commit ||
+      mappingIdentity(current) !== mappingIdentity(expected)
+    )
+      throw new Error('The saved promotion operations changed during recovery');
+    return current;
+  });
+  const tickets = recordPromotedMappings(options, project, promoted, recordIntegrationFn);
+  return { batch: batch.id, status: 'reconciled', main_commit: sha, tickets };
 }
 
 /** Clear a tripped breaker once the newest green main run covers the last red batch push. */
@@ -398,6 +514,7 @@ export function parseArgs(argv) {
     '--batch': 'batch',
     '--integrator-id': 'integratorId',
     '--integrator-session': 'integratorSession',
+    '--main-commit': 'mainCommit',
     '--cli': 'cli',
     '--attribution': 'attribution',
   };
@@ -406,11 +523,13 @@ export function parseArgs(argv) {
     if (!name || !rest[index + 1]) throw new Error(`Unknown or valueless option ${rest[index]}`);
     options[name] = rest[index + 1];
   }
-  if (!['record', 'ci', 'recover', 'promote'].includes(action))
-    throw new Error('Expected record, ci, recover or promote');
+  if (!['record', 'ci', 'recover', 'promote', 'reconcile-promoted'].includes(action))
+    throw new Error('Expected record, ci, recover, promote or reconcile-promoted');
   for (const required of ['project', 'store', 'integratorId', 'integratorSession'])
     if (!options[required]) throw new Error(`--${required.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} is required`);
   if (action !== 'recover' && !options.batch) throw new Error('--batch is required');
+  if (action === 'reconcile-promoted' ? !SHA.test(options.mainCommit ?? '') : options.mainCommit !== undefined)
+    throw new Error('--main-commit <exact SHA> is required only for reconcile-promoted');
   options.project = resolve(options.project);
   options.store = resolve(options.store);
   return options;
@@ -419,7 +538,7 @@ export function parseArgs(argv) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const options = parseArgs(process.argv.slice(2));
-    const result = { record, ci, recover, promote }[options.action](options);
+    const result = { record, ci, recover, promote, 'reconcile-promoted': reconcilePromoted }[options.action](options);
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
     console.error(error.message);
