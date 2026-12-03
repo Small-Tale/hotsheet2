@@ -17,6 +17,7 @@ const project = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const ref = 'refs/hotsheet/main-integration-window';
 const publicationRef = 'refs/hotsheet/integration-owner';
 const publicationIdentityRef = 'refs/hotsheet/local-integration-owner';
+const completionAcquisitionRefs = 'refs/hotsheet/local-completion-acquisitions';
 const mainRef = 'refs/heads/main';
 const stagingRef = 'refs/heads/integration';
 const zero = '0'.repeat(40);
@@ -546,7 +547,7 @@ function publicationOwner(repo, create = false) {
     resolved = read();
   }
   if (resolved.status !== 0) throw new Error('Cannot read local managed publication identity');
-  const identity = git(repo, ['cat-file', 'blob', resolved.stdout.trim()]);
+  const identity = git(repo, ['--no-replace-objects', 'cat-file', 'blob', resolved.stdout.trim()]);
   if (!ownerIdPattern.test(identity)) throw new Error('Invalid local managed publication identity');
   return identity;
 }
@@ -575,7 +576,7 @@ function readPublicationMarker(repo, oid) {
   if (!fullSha.test(oid)) throw new Error('Invalid managed publication marker SHA');
   let value;
   try {
-    value = JSON.parse(git(repo, ['show', '-s', '--format=%B', `${oid}^{commit}`]));
+    value = JSON.parse(git(repo, ['--no-replace-objects', 'show', '-s', '--format=%B', `${oid}^{commit}`]));
   } catch (error) {
     throw new Error('Cannot read the managed publication marker; inspect origin before recovery', { cause: error });
   }
@@ -694,6 +695,59 @@ function newPublicationMarker(repo, owner, previous, publication = null) {
   return metadataCommit(repo, { version: 1, owner, generation: randomUUID(), publication }, previous);
 }
 
+/** Inspect a prepared acquisition for the local clone. It confers no live owner authority. */
+export function inspectCompletionEpochCandidate(repo, acquisition) {
+  if (!managedPublication(repo)) throw new Error('Managed publication is not enabled in the code checkout');
+  const owner = publicationOwner(repo);
+  const marker = readPublicationMarker(repo, acquisition);
+  if (marker.owner !== owner || marker.publication !== null)
+    throw new Error('Completion epoch requires an acquisition marker for the local managed owner');
+  const parents = git(repo, ['--no-replace-objects', 'show', '-s', '--format=%P', acquisition]);
+  if (parents && !fullSha.test(parents))
+    throw new Error('A managed acquisition must name zero or one predecessor');
+  // The ticket authority accepts ULIDs. Preserve all generation bits in the existing ID format.
+  // Its timestamp portion is opaque here. The clone owner persists through later acquisitions.
+  const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  let bits = BigInt(`0x${marker.generation.replaceAll('-', '')}`);
+  let epoch = '';
+  for (let digit = 0; digit < 26; digit++, bits >>= 5n) epoch = alphabet[Number(bits & 31n)] + epoch;
+  return { owner, acquisition: acquisition.toLowerCase(), predecessor: parents || null, epoch };
+}
+
+function localAcquisition(repo, ref) {
+  const found = gitResult(repo, ['show-ref', '--exists', ref]);
+  if (found.status === 2 && !found.error && !found.signal) return null;
+  const symbolic = gitResult(repo, ['symbolic-ref', '--quiet', '--no-recurse', ref]);
+  if (found.status !== 0 || found.error || found.signal || symbolic.status !== 1 || symbolic.error || symbolic.signal)
+    throw new Error('Cannot read the exact local completion acquisition ref');
+  return git(repo, ['rev-parse', '--verify', ref]);
+}
+
+/** Retain the same offline acquisition across retries. The local ref authorizes no push. */
+export function prepareCompletionEpochCandidate(repo, operation, predecessor) {
+  if (!managedPublication(repo)) throw new Error('Managed publication is not enabled in the code checkout');
+  if (typeof operation !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(operation))
+    throw new Error('Use an exact completion operation ULID');
+  if (predecessor !== null && (typeof predecessor !== 'string' || !fullSha.test(predecessor)))
+    throw new Error('Use an inspected code predecessor SHA or null');
+  const previous = predecessor?.toLowerCase() ?? null;
+  const anchor = `${completionAcquisitionRefs}/${operation}`;
+  let retained = localAcquisition(repo, anchor);
+  if (!retained) {
+    if (previous) readPublicationMarker(repo, previous);
+    const owner = publicationOwner(repo, true);
+    const candidate = newPublicationMarker(repo, owner, previous);
+    // Retain the winning Git commit, including its creation time and generation.
+    // On a concurrent first preparation, reread the compare-if-absent winner.
+    gitResult(repo, ['-c', 'core.filesRefLockTimeout=1000', 'update-ref', '--no-deref', anchor, candidate, zero]);
+    retained = localAcquisition(repo, anchor);
+    if (!retained) throw new Error('Cannot retain the local completion acquisition');
+  }
+  const prepared = inspectCompletionEpochCandidate(repo, retained);
+  if (prepared.predecessor !== previous) throw new Error('The local completion operation already has another predecessor');
+  return prepared;
+}
+
 function assertPublicationMarker(repo, previous, next, publication) {
   const value = readPublicationMarker(repo, next);
   if (
@@ -701,7 +755,7 @@ function assertPublicationMarker(repo, previous, next, publication) {
     (value.publication?.target ?? null) !== (publication?.target ?? null) ||
     (value.publication?.head ?? null) !== (publication?.head ?? null) ||
     !isDeepStrictEqual(value.publication?.completionIntent, publication?.completionIntent) ||
-    git(repo, ['show', '-s', '--format=%P', next]) !== (previous === zero ? '' : previous)
+    git(repo, ['--no-replace-objects', 'show', '-s', '--format=%P', next]) !== (previous === zero ? '' : previous)
   )
     throw new Error('Outgoing marker does not match the managed publication action');
 }

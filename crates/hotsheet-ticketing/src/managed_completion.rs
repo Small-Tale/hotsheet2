@@ -13,6 +13,7 @@ use crate::gitref_cas::{COMPLETION_RESERVATION_KEY, GitRefCas, RefMarker, marker
 
 const OWNER_REF: &str = "refs/hotsheet/completion-owner";
 const VERSION: u8 = 1;
+const PAIRED_OWNER_VERSION: u8 = 2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CompletionError {
@@ -56,6 +57,8 @@ struct Owner {
     identity: Ulid,
     generation: Ulid,
     state: OwnerState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    paired: Option<publication::PairedOwnerBinding>,
 }
 
 impl Owner {
@@ -66,6 +69,7 @@ impl Owner {
             identity,
             generation: Ulid::new(),
             state,
+            paired: None,
         }
     }
 }
@@ -94,6 +98,116 @@ pub struct CompletionReceipt {
     branch: String,
     reservation_marker: String,
     pub request: CompletionRequest,
+}
+
+/// Compiled observation of the exact current Pending and code acquisition.
+/// Only recovery can construct it. It carries no authority to complete a ticket.
+pub struct RecoveredPendingOwner<'proof, 'store> {
+    store: &'proof CompletionStore<'store>,
+    code: &'proof GithubCodeOrigin,
+    ticket_origin: String,
+    pending: String,
+    reviewed_repository_id: u64,
+    epoch: Ulid,
+    acquisition: String,
+}
+
+impl RecoveredPendingOwner<'_, '_> {
+    pub fn epoch(&self) -> Ulid {
+        self.epoch
+    }
+
+    pub fn acquisition(&self) -> &str {
+        &self.acquisition
+    }
+
+    /// Activate only this exact Pending marker after independently rechecking
+    /// the reviewed code owner. The two remotes cannot share one atomic CAS.
+    pub fn activate(self) -> Result<String, SerialCompletionError> {
+        self.require_ticket_origin()?;
+        let mut ready = self.store.read_paired_pending(&self.pending)?;
+        ready.generation = Ulid::new();
+        ready.state = OwnerState::Ready;
+        let next = self.store.marker(&ready, &[&self.pending])?;
+        let paired = ready.paired.as_ref().ok_or(CompletionError::OwnerChanged)?;
+        self.code
+            .recover_paired_acquisition(paired, self.reviewed_repository_id)?;
+        self.require_ticket_origin()?;
+        let pushed = self
+            .store
+            .push(&[RefUpdate::change(OWNER_REF, &self.pending, &next)]);
+        // Even a lost transport acknowledgement can leave the exact new
+        // marker current. A moved or unconfirmed ref is never accepted.
+        self.require_ticket_origin()?;
+        if self.store.require_owner_marker(&next).is_ok() {
+            return Ok(next);
+        }
+        Err(pushed
+            .err()
+            .unwrap_or(CompletionError::RemoteUnconfirmed)
+            .into())
+    }
+
+    fn require_ticket_origin(&self) -> Result<(), SerialCompletionError> {
+        if publication::matching_remote(self.store.repository, self.store.remote)?
+            != self.ticket_origin
+        {
+            return Err(SerialCompletionError::Binding);
+        }
+        Ok(())
+    }
+}
+
+/// Exact read-only Ready authority observed through the registered Git contexts.
+/// Only the compiled reader can construct it. It cannot change either remote.
+pub struct PairedReadyOwner<'proof, 'store> {
+    store: &'proof CompletionStore<'store>,
+    code: &'proof GithubCodeOrigin,
+    observed: ReadyOwnerObservation,
+}
+
+#[derive(PartialEq, Eq)]
+struct ReadyOwnerObservation {
+    ticket_origin: String,
+    ticket_marker: String,
+    epoch: Ulid,
+    binding: publication::PairedOwnerBinding,
+    code: publication::ReadyCodeOwner,
+}
+
+impl PairedReadyOwner<'_, '_> {
+    pub fn epoch(&self) -> Ulid {
+        self.observed.epoch
+    }
+
+    pub fn ticket_marker(&self) -> &str {
+        &self.observed.ticket_marker
+    }
+
+    pub fn acquisition(&self) -> &str {
+        &self.observed.binding.acquisition
+    }
+
+    pub fn code_repository_id(&self) -> u64 {
+        self.observed.binding.repository_id()
+    }
+
+    pub fn code_marker(&self) -> &str {
+        &self.observed.code.marker
+    }
+
+    pub fn code_head(&self) -> Option<&str> {
+        self.observed.code.head.as_deref()
+    }
+
+    /// Require the same observations. A later same-owner publication needs a
+    /// new proof even when it still retains the same Ready acquisition.
+    pub fn recheck(&self) -> Result<(), SerialCompletionError> {
+        if self.store.observe_paired_ready_owner(self.code)? != self.observed {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(())
+    }
 }
 
 /// Bound to the canonical branch and the same remote as the Git-ref claim.
@@ -131,20 +245,156 @@ impl<'a> CompletionStore<'a> {
         if refs.get(OWNER_REF).map(String::as_str) != expected {
             return Err(CompletionError::OwnerChanged);
         }
-        if let Some(oid) = expected {
-            self.read_owner(oid)?;
+        if let Some(oid) = expected
+            && self.read_owner(oid)?.paired.is_some()
+        {
+            return Err(CompletionError::OwnerChanged);
         }
-        let parents = expected.into_iter().collect::<Vec<_>>();
-        let next = self.marker(
+        self.write_pending_owner(
             &Owner::new(self.branch, identity, OwnerState::Pending),
-            &parents,
-        )?;
+            expected,
+        )
+    }
+
+    fn write_pending_owner(
+        &self,
+        owner: &Owner,
+        expected: Option<&str>,
+    ) -> Result<String, CompletionError> {
+        let parents = expected.into_iter().collect::<Vec<_>>();
+        let next = self.marker(owner, &parents)?;
         self.push(&[RefUpdate {
             name: OWNER_REF,
             previous: expected,
             next: Some(&next),
         }])?;
         Ok(next)
+    }
+
+    /// Retain the checked acquisition with Pending. The repository ID is the
+    /// prior reviewed identity. This method does not activate the ticket epoch.
+    pub fn prepare_paired_owner(
+        &self,
+        code: &GithubCodeOrigin,
+        reviewed_repository_id: u64,
+        acquisition: &CodeOwnerAcquisition,
+        expected: Option<&str>,
+    ) -> Result<String, SerialCompletionError> {
+        let paired = code.pair_prepared(reviewed_repository_id, acquisition)?;
+        let refs = self.refs(&[OWNER_REF])?;
+        let current = refs.get(OWNER_REF).map(String::as_str);
+        if let Some(current) = current {
+            let owner = self.read_owner(current)?;
+            if let Some(recorded) = owner.paired {
+                let (ok, parents, _) = self.git(&["show", "-s", "--format=%P", current]);
+                if owner.state == OwnerState::Pending
+                    && recorded == paired
+                    && ok
+                    && parents.trim() == expected.unwrap_or_default()
+                {
+                    return Ok(current.to_owned());
+                }
+                return Err(CompletionError::OperationConflict.into());
+            }
+        }
+        if current != expected {
+            return Err(CompletionError::OwnerChanged.into());
+        }
+        code.require_predecessor(acquisition)?;
+        let owner = Owner {
+            version: PAIRED_OWNER_VERSION,
+            paired: Some(paired),
+            ..Owner::new(self.branch, acquisition.epoch(), OwnerState::Pending)
+        };
+        Ok(self.write_pending_owner(&owner, expected)?)
+    }
+
+    /// Recover from current paired Pending and the actual code origin after loss
+    /// of the local anchor. This observation does not identify a local writer.
+    pub fn recover_paired_owner<'proof>(
+        &'proof self,
+        expected_pending: &str,
+        operation: Ulid,
+        code: &'proof GithubCodeOrigin,
+        reviewed_repository_id: u64,
+    ) -> Result<RecoveredPendingOwner<'proof, 'a>, SerialCompletionError> {
+        let ticket_origin = publication::matching_remote(self.repository, self.remote)?;
+        let owner = self.read_paired_pending(expected_pending)?;
+        let paired = owner.paired.ok_or(CompletionError::OwnerChanged)?;
+        if paired.operation != operation {
+            return Err(CompletionError::OperationConflict.into());
+        }
+        code.recover_paired_acquisition(&paired, reviewed_repository_id)?;
+        self.require_owner_marker(expected_pending)?;
+        let proof = RecoveredPendingOwner {
+            store: self,
+            code,
+            ticket_origin,
+            pending: expected_pending.to_owned(),
+            reviewed_repository_id,
+            epoch: owner.identity,
+            acquisition: paired.acquisition,
+        };
+        proof.require_ticket_origin()?;
+        Ok(proof)
+    }
+
+    /// Observe the current paired Ready owner without a caller-selected epoch,
+    /// repository ID or holder. The repository ID comes from the earlier review.
+    pub fn inspect_paired_ready_owner<'proof>(
+        &'proof self,
+        code: &'proof GithubCodeOrigin,
+    ) -> Result<PairedReadyOwner<'proof, 'a>, SerialCompletionError> {
+        Ok(PairedReadyOwner {
+            store: self,
+            code,
+            observed: self.observe_paired_ready_owner(code)?,
+        })
+    }
+
+    fn observe_paired_ready_owner(
+        &self,
+        code: &GithubCodeOrigin,
+    ) -> Result<ReadyOwnerObservation, SerialCompletionError> {
+        let ticket_origin = publication::matching_remote(self.repository, self.remote)?;
+        let mut refs = self.refs(&[OWNER_REF])?;
+        let ticket_marker = refs
+            .remove(OWNER_REF)
+            .ok_or(CompletionError::OwnerChanged)?;
+        let owner = self.read_owner(&ticket_marker)?;
+        if owner.state != OwnerState::Ready {
+            return Err(CompletionError::OwnerChanged.into());
+        }
+        let binding = owner.paired.ok_or(CompletionError::OwnerChanged)?;
+        let code_observation = code.observe_paired_ready(&binding)?;
+        self.require_owner_marker(&ticket_marker)?;
+        if publication::matching_remote(self.repository, self.remote)? != ticket_origin {
+            return Err(SerialCompletionError::Binding);
+        }
+        Ok(ReadyOwnerObservation {
+            ticket_origin,
+            ticket_marker,
+            epoch: owner.identity,
+            binding,
+            code: code_observation,
+        })
+    }
+
+    fn require_owner_marker(&self, expected: &str) -> Result<(), CompletionError> {
+        let refs = self.refs(&[OWNER_REF])?;
+        if refs.get(OWNER_REF).map(String::as_str) != Some(expected) {
+            return Err(CompletionError::OwnerChanged);
+        }
+        Ok(())
+    }
+
+    fn read_paired_pending(&self, expected: &str) -> Result<Owner, CompletionError> {
+        self.require_owner_marker(expected)?;
+        let owner = self.read_owner(expected)?;
+        if owner.state != OwnerState::Pending || owner.paired.is_none() {
+            return Err(CompletionError::OwnerChanged);
+        }
+        Ok(owner)
     }
 
     /// Activate the exact pending owner after the code-side transfer is verified.
@@ -154,7 +404,7 @@ impl<'a> CompletionStore<'a> {
         expected: &str,
     ) -> Result<String, CompletionError> {
         let (oid, owner) = self.owner(identity)?;
-        if oid != expected || owner.state != OwnerState::Pending {
+        if oid != expected || owner.state != OwnerState::Pending || owner.paired.is_some() {
             return Err(CompletionError::OwnerChanged);
         }
         let next = self.marker(
@@ -191,6 +441,9 @@ impl<'a> CompletionStore<'a> {
             return Ok(reservation);
         }
         let (owner_oid, owner) = self.owner(request.owner)?;
+        if owner.paired.is_some() {
+            return Err(CompletionError::OwnerChanged);
+        }
         match owner.state {
             OwnerState::Ready => {}
             OwnerState::Pending => return Err(CompletionError::OwnerChanged),
@@ -402,7 +655,15 @@ impl<'a> CompletionStore<'a> {
 
     fn read_owner(&self, oid: &str) -> Result<Owner, CompletionError> {
         let owner: Owner = self.read_marker(OWNER_REF, oid)?;
-        if owner.version != VERSION || owner.branch != self.branch {
+        let valid_version = match (owner.version, &owner.paired) {
+            (VERSION, None) => true,
+            (PAIRED_OWNER_VERSION, Some(paired)) => {
+                matches!(owner.state, OwnerState::Pending | OwnerState::Ready)
+                    && paired.valid_for(owner.identity)
+            }
+            _ => false,
+        };
+        if owner.branch != self.branch || !valid_version {
             return Err(CompletionError::Invalid);
         }
         Ok(owner)
@@ -722,7 +983,7 @@ fn valid_oid(oid: &str) -> bool {
 mod publication;
 #[path = "managed_completion_serial.rs"]
 mod serial;
-pub use publication::{GithubCodeOrigin, GithubRun, PublicationCheck};
+pub use publication::{CodeOwnerAcquisition, GithubCodeOrigin, GithubRun, PublicationCheck};
 pub use serial::{
     PreparedTicketCommit, PublicationEvidence, PublicationRun, ReceiptCycle, SerialCompletion,
     SerialCompletionError, SerialExecution, VerifiedCompletion,

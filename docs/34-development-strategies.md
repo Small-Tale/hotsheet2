@@ -87,6 +87,52 @@ The CLI library can read the exact run at the fixed GitHub.com API with an
 already selected credential. The request disables redirects and uses the
 shared bounded HTTP configuration. The eventual owner-gated caller must
 select the reviewed GitHub.com credential and connect the provider read.
+An owner transfer candidate can bind the existing clone identity to the
+exact guarded acquisition marker and predecessor (HS2-P0G8XN). Its fresh
+acquisition generation maps bit for bit to the ticket epoch's ULID format.
+This keeps repeated acquisitions by one clone distinct. The local candidate
+alone grants no authority. The pending ticket epoch must retain the association,
+then verify the paired code transfer before the epoch can become active.
+The local preparation helper retains one acquisition object per operation.
+An identical retry recovers the original OID and predecessor from either
+linked worktree. A different predecessor is refused. The local retention ref
+does not travel to the remote. A supervised writer can propose the retained
+object ID under the existing guarded predecessor comparison.
+The native inspector independently reads that local Git object, verifies the
+clone owner and predecessor, derives the same epoch and confirms the exact
+owner ref on the reviewed code origin. This separates code observation from
+the decision to activate the pending ticket epoch. The ticket-side comparison
+can retain a version 2 Pending association with the reviewed GitHub.com
+repository ID and route, code branch, preparation operation, and exact
+acquisition and predecessor. It can recover the observation after losing local
+Git data once the code acquisition is on the reviewed origin. An identical
+preparation retry keeps the original ticket marker.
+
+Version 1 owner and receipt records retain their original format. Older readers
+refuse a paired version 2 owner. The legacy owner commands refuse to replace or
+activate it, and legacy terminal reservation remains fenced even after paired
+activation. The compiled recovery proof binds the selected code and ticket
+repositories and the exact Pending ref. After rechecking the reviewed code
+owner, it compares that Pending ref and records Ready with the same pairing.
+
+The code owner can move after that final code read and before the independent
+ticket CAS completes. The ticket CAS alone cannot observe that movement.
+Rollout requires a trusted writer that fences the ticket epoch before each code
+transfer. Recovery of an unpushed acquisition after loss of all local copies
+also remains open.
+
+Ready authority can be inspected without an owner ID supplied by the caller.
+The native reader matches the clone's local owner to the current ticket
+pairing and walks at most 64 exact linear code-owner markers to verify the
+most recent acquisition. A later main publication by the same owner retains
+the pairing. A new acquisition, including reacquisition by the same clone,
+invalidates it. A changed observation requires a new read.
+
+An acquisition beyond the scan limit returns an explicit refusal. The ticket
+record retains the acquisition OID, but an ordinary version 1 code marker
+lacks that pointer. Rollout needs a code marker that carries the current
+acquisition OID and preserves its continuity on each guarded publication, so
+valid long-lived owners do not depend on history length.
 Staged and batch projection recovery is tracked in HS2-Q0SN8S. Offline local
 editing, verification, and handoff preparation remain available.
 

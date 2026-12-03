@@ -1,0 +1,640 @@
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Output;
+
+use super::{BRANCH, Fixture, command, write_fixture};
+use crate::managed_completion::publication::READY_HISTORY_LIMIT;
+use crate::managed_completion::{
+    CodeOwnerAcquisition, CompletionError, CompletionStore, GithubCodeOrigin, OWNER_REF,
+    OwnerState, SerialCompletionError,
+};
+use hotsheet_model::Ulid;
+use serde_json::Value;
+
+const CODE_OWNER_REF: &str = "refs/hotsheet/integration-owner";
+
+fn executable(path: &Path) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+fn configure_code(repo: &Path, origin: &Path) {
+    command(
+        repo.parent().unwrap(),
+        &["init", "-q", "-b", "main", repo.to_str().unwrap()],
+    );
+    command(repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
+    command(repo, &["config", "hotsheet.managedPublication", "true"]);
+    for (name, source) in [
+        (
+            ".githooks/pre-push",
+            include_str!("../../../.githooks/pre-push"),
+        ),
+        (
+            "scripts/main-integration-window.mjs",
+            include_str!("../../../scripts/main-integration-window.mjs"),
+        ),
+        (
+            "scripts/main-integration-options.mjs",
+            include_str!("../../../scripts/main-integration-options.mjs"),
+        ),
+        (
+            "scripts/integration-record.mjs",
+            include_str!("../../../scripts/integration-record.mjs"),
+        ),
+        (
+            "scripts/ci-gate.mjs",
+            include_str!("../../../scripts/ci-gate.mjs"),
+        ),
+        (
+            "clients/web/scripts/repository-env.mjs",
+            include_str!("../../../clients/web/scripts/repository-env.mjs"),
+        ),
+        (
+            "prepare-fixture.mjs",
+            r#"import { prepareCompletionEpochCandidate } from './scripts/main-integration-window.mjs';
+const [operation, previous] = process.argv.slice(2);
+console.log(JSON.stringify(prepareCompletionEpochCandidate(process.cwd(), operation, previous || null)));"#,
+        ),
+        (
+            "bin/zsh",
+            "#!/bin/sh\nif [ -x /bin/zsh ]; then exec /bin/zsh \"$@\"; fi\nexec /bin/sh \"$@\"\n",
+        ),
+    ] {
+        write_fixture(repo, name, source);
+    }
+    executable(&repo.join(".githooks/pre-push"));
+    executable(&repo.join("bin/zsh"));
+    command(repo, &["config", "core.hooksPath", ".githooks"]);
+}
+
+fn prepare_script(repo: &Path, operation: Ulid, previous: Option<&str>) -> Value {
+    let response = crate::git::launch("node")
+        .current_dir(repo)
+        .args([
+            "prepare-fixture.mjs",
+            &operation.to_string(),
+            previous.unwrap_or_default(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        response.status.success(),
+        "{}",
+        String::from_utf8_lossy(&response.stderr)
+    );
+    serde_json::from_slice(&response.stdout).unwrap()
+}
+
+fn guarded_code_update(repo: &Path, acquired: &CodeOwnerAcquisition) -> Output {
+    let zero = "0".repeat(40);
+    let previous = acquired.predecessor().unwrap_or_default();
+    let from = acquired.predecessor().unwrap_or(&zero);
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        std::iter::once(repo.join("bin")).chain(std::env::split_paths(&inherited)),
+    )
+    .unwrap();
+    crate::git::command_in(repo)
+        .args([
+            "push",
+            "--atomic",
+            "--no-follow-tags",
+            &format!("--force-with-lease={CODE_OWNER_REF}:{previous}"),
+            "origin",
+            &format!("{}:{CODE_OWNER_REF}", acquired.oid()),
+        ])
+        .env("PATH", path)
+        .env_remove("HOTSHEET_MAIN_WINDOW_TOKEN")
+        .env(
+            "HOTSHEET_PUBLICATION_CLAIM",
+            format!("{from}:{}", acquired.oid()),
+        )
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn hs2_p0g8xn_guarded_code_retry_preserves_pending_until_native_confirmation() {
+    let fixture = Fixture::new();
+    let root = fixture._root.path();
+    let remote = root.join("code.git");
+    let first = root.join("first-code");
+    let second = root.join("second-code");
+    command(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            remote.to_str().unwrap(),
+        ],
+    );
+    configure_code(&first, &remote);
+    configure_code(&second, &remote);
+    let first_op = Ulid::new();
+    let first_json = prepare_script(&first, first_op, None);
+    let first_read = GithubCodeOrigin::fixture(first.clone());
+    let initial = first_read.prepared_acquisition(first_op).unwrap();
+    assert_eq!(first_json["acquisition"], initial.oid());
+    assert_eq!(first_json["epoch"], initial.epoch().to_string());
+
+    let store = fixture.store();
+    let prior = store.refs(&[OWNER_REF]).unwrap()[OWNER_REF].clone();
+    let initial_pending = store.prepare_owner(initial.epoch(), Some(&prior)).unwrap();
+    assert!(first_read.confirm_acquisition(&initial).is_err());
+    let sent = guarded_code_update(&first, &initial);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    first_read.confirm_acquisition(&initial).unwrap();
+    let ready = store
+        .activate_owner(initial.epoch(), &initial_pending)
+        .unwrap();
+
+    command(
+        &second,
+        &[
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "origin",
+            CODE_OWNER_REF,
+        ],
+    );
+    let transfer = Ulid::new();
+    let successor_json = prepare_script(&second, transfer, Some(initial.oid()));
+    let second_read = GithubCodeOrigin::fixture(second.clone());
+    let successor = second_read.prepared_acquisition(transfer).unwrap();
+    assert_eq!(successor_json["acquisition"], successor.oid());
+    assert_eq!(successor_json["epoch"], successor.epoch().to_string());
+    assert_ne!(successor.epoch(), initial.epoch());
+    let incoming = CompletionStore::new(&fixture.successor, BRANCH).unwrap();
+    let pending = incoming
+        .prepare_owner(successor.epoch(), Some(&ready))
+        .unwrap();
+    let paused = fixture.snapshot();
+    let mut stale = fixture.request.clone();
+    stale.owner = initial.epoch();
+    assert!(matches!(
+        store.reserve(&stale, || 10_000),
+        Err(CompletionError::OwnerChanged)
+    ));
+    stale.owner = successor.epoch();
+    assert!(matches!(
+        incoming.reserve(&stale, || 10_000),
+        Err(CompletionError::OwnerChanged)
+    ));
+
+    let reject = remote.join("hooks/pre-receive");
+    std::fs::write(
+        &reject,
+        "#!/bin/sh\necho synthetic-code-receive-paused >&2\nexit 1\n",
+    )
+    .unwrap();
+    executable(&reject);
+    let stopped = guarded_code_update(&second, &successor);
+    assert!(!stopped.status.success());
+    assert!(String::from_utf8_lossy(&stopped.stderr).contains("synthetic-code-receive-paused"));
+    assert_eq!(
+        command(&remote, &["rev-parse", CODE_OWNER_REF]),
+        initial.oid()
+    );
+    assert!(second_read.confirm_acquisition(&successor).is_err());
+    assert_eq!(fixture.snapshot(), paused);
+    assert_eq!(
+        incoming.owner(successor.epoch()).unwrap().1.state,
+        OwnerState::Pending
+    );
+    std::fs::remove_file(reject).unwrap();
+
+    assert_eq!(
+        prepare_script(&second, transfer, Some(initial.oid())),
+        successor_json
+    );
+    let resumed_read = GithubCodeOrigin::fixture(second.clone());
+    let recovered = resumed_read.prepared_acquisition(transfer).unwrap();
+    assert_eq!(recovered, successor);
+    // Code Git accepts the same OID here. Recover from the recorded ref rather
+    // than relying on its command output as the acknowledgement.
+    let _acknowledgement = guarded_code_update(&second, &recovered);
+    resumed_read.confirm_acquisition(&recovered).unwrap();
+    assert_eq!(fixture.snapshot(), paused);
+    assert!(first_read.confirm_acquisition(&initial).is_err());
+    incoming
+        .activate_owner(recovered.epoch(), &pending)
+        .unwrap();
+    assert_eq!(
+        incoming.owner(recovered.epoch()).unwrap().1.state,
+        OwnerState::Ready
+    );
+    fixture.assert_pending(&fixture.request.claim);
+    assert!(
+        command(
+            &remote,
+            &["for-each-ref", "--format=%(refname)", "refs/heads/"]
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn hs2_p0g8xn_paired_pending_recovers_from_code_origin_after_the_local_anchor_is_lost() {
+    let fixture = Fixture::new();
+    let root = fixture._root.path();
+    let remote = root.join("paired-code.git");
+    let issuer = root.join("paired-issuer");
+    let recovery = root.join("paired-recovery");
+    command(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            remote.to_str().unwrap(),
+        ],
+    );
+    configure_code(&issuer, &remote);
+    configure_code(&recovery, &remote);
+    let code = GithubCodeOrigin::fixture(issuer.clone());
+    let fresh = GithubCodeOrigin::fixture(recovery.clone());
+    let operation = Ulid::new();
+    let repository_id = 4912;
+    prepare_script(&issuer, operation, None);
+    let acquisition = code.prepared_acquisition(operation).unwrap();
+    let store = fixture.store();
+    let prior = store.refs(&[OWNER_REF]).unwrap()[OWNER_REF].clone();
+    let legacy: Value = store.read_marker(OWNER_REF, &prior).unwrap();
+    assert_eq!(legacy["version"], 1);
+    assert!(legacy.get("paired").is_none());
+    let pending = store
+        .prepare_paired_owner(&code, repository_id, &acquisition, Some(&prior))
+        .unwrap();
+    let ticket_snapshot = fixture.snapshot();
+    let incoming = CompletionStore::new(&fixture.successor, BRANCH).unwrap();
+    assert_eq!(
+        incoming
+            .prepare_paired_owner(&code, repository_id, &acquisition, Some(&prior))
+            .unwrap(),
+        pending
+    );
+    assert!(matches!(
+        incoming.prepare_paired_owner(&code, repository_id + 1, &acquisition, Some(&prior)),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OperationConflict
+        ))
+    ));
+    let stored: Value = incoming.read_marker(OWNER_REF, &pending).unwrap();
+    assert_eq!(stored["version"], 2);
+    assert_eq!(stored["paired"]["repositoryId"], repository_id);
+    assert_eq!(stored["paired"]["slug"], "example/widget");
+    assert_eq!(stored["paired"]["codeBranch"], BRANCH);
+    assert_eq!(stored["paired"]["operation"], operation.to_string());
+    assert_eq!(stored["paired"]["acquisition"], acquisition.oid());
+    assert!(matches!(
+        incoming.activate_owner(acquisition.epoch(), &pending),
+        Err(CompletionError::OwnerChanged)
+    ));
+    assert!(matches!(
+        incoming.prepare_owner(Ulid::new(), Some(&pending)),
+        Err(CompletionError::OwnerChanged)
+    ));
+    assert!(matches!(
+        incoming.recover_paired_owner(&pending, operation, &fresh, repository_id),
+        Err(SerialCompletionError::Evidence)
+    ));
+
+    let sent = guarded_code_update(&issuer, &acquisition);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    std::fs::remove_dir_all(issuer.join(".git")).unwrap();
+    assert!(fresh.prepared_acquisition(operation).is_err());
+    let superseded = incoming
+        .recover_paired_owner(&pending, operation, &fresh, repository_id)
+        .unwrap();
+    assert_eq!(superseded.epoch(), acquisition.epoch());
+    assert_eq!(superseded.acquisition(), acquisition.oid());
+    assert!(fresh.prepared_acquisition(operation).is_err());
+    assert!(matches!(
+        incoming.recover_paired_owner(&pending, operation, &fresh, repository_id + 1),
+        Err(SerialCompletionError::Binding)
+    ));
+    assert!(matches!(
+        incoming.recover_paired_owner(&prior, operation, &fresh, repository_id),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OwnerChanged
+        ))
+    ));
+    assert!(matches!(
+        incoming.recover_paired_owner(&pending, Ulid::new(), &fresh, repository_id),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OperationConflict
+        ))
+    ));
+
+    let fork = root.join("fork-code.git");
+    let fork_checkout = root.join("fork-recovery");
+    command(
+        root,
+        &[
+            "clone",
+            "-q",
+            "--mirror",
+            remote.to_str().unwrap(),
+            fork.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        command(&fork, &["rev-parse", CODE_OWNER_REF]),
+        acquisition.oid()
+    );
+    configure_code(&fork_checkout, &fork);
+    let fork_read = GithubCodeOrigin::fixture_with_slug(fork_checkout, "fork/widget");
+    assert!(matches!(
+        incoming.recover_paired_owner(&pending, operation, &fork_read, repository_id),
+        Err(SerialCompletionError::Binding)
+    ));
+
+    let superseding = Ulid::new();
+    prepare_script(&recovery, superseding, Some(acquisition.oid()));
+    let latest = fresh.prepared_acquisition(superseding).unwrap();
+    let sent = guarded_code_update(&recovery, &latest);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    assert!(matches!(
+        incoming.recover_paired_owner(&pending, operation, &fresh, repository_id),
+        Err(SerialCompletionError::Evidence)
+    ));
+    assert!(matches!(
+        superseded.activate(),
+        Err(SerialCompletionError::Evidence)
+    ));
+    assert_eq!(fixture.snapshot(), ticket_snapshot);
+    assert_eq!(
+        incoming.owner(acquisition.epoch()).unwrap().1.state,
+        OwnerState::Pending
+    );
+    fixture.assert_pending(&fixture.request.claim);
+}
+
+#[test]
+fn hs2_p0g8xn_paired_activation_consumes_only_the_exact_pending_cas() {
+    let fixture = Fixture::new();
+    let root = fixture._root.path();
+    let remote = root.join("activation-code.git");
+    let issuer = root.join("activation-issuer");
+    let recovery = root.join("activation-recovery");
+    command(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            remote.to_str().unwrap(),
+        ],
+    );
+    configure_code(&issuer, &remote);
+    configure_code(&recovery, &remote);
+    let code = GithubCodeOrigin::fixture(issuer.clone());
+    let fresh = GithubCodeOrigin::fixture(recovery);
+    let operation = Ulid::new();
+    let repository_id = 4912;
+    prepare_script(&issuer, operation, None);
+    let acquisition = code.prepared_acquisition(operation).unwrap();
+    let store = fixture.store();
+    let prior = store.refs(&[OWNER_REF]).unwrap()[OWNER_REF].clone();
+    let pending = store
+        .prepare_paired_owner(&code, repository_id, &acquisition, Some(&prior))
+        .unwrap();
+    let pending_record: Value = store.read_marker(OWNER_REF, &pending).unwrap();
+    let sent = guarded_code_update(&issuer, &acquisition);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    std::fs::remove_dir_all(issuer.join(".git")).unwrap();
+    let incoming = CompletionStore::new(&fixture.successor, BRANCH).unwrap();
+    let recover = || {
+        incoming
+            .recover_paired_owner(&pending, operation, &fresh, repository_id)
+            .unwrap()
+    };
+    let proved = recover();
+    let stale = recover();
+    let wrong_remote = recover();
+    let paused = fixture.snapshot();
+    command(
+        fixture.successor.repository(),
+        &["remote", "set-url", "origin", remote.to_str().unwrap()],
+    );
+    assert!(matches!(
+        wrong_remote.activate(),
+        Err(SerialCompletionError::Binding)
+    ));
+    command(
+        fixture.successor.repository(),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            fixture.remote.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(fixture.snapshot(), paused);
+
+    let ready = proved.activate().unwrap();
+    assert_eq!(incoming.refs(&[OWNER_REF]).unwrap()[OWNER_REF], ready);
+    assert_eq!(
+        command(
+            fixture.successor.repository(),
+            &["show", "-s", "--format=%P", &ready]
+        ),
+        pending
+    );
+    let ready_record: Value = incoming.read_marker(OWNER_REF, &ready).unwrap();
+    assert_eq!(ready_record["version"], 2);
+    assert_eq!(ready_record["state"], "Ready");
+    assert_eq!(ready_record["paired"], pending_record["paired"]);
+    assert_ne!(ready_record["generation"], pending_record["generation"]);
+    let active = fixture.snapshot();
+    assert!(matches!(
+        stale.activate(),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OwnerChanged
+        ))
+    ));
+    let mut legacy_request = fixture.request.clone();
+    legacy_request.owner = acquisition.epoch();
+    assert!(matches!(
+        incoming.reserve(&legacy_request, || 10_000),
+        Err(CompletionError::OwnerChanged)
+    ));
+    assert!(matches!(
+        incoming.prepare_owner(Ulid::new(), Some(&ready)),
+        Err(CompletionError::OwnerChanged)
+    ));
+    assert!(matches!(
+        incoming.recover_paired_owner(&ready, operation, &fresh, repository_id),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OwnerChanged
+        ))
+    ));
+    assert_eq!(fixture.snapshot(), active);
+    assert_eq!(
+        command(&remote, &["rev-parse", CODE_OWNER_REF]),
+        acquisition.oid()
+    );
+    fixture.assert_pending(&fixture.request.claim);
+}
+
+#[test]
+fn hs2_p0g8xn_ready_proof_follows_the_latest_linear_local_owner_acquisition() {
+    let fixture = Fixture::new();
+    let root = fixture._root.path();
+    let remote = root.join("ready-code.git");
+    let issuer = root.join("ready-issuer");
+    let unowned = root.join("ready-unowned");
+    command(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            remote.to_str().unwrap(),
+        ],
+    );
+    configure_code(&issuer, &remote);
+    configure_code(&unowned, &remote);
+    let code = GithubCodeOrigin::fixture(issuer.clone());
+    let no_identity = GithubCodeOrigin::fixture(unowned);
+    let repository_id = 4912;
+    let operation = Ulid::new();
+    let owner_json = prepare_script(&issuer, operation, None);
+    let acquired = code.prepared_acquisition(operation).unwrap();
+    let store = fixture.store();
+    let prior = store.refs(&[OWNER_REF]).unwrap()[OWNER_REF].clone();
+    let pending = store
+        .prepare_paired_owner(&code, repository_id, &acquired, Some(&prior))
+        .unwrap();
+    assert!(matches!(
+        store.inspect_paired_ready_owner(&code),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OwnerChanged
+        ))
+    ));
+    let sent = guarded_code_update(&issuer, &acquired);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    let ready = store
+        .recover_paired_owner(&pending, operation, &code, repository_id)
+        .unwrap()
+        .activate()
+        .unwrap();
+    let snapshot = fixture.snapshot();
+    let initial_proof = store.inspect_paired_ready_owner(&code).unwrap();
+    assert_eq!(initial_proof.epoch(), acquired.epoch());
+    assert_eq!(initial_proof.ticket_marker(), ready);
+    assert_eq!(initial_proof.acquisition(), acquired.oid());
+    assert_eq!(initial_proof.code_repository_id(), repository_id);
+    assert_eq!(initial_proof.code_marker(), acquired.oid());
+    assert_eq!(initial_proof.code_head(), None);
+    assert!(matches!(
+        store.inspect_paired_ready_owner(&no_identity),
+        Err(SerialCompletionError::Evidence)
+    ));
+
+    // Seed valid and malformed histories inside the disposable code receiver.
+    // The real tracked guard is exercised by the acquisition updates.
+    let head =
+        crate::gitref_cas::marker_commit(&remote, &serde_json::json!({"synthetic": "main"}), &[])
+            .unwrap();
+    let publication = |parents: &[&str], generation: usize| {
+        crate::gitref_cas::marker_commit(
+            &remote,
+            &serde_json::json!({
+                "version": 1,
+                "owner": owner_json["owner"],
+                "generation": format!("11111111-2222-4333-8444-{generation:012x}"),
+                "publication": { "target": BRANCH, "head": head },
+            }),
+            parents,
+        )
+        .unwrap()
+    };
+    let later = publication(&[acquired.oid()], 1);
+    let (ok, _, error) = crate::distclaim::git_stdin(
+        &remote,
+        &["update-ref", "--stdin"],
+        &format!(
+            "create {BRANCH} {head}\nupdate {CODE_OWNER_REF} {later} {}\n",
+            acquired.oid()
+        ),
+    );
+    assert!(ok, "synthetic code refs: {error}");
+    assert!(matches!(
+        initial_proof.recheck(),
+        Err(SerialCompletionError::Evidence)
+    ));
+    let latest_proof = store.inspect_paired_ready_owner(&code).unwrap();
+    assert_eq!(latest_proof.epoch(), acquired.epoch());
+    assert_eq!(latest_proof.acquisition(), acquired.oid());
+    assert_eq!(latest_proof.code_marker(), later);
+    assert_eq!(latest_proof.code_head(), Some(head.as_str()));
+    latest_proof.recheck().unwrap();
+
+    let merge = publication(&[&later, acquired.oid()], 2);
+    command(&remote, &["update-ref", CODE_OWNER_REF, &merge, &later]);
+    assert!(matches!(
+        store.inspect_paired_ready_owner(&code),
+        Err(SerialCompletionError::Evidence)
+    ));
+    command(&remote, &["update-ref", CODE_OWNER_REF, &later, &merge]);
+    let mut deep = later.clone();
+    for generation in 3..(3 + READY_HISTORY_LIMIT) {
+        deep = publication(&[&deep], generation);
+    }
+    command(&remote, &["update-ref", CODE_OWNER_REF, &deep, &later]);
+    assert!(matches!(
+        store.inspect_paired_ready_owner(&code),
+        Err(SerialCompletionError::ReadyHistoryLimit)
+    ));
+    command(&remote, &["update-ref", CODE_OWNER_REF, &later, &deep]);
+
+    let next = Ulid::new();
+    let reacquired_json = prepare_script(&issuer, next, Some(&later));
+    let reacquired = code.prepared_acquisition(next).unwrap();
+    assert_eq!(reacquired_json["owner"], owner_json["owner"]);
+    assert_ne!(acquired.epoch(), reacquired.epoch());
+    let sent = guarded_code_update(&issuer, &reacquired);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    assert!(matches!(
+        store.inspect_paired_ready_owner(&code),
+        Err(SerialCompletionError::Evidence)
+    ));
+    assert_eq!(fixture.snapshot(), snapshot);
+    fixture.assert_pending(&fixture.request.claim);
+}

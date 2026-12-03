@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use hotsheet_model::{ProjectTicketRef, Ulid};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
     CompletionStore, PublicationEvidence, PublicationRun, SerialCompletionError, authority_git,
@@ -14,9 +14,12 @@ use crate::checkouts::Checkout;
 
 const MAIN: &str = "refs/heads/main";
 const CODE_OWNER: &str = "refs/hotsheet/integration-owner";
+const LOCAL_OWNER: &str = "refs/hotsheet/local-integration-owner";
+const LOCAL_ACQUISITIONS: &str = "refs/hotsheet/local-completion-acquisitions";
 const ORIGIN: &str = "origin";
 const WORKFLOW: &str = ".github/workflows/ci.yml";
 const WORKFLOW_MAIN: &str = ".github/workflows/ci.yml@refs/heads/main";
+pub(super) const READY_HISTORY_LIMIT: usize = 64;
 
 /// The code repository rooted in the registered checkout and its reviewed GitHub origin.
 pub struct GithubCodeOrigin {
@@ -51,14 +54,326 @@ impl GithubCodeOrigin {
         Ok(())
     }
 
+    fn require_managed_origin(&self) -> Result<(), SerialCompletionError> {
+        let (enabled, value, _) = authority_git(
+            &self.root,
+            &[
+                "config",
+                "--local",
+                "--type=bool",
+                "--get-all",
+                "hotsheet.managedPublication",
+            ],
+        );
+        if !enabled || value.trim() != "true" || matching_remote(&self.root, ORIGIN)? != self.origin
+        {
+            return Err(SerialCompletionError::Binding);
+        }
+        Ok(())
+    }
+
+    /// Read the exact Git objects retained by local acquisition preparation.
+    /// A prepared object can exist before any ticket or code owner changes.
+    pub fn prepared_acquisition(
+        &self,
+        operation: Ulid,
+    ) -> Result<CodeOwnerAcquisition, SerialCompletionError> {
+        self.require_managed_origin()?;
+        let anchor = format!("{LOCAL_ACQUISITIONS}/{operation}");
+        let symbolic = crate::git::command_in(&self.root)
+            .args(["symbolic-ref", "--quiet", "--no-recurse", &anchor])
+            .output()
+            .map_err(|_| SerialCompletionError::Evidence)?;
+        if symbolic.status.code() != Some(1)
+            || !symbolic.stdout.is_empty()
+            || !symbolic.stderr.is_empty()
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let (found, acquired, _) = authority_git(&self.root, &["rev-parse", "--verify", &anchor]);
+        let oid = acquired.trim();
+        if !found {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let object = self.acquisition_object(oid)?;
+        if object.owner != self.local_owner()? {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(CodeOwnerAcquisition {
+            operation,
+            origin: self.origin.clone(),
+            oid: oid.to_owned(),
+            object,
+        })
+    }
+
+    fn local_owner(&self) -> Result<String, SerialCompletionError> {
+        let (ok, owner, _) = authority_git(&self.root, &["cat-file", "blob", LOCAL_OWNER]);
+        let owner = owner.trim();
+        if !ok || uuid_bits(owner).is_none() {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(owner.to_owned())
+    }
+
+    fn owner_predecessor(&self, oid: &str) -> Result<Option<String>, SerialCompletionError> {
+        let (ok, parents, _) = authority_git(&self.root, &["show", "-s", "--format=%P", oid]);
+        let parent = parents.trim();
+        if !ok || (!parent.is_empty() && !valid_oid(parent)) {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok((!parent.is_empty()).then(|| parent.to_owned()))
+    }
+
+    fn acquisition_object(&self, oid: &str) -> Result<AcquisitionObject, SerialCompletionError> {
+        if !valid_oid(oid) {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let (kind_ok, kind, _) = authority_git(&self.root, &["cat-file", "-t", oid]);
+        if !kind_ok || kind.trim() != "commit" {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let marker: AcquisitionMarker = authority_marker(&self.root, oid)?;
+        if marker.version != 1 || uuid_bits(&marker.owner).is_none() {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let generation = uuid_bits(&marker.generation).ok_or(SerialCompletionError::Evidence)?;
+        Ok(AcquisitionObject {
+            owner: marker.owner,
+            predecessor: self.owner_predecessor(oid)?,
+            epoch: Ulid::from(generation),
+        })
+    }
+
+    /// Independently observe the exact prepared acquisition on code origin. This
+    /// does not grant ticket-side authority or establish that a server ran a hook.
+    pub fn confirm_acquisition(
+        &self,
+        expected: &CodeOwnerAcquisition,
+    ) -> Result<(), SerialCompletionError> {
+        self.require_managed_origin()?;
+        let refs = authority_refs(&self.root, ORIGIN, &[CODE_OWNER])?;
+        if refs.get(CODE_OWNER) != Some(&expected.oid)
+            || self.prepared_acquisition(expected.operation)? != *expected
+            || authority_refs(&self.root, ORIGIN, &[CODE_OWNER])? != refs
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(())
+    }
+
+    pub(super) fn pair_prepared(
+        &self,
+        repository_id: u64,
+        acquisition: &CodeOwnerAcquisition,
+    ) -> Result<PairedOwnerBinding, SerialCompletionError> {
+        if repository_id == 0 || self.prepared_acquisition(acquisition.operation)? != *acquisition {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(PairedOwnerBinding {
+            repository_id,
+            slug: self.slug.to_ascii_lowercase(),
+            code_branch: MAIN.to_owned(),
+            operation: acquisition.operation,
+            acquisition: acquisition.oid.clone(),
+            object: acquisition.object.clone(),
+        })
+    }
+
+    pub(super) fn require_predecessor(
+        &self,
+        acquisition: &CodeOwnerAcquisition,
+    ) -> Result<(), SerialCompletionError> {
+        self.require_managed_origin()?;
+        let refs = authority_refs(&self.root, ORIGIN, &[CODE_OWNER])?;
+        if refs.get(CODE_OWNER).map(String::as_str) != acquisition.predecessor() {
+            return Err(SerialCompletionError::Evidence);
+        }
+        self.require_managed_origin()
+    }
+
+    pub(super) fn recover_paired_acquisition(
+        &self,
+        binding: &PairedOwnerBinding,
+        repository_id: u64,
+    ) -> Result<(), SerialCompletionError> {
+        if binding.repository_id != repository_id || !binding.slug.eq_ignore_ascii_case(&self.slug)
+        {
+            return Err(SerialCompletionError::Binding);
+        }
+        self.require_managed_origin()?;
+        let refs = authority_refs(&self.root, ORIGIN, &[CODE_OWNER])?;
+        if refs.get(CODE_OWNER) != Some(&binding.acquisition) {
+            return Err(SerialCompletionError::Evidence);
+        }
+        fetch_authority_commit(&self.root, ORIGIN, CODE_OWNER, &binding.acquisition)?;
+        if self.acquisition_object(&binding.acquisition)? != binding.object
+            || authority_refs(&self.root, ORIGIN, &[CODE_OWNER])? != refs
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        self.require_managed_origin()
+    }
+
+    pub(super) fn observe_paired_ready(
+        &self,
+        binding: &PairedOwnerBinding,
+    ) -> Result<ReadyCodeOwner, SerialCompletionError> {
+        if !binding.slug.eq_ignore_ascii_case(&self.slug) {
+            return Err(SerialCompletionError::Binding);
+        }
+        self.require_managed_origin()?;
+        let local_owner = self.local_owner()?;
+        if local_owner != binding.object.owner {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let names = [CODE_OWNER, MAIN];
+        let refs = authority_refs(&self.root, ORIGIN, &names)?;
+        let marker = refs
+            .get(CODE_OWNER)
+            .ok_or(SerialCompletionError::Evidence)?;
+        let head = refs.get(MAIN).map(String::as_str);
+        fetch_authority_commit(&self.root, ORIGIN, CODE_OWNER, marker)?;
+        if let Some(head) = head {
+            fetch_authority_commit(&self.root, ORIGIN, MAIN, head)?;
+        }
+        self.require_ready_acquisition(binding, marker, head)?;
+        if authority_refs(&self.root, ORIGIN, &names)? != refs || self.local_owner()? != local_owner
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        self.require_managed_origin()?;
+        Ok(ReadyCodeOwner {
+            marker: marker.clone(),
+            head: head.map(str::to_owned),
+        })
+    }
+
+    fn require_ready_acquisition(
+        &self,
+        binding: &PairedOwnerBinding,
+        marker: &str,
+        code_head: Option<&str>,
+    ) -> Result<(), SerialCompletionError> {
+        let mut current = marker.to_owned();
+        for _ in 0..READY_HISTORY_LIMIT {
+            let record: CodeMarker = authority_marker(&self.root, &current)?;
+            if record.version != 1
+                || record.owner != binding.object.owner
+                || uuid_bits(&record.generation).is_none()
+            {
+                return Err(SerialCompletionError::Evidence);
+            }
+            let Some(published) = record.publication else {
+                if current == binding.acquisition
+                    && self.acquisition_object(&current)? == binding.object
+                {
+                    return Ok(());
+                }
+                return Err(SerialCompletionError::Evidence);
+            };
+            if published.target != binding.code_branch
+                || !valid_oid(&published.head)
+                || !code_head.is_some_and(|head| ancestor(&self.root, &published.head, head))
+            {
+                return Err(SerialCompletionError::Evidence);
+            }
+            current = self
+                .owner_predecessor(&current)?
+                .ok_or(SerialCompletionError::Evidence)?;
+        }
+        Err(SerialCompletionError::ReadyHistoryLimit)
+    }
+
     #[cfg(test)]
     pub(super) fn fixture(root: PathBuf) -> Self {
+        Self::fixture_with_slug(root, "example/widget")
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture_with_slug(root: PathBuf, slug: &str) -> Self {
         Self {
             origin: matching_remote(&root, ORIGIN).unwrap(),
             root,
-            slug: "example/widget".into(),
+            slug: slug.into(),
         }
     }
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct ReadyCodeOwner {
+    pub(super) marker: String,
+    pub(super) head: Option<String>,
+}
+
+/// Exact local evidence, constructed from Git rather than a caller assertion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeOwnerAcquisition {
+    operation: Ulid,
+    origin: String,
+    oid: String,
+    object: AcquisitionObject,
+}
+
+impl CodeOwnerAcquisition {
+    pub fn oid(&self) -> &str {
+        &self.oid
+    }
+
+    pub fn predecessor(&self) -> Option<&str> {
+        self.object.predecessor.as_deref()
+    }
+
+    pub fn epoch(&self) -> Ulid {
+        self.object.epoch
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AcquisitionObject {
+    owner: String,
+    predecessor: Option<String>,
+    epoch: Ulid,
+}
+
+/// Durable binding of one Pending ticket epoch. No local paths or credentials.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct PairedOwnerBinding {
+    repository_id: u64,
+    slug: String,
+    code_branch: String,
+    pub(super) operation: Ulid,
+    pub(super) acquisition: String,
+    object: AcquisitionObject,
+}
+
+impl PairedOwnerBinding {
+    pub(super) fn repository_id(&self) -> u64 {
+        self.repository_id
+    }
+
+    pub(super) fn valid_for(&self, identity: Ulid) -> bool {
+        self.repository_id > 0
+            && github_slug(&format!("https://github.com/{}", self.slug)).as_deref()
+                == Some(self.slug.as_str())
+            && self.code_branch == MAIN
+            && self.object.epoch == identity
+            && uuid_bits(&self.object.owner).is_some()
+            && valid_oid(&self.acquisition)
+            && self.object.predecessor.as_deref().is_none_or(valid_oid)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AcquisitionMarker {
+    version: u8,
+    owner: String,
+    generation: String,
+    #[serde(rename = "publication")]
+    _publication: (),
 }
 
 fn github_slug(input: &str) -> Option<String> {
@@ -137,7 +452,12 @@ struct CodeMarker {
 struct CodePublication {
     target: String,
     head: String,
-    completion_intent: IntentBinding,
+    #[serde(default, deserialize_with = "present_intent")]
+    completion_intent: Option<IntentBinding>,
+}
+
+fn present_intent<'de, D: Deserializer<'de>>(value: D) -> Result<Option<IntentBinding>, D::Error> {
+    IntentBinding::deserialize(value).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -162,7 +482,10 @@ struct IntentRecord {
     source: Vec<String>,
 }
 
-fn matching_remote(repository: &Path, remote: &str) -> Result<String, SerialCompletionError> {
+pub(super) fn matching_remote(
+    repository: &Path,
+    remote: &str,
+) -> Result<String, SerialCompletionError> {
     if remote.is_empty() || remote.starts_with('-') {
         return Err(SerialCompletionError::Binding);
     }
@@ -188,6 +511,13 @@ fn marker_id(value: &str) -> bool {
             .all(|byte| byte == b'-' || byte.is_ascii_hexdigit())
 }
 
+fn uuid_bits(value: &str) -> Option<u128> {
+    if !marker_id(value) || value.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        return None;
+    }
+    u128::from_str_radix(&value.replace('-', ""), 16).ok()
+}
+
 pub(super) fn verify(
     store: &CompletionStore<'_>,
     ticket: Ulid,
@@ -198,22 +528,9 @@ pub(super) fn verify(
     provider: impl FnOnce(&str, u64) -> Result<GithubRun, SerialCompletionError>,
 ) -> Result<PublicationEvidence, SerialCompletionError> {
     let invalid = || SerialCompletionError::Evidence;
-    let (enabled, value, _) = authority_git(
-        &code.root,
-        &[
-            "config",
-            "--local",
-            "--type=bool",
-            "--get-all",
-            "hotsheet.managedPublication",
-        ],
-    );
+    code.require_managed_origin()?;
     let ticket_remote = matching_remote(store.repository, store.remote)?;
-    if !enabled
-        || value.trim() != "true"
-        || matching_remote(&code.root, ORIGIN)? != code.origin
-        || ticket_remote != matching_remote(store.repository, ORIGIN)?
-    {
+    if ticket_remote != matching_remote(store.repository, ORIGIN)? {
         return Err(SerialCompletionError::Binding);
     }
     if !valid_oid(check.code_marker)
@@ -234,7 +551,7 @@ pub(super) fn verify(
     }
     let marker: CodeMarker = authority_marker(&code.root, check.code_marker)?;
     let published = marker.publication.ok_or_else(invalid)?;
-    let binding = published.completion_intent;
+    let binding = published.completion_intent.ok_or_else(invalid)?;
     let source = &binding.source;
     let qualified = ProjectTicketRef::from_qualified(&binding.ticket).ok_or_else(invalid)?;
     if marker.version != 1

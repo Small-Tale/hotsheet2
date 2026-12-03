@@ -1579,6 +1579,17 @@ cleanup. `managed_completion_serial.rs` binds the registered Git ticket source,
 prepares an isolated terminal Git object and checks whether a historical receipt
 still covers the current completion cycle. The runnable serial integration entry
 point and code-publication proof binding are tracked in HS2-RZ7DB9.
+`managed_publication.rs` independently reads the reviewed code origin, immutable
+ticket intent, exact CI run and prepared owner acquisition. The cross-language
+handover fixture is in `managed_handover_tests.rs` (HS2-YDF0P6, HS2-P0G8XN).
+The ticket owner can retain a version 2 Pending code acquisition association
+under its existing compare-and-swap. Native recovery rereads the reviewed
+code origin without the original local anchor. Version 1 receipts and owner
+records retain their formats. A compiled proof can activate only its exact
+paired Pending marker. Its v2 Ready successor retains the pairing and stays
+fenced from legacy terminal reservation.
+The read-only Ready proof matches the newest acquisition to the local clone
+and durable ticket pairing through a bounded exact code-owner history.
 HS2-NBDXPW exposes that route in Project Settings through
 `clients/web/src/components/development-strategy-settings.tsx` and its interaction
 module. `clients/web/src/app/runtime.tsx` keeps project-scoped drafts, previews and

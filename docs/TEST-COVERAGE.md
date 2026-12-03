@@ -1607,6 +1607,25 @@ or missing proofs leave the canonical ticket and claim unchanged. The typed
 native read proof is exercised through the existing receipt and reopen witness.
 The CLI transport fixture checks the pinned single-run request, sensitive
 credential header, disabled redirects and synthetic provider response parsing.
+HS2-P0G8XN uses a local Git repository to verify deterministic acquisition
+encoding, a new epoch on same-clone reacquisition, and refusal of ordinary
+publication, another owner and ambiguous predecessors.
+A second local Git case races preparation from linked worktrees and verifies
+the exact retained object through the existing guarded claim check. It
+refuses stale predecessors and direct use of the local retention ref.
+The native handover fixture composes the tracked hook and the existing
+Pending and activation CAS against two bare repositories. The first code
+receive is refused, both ticket claims stay fenced during Pending, and an
+exact retry is confirmed independently by the compiled Git reader.
+The paired Pending fixture discards the issuing clone's Git data after the
+code CAS, reads the exact current acquisition from a fresh checkout, rejects a
+wrong repository ID, same-object fork and stale ticket or code owner, and
+verifies that legacy owner calls cannot advance the paired Pending record.
+The activation fixture checks the exact Pending CAS after fresh-checkout
+recovery, refusal of a moved ticket origin or a superseded code owner, stale
+proof refusal after Ready, and no legacy terminal reservation for that owner.
+The Ready fixture checks a later same-owner publication, reacquisition by the
+same clone, missing local owner, nonlinear history and a long history refusal.
 HS2-BND42N adds `scripts/main-integration-options.test.mjs` for allowed targets
 and gate flags, `scripts/main-integration-authority.test.mjs` for live integrator,
 assignment, expiry and standalone decisions, and

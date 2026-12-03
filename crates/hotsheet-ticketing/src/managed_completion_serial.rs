@@ -35,6 +35,8 @@ pub enum SerialCompletionError {
         "the verified publication does not match the reviewed operation, source, and canonical ticket branch"
     )]
     Evidence,
+    #[error("the paired acquisition is beyond the bounded code-owner history")]
+    ReadyHistoryLimit,
 }
 
 /// Candidate Git objects only. These values do not prove reviewed code publication or CI.

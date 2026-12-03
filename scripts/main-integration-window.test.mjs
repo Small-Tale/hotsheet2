@@ -21,7 +21,9 @@ import {
   acceptedHooksPath,
   gateDiagnostics,
   heartbeatTolerates,
+  inspectCompletionEpochCandidate,
   inspectCompletionPublication,
+  prepareCompletionEpochCandidate,
   readWindow,
   selectedSourceStore,
   TransientGitError,
@@ -1552,6 +1554,121 @@ function independentClone(f) {
   run('git', ['config', 'core.hooksPath', '.githooks'], other, f.env);
   return other;
 }
+
+test('HS2-P0G8XN derives a different ticket epoch for each local code owner acquisition', () => {
+  const repo = mkdtempSync(resolve(tmpdir(), 'hs2-p0g8xn-'));
+  try {
+    const env = withoutGitRepositoryEnv(process.env);
+    const git = (args, input) => run('git', args, repo, env, input);
+    git(['init', '-q', '-b', 'main']);
+    git(['config', 'user.name', 'Synthetic Owner']);
+    git(['config', 'user.email', 'owner@invalid.example']);
+    const owner = '11111111-2222-4333-8444-555555555555';
+    const first = '00000000-0000-0000-0000-000000000001';
+    const next = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+    const localOwner = git(['hash-object', '-w', '--stdin'], owner);
+    const tree = git(['mktree'], '');
+    const marker = (generation, publication, parents = [], identity = owner) =>
+      git(
+        ['commit-tree', tree, ...parents.flatMap((parent) => ['-p', parent])],
+        JSON.stringify({ version: 1, generation, owner: identity, publication }),
+      );
+    const acquisition = marker(first, null);
+    assert.throws(() => inspectCompletionEpochCandidate(repo, acquisition), /not enabled/);
+    managed(repo, env);
+    assert.throws(() => inspectCompletionEpochCandidate(repo, acquisition), /local managed owner/);
+    git(['update-ref', 'refs/hotsheet/local-integration-owner', localOwner]);
+    assert.deepEqual(inspectCompletionEpochCandidate(repo, acquisition), {
+      owner, acquisition, predecessor: null, epoch: `${'0'.repeat(25)}1`,
+    });
+    const published = marker(next, { target: 'refs/heads/main', head: acquisition }, [acquisition]);
+    assert.throws(() => inspectCompletionEpochCandidate(repo, published), /acquisition marker/);
+    const reacquired = marker(next, null, [published]);
+    assert.deepEqual(inspectCompletionEpochCandidate(repo, reacquired), {
+      owner, acquisition: reacquired, predecessor: published, epoch: `7${'Z'.repeat(25)}`,
+    });
+    const unrelated = marker(next, null, [reacquired], '66666666-7777-4888-8999-000000000000');
+    assert.throws(() => inspectCompletionEpochCandidate(repo, unrelated), /local managed owner/);
+    const merge = marker(next, null, [published, acquisition]);
+    assert.throws(() => inspectCompletionEpochCandidate(repo, merge), /zero or one predecessor/);
+    assert.equal(git(['remote']), '');
+    assert.equal(git(['for-each-ref', '--format=%(refname)']), 'refs/hotsheet/local-integration-owner');
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('HS2-P0G8XN retains the exact prepared acquisition for the existing guard without publishing', async () => {
+  const root = mkdtempSync(resolve(tmpdir(), 'hs2-p0g8xn-prepare-'));
+  try {
+    const repo = resolve(root, 'code');
+    const other = resolve(root, 'linked');
+    mkdirSync(repo);
+    const env = withoutGitRepositoryEnv(process.env);
+    const git = (args, cwd = repo) => run('git', args, cwd, env);
+    const first = '01M80000000000000000000000';
+    const operation = '01M80000000000000000000001';
+    const anchor = `refs/hotsheet/local-completion-acquisitions/${operation}`;
+    const zero = '0'.repeat(40);
+    git(['init', '-q', '-b', 'main']);
+    git(['config', 'user.name', 'Synthetic Owner']);
+    git(['config', 'user.email', 'owner@invalid.example']);
+    git(['commit', '-q', '--allow-empty', '-m', 'Synthetic main']);
+    const main = git(['rev-parse', 'HEAD']);
+    assert.throws(() => prepareCompletionEpochCandidate(repo, first, null), /not enabled/);
+    managed(repo, env);
+    assert.throws(() => prepareCompletionEpochCandidate(repo, 'bad-id', null), /operation ULID/);
+    assert.throws(() => prepareCompletionEpochCandidate(repo, first, main), /managed publication marker/);
+    const predecessor = prepareCompletionEpochCandidate(repo, first, null).acquisition;
+    git(['worktree', 'add', '-q', '--detach', other, main]);
+    const worker = resolve(root, 'prepare.mjs');
+    put(worker, [
+      'const {prepareCompletionEpochCandidate} = await import(process.argv[2]);',
+      'const [operation, predecessor] = process.argv.slice(3);',
+      'console.log(JSON.stringify(prepareCompletionEpochCandidate(process.cwd(), operation, predecessor)));',
+    ].join('\n'));
+    const args = [worker, resolve(source, 'scripts/main-integration-window.mjs'), operation, predecessor];
+    const results = await Promise.all([repo, other].map((cwd) => runAsync('node', args, cwd, env).completed));
+    for (const result of results) assert.equal(result.code, 0, result.output);
+    const [prepared, recovered] = results.map(({ output }) => JSON.parse(output));
+    assert.deepEqual(recovered, prepared);
+    assert.deepEqual(prepareCompletionEpochCandidate(other, operation, predecessor.toUpperCase()), prepared);
+    assert.equal(git(['rev-parse', anchor]), prepared.acquisition);
+    assert.equal(git(['rev-parse', anchor], other), prepared.acquisition);
+    assert.throws(() => prepareCompletionEpochCandidate(repo, operation, null), /another predecessor/);
+    assert.equal(git(['rev-parse', anchor]), prepared.acquisition);
+    const alias = '01M80000000000000000000002';
+    const aliasRef = `refs/hotsheet/local-completion-acquisitions/${alias}`;
+    git(['symbolic-ref', aliasRef, anchor]);
+    assert.throws(() => prepareCompletionEpochCandidate(repo, alias, predecessor), /exact local completion acquisition ref/);
+
+    for (const path of [
+      'scripts/main-integration-window.mjs', 'scripts/main-integration-options.mjs', 'scripts/integration-record.mjs',
+      'scripts/ci-gate.mjs', 'clients/web/scripts/repository-env.mjs', '.githooks/pre-push',
+    ]) put(resolve(repo, path), readFileSync(resolve(source, path)));
+    const claimed = 'scripts/main-integration-window.mjs';
+    const check = (previous) =>
+      run('node', [claimed, 'verify-publication-claim', 'origin', previous, prepared.acquisition], repo, {
+        ...env,
+        HOTSHEET_PUBLICATION_CLAIM: `${previous}:${prepared.acquisition}`,
+      });
+    assert.equal(check(predecessor), '');
+    assert.throws(() => check(zero), /does not match the managed publication action/);
+    for (const [sourceRef, destination] of [[anchor, 'refs/hotsheet/integration-owner'], [prepared.acquisition, anchor]]) {
+      assert.throws(
+        () => run('bash', ['.githooks/pre-push', 'origin', 'synthetic-unused'], repo, env,
+          `${sourceRef} ${prepared.acquisition} ${destination} ${zero}\n`),
+        /prepared completion acquisition ref stays local/,
+      );
+    }
+
+    assert.equal(git(['remote']), '');
+    assert.equal(git(['rev-parse', 'refs/heads/main']), main);
+    assert.equal(git(['for-each-ref', '--format=%(refname)', 'refs/hotsheet/integration-owner']), '');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('HS2-RZ7DB9 guarded main pairs one immutable intent and reuses it after a rejected code push', async () => {
   const f = fixture();

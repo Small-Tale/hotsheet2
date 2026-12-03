@@ -7,6 +7,10 @@ use hotsheet_model::{StartedPhase, Ticket, Timestamp, to_file_string};
 const BRANCH: &str = "refs/heads/main";
 const EXPIRY: u64 = 20_000;
 
+#[cfg(unix)]
+#[path = "managed_handover_tests.rs"]
+mod handover;
+
 #[test]
 fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receipt() {
     use crate::actor::{self, MutationActor};

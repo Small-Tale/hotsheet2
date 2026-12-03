@@ -51,6 +51,12 @@ registry_only_update() {
 }
 while read -r local_ref local_sha remote_ref remote_sha; do
   total_updates=$((total_updates + 1))
+  case "$local_ref:$remote_ref" in
+    refs/hotsheet/local-completion-acquisitions/*:*|*:refs/hotsheet/local-completion-acquisitions/*)
+      echo 'A prepared completion acquisition ref stays local' >&2
+      exit 1
+      ;;
+  esac
   if [[ "$managed" == true ]]; then
     case "$remote_ref" in
       refs/heads/main|refs/heads/integration)
