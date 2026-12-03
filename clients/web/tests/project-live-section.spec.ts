@@ -457,6 +457,7 @@ test('HS2-JR5ADM leaves the branch row fixed when the CI clock changes format @c
     }
     for (const [index, width] of [1024, 390, 1280].entries()) {
       await showProjectSidebarAt(page, width);
+      await expectProjectSidebarLayout(page, true);
       await expect(live).toHaveAttribute('data-mode', 'compact');
       const rail = (await sidebar.boundingBox())!;
       for (const badge of [chip, linkedChip]) {
