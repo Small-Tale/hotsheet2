@@ -68,10 +68,16 @@ test('uses native modality for focus, nested Escape, backdrop policy, and respon
     (node as HTMLElement).focus();
   });
   expect(await reader.evaluate((host) => host.contains(document.activeElement))).toBe(true);
+  // HS2-G94TFP: native modality never focuses page content outside the reader. Focus may leave
+  // the document for the browser's own chrome, which WebKit on macOS does on Shift+Tab from the
+  // heading because its default keyboard model skips buttons; the document then reports no focus.
   for (const key of ['Tab', 'Shift+Tab', 'Tab']) {
     await page.keyboard.press(key);
-    expect(await reader.evaluate((host) => host.contains(document.activeElement))).toBe(true);
+    expect(await reader.evaluate((host) => host.contains(document.activeElement) || !document.hasFocus()), key).toBe(
+      true,
+    );
   }
+  expect(await reader.evaluate((host) => host.contains(document.activeElement))).toBe(true);
   // Kerf keeps the PopupMenu's open state on its badge-content trigger.
   const statusMenu = reader.locator('[data-inspector-status-menu] > button');
   await statusMenu.click();

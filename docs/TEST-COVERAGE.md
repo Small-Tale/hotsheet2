@@ -721,6 +721,8 @@ promise, types a path, and releases the list. It then checks that the input node
 focus, and caret survive a wide-to-narrow-to-wide pass, and that Connect provider posts the
 typed locator.
 
+HS2-G94TFP fixes the WebKit native-modality focus assertion in `tests/ticket-reader-stack.spec.ts`. Containment now means that no page element outside the reader is focused; focus may leave the document for the browser chrome, as WebKit on macOS does on Shift+Tab from the heading because its default keyboard model skips buttons. The test passed 10/10 in WebKit and 3/3 in Chromium with retries off.
+
 HS2-3AJS22 unifies paste and drag ticket copies:
 
 - `provider.rs # hs2_3ajs22_copy_options_retitle_keep_up_next_and_drop_dependencies` covers the copy options against a faithful copy's refusal.
