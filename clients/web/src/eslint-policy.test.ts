@@ -245,9 +245,13 @@ describe('web ESLint policy', () => {
       .map((name) => `scripts/${name}`);
     beforeAll(async () => {
       // Config/plugin loading is shared setup, not the first file's lint work (HS2-RY22P6).
-      // Keep the default hook budget and every per-input proof; no lint result is cached here.
       await eslint.calculateConfigForFile(join(webRoot, 'eslint.config.mjs'));
-    });
+      // HS2-3VCGG1: the first typed lint of a src/ path builds the TypeScript program (3-5 s, far
+      // longer on a loaded gate host), which the first src/ proof paid inside its own 30 s case.
+      // Build it once here, under the same budget; each proof still runs its own real lint and no
+      // lint result is reused.
+      await eslint.lintText('export {};\n', { filePath: join(webRoot, 'src/trailing-task.test.ts') });
+    }, 30_000);
     // HS2-2SPPTQ: preserve every real lint input without aggregating their work into one timed case.
     it.each([...scripts, 'eslint.config.mjs'])('HS2-2SPPTQ preserves HS2-HK6KMT lint coverage for %s', async (name) => {
       const filePath = join(webRoot, name);
