@@ -8,7 +8,7 @@ import { Switch } from '@kerfjs/ui/switch';
 import { Text } from '@kerfjs/ui/text';
 import type { SafeHtml } from 'kerfjs';
 
-import type { AiToolDefaults, AiToolDescriptor } from '../api';
+import type { AiToolDefaults, AiToolDescriptor, SettingProvenance } from '../api';
 import { featureOn } from '../feature-areas';
 import type { ProjectSwitchFeedback } from '../features/project-switch-setting';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
@@ -35,6 +35,7 @@ import { ProjectGeneralSettings, type ProjectGeneralSettingsProps } from './proj
 import { ProjectTimeZoneSetting, type ProjectTimeZoneSettingProps } from './project-time-zone-setting';
 import { RegisteredProjectsSettings, type RegisteredProjectsSettingsProps } from './registered-projects-settings';
 import { RemoteDevicesSettings, type RemoteDevicesSettingsProps } from './remote-devices-settings';
+import { SettingScopeControl } from './setting-scope-control';
 import { type SettingsCategory, settingsCategoryTitle } from './settings-navigation';
 import { StandbySettings, type StandbySettingsProps } from './standby-settings';
 import { TerminalMemorySettings, type TerminalMemorySettingsProps } from './terminal-memory-settings';
@@ -65,8 +66,18 @@ function switchFeedback(setting?: ProjectSwitchFeedback) {
   );
 }
 
+/** The effective-first scope chips (HS2-KGAA88): each registered setting's provenance, by key. */
+export interface SettingsScopeProps {
+  provenance: (key: string) => SettingProvenance | undefined;
+  busy?: (key: string) => boolean;
+  /** This machine's name for `Only on …` and `All projects on …`. */
+  machine?: string;
+}
+
 export interface SettingsWorkspaceProps {
   category: SettingsCategory;
+  /** The scope chip for each registered setting the open view shows (HS2-KGAA88). */
+  scopes?: SettingsScopeProps;
   /** Project Settings → General: Project Type (HS2-W27N1D). */
   projectGeneral?: ProjectGeneralSettingsProps;
   /** Project Settings → General → Time Zone (HS2-SZF152). */
@@ -133,8 +144,22 @@ export interface SettingsWorkspaceProps {
   features?: FeatureSettingsProps;
 }
 
+/** A setting's scope chip when its provenance is known (HS2-KGAA88, HS2-8D5S9E); nothing otherwise. */
+function scopeLine(scopes: SettingsScopeProps | undefined, key: string, label: string) {
+  const provenance = scopes?.provenance(key);
+  return provenance ? (
+    <SettingScopeControl
+      label={label}
+      provenance={provenance}
+      disabled={scopes?.busy?.(key) ?? false}
+      {...(scopes?.machine ? { machine: scopes.machine } : {})}
+    />
+  ) : undefined;
+}
+
 export function SettingsWorkspace({
   category,
+  scopes,
   projectGeneral = {},
   projectTimeZone = {},
   orchestration = {},
@@ -188,7 +213,10 @@ export function SettingsWorkspace({
           {category === 'commands' && <CommandSettingsEditor {...commands} />}
           {category === 'development-strategy' && <DevelopmentStrategySettings {...developmentStrategy} />}
           {category === 'lifecycle' && (
-            <TrashSettings days={lifecycle.days} feedback={lifecycle.feedback} draft={lifecycle.draft} />
+            <List gap="xs">
+              <TrashSettings days={lifecycle.days} feedback={lifecycle.feedback} draft={lifecycle.draft} />
+              {scopeLine(scopes, 'trash_cleanup_days', 'Trash retention')}
+            </List>
           )}
           {category === 'terminals' && (
             // The 8px control inset lines the switch track up with the page's text (HS2-9DY7Q8).
@@ -256,12 +284,16 @@ export function SettingsWorkspace({
             // Project Type, Time Zone and the switches are like groups, 16px apart (HS2-SZF152).
             <List gap="m">
               <ProjectGeneralSettings {...projectGeneral} />
-              <ProjectTimeZoneSetting {...projectTimeZone} />
+              {/* Each scope chip sits just under its control's hint (HS2-KGAA88). */}
+              <List gap="xs">
+                <ProjectTimeZoneSetting {...projectTimeZone} />
+                {scopeLine(scopes, 'time_zone', 'Time Zone')}
+              </List>
               {/* Hidden while the Automatic ticket grouping feature is off; the setting keeps its value
                   (HS2-3GJZGG). */}
               {/* Each switch takes the 8px control inset so its track lines up with the text (HS2-9DY7Q8). */}
               {featureOn('auto-grouping') && (
-                <List controlInsets="l">
+                <List controlInsets="l" gap="xs">
                   <Switch
                     action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleAutoGroupNewTickets.value}
                     checked={columns.autoGroup?.checked ?? true}
@@ -269,16 +301,18 @@ export function SettingsWorkspace({
                     label="Group new tickets automatically"
                     rootAttributes={{ 'data-feature': 'auto-grouping' }}
                   />
+                  {scopeLine(scopes, 'auto_group_new_tickets', 'Group new tickets automatically')}
                 </List>
               )}
               {featureOn('auto-grouping') && switchFeedback(columns.autoGroup)}
-              <List controlInsets="l">
+              <List controlInsets="l" gap="xs">
                 <Switch
                   action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleVerifiedColumn.value}
                   checked={columns.hideVerified}
                   hint="Verified tickets appear in Completed."
                   label="Hide Verified column"
                 />
+                {scopes && <SettingScopeControl label="Hide Verified column" browser />}
               </List>
             </List>
           )}

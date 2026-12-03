@@ -215,6 +215,7 @@ import {
 import { createRemoteDevices } from '../features/remote-devices';
 import { createRepositoryController } from '../features/repository';
 import { createSavedViewsController } from '../features/saved-views';
+import { createSettingScopeSettings } from '../features/setting-scope-settings';
 import { createSettingsSurface } from '../features/settings-surface';
 import { createSidebarSurface } from '../features/sidebar-surface';
 import { createStandbyController } from '../features/standby';
@@ -328,6 +329,13 @@ import { createRenderMetrics } from '../render-metrics';
 import { computeServerBusyBarCount, serverBusy, serverBusyMessage } from '../server-busy';
 import { parseGuidanceSourceUpdates } from '../server-response-parsers';
 import { restoreSectionTabs, selectionRestorable, type SessionSectionTabs } from '../session-restore-guard';
+import {
+  AUTO_GROUP_NEW_TICKETS_KEY,
+  PROJECT_GENERAL_SCOPED_KEYS,
+  SHARED_SETTING_WRITE_TOAST,
+  TIME_ZONE_KEY,
+  TRASH_CLEANUP_DAYS_KEY,
+} from '../setting-scopes';
 import { createSidebarHostCpu, createSidebarHostFeed } from '../sidebar-host-cpu';
 import { interleaveByRank } from '../tab-order';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
@@ -774,14 +782,44 @@ export async function startHotSheetWebClient() {
       showToast(`Could not save terminal history. ${reason}`);
     },
   });
+  // HS2-KGAA88: the effective-first scope chips' provenance, moves and resets for the open project.
+  const settingScopes = createSettingScopeSettings({
+    client: (projectId, quiet) => {
+      const current = project();
+      return current?.id === projectId ? new Api(current.apiPath, '', { trackBusy: !quiet }) : undefined;
+    },
+    refreshView: (projectId, key) => {
+      const current = project();
+      if (current?.id !== projectId) return;
+      if (key === AUTO_GROUP_NEW_TICKETS_KEY) return autoGroupSetting.refresh(current, true);
+      if (key === TIME_ZONE_KEY) return projectTimeZoneSettings.refresh(projectId, true);
+      if (key === TRASH_CLEANUP_DAYS_KEY) return refreshTrashSettings(current, true);
+    },
+    sharedWrite: () => {
+      showToast(SHARED_SETTING_WRITE_TOAST);
+    },
+    notifyFailure: (reason) => {
+      showToast(`Could not change where this setting is stored. ${reason}`);
+    },
+  });
   const autoGroupSetting = createProjectSwitchSetting({
     defaultChecked: true,
     read: async (current, quiet) =>
       (await new Api(current.apiPath, '', { trackBusy: !quiet }).ticketCreationSettings(current.id))
         .auto_group_new_tickets,
-    write: async (current, checked) =>
-      (await new Api(current.apiPath, '').saveTicketCreationSettings(current.id, { auto_group_new_tickets: checked }))
-        .auto_group_new_tickets,
+    // HS2-KGAA88: an edit goes to the scope that supplies the value, so an override stays an override.
+    write: async (current, checked) => {
+      const scoped = await settingScopes.write(current.id, AUTO_GROUP_NEW_TICKETS_KEY, checked);
+      if (scoped) {
+        if (scoped.source === 'shared') showToast(SHARED_SETTING_WRITE_TOAST);
+        return scoped.effective !== false;
+      }
+      const saved = (
+        await new Api(current.apiPath, '').saveTicketCreationSettings(current.id, { auto_group_new_tickets: checked })
+      ).auto_group_new_tickets;
+      void settingScopes.afterFeatureWrite(current.id, AUTO_GROUP_NEW_TICKETS_KEY);
+      return saved;
+    },
     notifyFailure: (reason) => {
       showToast(`Could not save automatic grouping. ${reason}`);
     },
@@ -791,6 +829,9 @@ export async function startHotSheetWebClient() {
     client: (projectId, quiet) => {
       const current = project();
       return current?.id === projectId ? new Api(current.apiPath, '', { trackBusy: !quiet }) : undefined;
+    },
+    saved: (projectId) => {
+      void settingScopes.afterFeatureWrite(projectId, TIME_ZONE_KEY);
     },
   });
   const terminalDashboardSize = signal({ width: 1200, height: 601 }),
@@ -3695,11 +3736,15 @@ export async function startHotSheetWebClient() {
             : category === 'terminals'
               ? refreshTerminalSettings(current, settingsQuiet)
               : category === 'lifecycle'
-                ? refreshTrashSettings(current, settingsQuiet)
+                ? Promise.all([
+                    refreshTrashSettings(current, settingsQuiet),
+                    settingScopes.refresh(current.id, [TRASH_CLEANUP_DAYS_KEY], settingsQuiet),
+                  ])
                 : category === 'project-general'
                   ? Promise.all([
                       refreshTicketCreationSettings(current, settingsQuiet),
                       projectTimeZoneSettings.refresh(current.id, settingsQuiet),
+                      settingScopes.refresh(current.id, PROJECT_GENERAL_SCOPED_KEYS, settingsQuiet),
                     ])
                   : category === 'groups'
                     ? ticketGroupSettings.refresh(current)
@@ -6400,6 +6445,11 @@ export async function startHotSheetWebClient() {
     trashRetentionDraftsByProject,
     autoGroupSetting: autoGroupSetting.view,
     projectTimeZone: (projectId: string) => projectTimeZoneSettings.view(projectId),
+    settingScopes: (projectId: string) => ({
+      provenance: (key: string) => settingScopes.provenance(projectId, key),
+      busy: settingScopes.busy,
+      ...(hostHealth.state.value.snapshot ? { machine: hostHealth.state.value.snapshot.host.name } : {}),
+    }),
     terminalHistorySetting: terminalHistorySetting.view,
     terminalMemorySettings: () => ({
       limits: terminalLimitsSettings.limits.value,
@@ -7818,6 +7868,7 @@ export async function startHotSheetWebClient() {
 
   const interactionBindingsPort: InteractionBindingsPort = {
     ticketGroups,
+    settingScopes,
     orchestrationView: {
       select: (stepId, moved) => {
         orchestrationView.select(stepId);

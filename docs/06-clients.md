@@ -1585,7 +1585,26 @@ commands`, and the server's command saves). Switching between Archive and Delete
   - Reset removes the source, so the next wider value or the built-in default applies.
 
   `wireSettingScopeControls` routes the menu and Reset to a view's move and reset handlers.
-  The views adopt the chip in HS2-KGAA88. Until Kerf fields take a label accessory
+
+  **In the settings views (HS2-KGAA88).** Chips appear in two views:
+
+  - **Project › General:** Time Zone (Shared only) and Group new tickets automatically each
+    show their chip. Hide Verified column shows This browser.
+  - **Project › Lifecycle:** Trash retention shows its chip.
+
+  How they behave:
+
+  - `features/setting-scope-settings.ts` reads provenance when a view opens.
+  - An edit writes to the row's current scope, or its default scope when unset, through the
+    registry route. A local override therefore stays an override when you change it.
+  - A move or Reset re-reads the affected view.
+  - Any write to Shared with project shows the toast "Saved to Shared with project. Teammates
+    get it after you commit and push." (approved: toast after a shared write).
+  - A server without the registry routes shows no chips, and the controls keep their
+    feature routes.
+
+  The other views, whose keys must first be admitted to the registry with their side
+  effects audited, are tracked separately. Until Kerf fields take a label accessory
   (KF-CTDQ42), the chip sits on its own line under a control's hint. The UX demo
   (`setting-scope-control`) shows every state.
 

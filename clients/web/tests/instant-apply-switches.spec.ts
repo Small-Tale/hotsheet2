@@ -5,6 +5,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
+import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 /**
@@ -248,6 +249,8 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
       endpoint: `/checkouts/${server.checkoutId}/ticket-creation-settings`,
       field: 'auto_group_new_tickets',
       toast: 'Could not save automatic grouping.',
+      // HS2-KGAA88: with its scope known, the switch writes through the registry route.
+      scopedWrite: `/checkouts/${server.checkoutId}/settings/auto_group_new_tickets`,
     },
     {
       name: 'terminal-history',
@@ -257,6 +260,7 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
       endpoint: '/terminal-settings',
       field: 'inherit_global_shell_history',
       toast: 'Could not save terminal history.',
+      scopedWrite: undefined,
     },
   ];
   try {
@@ -272,7 +276,9 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
     for (const setting of settings) {
       const readValue = async () => (await server.request<Record<string, boolean>>(setting.endpoint))[setting.field];
       const startingValue = await readValue();
-      const routeMatch = (url: URL) => url.pathname === `${apiBase}${setting.endpoint}`;
+      const routeMatch = (url: URL) =>
+        url.pathname === `${apiBase}${setting.endpoint}` ||
+        (setting.scopedWrite !== undefined && url.pathname === `${apiBase}${setting.scopedWrite}`);
       let refuseRead = true;
       let refuseSave = true;
       let writes = 0;
@@ -343,5 +349,108 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop();
+  }
+});
+
+/** Close the phone-width sidebar drawer so the settings page shows (HS2-KGAA88 captures). */
+async function hideSidebarDrawer(page: Page) {
+  const rail = page.locator('#app-left-rail');
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  if ((await rail.getAttribute('data-collapsed')) !== 'true')
+    await page
+      .getByRole('button', { name: /^Hide .*Sidebar$/ })
+      .first()
+      .click();
+  await expectProjectSidebarLayout(page, false);
+}
+
+test('HS2-KGAA88 Project Settings scope chips show where each value comes from, move it, and edit in place', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    await server.request<FullTicket>(`/checkouts/${server.checkoutId}/tickets`, 'POST', {
+      title: 'Scope chip fixture',
+      category: 'task',
+      tags: [],
+    });
+    await openProject(page, server);
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'General', exact: true })
+      .click();
+    const project = page.getByRole('region', { name: 'General Settings' });
+    const autoGroup = project.getByRole('switch', { name: 'Group new tickets automatically' });
+    const chip = project.getByRole('button', { name: /^Group new tickets automatically Storage: / });
+    const layers = async () =>
+      (
+        await server.request<{ settings: { source: string | null; layers: Record<string, unknown> }[] }>(
+          `/checkouts/${server.checkoutId}/settings?keys=auto_group_new_tickets`,
+        )
+      ).settings[0];
+    await expect(chip).toHaveAccessibleName('Group new tickets automatically Storage: Built-in default');
+    await expect(project.getByRole('button', { name: /^Time Zone Storage: / })).toHaveAccessibleName(
+      'Time Zone Storage: Built-in default',
+    );
+    await expect(project.locator('[data-setting-scope="browser"]')).toContainText('This browser');
+
+    // An edit with no value writes the setting's default scope, the committed project settings.
+    await autoGroup.uncheck();
+    await expect(chip).toHaveAccessibleName('Group new tickets automatically Storage: Shared with project');
+    await expect(page.getByText(/Teammates get it after you commit and push/).first()).toBeVisible();
+    expect((await layers()).layers).toMatchObject({ shared: false, local: null });
+
+    // Move it to this machine: the shared value stays, overridden here.
+    await chip.click();
+    await page
+      .getByRole('menu')
+      .getByRole('menuitemcheckbox', { name: /^Only on / })
+      .click();
+    await expect(chip).toHaveAccessibleName(/Storage: Only on /);
+    await expect(project).toContainText('Overrides Shared with project (Off)');
+    await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-general-override-1280.png') });
+
+    // Editing now writes the override, not the shared value.
+    await autoGroup.check();
+    await expect.poll(async () => (await layers()).layers).toMatchObject({ shared: false, local: true });
+    await expect(autoGroup).toBeChecked();
+
+    // Reset removes the override; the shared value applies again.
+    await project.getByRole('button', { name: 'Reset Group new tickets automatically to Shared with project' }).click();
+    await expect(chip).toHaveAccessibleName('Group new tickets automatically Storage: Shared with project');
+    await expect(autoGroup).not.toBeChecked();
+    expect((await layers()).source).toBe('shared');
+
+    // Lifecycle: the trash retention shows its scope too.
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: /Lifecycle|Trash/ })
+      .first()
+      .click();
+    await expect(page.getByRole('button', { name: /^Trash retention Storage: / })).toHaveAccessibleName(
+      'Trash retention Storage: Built-in default',
+    );
+    for (const width of [1024, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      // At phone width the settings navigation is a drawer; close it to see the page.
+      if (width === 390) await hideSidebarDrawer(page);
+      await page.screenshot({ path: test.info().outputPath(`hs2-kgaa88-lifecycle-${width}.png`) });
+    }
+    // Project › General again at phone width, with the drawer closed.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'General', exact: true })
+      .click();
+    await expect(chip).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-general-1280.png') });
+    await page.setViewportSize({ width: 390, height: 900 });
+    await hideSidebarDrawer(page);
+    await expect(chip).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-general-390.png') });
+  } finally {
+    await server.stop(page);
   }
 });

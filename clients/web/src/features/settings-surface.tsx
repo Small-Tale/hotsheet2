@@ -62,6 +62,8 @@ export interface SettingsSurfaceDependencies {
   projectGeneral?: (projectId: string) => Props['projectGeneral'];
   /** Project Settings › General › Time Zone (HS2-SZF152). */
   projectTimeZone?: (projectId: string) => Props['projectTimeZone'];
+  /** The scope chips for the open project's registered settings (HS2-KGAA88). */
+  settingScopes?: (projectId: string) => Props['scopes'];
   /** Project Settings → Orchestration (HS2-W27N1D). */
   orchestration?: (current: Project) => Props['orchestration'];
   permissionAutomation: (projectId: string) => Props['permissions']['automation'];
@@ -138,6 +140,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
     developmentStrategy,
     projectGeneral,
     projectTimeZone,
+    settingScopes,
     orchestration,
     permissionAutomation,
     permissionRules,
@@ -192,6 +195,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
     return (
       <SettingsWorkspace
         category={settingsCategory()}
+        scopes={settingScopes?.(current.id)}
         developmentStrategy={developmentStrategy?.(current.id)}
         projectGeneral={projectGeneral?.(current.id)}
         projectTimeZone={projectTimeZone?.(current.id)}

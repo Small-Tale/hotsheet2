@@ -28,6 +28,7 @@ import { type ManualModelDialogState } from '../components/manual-model-dialog';
 import { wireOrchestrationSettings } from '../components/orchestration-settings-interactions';
 import { wireOrchestrationTemplateEditor } from '../components/orchestration-template-editor-interactions';
 import { type ExternalProviderKind, type GithubAuthState } from '../components/provider-setup-form';
+import { wireSettingScopeControls } from '../components/setting-scope-control-interactions';
 import { type SettingsCategory } from '../components/settings-navigation';
 import { TERMINAL_LIMIT_FIELDS } from '../components/terminal-memory-settings';
 import { trashDraftIsDirty, type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
@@ -45,6 +46,7 @@ import type { createCommandSchedulesController } from '../features/command-sched
 import type { OrchestrationSettings } from '../features/orchestration-settings';
 import type { OrchestrationTemplateEditing } from '../features/orchestration-template-editing';
 import { type ProjectTimeZoneSettings, wireProjectTimeZoneSetting } from '../features/project-time-zone-settings';
+import type { SettingScopeSettings } from '../features/setting-scope-settings';
 import { terminalLimitChoiceValue, type TerminalLimitsSettings } from '../features/terminal-limits-settings';
 import { wireInputDialogs } from '../input-dialog-interactions';
 import { COMMANDS_AND_AI_ACTIONS, COMMANDS_AND_AI_TARGETS } from '../interaction-attrs/commands-and-ai';
@@ -55,6 +57,7 @@ import { beginInteractionTiming } from '../interaction-performance';
 import { chordFromEvent, saveShortcutOverrides, type ShortcutChord, shortcutDef } from '../keyboard-shortcuts';
 import { loadLucideCatalog } from '../lucide-catalog';
 import { openExternal } from '../open-external';
+import { PROJECT_GENERAL_SCOPED_KEYS, SHARED_SETTING_WRITE_TOAST, TRASH_CLEANUP_DAYS_KEY } from '../setting-scopes';
 import {
   applyThemePreference,
   parseThemePreference,
@@ -199,6 +202,8 @@ export interface CommandAndAiInteractionsDependencies {
   readonly saveTerminalHistory: (checked: boolean) => Promise<void>;
   readonly trashSettingsFeedbackByProject: Signal<Record<string, TrashRetentionFeedback>>;
   readonly trashCleanupDaysByProject: Signal<Record<string, number>>;
+  /** The effective-first scope chips (HS2-KGAA88); absent in partial wirings. */
+  readonly settingScopes?: SettingScopeSettings;
   readonly trashRetentionDraftsByProject: Signal<Record<string, TrashRetentionDraft>>;
   readonly resetProgressiveTicketRendering: () => void;
   readonly viewMode: Signal<WorkspaceViewMode>;
@@ -377,6 +382,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     saveTerminalHistory,
     trashSettingsFeedbackByProject,
     trashCleanupDaysByProject,
+    settingScopes,
     trashRetentionDraftsByProject,
     resetProgressiveTicketRendering,
     viewMode,
@@ -1044,8 +1050,18 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       return;
     }
     setTrashSaveError(current.id, '');
-    void new Api(current.apiPath)
-      .saveTrashSettings(current.id, { trash_cleanup_days: days })
+    // HS2-KGAA88: the retention is written to the scope that supplies it, so an override stays one.
+    const scope = settingScopes?.writeScope(current.id, TRASH_CLEANUP_DAYS_KEY);
+    const write =
+      scope && settingScopes
+        ? settingScopes
+            .write(current.id, TRASH_CLEANUP_DAYS_KEY, days)
+            .then((next) => ({ trash_cleanup_days: typeof next?.effective === 'number' ? next.effective : days }))
+        : new Api(current.apiPath).saveTrashSettings(current.id, { trash_cleanup_days: days }).then((saved) => {
+            void settingScopes?.refresh(current.id, [TRASH_CLEANUP_DAYS_KEY], true);
+            return saved;
+          });
+    void write
       .then((saved) => {
         if (project()?.id !== current.id) return;
         trashCleanupDaysByProject.value = {
@@ -1053,7 +1069,9 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
           [current.id]: saved.trash_cleanup_days,
         };
         setTrashDraft(current.id, undefined);
-        showToast('Trash retention applied.');
+        showToast(
+          scope === 'shared' ? `Trash retention applied. ${SHARED_SETTING_WRITE_TOAST}` : 'Trash retention applied.',
+        );
         releaseHeldNavigation();
       })
       .catch((reason: unknown) => {
@@ -1081,6 +1099,19 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       }),
     );
   // The Trash retention gestures share the UX demo's wire helper (HS2-WFFDAA).
+  lifetime.add(
+    // HS2-KGAA88: the settings scope chips' moves and resets for the open project.
+    wireSettingScopeControls(document.body, {
+      move: (key, target) => {
+        const current = project();
+        if (current && settingScopes) void settingScopes.move(current.id, key, target);
+      },
+      reset: (key) => {
+        const current = project();
+        if (current && settingScopes) void settingScopes.reset(current.id, key);
+      },
+    }),
+  );
   lifetime.add(
     wireTrashSettings(document.body, {
       input: (value) => {
@@ -1184,10 +1215,14 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       if (category === 'accounts') void refreshProviderAccounts();
       if (category === 'terminals') void refreshTerminalSettings();
       if (category === 'terminal-memory') void terminalLimitsSettings?.refresh();
-      if (category === 'lifecycle') void refreshTrashSettings();
+      if (category === 'lifecycle') {
+        void refreshTrashSettings();
+        void settingScopes?.refresh(current.id, [TRASH_CLEANUP_DAYS_KEY]);
+      }
       if (category === 'project-general') {
         void refreshTicketCreationSettings?.();
         void projectTimeZoneSettings?.refresh(current.id);
+        void settingScopes?.refresh(current.id, PROJECT_GENERAL_SCOPED_KEYS);
       }
       if (category === 'groups') void refreshTicketGroupSettings?.();
       if (category === 'ai' || category === 'commands') void refreshAiConfiguration(undefined, true);

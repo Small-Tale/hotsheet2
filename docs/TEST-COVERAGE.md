@@ -3797,6 +3797,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/setting-scopes.test.ts` (labels, state, move and reset plans, value text); `clients/web/src/components/setting-scope-control.test.ts` (markup per state, disabled); `clients/web/src/components/setting-scope-control-interactions.test.ts` (move and reset routing); `clients/web/src/server-response-parsers.test.ts` (provenance parsers).
 - End to end: `clients/web/tests/setting-scope-control.spec.ts # the settings scope chip moves a setting between scopes and resets it` through the UX demo's production wiring (menu choices, checked state, wider and narrower moves, inline Reset, keyboard open and Escape, widths 1280/768/390, dark), in Chromium and WebKit. The real settings views are covered by HS2-KGAA88.
 
+### Settings scope chips in Project › General and Lifecycle (HS2-KGAA88)
+
+- Behavior: Project › General and Lifecycle show each registered setting's scope chip, plus This browser for Hide Verified. An edit writes to the row's scope, so an override stays one. Move and Reset re-read the view. A Shared write toasts. A server without the registry shows no chips.
+- Unit: `clients/web/src/features/setting-scope-settings.test.ts` (write scope, moves, reset, refusal, no registry, per-project state); `clients/web/src/components/settings-workspace.test.ts # shows a scope chip under each registered Project setting`.
+- End to end: `clients/web/tests/instant-apply-switches.spec.ts # HS2-KGAA88 Project Settings scope chips show where each value comes from, move it, and edit in place` on a real server: built-in default, Shared write and toast, move to this machine, editing the override, Reset, the Lifecycle chip, 1280/1024/390. The HS2-Q9PNG0 refusal case also covers the registry write. Chromium and WebKit.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

@@ -1,6 +1,7 @@
 import { raw } from 'kerfjs';
 import { describe, expect, it } from 'vitest';
 
+import type { SettingProvenance } from '../api';
 import type { SettingsWorkspaceProps } from './settings-workspace';
 import { SettingsWorkspace } from './settings-workspace';
 
@@ -115,6 +116,26 @@ describe('SettingsWorkspace', () => {
     expect(permissions).toContain('data-permission-note="true"');
     // The help copy keeps Kerf Text item geometry so it starts on the field-label edge (HS2-4JXTS8).
     expect(permissions.match(/<p[^>]*data-permission-note="true"[^>]*>/)?.[0]).not.toContain('data-flush');
+  });
+
+  it('shows a scope chip under each registered Project setting, and This browser for a browser-only one (HS2-KGAA88)', () => {
+    const provenance = (key: string): SettingProvenance => ({
+      key,
+      scopes: key === 'time_zone' ? ['shared'] : ['global', 'shared', 'local'],
+      default_scope: 'shared',
+      effective: false,
+      source: 'local',
+      layers: { global: null, shared: true, local: false },
+    });
+    const scopes = { provenance, machine: 'studio-mac' };
+    const general = String(SettingsWorkspace({ ...props, category: 'project-general', scopes }));
+    expect(general).toContain('Time Zone Storage: Only on studio-mac');
+    expect(general).toContain('data-setting-scope="browser"');
+    const lifecycle = String(SettingsWorkspace({ ...props, category: 'lifecycle', scopes }));
+    expect(lifecycle).toContain('Trash retention Storage: Only on studio-mac');
+    // Without provenance (an older server) the controls show no chips.
+    const plain = String(SettingsWorkspace({ ...props, category: 'project-general' }));
+    expect(plain).not.toContain('data-setting-scope');
   });
 
   it('lays a pending permission request out above the automation controls (HS2-84XE8Q)', () => {

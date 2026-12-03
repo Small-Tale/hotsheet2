@@ -16,6 +16,8 @@ export interface ProjectTimeZoneState {
 export interface ProjectTimeZoneSettingsDependencies {
   /** The client for a project, or none when it is no longer the open project. */
   client: (projectId: string, quiet: boolean) => TimeZoneClient | undefined;
+  /** A save landed in the shared settings, so its scope chip and toast follow (HS2-KGAA88). */
+  saved?: (projectId: string) => void;
 }
 
 const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
@@ -29,7 +31,7 @@ export const PROJECT_TIME_ZONE_SELECT = `[data-component="project-time-zone-sett
  * refusal restores the zone that was in effect and names the problem under the control. Only the newest
  * read or save of a project applies, so an older answer arriving late never overwrites a newer choice.
  */
-export function createProjectTimeZoneSettings({ client }: ProjectTimeZoneSettingsDependencies) {
+export function createProjectTimeZoneSettings({ client, saved: onSaved }: ProjectTimeZoneSettingsDependencies) {
   const states = signal<Record<string, ProjectTimeZoneState>>({});
   const generations = new Map<string, number>();
 
@@ -71,6 +73,7 @@ export function createProjectTimeZoneSettings({ client }: ProjectTimeZoneSetting
     try {
       const saved = await api.saveTimeZoneSettings(projectId, timeZone);
       if (current()) patch(projectId, { timeZone: saved.time_zone, diagnostic: saved.diagnostic ?? '' });
+      onSaved?.(projectId);
     } catch (reason) {
       if (current()) patch(projectId, { timeZone: previous, message: failureMessage(reason) });
     }
