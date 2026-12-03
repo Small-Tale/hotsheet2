@@ -1190,3 +1190,54 @@ test('HS2-PPZQX9 pairs Stalled with the stalled store last progress, not a busie
     await server.stop(page);
   }
 });
+
+test('the Live Needs-you chip searches for exactly the tickets waiting on you without toggling Live (HS2-15TCAN)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const create = async (title: string, status: string, waiting: boolean) => {
+      const ticket = await server.request<{ id: string; slug: string }>('/tickets', 'POST', {
+        title,
+        category: 'task',
+        ...(waiting ? { details: 'FEEDBACK NEEDED: Which approach should we take?' } : {}),
+      });
+      await server.request(`/tickets/${ticket.id}`, 'PATCH', { status });
+      return ticket;
+    };
+    // Two Started tickets wait on you. A waiting ticket that is not Started and a Started ticket with
+    // no question are not counted, and the search must not list them either.
+    const waiting = [await create('First question', 'started', true), await create('Second question', 'started', true)];
+    const queued = await create('Queued question', 'not_started', true);
+    const running = await create('Running work', 'started', false);
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openProject(page, server);
+    const live = page
+      .locator('section[aria-label="Project sidebar"]')
+      .first()
+      .locator('[data-component="project-live-section"]');
+    const chip = live.getByRole('button', { name: 'Show tickets waiting on you (2)' });
+    await expect(chip).toBeVisible({ timeout: 30_000 });
+    await expect(live).toHaveAttribute('data-mode', 'compact');
+    await page.screenshot({ path: test.info().outputPath('hs2-15tcan-live-chip.png') });
+    await chip.click();
+    await expect(live).toHaveAttribute('data-mode', 'compact');
+    await expect(page.getByRole('searchbox', { name: 'Search tickets' })).toContainText('is:started');
+    await expect(
+      page.locator('[data-search-field-id="workspace-search"] [data-component="search-field-token"]'),
+    ).toHaveCount(2);
+    for (const ticket of waiting) await expect(page.locator(`[data-ticket-slug="${ticket.slug}"]`)).toBeVisible();
+    for (const ticket of [queued, running])
+      await expect(page.locator(`[data-ticket-slug="${ticket.slug}"]`)).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath('hs2-15tcan-needs-you-search.png') });
+    // The keyboard reaches the chip as its own stop, and the rest of the row still toggles.
+    await live.getByRole('button', { name: /^Show live details\. / }).click();
+    await expect(live).toHaveAttribute('data-mode', 'expanded');
+  } finally {
+    await server.stop(page);
+  }
+});

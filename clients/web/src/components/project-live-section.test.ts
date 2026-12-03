@@ -29,10 +29,27 @@ describe('ProjectLiveSection (HS2-F788GW)', () => {
     // Queue runway is gone (HS2-5A83MR).
     expect(markup).not.toContain('data-live-chip="runway"');
     // The explanations are titles and accessible names only.
-    expect(markup).toContain('title="Needs you · 2 tickets waiting on you"');
+    // HS2-15TCAN: the Needs-you chip is its own action, named for what it shows.
+    expect(markup).toContain('aria-label="Show tickets waiting on you (2)"');
     expect(markup).toContain('title="HS2-R76MMW past ETA by 18m"');
     expect(markup).not.toContain('>Needs you<');
     expect(markup).not.toContain('data-live-row');
+  });
+
+  it('renders the compact Needs-you chip as its own action beside the toggle (HS2-15TCAN)', () => {
+    const markup = String(ProjectLiveSection({ summary: attention }));
+    const chipAt = markup.indexOf('data-live-chip="waiting"'),
+      buttonEnd = markup.indexOf('</button>');
+    expect(chipAt).toBeGreaterThan(buttonEnd);
+    expect(markup).toMatch(/<button[^>]*data-action="show-needs-you-tickets"[^>]*>/);
+    // The other chips stay inside the toggle, so a click there still switches the mode.
+    expect(markup.indexOf('data-live-chip="overrun"')).toBeLessThan(buttonEnd);
+    // Expanded keeps the Needs you detail row inside the toggle, with no separate action.
+    const expanded = String(ProjectLiveSection({ summary: attention, expanded: true }));
+    expect(expanded).not.toContain('show-needs-you-tickets');
+    // Without anyone waiting there is no action chip.
+    const quietMarkup = String(ProjectLiveSection({ summary: quiet }));
+    expect(quietMarkup).not.toContain('show-needs-you-tickets');
   });
 
   it('has no header bar: the content itself is the toggle, named for the mode it switches to (HS2-9J6PPR)', () => {

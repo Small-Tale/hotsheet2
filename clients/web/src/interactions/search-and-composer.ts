@@ -20,12 +20,15 @@ import { type MenuTrigger, menuTriggerAnchor } from '../context-menu-position';
 import { draftFiles } from '../draft-file-recovery';
 import { type InlineSearchToken } from '../inline-search';
 import { restoreInlineSearchCaret } from '../inline-search-caret';
+import { SEARCH_AND_COMPOSER_ACTIONS } from '../interaction-attrs/search-and-composer';
+import { NEEDS_YOU_SEARCH } from '../project-live-summary';
 import { isWhitespaceOnlySearch, keepSearchOpenForShadowTarget } from '../search-collapse';
 import { pastePlainSearchText } from '../search-paste';
 import { TERMINAL_SEARCH_FIELD_ID } from '../terminal-search';
 import { type BulkTicketAction } from '../ticket-bulk-operations';
 import { saveLastTicketCategory } from '../ticket-category-preference';
 import { type TicketHistory } from '../ticket-operations';
+import { replaceTicketSearch } from '../ticket-search-model';
 import type { StoredPendingAttachment } from '../workspace-session';
 import { insertSearchSyntax, wireTicketSearchFields } from './ticket-search-field';
 import { type PendingEvidence, type Project } from './types';
@@ -355,6 +358,15 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
     }),
   );
   lifetime.add(wireSearchScopeToolbar(document.body, { setAllTickets: setAllTicketsSearch }));
+  // HS2-15TCAN: the Live section's Needs-you chip lists exactly the tickets it counts, in every view.
+  lifetime.add(
+    delegate(document.body, 'click', SEARCH_AND_COMPOSER_ACTIONS.showNeedsYouTickets.selector, () => {
+      replaceTicketSearch(workspaceSearchModel, NEEDS_YOU_SEARCH);
+      searchOpen.value = true;
+      setAllTicketsSearch(true);
+      scheduleTicketSearch();
+    }),
+  );
   const resetComposerAttachmentMessage = () => {
     composerAttachmentMessage.value = '';
     composerAttachmentError.value = false;

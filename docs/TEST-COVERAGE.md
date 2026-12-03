@@ -3756,6 +3756,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Behavior: while a custom view's query is unanswered, list and board show "Loading <view>" instead of "No tickets in <view>"; the tickets replace it when the query answers.
 - End to end: `clients/web/tests/saved-views.spec.ts # shows loading, not an empty view, while a custom view’s tickets are still arriving (HS2-79CFD9)` holds the view's query in list and board modes (Chromium and WebKit); it fails without the fix.
 
+### Live Needs-you chip searches for the waiting tickets (HS2-15TCAN)
+
+- Behavior: the compact Live Needs-you chip is its own action that searches All Tickets for `is:started is:needs-review` (the counted set) without toggling the Live section; the rest of the row still toggles.
+- Unit: `clients/web/src/components/project-live-section.test.ts # renders the compact Needs-you chip as its own action beside the toggle (HS2-15TCAN)`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
+- End to end: `clients/web/tests/project-live-section.spec.ts # the Live Needs-you chip searches for exactly the tickets waiting on you without toggling Live (HS2-15TCAN)` on a real server: two counted tickets listed, a Not Started question and a Started ticket without one excluded, the mode unchanged (Chromium and WebKit).
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

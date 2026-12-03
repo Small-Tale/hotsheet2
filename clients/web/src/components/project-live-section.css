@@ -17,6 +17,12 @@
   text-align: left;
 }
 /* Hover feedback for the content's native button. */
+/* HS2-15TCAN: beside the Needs-you action chip, the toggle takes the rest of the compact row. */
+[data-live-compact-row] > .project-live-section__toggle {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
 .project-live-section__toggle:hover {
   background: var(--wa-color-neutral-fill-quiet);
 }

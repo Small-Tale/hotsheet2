@@ -15,6 +15,8 @@ export const SEARCH_AND_COMPOSER_ACTIONS = {
   clearNewTicketAttachments: action('clear-new-ticket-attachments'),
   createTicketForm: action('create-ticket-form'),
   toggleRowUpNext: action('toggle-row-up-next'),
+  /** The Live section's Needs-you chip: search for the tickets waiting on you (HS2-15TCAN). */
+  showNeedsYouTickets: action('show-needs-you-tickets'),
 } as const;
 
 /**

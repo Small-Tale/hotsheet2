@@ -408,6 +408,7 @@ search-and-composer	document.addEventListener	'pointercancel'
 search-and-composer	delegate	document.body	'focusout'	workspaceSearchEditor.selector
 search-and-composer	wireWorkspaceHeaderActions	document.body
 search-and-composer	wireSearchScopeToolbar	document.body
+search-and-composer	delegate	document.body	'click'	'[data-action="show-needs-you-tickets"]'
 search-and-composer	wireQuickTicketComposer	document.body
 search-and-composer	wireTicketRowUpNextToggle	document.body
 attachments-and-gallery	document.addEventListener	'visibilitychange'

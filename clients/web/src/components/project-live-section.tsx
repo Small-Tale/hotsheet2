@@ -1,6 +1,7 @@
 import './project-live-section.css';
 
 import { Badge } from '@kerfjs/ui/badge';
+import { Chip } from '@kerfjs/ui/chip';
 import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
@@ -20,6 +21,7 @@ import {
 import type { HostGaugeReadings } from '../host-gauges';
 import type { HostHealthSignalId } from '../host-health';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { SEARCH_AND_COMPOSER_ACTIONS } from '../interaction-attrs/search-and-composer';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
 import {
   formatGlanceDuration,
@@ -133,6 +135,10 @@ export function ProjectLiveSection({
   expanded = false,
 }: ProjectLiveSectionProps) {
   const chips = summary ? liveChips(summary) : [];
+  // HS2-15TCAN: the Needs-you chip acts on its own, so in compact mode it is a sibling action beside
+  // the toggle rather than part of it (a button cannot hold another control).
+  const waiting = expanded ? undefined : chips.find((chip) => chip.kind === 'waiting'),
+    toggleChips = waiting ? chips.filter((chip) => chip !== waiting) : chips;
   return (
     <section
       class="project-live-section"
@@ -142,16 +148,22 @@ export function ProjectLiveSection({
     >
       {/* 16px between the gauges and badges and the host callouts (HS2-0EQMZZ); callouts stay 8px apart. */}
       <List gap="m">
-        {summary && (
-          <button
-            type="button"
-            class="project-live-section__toggle"
-            {...COMMANDS_AND_AI_ACTIONS.toggleLiveSection.attrs}
-            aria-expanded={String(expanded)}
-            aria-label={`${liveToggleLabel(expanded)}. ${liveStateDescription(summary)}, ${lastProgressDescription(summary)}`}
-          >
-            {expanded ? expandedContent(summary) : compactContent(summary, chips)}
-          </button>
+        {summary && !waiting && liveToggle(summary, expanded, chips)}
+        {summary && waiting && (
+          <Row gap="xs" vAlign="middle" textInsets="r" rootAttributes={{ 'data-live-compact-row': '' }}>
+            {liveToggle(summary, expanded, toggleChips)}
+            <Chip
+              action={SEARCH_AND_COMPOSER_ACTIONS.showNeedsYouTickets.value}
+              actionLabel={`Show tickets waiting on you (${waiting.text})`}
+              tone={waiting.tone}
+              appearance="quiet"
+              shape="pill"
+              icon={<LucideIcon icon={chipIcon(waiting, summary).icon} name={chipIcon(waiting, summary).name} />}
+              rootAttributes={{ 'data-live-chip': 'waiting' }}
+            >
+              {waiting.text}
+            </Chip>
+          </Row>
         )}
         {callouts.length > 0 && (
           <List gap="xs" rootAttributes={{ 'data-host-callouts': '' }}>
@@ -180,6 +192,21 @@ export function ProjectLiveSection({
         )}
       </List>
     </section>
+  );
+}
+
+/** The compact/detail toggle: the gauges and every chip that does not act on its own (HS2-9J6PPR). */
+function liveToggle(summary: ProjectLiveSummary, expanded: boolean, chips: readonly LiveChip[]) {
+  return (
+    <button
+      type="button"
+      class="project-live-section__toggle"
+      {...COMMANDS_AND_AI_ACTIONS.toggleLiveSection.attrs}
+      aria-expanded={String(expanded)}
+      aria-label={`${liveToggleLabel(expanded)}. ${liveStateDescription(summary)}, ${lastProgressDescription(summary)}`}
+    >
+      {expanded ? expandedContent(summary) : compactContent(summary, chips)}
+    </button>
   );
 }
 

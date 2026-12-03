@@ -179,6 +179,12 @@ function ciChipTitle(ci: RightNowCi, label: string): string {
  * The compact chips that have something to say, in reading order (§34.4): a problem state, Needs you,
  * then the worst ETA overrun. A quiet, healthy project shows no chips; queue runway is gone (HS2-5A83MR).
  */
+/**
+ * The search that lists exactly the tickets the Needs-you count holds (HS2-15TCAN): Started tickets
+ * waiting on a feedback answer, the same set the server counts (`live_state.rs`, HS2-JGW031).
+ */
+export const NEEDS_YOU_SEARCH = 'is:started is:needs-review';
+
 export function liveChips(summary: ProjectLiveSummary): LiveChip[] {
   const chips: LiveChip[] = [];
   if (PROBLEM_LIVE_WORDS.includes(summary.activity))

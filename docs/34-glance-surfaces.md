@@ -200,6 +200,12 @@ the default) and `m1-project-sidebar-live-{light,dark}` (expanded).
   states the mode it switches to ("Show live details" or "Show compact live summary") followed by the
   work-state sentence. Gauge and chip hover titles still show. The choice persists per viewer. Host
   callouts are not part of the toggle.
+- **Needs-you action (HS2-15TCAN).** In compact mode the Needs-you count is its own Kerf action
+  `Chip` beside the toggle, not part of it: clicking it, or pressing Enter or Space on it, opens the
+  ticket search across All Tickets with `is:started is:needs-review`, the same Started tickets waiting
+  on a feedback answer that the count holds, and leaves the Live mode unchanged. Its accessible name is
+  "Show tickets waiting on you (N)". The rest of the compact line still toggles, and the expanded
+  Needs you row stays part of the toggle.
 - **Shipped (HS2-F788GW).** `ProjectLiveSection` renders the compact line and the expanded rows from the
   live state of the project's linked stores and the host health snapshot, both pushed and resynced on the
   change stream. Ages and decaying rates re-render from a local 30-second render clock that runs only while
