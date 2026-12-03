@@ -281,6 +281,8 @@ pub(crate) fn cmd_ls(path: &PathBuf, f: &LsFilters) -> Result<()> {
         review_by: resolve_person(&f.review_by)?,
         claimed: f.claimed.then_some(true),
         blocked: f.blocked_filter(),
+        lifecycles: hotsheet_ticketing::parse_lifecycle_list(&f.lifecycles.join(","))
+            .map_err(|error| anyhow::anyhow!(error))?,
         group: f.group.clone(),
         group_ids: match f.group.as_deref() {
             Some(input) => super::groups::filter_ids(&FsStore::open(path)?, input)?,
@@ -1653,6 +1655,10 @@ pub(crate) struct LsFilters {
     /// Only Up Next tickets.
     #[arg(long)]
     up_next: bool,
+    /// Only tickets in every listed search state, the web search's `is:` values
+    /// (HS2-GSM9AG): repeatable or comma-separated, e.g. `--is started,needs-review`.
+    #[arg(long = "is", value_delimiter = ',')]
+    lifecycles: Vec<String>,
     /// Only open tickets (not completed/verified/deleted/archived/moved).
     #[arg(long)]
     open: bool,

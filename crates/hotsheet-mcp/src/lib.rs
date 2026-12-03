@@ -216,6 +216,7 @@ fn base_tools_list() -> Value {
                 "tags": str_prop("comma-separated tags the ticket must all carry"),
                 "text": str_prop("substring across title/details/notes"),
                 "up_next": { "type": "boolean" },
+                "is": str_prop("comma-separated search states a ticket must all be in, the web search's is: values: ai-created, up-next, active, needs-review, blocked, open, closed, duplicate, not-started, started, completed, verified, backlog, archived"),
                 "open": { "type": "boolean" },
                 "close_reason": str_prop("filter by close reason (completed|not_planned|duplicate|obsolete|works_as_designed)"),
                 "closed": { "type": "boolean", "description": "true = only closed tickets (a close_reason is set); false = only tickets with none" },
@@ -1403,6 +1404,7 @@ fn query_pairs(args: &Value) -> Vec<(String, String)> {
         "tags",
         "text",
         "up_next",
+        "is",
         "open",
         "close_reason",
         "closed",
@@ -4704,6 +4706,12 @@ mod core_backend {
                 .unwrap_or_default(),
             text: get("text").map(str::to_string),
             up_next_only: get("up_next") == Some("true"),
+            // HS2-GSM9AG: the server's `is=` contract; an unsupported state is a 400.
+            lifecycles: get("is")
+                .map(hotsheet_ticketing::parse_lifecycle_list)
+                .transpose()
+                .map_err(bad_request)?
+                .unwrap_or_default(),
             open_only: get("open") == Some("true"),
             close_reason: opt_enum_str(get("close_reason"))?,
             closed: get("closed").map(|v| v == "true"),
@@ -8080,6 +8088,16 @@ mod tests {
         assert_eq!(low.as_array().unwrap().len(), 1);
         assert_eq!(low[0]["latest_confidence"], 64);
         let high = call(&backend, "hotsheet_query", json!({ "min_confidence": 65 }));
+        // HS2-GSM9AG: `is` takes the web search states, all of which must hold.
+        let ai_open = call(&backend, "hotsheet_query", json!({ "is": "open" }));
+        assert_eq!(ai_open.as_array().unwrap().len(), 1, "{ai_open}");
+        assert_eq!(ai_open[0]["title"], "Unscored");
+        let none = call(
+            &backend,
+            "hotsheet_query",
+            json!({ "is": "open,completed" }),
+        );
+        assert!(none.as_array().unwrap().is_empty());
         assert!(high.as_array().unwrap().is_empty());
         let sorted = call(&backend, "hotsheet_query", json!({ "sort": "confidence" }));
         assert_eq!(sorted[0]["latest_confidence"], 64, "scored first");

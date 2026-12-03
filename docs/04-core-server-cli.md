@@ -1137,6 +1137,7 @@ hotsheet ls --text "flicker"              # text search via the local index
 hotsheet edit HS-7f3k9q --group "Board drag"   # at most one group per ticket; a name resolves through the
                                            # checkout's group registry, an id is used as is; --clear-group removes it
 hotsheet ls --group "board drag"          # also --has-group / --no-group; names ignore case and spacing
+hotsheet ls --is started,needs-review     # web search is: states, all must hold (HS2-GSM9AG; MCP hotsheet_query `is`)
 hotsheet groups [--json] [--all]          # groups in use: id, name, member count (also GET /groups, MCP hotsheet_groups);
                                            # --all adds registry groups with no members (HS2-GXKX1Q)
 hotsheet group create "Board drag"        # find or create a registry group; prints its id (HS2-9KZSD4)
