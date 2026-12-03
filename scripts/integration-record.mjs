@@ -40,7 +40,7 @@ function uniqueCommits(values, label) {
   return commits;
 }
 
-function normalizedMapping({ ticket, operation, remote, branch, source, shipping }) {
+export function normalizedMapping({ ticket, operation, remote, branch, source, shipping }) {
   const identity = qualifiedTicket(ticket);
   if (!operationPart.test(operation ?? '')) throw new Error('Operation needs a stable id');
   if (!refPart.test(remote) || !refPart.test(branch)) throw new Error('Use a named remote and branch');

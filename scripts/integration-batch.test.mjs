@@ -613,6 +613,8 @@ function publishedStagedTip(t) {
   git(directory, 'clone', '-q', remote, publisher);
   const base = commit('start');
   git(publisher, 'push', '-q', 'origin', 'main');
+  const source = git(publisher, 'commit-tree', `${base}^{tree}`, '-p', base, '-m', 'original parent handoff');
+  git(publisher, 'push', '-q', 'origin', `${source}:refs/heads/synthetic-handoff`);
   git(directory, 'clone', '-q', remote, recovery);
   git(recovery, 'remote', 'set-url', 'origin', github);
   git(recovery, 'config', `url.${pathToFileURL(remote).href}.insteadOf`, github);
@@ -630,7 +632,7 @@ function publishedStagedTip(t) {
     tickets: [{ ...batch().tickets[member], source_commit: source, shipping_commits: [staged] }],
   });
   const ledger = { batches: {
-    'parent': item('parent', parent, base, 0, parent),
+    'parent': item('parent', parent, base, 0, source),
     'batch-1': item('batch-1', sha, parent, 1, sha),
   } };
   ledger.batches.parent.staging.implied_by = 'batch-1';
@@ -665,7 +667,7 @@ function publishedStagedTip(t) {
     return reply(ledger.batches['batch-1']);
   };
   return {
-    base, sha, later, git, publisher, recovery, remote, evidence, calls, ledger, run,
+    base, source, parent, sha, later, git, publisher, recovery, remote, evidence, calls, ledger, run,
     options: { ...options, project: recovery, mainCommit: sha },
   };
 }
@@ -682,6 +684,9 @@ test('HS2-MYCHV4 two clones project an already-published exact tip after staging
   const first = reconcilePromoted(f.options, { run: f.run });
   assert.deepEqual(first.tickets.map(({ batch }) => batch), ['parent', 'batch-1']);
   assert.equal(first.status, 'reconciled');
+  const priorPath = integrationRecordPath(f.recovery, '@hotsheet2-0123456789ab/git-local:native-1', 'op-1');
+  assert.throws(() => f.git(f.recovery, 'merge-base', '--is-ancestor', f.source, f.sha));
+  assert.deepEqual(JSON.parse(readFileSync(priorPath, 'utf8')).source_commits, [f.source]);
   const path = integrationRecordPath(f.recovery, '@hotsheet2-0123456789ab/git-local:native-2', 'op-2');
   const recorded = readFileSync(path, 'utf8');
   assert.deepEqual(JSON.parse(recorded).shipping_commits, [f.sha]);
@@ -733,6 +738,71 @@ test('HS2-MYCHV4 recovery refuses to write a member mapping changed during proje
   const run = (binary, args, extra) => {
     const result = f.run(binary, args, extra);
     if (args.includes('batch-promote')) f.ledger.batches['batch-1'].tickets[0].assignment = 'different-operation';
+    return result;
+  };
+  assert.throws(() => reconcilePromoted(f.options, {
+    run,
+    recordIntegrationFn: () => assert.fail('unexpected integration record'),
+  }), /operations changed during recovery/);
+});
+
+test('HS2-706ETM refuses invalid members and shipping outside the owning stage', (t) => {
+  const f = publishedStagedTip(t);
+  const before = f.git(f.remote, 'show-ref');
+  const parent = f.ledger.batches.parent.tickets[0];
+  const child = f.ledger.batches['batch-1'];
+  const reject = (reason) => assert.throws(() => reconcilePromoted(f.options, {
+    run: f.run,
+    recordIntegrationFn: () => assert.fail('unexpected integration record'),
+  }), reason);
+
+  parent.shipping_commits = [f.sha];
+  reject(/git merge-base failed/);
+  parent.shipping_commits = [f.base];
+  reject(/must follow its own batch base/);
+  parent.shipping_commits = [f.parent, f.parent.toUpperCase()];
+  reject(/Shipping contains a duplicate SHA/);
+  parent.shipping_commits = [f.parent];
+
+  parent.source_commit = f.git(f.recovery, 'rev-parse', `${f.source}^{tree}`);
+  reject(/requires exact Git commits/);
+  parent.source_commit = '9'.repeat(40);
+  reject(/git cat-file failed/);
+  parent.source_commit = f.source;
+
+  child.staging.base_commit = f.base;
+  reject(/promotion stack is incomplete or inconsistent/);
+  child.staging.base_commit = f.parent;
+  child.tickets[0].ticket = parent.ticket;
+  reject(/unique operations and qualified tickets/);
+
+  assert.ok(!f.calls.some(({ binary, args }) =>
+    args.includes('batch-promote') || binary === 'bash' || (binary === 'git' && args.includes('push')),
+  ));
+  assert.equal(f.git(f.remote, 'show-ref'), before);
+});
+
+test('HS2-706ETM refuses altered ancestry and rechecks the projected stage identity', (t) => {
+  const f = publishedStagedTip(t);
+  const member = f.ledger.batches.parent.tickets[0];
+  f.git(f.recovery, 'fetch', '-q', 'origin', 'main');
+  const replacement = f.git(f.recovery, 'commit-tree', `${f.source}^{tree}`, '-p', f.base, '-p', f.source,
+    '-m', 'replacement introduces the wrong source as shipping');
+  f.git(f.recovery, 'replace', f.parent, replacement);
+  f.git(f.recovery, 'merge-base', '--is-ancestor', f.source, f.parent);
+  member.shipping_commits = [f.source];
+  assert.throws(() => reconcilePromoted(f.options, { run: f.run }), /git merge-base failed/);
+  const graftPath = f.git(f.recovery, 'rev-parse', '--path-format=absolute', '--git-path', 'info/grafts');
+  writeFileSync(graftPath, `${f.parent} ${f.base} ${f.source}\n`);
+  f.git(f.recovery, '--no-replace-objects', 'merge-base', '--is-ancestor', f.source, f.parent);
+  assert.throws(() => reconcilePromoted(f.options, { run: f.run }), /local Git graft file/);
+  rmSync(graftPath);
+  assert.ok(!f.calls.some(({ args }) => args.includes('batch-promote')));
+
+  member.shipping_commits = [f.parent];
+  const run = (binary, args, extra) => {
+    const result = f.run(binary, args, extra);
+    if (args.includes('batch-promote')) f.ledger.batches['batch-1'].staging.base_commit = f.base;
     return result;
   };
   assert.throws(() => reconcilePromoted(f.options, {

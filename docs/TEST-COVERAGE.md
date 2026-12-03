@@ -4447,6 +4447,12 @@ Authority report and switch refusals in `crates/hotsheet-cli/src/coordination/au
   staging branch advanced. The cases cover stale tracking, unavailable origin,
   mismatched CI and member mappings, and interruption before all local records
   could be written.
+- Recovery: `scripts/integration-batch.test.mjs # HS2-706ETM` verifies original
+  Git objects and each member's own stage in two clones. An original source on
+  a separate branch is retained. Recovery refuses missing or noncommit objects,
+  false ancestry from replacements or grafts, a child-stage shipping commit in
+  the parent, duplicate mappings, and changed projected stage boundaries before
+  integration records are written.
 
 ### Worker preferences and requests (HS2-6WFCZR)
 

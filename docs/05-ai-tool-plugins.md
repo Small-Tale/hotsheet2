@@ -3578,6 +3578,14 @@ missing CI evidence, or conflicting mapping requires inspection. Any new code
 push uses the ordinary promotion command. Ticket completion and its receipts
 remain separate from the local projection.
 
+HS2-706ETM verifies each staged member against its own stage before recovery
+projects the ledger. The original source commit must be available locally
+and may differ from the shipping commit. Each shipping commit must follow
+that member's batch base and be contained in that batch's staged tip. Recovery
+ignores Git replacement objects and refuses a local graft file. It checks the
+ordered qualified member mappings and the exact stack boundaries again before
+writing the integration records.
+
 **Main moved (decision).** When `main` moved and no longer fast-forwards to a green
 staged SHA, `push.sh --promote` refuses and `main` is untouched. `batch-promote` also
 refuses any SHA other than the green staged one. The integrator re-stages the batch

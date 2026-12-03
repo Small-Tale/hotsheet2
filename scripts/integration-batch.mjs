@@ -16,13 +16,13 @@
 // to a green batch's exact staged SHA through scripts/push.sh --promote, records the promotion
 // and then each ticket's integration against main.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { latestGreenRun } from './ci-gate.mjs';
-import { recordIntegration } from './integration-record.mjs';
+import { normalizedMapping, recordIntegration } from './integration-record.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SHA = /^[0-9a-f]{40}$/i;
@@ -368,26 +368,81 @@ function recordPromotedMappings(options, project, promoted, recordIntegrationFn)
 function promotionStack(ledger, tip, sha) {
   const stack = [];
   const seen = new Set();
+  let child;
   for (let id = tip.id; id; ) {
     const batch = ledger.batches?.[id];
     if (
       seen.has(id) ||
       batch?.id !== id ||
       batch.staging?.branch !== tip.staging.branch ||
-      !['green', 'promoted'].includes(batch.state)
+      !['green', 'promoted'].includes(batch.state) ||
+      (child && child.staging.base_commit !== batch.staging.staged_commit)
     )
       throw new Error('The saved staged promotion stack is incomplete or inconsistent');
     seen.add(id);
     if (batch.state === 'green' || batch.main_commit === sha) stack.push(batch);
+    child = batch;
     id = batch.staging.parent;
   }
   return stack.reverse();
 }
 
-function mappingIdentity(batch) {
-  return JSON.stringify(batch.tickets.map(({ assignment, ticket, source_commit, shipping_commits }) =>
-    [assignment, ticket.connection_id, ticket.native_id, source_commit, shipping_commits],
-  ));
+function stagedProofIdentity(batch) {
+  const { branch, parent, base_commit, staged_commit } = batch.staging ?? {};
+  return JSON.stringify([
+    branch, parent, base_commit, staged_commit,
+    batch.tickets?.map(({ assignment, ticket, source_commit, shipping_commits }) =>
+      [assignment, ticket?.connection_id, ticket?.native_id, source_commit, shipping_commits],
+    ),
+  ]);
+}
+
+function checkStagedMembers(git, stack, project, promoted) {
+  const requireCommit = (sha) => {
+    if (!SHA.test(sha ?? '') || git('cat-file', '-t', sha) !== 'commit')
+      throw new Error('The saved staged proof requires exact Git commits');
+  };
+  const requireAncestor = (older, newer) => git('merge-base', '--is-ancestor', older, newer);
+  const operations = new Set();
+  const tickets = new Set();
+  for (const batch of stack) {
+    const { base_commit: base, staged_commit: staged } = batch.staging;
+    requireCommit(base);
+    requireCommit(staged);
+    if (base.toLowerCase() === staged.toLowerCase() || !Array.isArray(batch.tickets) || !batch.tickets.length)
+      throw new Error('The saved staged batch must have a nonempty base-to-stage range and members');
+    requireAncestor(base, staged);
+    requireAncestor(staged, promoted);
+    for (const member of batch.tickets) {
+      if (
+        typeof member.assignment !== 'string' ||
+        typeof member.ticket?.connection_id !== 'string' ||
+        typeof member.ticket?.native_id !== 'string'
+      )
+        throw new Error('The saved staged member requires an operation and qualified ticket');
+      const ticket = qualified(project, member.ticket);
+      const mapping = normalizedMapping({
+        ticket,
+        operation: member.assignment,
+        remote: 'origin',
+        branch: 'main',
+        source: [member.source_commit],
+        shipping: member.shipping_commits,
+      });
+      if (operations.has(mapping.operation) || tickets.has(ticket))
+        throw new Error('The saved staged members require unique operations and qualified tickets');
+      operations.add(mapping.operation);
+      tickets.add(ticket);
+      requireCommit(mapping.source_commits[0]);
+      for (const shipping of mapping.shipping_commits) {
+        requireCommit(shipping);
+        if (shipping === base.toLowerCase())
+          throw new Error('A staged shipping commit must follow its own batch base');
+        requireAncestor(base, shipping);
+        requireAncestor(shipping, staged);
+      }
+    }
+  }
 }
 
 /** HS2-MYCHV4: recover local projections of an already published exact staged tip. */
@@ -433,27 +488,17 @@ export function reconcilePromoted(options, { run = command, recordIntegrationFn 
   git('fetch', '--no-tags', 'origin', 'refs/heads/main');
   if (git('rev-parse', '--verify', 'refs/remotes/origin/main') !== sha)
     throw new Error('Fetched origin/main differs from the reviewed staged SHA');
-  // Source objects and shipping ancestry must be available before changing the local batch ledger.
-  const operations = new Set();
-  for (const item of stack) {
-    if (!SHA.test(item.staging.staged_commit ?? ''))
-      throw new Error('The saved staged promotion stack has a missing exact commit');
-    git('merge-base', '--is-ancestor', item.staging.staged_commit, sha);
-    for (const member of item.tickets) {
-      if (
-        !member.assignment ||
-        operations.has(member.assignment) ||
-        !SHA.test(member.source_commit ?? '') ||
-        !Array.isArray(member.shipping_commits) ||
-        !member.shipping_commits.length ||
-        !member.shipping_commits.every((commit) => SHA.test(commit))
-      )
-        throw new Error('The saved staged member needs a unique operation and exact source and shipping commits');
-      operations.add(member.assignment);
-      git('cat-file', '-e', `${member.source_commit}^{commit}`);
-      for (const commit of member.shipping_commits) git('merge-base', '--is-ancestor', commit, sha);
-    }
-  }
+  // Review original Git objects and each member's own stage before projecting the ledger.
+  const immutableGit = (subcommand, ...args) =>
+    ok(run('git', ['--no-replace-objects', subcommand, ...args], execOptions), `git ${subcommand}`).trim();
+  const graftPath = immutableGit('rev-parse', '--path-format=absolute', '--git-path', 'info/grafts');
+  const requireUngraftedHistory = () => {
+    if (lstatSync(graftPath, { throwIfNoEntry: false }))
+      throw new Error('A local Git graft file prevents verifying original staged ancestry');
+  };
+  requireUngraftedHistory();
+  checkStagedMembers(immutableGit, stack, project, sha);
+  requireUngraftedHistory();
   requireExactMain();
   coordination(options, ['batch-promote', ...identity(options), '--batch', batch.id, '--main-commit', sha], run);
   const projected = coordination(options, ['batch-status'], run);
@@ -463,8 +508,7 @@ export function reconcilePromoted(options, { run = command, recordIntegrationFn 
       current?.id !== expected.id ||
       current.state !== 'promoted' ||
       current.main_commit !== sha ||
-      current.staging?.staged_commit !== expected.staging.staged_commit ||
-      mappingIdentity(current) !== mappingIdentity(expected)
+      stagedProofIdentity(current) !== stagedProofIdentity(expected)
     )
       throw new Error('The saved promotion operations changed during recovery');
     return current;
