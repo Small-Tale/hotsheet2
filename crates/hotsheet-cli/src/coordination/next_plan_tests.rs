@@ -23,6 +23,13 @@ fn planned(
     }
 }
 
+fn assert_conflict(error: &CoordinationError, message: &str) {
+    assert!(matches!(error, CoordinationError::Conflict(_)));
+    assert_eq!(error.code(), "conflict");
+    assert_eq!(error.status(), 409);
+    assert_eq!(error.to_string(), message);
+}
+
 #[test]
 fn hs2_xcmavt_revision_generation_and_manual_assignment_reconcile_without_claim() {
     let (_root, coordinator) = tests::fixture();
@@ -52,19 +59,23 @@ fn hs2_xcmavt_revision_generation_and_manual_assignment_reconcile_without_claim(
     tests::register(&coordinator, Role::Worker, "worker-a", "generation-1", now);
     tests::register(&coordinator, Role::Worker, "worker-b", "generation-1", now);
     let entry = planned(&ticket, &source, "worker-a", "plan-one");
-    assert!(
-        coordinator
-            .replace_next_plan(
-                "integrator",
-                "generation-1",
-                &|| now,
-                0,
-                vec![entry.clone()],
-                false
-            )
-            .is_err()
+    let before = coordinator.state().unwrap();
+    assert_eq!(before.version, 3);
+    let error = coordinator
+        .replace_next_plan(
+            "integrator",
+            "generation-1",
+            &|| now,
+            0,
+            vec![entry.clone()],
+            false,
+        )
+        .unwrap_err();
+    assert_conflict(
+        &error,
+        "stop old participants and upgrade to schema seven before publishing a next plan",
     );
-    assert_eq!(coordinator.state().unwrap().version, 3);
+    assert_eq!(coordinator.state().unwrap(), before);
     assert!(
         coordinator
             .replace_next_plan(
@@ -93,12 +104,36 @@ fn hs2_xcmavt_revision_generation_and_manual_assignment_reconcile_without_claim(
             .unwrap(),
         1
     );
-    assert_eq!(coordinator.state().unwrap().version, 7);
-    assert!(
-        coordinator
-            .replace_next_plan("integrator", "generation-1", &|| now, 0, vec![], false)
-            .is_err()
+    let before = coordinator.state().unwrap();
+    assert_eq!(before.version, 7);
+    let mut stale_worker = entry;
+    stale_worker.generation = "replaced-worker".into();
+    let error = coordinator
+        .replace_next_plan(
+            "integrator",
+            "generation-1",
+            &|| now,
+            0,
+            vec![stale_worker.clone()],
+            false,
+        )
+        .unwrap_err();
+    assert_conflict(&error, "plan revision conflict: current 1 expected 0");
+    let error = coordinator
+        .replace_next_plan(
+            "integrator",
+            "generation-1",
+            &|| now,
+            1,
+            vec![stale_worker],
+            false,
+        )
+        .unwrap_err();
+    assert_conflict(
+        &error,
+        "planned worker generation is unknown or replaced: worker-a",
     );
+    assert_eq!(coordinator.state().unwrap(), before);
     let snapshot = coordinator.snapshot(now).unwrap();
     assert!(
         snapshot.planned[0].reasons.is_empty(),
@@ -158,19 +193,28 @@ fn hs2_xcmavt_restart_replacement_and_dispatch_preserve_exact_plan() {
         root.path().join("home"),
     )
     .unwrap();
-    assert_eq!(reopened.state().unwrap().next_plan.len(), 1);
-    assert!(
-        reopened
-            .dispatch_next_plan(
+    let before = reopened.state().unwrap();
+    assert_eq!(before.next_plan.len(), 1);
+    // HS2-F95Q28: check the producer before the public transport's conflict fallback.
+    for (revision, operation) in [(0, "planned-op"), (1, "unknown-op")] {
+        let error = reopened
+            .dispatch_next_plan_probed(
                 "integrator",
                 "generation-1",
                 &|| time::OffsetDateTime::from_unix_timestamp(now).unwrap(),
-                0,
-                "planned-op",
-                tests::SHA
+                revision,
+                operation,
+                tests::SHA,
+                None,
             )
-            .is_err()
-    );
+            .unwrap_err();
+        let conflict = error.downcast_ref::<CoordinationError>().unwrap();
+        assert_conflict(
+            conflict,
+            "plan revision conflict or unknown planned operation",
+        );
+        assert_eq!(reopened.state().unwrap(), before);
+    }
     let assigned = reopened
         .dispatch_next_plan(
             "integrator",

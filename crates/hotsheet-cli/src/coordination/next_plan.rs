@@ -83,25 +83,39 @@ impl Coordinator {
             .collect::<Result<Vec<_>>>()?;
         self.change(|state| {
             Self::assignment_authority(state, authority, generation, clock())?;
-            ensure!(state.stopped.is_none(), "coordination run is stopped");
+            ensure!(
+                state.stopped.is_none(),
+                CoordinationError::Conflict("coordination run is stopped".into())
+            );
             ensure!(
                 state.plan_revision == expected_revision,
-                "plan revision conflict: current {} expected {expected_revision}",
-                state.plan_revision
+                CoordinationError::Conflict(format!(
+                    "plan revision conflict: current {} expected {expected_revision}",
+                    state.plan_revision
+                ))
             );
             if state.version < 7 {
-                ensure!(all_participants_upgraded, "stop old participants and upgrade to schema seven before publishing a next plan");
+                ensure!(
+                    all_participants_upgraded,
+                    CoordinationError::Conflict(
+                        "stop old participants and upgrade to schema seven before publishing a next plan".into()
+                    )
+                );
                 state.version = 7;
             }
             for entry in &entries {
                 ensure!(
                     state.workers.get(&entry.worker).is_some_and(|session| session.generation == entry.generation),
-                    "planned worker generation is unknown or replaced: {}",
-                    entry.worker
+                    CoordinationError::Conflict(format!(
+                        "planned worker generation is unknown or replaced: {}",
+                        entry.worker
+                    ))
                 );
                 ensure!(
                     !state.assignments.values().any(|assignment| assignment.ticket == entry.ticket && assignment.phase.pending() && !assignment.returned_for_review()),
-                    "ticket already assigned or awaiting integration/CI"
+                    CoordinationError::Conflict(
+                        "ticket already assigned or awaiting integration/CI".into()
+                    )
                 );
             }
             if state.next_plan != entries {
@@ -241,7 +255,11 @@ impl Coordinator {
                         .find(|entry| entry.operation == operation)
                 })
         }
-        .ok_or_else(|| anyhow::anyhow!("plan revision conflict or unknown planned operation"))?
+        .ok_or_else(|| {
+            CoordinationError::Conflict(
+                "plan revision conflict or unknown planned operation".into(),
+            )
+        })?
         .clone();
         ensure!(
             self.source
@@ -267,14 +285,14 @@ impl Coordinator {
         let route = state
             .integrator
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("register integrator first"))?
+            .ok_or_else(|| CoordinationError::Conflict("register integrator first".into()))?
             .return_route
             .clone();
         let check_entry = entry.clone();
         let check: ReservationCheck<'_> = Box::new(move |current, replayed| {
             ensure!(
                 current.plan_revision == expected_revision || replayed.is_some(),
-                "plan revision conflict"
+                CoordinationError::Conflict("plan revision conflict".into())
             );
             ensure!(
                 current
@@ -282,7 +300,7 @@ impl Coordinator {
                     .iter()
                     .any(|planned| planned == &check_entry)
                     || replayed.is_some(),
-                "planned operation changed before dispatch"
+                CoordinationError::Conflict("planned operation changed before dispatch".into())
             );
             let ticket = store.read_ticket(&ticket_id)?;
             if replayed.is_some() {
