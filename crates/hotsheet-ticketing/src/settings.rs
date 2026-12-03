@@ -226,6 +226,13 @@ impl Settings {
         settings
     }
 
+    /// These settings with their machine-wide (Global) layer read from `global_home`, as a
+    /// host that owns its machine home does (HS2-Y3D3SW).
+    pub fn global_home_at(mut self, global_home: impl Into<PathBuf>) -> Self {
+        self.global_home = Some(global_home.into());
+        self
+    }
+
     /// Project-owned settings with an explicitly injected machine-wide home.
     pub fn for_project_with_global_home(
         project_root: impl Into<PathBuf>,
@@ -664,7 +671,7 @@ fn schema_marker_at(path: &Path) -> Result<bool, SettingsError> {
 }
 
 impl Scope {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Global => "global",
             Self::Shared => "shared",

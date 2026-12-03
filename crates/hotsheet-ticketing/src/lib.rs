@@ -73,6 +73,7 @@ pub mod saved_views;
 pub mod screensaver;
 pub mod secrets;
 pub mod settings;
+pub mod settings_registry;
 pub mod slash_path;
 pub mod standby;
 pub mod store;

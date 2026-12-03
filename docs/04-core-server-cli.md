@@ -2451,6 +2451,45 @@ a running GUI on one device, it's client-only and the core never sees it. This i
 why `hotsheet settings` (§4.4) can manage the first two scopes with no client at all,
 while a window position stays out of the core entirely.
 
+### 4.7.1 The settings key registry and provenance (HS2-Y3D3SW)
+
+The effective-first settings UI (HS2-BDW1BN) shows each setting's effective value with one
+scope chip, and offers only the scopes that setting allows. `settings_registry::REGISTRY`
+(`crates/hotsheet-ticketing/src/settings_registry.rs`) records, for each user-facing key:
+
+- the scopes a write may target;
+- the default write scope, which is the scope the key's feature route already writes, so
+  the registry changes no behavior.
+
+The time zone's Shared-only rule is a registry entry, and a test pins its agreement with
+`validate_time_zone_write`. `Settings::provenance` reports a key's effective value, the
+most specific layer that sets it (none means the built-in default), and each layer's own
+value.
+
+The generic routes serve only registered keys:
+
+- `GET /checkouts/{reference}/settings?keys=…` returns that provenance.
+- `PUT /checkouts/{reference}/settings/{key}` with `{scope, value}` writes one key to one
+  scope.
+- `DELETE /checkouts/{reference}/settings/{key}?scope=…` removes the key from that scope
+  (Reset).
+
+Refusals:
+
+- An unregistered key gets `unknown_setting` (404).
+- A disallowed scope gets `scope_not_allowed` (400).
+- The key's ordinary validation still applies.
+
+The Global layer is the server's machine home. After a write or reset, the route runs the
+key's feature-route side effects from the new effective value: the Trash "apply now" purge,
+and the time-zone baseline and change announcement.
+
+Admitting a key therefore means auditing its feature route first. The first entries are
+`auto_group_new_tickets`, `trash_cleanup_days` and `time_zone`. `project_type` goes through
+orchestration logic and is not listed. HS2-KGAA88 admits the other keys as each settings
+view adopts the chip. The CLI's `settings get|set --scope` remains the headless path for
+any key.
+
 ### 4.7.0 The managed project `.gitignore` block (HS2-61ZMVA)
 
 Hot Sheet changes a code project's `.gitignore` through one function,

@@ -35373,3 +35373,210 @@ async fn hs2_m0ewhk_cross_origin_reads_expose_the_change_cursor_header() {
             .is_none()
     );
 }
+
+/// HS2-Y3D3SW: the generic settings routes report each registered key's provenance, write
+/// and reset one key at one allowed scope, refuse unknown keys and disallowed scopes, and
+/// keep a feature route's side effects (the time zone change announcement's observable
+/// result, the effective value the feature route reads).
+#[tokio::test]
+async fn hs2_y3d3sw_generic_settings_routes_report_provenance_and_write_one_scope() {
+    let (dir, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("app");
+    std::fs::create_dir(&checkout).unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    let machine_home = dir.path().join(".git").join("hotsheet-test-home");
+    let application = app(st.with_checkout_registry(registry.path().join("checkouts.json")));
+    let opened = application
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/projects/open",
+            Some(&serde_json::json!({"root":checkout}).to_string()),
+        ))
+        .await
+        .unwrap();
+    let checkout_id = body_json(opened).await["checkout"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let call = |method: &'static str, path: String, body: Option<String>| {
+        let application = application.clone();
+        async move {
+            application
+                .oneshot(authed(method, &path, body.as_deref()))
+                .await
+                .unwrap()
+        }
+    };
+    let base = format!("/checkouts/{checkout_id}/settings");
+    let key = |key: &str| format!("{base}/{key}");
+    let read = |keys: &'static str| call("GET", format!("{base}?keys={keys}"), None);
+
+    // Nothing set: every registered key, each from the built-in default.
+    let all = body_json(call("GET", base.clone(), None).await).await;
+    let listed: Vec<&str> = all["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["key"].as_str().unwrap())
+        .collect();
+    assert!(listed.contains(&"auto_group_new_tickets") && listed.contains(&"time_zone"));
+    let auto = body_json(read("auto_group_new_tickets").await).await["settings"][0].clone();
+    assert_eq!(
+        auto,
+        serde_json::json!({
+            "key": "auto_group_new_tickets",
+            "scopes": ["global", "shared", "local"],
+            "default_scope": "shared",
+            "effective": null,
+            "source": null,
+            "layers": {"global": null, "shared": null, "local": null}
+        })
+    );
+
+    // Shared, then a local override, then Reset back to the shared value.
+    let put = |name: &str, body: serde_json::Value| call("PUT", key(name), Some(body.to_string()));
+    let shared = put(
+        "auto_group_new_tickets",
+        serde_json::json!({"scope":"shared","value":false}),
+    )
+    .await;
+    assert_eq!(shared.status(), StatusCode::OK);
+    assert_eq!(body_json(shared).await["source"], "shared");
+    let local = body_json(
+        put(
+            "auto_group_new_tickets",
+            serde_json::json!({"scope":"local","value":true}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (
+            &local["source"],
+            &local["effective"],
+            &local["layers"]["shared"]
+        ),
+        (
+            &serde_json::json!("local"),
+            &serde_json::json!(true),
+            &serde_json::json!(false)
+        )
+    );
+    // The feature route reads the same effective value.
+    let feature = body_json(
+        call(
+            "GET",
+            format!("/checkouts/{checkout_id}/ticket-creation-settings"),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(feature["auto_group_new_tickets"], true);
+    let reset = call(
+        "DELETE",
+        format!("{}?scope=local", key("auto_group_new_tickets")),
+        None,
+    )
+    .await;
+    assert_eq!(reset.status(), StatusCode::OK);
+    let reset = body_json(reset).await;
+    assert_eq!(
+        (&reset["source"], &reset["effective"]),
+        (&serde_json::json!("shared"), &serde_json::json!(false))
+    );
+    assert!(
+        !std::fs::read_to_string(checkout.join(".hotsheet2/settings.local.json"))
+            .unwrap_or_default()
+            .contains("auto_group_new_tickets")
+    );
+
+    // The machine-wide layer is this server's machine home, never the process's.
+    let global = body_json(
+        put(
+            "trash_cleanup_days",
+            serde_json::json!({"scope":"global","value":9}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (&global["source"], &global["effective"]),
+        (&serde_json::json!("global"), &serde_json::json!(9))
+    );
+    assert!(
+        std::fs::read_to_string(machine_home.join("settings.json"))
+            .unwrap()
+            .contains("trash_cleanup_days")
+    );
+
+    // Refusals: a disallowed scope, an invalid value, an unknown key, an unknown scope name.
+    let refused = put(
+        "time_zone",
+        serde_json::json!({"scope":"local","value":"UTC"}),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(refused).await["code"], "scope_not_allowed");
+    let invalid = put(
+        "trash_cleanup_days",
+        serde_json::json!({"scope":"shared","value":0}),
+    )
+    .await;
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    let unknown = put(
+        "ai.defaults",
+        serde_json::json!({"scope":"local","value":{}}),
+    )
+    .await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+    assert_eq!(body_json(unknown).await["code"], "unknown_setting");
+    assert_eq!(
+        read("auto_group_new_tickets,secret").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(
+        put(
+            "time_zone",
+            serde_json::json!({"scope":"browser","value":"UTC"}),
+        )
+        .await
+        .status()
+        .is_client_error()
+    );
+
+    // The time zone keeps its canonical spelling and reaches the feature route.
+    let zone = body_json(
+        put(
+            "time_zone",
+            serde_json::json!({"scope":"shared","value":"utc"}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(zone["effective"], "UTC");
+    let zone = body_json(
+        put(
+            "time_zone",
+            serde_json::json!({"scope":"shared","value":"Europe/Berlin"}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(zone["source"], "shared");
+    let feature = body_json(
+        call(
+            "GET",
+            format!("/checkouts/{checkout_id}/time-zone-settings"),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(feature["time_zone"], "Europe/Berlin");
+    let cleared =
+        body_json(call("DELETE", format!("{}?scope=shared", key("time_zone")), None).await).await;
+    assert_eq!(cleared["source"], serde_json::Value::Null);
+}

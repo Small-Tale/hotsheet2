@@ -1,0 +1,361 @@
+//! The settings key registry (HS2-Y3D3SW, part of HS2-BDW1BN): which [`Scope`]s each
+//! user-facing key may be written to, and where a write goes by default.
+//!
+//! The effective-first settings UI shows one scope chip per setting and offers only the
+//! scopes listed here. A key absent from the registry is not readable or writable through
+//! the generic settings routes. Its feature route, the CLI, and other callers of
+//! [`crate::Settings`] are unaffected. The default scope of every entry is the scope its
+//! feature route already writes, so adopting the registry changes no behavior.
+//!
+//! Admitting a key is deliberate: its feature route's side effects after a write (for
+//! example the time-zone announcement) must be reproduced by the server's generic write
+//! before the key is listed (`docs/04-core-server-cli.md` §4.7.1).
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::settings::{Scope, Settings, SettingsError};
+
+/// One registered key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingSpec {
+    pub key: &'static str,
+    /// The scopes a write may target, widest first.
+    pub scopes: &'static [Scope],
+    /// Where a write goes when the caller names no scope: today's feature-route scope.
+    pub default_scope: Scope,
+}
+
+const ALL: &[Scope] = &[Scope::Global, Scope::Shared, Scope::Local];
+const SHARED_ONLY: &[Scope] = &[Scope::Shared];
+
+/// The registered keys. Keep the time-zone rule in step with
+/// [`crate::project_time_zone::validate_time_zone_write`]; a test pins the agreement.
+pub const REGISTRY: &[SettingSpec] = &[
+    // Project › General (HS2-FN018Q): project workflow, so Shared by default, but a person may
+    // keep their own value on this machine or for every project on it.
+    SettingSpec {
+        key: crate::settings::AUTO_GROUP_NEW_TICKETS_SETTING,
+        scopes: ALL,
+        default_scope: Scope::Shared,
+    },
+    // Project › Lifecycle (HS2-KPD942).
+    SettingSpec {
+        key: crate::settings::TRASH_CLEANUP_DAYS_SETTING,
+        scopes: ALL,
+        default_scope: Scope::Shared,
+    },
+    // Project › General (HS2-SZF152): every clone must agree on deadlines.
+    SettingSpec {
+        key: crate::project_time_zone::TIME_ZONE_SETTING,
+        scopes: SHARED_ONLY,
+        default_scope: Scope::Shared,
+    },
+];
+
+/// The registered spec for `key`, if any.
+pub fn spec(key: &str) -> Option<&'static SettingSpec> {
+    REGISTRY.iter().find(|spec| spec.key == key)
+}
+
+/// Stable refusal codes of the generic settings routes.
+pub const UNKNOWN_SETTING: &str = "unknown_setting";
+pub const SCOPE_NOT_ALLOWED: &str = "scope_not_allowed";
+
+impl Scope {
+    /// The wire name: `global`, `shared`, or `local`.
+    pub fn as_str(self) -> &'static str {
+        self.label()
+    }
+
+    /// Parse a wire name.
+    pub fn parse(name: &str) -> Option<Scope> {
+        match name {
+            "global" => Some(Scope::Global),
+            "shared" => Some(Scope::Shared),
+            "local" => Some(Scope::Local),
+            _ => None,
+        }
+    }
+}
+
+impl Serialize for Scope {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Scope {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Scope::parse(&name).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "unknown settings scope {name:?}; expected global, shared, or local"
+            ))
+        })
+    }
+}
+
+/// The registered spec for `key`, or a refusal naming the key.
+pub fn require(key: &str) -> Result<&'static SettingSpec, SettingsError> {
+    spec(key).ok_or_else(|| SettingsError::Refused {
+        code: UNKNOWN_SETTING,
+        message: format!("{key} is not a setting the settings view can read or change."),
+    })
+}
+
+/// Refuse a scope the key does not allow.
+pub fn require_scope(spec: &SettingSpec, scope: Scope) -> Result<(), SettingsError> {
+    if spec.scopes.contains(&scope) {
+        return Ok(());
+    }
+    let allowed = spec
+        .scopes
+        .iter()
+        .map(|scope| scope.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(SettingsError::Refused {
+        code: SCOPE_NOT_ALLOWED,
+        message: format!(
+            "{} can only be stored in the {allowed} settings, not {}.",
+            spec.key,
+            scope.as_str()
+        ),
+    })
+}
+
+/// Each layer's own value for one key.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct SettingLayers {
+    pub global: Option<Value>,
+    pub shared: Option<Value>,
+    pub local: Option<Value>,
+}
+
+/// Where a registered key's effective value comes from (HS2-Y3D3SW).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SettingProvenance {
+    pub key: &'static str,
+    pub scopes: &'static [Scope],
+    pub default_scope: Scope,
+    /// The effective value, absent when no layer sets it and the built-in default applies.
+    pub effective: Option<Value>,
+    /// The most specific layer that sets the key; absent means the built-in default.
+    pub source: Option<Scope>,
+    pub layers: SettingLayers,
+}
+
+/// The provenance of `spec`'s key from the three layer maps (Global < Shared < Local).
+pub fn provenance_from_maps(
+    spec: &'static SettingSpec,
+    global: &Map<String, Value>,
+    shared: &Map<String, Value>,
+    local: &Map<String, Value>,
+) -> SettingProvenance {
+    let layers = SettingLayers {
+        global: global.get(spec.key).cloned(),
+        shared: shared.get(spec.key).cloned(),
+        local: local.get(spec.key).cloned(),
+    };
+    let (source, effective) = if let Some(value) = &layers.local {
+        (Some(Scope::Local), Some(value.clone()))
+    } else if let Some(value) = &layers.shared {
+        (Some(Scope::Shared), Some(value.clone()))
+    } else if let Some(value) = &layers.global {
+        (Some(Scope::Global), Some(value.clone()))
+    } else {
+        (None, None)
+    };
+    SettingProvenance {
+        key: spec.key,
+        scopes: spec.scopes,
+        default_scope: spec.default_scope,
+        effective,
+        source,
+        layers,
+    }
+}
+
+impl Settings {
+    /// The provenance of each requested registered key, reading each layer once.
+    pub fn provenance(
+        &self,
+        specs: &[&'static SettingSpec],
+    ) -> Result<Vec<SettingProvenance>, SettingsError> {
+        let global = self.map(Scope::Global)?;
+        let shared = self.map(Scope::Shared)?;
+        let local = self.map(Scope::Local)?;
+        Ok(specs
+            .iter()
+            .map(|spec| provenance_from_maps(spec, &global, &shared, &local))
+            .collect())
+    }
+
+    /// Write a registered key to one allowed scope through the ordinary validated writer.
+    pub fn set_registered(
+        &self,
+        key: &str,
+        value: Value,
+        scope: Scope,
+    ) -> Result<(), SettingsError> {
+        let spec = require(key)?;
+        require_scope(spec, scope)?;
+        self.set(key, value, scope)
+    }
+
+    /// Remove a registered key from one allowed scope; returns whether it was present.
+    pub fn unset_registered(&self, key: &str, scope: Scope) -> Result<bool, SettingsError> {
+        let spec = require(key)?;
+        require_scope(spec, scope)?;
+        self.unset(key, scope)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn map(entries: &[(&str, Value)]) -> Map<String, Value> {
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn hs2_y3d3sw_every_entry_is_unique_and_defaults_to_an_allowed_scope() {
+        let mut seen = std::collections::HashSet::new();
+        for spec in REGISTRY {
+            assert!(seen.insert(spec.key), "{} registered twice", spec.key);
+            assert!(!spec.scopes.is_empty(), "{} allows no scope", spec.key);
+            assert!(spec.scopes.contains(&spec.default_scope), "{}", spec.key);
+        }
+    }
+
+    #[test]
+    fn hs2_y3d3sw_the_time_zone_entry_agrees_with_its_write_rule() {
+        let spec = spec(crate::project_time_zone::TIME_ZONE_SETTING).unwrap();
+        for scope in ALL {
+            let allowed_by_rule =
+                crate::project_time_zone::validate_time_zone_write(&json!("UTC"), *scope).is_ok();
+            assert_eq!(spec.scopes.contains(scope), allowed_by_rule, "{scope:?}");
+        }
+    }
+
+    #[test]
+    fn hs2_y3d3sw_the_most_specific_layer_supplies_the_value() {
+        let spec = spec("trash_cleanup_days").unwrap();
+        let none = Map::new();
+        let provenance = provenance_from_maps(spec, &none, &none, &none);
+        assert_eq!((provenance.source, provenance.effective), (None, None));
+        let global = map(&[("trash_cleanup_days", json!(7))]);
+        let shared = map(&[("trash_cleanup_days", json!(14))]);
+        let local = map(&[("trash_cleanup_days", json!(3))]);
+        let cases = [
+            (&global, &none, &none, Some(Scope::Global), Some(json!(7))),
+            (
+                &global,
+                &shared,
+                &none,
+                Some(Scope::Shared),
+                Some(json!(14)),
+            ),
+            (&none, &shared, &local, Some(Scope::Local), Some(json!(3))),
+            (&global, &none, &local, Some(Scope::Local), Some(json!(3))),
+        ];
+        for (g, s, l, source, effective) in cases {
+            let provenance = provenance_from_maps(spec, g, s, l);
+            assert_eq!(provenance.source, source);
+            assert_eq!(provenance.effective, effective);
+            assert_eq!(
+                provenance.layers.global,
+                g.get("trash_cleanup_days").cloned()
+            );
+            assert_eq!(
+                provenance.layers.local,
+                l.get("trash_cleanup_days").cloned()
+            );
+        }
+    }
+
+    #[test]
+    fn hs2_y3d3sw_scope_names_round_trip_and_refuse_unknown_names() {
+        for scope in ALL {
+            assert_eq!(Scope::parse(scope.as_str()), Some(*scope));
+            let wire = serde_json::to_value(scope).unwrap();
+            assert_eq!(serde_json::from_value::<Scope>(wire).unwrap(), *scope);
+        }
+        assert!(serde_json::from_value::<Scope>(json!("browser")).is_err());
+    }
+
+    #[test]
+    fn hs2_y3d3sw_writes_refuse_unknown_keys_and_disallowed_scopes() {
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let settings = Settings::for_project_with_global_home(root.path(), home.path());
+        let unknown = settings
+            .set_registered("ai.defaults", json!({}), Scope::Local)
+            .unwrap_err();
+        assert_eq!(unknown.code(), Some(UNKNOWN_SETTING));
+        let refused = settings
+            .set_registered("time_zone", json!("UTC"), Scope::Local)
+            .unwrap_err();
+        assert_eq!(refused.code(), Some(SCOPE_NOT_ALLOWED));
+        assert!(settings.get("time_zone", Scope::Local).unwrap().is_none());
+        assert_eq!(
+            settings
+                .unset_registered("time_zone", Scope::Global)
+                .unwrap_err()
+                .code(),
+            Some(SCOPE_NOT_ALLOWED)
+        );
+        // The ordinary validation still runs at an allowed scope.
+        assert!(
+            settings
+                .set_registered("trash_cleanup_days", json!(0), Scope::Local)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn hs2_y3d3sw_override_reset_and_refill_move_the_source() {
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let settings = Settings::for_project_with_global_home(root.path(), home.path());
+        let spec = spec("auto_group_new_tickets").unwrap();
+        let read = |settings: &Settings| settings.provenance(&[spec]).unwrap().remove(0);
+        assert_eq!(read(&settings).source, None);
+        settings
+            .set_registered(spec.key, json!(false), Scope::Shared)
+            .unwrap();
+        assert_eq!(read(&settings).source, Some(Scope::Shared));
+        settings
+            .set_registered(spec.key, json!(true), Scope::Local)
+            .unwrap();
+        let overridden = read(&settings);
+        assert_eq!(
+            (overridden.source, overridden.effective),
+            (Some(Scope::Local), Some(json!(true)))
+        );
+        assert_eq!(overridden.layers.shared, Some(json!(false)));
+        assert!(settings.unset_registered(spec.key, Scope::Local).unwrap());
+        assert!(!settings.unset_registered(spec.key, Scope::Local).unwrap());
+        assert_eq!(read(&settings).effective, Some(json!(false)));
+        settings
+            .set_registered(spec.key, json!(true), Scope::Global)
+            .unwrap();
+        assert_eq!(read(&settings).source, Some(Scope::Shared));
+        assert!(settings.unset_registered(spec.key, Scope::Shared).unwrap());
+        let global = read(&settings);
+        assert_eq!(
+            (global.source, global.effective),
+            (Some(Scope::Global), Some(json!(true)))
+        );
+        settings
+            .set_registered(spec.key, json!(false), Scope::Local)
+            .unwrap();
+        assert_eq!(read(&settings).source, Some(Scope::Local));
+    }
+}

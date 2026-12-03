@@ -20669,6 +20669,134 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/settings:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: get_checkout_settings
+      description:
+        Each requested registered setting's effective value, supplying layer, and layer values (HS2-Y3D3SW). An
+        unregistered key is refused with unknown_setting (404).
+      parameters:
+        - name: keys
+          in: query
+          required: false
+          description: Comma-separated registered keys; absent means every registered key.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Server-owned response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsProvenanceList'
+        '400':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/settings/{key}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: put_checkout_setting
+      description:
+        Write one registered key to one allowed scope (HS2-Y3D3SW); a disallowed scope is refused with
+        scope_not_allowed, an unregistered key with unknown_setting (404).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingWrite'
+      responses:
+        '200':
+          description: Server-owned response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingProvenance'
+        '400':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      operationId: delete_checkout_setting
+      description:
+        Remove one registered key from one allowed scope (Reset), so a wider layer or the built-in default applies
+        (HS2-Y3D3SW).
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/SettingScope'
+      responses:
+        '200':
+          description: Server-owned response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingProvenance'
+        '400':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -36506,6 +36634,78 @@ components:
       properties:
         auto_group_new_tickets:
           type: boolean
+      additionalProperties: false
+    SettingScope:
+      type: string
+      description:
+        A settings layer (HS2-Y3D3SW); global is every project on this machine, shared is committed with the project,
+        local is this machine only.
+      enum:
+        - global
+        - shared
+        - local
+    SettingLayers:
+      type: object
+      description: Each layer's own value for one key; null when the layer does not set it.
+      required:
+        - global
+        - shared
+        - local
+      properties:
+        global: {}
+        shared: {}
+        local: {}
+      additionalProperties: false
+    SettingProvenance:
+      type: object
+      description: Where a registered setting's effective value comes from (HS2-Y3D3SW).
+      required:
+        - key
+        - scopes
+        - default_scope
+        - effective
+        - source
+        - layers
+      properties:
+        key:
+          type: string
+        scopes:
+          type: array
+          description: The scopes a write may target, widest first.
+          items:
+            $ref: '#/components/schemas/SettingScope'
+        default_scope:
+          $ref: '#/components/schemas/SettingScope'
+        effective:
+          description: The effective value; null when the built-in default applies.
+        source:
+          description: The most specific layer that sets the key; null means the built-in default.
+          oneOf:
+            - $ref: '#/components/schemas/SettingScope'
+            - type: 'null'
+        layers:
+          $ref: '#/components/schemas/SettingLayers'
+      additionalProperties: false
+    SettingsProvenanceList:
+      type: object
+      required:
+        - settings
+      properties:
+        settings:
+          type: array
+          items:
+            $ref: '#/components/schemas/SettingProvenance'
+      additionalProperties: false
+    SettingWrite:
+      type: object
+      required:
+        - scope
+        - value
+      properties:
+        scope:
+          $ref: '#/components/schemas/SettingScope'
+        value:
+          description: The new value, validated as the key's feature route validates it.
       additionalProperties: false
     TimeZoneSettings:
       type: object

@@ -32,6 +32,7 @@ pub(crate) mod remote_auth;
 pub(crate) mod remotes;
 pub(crate) mod resource_claims;
 pub(crate) mod session_messages;
+pub(crate) mod settings_registry;
 pub(crate) mod standby;
 pub(crate) mod store_scoped;
 pub(crate) mod subagent_progress;

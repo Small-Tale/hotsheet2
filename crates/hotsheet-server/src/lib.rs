@@ -1989,6 +1989,16 @@ pub fn app(state: AppState) -> Router {
             get(routes::ticket_creation_settings::get_checkout_ticket_creation_settings)
                 .put(routes::ticket_creation_settings::put_checkout_ticket_creation_settings),
         )
+        // HS2-Y3D3SW: the registered keys' provenance and scoped writes.
+        .route(
+            "/checkouts/{reference}/settings",
+            get(routes::settings_registry::get_checkout_settings),
+        )
+        .route(
+            "/checkouts/{reference}/settings/{key}",
+            axum::routing::put(routes::settings_registry::put_checkout_setting)
+                .delete(routes::settings_registry::delete_checkout_setting),
+        )
         .route(
             "/checkouts/{reference}/time-zone-settings",
             get(routes::time_zone_settings::get_checkout_time_zone_settings)

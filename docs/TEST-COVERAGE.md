@@ -3768,6 +3768,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/components/project-live-section.test.ts # makes a CI chip whose run has a page its own action beside the toggle (HS2-P46CQ5)`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
 - End to end: `clients/web/tests/project-live-section.spec.ts # a Live CI chip opens its run page without toggling Live (HS2-P46CQ5)` on a real server and monitor: click and Enter each open the reported run URL, the mode is unchanged, and the rest of the row still toggles; the HS2-D3JJ49/HS2-7PSBHQ specs cover the context menu on the action chips.
 
+### Settings key registry and provenance (HS2-Y3D3SW)
+
+- Behavior: registered keys report their effective value, source layer and layer values; one key is written or reset at one allowed scope; unknown keys and disallowed scopes are refused; feature-route side effects and reads stay consistent; the Global layer is the server's machine home.
+- Unit: `crates/hotsheet-ticketing/src/settings_registry.rs` tests `hs2_y3d3sw_*` (registry invariants, time-zone rule agreement, layer precedence matrix, override/reset/refill sequence, refusals, scope names).
+- Integration: `crates/hotsheet-server/tests/http.rs # hs2_y3d3sw_generic_settings_routes_report_provenance_and_write_one_scope` on the real router (shared, local override, feature-route parity, Reset, Global in the machine home, refusals, time-zone canonical spelling and clear).
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.
