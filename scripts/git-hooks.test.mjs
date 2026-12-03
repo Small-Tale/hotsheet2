@@ -17,7 +17,18 @@ import test from 'node:test';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
 const source = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const run = (program, args, cwd, env = withoutGitRepositoryEnv(process.env)) =>
+/**
+ * HS2-3NXPGC: every Git process a fixture starts reads the repository's isolated test config
+ * (`.cargo/test-gitconfig`, HS2-M269HC), never the developer's. Ambient settings started a detached
+ * `git maintenance run --auto` that kept writing into the fixture while `dispose()` removed it,
+ * failing cleanup with ENOTEMPTY.
+ */
+const testGitEnv = () => ({
+  ...withoutGitRepositoryEnv(process.env),
+  GIT_CONFIG_GLOBAL: resolve(source, '.cargo/test-gitconfig'),
+  GIT_CONFIG_NOSYSTEM: '1',
+});
+const run = (program, args, cwd, env = testGitEnv()) =>
   execFileSync(program, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const put = (path, content) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -75,6 +86,21 @@ function fixture() {
   return { root, repo, dispose: () => rmSync(root, { recursive: true, force: true }) };
 }
 
+test('HS2-3NXPGC fixture Git reads the isolated test config, so no detached maintenance outlives a case', () => {
+  const f = fixture();
+  try {
+    assert.equal(run('git', ['config', '--get', 'maintenance.auto'], f.repo).trim(), 'false');
+    assert.equal(run('git', ['config', '--get', 'gc.auto'], f.repo).trim(), '0');
+    assert.equal(
+      run('git', ['config', '--show-origin', '--get', 'user.email'], f.repo).trim().split('\t')[1],
+      'test@invalid.example',
+    );
+  } finally {
+    f.dispose();
+  }
+  assert.equal(existsSync(f.root), false);
+});
+
 test('HS2-RS0FFT required gate uses receipt validation without an environment bypass', () => {
   assert.match(readFileSync(resolve(source, 'scripts/check.sh'), 'utf8'), /local-gate\.mjs/);
   assert.doesNotMatch(readFileSync(resolve(source, '.githooks/pre-push'), 'utf8'), /HOTSHEET_GATE_PASSED_TREE/);
@@ -101,7 +127,7 @@ test('HS2-BND42N reserves main to push a gated tree and rejects direct main push
     run('git', ['remote', 'add', 'origin', remote], f.repo);
     run('git', ['config', 'core.hooksPath', '.githooks'], f.repo);
     const env = {
-      ...withoutGitRepositoryEnv(process.env),
+      ...testGitEnv(),
       PATH: `${bin}:${process.env.PATH}`,
       HOTSHEET_HOOK_TEST_LOG: log,
       HOTSHEET_HOOK_TEST_FAIL: fail,
@@ -139,7 +165,7 @@ test('HS2-CD3D2T pre-commit rejects staged whitespace before formatting', () => 
     executable(resolve(bin, 'zsh'), '#!/bin/sh\nprintf "format\\n" >> "$HOTSHEET_HOOK_TEST_LOG"\n');
     run('git', ['config', 'core.hooksPath', '.githooks'], f.repo);
     const env = {
-      ...withoutGitRepositoryEnv(process.env),
+      ...testGitEnv(),
       PATH: `${bin}:${process.env.PATH}`,
       HOTSHEET_HOOK_TEST_LOG: log,
     };
@@ -164,7 +190,7 @@ test('HS2-9EGWC4 pre-commit checks only whitespace for a registry-only commit', 
     executable(resolve(bin, 'zsh'), '#!/bin/sh\nprintf "format\\n" >> "$HOTSHEET_HOOK_TEST_LOG"\n');
     run('git', ['config', 'core.hooksPath', '.githooks'], f.repo);
     const env = {
-      ...withoutGitRepositoryEnv(process.env),
+      ...testGitEnv(),
       PATH: `${bin}:${process.env.PATH}`,
       HOTSHEET_HOOK_TEST_LOG: log,
     };
@@ -220,7 +246,7 @@ test('HS2-9EGWC4 pre-push lets only a registry-only fast-forward skip the gate a
     run('git', ['push', '-q', 'origin', 'main', 'main:refs/heads/feature'], f.repo);
     run('git', ['config', 'core.hooksPath', '.githooks'], f.repo);
     const env = {
-      ...withoutGitRepositoryEnv(process.env),
+      ...testGitEnv(),
       PATH: `${bin}:${process.env.PATH}`,
       HOTSHEET_HOOK_TEST_LOG: log,
     };
@@ -287,7 +313,7 @@ test('HS2-9PYNCN milestone registry entries take the registry fast paths like gr
     run('git', ['push', '-q', 'origin', 'main'], f.repo);
     run('git', ['config', 'core.hooksPath', '.githooks'], f.repo);
     const env = {
-      ...withoutGitRepositoryEnv(process.env),
+      ...testGitEnv(),
       PATH: `${bin}:${process.env.PATH}`,
       HOTSHEET_HOOK_TEST_LOG: log,
     };
@@ -344,7 +370,7 @@ test('HS2-0BP0G8 pre-push lets a merge-pending-only push skip the gate but nothi
     run('git', ['push', '-q', 'origin', 'main'], f.repo);
     run('git', ['config', 'core.hooksPath', '.githooks'], f.repo);
     const env = {
-      ...withoutGitRepositoryEnv(process.env),
+      ...testGitEnv(),
       PATH: `${bin}:${process.env.PATH}`,
       HOTSHEET_HOOK_TEST_LOG: log,
     };
@@ -401,7 +427,7 @@ test('HS2-JEC9P8 skips the gate when an unreserved push updates no refs', () => 
       resolve(f.repo, 'scripts/check.sh'),
       '#!/bin/sh\nprintf "check\\n" >> "$HOTSHEET_HOOK_TEST_LOG"\nexit 1\n',
     );
-    const env = withoutGitRepositoryEnv(process.env);
+    const env = testGitEnv();
     delete env.HOTSHEET_MAIN_WINDOW_TOKEN;
     env.HOTSHEET_HOOK_TEST_LOG = log;
 
@@ -447,7 +473,7 @@ test('HS2-12K3FN pre-push lets a delete-only push of non-main branches skip the 
     );
     run('git', ['config', 'core.hooksPath', '.githooks'], f.repo);
     const env = {
-      ...withoutGitRepositoryEnv(process.env),
+      ...testGitEnv(),
       PATH: `${bin}:${process.env.PATH}`,
       HOTSHEET_HOOK_TEST_LOG: log,
     };
