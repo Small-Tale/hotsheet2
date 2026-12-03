@@ -1905,6 +1905,43 @@ function chatOwners() {
   return { ...common, active, selectedProjectId, conversationSelections, ai, archive, confirmation };
 }
 
+describe('AI default save feedback (HS2-EK5W6H)', () => {
+  it('keeps the refused save local to Settings through a reread and clears it on a successful retry', async () => {
+    const state = chatOwners();
+    const saved = { tool: 'codex', model: 'slow' };
+    const proposed = { tool: 'codex', model: 'fast' };
+    const tools = state.ai.aiTools.value;
+    state.ai.aiDefaults.value = saved;
+    let refuse = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        if (url.includes('/ai-tools')) return Promise.resolve(Response.json(tools));
+        if (init?.method !== 'PUT') return Promise.resolve(Response.json(saved));
+        return Promise.resolve(
+          refuse ? Response.json({ error: 'The AI defaults are locked.' }, { status: 409 }) : Response.json(proposed),
+        );
+      }),
+    );
+
+    await state.ai.saveAiDefaults(proposed);
+    expect(state.ai.aiDefaults.value).toEqual(saved);
+    expect(state.ai.aiSettingsSaveError('a')).toBe('The AI defaults are locked.');
+    expect(state.ai.aiSettingsSaveError('b')).toBe('');
+    expect(state.ai.aiSettingsMessage.value).toBe('');
+    expect(state.showToast).toHaveBeenCalledExactlyOnceWith('Could not save AI defaults. The AI defaults are locked.');
+
+    await state.ai.refreshAiConfiguration(undefined, true);
+    expect(state.ai.aiSettingsSaveError('a')).toBe('The AI defaults are locked.');
+    refuse = false;
+    await state.ai.saveAiDefaults(proposed);
+    expect(state.ai.aiDefaults.value).toEqual(proposed);
+    expect(state.ai.aiSettingsSaveError('a')).toBe('');
+    expect(state.showToast).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('conversation feature transitions (HS2-DHYGXJ)', () => {
   it('HS2-6S1346 applies a warned chat permission mode only after the in-app confirmation', async () => {
     const state = chatOwners();

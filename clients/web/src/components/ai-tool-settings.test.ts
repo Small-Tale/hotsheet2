@@ -28,6 +28,21 @@ const selectValue = (markup: string, name: string) =>
   new RegExp(`name="${name}"[^>]*value="([^"]*)"`).exec(markup)?.[1];
 
 describe('AiToolSettings (HS2-SW5S13, HS2-EK24KF)', () => {
+  it('HS2-EK5W6H distinguishes a failed read from an empty tool list and a refused save', () => {
+    const failedRead = String(
+      AiToolSettings({ tools: [], selection: { tool: '' }, readError: 'The tool list is unavailable.' }),
+    );
+    expect(failedRead).toContain('role="alert"');
+    expect(failedRead).toContain('The tool list is unavailable.');
+    expect(failedRead).not.toContain('No AI Tools Detected');
+    const refusedSave = String(
+      AiToolSettings({ tools, selection: { tool: 'claude' }, saveError: 'The AI defaults are locked.' }),
+    );
+    expect(refusedSave).toContain('The AI defaults are locked.');
+    expect(refusedSave).not.toContain('role="alert"');
+    expect(refusedSave).not.toContain('role="status"');
+  });
+
   it('HS2-RWA8V6 renders ordered backup actions and add choices', () => {
     const withBackup = String(AiToolSettings({ tools, selection: { tool: 'claude', fallback_tools: ['codex'] } }));
     expect(withBackup).toContain('Backup AI Providers');

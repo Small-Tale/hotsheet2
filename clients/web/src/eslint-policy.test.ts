@@ -593,7 +593,6 @@ describe('web ESLint policy', () => {
     const allowed: Record<string, number> = {
       // Read failures, progress and persistent failure records; their action failures move to the
       // toast in HS2-M4P3QM.
-      'ai-tool-settings.tsx': 1,
       'command-settings-editor.tsx': 1,
       'guidance-settings.tsx': 1,
       'ticket-attachments.tsx': 1,

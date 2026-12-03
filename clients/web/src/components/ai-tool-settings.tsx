@@ -103,27 +103,37 @@ export function AiToolSettings({
   tools,
   selection,
   loading = false,
-  message = '',
+  readError = '',
+  saveError = '',
 }: {
   tools: readonly AiToolDescriptor[];
   selection: AiToolDefaults;
   loading?: boolean;
-  message?: string;
+  readError?: string;
+  saveError?: string;
 }) {
-  if (!loading && !tools.length)
-    return (
-      <section data-component="ai-tool-settings">
-        <EmptyState
-          icon={<LucideIcon size="xl" icon={Bot} name="bot" />}
-          title="No AI Tools Detected"
-          detail="Install or enable a drivable AI-tool plugin to configure Drive, AI shells, and AI chat."
-        />
-      </section>
-    );
+  const feedback = (
+    <>
+      {readError && (
+        <Text tone="danger" role="alert">
+          {readError}
+        </Text>
+      )}
+      {saveError && saveError !== readError && <Text tone="danger">{saveError}</Text>}
+    </>
+  );
   if (!tools.length)
     return (
-      <section data-component="ai-tool-settings" aria-busy="true">
-        <Text tone="quiet">Loading AI tools…</Text>
+      <section data-component="ai-tool-settings" aria-busy={String(loading)}>
+        {loading && <Text tone="quiet">Loading AI tools…</Text>}
+        {!loading && !readError && (
+          <EmptyState
+            icon={<LucideIcon size="xl" icon={Bot} name="bot" />}
+            title="No AI Tools Detected"
+            detail="Install or enable a drivable AI-tool plugin to configure Drive, AI shells, and AI chat."
+          />
+        )}
+        {feedback}
       </section>
     );
   const active = tools.find((tool) => tool.id === selection.tool) ?? tools.at(0)!,
@@ -138,6 +148,7 @@ export function AiToolSettings({
         <Text tone="quiet" className="ai-tool-settings__intro">
           Choose this project's AI defaults on this machine. Each provider keeps its own model and effort.
         </Text>
+        {feedback}
         <Grid minColumnWidth={FIELD_COLUMN} autoFill className="ai-tool-settings__default">
           <Select
             name="ai-default-tool"
@@ -209,9 +220,6 @@ export function AiToolSettings({
             isDefault={tool.id === active.id}
           />
         ))}
-        <Text tone="quiet" role="status">
-          {message}
-        </Text>
       </List>
     </section>
   );

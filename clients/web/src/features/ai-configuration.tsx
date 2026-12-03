@@ -79,6 +79,7 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     aiDefaults = signal<AiToolDefaults>({ tool: 'codex' }),
     aiSettingsLoading = signal(false),
     aiSettingsMessage = signal(''),
+    aiSettingsSaveErrors = signal(new Map<string, string>()),
     driveOptionsOpen = signal(false),
     driveOptionsAnchor = signal<{ x: number; y: number } | undefined>(undefined),
     driveOverridesByProject = signal<Record<string, Partial<AiToolDefaults>>>({}),
@@ -94,6 +95,16 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
   // has not answered joins it instead of issuing another pair: a slow AI-tool discovery otherwise leaves
   // A→B→A holding six requests, the browser's whole per-origin connection pool (HS2-XZ3TTH).
   const aiConfigurationReads = new Map<string, Promise<void>>();
+
+  const aiSettingsSaveError = (projectId: string) => aiSettingsSaveErrors.value.get(projectId) ?? '';
+
+  function setAiSettingsSaveError(projectId: string, message: string) {
+    if (aiSettingsSaveError(projectId) === message) return;
+    const errors = new Map(aiSettingsSaveErrors.value);
+    if (message) errors.set(projectId, message);
+    else errors.delete(projectId);
+    aiSettingsSaveErrors.value = errors;
+  }
 
   function aiToolLabel(tool: string) {
     return (
@@ -527,26 +538,30 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     aiConfigurationByProject.delete(projectId);
     aiConfigurationReads.delete(projectId);
     aiConfigurationEpochs.set(projectId, (aiConfigurationEpochs.get(projectId) ?? 0) + 1);
+    setAiSettingsSaveError(projectId, '');
   }
 
   async function saveAiDefaults(value: AiToolDefaults) {
     const current = project();
     if (!current) return;
+    const epoch = aiConfigurationEpochs.get(current.id) ?? 0;
+    const currentEpoch = () => (aiConfigurationEpochs.get(current.id) ?? 0) === epoch;
     aiSettingsLoading.value = true;
-    // Autosave reports progress through the global server-busy indicator and success silently; the
-    // status line only carries a failure (HS2-GHA1D3, like the command settings in HS2-656XJ2).
-    aiSettingsMessage.value = '';
+    setAiSettingsSaveError(current.id, '');
     try {
       const saved = await new Api(current.apiPath).saveAiSettings(value);
+      if (!currentEpoch()) return;
       const cachedConfiguration = aiConfigurationByProject.get(current.id);
       if (cachedConfiguration) aiConfigurationByProject.set(current.id, { ...cachedConfiguration, defaults: saved });
       if (project()?.id !== current.id) return;
       aiDefaults.value = saved;
     } catch (reason) {
-      if (project()?.id === current.id)
-        aiSettingsMessage.value = reason instanceof Error ? reason.message : String(reason);
+      if (!currentEpoch()) return;
+      const message = reason instanceof Error ? reason.message : String(reason);
+      setAiSettingsSaveError(current.id, message);
+      showToast(`Could not save AI defaults. ${message}`);
     } finally {
-      if (project()?.id === current.id) aiSettingsLoading.value = false;
+      if (currentEpoch() && project()?.id === current.id) aiSettingsLoading.value = false;
     }
   }
 
@@ -592,6 +607,7 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
     aiDefaults,
     aiSettingsLoading,
     aiSettingsMessage,
+    aiSettingsSaveError,
     driveOptionsOpen,
     driveOptionsAnchor,
     driveOverridesByProject,

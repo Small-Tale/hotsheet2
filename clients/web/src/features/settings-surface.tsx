@@ -30,6 +30,7 @@ export interface SettingsSurfaceDependencies {
   aiDefaults: Readable<Props['ai']['selection']>;
   aiSettingsLoading: Readable<boolean>;
   aiSettingsMessage: Readable<string>;
+  aiSettingsSaveError: (projectId: string) => string;
   guidance: () => Props['guidance'];
   commandSettingsDefinitions: (projectId: string) => Props['commands']['commands'];
   commandSettingsExtraGroups: (projectId: string) => Props['commands']['extraGroups'];
@@ -113,6 +114,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
     aiDefaults,
     aiSettingsLoading,
     aiSettingsMessage,
+    aiSettingsSaveError,
     guidance,
     commandSettingsDefinitions,
     commandSettingsExtraGroups,
@@ -207,6 +209,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
           selection: aiDefaults.value,
           loading: aiSettingsLoading.value,
           message: aiSettingsMessage.value,
+          saveError: aiSettingsSaveError(current.id),
         }}
         guidance={guidance()}
         groups={{

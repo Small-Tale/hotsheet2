@@ -3700,6 +3700,13 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - End to end: `clients/web/tests/instant-apply-switches.spec.ts # HS2-Q9PNG0` exercises both Settings parents, refused reads and writes, confirmed rollback, real retry and persistence on reload.
 - Manual: See `docs/manual-test-plan.md # Refused instant-apply Settings saves (HS2-Q9PNG0)`.
 
+### Refused AI defaults saves (HS2-EK5W6H)
+
+- Behavior: Project Settings → AI Tools keeps the confirmed values, announces a refused write once, and retains the reason through reads until the next save attempt. The Drive read state and other projects remain independent.
+- Unit: `clients/web/src/features/controllers.test.ts` covers refusal, refresh, retry, and separation across projects and readers. `clients/web/src/components/ai-tool-settings.test.ts` covers the separate read and save reasons.
+- End to end: `clients/web/tests/providers.spec.ts # HS2-EK5W6H` exercises a rejected provider change and successful retry in the shipped Settings view, including reload and responsive states.
+- Manual: See `docs/manual-test-plan.md # Refused AI defaults saves (HS2-EK5W6H)`.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

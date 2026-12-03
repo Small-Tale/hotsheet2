@@ -77,7 +77,13 @@ export interface SettingsWorkspaceProps {
   /** Project Settings › Ticket groups (HS2-GXKX1Q). */
   groups?: TicketGroupSettingsProps;
   accounts: AccountsSettingsProps;
-  ai: { tools: readonly AiToolDescriptor[]; selection: AiToolDefaults; loading: boolean; message: string };
+  ai: {
+    tools: readonly AiToolDescriptor[];
+    selection: AiToolDefaults;
+    loading: boolean;
+    message: string;
+    saveError?: string;
+  };
   guidance?: GuidanceSettingsProps;
   commands: CommandSettingsEditorProps;
   lifecycle: { days: number; feedback?: TrashRetentionFeedback; draft?: TrashRetentionDraft };
@@ -171,7 +177,13 @@ export function SettingsWorkspace({
           {category === 'devices' && <RemoteDevicesSettings {...devices} />}
           {category === 'projects' && <RegisteredProjectsSettings {...projects} />}
           {category === 'ai' && (
-            <AiToolSettings tools={ai.tools} selection={ai.selection} loading={ai.loading} message={ai.message} />
+            <AiToolSettings
+              tools={ai.tools}
+              selection={ai.selection}
+              loading={ai.loading}
+              readError={ai.message}
+              saveError={ai.saveError}
+            />
           )}
           {category === 'commands' && <CommandSettingsEditor {...commands} />}
           {category === 'development-strategy' && <DevelopmentStrategySettings {...developmentStrategy} />}

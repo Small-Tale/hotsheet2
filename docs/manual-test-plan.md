@@ -290,6 +290,14 @@ toast closes. Check wide, medium and narrow layouts, then return to wide. Allow
 the save, retry, and reload to check the confirmed choice. A failed read in
 either section shows its reason beside the switch.
 
+### Refused AI defaults saves (HS2-EK5W6H)
+
+In an isolated project, make the AI settings service refuse a save under Project
+Settings → AI Tools. Choose another default provider. Confirm the previous
+choice, one failure toast, and the reason in the panel after the toast closes
+and after refreshing the settings. Resize from wide through medium and narrow
+back to wide. Allow the save, retry, and reload to check the saved provider.
+
 ### WebKit list scroll after ticket mutation (HS2-KTXBK2)
 
 At wide and phone widths, scroll a long ticket list deep into its rows, change a

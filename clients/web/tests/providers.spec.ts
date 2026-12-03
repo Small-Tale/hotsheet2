@@ -8257,7 +8257,7 @@ test("opens an AI shell per provider from the drawer submenu with each provider'
   await claudeModel.locator('.kui-select__option[data-value="opus"]').click();
   await expect(claudeModel).toHaveJSProperty('value', 'opus');
   // Autosave success is silent: no inline Saving…/Saved line (HS2-GHA1D3).
-  await expect(page.locator('[data-component="ai-tool-settings"] [role="status"]')).toHaveText('');
+  await expect(page.locator('[data-component="ai-tool-settings"] [role="status"]')).toHaveCount(0);
   // Opus supports Claude's previous (default) medium effort, so the model change keeps it (HS2-M0HWPH).
   await expect(page.locator('kui-select[name="ai-provider-effort-claude"]')).toHaveJSProperty('value', 'medium');
   await page.getByLabel('List View').click();
@@ -27298,7 +27298,7 @@ test('omits effort after selecting a model that does not support it', async ({ p
   await tool.locator('.kui-select__option[data-value="claude"]').click();
   await expect(tool).toHaveJSProperty('value', 'claude');
   // Autosave success is silent: no inline Saving…/Saved line (HS2-GHA1D3).
-  await expect(settings.locator('[role="status"]')).toHaveText('');
+  await expect(settings.locator('[role="status"]')).toHaveCount(0);
   await expect(settings).not.toContainText('Saving');
   await page.screenshot({ path: 'target/visual-captures/hs2-gha1d3-ai-tools-after-save-1280.png' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -27464,6 +27464,68 @@ test('HS2-B67JCN keeps Project Settings readable through the medium overlay layo
   }
 });
 
+test('HS2-EK5W6H AI defaults report a refused save and recover on retry', async ({ page, browserName }) => {
+  const reason = 'This project’s AI defaults are locked.';
+  let refuse = true;
+  let writes = 0;
+  await mockProject(page);
+  await page.route('**/ai-settings', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    writes++;
+    return refuse ? route.fulfill({ status: 409, json: { error: reason } }) : route.fallback();
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const category = page.getByRole('button', { name: /AI tools/ });
+  const workspace = page.locator('[data-component="ai-tool-settings"]');
+  const provider = workspace.locator('kui-select[name="ai-default-tool"]');
+  const toast = page.locator('wa-toast-item .app-toast');
+  async function pickClaude() {
+    await provider.locator('.kui-select__trigger').click();
+    await provider.locator('.kui-select__option[data-value="claude"]').click();
+  }
+  await page.getByLabel('Settings View').click();
+  await category.click();
+  await expect(provider).toHaveJSProperty('value', 'codex');
+  await pickClaude();
+  await expect(toast).toHaveText(`Could not save AI defaults. ${reason}`);
+  await expect(toast).toHaveCount(1);
+  await expect(provider).toHaveJSProperty('value', 'codex');
+  const detail = workspace.getByText(reason, { exact: true });
+  await expect(detail).toBeVisible();
+  for (const [step, width] of [1440, 900, 390, 1440].entries()) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    await detail.scrollIntoViewIfNeeded();
+    await expect(detail).toBeVisible();
+    expect(await workspace.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({
+      path: `target/visual-captures/hs2-ek5w6h/refused-${step}-${width}-${browserName}.png`,
+      animations: 'disabled',
+    });
+    if (step === 0) await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await expect(toast).toHaveCount(0);
+  const refreshed = page.waitForResponse(
+    (response) => response.request().method() === 'GET' && response.url().endsWith('/ai-settings') && response.ok(),
+  );
+  await category.click();
+  await refreshed;
+  await expect(detail).toBeVisible();
+  refuse = false;
+  await pickClaude();
+  await expect(provider).toHaveJSProperty('value', 'claude');
+  await expect(detail).toHaveCount(0);
+  await expect(toast).toHaveCount(0);
+  expect(writes).toBe(2);
+
+  await page.reload();
+  await page.getByLabel('Settings View').click();
+  await category.click();
+  await expect(provider).toHaveJSProperty('value', 'claude');
+  await expect(detail).toHaveCount(0);
+});
+
 test('configures per-provider AI defaults and exposes Claude Fable effort (HS2-EK24KF)', async ({ page }) => {
   const saves: unknown[] = [];
   await mockProject(page);
@@ -27564,7 +27626,7 @@ test('configures per-provider AI defaults and exposes Claude Fable effort (HS2-E
       effort: 'medium',
     });
   await expect(model('claude')).toHaveAttribute('value', 'fable');
-  await expect(settings.locator('[role="status"]')).toHaveText('');
+  await expect(settings.locator('[role="status"]')).toHaveCount(0);
 });
 
 test('chooses Other for a literal manual model and forgets it after a catalog selection', async ({ page }) => {

@@ -1383,6 +1383,7 @@ export async function startHotSheetWebClient() {
     aiDefaults,
     aiSettingsLoading,
     aiSettingsMessage,
+    aiSettingsSaveError,
     driveOptionsOpen,
     driveOptionsAnchor,
     driveOverridesByProject,
@@ -6323,6 +6324,7 @@ export async function startHotSheetWebClient() {
     aiDefaults,
     aiSettingsLoading,
     aiSettingsMessage,
+    aiSettingsSaveError,
     guidance: () => ({
       overview: guidanceOverview.value,
       updates: guidanceUpdates.value,

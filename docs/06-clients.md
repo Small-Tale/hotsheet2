@@ -2437,7 +2437,10 @@ checkout name>`, where the host is the machine name the peer last reported on th
   HS2-SW5S13; a project without a choice inherits the machine-wide fallback), validated against
   the drivable plugin manifests. That panel lists one Model/Effort pair per installed provider
   under the default-provider Select, so each provider keeps its own default model and effort
-  (HS2-EK24KF); the pair sits side by side and stacks below a 416px panel width. Changing a model
+  (HS2-EK24KF); the pair sits side by side and stacks below a 416px panel width. A refused save
+  keeps the confirmed AI defaults, announces the failure in one toast, and keeps the reason in
+  the panel until the next save attempt. A failed read reports its own reason in the panel
+  (HS2-EK5W6H). Changing a model
   (here, in a command, a Drive override, or a conversation) keeps the previous effort when the new
   model supports it, else uses the model's first effort (HS2-M0HWPH). The arrow opens
   hierarchical Default/provider/model/effort overrides without a client-owned provider table.

@@ -412,7 +412,7 @@ export function AiToolSettingsDemo() {
         <AiToolSettings
           tools={demoAiTools}
           selection={{ tool: 'codex', fallback_tools: ['claude'], model: 'gpt-5.6', effort: 'high' }}
-          message="Saved locally."
+          saveError="The server refused the requested AI defaults."
         />
       </CatalogExample>
       <CatalogExample label="Add Backup">
