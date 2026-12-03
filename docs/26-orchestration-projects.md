@@ -2179,6 +2179,14 @@ at most `wait_ms` (8,000) for it:
   `${HOTSHEET_HOME}/orchestration-validation-job-renewal-failures.json` (0600,
   capped at 1 KiB). It skips a busy diagnostic lock. Unavailable diagnostics and
   a failed Job renewal leave the validation execution's own outcome unchanged.
+  A failed best-effort outcome write records the latest typed error and a count
+  per checkout and execution in the private machine-local file
+  `${HOTSHEET_HOME}/orchestration-validation-outcome-write-failures.json`
+  (0600, capped at 64 executions and 32 KiB). The diagnostic lock is nonblocking,
+  so a busy diagnostic file does not delay runner cleanup. The execution registry
+  remains authoritative for the result. Tracing reports validated identifiers
+  and typed codes. The diagnostic remains useful for detached runners without
+  stderr (HS2-NNKBEE).
 - A step runs as its own process group. While it runs, the record names that group
   and the hosting process, each by pid and start time (HS2-HTS89S). When a later
   host process starts serving (the server at start-up, a CLI host on its first

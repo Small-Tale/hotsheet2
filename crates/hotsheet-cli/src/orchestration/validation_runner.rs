@@ -580,13 +580,39 @@ fn run_claimed(home: &Path, registry: &HostedValidationRegistry, spec: &StepSpec
     if let Some(job) = job {
         job.finish(&outcome);
     }
-    let _ = registry.finish(
+    finish_best_effort(
+        registry,
         &spec.checkout_id,
         &spec.execution_id,
         spec.started_at_ms + outcome.duration_ms,
         outcome,
     );
     let _ = watcher.join();
+}
+
+/// Keep the caller's existing terminal and cleanup behavior, with evidence when
+/// the registry could not record the outcome (HS2-NNKBEE).
+pub(super) fn finish_best_effort(
+    registry: &HostedValidationRegistry,
+    checkout_id: &str,
+    execution_id: &str,
+    now_ms: u64,
+    outcome: ExecutionOutcome,
+) {
+    if let Err(error) = registry.finish(checkout_id, execution_id, now_ms, outcome) {
+        let recorded = registry.record_outcome_write_failure(checkout_id, execution_id, &error);
+        tracing::warn!(
+            operation = "validation_outcome_write",
+            checkout_id = valid_identifier(checkout_id).is_ok().then_some(checkout_id),
+            execution_id = valid_identifier(execution_id)
+                .is_ok()
+                .then_some(execution_id),
+            error = error.code(),
+            recorded_failures = recorded.as_ref().ok().copied(),
+            diagnostic_error = recorded.as_ref().err().map(OrchestrationError::code),
+            "hosted validation outcome could not be recorded"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -623,6 +649,74 @@ mod tests {
             .with_writer(move || WarningWriter(output.clone()))
             .finish();
         (lines, subscriber)
+    }
+
+    #[test]
+    fn hs2_nnkbee_records_outcome_failures_without_raw_fields() {
+        let home = tempfile::tempdir().unwrap();
+        let registry = HostedValidationRegistry::new(home.path());
+        let checkout = "sample-0123456789ab";
+        let execution = ulid::Ulid::from(1_u128).to_string();
+        let failed_execution = ulid::Ulid::from(2_u128).to_string();
+        let diagnostic = home
+            .path()
+            .join("orchestration-validation-outcome-write-failures.json");
+        let outcome = ExecutionOutcome {
+            end: ExecutionEnd::Exited,
+            exit_code: Some(0),
+            signal: None,
+            started_at_ms: 10,
+            duration_ms: 3,
+            stdout: None,
+            stderr: None,
+        };
+        let (warnings, subscriber) = capture_warnings();
+        tracing::subscriber::with_default(subscriber, || {
+            registry.accept(checkout, &execution, 10).unwrap();
+            finish_best_effort(&registry, checkout, &execution, 13, outcome.clone());
+            let later = ExecutionOutcome {
+                exit_code: Some(1),
+                ..outcome.clone()
+            };
+            finish_best_effort(&registry, checkout, &execution, 14, later);
+            assert_eq!(
+                registry.known(checkout, &execution).unwrap(),
+                HostedValidationKnown::Finished(outcome.clone())
+            );
+            assert!(!diagnostic.exists());
+            assert!(warnings.lock().unwrap().is_empty());
+
+            fs::write(
+                home.path().join("orchestration-hosted-validations.json"),
+                PAYLOAD,
+            )
+            .unwrap();
+            finish_best_effort(&registry, checkout, &failed_execution, 13, outcome.clone());
+            let restarted = HostedValidationRegistry::new(home.path());
+            finish_best_effort(&restarted, checkout, &failed_execution, 14, outcome.clone());
+            finish_best_effort(
+                &restarted,
+                "/synthetic/private/path",
+                &failed_execution,
+                15,
+                outcome,
+            );
+        });
+        let evidence = fs::read_to_string(diagnostic).unwrap();
+        let record: serde_json::Value = serde_json::from_str(&evidence).unwrap();
+        let executions = record["executions"].as_array().unwrap();
+        assert_eq!(executions.len(), 1);
+        assert_eq!(executions[0]["checkout_id"], checkout);
+        assert_eq!(executions[0]["execution_id"], failed_execution);
+        assert_eq!(executions[0]["count"], 2);
+        assert_eq!(executions[0]["last_error"], "corrupt_orchestration_data");
+        let warnings = String::from_utf8(warnings.lock().unwrap().clone()).unwrap();
+        assert_eq!(warnings.matches("validation_outcome_write").count(), 3);
+        assert!(warnings.contains("corrupt_orchestration_data"));
+        for text in [evidence, warnings] {
+            assert!(!text.contains(PAYLOAD));
+            assert!(!text.contains("/synthetic/private/path"));
+        }
     }
 
     fn runner_job(home: &Path) -> (RunnerJob, RunnerJobHeartbeat) {

@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::tickets::{encode, identifier};
+use super::validation_runner::finish_best_effort;
 use super::*;
 
 /// The longest one request waits for an execution; a caller repeats the request.
@@ -661,7 +662,8 @@ impl OrchestrationRuntime {
                     spec.started_at_ms,
                     Instant::now(),
                 );
-                let _ = registry.finish(
+                finish_best_effort(
+                    &registry,
                     checkout_id,
                     &execution_id,
                     spec.started_at_ms,
@@ -901,8 +903,13 @@ impl OrchestrationRuntime {
                 known.push(execution.clone());
                 let launch_failed = |execution: &Execution| {
                     let outcome = ended(ExecutionEnd::LaunchFailed, started_at_ms, Instant::now());
-                    let _ =
-                        registry.finish(checkout_id, execution_id, started_at_ms, outcome.clone());
+                    finish_best_effort(
+                        &registry,
+                        checkout_id,
+                        execution_id,
+                        started_at_ms,
+                        outcome.clone(),
+                    );
                     execution.finish(outcome);
                 };
                 match command {
@@ -912,7 +919,8 @@ impl OrchestrationRuntime {
                             started_at_ms,
                             Instant::now(),
                         );
-                        let _ = registry.finish(
+                        finish_best_effort(
+                            &registry,
                             checkout_id,
                             execution_id,
                             started_at_ms,
@@ -985,7 +993,8 @@ impl OrchestrationRuntime {
                             }
                             // Recorded before it is answered, so a restart right after
                             // still finds how it ended.
-                            let _ = registry.finish(
+                            finish_best_effort(
+                                &registry,
                                 &checkout_id,
                                 &step_execution,
                                 started_at_ms,

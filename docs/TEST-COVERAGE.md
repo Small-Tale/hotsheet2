@@ -6217,6 +6217,11 @@ toolchains` changes what it reports. The dispatch and MCP tests pin `--require` 
 
 ### Orchestration validation steps (HS2-WN0MXZ)
 
+- HS2-NNKBEE checks quiet success and first recorded outcome, a corrupt execution
+  registry with a surviving private warning count, validated identifiers and
+  typed errors, per-execution counts across registry instances, bounded retention,
+  and a contended diagnostic lock that leaves cleanup free to continue. Cases are
+  in `hosted_validations.rs` and `validation_runner.rs`.
 - `validation_tests.rs` (core) checks every pair of result states against the
   allowed table, as a pure rule and through real registry updates from every state,
   the outcome-to-state table, bounded definitions, idempotent definitions and

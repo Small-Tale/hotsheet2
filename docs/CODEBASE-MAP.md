@@ -1208,6 +1208,11 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
 
 ## Data / formats
 
+- **Hosted validation outcome diagnostics.** `hosted_validations.rs` owns the
+  private machine-home file `orchestration-validation-outcome-write-failures.json`.
+  `validation_runner.rs::finish_best_effort` records the failure of a terminal
+  write and also serves in-process paths in `validation.rs`. Execution state
+  continues to come from `orchestration-hosted-validations.json` (HS2-NNKBEE).
 - **Checkout ticket page:** `GET /checkouts/{id}/tickets?page_size=...` merges all
   sources; `source=git` returns only local git rows and counts without constructing
   external providers. Each page's cursor is bound to its source set.
