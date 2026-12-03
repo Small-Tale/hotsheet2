@@ -296,8 +296,13 @@ impl RootWatch {
         }
         #[cfg(target_os = "linux")]
         {
-            let watch =
-                crate::root_watch_inotify::start(root, Box::new(handler)).map_err(Error::io)?;
+            let watch = crate::root_watch_inotify::start(
+                root,
+                Box::new(handler),
+                #[cfg(test)]
+                None,
+            )
+            .map_err(Error::io)?;
             Ok(Self { _watch: watch })
         }
         #[cfg(target_os = "windows")]
@@ -1350,8 +1355,11 @@ mod tests {
     /// A root watch whose handler runs are counted and queued.
     struct RootCalls {
         _watch: RootWatch,
-        calls: Receiver<()>,
+        calls: Receiver<usize>,
         count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        previous: std::cell::Cell<usize>,
+        #[cfg(target_os = "linux")]
+        probe: crate::root_watch_inotify::probe::RootWatchProbe,
     }
 
     impl RootCalls {
@@ -1359,24 +1367,49 @@ mod tests {
             let (sender, calls) = mpsc::channel();
             let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let counted = count.clone();
-            let watch = RootWatch::start(root, move || {
-                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let _ = sender.send(());
-            })
-            .unwrap();
+            let handler = move || {
+                let ordinal = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let _ = sender.send(ordinal);
+            };
+            #[cfg(target_os = "linux")]
+            let probe = crate::root_watch_inotify::probe::RootWatchProbe::new(root);
+            #[cfg(target_os = "linux")]
+            let watch = RootWatch {
+                _watch: crate::root_watch_inotify::start(
+                    root,
+                    Box::new(handler),
+                    Some(probe.clone()),
+                )
+                .unwrap(),
+            };
+            #[cfg(not(target_os = "linux"))]
+            let watch = RootWatch::start(root, handler).unwrap();
             Self {
                 _watch: watch,
                 calls,
                 count,
+                previous: std::cell::Cell::new(0),
+                #[cfg(target_os = "linux")]
+                probe,
             }
         }
 
         /// Wait for the handler to run after `what`, then drop calls already queued.
         fn reports(&self, what: &str) {
-            assert!(
-                self.calls.recv_timeout(Duration::from_secs(10)).is_ok(),
-                "no notice after {what}"
-            );
+            let ordinal = self
+                .calls
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap_or_else(|_| {
+                    #[cfg(target_os = "linux")]
+                    panic!(
+                        "no notice after {what}; previous callback {}; {}",
+                        self.previous.get(),
+                        self.probe.describe()
+                    );
+                    #[cfg(not(target_os = "linux"))]
+                    panic!("no notice after {what}");
+                });
+            self.previous.set(ordinal);
             while self.calls.try_recv().is_ok() {}
         }
     }
@@ -1480,7 +1513,7 @@ mod tests {
         fs::remove_dir(&root).unwrap();
         loop {
             match calls.recv_timeout(Duration::from_secs(10)) {
-                Ok(()) => {}
+                Ok(_) => {}
                 Err(error) => {
                     assert_eq!(error, mpsc::RecvTimeoutError::Disconnected);
                     break;

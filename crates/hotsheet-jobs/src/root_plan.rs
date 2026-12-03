@@ -191,6 +191,14 @@ pub(crate) trait Backend {
     fn classify(&self, raw: &Self::Raw, registration: &Self::Registration) -> Option<Wake>;
     /// The directory object at `path`, if one is there.
     fn identity(&self, path: &Path) -> Option<Identity>;
+    #[cfg(all(test, target_os = "linux"))]
+    fn observe_report(
+        &self,
+        _registration: &Self::Registration,
+        _identity: Option<Identity>,
+        _moved: bool,
+    ) {
+    }
 }
 
 /// A live plan and its registration.
@@ -265,6 +273,10 @@ impl<B: Backend> Watching<B> {
     pub(crate) fn look(&mut self, backend: &B, root: &Path) -> bool {
         let now = backend.identity(root);
         let changed = report(self.moved, self.last, now);
+        #[cfg(all(test, target_os = "linux"))]
+        if changed {
+            backend.observe_report(&self.held.1, now, self.moved);
+        }
         self.last = now;
         self.moved = false;
         changed
