@@ -30,6 +30,9 @@ use std::sync::Arc;
 
 use crate::root_plan::{Backend, Identity, Plan, ThreadedRootWatch, Wake};
 
+#[cfg(test)]
+pub(crate) mod probe;
+
 /// A watched directory left: removed, moved, or its file system unmounted.
 const SELF_LEFT: u32 = libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_UNMOUNT;
 /// An entry of a watched directory was created, removed or renamed.
@@ -52,6 +55,10 @@ pub(crate) struct Registration {
     /// Directories that exist but could not be watched (no read permission): treated as
     /// missing, so the registration skipping them counts as current.
     refused: Vec<PathBuf>,
+    #[cfg(test)]
+    generation: usize,
+    #[cfg(test)]
+    refusal_errno: Option<i32>,
 }
 
 /// One inotify notice.
@@ -64,6 +71,10 @@ pub(crate) struct Raw {
 struct Inotify {
     queue: OwnedFd,
     stop: Arc<OwnedFd>,
+    #[cfg(test)]
+    probe: Option<probe::RootWatchProbe>,
+    #[cfg(test)]
+    generation: usize,
 }
 
 fn identity(path: &Path) -> Option<Identity> {
@@ -98,6 +109,8 @@ impl Registration {
         let mut stale = false;
         let mut anchor = None;
         let mut refused = Vec::new();
+        #[cfg(test)]
+        let mut refusal_errno = None;
         let mut watch_path = |path: &Path, mask| match watch(path, mask) {
             Ok(registered) => Some(registered),
             Err(error) => {
@@ -107,6 +120,10 @@ impl Registration {
                     && path.is_dir()
                 {
                     refused.push(path.to_path_buf());
+                    #[cfg(test)]
+                    if refusal_errno.is_none() {
+                        refusal_errno = error.raw_os_error();
+                    }
                 }
                 None
             }
@@ -144,6 +161,10 @@ impl Registration {
                 root: root_object,
                 stale,
                 refused,
+                #[cfg(test)]
+                generation: 0,
+                #[cfg(test)]
+                refusal_errno,
             },
         )
     }
@@ -169,11 +190,27 @@ impl Backend for Inotify {
 
     fn register(&mut self, root: &Path) -> (Plan, Registration) {
         let queue = self.queue.as_raw_fd();
-        Registration::register(root, |path, mask| watch(queue, path, mask))
+        let next = Registration::register(root, |path, mask| watch(queue, path, mask));
+        #[cfg(test)]
+        {
+            let (plan, mut registration) = next;
+            if self.probe.is_some() {
+                self.generation += 1;
+                registration.generation = self.generation;
+            }
+            (plan, registration)
+        }
+        #[cfg(not(test))]
+        next
     }
 
     fn current(&self, root: &Path, plan: &Plan, registration: &Registration) -> bool {
-        registration.current(root, plan)
+        let current = registration.current(root, plan);
+        #[cfg(test)]
+        if let Some(probe) = &self.probe {
+            probe.registration(plan, registration, current);
+        }
+        current
     }
 
     fn retire(&mut self, old: Registration, new: &Registration) {
@@ -240,6 +277,10 @@ impl Backend for Inotify {
     }
 
     fn classify(&self, raw: &Raw, registration: &Registration) -> Option<Wake> {
+        #[cfg(test)]
+        if let Some(probe) = &self.probe {
+            probe.raw(raw, registration);
+        }
         if raw.mask & libc::IN_Q_OVERFLOW != 0 {
             return Some(Wake::Overflow);
         }
@@ -259,6 +300,13 @@ impl Backend for Inotify {
 
     fn identity(&self, path: &Path) -> Option<Identity> {
         identity(path)
+    }
+
+    #[cfg(test)]
+    fn observe_report(&self, registration: &Registration, identity: Option<Identity>, moved: bool) {
+        if let Some(probe) = &self.probe {
+            probe.report(registration, identity, moved);
+        }
     }
 }
 
@@ -290,6 +338,7 @@ fn parse(bytes: &[u8], raws: &mut Vec<Raw>) {
 pub(crate) fn start(
     root: &Path,
     handler: Box<dyn FnMut() + Send>,
+    #[cfg(test)] probe: Option<probe::RootWatchProbe>,
 ) -> std::io::Result<ThreadedRootWatch> {
     // SAFETY: plain system call; the descriptor is owned below.
     let queue = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
@@ -307,7 +356,14 @@ pub(crate) fn start(
     let stop = Arc::new(unsafe { OwnedFd::from_raw_fd(stop) });
     let trigger = stop.clone();
     ThreadedRootWatch::start(
-        Inotify { queue, stop },
+        Inotify {
+            queue,
+            stop,
+            #[cfg(test)]
+            probe,
+            #[cfg(test)]
+            generation: 0,
+        },
         Box::new(move || {
             let one: u64 = 1;
             // SAFETY: writes the 8 bytes of `one` to the eventfd this watch owns.
