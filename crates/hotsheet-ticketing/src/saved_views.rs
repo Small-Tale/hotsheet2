@@ -533,6 +533,12 @@ fn compile_term(
             ids: Vec::new(),
         },
         Term::HasGroup => T::HasGroup,
+        // HS2-958JQ1: an id matches as given; a checkout adds the ids a title resolves to.
+        Term::Milestone(input) => T::Milestone {
+            ids: vec![input.clone()],
+            input,
+        },
+        Term::HasMilestone => T::HasMilestone,
         Term::Type(key) => T::Type(key),
         Term::Is(state) if state == "waiting-on-you" => T::WaitingOnYou,
         Term::Is(state) => T::Is(state.parse().map_err(|_| unsupported())?),
@@ -556,11 +562,7 @@ fn compile_term(
             }
         }
         Term::Text(text) => T::Text(text),
-        Term::HasCommit
-        | Term::Milestone(_)
-        | Term::HasMilestone
-        | Term::Due(_)
-        | Term::Overdue => return Err(unsupported()),
+        Term::HasCommit | Term::Due(_) | Term::Overdue => return Err(unsupported()),
     })
 }
 

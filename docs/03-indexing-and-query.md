@@ -860,12 +860,13 @@ query(filter, sort, text?, paging) -> TicketRow[]
   `saved_views::search_expression` compiles it into a `SearchExpression` of store-evaluable
   terms: tags, groups (a checkout also resolves registry ids), `type:`, every `is:` state
   including `waiting-on-you`, `has:group`, `has:attachment`, `has:media-annotation`,
-  `attachment:` globs, the lifecycle date bounds, and text.
+  `attachment:` globs, the lifecycle date bounds, `milestone:` and `has:milestone` (a
+  checkout resolves titles through its milestone registry; HS2-958JQ1), and text.
   - The SQLite index compiles the expression to one SQL condition before the page is cut.
     Text terms use the FTS prefix tokens of the `text` filter.
   - The file scan and provider pages evaluate the same expression in memory.
-  - `has:commit`, `milestone:`, `has:milestone`, `due:` and `is:overdue` are refused with
-    400 and code `search_expression_unsupported` (HS2-958JQ1).
+  - `has:commit`, `due:` and `is:overdue` are refused with 400 and code
+    `search_expression_unsupported` (HS2-95HEEQ).
 
   The expression's text, not its relative dates, binds the cursor fingerprint. A checkout
   page answering `expr` carries `expression_applied: true`. A host that predates the

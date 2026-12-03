@@ -1034,6 +1034,7 @@ pub fn filter_provider_ticket_page(
                     feedback_needed: ticket.feedback_needed,
                     tags: &ticket.tags,
                     group: ticket.group.as_deref(),
+                    milestone: ticket.milestone.as_deref(),
                     category: &ticket.category,
                     attachment_names: ticket
                         .attachments

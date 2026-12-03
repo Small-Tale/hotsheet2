@@ -227,6 +227,9 @@ fn merge_checkout_page(
         for (key, ids) in expression.group_terms_mut() {
             *ids = crate::routes::groups::filter_ids_for_checkout(state, reference, key)?;
         }
+        for (input, ids) in expression.milestone_terms_mut() {
+            *ids = crate::routes::milestones::search_term_ids(state, reference, input)?;
+        }
     }
     let sort = merge_query.sort;
     let descending = merge_query.descending;

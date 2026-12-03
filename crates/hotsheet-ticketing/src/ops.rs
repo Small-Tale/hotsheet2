@@ -663,6 +663,7 @@ pub fn search_subject<'a>(
         feedback_needed: t.feedback_needed(),
         tags: &t.tags,
         group: t.group.as_deref(),
+        milestone: t.milestone.as_deref(),
         category: &t.category,
         attachment_names: t.attachments.iter().map(|a| a.filename.as_str()).collect(),
         has_media_annotation: t.attachments.iter().any(|a| !a.annotations.is_empty()),

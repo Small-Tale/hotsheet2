@@ -6161,7 +6161,7 @@ filter (HS2-VGPV7R). `is:active` compares claim leases with the server's read ti
 (HS2-27QCGC). The search then reads bounded pages like any other, and sidebar counts read
 only matching pages. Each page counts as filtered only when it reports
 `expression_applied`. When a host refuses the expression (a client-only term such as
-`has:commit`, HS2-958JQ1) or predates `expr`, the client reads again without it and
+`has:commit`, HS2-95HEEQ) or predates `expr`, the client reads again without it and
 evaluates the expression over all candidate pages, as before.
 `type:bug` (alias `category:`) filters by ticket category. It completes the built-in
 categories plus any custom category on a loaded ticket, and composes with `is:` states

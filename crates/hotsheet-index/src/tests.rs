@@ -3458,6 +3458,10 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
         if title == "Blocked fix" {
             ticket.blocked_reason = Some("waits on a release".into());
         }
+        // HS2-958JQ1: two tickets in one milestone.
+        if matches!(title, "Login bug" | "Backlog idea") {
+            ticket.milestone = Some("01MILESTONE0000000000000001".into());
+        }
         store.write_ticket(&ticket).unwrap();
     }
     let index = Index::open_in_memory("s1").unwrap();
@@ -3482,6 +3486,12 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
         ("login OR cleanup", 2),
         ("created-after:2026-08-18 AND NOT is:archived", 5),
         ("created-before:2026-08-18 OR is:verified", 0),
+        (
+            "milestone:01MILESTONE0000000000000001 AND NOT is:backlog",
+            1,
+        ),
+        ("NOT has:milestone AND tag:ui", 1),
+        ("has:milestone OR is:archived", 3),
     ] {
         let indexed = index_ids(&index.query(&query(text)).unwrap());
         assert_eq!(indexed, ops_ids(&store, &query(text)), "{text}");
@@ -3498,12 +3508,7 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
         1,
         "the expression filters before the bounded page"
     );
-    for client_only in [
-        "has:commit OR tag:ui",
-        "milestone:alpha",
-        "NOT is:overdue",
-        "due:<7d",
-    ] {
+    for client_only in ["has:commit OR tag:ui", "NOT is:overdue", "due:<7d"] {
         assert!(
             search_expression(client_only, now).is_err(),
             "{client_only}"

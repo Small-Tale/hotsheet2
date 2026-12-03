@@ -111,6 +111,21 @@ pub(crate) fn resolve_list_filters(
     Ok(())
 }
 
+/// The milestone ids a `milestone:` search term names in a checkout (HS2-958JQ1): the input
+/// as an id, plus the ids its title resolves to through the registry.
+pub(crate) fn search_term_ids(
+    state: &AppState,
+    reference: &str,
+    input: &str,
+) -> Result<Vec<String>, ApiError> {
+    let registry = registry(state, reference)?;
+    let mut ids = project::filter_ids(Some(&registry), input);
+    if !ids.iter().any(|id| id == input.trim()) {
+        ids.push(input.trim().to_owned());
+    }
+    Ok(ids)
+}
+
 /// Every member of the checkout's milestones, read from its Git stores' indexes, with the
 /// stores themselves for writes. A store whose index cannot be read is named unavailable.
 fn members(

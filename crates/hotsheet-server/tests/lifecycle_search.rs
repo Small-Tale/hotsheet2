@@ -190,6 +190,7 @@ async fn hs2_27qcgc_boolean_expressions_filter_in_the_http_index() {
             .replace('(', "%28")
             .replace(')', "%29")
             .replace(':', "%3A")
+            .replace('<', "%3C")
     };
     let (status, body) = list(format!(
         "expr={}&limit=1",
@@ -208,6 +209,13 @@ async fn hs2_27qcgc_boolean_expressions_filter_in_the_http_index() {
     assert_eq!(body[0]["title"], "Synthetic cleanup");
 
     let (status, body) = list(format!("expr={}", encode("has:commit OR tag:ui"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "search_expression_unsupported", "{body}");
+    // HS2-958JQ1: milestone terms run server-side; due dates are still the client's.
+    let (status, body) = list(format!("expr={}", encode("NOT has:milestone AND tag:ui"))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.as_array().unwrap().len(), 2);
+    let (status, body) = list(format!("expr={}", encode("due:<7d OR tag:ui"))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["code"], "search_expression_unsupported", "{body}");
 }

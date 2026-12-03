@@ -1815,6 +1815,18 @@ fn expression_sql(
                 format!("(t.group_key IS NOT NULL AND t.group_key IN ({placeholders}))")
             }
             T::HasGroup => "t.group_key IS NOT NULL".into(),
+            T::Milestone { ids, .. } => {
+                if ids.is_empty() {
+                    "0".into()
+                } else {
+                    let placeholders = vec!["?"; ids.len()].join(",");
+                    for id in ids {
+                        args.push(Box::new(id.clone()));
+                    }
+                    format!("t.milestone_id IN ({placeholders})")
+                }
+            }
+            T::HasMilestone => "t.milestone_id IS NOT NULL".into(),
             T::Type(key) => {
                 args.push(Box::new(key.clone()));
                 "lower(replace(replace(t.category,' ','_'),'-','_')) = ?".into()

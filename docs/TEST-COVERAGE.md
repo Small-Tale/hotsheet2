@@ -723,6 +723,8 @@ typed locator.
 
 HS2-G94TFP fixes the WebKit native-modality focus assertion in `tests/ticket-reader-stack.spec.ts`. Containment now means that no page element outside the reader is focused; focus may leave the document for the browser chrome, as WebKit on macOS does on Shift+Tab from the heading because its default keyboard model skips buttons. The test passed 10/10 in WebKit and 3/3 in Chromium with retries off.
 
+HS2-958JQ1 evaluates `milestone:` and `has:milestone` in the server expression. Checkouts resolve titles through the milestone registry. The HS2-27QCGC index parity test adds three milestone expressions, and `lifecycle_search.rs` checks that `NOT has:milestone AND tag:ui` runs over HTTP while `due:` is still refused.
+
 HS2-3VCGG1 moves the TypeScript program build out of the first typed `src/` lint proof in `src/eslint-policy.test.ts`, into the block's shared `beforeAll`. That setup has an explicit 30 s budget, the same as each case. Measured before the change: "HS2-K5E2KF rejects imports of the trailing-task implementation" took 3.2 s idle and 4.8 s under 10 CPU burners, almost all program construction, while the next `src/` proof took 0.2 s. After it: 0.14–0.22 s, idle and loaded. Each proof still runs its own real `lintText`.
 
 HS2-RK20BH makes `tests/ticket-creator-visual.spec.ts` sample a row's surface alpha only from a connected node. A detached row has no computed background, and the canvas then keeps its default opaque black (alpha 255), which is the failure seen after the return to wide. The sampler re-resolves the row until it is connected. The spec passed 8/8 alone and 16/16 alongside the creator-search spec under 6 CPU burners, retries off.
