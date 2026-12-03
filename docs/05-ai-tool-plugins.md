@@ -1258,21 +1258,27 @@ install --server <bundled hotsheet-server>` before it starts the local bridge. T
     can leave a private 0600 capture file in the per-user broker socket directory;
     inspect and remove it locally during crash recovery. Commands,
     environments, and this diagnostic are not sent to telemetry. A healthy Pong still
-    succeeds even if this launch's contender exited; startup
-    does not change ownership. The intermittent historical failure's cause remains tracked
-    separately in HS2-2ETGGC.
+    succeeds even if this launch's contender exited; startup preserves ownership.
     The readiness window follows the spawned broker (HS2-KCM23W), at server startup and when
     a request restarts an idle broker: every start gets the 2 s grace window (40 probes,
-    50 ms apart); after it the server keeps waiting only while the spawned process is still
-    running, up to a 30 s ceiling, because the first launch of a newly installed or copied
+    50 ms apart). A still-running process can be waited on up to a 30 s ceiling,
+    because the first launch of a newly installed or copied
     executable on macOS can wait more than 3.5 s in the host's assessment queue
-    (HS2-04D6DW). A broker process that has exited while nothing owns its socket fails at
-    once instead of waiting out the window; an exited contender whose socket another broker
-    owns keeps the grace window so it can still adopt that winner. A contender that exited
-    because another process holds the broker lock (WouldBlock) is followed like a running one
-    up to the 30 s ceiling, since that holder may still bind; the failure text then says that
-    another process held the lock (HS2-2ETGGC). A relayed broker's state
-    is read with a signal-0 probe. The failure text also names the elapsed wait.
+    (HS2-04D6DW). For request restarts, a confirmed held lock keeps the same ceiling
+    available after an ordinary exit or a typed ownership-contention exit. The
+    async restart can adopt that owner if it binds and reports the observed lock on
+    failure (HS2-2ETGGC). A relayed broker's process state is read with a signal-0
+    probe. The failure text also names the elapsed wait.
+    During synchronous server startup, a confirmed held owner lock lets the server
+    adopt a delayed healthy broker within that same ceiling (HS2-2ETGGC). If the
+    dedicated or self-hosted contender exits specifically after losing the ownership
+    lock, the next missing or refused socket with a free lock permits one successor
+    under the original deadline. With a relayed contender, recovery requires an
+    observed held-to-free transition and process exit. Other child exits with a free
+    absent socket still fail promptly. Starting or adopting a successor preserves
+    the existing socket namespace and the old owner's cleanup rights. Successor
+    spawning during request restart and relayed exits without observed ownership
+    are investigated under HS2-V8M8YB.
 - Environment scrubbing (drop tool-marker vars like `TSX_*`/`npm_*`, plus the host's `HOT_SHEET_*` build pins, that leak into
   child shells — HS1 §22.13.1). Every launched process also drops the inherited
   repository-locating git variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, …;

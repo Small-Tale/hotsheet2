@@ -3,8 +3,9 @@
 //! Real detached server/broker startup with a home longer than AF_UNIX permits.
 
 use std::fs;
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -138,6 +139,47 @@ impl Drop for SocketFiles {
         let _ = fs::remove_file(&self.0);
         let _ = fs::remove_file(self.0.with_extension("lock"));
         let _ = fs::remove_file(self.0.with_extension("namespace.lock"));
+    }
+}
+
+#[test]
+fn hs2_2etggc_both_broker_entrypoints_report_exact_lock_contention() {
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = root.path().join("held.sock");
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(socket.with_extension("lock"))
+        .unwrap();
+    // SAFETY: this fixture owns the lock descriptor for both subprocesses' entire lifetime.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    let mut dedicated = Command::new(workspace_bin::path("hotsheet-terminal-broker"));
+    dedicated.arg(&socket).arg("synthetic");
+    let mut self_hosted = Command::new(workspace_bin::path("hotsheet-server"));
+    self_hosted
+        .arg("--terminal-broker-process")
+        .arg(&socket)
+        .args(["--terminal-broker-project", "synthetic"]);
+    for mut command in [dedicated, self_hosted] {
+        let output = command
+            .env("HOTSHEET_HOME", root.path())
+            .env("HOTSHEET_NATIVE_SECRETS", "deny")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            output.status.code(),
+            Some(hotsheet_terminals::broker::BROKER_OWNERSHIP_CONTENDED_EXIT),
+            "{stderr}"
+        );
+        assert!(stderr.contains("broker ownership lock is held"), "{stderr}");
+        assert!(!socket.exists());
     }
 }
 

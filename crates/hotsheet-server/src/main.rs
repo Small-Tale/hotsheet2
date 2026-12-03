@@ -229,7 +229,7 @@ async fn main() -> Result<()> {
 
     if let Some(socket) = cli.terminal_broker_process.as_ref() {
         let project = cli.terminal_broker_project.clone().unwrap_or_default();
-        return Ok(hotsheet_terminals::run_broker_process(socket, project).await?);
+        return Ok(hotsheet_terminals::broker::run_broker_entrypoint(socket, project).await?);
     }
 
     if let Some(socket) = cli.terminal_launch_relay.as_ref() {

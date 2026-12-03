@@ -302,6 +302,18 @@ pub(crate) struct SocketOwnership {
     _lock: File,
 }
 
+/// Exact contention at the broker's ownership lock, as opposed to a socket I/O error.
+#[derive(Debug)]
+pub(crate) struct OwnershipContended(io::Error);
+
+impl std::fmt::Display for OwnershipContended {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "broker ownership lock is held: {}", self.0)
+    }
+}
+
+impl std::error::Error for OwnershipContended {}
+
 /// Validate the platform address length and prepare its private parent before spawning.
 pub fn prepare_parent(socket: &Path) -> io::Result<()> {
     std::os::unix::net::SocketAddr::from_pathname(socket).map_err(|error| {
@@ -327,7 +339,12 @@ pub(crate) fn bind(socket: &Path) -> io::Result<(UnixListener, SocketOwnership)>
     let lock = open_lock(socket)?;
     // SAFETY: lock owns a valid descriptor for the lifetime of the returned guard.
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        return Err(if error.kind() == io::ErrorKind::WouldBlock {
+            io::Error::new(error.kind(), OwnershipContended(error))
+        } else {
+            error
+        });
     }
     match fs::symlink_metadata(socket) {
         Ok(_) => {

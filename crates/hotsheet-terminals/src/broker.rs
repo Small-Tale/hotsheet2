@@ -419,6 +419,28 @@ pub async fn run_broker_process(
     Ok(())
 }
 
+/// A detached broker child lost the advisory ownership lock before binding.
+#[cfg(unix)]
+pub const BROKER_OWNERSHIP_CONTENDED_EXIT: i32 = 86;
+
+/// Keep the same process exit contract in the dedicated and self-hosted broker entry points.
+pub async fn run_broker_entrypoint(
+    socket: impl AsRef<Path>,
+    project: String,
+) -> std::io::Result<()> {
+    let result = run_broker_process(socket, project).await;
+    #[cfg(unix)]
+    if let Err(error) = &result
+        && error
+            .get_ref()
+            .is_some_and(|inner| inner.is::<crate::broker_socket::OwnershipContended>())
+    {
+        eprintln!("Error: {error}");
+        std::process::exit(BROKER_OWNERSHIP_CONTENDED_EXIT);
+    }
+    result
+}
+
 #[cfg(unix)]
 fn disconnect_startup_stderr() -> std::io::Result<()> {
     use std::os::fd::AsRawFd;

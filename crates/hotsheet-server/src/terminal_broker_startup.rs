@@ -43,6 +43,7 @@ pub(super) const BROKER_STARTUP: StartupWindow = StartupWindow {
 pub(super) enum ContenderState {
     Running(String),
     Exited(String),
+    OwnershipContended(String),
     /// The state cannot be read (no process to observe, or `wait` failed): grace window only.
     Unknown(String),
 }
@@ -50,7 +51,10 @@ pub(super) enum ContenderState {
 impl ContenderState {
     pub(super) fn describe(&self) -> &str {
         match self {
-            Self::Running(text) | Self::Exited(text) | Self::Unknown(text) => text,
+            Self::Running(text)
+            | Self::Exited(text)
+            | Self::OwnershipContended(text)
+            | Self::Unknown(text) => text,
         }
     }
 }
@@ -79,10 +83,12 @@ pub(super) fn keep_waiting(
 ) -> bool {
     match contender {
         // The process is gone and nobody owns the socket: nothing can still come up.
-        ContenderState::Exited(_) if absent => false,
+        ContenderState::Exited(_) | ContenderState::OwnershipContended(_) if absent => false,
         _ if attempts < window.grace_attempts => true,
         ContenderState::Running(_) => elapsed < window.ceiling,
-        ContenderState::Exited(_) | ContenderState::Unknown(_) => false,
+        ContenderState::Exited(_)
+        | ContenderState::OwnershipContended(_)
+        | ContenderState::Unknown(_) => false,
     }
 }
 

@@ -4361,6 +4361,10 @@ private-directory removal, and preservation of the unexpected exception.
 
 ### Detached broker startup follows the spawned process (HS2-KCM23W)
 
+- HS2-2ETGGC: `crates/hotsheet-server/src/terminal_broker_startup_tests.rs # hs2_2etggc_*` uses privately held advisory locks, a detached contender with the exact ownership exit, and a Unix peer answering Pong to cover a delayed owner, one successor after diagnosed contention and a fresh free socket, and the original deadline and one-successor cap.
+- `crates/hotsheet-server/tests/broker_startup.rs # hs2_2etggc_both_broker_entrypoints_report_exact_lock_contention` runs the dedicated and hidden self-hosted broker entry points against the same held lock, checks the exact process status and diagnostic, and verifies that the contender did not create a socket.
+- `crates/hotsheet-server/src/terminal_broker_startup_tests.rs # hs2_2etggc_async_restart_adopts_a_late_owner_after_a_typed_contention_exit` checks that the shipped request restart still adopts an owner after a typed lock-loss exit. The owner waits for the grace-probe boundary before binding, then answers the actual broker Ping.
+
 - Behavior: a broker that is still running is waited for past the 2 s grace window up to a 30 s ceiling, at server startup and on a request-driven restart; an exited broker with an absent socket fails at once; an exited contender whose socket another broker owns keeps only the grace window.
 - Unit: `crates/hotsheet-server/src/terminal_broker_startup.rs # hs2_kcm23w_*` pins the wait decision for running, exited and unobservable contenders and the ceiling against the measured 3.6 s first launch.
 - Unit/real process: `crates/hotsheet-server/src/terminal_broker_startup_tests.rs # hs2_kcm23w_a_live_broker_that_binds_after_two_seconds_is_adopted, hs2_kcm23w_an_exited_broker_fails_without_waiting_out_the_window, hs2_kcm23w_a_live_broker_that_never_binds_fails_at_the_ceiling, hs2_kcm23w_a_restart_adopts_a_live_broker_that_binds_after_two_seconds, hs2_kcm23w_a_restart_whose_broker_exited_fails_fast` drive a live or exited synthetic child with a socket bound 2.5 s late, never bound, or absent.

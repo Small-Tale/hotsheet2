@@ -11,7 +11,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
+use hotsheet_terminals::broker::BROKER_OWNERSHIP_CONTENDED_EXIT;
 use hotsheet_terminals::{
     BrokerClient, BrokerIdentity, BrokerRequest, BrokerResponse, BrokerTermInfo,
 };
@@ -59,42 +61,27 @@ impl TerminalBroker {
         let project = hotsheet_tls::project_id(store_path);
         let socket = Self::socket_for(&project)?;
 
-        let spawned = match is_live(&socket) {
+        let started = Instant::now();
+        let adopt = match is_live(&socket) {
             // HS2-H0WFJG: an idle broker from another build is handed over to this server's
             // build; a broker hosting terminals is always adopted, never restarted.
-            Ok(true) if !hand_off_other_build(&socket, &own_broker_build()) => {
-                warn_on_dead_namespace(&socket, "adopted");
-                return Ok(Self {
-                    socket,
-                    project,
-                    restart: Arc::new(tokio::sync::Mutex::new(())),
-                    legacy_list_only: Arc::default(),
-                });
-            }
-            Ok(_) => {
-                if hotsheet_terminals::bootstrap::probe().is_dead() {
-                    tracing::warn!(
-                        "this server's macOS bootstrap namespace is dead; a terminal broker it \
-                         spawns directly will inherit it (HS2-CY01TZ). The desktop-session launch \
-                         relay avoids that when installed (HS2-HYF56Y); otherwise relaunch Hot \
-                         Sheet from the Dock or Finder"
-                    );
-                }
-                spawn_broker(&socket, &project)?
-            }
+            Ok(true) => !hand_off_other_build(&socket, &own_broker_build()),
+            Ok(false) => false,
+            Err(error) if owner_pending(&error) => wait_for_owner(&socket, started)?,
             Err(error) => return Err(error.into()),
         };
-        let mut spawned = spawned;
-        match &mut spawned {
-            SpawnedBroker::Direct { child, stderr } => {
-                let pid = child.id();
-                wait_for_startup(&socket, pid, "spawned", BROKER_STARTUP, || {
-                    child_state_with_stderr(child, stderr.path())
-                })?;
+        if !adopt {
+            if hotsheet_terminals::bootstrap::probe().is_dead() {
+                tracing::warn!(
+                    "this server's macOS bootstrap namespace is dead; a terminal broker it \
+                     spawns directly will inherit it (HS2-CY01TZ). The desktop-session launch \
+                     relay avoids that when installed (HS2-HYF56Y); otherwise relaunch Hot \
+                     Sheet from the Dock or Finder"
+                );
             }
-            SpawnedBroker::Relayed { pid } => wait_for_relayed_startup(&socket, *pid)?,
+            start_blocking_broker(&socket, started, || spawn_broker(&socket, &project))?;
         }
-        warn_on_dead_namespace(&socket, "spawned");
+        warn_on_dead_namespace(&socket, if adopt { "adopted" } else { "spawned" });
         Ok(Self {
             socket,
             project,
@@ -212,10 +199,12 @@ impl TerminalBroker {
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
             ) && matches!(lock, Ok(false));
             let mut state = contender.state();
-            // HS2-2ETGGC: a broker that lost the socket lock to another process exits at once
-            // with WouldBlock. That holder may still bind, so follow it as a running contender up
-            // to the startup ceiling instead of failing after the grace window.
-            if let (ContenderState::Exited(reason), Ok(true)) = (&state, &lock) {
+            // HS2-2ETGGC: a confirmed owner may still bind after a contender exits.
+            if let (
+                ContenderState::Exited(reason) | ContenderState::OwnershipContended(reason),
+                Ok(true),
+            ) = (&state, &lock)
+            {
                 foreign_lock = true;
                 state = ContenderState::Running(format!(
                     "{reason}; another process holds the broker lock"
@@ -256,8 +245,9 @@ fn child_state_with_stderr(
     stderr_path: &Path,
 ) -> ContenderState {
     let state = tracked_child_state(child);
+    let contended = matches!(state, ContenderState::OwnershipContended(_));
     match state {
-        ContenderState::Exited(reason) => {
+        ContenderState::Exited(reason) | ContenderState::OwnershipContended(reason) => {
             use std::io::Read;
             let stderr = std::fs::File::open(stderr_path)
                 .and_then(|file| {
@@ -272,10 +262,15 @@ fn child_state_with_stderr(
                 .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
                 .collect::<String>();
             let stderr = stderr.trim();
-            if stderr.is_empty() {
-                ContenderState::Exited(reason)
+            let message = if stderr.is_empty() {
+                reason
             } else {
-                ContenderState::Exited(format!("{reason}; broker stderr: {stderr}"))
+                format!("{reason}; broker stderr: {stderr}")
+            };
+            if contended {
+                ContenderState::OwnershipContended(message)
+            } else {
+                ContenderState::Exited(message)
             }
         }
         state => state,
@@ -293,14 +288,6 @@ fn wait_for_broker_startup(
     })
 }
 
-/// A relayed broker is the relay's child, not this server's (HS2-HYF56Y); its state is read
-/// with a signal-0 probe instead of `wait`.
-fn wait_for_relayed_startup(socket: &Path, pid: u32) -> anyhow::Result<()> {
-    wait_for_startup(socket, pid, "relayed", BROKER_STARTUP, || {
-        relayed_state(pid)
-    })
-}
-
 fn relayed_state(pid: u32) -> ContenderState {
     // SAFETY: signal 0 only checks that the pid exists; nothing is delivered.
     if pid <= i32::MAX as u32 && unsafe { libc::kill(pid as i32, 0) } == 0 {
@@ -310,34 +297,131 @@ fn relayed_state(pid: u32) -> ContenderState {
     }
 }
 
-/// Probe until the broker answers Ping, following the started process (HS2-KCM23W). A
-/// healthy socket is adopted before the process is consulted, so an exited contender still
-/// adopts another healthy broker (HS2-C8J6WS).
+/// Observe a positively owned but not-yet-serving socket before starting another contender.
+fn wait_for_owner(socket: &Path, started: Instant) -> std::io::Result<bool> {
+    while started.elapsed() < BROKER_STARTUP.ceiling {
+        match is_live(socket) {
+            Err(error) if owner_pending(&error) => std::thread::sleep(STARTUP_POLL),
+            result => return result,
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        format!(
+            "terminal broker owner did not become ready on {}",
+            socket.display()
+        ),
+    ))
+}
+
+fn start_blocking_broker(
+    socket: &Path,
+    started: Instant,
+    mut spawn: impl FnMut() -> std::io::Result<SpawnedBroker>,
+) -> anyhow::Result<()> {
+    let mut successor_allowed = true;
+    loop {
+        if started.elapsed() >= BROKER_STARTUP.ceiling {
+            anyhow::bail!(
+                "terminal broker startup deadline expired on {}",
+                socket.display()
+            );
+        }
+        let mut contender = spawn()?;
+        let (pid, relayed) = match &contender {
+            SpawnedBroker::Direct { child, .. } => (child.id(), false),
+            SpawnedBroker::Relayed { pid } => (*pid, true),
+        };
+        let attempt = BlockingStartupAttempt {
+            started,
+            window: BROKER_STARTUP,
+            pid,
+            relayed,
+            successor_allowed,
+        };
+        match observe_blocking_startup(socket, attempt, || contender.state())? {
+            StartupProgress::Ready => return Ok(()),
+            StartupProgress::NeedsSuccessor => successor_allowed = false,
+        }
+    }
+}
+
+struct BlockingStartupAttempt {
+    started: Instant,
+    window: StartupWindow,
+    pid: u32,
+    relayed: bool,
+    successor_allowed: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum StartupProgress {
+    Ready,
+    NeedsSuccessor,
+}
+
+#[cfg(test)]
 fn wait_for_startup(
     socket: &Path,
     pid: u32,
     how: &str,
     window: StartupWindow,
-    mut state: impl FnMut() -> ContenderState,
+    state: impl FnMut() -> ContenderState,
 ) -> anyhow::Result<()> {
-    let started = std::time::Instant::now();
+    let attempt = BlockingStartupAttempt {
+        started: Instant::now(),
+        window,
+        pid,
+        relayed: how == "relayed",
+        successor_allowed: false,
+    };
+    observe_blocking_startup(socket, attempt, state).map(|_| ())
+}
+
+/// Keep the same startup ceiling across both contenders. A known owner can still become
+/// healthy after the original grace probes. An unrelated child exit still fails promptly.
+fn observe_blocking_startup(
+    socket: &Path,
+    attempt: BlockingStartupAttempt,
+    mut state: impl FnMut() -> ContenderState,
+) -> anyhow::Result<StartupProgress> {
     let mut attempts = 0;
+    let mut saw_owner = false;
     loop {
-        let (last_probe, absent) = match is_live(socket) {
-            Ok(true) => return Ok(()),
-            Ok(false) => ("absent".to_owned(), true),
+        let (last_probe, absent, held) = match is_live(socket) {
+            Ok(true) => return Ok(StartupProgress::Ready),
+            Ok(false) => ("absent".to_owned(), true, false),
             Err(error) => (
                 format!("{:?} (os error {:?})", error.kind(), error.raw_os_error()),
                 false,
+                owner_pending(&error),
             ),
         };
+        saw_owner |= held;
         attempts += 1;
         let contender = state();
-        if !keep_waiting(window, attempts, started.elapsed(), &contender, absent) {
+        let elapsed = attempt.started.elapsed();
+        let before_ceiling = elapsed < attempt.window.ceiling;
+        // The relay owns its child's wait status. Recover only ownership transitions
+        // that this process positively witnessed when that status is unavailable.
+        let contended = matches!(contender, ContenderState::OwnershipContended(_))
+            || (attempt.relayed && saw_owner && matches!(contender, ContenderState::Exited(_)));
+        if contended && absent && attempt.successor_allowed && before_ceiling {
+            return Ok(StartupProgress::NeedsSuccessor);
+        }
+        let wait_again = before_ceiling
+            && (held || keep_waiting(attempt.window, attempts, elapsed, &contender, absent));
+        if !wait_again {
+            let how = if attempt.relayed {
+                "relayed"
+            } else {
+                "spawned"
+            };
+            let pid = attempt.pid;
             anyhow::bail!(
                 "terminal broker did not come up on {} after {} ms ({how} pid {pid}; {}; last probe: {last_probe})",
                 socket.display(),
-                started.elapsed().as_millis(),
+                elapsed.as_millis(),
                 contender.describe()
             );
         }
@@ -347,6 +431,9 @@ fn wait_for_startup(
 
 fn tracked_child_state(child: &mut impl hotsheet_process_journal::ObservedChild) -> ContenderState {
     match child.try_wait() {
+        Ok(Some(status)) if status.code() == Some(BROKER_OWNERSHIP_CONTENDED_EXIT) => {
+            ContenderState::OwnershipContended(format!("child lost broker ownership: {status}"))
+        }
         Ok(Some(status)) => ContenderState::Exited(format!("child exited: {status}")),
         Ok(None) => ContenderState::Running("child still running".to_owned()),
         Err(error) => ContenderState::Unknown(format!(
@@ -508,7 +595,25 @@ fn hand_off_other_build(socket: &Path, own: &BrokerBuild) -> bool {
     false
 }
 
-/// A missing/refused socket is confirmed absent. Connect timeout, permission errors,
+#[derive(Debug)]
+struct PendingOwner;
+
+impl std::fmt::Display for PendingOwner {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("broker owns its socket but is not accepting connections")
+    }
+}
+
+impl std::error::Error for PendingOwner {}
+
+fn owner_pending(error: &std::io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<PendingOwner>())
+}
+
+/// A missing/refused socket is confirmed absent only once the owner lock is free.
+/// Connect timeout, permission errors,
 /// and an accepting but unresponsive listener remain uncertain (HS2-YDD60V).
 fn is_live(socket: &Path) -> std::io::Result<bool> {
     use std::io::{BufRead, Write};
@@ -523,7 +628,7 @@ fn is_live(socket: &Path) -> std::io::Result<bool> {
             if hotsheet_terminals::broker_socket::owner_lock_held(socket)? {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::WouldBlock,
-                    "broker owns its socket but is not accepting connections",
+                    PendingOwner,
                 ));
             }
             return Ok(false);

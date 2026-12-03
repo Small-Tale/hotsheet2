@@ -5,10 +5,14 @@
 
 use super::startup::{ContenderState, StartupContender, StartupWindow};
 use super::{
-    BrokerResponse, SpawnedBroker, TerminalBroker, child_state_with_stderr, tracked_child_state,
+    BlockingStartupAttempt, BrokerResponse, SpawnedBroker, StartupProgress, TerminalBroker,
+    child_state_with_stderr, observe_blocking_startup, start_blocking_broker, tracked_child_state,
     wait_for_broker_startup, wait_for_startup,
 };
+use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -218,28 +222,135 @@ fn hs2_c8j6ws_exited_contender_still_adopts_a_healthy_winner() {
 #[test]
 fn hs2_c8j6ws_accepting_non_pong_retains_probe_kind_and_all_attempts() {
     let home = tempfile::tempdir_in("/tmp").unwrap();
-    let mut command = hotsheet_ticketing::git::launch("/bin/cat");
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut child = HeldChild(fixture_child(home.path(), &mut command));
     let peer = Peer::bind(home.path().join("non-pong.sock"), false);
-    // The grace window alone: a live child is otherwise waited for up to the ceiling.
+    // Let a dead contender use the original grace probes against a listening non-Pong peer.
+    let mut child = exited_child(home.path());
     let window = StartupWindow {
         grace_attempts: 40,
-        ceiling: Duration::ZERO,
+        ceiling: Duration::from_secs(10),
     };
-    let pid = child.0.id();
+    let pid = child.id();
     let error = wait_for_startup(&peer.path, pid, "spawned", window, || {
-        tracked_child_state(&mut child.0)
+        tracked_child_state(&mut child)
     })
     .unwrap_err()
     .to_string();
     assert!(error.contains("last probe: InvalidData"), "{error}");
     assert!(error.contains("os error None"), "{error}");
-    assert!(error.contains("child still running"), "{error}");
+    assert!(error.contains("child exited: exit status: 17"), "{error}");
     assert_eq!(peer.probes.load(Ordering::SeqCst), 40);
+}
+
+fn private_owner_lock(socket: &Path) -> File {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(socket.with_extension("lock"))
+        .unwrap();
+    // SAFETY: this fixture owns the descriptor and keeps it alive until it releases the lock.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    lock
+}
+
+fn contended_child(home: &Path) -> SpawnedBroker {
+    let stderr = tempfile::NamedTempFile::new_in(home).unwrap();
+    let mut command = hotsheet_ticketing::git::launch("/bin/sh");
+    command.args([
+        "-c",
+        &format!("exit {}", super::BROKER_OWNERSHIP_CONTENDED_EXIT),
+    ]);
+    let mut child = hotsheet_process_journal::LaunchContext {
+        journal: hotsheet_process_journal::ProcessJournal::at(home),
+        supervisor: "startup-diagnostic-test",
+        purpose: hotsheet_process_journal::Purpose::BrokerSupervisor,
+        project_id: Some("synthetic".into()),
+        session_id: None,
+        binary_revision: None,
+    }
+    .spawn_detached_with_stderr_file(&mut command, stderr.path())
+    .unwrap();
+    assert_eq!(
+        child.wait().unwrap().code(),
+        Some(super::BROKER_OWNERSHIP_CONTENDED_EXIT)
+    );
+    SpawnedBroker::Direct { child, stderr }
+}
+
+#[test]
+fn hs2_2etggc_a_lost_bind_retries_once_when_the_lock_is_free_and_socket_absent() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = home.path().join("retry.sock");
+    drop(private_owner_lock(&socket));
+    let mut launches = 0;
+    let mut winning_peer = None;
+    start_blocking_broker(&socket, Instant::now(), || {
+        launches += 1;
+        if launches == 2 {
+            winning_peer = Some(Peer::bind(socket.clone(), true));
+        }
+        Ok(contended_child(home.path()))
+    })
+    .unwrap();
+    assert_eq!(launches, 2);
+    assert_eq!(winning_peer.unwrap().probes.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn hs2_2etggc_an_exited_contender_adopts_the_delayed_lock_holder() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = home.path().join("winner.sock");
+    let _owner = private_owner_lock(&socket);
+    let mut probes = 0;
+    let mut peer = None;
+    let attempt = BlockingStartupAttempt {
+        started: Instant::now(),
+        window: StartupWindow {
+            grace_attempts: 1,
+            ceiling: Duration::from_secs(4),
+        },
+        pid: 123,
+        relayed: false,
+        successor_allowed: true,
+    };
+    let outcome = observe_blocking_startup(&socket, attempt, || {
+        probes += 1;
+        if probes == 2 {
+            peer = Some(Peer::bind(socket.clone(), true));
+        }
+        ContenderState::OwnershipContended("synthetic contention".into())
+    })
+    .unwrap();
+    assert_eq!(outcome, StartupProgress::Ready);
+    assert_eq!(probes, 2);
+    assert_eq!(peer.unwrap().probes.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn hs2_2etggc_a_second_lost_bind_and_an_expired_attempt_do_not_start_another_broker() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = home.path().join("never.sock");
+    let mut launches = 0;
+    let error = start_blocking_broker(&socket, Instant::now(), || {
+        launches += 1;
+        Ok(contended_child(home.path()))
+    })
+    .unwrap_err()
+    .to_string();
+    assert_eq!(launches, 2);
+    assert!(error.contains("child lost broker ownership"), "{error}");
+    assert!(error.contains("last probe: absent"), "{error}");
+
+    start_blocking_broker(
+        &socket,
+        Instant::now() - super::BROKER_STARTUP.ceiling,
+        || panic!("expired startup attempted to spawn a broker"),
+    )
+    .unwrap_err();
 }
 
 fn live_child(home: &Path) -> HeldChild {
@@ -367,33 +478,13 @@ async fn hs2_kcm23w_a_restart_whose_broker_exited_fails_fast() {
     assert!(error.contains("child exited: exit status: 17"), "{error}");
 }
 
-/// Hold `<socket>.lock` the way another broker process does (HS2-2ETGGC).
-fn hold_broker_lock(socket: &Path) -> std::fs::File {
-    use std::os::fd::AsRawFd;
-    use std::os::unix::fs::OpenOptionsExt;
-    let lock = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(socket.with_extension("lock"))
-        .unwrap();
-    // SAFETY: lock owns a valid descriptor for the lifetime of the returned file.
-    assert_eq!(
-        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
-    lock
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hs2_2etggc_an_exited_contender_follows_a_lock_holder_that_binds_late() {
     // Main CI saw the spawned broker exit with WouldBlock while another process held the broker
     // lock. That holder may still bind after the 2 s grace window, so it is adopted, not refused.
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let socket = home.path().join("held.sock");
-    let lock = hold_broker_lock(&socket);
+    let lock = private_owner_lock(&socket);
     let broker = TerminalBroker::at(&socket, "proj");
     let bind_at = socket.clone();
     let contender_home = home.path().to_owned();
@@ -423,4 +514,58 @@ async fn hs2_2etggc_an_exited_contender_follows_a_lock_holder_that_binds_late() 
         BrokerResponse::Pong
     ));
     drop(lock);
+}
+
+struct ContenderWithGraceSignal {
+    child: SpawnedBroker,
+    probes: u32,
+    grace: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl StartupContender for ContenderWithGraceSignal {
+    fn state(&mut self) -> ContenderState {
+        self.probes += 1;
+        if self.probes == super::startup::GRACE_ATTEMPTS {
+            self.grace.take().unwrap().send(()).unwrap();
+        }
+        self.child.state()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_2etggc_async_restart_adopts_a_late_owner_after_a_typed_contention_exit() {
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = home.path().join("typed-held.sock");
+    let _owner = private_owner_lock(&socket);
+    let broker = TerminalBroker::at(&socket, "proj");
+    let (grace, elapsed) = tokio::sync::oneshot::channel();
+    let holder = tokio::spawn(async move {
+        // Bind only after the actual async loop has failed all its grace probes.
+        elapsed.await.unwrap();
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        hotsheet_terminals::serve_broker(
+            listener,
+            "proj".into(),
+            Arc::new(hotsheet_terminals::TerminalManager::new()),
+        )
+        .await;
+    });
+    let mut client = broker
+        .connect_or_restart(|| {
+            Ok(ContenderWithGraceSignal {
+                child: contended_child(home.path()),
+                probes: 0,
+                grace: Some(grace),
+            })
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        client
+            .request(&hotsheet_terminals::BrokerRequest::Ping)
+            .await
+            .unwrap(),
+        BrokerResponse::Pong
+    ));
+    holder.abort();
 }

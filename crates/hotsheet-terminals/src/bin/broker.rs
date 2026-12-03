@@ -9,7 +9,7 @@
 //! empty idle grace expires. The server spawns/discovers this per project and routes its
 //! `/terminals` ops here.
 
-use hotsheet_terminals::run_broker_process;
+use hotsheet_terminals::broker::run_broker_entrypoint;
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
@@ -21,5 +21,5 @@ async fn main() -> std::io::Result<()> {
     let project = args.next().unwrap_or_default();
 
     eprintln!("hotsheet-terminal-broker: serving project '{project}' on {socket}");
-    run_broker_process(socket, project).await
+    run_broker_entrypoint(socket, project).await
 }
