@@ -10,8 +10,8 @@ use hotsheet_sync::paths::canonicalize;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    CompletionError, CompletionReceipt, CompletionRequest, CompletionStore, reservation_ref,
-    valid_oid,
+    CompletionError, CompletionReceipt, CompletionRequest, CompletionStore, GithubCodeOrigin,
+    GithubRun, PublicationCheck, publication, reservation_ref, valid_oid,
 };
 use crate::actor::{self, MutationActor};
 use crate::checkouts::Checkout;
@@ -102,6 +102,7 @@ pub struct SerialCompletion<'a> {
     gate: &'a TicketGate,
     ticket: Ulid,
     store_identity: &'a str,
+    checkout_root: &'a str,
 }
 
 impl<'a> SerialCompletion<'a> {
@@ -136,7 +137,29 @@ impl<'a> SerialCompletion<'a> {
             gate,
             ticket,
             store_identity,
+            checkout_root: &checkout.root,
         })
+    }
+
+    /// Read the exact remote publication, immutable intent and provider verdict.
+    /// This does not reserve the claim or change the ticket or either remote.
+    pub fn verify_publication(
+        &self,
+        code: &GithubCodeOrigin,
+        check: &PublicationCheck<'_>,
+        provider: impl FnOnce(&str, u64) -> Result<GithubRun, SerialCompletionError>,
+    ) -> Result<PublicationEvidence, SerialCompletionError> {
+        code.require_checkout_root(self.checkout_root)?;
+        let (ticket_base, _) = self.current_ticket()?;
+        publication::verify(
+            &self.store,
+            self.ticket,
+            self.store_identity,
+            &ticket_base,
+            code,
+            check,
+            provider,
+        )
     }
 
     /// One controlled serial execution for an already reviewed operation. The caller

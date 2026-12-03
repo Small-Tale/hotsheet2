@@ -1599,6 +1599,14 @@ and ticket remotes. A rejected code receive leaves one exact reusable intent
 and preserves both code refs and the ticket branch. A conflicting operation
 is refused, and an identical retry pairs the intent OID with the actual code
 publication marker. The argument tests enforce the single qualified main gate.
+HS2-YDF0P6 extends the native two-remote fixture to read the writer's exact
+publication and immutable intent through the effective claim remote. Its
+injected provider cases verify repository identity, attempt, workflow, push
+event, branch, conclusion, and coverage before re-reading the refs. Default
+or missing proofs leave the canonical ticket and claim unchanged. The typed
+native read proof is exercised through the existing receipt and reopen witness.
+The CLI transport fixture checks the pinned single-run request, sensitive
+credential header, disabled redirects and synthetic provider response parsing.
 HS2-BND42N adds `scripts/main-integration-options.test.mjs` for allowed targets
 and gate flags, `scripts/main-integration-authority.test.mjs` for live integrator,
 assignment, expiry and standalone decisions, and

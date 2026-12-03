@@ -35,6 +35,7 @@ pub use hotsheet_aitools::launched_env;
 pub mod permission_hook;
 pub mod plugin;
 pub mod provisional_claims;
+pub mod publication_ci;
 // Keep the CLI library path available for existing consumers.
 pub use hotsheet_remotes as remote_servers;
 pub mod setup;

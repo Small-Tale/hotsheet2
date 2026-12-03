@@ -256,13 +256,81 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
         worker: "worker",
         actor: &actor,
     };
-    let verified: PublicationEvidence = serde_json::from_value(serde_json::json!({
+    let expected: PublicationEvidence = serde_json::from_value(serde_json::json!({
         "version": 1, "operation": operation, "ticket": id,
         "storeInstance": store_instance, "ticketBranch": BRANCH, "ticketBase": before_head,
         "codeRepository": code_repository, "codeMarker": code_marker, "codeHead": code_head,
         "intent": intent, "gate": { "runId": 747, "attempt": 2, "head": code_head }
     }))
     .unwrap();
+    let reviewed = GithubCodeOrigin::fixture(code.clone());
+    let check = PublicationCheck {
+        operation,
+        code_marker: &code_marker,
+        repository_id: 4912,
+        run_id: 747,
+        run_attempt: 2,
+    };
+    let provider_run = serde_json::json!({
+        "id": 747, "run_attempt": 2, "name": "CI",
+        "path": ".github/workflows/ci.yml@refs/heads/main", "event": "push",
+        "status": "completed", "conclusion": "success", "head_branch": "main",
+        "head_sha": code_head, "repository": { "id": 4912, "full_name": "example/widget" },
+    });
+    assert!(matches!(
+        serial.verify_publication(&reviewed, &check, |_, _| panic!(
+            "unmanaged origin contacted CI"
+        )),
+        Err(SerialCompletionError::Binding)
+    ));
+    command(&code, &["config", "hotsheet.managedPublication", "true"]);
+    assert!(matches!(
+        GithubCodeOrigin::from_checkout(&original_checkout),
+        Err(SerialCompletionError::Binding)
+    ));
+    for (field, wrong) in [
+        (
+            "repository",
+            serde_json::json!({ "id": 4913, "full_name": "example/widget" }),
+        ),
+        ("run_attempt", serde_json::json!(1)),
+        ("event", serde_json::json!("pull_request")),
+        ("head_branch", serde_json::json!("other")),
+        ("conclusion", serde_json::json!("failure")),
+        ("path", serde_json::json!(".github/workflows/platforms.yml")),
+        ("head_sha", serde_json::json!("e".repeat(40))),
+    ] {
+        let mut candidate = provider_run.clone();
+        candidate[field] = wrong;
+        assert!(
+            matches!(
+                serial.verify_publication(&reviewed, &check, |_, _| Ok(serde_json::from_value(
+                    candidate
+                )
+                .unwrap())),
+                Err(SerialCompletionError::Evidence)
+            ),
+            "{field}"
+        );
+    }
+    let intent_ref = format!("refs/hotsheet/completion-intents/{operation}");
+    command(&bare, &["update-ref", "-d", &intent_ref, &intent]);
+    assert!(matches!(
+        serial.verify_publication(&reviewed, &check, |_, _| panic!(
+            "missing intent contacted CI"
+        )),
+        Err(SerialCompletionError::Evidence)
+    ));
+    command(&bare, &["update-ref", &intent_ref, &intent]);
+    let verified = serial
+        .verify_publication(&reviewed, &check, |slug, run| {
+            assert_eq!((slug, run), ("example/widget", 747));
+            Ok(serde_json::from_value(provider_run).unwrap())
+        })
+        .unwrap();
+    assert_eq!(verified, expected);
+    assert_eq!(a.cas.read(&claim_ref).unwrap().unwrap().0, before_ref);
+    assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
     let clock = || finish_at.clone();
     assert!(matches!(
         serial.finalize_verified(&execution, || Err(SerialCompletionError::Evidence), clock),

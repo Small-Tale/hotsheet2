@@ -548,51 +548,15 @@ impl<'a> CompletionStore<'a> {
     }
 
     fn git(&self, args: &[&str]) -> (bool, String, String) {
-        git(self.repository, args)
+        authority_git(self.repository, args)
     }
 
     fn refs(&self, names: &[&str]) -> Result<BTreeMap<String, String>, CompletionError> {
-        let mut args = vec!["ls-remote", "--refs", self.remote];
-        args.extend_from_slice(names);
-        let (ok, stdout, _) = self.git(&args);
-        if !ok {
-            return Err(CompletionError::RemoteUnconfirmed);
-        }
-        let mut refs = BTreeMap::new();
-        for line in stdout.lines() {
-            let (oid, name) = line.split_once('\t').ok_or(CompletionError::Invalid)?;
-            if !valid_oid(oid)
-                || !names.contains(&name)
-                || refs.insert(name.to_owned(), oid.to_owned()).is_some()
-            {
-                return Err(CompletionError::Invalid);
-            }
-        }
-        Ok(refs)
+        authority_refs(self.repository, self.remote, names)
     }
 
     fn fetch_object(&self, name: &str, oid: &str) -> Result<(), CompletionError> {
-        let object = format!("{oid}^{{commit}}");
-        if self.git(&["cat-file", "-e", &object]).0 {
-            return Ok(());
-        }
-        if self
-            .git(&[
-                "fetch",
-                "--quiet",
-                "--no-tags",
-                "--no-write-fetch-head",
-                "--refmap=",
-                self.remote,
-                name,
-            ])
-            .0
-            && self.git(&["cat-file", "-e", &object]).0
-        {
-            Ok(())
-        } else {
-            Err(CompletionError::RemoteUnconfirmed)
-        }
+        fetch_authority_commit(self.repository, self.remote, name, oid)
     }
 
     fn read_marker<T: DeserializeOwned>(
@@ -601,11 +565,7 @@ impl<'a> CompletionStore<'a> {
         oid: &str,
     ) -> Result<T, CompletionError> {
         self.fetch_object(name, oid)?;
-        let (ok, message, _) = self.git(&["show", "-s", "--format=%B", oid]);
-        if !ok {
-            return Err(CompletionError::LocalGit);
-        }
-        serde_json::from_str(&message).map_err(|_| CompletionError::Invalid)
+        authority_marker(self.repository, oid)
     }
 
     fn marker(&self, value: &impl Serialize, parents: &[&str]) -> Result<String, CompletionError> {
@@ -644,6 +604,78 @@ impl<'a> CompletionStore<'a> {
             Err(CompletionError::RemoteUnconfirmed)
         }
     }
+}
+
+fn authority_git(repository: &Path, args: &[&str]) -> (bool, String, String) {
+    let mut command = vec!["--no-replace-objects"];
+    command.extend_from_slice(args);
+    git(repository, &command)
+}
+
+fn authority_refs(
+    repository: &Path,
+    remote: &str,
+    names: &[&str],
+) -> Result<BTreeMap<String, String>, CompletionError> {
+    let mut args = vec!["ls-remote", "--refs", remote];
+    args.extend_from_slice(names);
+    let (ok, stdout, _) = authority_git(repository, &args);
+    if !ok {
+        return Err(CompletionError::RemoteUnconfirmed);
+    }
+    let mut refs = BTreeMap::new();
+    for line in stdout.lines() {
+        let (oid, name) = line.split_once('\t').ok_or(CompletionError::Invalid)?;
+        if !valid_oid(oid)
+            || !names.contains(&name)
+            || refs.insert(name.to_owned(), oid.to_owned()).is_some()
+        {
+            return Err(CompletionError::Invalid);
+        }
+    }
+    Ok(refs)
+}
+
+fn fetch_authority_commit(
+    repository: &Path,
+    remote: &str,
+    name: &str,
+    oid: &str,
+) -> Result<(), CompletionError> {
+    let object = format!("{oid}^{{commit}}");
+    let present = || authority_git(repository, &["cat-file", "-e", &object]).0;
+    if present() {
+        return Ok(());
+    }
+    if authority_git(
+        repository,
+        &[
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--refmap=",
+            remote,
+            name,
+        ],
+    )
+    .0 && present()
+    {
+        Ok(())
+    } else {
+        Err(CompletionError::RemoteUnconfirmed)
+    }
+}
+
+fn authority_marker<T: DeserializeOwned>(
+    repository: &Path,
+    oid: &str,
+) -> Result<T, CompletionError> {
+    let (ok, message, _) = authority_git(repository, &["show", "-s", "--format=%B", oid]);
+    if !ok {
+        return Err(CompletionError::LocalGit);
+    }
+    serde_json::from_str(&message).map_err(|_| CompletionError::Invalid)
 }
 
 struct RefUpdate<'a> {
@@ -686,8 +718,11 @@ fn valid_oid(oid: &str) -> bool {
         && oid.bytes().any(|byte| byte != b'0')
 }
 
+#[path = "managed_publication.rs"]
+mod publication;
 #[path = "managed_completion_serial.rs"]
 mod serial;
+pub use publication::{GithubCodeOrigin, GithubRun, PublicationCheck};
 pub use serial::{
     PreparedTicketCommit, PublicationEvidence, PublicationRun, ReceiptCycle, SerialCompletion,
     SerialCompletionError, SerialExecution, VerifiedCompletion,
