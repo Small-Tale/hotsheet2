@@ -5263,6 +5263,10 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
 - `remote_servers/session_executor.rs` runs the automatic loop on a real server
   with the run dispatched, the tab labelled with it, a killed session replaced on the
   same run, and the run completed before the wind-down.
+- `remote_servers/e2e_sites.rs` covers the locally registered, relay-only and lost
+  peer worker on a returned handoff. If the role prompt times out, HS2-YCKF6K
+  names the initial placement or returned-run replacement and reports launch,
+  delivery and prompt-report state.
 - `remote_servers/session_work.rs # hs2_yc2p7k` walks the whole chain on one real
   server with the push-capable fake agent:
   1. an automatic policy and a confirmed step;

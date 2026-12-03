@@ -1934,6 +1934,18 @@ enum SiteWorker {
     LostInReview,
 }
 
+/// HS2-YCKF6K: distinguish the initial worker from the returned-run replacement.
+async fn site_worker_prompt(fleet: &Fleet, worker: &Placed, phase: &str) {
+    if let Err(report) = wait_for_prompt(&fleet.reports, &worker.terminal, "`hotsheet-worker`") {
+        let evidence =
+            first_worker_prompt_evidence(fleet, Side::Peer, &worker.terminal, &report).await;
+        panic!(
+            "no prompt with `hotsheet-worker`; site worker phase={phase} terminal={}: {evidence}",
+            worker.terminal
+        );
+    }
+}
+
 async fn site_workers_returned_handoff(variant: SiteWorker) {
     let registers_locally = variant != SiteWorker::RelayOnly;
     const FIRST: &str = "3333333333333333333333333333333333333333";
@@ -2004,7 +2016,7 @@ async fn site_workers_returned_handoff(variant: SiteWorker) {
     // The worker takes up its role on its own machine, as the worker skill does (or,
     // HS2-26Z8KB, never registers there), and the relay joins it to the home's pool. It
     // claims the ticket the dispatcher gave it.
-    received_prompt(&fleet.reports, &w.terminal, "`hotsheet-worker`");
+    site_worker_prompt(&fleet, &w, "initial-placement").await;
     if registers_locally {
         fleet.join_pool(Side::Peer, &w.worker);
         let synced = fleet
@@ -2208,7 +2220,7 @@ async fn site_workers_returned_handoff(variant: SiteWorker) {
         assert_eq!(again["run_id"], w_run.as_str(), "{again}");
         let next = placed_from(&fleet, &again, TARGET_B).await;
         assert_eq!(next.run_id.as_deref(), Some(w_run.as_str()));
-        received_prompt(&fleet.reports, &next.terminal, "`hotsheet-worker`");
+        site_worker_prompt(&fleet, &next, "returned-run-replacement").await;
         fleet.join_pool(Side::Peer, &next.worker);
         next
     } else {
