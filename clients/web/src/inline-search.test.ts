@@ -171,7 +171,7 @@ describe('inline advanced-search tokens', () => {
     expect(tokenQuery([tokenFromRaw('is:duplicate')!])).toEqual({ is: 'duplicate' });
     expect(tokenQuery([tokenFromRaw('IS:AI-CREATED')!])).toEqual({ is: 'ai-created' });
     // HS2-VGPV7R: every store-evaluable state joins one `is=` conjunction with the other filters;
-    // `active` and `waiting-on-you` stay client-evaluated.
+    // `waiting-on-you` stays client-evaluated (HS2-M9F08J pushed `active` down).
     expect(
       tokenQuery(
         [
@@ -184,7 +184,7 @@ describe('inline advanced-search tokens', () => {
           'tag:x',
         ].map((raw) => tokenFromRaw(raw)!),
       ),
-    ).toEqual({ is: 'started,needs-review', group: 'orchestration', tags: 'x' });
+    ).toEqual({ is: 'started,needs-review,active', group: 'orchestration', tags: 'x' });
     // HS2-Q5RDD1: `type:` (alias `category:`) names a category id and pushes down as `category=`.
     expect(tokenFromRaw('TYPE:Bug')).toMatchObject({ kind: 'type', value: 'bug', raw: 'type:bug', label: 'type:bug' });
     expect(tokenFromRaw('category:"Requirement change"')).toMatchObject({ kind: 'type', value: 'requirement_change' });

@@ -4,7 +4,9 @@ import type { FullTicket } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
-test('searches ticket types through a real checkout index (HS2-Q5RDD1)', async ({ page }, testInfo) => {
+test('searches ticket types and active claims through a real checkout index (HS2-Q5RDD1, HS2-M9F08J)', async ({
+  page,
+}, testInfo) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
   try {
@@ -15,6 +17,8 @@ test('searches ticket types through a real checkout index (HS2-Q5RDD1)', async (
     await server.request(`/tickets/${startedBug.id}`, 'PATCH', { status: 'started' });
     const feature = await create('Synthetic search feature', 'feature');
     const change = await create('Synthetic requirement change', 'requirement_change');
+    // HS2-M9F08J: a live claim makes the started bug active in the index.
+    await server.request(`/tickets/${startedBug.id}/claim`, 'POST', { worker: 'fixture-worker', lease_minutes: 30 });
     const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
     const ticketRequests: string[] = [];
     await page.routeWebSocket(/.*/, (route) => {
@@ -71,6 +75,15 @@ test('searches ticket types through a real checkout index (HS2-Q5RDD1)', async (
         return params.get('category') === 'bug' && params.get('is') === 'started';
       }),
     ).toBe(true);
+
+    // `is:active` filters claim leases in the index too (HS2-M9F08J).
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    ticketRequests.length = 0;
+    await search.fill('type:bug is:active');
+    await search.press('Enter');
+    await expect(result(startedBug.slug)).toBeVisible();
+    await expect(result(bug.slug)).toHaveCount(0);
+    expect(ticketRequests.some((query) => new URLSearchParams(query).get('is') === 'active')).toBe(true);
 
     // The `category:` alias and a hyphenated id name the same stored category.
     await page.getByRole('button', { name: 'Clear search' }).click();

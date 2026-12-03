@@ -6147,8 +6147,9 @@ the same meaning. A search without Boolean operators is one conjunction. Every
 `is:` term the store can evaluate goes to the provider or index as one `is=` filter,
 alongside `tag:`, `group:` and the other qualifiers. The search then reads one bounded
 page and pages on demand like plain text, and the remaining words keep the server text
-filter (HS2-VGPV7R). Boolean expressions, and searches with `is:active` or
-`is:waiting-on-you`, are evaluated over all candidate pages.
+filter (HS2-VGPV7R). `is:active` compares claim leases with the server's read time
+(HS2-M9F08J). Boolean expressions and searches with `is:waiting-on-you` are evaluated
+over all candidate pages.
 `type:bug` (alias `category:`) filters by ticket category. It completes the built-in
 categories plus any custom category on a loaded ticket, and composes with `is:` states
 in the same indexed request (HS2-Q5RDD1).

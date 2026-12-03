@@ -2265,6 +2265,14 @@ explicit review requests, and resolved feedback. Index tests check marker and re
 request filtering before a bounded page; the real-server checkout HTTP test checks
 note, description, and explicit request sources and feedback-resolution transitions.
 
+HS2-M9F08J covers indexed `is:active`:
+
+- `lifecycle.rs # hs2_m9f08j_active_needs_an_open_status_a_claim_and_a_later_valid_lease` checks status, claim, equal, past, malformed and missing leases.
+- The HS2-VGPV7R index parity test checks the index, the file scan and saved views at one fixed read time, with live, expired, malformed and closed-status leases.
+- `crates/hotsheet-server/tests/lifecycle_search.rs` checks `is=active` over real HTTP, and `tests/ticket-type-search.spec.ts` claims a ticket and searches `type:bug is:active` in a real checkout.
+- `provider.rs` and `checkout_page.rs` tests check the provider filter at a fixed time and that the time is not part of the cursor fingerprint.
+- The web parity and `storeSearchText` tests check the pushdown.
+
 HS2-Q5RDD1 covers `type:` search:
 
 - `saved_views.rs # hs2_q5rdd1_type_terms_match_the_normalized_category` checks the alias, normalization and Boolean forms.

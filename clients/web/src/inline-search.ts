@@ -27,11 +27,11 @@ export const SEARCH_LIFECYCLES = [
 export const WAITING_ON_YOU_SEARCH = 'is:waiting-on-you';
 /**
  * HS2-VGPV7R: the `is:` values the server's index filters itself (`is=`), matching
- * `lifecycle.rs` `TicketLifecycle::ALL`. `active` reads the clock against a lease and
- * `waiting-on-you` proves Git-source membership, so those two stay client-evaluated.
+ * `lifecycle.rs` `TicketLifecycle::ALL`; `active` compares leases with the read time
+ * (HS2-M9F08J). `waiting-on-you` proves Git-source membership, so it stays client-evaluated.
  */
 export const STORE_SEARCH_LIFECYCLES: readonly SearchLifecycle[] = SEARCH_LIFECYCLES.filter(
-  (value) => value !== 'active' && value !== 'waiting-on-you',
+  (value) => value !== 'waiting-on-you',
 );
 export type SearchLifecycle = (typeof SEARCH_LIFECYCLES)[number];
 /** Alternate spellings the syntax help does not list separately (`backlogged` is `backlog`). */

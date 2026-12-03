@@ -241,6 +241,8 @@ impl ListParams {
                 .transpose()
                 .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?
                 .unwrap_or_default(),
+            // `is=active` reads leases at each request's own time (HS2-M9F08J).
+            lifecycle_now: None,
             claimed: self.claimed,
             blocked: self.blocked,
             created_after: self.created_after,

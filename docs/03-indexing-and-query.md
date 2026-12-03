@@ -839,7 +839,7 @@ query(filter, sort, text?, paging) -> TicketRow[]
 
   The `is=` query filter takes a comma-separated list of search states, and a ticket
   must be in every one (HS2-VGPV7R). It accepts each `is:` value the store can evaluate
-  from stored fields: `ai-created`, `up-next`, `needs-review`, `blocked`, `open`,
+  from stored fields: `ai-created`, `up-next`, `active`, `needs-review`, `blocked`, `open`,
   `closed`, `duplicate`, `not-started`, `started`, `completed`, `verified`, `backlog`
   (alias `backlogged`), and `archived`. `TicketLifecycle` in
   `crates/hotsheet-ticketing/src/lifecycle.rs` holds one definition per state:
@@ -847,9 +847,13 @@ query(filter, sort, text?, paging) -> TicketRow[]
   - the file scan and provider page filters run it in memory;
   - saved views and notifications evaluate their `is:` terms with it.
 
-  Order and repeats do not change the cursor's filter fingerprint. `active` depends on
-  the clock and a live lease, and `waiting-on-you` on hosted Git-source membership.
-  The filter rejects both, and any unknown value, with 400.
+  Order and repeats do not change the cursor's filter fingerprint. `active` means an open
+  ticket whose claim lease is a valid instant later than the read time
+  (`TicketQuery::lifecycle_now`, the time of the request when unset; HS2-M9F08J). The
+  index compares the lease with `hotsheet_timestamp_after`, so a malformed lease is never
+  live. Each page is evaluated at its own read time, and that time is not part of the
+  cursor fingerprint. `waiting-on-you` depends on hosted Git-source membership, so the
+  filter rejects it, and any unknown value, with 400.
 
 - **"me":** the `assignee` / `review_requested` person filters accept the sentinel
   `me`, resolved to the store's **git `user.email`** (the same identity assignment

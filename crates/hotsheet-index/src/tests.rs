@@ -3309,12 +3309,23 @@ fn hs2_vgpv7r_lifecycle_states_match_the_file_scan_and_saved_views() {
                 id: Some("fixture-ai".into()),
             });
         }
+        // HS2-M9F08J: leases around the evaluation time; only shape 1 is live.
+        let lease = match n {
+            1 | 4 => Some("2026-08-19T00:00:01Z"),
+            2 => Some("2026-08-18T23:59:59Z"),
+            0 => Some("not a time"),
+            _ => None,
+        };
+        if let Some(lease) = lease {
+            ticket.claimed_by = Some("fixture-worker".into());
+            ticket.claim_lease_expires_at = Some(Timestamp::new(lease));
+        }
         store.write_ticket(&ticket).unwrap();
     }
     let index = Index::open_in_memory("s1").unwrap();
     index.rebuild_from_store(&store).unwrap();
     let tickets = store.list_tickets().unwrap();
-    let now = time::OffsetDateTime::UNIX_EPOCH;
+    let now = at.instant().unwrap();
 
     let mut sets: Vec<Vec<(&str, TicketLifecycle)>> = TicketLifecycle::ALL
         .iter()
@@ -3335,6 +3346,7 @@ fn hs2_vgpv7r_lifecycle_states_match_the_file_scan_and_saved_views() {
     for set in sets {
         let query = TicketQuery {
             lifecycles: set.iter().map(|(_, state)| *state).collect(),
+            lifecycle_now: Some(now),
             ..Default::default()
         };
         let indexed = index_ids(&index.query(&query).unwrap());
@@ -3359,6 +3371,7 @@ fn hs2_vgpv7r_lifecycle_states_match_the_file_scan_and_saved_views() {
             &index
                 .query(&TicketQuery {
                     lifecycles: states,
+                    lifecycle_now: Some(now),
                     ..Default::default()
                 })
                 .unwrap(),
@@ -3367,6 +3380,7 @@ fn hs2_vgpv7r_lifecycle_states_match_the_file_scan_and_saved_views() {
     };
     assert_eq!(sample(vec![TicketLifecycle::Closed]), 5);
     assert_eq!(sample(vec![TicketLifecycle::Blocked]), 2);
+    assert_eq!(sample(vec![TicketLifecycle::Active]), 1);
     assert_eq!(
         sample(vec![TicketLifecycle::Started, TicketLifecycle::Completed]),
         0

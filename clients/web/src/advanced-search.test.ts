@@ -197,15 +197,11 @@ describe('store-evaluated is: terms (HS2-VGPV7R)', () => {
     expect(storeSearchText('is:unknown words')).toBe('is:unknown words');
     expect(needsLocalSearchEvaluation('is:started is:closed')).toBe(false);
     expect(needsLocalSearchEvaluation('plain words')).toBe(false);
+    // HS2-M9F08J: the server compares leases with its read time.
+    expect(storeSearchText('is:active login')).toBe('login');
   });
   it('leaves Boolean expressions and client-only states to the local evaluator', () => {
-    for (const query of [
-      'is:started OR is:backlog',
-      'NOT is:started',
-      '(is:open)',
-      'is:active',
-      'is:started is:waiting-on-you',
-    ]) {
+    for (const query of ['is:started OR is:backlog', 'NOT is:started', '(is:open)', 'is:started is:waiting-on-you']) {
       expect(storeSearchText(query), query).toBeUndefined();
       expect(needsLocalSearchEvaluation(query), query).toBe(true);
     }

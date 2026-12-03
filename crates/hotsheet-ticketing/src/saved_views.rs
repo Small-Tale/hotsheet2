@@ -789,20 +789,12 @@ fn category_key(value: &str) -> String {
 
 fn is_state(state: &str, t: &Ticket, now: OffsetDateTime) -> bool {
     match state {
-        "active" => {
-            t.status.is_active()
-                && t.claimed_by.is_some()
-                && t.claim_lease_expires_at
-                    .as_ref()
-                    .and_then(|s| s.instant())
-                    .is_some_and(|expiry| expiry > now)
-        }
         "waiting-on-you" => t.status == Status::Started && t.feedback_needed(),
         // HS2-VGPV7R: every other state is the store-evaluable predicate the index,
         // provider filters, and search pushdown share.
         other => other
             .parse::<crate::TicketLifecycle>()
-            .is_ok_and(|lifecycle| lifecycle.matches(&crate::ops::lifecycle_facts(t))),
+            .is_ok_and(|lifecycle| lifecycle.matches(&crate::ops::lifecycle_facts(t, now))),
     }
 }
 

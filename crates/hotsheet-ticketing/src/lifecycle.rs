@@ -6,17 +6,20 @@
 //! provider filters call [`TicketLifecycle::matches`]. `saved_views.rs` uses the same
 //! predicate, so a saved view, a search, and a notification view agree.
 //!
-//! `is:active` (a live lease, which depends on the clock) and `is:waiting-on-you`
-//! (Git-source membership) are not store-evaluable here and stay out of this list.
+//! `is:active` reads a live lease against the query's evaluation time (HS2-M9F08J).
+//! `is:waiting-on-you` (Git-source membership) is not store-evaluable and stays out.
 
-use hotsheet_model::{CloseReason, Status};
+use hotsheet_model::{CloseReason, Status, Timestamp};
 use std::str::FromStr;
+use time::OffsetDateTime;
 
 /// One store-evaluable `is:` state. Every listed state must hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TicketLifecycle {
     AiCreated,
     UpNext,
+    /// Open with an unexpired claim lease at the query's evaluation time.
+    Active,
     NeedsReview,
     Blocked,
     Open,
@@ -41,6 +44,23 @@ pub struct LifecycleFacts<'a> {
     pub ai_created: bool,
     pub blocked_reason: Option<&'a str>,
     pub close_reason: Option<CloseReason>,
+    /// [`lease_active`] at the query's evaluation time.
+    pub lease_active: bool,
+}
+
+/// An open ticket whose claim lease is a valid instant later than `now` (HS2-M9F08J); the
+/// web client's `isTicketActivelyWorkedOn` applies the same rule.
+pub fn lease_active(
+    status: Status,
+    claimed: bool,
+    lease_expires_at: Option<&str>,
+    now: OffsetDateTime,
+) -> bool {
+    status.is_active()
+        && claimed
+        && lease_expires_at
+            .and_then(|raw| Timestamp::new(raw).instant())
+            .is_some_and(|expiry| expiry > now)
 }
 
 impl TicketLifecycle {
@@ -48,6 +68,7 @@ impl TicketLifecycle {
     pub const ALL: &'static [(&'static str, TicketLifecycle)] = &[
         ("ai-created", Self::AiCreated),
         ("up-next", Self::UpNext),
+        ("active", Self::Active),
         ("needs-review", Self::NeedsReview),
         ("blocked", Self::Blocked),
         ("open", Self::Open),
@@ -69,6 +90,7 @@ impl TicketLifecycle {
             Self::AiCreated => facts.ai_created,
             // Up Next is an active-work queue only; a legacy flag on a closed ticket is ignored.
             Self::UpNext => facts.up_next && facts.status.is_active(),
+            Self::Active => facts.lease_active,
             Self::NeedsReview => facts.needs_review,
             // HS2-2GCMY1: a non-empty blocked reason, as claim-next uses.
             Self::Blocked => facts
@@ -93,9 +115,15 @@ impl TicketLifecycle {
         }
     }
 
-    /// The index's SQL condition over the `tickets t` row. Static text only, no arguments.
+    /// The index's SQL condition over the `tickets t` row. Static text, except that
+    /// [`Self::Active`] takes the evaluation time as its one `?` argument and calls the
+    /// index's `hotsheet_timestamp_after` function.
     pub fn sql(self) -> &'static str {
         match self {
+            Self::Active => {
+                "(t.status IN ('not_started','started') AND t.claimed_by IS NOT NULL \
+                 AND hotsheet_timestamp_after(t.claim_lease_expires_at, ?) = 1)"
+            }
             Self::AiCreated => "(COALESCE(json_extract(t.created_by_json, '$.role'), '') = 'ai')",
             Self::UpNext => "(t.up_next = 1 AND t.status IN ('not_started','started'))",
             Self::NeedsReview => {
@@ -168,7 +196,36 @@ mod tests {
             ai_created: false,
             blocked_reason: None,
             close_reason: None,
+            lease_active: false,
         }
+    }
+
+    #[test]
+    fn hs2_m9f08j_active_needs_an_open_status_a_claim_and_a_later_valid_lease() {
+        let now = Timestamp::new("2026-12-03T12:00:00Z").instant().unwrap();
+        let later = Some("2026-12-03T12:00:01Z");
+        assert!(lease_active(Status::Started, true, later, now));
+        assert!(lease_active(Status::NotStarted, true, later, now));
+        assert!(!lease_active(Status::Completed, true, later, now));
+        assert!(!lease_active(Status::Started, false, later, now));
+        assert!(!lease_active(
+            Status::Started,
+            true,
+            Some("2026-12-03T12:00:00Z"),
+            now
+        ));
+        assert!(!lease_active(
+            Status::Started,
+            true,
+            Some("not a time"),
+            now
+        ));
+        assert!(!lease_active(Status::Started, true, None, now));
+        assert!(TicketLifecycle::Active.matches(&LifecycleFacts {
+            lease_active: true,
+            ..facts(Status::Started)
+        }));
+        assert!(!TicketLifecycle::Active.matches(&facts(Status::Started)));
     }
 
     #[test]
@@ -179,7 +236,7 @@ mod tests {
                 Ok(*state)
             );
         }
-        for unsupported in ["active", "waiting-on-you", "nope"] {
+        for unsupported in ["waiting-on-you", "nope"] {
             let error = unsupported.parse::<TicketLifecycle>().unwrap_err();
             assert!(error.contains(unsupported), "{error}");
         }
@@ -187,7 +244,7 @@ mod tests {
             parse_lifecycle_list("started, ,backlog,backlogged,started"),
             Ok(vec![TicketLifecycle::Started, TicketLifecycle::Backlog])
         );
-        assert!(parse_lifecycle_list("started,active").is_err());
+        assert!(parse_lifecycle_list("started,waiting-on-you").is_err());
     }
 
     #[test]

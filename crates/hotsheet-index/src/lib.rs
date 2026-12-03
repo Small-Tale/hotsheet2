@@ -406,6 +406,21 @@ impl Index {
                 Ok(value.map(|raw| Timestamp::new(raw).compare_bound(&bound) as i64))
             },
         )?;
+        // HS2-M9F08J: 1 only when both are valid instants and the first is later, so a
+        // malformed lease never reads as live (the Rust predicate's rule).
+        conn.create_scalar_function(
+            "hotsheet_timestamp_after",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let value = context.get::<Option<String>>(0)?;
+                let bound = context.get::<String>(1)?;
+                Ok(
+                    value.is_some_and(|raw| Timestamp::new(raw).is_after(&Timestamp::new(bound)))
+                        as i64,
+                )
+            },
+        )?;
         // Check and (re)create the schema in one write transaction: a concurrent opener of
         // the same fresh file waits here, then re-reads the version the winner committed
         // instead of dropping its tables or duplicating `schema_version` (HS2-SY8T90).
@@ -1260,6 +1275,14 @@ impl Index {
         // Store-evaluable `is:` states (HS2-VGPV7R): static SQL, one condition each.
         for state in &q.lifecycles {
             wheres.push(state.sql().into());
+            if *state == hotsheet_ticketing::TicketLifecycle::Active {
+                let now = q
+                    .lifecycle_now
+                    .unwrap_or_else(time::OffsetDateTime::now_utc)
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .unwrap_or_default();
+                args.push(Box::new(now));
+            }
         }
         // Claimed / unclaimed — a lease holder is set or not (HS2-89).
         if let Some(want) = q.claimed {

@@ -128,6 +128,8 @@ pub fn filter_fingerprint(query: &TicketQuery, has_commit: Option<bool>) -> Stri
     canonical.tags.dedup();
     canonical.attachment_patterns.sort();
     canonical.attachment_patterns.dedup();
+    // HS2-M9F08J: each page is evaluated at its own read time, so the time is not a filter.
+    canonical.lifecycle_now = None;
     canonical.lifecycles.sort();
     canonical.lifecycles.dedup();
     let text = format!("{canonical:?}|has_commit={has_commit:?}");
@@ -527,6 +529,28 @@ pub fn source_error(connection_id: &str, message: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// HS2-M9F08J: each page reads leases at its own time, so the time is not a filter.
+    #[test]
+    fn hs2_m9f08j_lifecycle_time_is_not_part_of_the_filter_fingerprint() {
+        let query = |now: Option<&str>| TicketQuery {
+            lifecycles: vec![crate::TicketLifecycle::Active],
+            lifecycle_now: now.and_then(|raw| hotsheet_model::Timestamp::new(raw).instant()),
+            ..Default::default()
+        };
+        assert_eq!(
+            filter_fingerprint(&query(Some("2026-12-03T12:00:00Z")), None),
+            filter_fingerprint(&query(Some("2026-12-03T12:05:00Z")), None)
+        );
+        assert_eq!(
+            filter_fingerprint(&query(None), None),
+            filter_fingerprint(&query(Some("2026-12-03T12:00:00Z")), None)
+        );
+        assert_ne!(
+            filter_fingerprint(&query(None), None),
+            filter_fingerprint(&TicketQuery::default(), None)
+        );
+    }
 
     fn key(source: &str, id: &str) -> MergeKey {
         MergeKey {

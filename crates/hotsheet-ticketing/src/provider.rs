@@ -939,6 +939,9 @@ pub fn filter_provider_ticket_page(
         query.updated_after.as_deref(),
         query.updated_before.as_deref(),
     );
+    let lifecycle_now = query
+        .lifecycle_now
+        .unwrap_or_else(time::OffsetDateTime::now_utc);
     for ticket in &mut tickets {
         // One projection for every source (HS2-NVD36W): the notes as they stand now, which
         // may include overlaid pending appends, decide; the details marker only without an
@@ -992,6 +995,12 @@ pub fn filter_provider_ticket_page(
             })
             && query.lifecycles.iter().all(|state| {
                 state.matches(&crate::LifecycleFacts {
+                    lease_active: crate::lifecycle::lease_active(
+                        ticket.status,
+                        ticket.claimed_by.is_some(),
+                        ticket.claim_lease_expires_at.as_deref(),
+                        lifecycle_now,
+                    ),
                     status: ticket.status,
                     up_next: ticket.up_next,
                     needs_review: ticket.needs_review,
@@ -3257,6 +3266,26 @@ mod tests {
         assert_eq!(closed, expected);
         assert!(titles(vec![L::Started, L::Completed]).is_empty());
         assert_eq!(titles(vec![]).len(), rows.len());
+        // HS2-M9F08J: `active` reads the lease at the query's evaluation time.
+        rows[0].claimed_by = Some("fixture-worker".into());
+        rows[0].claim_lease_expires_at = Some("2026-12-03T12:00:01Z".into());
+        rows[1].claimed_by = Some("fixture-worker".into());
+        rows[1].claim_lease_expires_at = Some("2026-12-03T11:59:59Z".into());
+        let at = |raw: &str| {
+            filter_provider_ticket_page(
+                rows.clone(),
+                &TicketQuery {
+                    lifecycles: vec![L::Active],
+                    lifecycle_now: Timestamp::new(raw).instant(),
+                    ..Default::default()
+                },
+            )
+            .into_iter()
+            .map(|ticket| ticket.title)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(at("2026-12-03T12:00:00Z"), [rows[0].title.clone()]);
+        assert!(at("2026-12-03T12:00:01Z").is_empty());
     }
 
     /// Serve `rows` as native pages of two, with `page:N` cursors, counting fetches.

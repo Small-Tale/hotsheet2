@@ -48,6 +48,18 @@ async fn hs2_vgpv7r_lifecycle_states_filter_before_the_bounded_http_list() {
             },
         )
         .unwrap();
+        // HS2-M9F08J: a live lease on the started person ticket, an expired one on the AI one.
+        let lease = match title {
+            "Synthetic started person" => Some("2999-01-01T00:00:00Z"),
+            "Synthetic started AI" => Some("2000-01-01T00:00:00Z"),
+            _ => None,
+        };
+        if let Some(lease) = lease {
+            let mut claimed = store.read_ticket(&ticket.id).unwrap();
+            claimed.claimed_by = Some("fixture-worker".into());
+            claimed.claim_lease_expires_at = Some(Timestamp::new(lease));
+            store.write_ticket(&claimed).unwrap();
+        }
     }
     let router = app(AppState::new(store, SECRET.into()).unwrap());
     let list = |query: &'static str| {
@@ -105,7 +117,11 @@ async fn hs2_vgpv7r_lifecycle_states_filter_before_the_bounded_http_list() {
     let (_, body) = list("is=").await;
     assert_eq!(titles(&body).len(), 5);
 
-    for unsupported in ["is=active", "is=waiting-on-you", "is=started,nope"] {
+    let (status, body) = list("is=active").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(titles(&body), ["Synthetic started person"]);
+
+    for unsupported in ["is=waiting-on-you", "is=started,nope"] {
         let (status, _) = list(unsupported).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{unsupported}");
     }

@@ -162,6 +162,9 @@ pub struct TicketQuery {
     pub ai_created: Option<bool>,
     /// Store-evaluable `is:` search states; a ticket must be in every one (HS2-VGPV7R).
     pub lifecycles: Vec<crate::TicketLifecycle>,
+    /// When `lifecycles` are evaluated; `is:active` compares claim leases with it
+    /// (HS2-M9F08J). `None` means the time of evaluation.
+    pub lifecycle_now: Option<time::OffsetDateTime>,
     /// `Some(true)` = only claimed tickets (a `claimed_by` is set); `Some(false)` = only
     /// unclaimed. `None` doesn't constrain (HS2-89).
     pub claimed: Option<bool>,
@@ -392,7 +395,7 @@ pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError
             })
             && q.claimed.is_none_or(|want| t.claimed_by.is_some() == want)
             && q.blocked.is_none_or(|want| is_blocked(t, &done) == want)
-            && lifecycles_match(&q.lifecycles, t)
+            && lifecycles_match(&q.lifecycles, t, q.lifecycle_now)
             && group_keys.as_ref().is_none_or(|keys| {
                 t.group
                     .as_deref()
@@ -617,10 +620,15 @@ fn directed_order(order: std::cmp::Ordering, descending: bool) -> std::cmp::Orde
     if descending { order.reverse() } else { order }
 }
 
-/// A ticket in a workflow-open state (not terminal/hidden).
-/// The [`crate::LifecycleFacts`] of a stored ticket.
-pub fn lifecycle_facts(t: &Ticket) -> crate::LifecycleFacts<'_> {
+/// The [`crate::LifecycleFacts`] of a stored ticket at `now`.
+pub fn lifecycle_facts(t: &Ticket, now: time::OffsetDateTime) -> crate::LifecycleFacts<'_> {
     crate::LifecycleFacts {
+        lease_active: crate::lifecycle::lease_active(
+            t.status,
+            t.claimed_by.is_some(),
+            t.claim_lease_expires_at.as_ref().map(Timestamp::as_str),
+            now,
+        ),
         status: t.status,
         up_next: t.up_next,
         needs_review: t.feedback_needed() || !t.review_requests.is_empty(),
@@ -633,14 +641,19 @@ pub fn lifecycle_facts(t: &Ticket) -> crate::LifecycleFacts<'_> {
     }
 }
 
-fn lifecycles_match(states: &[crate::TicketLifecycle], t: &Ticket) -> bool {
+fn lifecycles_match(
+    states: &[crate::TicketLifecycle],
+    t: &Ticket,
+    now: Option<time::OffsetDateTime>,
+) -> bool {
     if states.is_empty() {
         return true;
     }
-    let facts = lifecycle_facts(t);
+    let facts = lifecycle_facts(t, now.unwrap_or_else(time::OffsetDateTime::now_utc));
     states.iter().all(|state| state.matches(&facts))
 }
 
+/// A ticket in a workflow-open state (not terminal/hidden).
 pub fn is_open(t: &Ticket) -> bool {
     !matches!(
         t.status,
