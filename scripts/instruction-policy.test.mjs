@@ -51,11 +51,21 @@ test('HS2-JQAWX6 selects the essential shared rules inside a measured instructio
     'kerf-ui-interaction-defaults',
   ])
     assert.ok(selection.rules.includes(rule), `${rule} must stay selected`);
-  assert.match(agents, /Create a ticket before features, bugs, refactors/);
+  assert.match(agents, /Create tickets for features, bugs, refactors/);
   assert.match(agents, /docs\/29-affected-local-verification\.md/);
   assert.match(agents, /docs\/ui-design-philosophy\.md/);
   assert.match(agents, /docs\/34-development-strategies\.md/);
   assert.match(agents, /Push policy: `push-per-ticket`/);
+});
+
+test('HS2-5BNWVN keeps the shared provisional gate and local assignment rules', () => {
+  const agents = read('AGENTS.md');
+  assert.equal(agents.match(/Provisional dependents \(opt-in\)/g)?.length, 1);
+  assert.match(agents, /committed speculation policy.*pending covering gate/);
+  assert.match(agents, /Complete only after base confirmation/);
+  assert.match(agents, /Use gate events without polling/);
+  assert.match(agents, /requires an assignment reservation and honors\s+`speculate:never`/);
+  assert.match(agents, /`claim-next` and `plan-dispatch` remain confirmed-only/);
 });
 
 test('HS2-DKSN1H installs the selected playbook skills in both tool mirrors', () => {

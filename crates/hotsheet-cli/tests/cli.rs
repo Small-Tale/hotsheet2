@@ -4806,7 +4806,7 @@ fn setup_refresh_is_headless_and_idempotently_repairs_managed_artifacts() {
     // Worktree and background-agent work must be integrated before completion (HS2-YVV6A0).
     assert!(
         String::from_utf8_lossy(&instructions)
-            .contains("Side-branch, worktree and delegated work must reach the shipping branch")
+            .contains("Integrate side-branch, worktree and delegated work on the shipping branch")
     );
     assert_eq!(
         skill,

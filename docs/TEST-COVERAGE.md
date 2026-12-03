@@ -1466,6 +1466,9 @@ HS2-8HCBA1 moves the snapshot to v1.9.0 (workflow v67 with the
 `merge-pending/<SLUG>` completion rule) and checks that both exact v65 workflow
 bodies upgrade while a customized v65 body is preserved
 (`crates/hotsheet-plugins/src/setup.rs # hs2_8hcba1_upgrades_both_known_v65_workflow_bodies`).
+HS2-5BNWVN verifies that setup installs provisional-dependent guidance, refresh upgrades
+the exact v1.10.0 rendered body and is idempotent, and restoring a customized body preserves it
+(`crates/hotsheet-plugins/src/setup.rs # hs2_5bnwvn_refreshes_exact_v69_and_preserves_a_customized_workflow`).
 HS2-2KNVV0 pins the launched MCP child's machine home and actor identity in
 Codex's isolated config and Claude's temporary config. The real-process CLI
 regression `hs2_2knvv0_mcp_child_cli_registers_only_in_its_pinned_home` runs with

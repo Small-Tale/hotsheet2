@@ -2832,7 +2832,7 @@ fn managed_workflow_body(contents: &str) -> Option<String> {
 }
 
 /// Exact managed workflow bodies a project may hold from earlier writers: the v64 body
-/// (HS2-SZA1KH), the ai-playbook v1.8.0 v65 and v1.9.0 v67 bodies, and the current body, each
+/// (HS2-SZA1KH), the ai-playbook v65, v67 and v68 bodies, and the current body, each
 /// unrendered or rendered with a push policy (HS2-8HCBA1). Upgrade only those; any
 /// other text at a migratable version is a project customization and is preserved.
 fn known_previous_workflow(installed: &str, bundled: &str) -> bool {
@@ -2843,6 +2843,7 @@ fn known_previous_workflow(installed: &str, bundled: &str) -> bool {
         include_str!("../../../plugins/shared/legacy-workflow-v64.md"),
         include_str!("../../../plugins/shared/legacy-workflow-v65.md"),
         include_str!("../../../plugins/shared/legacy-workflow-v67.md"),
+        include_str!("../../../plugins/shared/legacy-workflow-v68.md"),
         bundled,
     ]
     .into_iter()
@@ -4851,6 +4852,54 @@ args = ["--path", "{{store}}"]
                 INSTRUCTIONS_VERSION_PREFIX,
             ));
         }
+    }
+
+    #[test]
+    fn hs2_5bnwvn_refreshes_exact_v69_and_preserves_a_customized_workflow() {
+        let policy = PushPolicy::PerTicket;
+        let previous = include_str!("../../../plugins/shared/legacy-workflow-v68.md")
+            .replace(
+                "<!-- hotsheet-instructions-version: 68 -->",
+                "<!-- hotsheet-instructions-version: 69 -->",
+            )
+            .replace(
+                LEGACY_POLICY,
+                &format!("{POLICY_BEGIN}\n{}\n{POLICY_END}", policy.wording()),
+            );
+        let installed = crate::builtin_plugins()
+            .into_iter()
+            .find(|plugin| plugin.id() == "codex")
+            .unwrap()
+            .with_push_policy(&policy.skill_wording(), policy.wording());
+        let current = installed.instructions_body().trim_end();
+        assert!(current.contains("Provisional dependents (opt-in)"));
+        assert_eq!(
+            marked_version(current, INSTRUCTIONS_VERSION_PREFIX),
+            Some(70)
+        );
+
+        let store = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let path = root.join("AGENTS.md");
+        let enabled = HashSet::from(["codex".to_string()]);
+        run_setup_in(store.path(), root, Some("codex"), false, None, &[]).unwrap();
+        let fresh = std::fs::read_to_string(&path).unwrap();
+        assert!(fresh.contains(current));
+        let older = fresh.replace(current, previous.trim_end());
+        std::fs::write(&path, &older).unwrap();
+        refresh_setup_in(store.path(), root, Some(&enabled), &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), fresh);
+        refresh_setup_in(store.path(), root, Some(&enabled), &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), fresh);
+
+        let customized = older.replace(
+            "## Hot Sheet — ticket workflow",
+            "## Customized Hot Sheet — ticket workflow",
+        );
+        std::fs::write(&path, &customized).unwrap();
+        refresh_setup_in(store.path(), root, Some(&enabled), &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), customized);
     }
 
     #[test]

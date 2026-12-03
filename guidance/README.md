@@ -11,14 +11,13 @@ and SHA-256 hashes. The files in `plugins/shared/` and the four first-party
 existing paths, so installed setup and refresh stay headless and offline. They do
 not invoke Rulesync, fetch source, or need a local playbook checkout.
 
-The v1.10.0 source catalog offers 23 selectable rules and 10 skills. The built-in offline bundle
+The v1.11.0 source catalog offers 23 selectable rules and 10 skills. The built-in offline bundle
 still contains its five established Hot Sheet rules; the other rules are selected
 per project from a registered pinned source. The snapshot updater reads those five
 entries from the larger manifest and keeps the previous exact bodies as migration
-fixtures, so existing projects can refresh without losing local guidance. Workflow v68 installs as version 69 with the
-declared push policy. It gives refreshed agent guidance its own reviewed commit
-and upgrades the exact v1.9.0 workflow while preserving customized bodies
-(HS2-1GAXK6).
+fixtures, so existing projects can refresh without losing local guidance. Workflow v69
+installs as version 70 with the declared push policy. It covers opt-in provisional dependents
+and upgrades the exact v1.10.0 workflow while preserving customized bodies (HS2-5BNWVN).
 
 Check the installed snapshots offline:
 

@@ -41,7 +41,7 @@ fn every_builtin_teaches_portable_durable_references() {
         assert!(
             plugin
                 .instructions_body()
-                .contains("Use repository-relative paths or `<repo-root>`"),
+                .contains("Use repo-relative paths or `<repo-root>`"),
             "{} instructions must not teach machine-local paths as shared context",
             plugin.id()
         );
@@ -97,19 +97,18 @@ fn every_builtin_carries_the_full_default_guidance() {
             include_str!("../../../plugins/shared/requirements-documentation.md"),
         );
         for phrase in [
-            // ai-playbook v1.9.0 condensed wording (HS2-JS9A83, adopted by HS2-8HCBA1).
-            "Create a ticket before features, bugs, refactors",
+            "Create tickets for features, bugs, refactors",
             // Claiming (not a bare `--status started`) is the live-work signal (HS2-0X3SZ2).
             "**Claim before editing.**",
             "hotsheet-cli claim <slug> --worker",
             "File follow-ups immediately, without asking",
-            "Lead with the outcome, use short Markdown sections/bullets",
-            "avoid raw logs or dense transcripts",
+            "Lead with the outcome. Use short Markdown sections or bullets.",
+            "Omit raw logs and dense transcripts.",
             "Cover each feature with isolated unit tests",
             // Failure-only test output keeps agent token use down (HS2-CP63FG).
             "Keep output quiet: use failure-only reporters",
             // Preliminary thoughts declare a test risk tier (HS2-GC3D2X).
-            "test tier T0/T1/T2 and verification",
+            "tier (T0/T1/T2) and verification",
             "Declare risk tier in preliminary thoughts",
             // Targeted reruns after a failure, none after a clean rebase (HS2-AEE51Y).
             "**Rerun only what failed.**",
@@ -618,13 +617,23 @@ fn hs2_2sjpch_role_skills_keep_provisional_work_opt_in_event_driven_and_never_di
     ] {
         assert!(integrator.contains(phrase), "integrator missing {phrase}");
     }
-    // The project rule is the one place that states the `final_testing` refinement.
+    // The shared workflow owns the final-testing rule. Hot Sheet supplies its assignment policy.
+    let workflow = flatten(include_str!("../../../plugins/codex/instructions.md"));
+    for phrase in [
+        "With a committed speculation policy, a dependent may start while its `final_testing` prerequisite",
+        "reachable from the shipping branch and a pending covering gate",
+        "Complete only after base confirmation",
+        "Use gate events without polling",
+    ] {
+        assert!(
+            workflow.contains(phrase),
+            "shared workflow missing {phrase}"
+        );
+    }
     let rule = flatten(include_str!("../../../.rulesync/rules/project-local.md"));
     for phrase in [
-        "A `final_testing` prerequisite normally blocks dependents",
-        "Provisional work requires the committed speculation policy",
-        "do not complete unconfirmed provisional work",
-        "Use the CI watch and `speculation-sync --wait-ms`, never polling",
+        "requires an assignment reservation and honors `speculate:never`",
+        "Use the CI watch and `speculation-sync --wait-ms` for gate events",
         "Automatic `claim-next` and `plan-dispatch` remain confirmed-only",
         "HS2-2SJPCH",
     ] {
@@ -2003,10 +2012,9 @@ fn bundled_guidance_requires_integrating_worktree_and_delegated_work() {
             continue;
         }
         for phrase in [
-            "Side-branch, worktree and delegated work must reach the shipping branch",
-            "`git branch --contains <sha>`",
-            "a worker's report is insufficient",
-            "stage only your own explicit file paths",
+            "Integrate side-branch, worktree and delegated work on the shipping branch",
+            "The owner verifies integration, `git branch --contains <sha>`, push and required gates",
+            "Stage only your own named paths in shared checkouts. Inspect the staged diff.",
             // HS2-8HCBA1: completed side-branch work lives on a remote merge-pending branch.
             "**Completed work is always on the remote.**",
             "`merge-pending/<SLUG>[-<label>]`",

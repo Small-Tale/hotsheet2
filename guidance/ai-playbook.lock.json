@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "repository": "https://github.com/Small-Tale/ai-playbook.git",
-  "commit": "06f6a25debc4c4104583beb4a8fb936c5ed4f1ab",
-  "release": "v1.10.0",
+  "commit": "093e812b0ebde7b3e094d7d0b1287db225c274b8",
+  "release": "v1.11.0",
   "rules": [
     {
       "name": "hotsheet-ticket-driven-work",
@@ -31,8 +31,8 @@
     {
       "name": "hotsheet-workflow",
       "path": "rules/hotsheet-workflow.md",
-      "version": 68,
-      "sha256": "20e914040ac377229f645ec8b50d93fdaa9405f1e99e086f5ba1304fd20cc575"
+      "version": 69,
+      "sha256": "8ef0742f50867d35c067243264bf5444a15131b3afb4ca98667af48d53bb8621"
     }
   ]
 }
