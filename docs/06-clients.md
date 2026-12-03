@@ -1523,7 +1523,11 @@ commands`, and the server's command saves). Switching between Archive and Delete
   the projects using them, and offers **Sign out** only for a sign-in no source uses. An
   unlinked source shows its connection ID and an inline-confirmed **Remove connection** action;
   this deletes only that orphaned connection and keeps the sign-in available for reuse or
-  separate sign-out (HS2-G0E8ZS). When
+  separate sign-out (HS2-G0E8ZS). A refused ticket source or account action (connect,
+  update, change default, color or prefix, move the Git store, enable, disable, remove, start
+  GitHub sign-in, sign out, or remove an unused connection) is announced in one toast naming the
+  action and its reason, and the panel keeps the reason inline; validation and read failures
+  stay inline only (HS2-M4P3QM). When
   adding a GitHub source, the setup form first offers the GitHub accounts already signed in
   on this computer; choosing one lists that account's repositories so the project picks its
   own repository without signing in again. Each GitHub row names the signed-in login and host;

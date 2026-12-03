@@ -5366,9 +5366,24 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
     if (request.method() === 'DELETE' && request.url().includes('/accounts/'))
       signOuts.push(new URL(request.url()).pathname.split('/').pop()!);
   });
+  // HS2-M4P3QM: a refused sign-out is announced through the toast and keeps its reason in the panel.
+  const refusal = 'The account store is busy.';
+  let refuseSignOut = true;
+  await page.route('**/accounts/github-app-abandoned', async (route) => {
+    if (route.request().method() === 'DELETE' && refuseSignOut) {
+      refuseSignOut = false;
+      await route.fulfill({ status: 409, json: { error: refusal } });
+      return;
+    }
+    await route.fallback();
+  });
+  await unused.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.locator('.app-toast').filter({ hasText: `Could not sign out. ${refusal}` })).toHaveCount(1);
+  await expect(page.getByText(refusal, { exact: true }).first()).toBeVisible();
+  await expect(unused).toBeVisible();
   await unused.getByRole('button', { name: 'Sign out' }).click();
   await expect.poll(accountsFitPhone).toBe(true);
-  await expect.poll(() => signOuts).toEqual(['github-app-abandoned']);
+  await expect.poll(() => signOuts).toEqual(['github-app-abandoned', 'github-app-abandoned']);
   await expect(page.locator('.app-toast')).toContainText('Signed out.');
   await expect(unused).toHaveCount(0);
   await expect(used).toBeVisible();

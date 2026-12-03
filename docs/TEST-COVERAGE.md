@@ -3713,6 +3713,11 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/command-settings-workflow.test.ts # announces each refused command or group save beside its inline record, never a validation (HS2-M4P3QM)`.
 - End to end: `clients/web/tests/native-prompt-replacements.spec.ts # creates groups through real command settings, retains validation, resets on cancel and recovers failed writes` asserts the toast for a refused group save on the real server.
 
+### Refused ticket source and account actions (HS2-M4P3QM)
+
+- Behavior: Settings → Ticket Sources and Accounts announce each refused action in one toast that names the action and reason, while the panel keeps the reason inline. Validation and read failures stay inline only.
+- End to end: `clients/web/tests/providers.spec.ts # uses one provider dialog for onboarding, repeated connection creation, and editing` refuses one sign-out, asserts the toast and the inline reason, and then signs out on retry (Chromium; the case grants Chromium clipboard permissions).
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

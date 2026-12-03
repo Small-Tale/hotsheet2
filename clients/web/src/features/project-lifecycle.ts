@@ -600,6 +600,21 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     }
   }
 
+  /**
+   * A refused ticket source or account action (HS2-M4P3QM): the panel keeps the reason inline and the
+   * app toast announces it. Validation and read failures stay inline only.
+   */
+  function sourceActionFailed(summary: string, reason: unknown) {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    providerSettingsError.value = message;
+    dependencies.showToast(`${summary} ${message}`);
+  }
+  function accountActionFailed(summary: string, reason: unknown) {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    providerAccountsError.value = message;
+    dependencies.showToast(`${summary} ${message}`);
+  }
+
   async function refreshProviderConnections(current = dependencies.project(), quiet = false) {
     if (!current) return;
     try {
@@ -722,7 +737,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       await dependencies.refreshProject();
       dependencies.showToast(editingId ? `${saved.name ?? saved.id} updated.` : `${saved.name ?? saved.id} connected.`);
     } catch (reason) {
-      providerSettingsError.value = reason instanceof Error ? reason.message : String(reason);
+      sourceActionFailed(editingId ? `Could not update ${name}.` : `Could not connect ${name}.`, reason);
     } finally {
       providerSettingsBusy.value = false;
     }
@@ -757,7 +772,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       await dependencies.refreshProject();
       dependencies.showToast(done);
     } catch (reason) {
-      providerSettingsError.value = reason instanceof Error ? reason.message : String(reason);
+      sourceActionFailed('Could not change the ticket source.', reason);
     } finally {
       providerSettingsBusy.value = false;
     }
@@ -883,7 +898,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       if (refreshFailed)
         providerSettingsError.value = 'Location saved, but tickets could not refresh. Reopen the project.';
     } catch (reason) {
-      providerSettingsError.value = reason instanceof Error ? reason.message : String(reason);
+      sourceActionFailed('Could not change the ticket repository location.', reason);
     } finally {
       providerSettingsBusy.value = false;
     }
@@ -912,7 +927,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       await dependencies.refreshProject();
       dependencies.showToast(`${connection.name ?? id} ${disabled ? 'disabled' : 'enabled'}.`);
     } catch (reason) {
-      providerSettingsError.value = reason instanceof Error ? reason.message : String(reason);
+      sourceActionFailed(`Could not ${disabled ? 'disable' : 'enable'} ${connection.name ?? id}.`, reason);
     } finally {
       providerSettingsBusy.value = false;
     }
@@ -952,7 +967,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
           : `${connection?.name ?? sourceName ?? id} removed from this project; ${others.map((item) => item.alias).join(', ')} still use it.`,
       );
     } catch (reason) {
-      providerSettingsError.value = reason instanceof Error ? reason.message : String(reason);
+      sourceActionFailed(`Could not remove ${connection?.name ?? sourceName ?? id}.`, reason);
     } finally {
       providerSettingsBusy.value = false;
     }
@@ -1031,7 +1046,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     } catch (reason) {
       withholdCode(reason);
       closeGitHubPopup();
-      providerSettingsError.value = reason instanceof Error ? reason.message : String(reason);
+      sourceActionFailed('Could not start GitHub sign-in.', reason);
     }
   }
 
@@ -1218,7 +1233,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       await refreshProviderAccounts(current);
       dependencies.showToast('Signed out.');
     } catch (reason) {
-      providerAccountsError.value = reason instanceof Error ? reason.message : String(reason);
+      accountActionFailed('Could not sign out.', reason);
     } finally {
       signingOutAccount.value = undefined;
     }
@@ -1253,7 +1268,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       await refreshProviderAccounts(current);
       dependencies.showToast('Unused ticket source removed.');
     } catch (reason) {
-      providerAccountsError.value = reason instanceof Error ? reason.message : String(reason);
+      accountActionFailed('Could not remove the unused ticket source.', reason);
     } finally {
       removingUnusedAccountSource.value = undefined;
     }
