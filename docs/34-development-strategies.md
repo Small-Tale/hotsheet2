@@ -70,6 +70,8 @@ instance, and the canonical branch on the store's `origin` must opt into
 `cooperativeGit`. The usual managed code owner, local reservation and selected
 gate apply. The wrapper creates the immutable ticket intent first and includes
 its exact Git object ID in the atomic code and publication-owner push.
+Managed checks use the advertised objects and their original ancestry even if
+the local checkout has replacement refs.
 
 If that code push is rejected, the intent is available for an identical retry.
 A different binding or code head cannot reuse the operation. If code main

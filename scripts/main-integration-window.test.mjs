@@ -1782,6 +1782,12 @@ test('HS2-RZ7DB9 guarded main pairs one immutable intent and reuses it after a r
     assert.equal(remoteRef(f, ownerRef), owner);
 
     put(reviewedFile, JSON.stringify(record));
+    const intentTree = run('git', ['show', '-s', '--format=%T', intent], store, env);
+    const localIntent = run('git', [
+      'commit-tree', intentTree, '-m', JSON.stringify({ ...record, source: [base] }),
+    ], store, env);
+    // A conflicting local view of the same OID does not change the canonical intent.
+    run('git', ['replace', intent, localIntent], store, env);
     assert.equal(gated(f, args, env), `Confirmed remote main contains ${codeHead}`);
     assert.equal(readTicketRef(intentRef), intent);
     assert.equal(readTicketRef(ticketBranch), ticketHead);
@@ -1918,6 +1924,11 @@ test('HS2-RZ7DB9 recovers the paired intent from two reviewed remotes after code
     assert.equal(recovered.mapping.ticket.project_id, 'first-project');
     assert.equal(recovered.mapping.ticket.native_id, native);
 
+    const localOwner = run('git', ['commit-tree', emptyCodeTree, '-m', 'Local-only owner view'], other, f.env);
+    run('git', ['replace', successor, localOwner], other, f.env);
+    assert.deepEqual(await inspectCompletionPublication(other, marker, selected, reviewed), recovered);
+    run('git', ['replace', '-d', successor], other, f.env);
+
     const gateReply = {
       id: 747, repository: { id: 4912 }, run_attempt: 2, name: 'CI', path: '.github/workflows/ci.yml',
       event: 'push', head_branch: 'main', head_sha: head, status: 'completed', conclusion: 'success',
@@ -1926,7 +1937,10 @@ test('HS2-RZ7DB9 recovers the paired intent from two reviewed remotes after code
     const verify = (reply) => verifySerialCompletionPublication({
       repo: other, marker, selected, reviewed: { ...reviewed, codeSlug: 'synthetic-owner/synthetic-repo' }, runId: 747,
       run(binary, args, options) {
-        if (binary === 'git') return spawnSync(binary, args, { ...options, env: f.env, encoding: 'utf8' });
+        if (binary === 'git') {
+          assert.equal(args[0], '--no-replace-objects');
+          return spawnSync(binary, args, { ...options, env: f.env, encoding: 'utf8' });
+        }
         assert.deepEqual([binary, ...args], [
           'gh', 'api', '--method', 'GET', '--hostname', 'github.com',
           'repos/synthetic-owner/synthetic-repo/actions/runs/747',

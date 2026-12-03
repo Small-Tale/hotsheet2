@@ -214,7 +214,10 @@ export function exactCoveringRun({ covers, branch = 'main', runId, repository, r
   if (!Number.isSafeInteger(runId) || runId <= 0 || typeof covers !== 'string' || !SHA.test(covers))
     throw new Error('An exact CI run requires a positive run id and a full commit SHA');
   const green = exactGreenRun(runId, branch, run, repository);
-  const ancestry = repository === undefined ? run : (binary, args) => run(binary, args, { cwd: repository.checkout });
+  const ancestry =
+    repository === undefined
+      ? run
+      : (binary, args) => run(binary, ['--no-replace-objects', ...args], { cwd: repository.checkout });
   return { green, covers: green ? isCovered(covers, green.headSha, ancestry) : null };
 }
 

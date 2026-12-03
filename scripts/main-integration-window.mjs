@@ -22,6 +22,7 @@ const mainRef = 'refs/heads/main';
 const stagingRef = 'refs/heads/integration';
 const zero = '0'.repeat(40);
 const legacyOwnerHistoryLimit = 64;
+const immutableObjects = ['--no-replace-objects'];
 const leaseMs = 120_000;
 // HS2-RXYJ6G: tests shorten the renewal interval; production keeps 20 s against the 120 s lease.
 const heartbeatMs = Number(process.env.HOTSHEET_MAIN_WINDOW_HEARTBEAT_MS) || 20_000;
@@ -507,16 +508,16 @@ async function remoteTip(repo, remote, signal, ref = 'refs/heads/main') {
   return tip;
 }
 
-async function ensureCommit(repo, remote, tip, ref, signal) {
-  if (gitResult(repo, ['cat-file', '-e', `${tip}^{commit}`]).status !== 0)
-    await child(repo, 'git', ['fetch', '--no-tags', '--no-write-fetch-head', remote, ref], {
+async function ensureCommit(repo, remote, tip, ref, signal, objectOptions = []) {
+  if (gitResult(repo, [...objectOptions, 'cat-file', '-e', `${tip}^{commit}`]).status !== 0)
+    await child(repo, 'git', [...objectOptions, 'fetch', '--no-tags', '--no-write-fetch-head', remote, ref], {
       signal,
       timeoutMs: 120_000,
     });
 }
 
-const isAncestor = (repo, ancestor, descendant) =>
-  gitResult(repo, ['merge-base', '--is-ancestor', ancestor, descendant]).status === 0;
+const isAncestor = (repo, ancestor, descendant, objectOptions = []) =>
+  gitResult(repo, [...objectOptions, 'merge-base', '--is-ancestor', ancestor, descendant]).status === 0;
 
 function requireSingleRemote(repo, remote) {
   const fetchUrls = git(repo, ['remote', 'get-url', '--all', remote]).split('\n');
@@ -670,12 +671,13 @@ export async function inspectCompletionPublication(repo, marker, selected, revie
   const owner = code[publicationRef];
   const head = code[mainRef];
   if (!owner || !head) throw new Error('Managed completion requires published code and owner refs');
-  await ensureCommit(repo, 'origin', owner, publicationRef, signal);
-  await ensureCommit(repo, 'origin', head, mainRef, signal);
-  if (!isAncestor(repo, marker, owner)) throw new Error('Completion publication marker is outside current code owner history');
+  await ensureCommit(repo, 'origin', owner, publicationRef, signal, immutableObjects);
+  await ensureCommit(repo, 'origin', head, mainRef, signal, immutableObjects);
+  if (!isAncestor(repo, marker, owner, immutableObjects))
+    throw new Error('Completion publication marker is outside current code owner history');
   const { publication } = readPublicationMarker(repo, marker);
   const { intent, mapping } = completionPublicationMapping(publication);
-  if (!isAncestor(repo, mapping.shipping_commits[0], head))
+  if (!isAncestor(repo, mapping.shipping_commits[0], head, immutableObjects))
     throw new Error('Completion publication commit is outside current code main');
 
   const intentRef = `refs/hotsheet/completion-intents/${mapping.operation}`;
@@ -684,13 +686,13 @@ export async function inspectCompletionPublication(repo, marker, selected, revie
   const ticketHead = tickets[ticketBranch];
   if (!ticketHead || tickets[intentRef] !== intent)
     throw new Error('The exact completion intent is missing from the canonical ticket remote');
-  await ensureCommit(ticketRepository, ticketRemote, intent, intentRef, signal);
-  await ensureCommit(ticketRepository, ticketRemote, ticketHead, ticketBranch, signal);
-  const record = JSON.parse(git(ticketRepository, ['show', '-s', '--format=%B', `${intent}^{commit}`]));
-  const metadata = JSON.parse(git(ticketRepository, ['show', `${ticketHead}:hotsheet-store.json`]));
+  await ensureCommit(ticketRepository, ticketRemote, intent, intentRef, signal, immutableObjects);
+  await ensureCommit(ticketRepository, ticketRemote, ticketHead, ticketBranch, signal, immutableObjects);
+  const record = JSON.parse(git(ticketRepository, [...immutableObjects, 'show', '-s', '--format=%B', `${intent}^{commit}`]));
+  const metadata = JSON.parse(git(ticketRepository, [...immutableObjects, 'show', `${ticketHead}:hotsheet-store.json`]));
   const evidence = completionPublicationMapping(publication, undefined, { selected, reviewed, record, metadata });
   const native = evidence.mapping.ticket.native_id;
-  if (gitResult(ticketRepository, ['cat-file', '-e', `${ticketHead}:tickets/${native.slice(-2)}/${native}.md`]).status !== 0)
+  if (gitResult(ticketRepository, [...immutableObjects, 'cat-file', '-e', `${ticketHead}:tickets/${native.slice(-2)}/${native}.md`]).status !== 0)
     throw new Error('The exact completion ticket is missing from the canonical ticket branch');
   const [currentCode, currentTickets] = await Promise.all([
     inspectedRefs(repo, 'origin', codeNames, signal),
@@ -712,7 +714,7 @@ export async function verifySerialCompletionPublication({ repo, marker, selected
     repository: { identity: reviewed.codeRepository, slug: reviewed.codeSlug, checkout: repo },
     run,
   });
-  if (coverage.covers !== 'covered' || !isAncestor(repo, coverage.green.headSha, evidence.codeMain))
+  if (coverage.covers !== 'covered' || !isAncestor(repo, coverage.green.headSha, evidence.codeMain, immutableObjects))
     throw new Error('The exact reviewed GitHub run does not cover the publication on current main');
   return {
     version: 1,
@@ -985,17 +987,17 @@ async function prepareCompletionIntent(repo, options, head, signal) {
     gitResult(store, ['check-ref-format', record.ticketBranch]).status !== 0
   )
     throw new Error('Completion intent does not match the reviewed local Git checkout and store');
-  for (const source of record.source) git(repo, ['cat-file', '-e', `${source}^{commit}`]);
+  for (const source of record.source) git(repo, [...immutableObjects, 'cat-file', '-e', `${source}^{commit}`]);
   requireSingleRemote(store, 'origin');
   const refs = [record.ticketBranch, `refs/hotsheet/completion-intents/${record.operation}`];
   const observed = await inspectedRefs(store, 'origin', refs, signal);
   const ticketHead = observed[record.ticketBranch];
   if (!ticketHead) throw new Error('The reviewed canonical ticket branch is missing from origin');
-  await ensureCommit(store, 'origin', ticketHead, record.ticketBranch, signal);
-  const metadata = JSON.parse(git(store, ['show', `${ticketHead}:hotsheet-store.json`]));
+  await ensureCommit(store, 'origin', ticketHead, record.ticketBranch, signal, immutableObjects);
+  const metadata = JSON.parse(git(store, [...immutableObjects, 'show', `${ticketHead}:hotsheet-store.json`]));
   if (metadata?.managedCompletion !== 'cooperativeGit' || metadata.instanceId !== record.storeInstance)
     throw new Error('The canonical ticket branch does not match the reviewed managed Git store');
-  if (gitResult(store, ['cat-file', '-e', `${ticketHead}:tickets/${native.slice(-2)}/${native}.md`]).status !== 0)
+  if (gitResult(store, [...immutableObjects, 'cat-file', '-e', `${ticketHead}:tickets/${native.slice(-2)}/${native}.md`]).status !== 0)
     throw new Error('The exact completion ticket is missing from the canonical ticket branch');
   return { record, store, refs, observed };
 }
@@ -1024,8 +1026,8 @@ async function publishCompletionIntent({ record, store, refs, observed }, signal
   if (!intent) throw new Error('Cannot confirm immutable ticket completion intent on origin', { cause: pushError });
   if (current[branch] !== observed[branch] || (previous && intent !== previous))
     throw new Error('Canonical ticket refs changed while preparing the completion intent');
-  await ensureCommit(store, 'origin', intent, ref, signal);
-  const existing = JSON.parse(git(store, ['show', '-s', '--format=%B', `${intent}^{commit}`]));
+  await ensureCommit(store, 'origin', intent, ref, signal, immutableObjects);
+  const existing = JSON.parse(git(store, [...immutableObjects, 'show', '-s', '--format=%B', `${intent}^{commit}`]));
   if (!isDeepStrictEqual(existing, record))
     throw new Error('The operation already has a different immutable ticket completion intent');
   return { intent, operation: record.operation, ticket: record.ticket, source: record.source };
