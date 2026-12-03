@@ -13,11 +13,11 @@ use serde_json::Value;
 
 const CODE_OWNER_REF: &str = "refs/hotsheet/integration-owner";
 
-fn executable(path: &Path) {
+pub(super) fn executable(path: &Path) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
-fn configure_code(repo: &Path, origin: &Path) {
+pub(super) fn configure_code(repo: &Path, origin: &Path) {
     command(
         repo.parent().unwrap(),
         &["init", "-q", "-b", "main", repo.to_str().unwrap()],
@@ -67,7 +67,7 @@ console.log(JSON.stringify(prepareCompletionEpochCandidate(process.cwd(), operat
     command(repo, &["config", "core.hooksPath", ".githooks"]);
 }
 
-fn prepare_script(repo: &Path, operation: Ulid, previous: Option<&str>) -> Value {
+pub(super) fn prepare_script(repo: &Path, operation: Ulid, previous: Option<&str>) -> Value {
     let response = crate::git::launch("node")
         .current_dir(repo)
         .args([
@@ -85,7 +85,7 @@ fn prepare_script(repo: &Path, operation: Ulid, previous: Option<&str>) -> Value
     serde_json::from_slice(&response.stdout).unwrap()
 }
 
-fn guarded_code_update(repo: &Path, acquired: &CodeOwnerAcquisition) -> Output {
+pub(super) fn guarded_code_update(repo: &Path, acquired: &CodeOwnerAcquisition) -> Output {
     let zero = "0".repeat(40);
     let previous = acquired.predecessor().unwrap_or_default();
     let from = acquired.predecessor().unwrap_or(&zero);

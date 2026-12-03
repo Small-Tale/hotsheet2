@@ -1593,6 +1593,10 @@ paired Pending marker. Its v2 Ready successor retains the pairing and stays
 fenced from legacy terminal reservation.
 The read-only Ready proof matches the newest acquisition to the local clone
 and durable ticket pairing through a bounded exact code-owner history.
+The native paired continuation in `managed_completion_serial.rs` keeps the
+exact code acquisition through reservation, finalization and abandonment
+(HS2-6S70BY). An admitted retry uses retained CI evidence and the exact
+claim attempt. The terminal command and trusted receiver remain separate.
 HS2-NBDXPW exposes that route in Project Settings through
 `clients/web/src/components/development-strategy-settings.tsx` and its interaction
 module. `clients/web/src/app/runtime.tsx` keeps project-scoped drafts, previews and

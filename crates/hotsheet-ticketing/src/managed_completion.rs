@@ -72,6 +72,30 @@ impl Owner {
             paired: None,
         }
     }
+
+    fn advance(mut self, state: OwnerState) -> Self {
+        self.generation = Ulid::new();
+        self.state = state;
+        self
+    }
+
+    fn require_authority(
+        &self,
+        marker: &str,
+        paired: Option<&PairedOwnerObservation>,
+    ) -> Result<(), CompletionError> {
+        match (&self.paired, paired) {
+            (None, None) => Ok(()),
+            (Some(binding), Some(observed))
+                if observed.ticket_marker == marker
+                    && observed.epoch == self.identity
+                    && &observed.binding == binding =>
+            {
+                Ok(())
+            }
+            _ => Err(CompletionError::OwnerChanged),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,11 +187,11 @@ impl RecoveredPendingOwner<'_, '_> {
 pub struct PairedReadyOwner<'proof, 'store> {
     store: &'proof CompletionStore<'store>,
     code: &'proof GithubCodeOrigin,
-    observed: ReadyOwnerObservation,
+    observed: PairedOwnerObservation,
 }
 
 #[derive(PartialEq, Eq)]
-struct ReadyOwnerObservation {
+struct PairedOwnerObservation {
     ticket_origin: String,
     ticket_marker: String,
     epoch: Ulid,
@@ -203,7 +227,11 @@ impl PairedReadyOwner<'_, '_> {
     /// Require the same observations. A later same-owner publication needs a
     /// new proof even when it still retains the same Ready acquisition.
     pub fn recheck(&self) -> Result<(), SerialCompletionError> {
-        if self.store.observe_paired_ready_owner(self.code)? != self.observed {
+        if self
+            .store
+            .observe_paired_owner(self.code, OwnerState::Ready)?
+            != self.observed
+        {
             return Err(SerialCompletionError::Evidence);
         }
         Ok(())
@@ -348,30 +376,31 @@ impl<'a> CompletionStore<'a> {
         Ok(PairedReadyOwner {
             store: self,
             code,
-            observed: self.observe_paired_ready_owner(code)?,
+            observed: self.observe_paired_owner(code, OwnerState::Ready)?,
         })
     }
 
-    fn observe_paired_ready_owner(
+    fn observe_paired_owner(
         &self,
         code: &GithubCodeOrigin,
-    ) -> Result<ReadyOwnerObservation, SerialCompletionError> {
-        let ticket_origin = publication::matching_remote(self.repository, self.remote)?;
+        expected: OwnerState,
+    ) -> Result<PairedOwnerObservation, SerialCompletionError> {
+        let ticket_origin = self.paired_ticket_origin()?;
         let mut refs = self.refs(&[OWNER_REF])?;
         let ticket_marker = refs
             .remove(OWNER_REF)
             .ok_or(CompletionError::OwnerChanged)?;
         let owner = self.read_owner(&ticket_marker)?;
-        if owner.state != OwnerState::Ready {
+        if owner.state != expected {
             return Err(CompletionError::OwnerChanged.into());
         }
         let binding = owner.paired.ok_or(CompletionError::OwnerChanged)?;
-        let code_observation = code.observe_paired_ready(&binding)?;
+        let code_observation = code.observe_paired_owner(&binding)?;
         self.require_owner_marker(&ticket_marker)?;
-        if publication::matching_remote(self.repository, self.remote)? != ticket_origin {
+        if self.paired_ticket_origin()? != ticket_origin {
             return Err(SerialCompletionError::Binding);
         }
-        Ok(ReadyOwnerObservation {
+        Ok(PairedOwnerObservation {
             ticket_origin,
             ticket_marker,
             epoch: owner.identity,
@@ -422,7 +451,7 @@ impl<'a> CompletionStore<'a> {
         request: &CompletionRequest,
         now_ms: impl FnOnce() -> u64,
     ) -> Result<CompletionReservation, CompletionError> {
-        self.reserve_inner(request, now_ms, false)
+        self.reserve_inner(request, now_ms, false, None)
             .map(|(_, reservation)| reservation)
     }
 
@@ -431,6 +460,7 @@ impl<'a> CompletionStore<'a> {
         request: &CompletionRequest,
         now_ms: impl FnOnce() -> u64,
         retain_publication: bool,
+        paired: Option<&PairedOwnerObservation>,
     ) -> Result<(String, CompletionReservation), CompletionError> {
         Self::validate_request(request)?;
         let reservation_ref = reservation_ref(request.operation);
@@ -438,13 +468,12 @@ impl<'a> CompletionStore<'a> {
             if reservation.request != *request {
                 return Err(CompletionError::OperationConflict);
             }
-            self.check_reserved_owner(&reservation)?;
+            self.require_paired_ticket_origin(paired)?;
+            self.check_reserved_admission(&reservation, paired)?;
             return Ok((oid, reservation));
         }
         let (owner_oid, owner) = self.owner(request.owner)?;
-        if owner.paired.is_some() {
-            return Err(CompletionError::OwnerChanged);
-        }
+        owner.require_authority(&owner_oid, paired)?;
         match owner.state {
             OwnerState::Ready => {}
             OwnerState::Pending => return Err(CompletionError::OwnerChanged),
@@ -469,11 +498,7 @@ impl<'a> CompletionStore<'a> {
         );
         let admitted_claim = self.marker(&claim, &[&claim_oid])?;
         let owner_marker = self.marker(
-            &Owner::new(
-                self.branch,
-                request.owner,
-                OwnerState::Reserved(request.operation),
-            ),
+            &owner.advance(OwnerState::Reserved(request.operation)),
             &[&owner_oid],
         )?;
         let reservation = CompletionReservation {
@@ -494,6 +519,7 @@ impl<'a> CompletionStore<'a> {
         if !claim.is_live(now_ms()) {
             return Err(CompletionError::ClaimChanged);
         }
+        self.require_paired_ticket_origin(paired)?;
         let pushed = self.push(&[
             RefUpdate::change(OWNER_REF, &owner_oid, &reservation.owner_marker),
             RefUpdate::change(&claim_ref, &claim_oid, &reservation.admitted_claim),
@@ -510,7 +536,8 @@ impl<'a> CompletionStore<'a> {
         } else {
             (reservation_marker, reservation)
         };
-        self.check_reserved_owner(&reservation)?;
+        self.require_paired_ticket_origin(paired)?;
+        self.check_reserved_admission(&reservation, paired)?;
         Ok((reservation_oid, reservation))
     }
 
@@ -521,7 +548,7 @@ impl<'a> CompletionStore<'a> {
         owner_id: Ulid,
         operation: Ulid,
     ) -> Result<CompletionReceipt, CompletionError> {
-        self.finalize_inner(owner_id, operation, None)
+        self.finalize_inner(owner_id, operation, None, None)
     }
 
     fn finalize_inner(
@@ -529,6 +556,7 @@ impl<'a> CompletionStore<'a> {
         owner_id: Ulid,
         operation: Ulid,
         expected_reservation: Option<&str>,
+        paired: Option<&PairedOwnerObservation>,
     ) -> Result<CompletionReceipt, CompletionError> {
         if let Some(receipt) = self.receipt(operation)? {
             if expected_reservation.is_some_and(|expected| expected != receipt.reservation_marker) {
@@ -546,8 +574,9 @@ impl<'a> CompletionStore<'a> {
         if request.operation != operation || request.owner != owner_id {
             return Err(CompletionError::OwnerChanged);
         }
-        self.check_reserved_owner(&reservation)?;
         let owner_oid = &reservation.owner_marker;
+        let owner = self.check_reserved_owner(&reservation)?;
+        owner.require_authority(owner_oid, paired)?;
         let claim_ref = GitRefCas::ticket_ref(&request.ticket);
         let refs = self.refs(&[self.branch])?;
         if refs.get(self.branch) != Some(&request.branch_base) {
@@ -555,10 +584,7 @@ impl<'a> CompletionStore<'a> {
         }
         let (claim_oid, _) = self.current_claim(&claim_ref, &reservation)?;
         self.verify_ticket_commit(request)?;
-        let next_owner = self.marker(
-            &Owner::new(self.branch, owner_id, OwnerState::Ready),
-            &[owner_oid],
-        )?;
+        let next_owner = self.marker(&owner.advance(OwnerState::Ready), &[owner_oid])?;
         let receipt = CompletionReceipt {
             version: VERSION,
             branch: self.branch.to_owned(),
@@ -566,6 +592,7 @@ impl<'a> CompletionStore<'a> {
             request: request.clone(),
         };
         let receipt_oid = self.marker(&receipt, &[&receipt.reservation_marker])?;
+        self.require_paired_ticket_origin(paired)?;
         let pushed = self.push(&[
             RefUpdate::change(OWNER_REF, owner_oid, &next_owner),
             RefUpdate::change(self.branch, &request.branch_base, &request.completed_ticket),
@@ -576,6 +603,7 @@ impl<'a> CompletionStore<'a> {
                 next: None,
             },
         ]);
+        self.require_paired_ticket_origin(paired)?;
         if let Some(confirmed) = self.receipt(operation)? {
             return if confirmed == receipt {
                 Ok(confirmed)
@@ -590,27 +618,42 @@ impl<'a> CompletionStore<'a> {
     /// Retire the exact reservation after the caller determines that it cannot
     /// finish. Preserve a surviving claim and leave the canonical branch alone.
     pub fn abandon(&self, owner_id: Ulid, operation: Ulid) -> Result<(), CompletionError> {
-        let (_, reservation) = self
+        self.abandon_inner(owner_id, operation, None, None)
+    }
+
+    fn abandon_inner(
+        &self,
+        owner_id: Ulid,
+        operation: Ulid,
+        expected_reservation: Option<&str>,
+        paired: Option<&PairedOwnerObservation>,
+    ) -> Result<(), CompletionError> {
+        let (anchor, reservation) = self
             .reservation(&reservation_ref(operation))?
             .ok_or(CompletionError::MissingReservation)?;
+        if expected_reservation.is_some_and(|expected| expected != anchor) {
+            return Err(CompletionError::OperationConflict);
+        }
         if reservation.request.owner != owner_id {
             return Err(CompletionError::OwnerChanged);
         }
-        self.check_reserved_owner(&reservation)?;
         let owner_oid = &reservation.owner_marker;
-        let next_owner = self.marker(
-            &Owner::new(self.branch, owner_id, OwnerState::Ready),
-            &[owner_oid],
-        )?;
+        let owner = self.check_reserved_owner(&reservation)?;
+        owner.require_authority(owner_oid, paired)?;
+        let next_owner = self.marker(&owner.advance(OwnerState::Ready), &[owner_oid])?;
         let owner = RefUpdate::change(OWNER_REF, owner_oid, &next_owner);
         let claim_ref = GitRefCas::ticket_ref(&reservation.request.ticket);
         match self.current_claim(&claim_ref, &reservation) {
             Ok((oid, mut claim)) => {
                 claim.metadata.remove(COMPLETION_RESERVATION_KEY);
                 let next_claim = self.marker(&claim, &[&oid])?;
+                self.require_paired_ticket_origin(paired)?;
                 self.push(&[owner, RefUpdate::change(&claim_ref, &oid, &next_claim)])
             }
-            Err(CompletionError::ClaimChanged) => self.push(&[owner]),
+            Err(CompletionError::ClaimChanged) => {
+                self.require_paired_ticket_origin(paired)?;
+                self.push(&[owner])
+            }
             Err(error) => Err(error),
         }
     }
@@ -657,6 +700,28 @@ impl<'a> CompletionStore<'a> {
         Ok(Some(receipt))
     }
 
+    fn paired_ticket_origin(&self) -> Result<String, SerialCompletionError> {
+        let remote = publication::matching_remote(self.repository, self.remote)?;
+        if remote != publication::matching_remote(self.repository, "origin")? {
+            return Err(SerialCompletionError::Binding);
+        }
+        Ok(remote)
+    }
+
+    fn require_paired_ticket_origin(
+        &self,
+        authority: Option<&PairedOwnerObservation>,
+    ) -> Result<(), CompletionError> {
+        if let Some(authority) = authority
+            && !self
+                .paired_ticket_origin()
+                .is_ok_and(|remote| remote == authority.ticket_origin)
+        {
+            return Err(CompletionError::OwnerChanged);
+        }
+        Ok(())
+    }
+
     fn owner(&self, identity: Ulid) -> Result<(String, Owner), CompletionError> {
         let mut refs = self.refs(&[OWNER_REF])?;
         let oid = refs
@@ -673,10 +738,7 @@ impl<'a> CompletionStore<'a> {
         let owner: Owner = self.read_marker(OWNER_REF, oid)?;
         let valid_version = match (owner.version, &owner.paired) {
             (VERSION, None) => true,
-            (PAIRED_OWNER_VERSION, Some(paired)) => {
-                matches!(owner.state, OwnerState::Pending | OwnerState::Ready)
-                    && paired.valid_for(owner.identity)
-            }
+            (PAIRED_OWNER_VERSION, Some(paired)) => paired.valid_for(owner.identity),
             _ => false,
         };
         if owner.branch != self.branch || !valid_version {
@@ -719,14 +781,32 @@ impl<'a> CompletionStore<'a> {
     fn check_reserved_owner(
         &self,
         reservation: &CompletionReservation,
-    ) -> Result<(), CompletionError> {
+    ) -> Result<Owner, CompletionError> {
         let (oid, owner) = self.owner(reservation.request.owner)?;
         if oid != reservation.owner_marker
             || owner.state != OwnerState::Reserved(reservation.request.operation)
         {
             return Err(CompletionError::OwnerChanged);
         }
-        Ok(())
+        Ok(owner)
+    }
+
+    /// Also validate the exact Ready parent when an identical admission won a
+    /// concurrent push, or its acknowledgement was lost.
+    fn check_reserved_admission(
+        &self,
+        reservation: &CompletionReservation,
+        paired: Option<&PairedOwnerObservation>,
+    ) -> Result<(), CompletionError> {
+        let owner = self.check_reserved_owner(reservation)?;
+        let Some(paired) = paired else {
+            return owner.require_authority(&reservation.owner_marker, None);
+        };
+        let (ok, parents, _) = self.git(&["show", "-s", "--format=%P", &reservation.owner_marker]);
+        if !ok {
+            return Err(CompletionError::OwnerChanged);
+        }
+        owner.require_authority(parents.trim(), Some(paired))
     }
 
     fn reservation(

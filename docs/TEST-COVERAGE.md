@@ -1633,6 +1633,13 @@ HS2-ZGW4XK exercises legacy marker adoption, the exact guarded code CAS after
 more than 64 pointer-bearing markers, same-clone reacquisition and refusal of a
 stale or malformed pointer. The native Ready fixture covers continuity through
 the long pointer history and retains the refusal for an unpaired legacy chain.
+HS2-6S70BY adds two bare-remote scenarios in
+`crates/hotsheet-ticketing/src/managed_paired_completion_tests.rs`. They
+exercise paired admission, the exact expired-claim continuation from a fresh
+ticket clone, receipt recovery after reopen, and abandonment that preserves
+the claim and pairing. A different code clone, a new acquisition on the same
+clone, a replacement claim and a legacy caller cannot finalize the reservation.
+The provider verdict is synthetic.
 HS2-BND42N adds `scripts/main-integration-options.test.mjs` for allowed targets
 and gate flags, `scripts/main-integration-authority.test.mjs` for live integrator,
 assignment, expiry and standalone decisions, and

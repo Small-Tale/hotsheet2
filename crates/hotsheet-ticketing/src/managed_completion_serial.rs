@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     CompletionError, CompletionReceipt, CompletionRequest, CompletionReservation, CompletionStore,
-    GithubCodeOrigin, GithubRun, PublicationCheck, publication, reservation_ref, valid_oid,
+    GithubCodeOrigin, GithubRun, OwnerState, PairedOwnerObservation, PublicationCheck, publication,
+    reservation_ref, valid_oid,
 };
 use crate::actor::{self, MutationActor};
 use crate::checkouts::Checkout;
@@ -182,6 +183,29 @@ impl<'a> SerialCompletion<'a> {
         verify: impl FnOnce() -> Result<PublicationEvidence, SerialCompletionError>,
         clock: impl Fn() -> Timestamp,
     ) -> Result<VerifiedCompletion, SerialCompletionError> {
+        self.finalize_with_authority(operation, None, verify, clock)
+    }
+
+    /// Execute an exact paired operation with the locally held code authority.
+    /// The caller's owner ID correlates the operation and cannot grant authority.
+    pub fn finalize_paired_verified(
+        &self,
+        code: &GithubCodeOrigin,
+        operation: &SerialExecution<'_>,
+        verify: impl FnOnce() -> Result<PublicationEvidence, SerialCompletionError>,
+        clock: impl Fn() -> Timestamp,
+    ) -> Result<VerifiedCompletion, SerialCompletionError> {
+        code.require_checkout_root(self.checkout_root)?;
+        self.finalize_with_authority(operation, Some(code), verify, clock)
+    }
+
+    fn finalize_with_authority(
+        &self,
+        operation: &SerialExecution<'_>,
+        code: Option<&GithubCodeOrigin>,
+        verify: impl FnOnce() -> Result<PublicationEvidence, SerialCompletionError>,
+        clock: impl Fn() -> Timestamp,
+    ) -> Result<VerifiedCompletion, SerialCompletionError> {
         if let Some(recovered) = self.recover_verified(operation)? {
             return Ok(recovered);
         }
@@ -189,6 +213,15 @@ impl<'a> SerialCompletion<'a> {
         let (anchor, recorded) = if let Some(admitted) = self.store.reservation(&reservation)? {
             admitted
         } else {
+            let ready = code
+                .map(|code| self.store.inspect_paired_ready_owner(code))
+                .transpose()?;
+            if ready
+                .as_ref()
+                .is_some_and(|owner| owner.epoch() != operation.owner)
+            {
+                return Err(CompletionError::OwnerChanged.into());
+            }
             let publication = verify()?;
             self.check_publication(operation, &publication)?;
             let prepared = self.prepare(operation.worker, operation.actor, &clock())?;
@@ -205,13 +238,31 @@ impl<'a> SerialCompletion<'a> {
                 publication: self.store.marker(&publication, &[])?,
             };
             self.check_request_claim(operation, &request)?;
-            self.store
-                .reserve_inner(&request, || millis(&clock()), true)?
+            if let Some(proof) = &ready {
+                proof.code.require_paired_publication(
+                    &proof.observed.binding,
+                    &proof.observed.code,
+                    &publication,
+                )?;
+                proof.recheck()?;
+            }
+            self.store.reserve_inner(
+                &request,
+                || millis(&clock()),
+                true,
+                ready.as_ref().map(|proof| &proof.observed),
+            )?
         };
-        self.check_retained_publication(operation, &recorded, &anchor)?;
-        let receipt =
-            self.store
-                .finalize_inner(operation.owner, operation.operation, Some(&anchor))?;
+        let publication = self.check_retained_publication(operation, &recorded, &anchor)?;
+        let authority = code
+            .map(|code| self.paired_reservation_owner(code, operation, &publication))
+            .transpose()?;
+        let receipt = self.store.finalize_inner(
+            operation.owner,
+            operation.operation,
+            Some(&anchor),
+            authority.as_ref(),
+        )?;
         let recovered = self
             .recover_verified(operation)?
             .ok_or(CompletionError::RemoteUnconfirmed)?;
@@ -219,6 +270,45 @@ impl<'a> SerialCompletion<'a> {
             return Err(CompletionError::OperationConflict.into());
         }
         Ok(recovered)
+    }
+
+    /// End the exact pending operation under the same paired owner. A surviving
+    /// claim remains on its original attempt and the canonical branch is untouched.
+    pub fn abandon_paired(
+        &self,
+        code: &GithubCodeOrigin,
+        operation: &SerialExecution<'_>,
+    ) -> Result<(), SerialCompletionError> {
+        code.require_checkout_root(self.checkout_root)?;
+        let reservation = reservation_ref(operation.operation);
+        let (anchor, recorded) = self
+            .store
+            .reservation(&reservation)?
+            .ok_or(CompletionError::MissingReservation)?;
+        let publication = self.check_retained_publication(operation, &recorded, &anchor)?;
+        let authority = self.paired_reservation_owner(code, operation, &publication)?;
+        Ok(self.store.abandon_inner(
+            operation.owner,
+            operation.operation,
+            Some(&anchor),
+            Some(&authority),
+        )?)
+    }
+
+    fn paired_reservation_owner(
+        &self,
+        code: &GithubCodeOrigin,
+        operation: &SerialExecution<'_>,
+        publication: &PublicationEvidence,
+    ) -> Result<PairedOwnerObservation, SerialCompletionError> {
+        let authority = self
+            .store
+            .observe_paired_owner(code, OwnerState::Reserved(operation.operation))?;
+        if authority.epoch != operation.owner {
+            return Err(CompletionError::OwnerChanged.into());
+        }
+        code.require_paired_publication(&authority.binding, &authority.code, publication)?;
+        Ok(authority)
     }
 
     /// Resolve the retained proof and current ticket cycle through the canonical receipt.

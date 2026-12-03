@@ -136,6 +136,16 @@ previous owner marker in the paired ref update. A new acquisition, including
 reacquisition by the same clone, has a new OID and invalidates the previous
 pairing. A changed observation requires a new read.
 
+The native paired continuation (HS2-6S70BY) keeps the version 2 code association
+through Ready, Reserved and Ready again. Admission checks the locally held
+acquisition and verified publication before reserving the live claim. A
+restarted caller can finish the exact admitted operation after lease expiry
+using its retained CI proof. It must still hold the matching acquisition and
+confirm the same reservation, canonical ticket branch, and admitted claim
+attempt. A replacement acquisition or claim refuses finalization. Deliberate
+abandonment preserves the association and any surviving claim without moving
+the ticket branch. Legacy terminal mutation cannot advance a paired owner.
+
 The reader still accepts earlier version 1 markers without the pointer. To
 adopt a legacy history, the writer verifies the acquisition within a bounded
 linear walk. It refuses to write when the legacy acquisition is beyond the

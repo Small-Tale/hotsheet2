@@ -215,7 +215,7 @@ impl GithubCodeOrigin {
         self.require_managed_origin()
     }
 
-    pub(super) fn observe_paired_ready(
+    pub(super) fn observe_paired_owner(
         &self,
         binding: &PairedOwnerBinding,
     ) -> Result<ReadyCodeOwner, SerialCompletionError> {
@@ -247,6 +247,29 @@ impl GithubCodeOrigin {
             marker: marker.clone(),
             head: head.map(str::to_owned),
         })
+    }
+
+    pub(super) fn require_paired_publication(
+        &self,
+        binding: &PairedOwnerBinding,
+        current: &ReadyCodeOwner,
+        evidence: &PublicationEvidence,
+    ) -> Result<(), SerialCompletionError> {
+        if evidence.code_repository != format!("github.com:{}", binding.repository_id())
+            || !ancestor(&self.root, &evidence.code_marker, &current.marker)
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let marker = self.ready_marker(&evidence.code_marker, &binding.object.owner)?;
+        if !marker.publication.is_some_and(|publication| {
+            publication.head == evidence.code_head
+                && publication.completion_intent.is_some_and(|intent| {
+                    intent.operation == evidence.operation && intent.intent == evidence.intent
+                })
+        }) {
+            return Err(SerialCompletionError::Evidence);
+        }
+        self.require_ready_acquisition(binding, &evidence.code_marker, current.head.as_deref())
     }
 
     fn require_ready_acquisition(
