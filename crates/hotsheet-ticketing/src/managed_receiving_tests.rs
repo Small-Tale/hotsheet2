@@ -4,7 +4,9 @@
 use std::fs;
 use std::path::Path;
 
-use super::handover::{configure_code, executable, guarded_code_update, prepare_script};
+use super::handover::{
+    configure_code, executable, guarded_code_update, prepare_script, use_portable_pre_push,
+};
 use super::{
     BRANCH, CompletionStore, EXPIRY, Fixture, GitRefCas, GithubCodeOrigin, OWNER_REF, OwnerState,
     Ulid, command, receipt_ref, reservation_ref,
@@ -74,6 +76,7 @@ fn hs2_m3mk0j_receivers_fence_paired_transfer_and_admitted_completion() {
     );
     configure_code(&first, &code_remote);
     configure_code(&second, &code_remote);
+    use_portable_pre_push(&second);
     let first_code = GithubCodeOrigin::fixture(first.clone());
     let second_code = GithubCodeOrigin::fixture(second.clone());
     let first_store = fixture.store();

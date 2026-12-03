@@ -70,6 +70,19 @@ console.log(JSON.stringify(prepareCompletionEpochCandidate(process.cwd(), operat
     command(repo, &["config", "core.hooksPath", ".githooks"]);
 }
 
+pub(super) fn use_portable_pre_push(repo: &Path) {
+    // Keep the tracked hook and make the fixture's zsh shim available to
+    // native Git pushes, which use the ambient PATH to start the hook.
+    let hooks = repo.join(".githooks");
+    std::fs::rename(hooks.join("pre-push"), hooks.join("original-pre-push")).unwrap();
+    write_fixture(
+        repo,
+        ".githooks/pre-push",
+        "#!/bin/sh\nPATH=\"$PWD/bin:$PATH\" exec bash .githooks/original-pre-push \"$@\"\n",
+    );
+    executable(&hooks.join("pre-push"));
+}
+
 pub(super) fn prepare_script(repo: &Path, operation: Ulid, previous: Option<&str>) -> Value {
     let response = crate::git::launch("node")
         .current_dir(repo)
@@ -464,16 +477,7 @@ fn hs2_p0g8xn_paired_successor_fences_ready_before_guarded_code_transfer() {
     ));
     assert_eq!(command(&remote, &["rev-parse", CODE_OWNER_REF]), published);
     command(&next_code, &["config", "core.hooksPath", ".githooks"]);
-    // Keep the actual tracked hook, with the same portable zsh wrapper
-    // that the earlier guarded fixture adds to its own Git process.
-    let hooks = next_code.join(".githooks");
-    std::fs::rename(hooks.join("pre-push"), hooks.join("original-pre-push")).unwrap();
-    write_fixture(
-        &next_code,
-        ".githooks/pre-push",
-        "#!/bin/sh\nPATH=\"$PWD/bin:$PATH\" exec bash .githooks/original-pre-push \"$@\"\n",
-    );
-    executable(&hooks.join("pre-push"));
+    use_portable_pre_push(&next_code);
     let refuse_activation = fixture.remote.join("hooks/pre-receive");
     std::fs::write(&refuse_activation, "#!/bin/sh\nexit 1\n").unwrap();
     executable(&refuse_activation);
