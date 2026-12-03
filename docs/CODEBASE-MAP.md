@@ -1582,6 +1582,9 @@ point and code-publication proof binding are tracked in HS2-RZ7DB9.
 `managed_publication.rs` independently reads the reviewed code origin, immutable
 ticket intent, exact CI run and prepared owner acquisition. The cross-language
 handover fixture is in `managed_handover_tests.rs` (HS2-YDF0P6, HS2-P0G8XN).
+Ordinary code publications carry the acquisition OID through the exact owner
+marker CAS. The native Ready reader checks pointer continuity and the retained
+acquisition object (HS2-ZGW4XK).
 The ticket owner can retain a version 2 Pending code acquisition association
 under its existing compare-and-swap. Native recovery rereads the reviewed
 code origin without the original local anchor. Version 1 receipts and owner

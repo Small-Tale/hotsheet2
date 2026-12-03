@@ -1961,6 +1961,87 @@ test('HS2-RZ7DB9 recovers the paired intent from two reviewed remotes after code
   }
 });
 
+test('HS2-ZGW4XK carries the acquisition through long guarded owner history and same-clone reacquisition', () => {
+  const f = fixture();
+  try {
+    gated(f);
+    managed(f.repo, f.env);
+    publication(f.repo, f.env, 'claim', 'unowned');
+    const snapshot = () => JSON.parse(publication(f.repo, f.env, 'status'));
+    const initial = snapshot();
+    const acquired = initial.refs[ownerRef];
+    const target = 'refs/heads/main';
+    const head = initial.refs[target];
+    assert.equal(initial.marker.publication, null);
+    const { owner } = initial.marker;
+    const emptyTree = run('git', ['show', '-s', '--format=%T', acquired], f.remote, f.env);
+    const appendFixtureMarker = (parent, generation, published) => {
+      const marker = {
+        version: 1,
+        owner,
+        generation: `11111111-2222-4333-8444-${String(generation).padStart(12, '0')}`,
+        publication: published,
+      };
+      return run(
+        'git',
+        ['-c', 'user.name=Synthetic Owner', '-c', 'user.email=owner@invalid.example',
+          'commit-tree', emptyTree, '-p', parent, '-m', JSON.stringify(marker)],
+        f.remote, f.env,
+      );
+    };
+    const replaceFixtureTip = (next, previous) =>
+      run('git', ['update-ref', ownerRef, next, previous], f.remote, f.env);
+    const legacy = appendFixtureMarker(acquired, 1, { target, head });
+    replaceFixtureTip(legacy, acquired);
+    assert.deepEqual(snapshot().marker.publication, { target, head });
+
+    commit(f.repo, 'adopt-acquisition', f.env);
+    gated(f);
+    const adopted = snapshot();
+    assert.equal(adopted.marker.publication.acquisition, acquired);
+    assert.equal(run('git', ['show', '-s', '--format=%P', adopted.refs[ownerRef]], f.remote, f.env), legacy);
+    let longTip = adopted.refs[ownerRef];
+    // Populate history cheaply, then exercise the real guarded ref transaction.
+    for (let generation = 2; generation <= 68; generation++) {
+      longTip = appendFixtureMarker(longTip, generation, adopted.marker.publication);
+    }
+    replaceFixtureTip(longTip, adopted.refs[ownerRef]);
+    commit(f.repo, 'long-lived-owner', f.env);
+    gated(f);
+    const continued = snapshot();
+    assert.equal(continued.marker.publication.acquisition, acquired);
+    assert.equal(run('git', ['show', '-s', '--format=%P', continued.refs[ownerRef]], f.remote, f.env), longTip);
+    assert.equal(continued.refs[target], run('git', ['rev-parse', 'HEAD'], f.repo, f.env));
+
+    publication(f.repo, f.env, 'claim', continued.refs[ownerRef]);
+    const resumed = snapshot();
+    const reacquired = resumed.refs[ownerRef];
+    assert.notEqual(reacquired, acquired);
+    assert.equal(resumed.marker.owner, owner);
+    assert.equal(resumed.marker.publication, null);
+    const badPointer = appendFixtureMarker(reacquired, 69, continued.marker.publication);
+    replaceFixtureTip(badPointer, reacquired);
+    commit(f.repo, 'reacquired-owner', f.env);
+    assert.throws(() => gated(f), /acquisition does not match its predecessor/);
+    assert.deepEqual([remoteRef(f, ownerRef), remoteRef(f, target)], [badPointer, continued.refs[target]]);
+
+    const malformed = appendFixtureMarker(reacquired, 70, { ...continued.marker.publication, acquisition: null });
+    replaceFixtureTip(malformed, badPointer);
+    assert.throws(() => snapshot(), /invalid managed publication acquisition/);
+    assert.equal(remoteRef(f, target), continued.refs[target]);
+    replaceFixtureTip(reacquired, malformed);
+
+    // A replacement object in the publisher clone cannot redefine either marker.
+    run('git', ['replace', reacquired, acquired], f.repo, f.env);
+    gated(f);
+    const final = snapshot();
+    assert.deepEqual(final.marker.publication, { target, head: final.refs[target], acquisition: reacquired });
+    assert.notEqual(final.refs[target], continued.refs[target]);
+  } finally {
+    f.dispose();
+  }
+});
+
 test('HS2-BZ36JS only one independent clone can claim an empty managed owner ref', { timeout: 60_000 }, async () => {
   const f = fixture();
   try {
@@ -2017,7 +2098,7 @@ test(
       const status = JSON.parse(publication(other, f.env, 'status'));
       assert.notEqual(status.refs[ownerRef], takeover);
       assert.equal(status.refs['refs/heads/main'], head);
-      assert.deepEqual(status.marker.publication, { target: 'refs/heads/main', head });
+      assert.deepEqual(status.marker.publication, { target: 'refs/heads/main', head, acquisition: takeover });
       // Exact local gates are still enforced in managed mode.
       commit(other, 'not-gated', f.env);
       assert.throws(() => run('bash', ['scripts/push.sh'], other, f.env), /gate.+(pass|receipt)/s);
@@ -2159,7 +2240,7 @@ test('HS2-BZ36JS managed staging and promotion pair exact ref updates and reject
     promote(second);
     const status = JSON.parse(publication(f.repo, f.env, 'status'));
     assert.equal(status.refs['refs/heads/main'], second);
-    assert.deepEqual(status.marker.publication, { target: 'refs/heads/main', head: second });
+    assert.deepEqual(status.marker.publication, { target: 'refs/heads/main', head: second, acquisition: original });
     promote(second);
     assert.equal(remoteRef(f, ownerRef), status.refs[ownerRef]);
   } finally {

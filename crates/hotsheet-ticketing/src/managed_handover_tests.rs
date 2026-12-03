@@ -568,20 +568,24 @@ fn hs2_p0g8xn_ready_proof_follows_the_latest_linear_local_owner_acquisition() {
     let head =
         crate::gitref_cas::marker_commit(&remote, &serde_json::json!({"synthetic": "main"}), &[])
             .unwrap();
-    let publication = |parents: &[&str], generation: usize| {
+    let publication = |parents: &[&str], generation: usize, acquisition: Option<&str>| {
+        let mut published = serde_json::json!({ "target": BRANCH, "head": head });
+        if let Some(acquisition) = acquisition {
+            published["acquisition"] = serde_json::json!(acquisition);
+        }
         crate::gitref_cas::marker_commit(
             &remote,
             &serde_json::json!({
                 "version": 1,
                 "owner": owner_json["owner"],
                 "generation": format!("11111111-2222-4333-8444-{generation:012x}"),
-                "publication": { "target": BRANCH, "head": head },
+                "publication": published,
             }),
             parents,
         )
         .unwrap()
     };
-    let later = publication(&[acquired.oid()], 1);
+    let later = publication(&[acquired.oid()], 1, None);
     let (ok, _, error) = crate::distclaim::git_stdin(
         &remote,
         &["update-ref", "--stdin"],
@@ -602,7 +606,7 @@ fn hs2_p0g8xn_ready_proof_follows_the_latest_linear_local_owner_acquisition() {
     assert_eq!(latest_proof.code_head(), Some(head.as_str()));
     latest_proof.recheck().unwrap();
 
-    let merge = publication(&[&later, acquired.oid()], 2);
+    let merge = publication(&[&later, acquired.oid()], 2, None);
     command(&remote, &["update-ref", CODE_OWNER_REF, &merge, &later]);
     assert!(matches!(
         store.inspect_paired_ready_owner(&code),
@@ -611,7 +615,7 @@ fn hs2_p0g8xn_ready_proof_follows_the_latest_linear_local_owner_acquisition() {
     command(&remote, &["update-ref", CODE_OWNER_REF, &later, &merge]);
     let mut deep = later.clone();
     for generation in 3..(3 + READY_HISTORY_LIMIT) {
-        deep = publication(&[&deep], generation);
+        deep = publication(&[&deep], generation, None);
     }
     command(&remote, &["update-ref", CODE_OWNER_REF, &deep, &later]);
     assert!(matches!(
@@ -620,8 +624,24 @@ fn hs2_p0g8xn_ready_proof_follows_the_latest_linear_local_owner_acquisition() {
     ));
     command(&remote, &["update-ref", CODE_OWNER_REF, &later, &deep]);
 
+    // HS2-ZGW4XK: carry the exact same acquisition across a longer history.
+    let mut carried = later.clone();
+    for generation in 200..(202 + READY_HISTORY_LIMIT) {
+        carried = publication(&[&carried], generation, Some(acquired.oid()));
+    }
+    command(&remote, &["update-ref", CODE_OWNER_REF, &carried, &later]);
+    let long_proof = store.inspect_paired_ready_owner(&code).unwrap();
+    assert_eq!(long_proof.acquisition(), acquired.oid());
+    assert_eq!(long_proof.code_marker(), carried);
+    long_proof.recheck().unwrap();
+
+    let invalid = publication(&[&carried], 501, Some("not an oid"));
+    command(&remote, &["update-ref", CODE_OWNER_REF, &invalid, &carried]);
+    assert!(store.inspect_paired_ready_owner(&code).is_err());
+    command(&remote, &["update-ref", CODE_OWNER_REF, &carried, &invalid]);
+
     let next = Ulid::new();
-    let reacquired_json = prepare_script(&issuer, next, Some(&later));
+    let reacquired_json = prepare_script(&issuer, next, Some(&carried));
     let reacquired = code.prepared_acquisition(next).unwrap();
     assert_eq!(reacquired_json["owner"], owner_json["owner"]);
     assert_ne!(acquired.epoch(), reacquired.epoch());
@@ -635,6 +655,19 @@ fn hs2_p0g8xn_ready_proof_follows_the_latest_linear_local_owner_acquisition() {
         store.inspect_paired_ready_owner(&code),
         Err(SerialCompletionError::Evidence)
     ));
+    let mismatched = publication(&[reacquired.oid()], 502, Some(acquired.oid()));
+    command(
+        &remote,
+        &["update-ref", CODE_OWNER_REF, &mismatched, reacquired.oid()],
+    );
+    assert!(matches!(
+        store.inspect_paired_ready_owner(&code),
+        Err(SerialCompletionError::Evidence)
+    ));
+    command(
+        &remote,
+        &["update-ref", CODE_OWNER_REF, reacquired.oid(), &mismatched],
+    );
     assert_eq!(fixture.snapshot(), snapshot);
     fixture.assert_pending(&fixture.request.claim);
 }

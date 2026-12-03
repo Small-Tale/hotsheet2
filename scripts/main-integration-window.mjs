@@ -21,6 +21,7 @@ const completionAcquisitionRefs = 'refs/hotsheet/local-completion-acquisitions';
 const mainRef = 'refs/heads/main';
 const stagingRef = 'refs/heads/integration';
 const zero = '0'.repeat(40);
+const legacyOwnerHistoryLimit = 64;
 const leaseMs = 120_000;
 // HS2-RXYJ6G: tests shorten the renewal interval; production keeps 20 s against the 120 s lease.
 const heartbeatMs = Number(process.env.HOTSHEET_MAIN_WINDOW_HEARTBEAT_MS) || 20_000;
@@ -592,7 +593,62 @@ function readPublicationMarker(repo, oid) {
   )
     throw new Error('Origin has an invalid or unsupported managed publication marker');
   if (Object.hasOwn(value.publication ?? {}, 'completionIntent')) completionPublicationMapping(value.publication);
+  if (Object.hasOwn(value.publication ?? {}, 'acquisition')) {
+    const acquisition = value.publication.acquisition;
+    if (
+      typeof acquisition !== 'string' ||
+      !fullSha.test(acquisition) ||
+      acquisition !== acquisition.toLowerCase() ||
+      acquisition === zero
+    )
+      throw new Error('Origin has an invalid managed publication acquisition');
+  }
   return value;
+}
+
+function publicationPredecessor(repo, marker) {
+  const parent = git(repo, ['--no-replace-objects', 'show', '-s', '--format=%P', marker]);
+  if (parent && !fullSha.test(parent)) throw new Error('A managed owner marker must name zero or one predecessor');
+  return parent || null;
+}
+
+function publicationAcquisition(repo, marker, owner) {
+  let oid = marker;
+  let expected = null;
+  let readLimit = legacyOwnerHistoryLimit;
+  for (let read = 0; read < readLimit; read++) {
+    const current = readPublicationMarker(repo, oid);
+    if (current.owner !== owner) throw new Error('Managed publication acquisition changed owner');
+    const parent = publicationPredecessor(repo, oid);
+    if (current.publication === null) {
+      if (expected && expected !== oid) throw new Error('Managed publication acquisition does not match its predecessor');
+      return oid;
+    }
+    if (!parent) throw new Error('Managed publication has no acquisition predecessor');
+    const candidate = current.publication.acquisition;
+    if (candidate) {
+      if (expected && expected !== candidate) throw new Error('Managed publication acquisition does not match its predecessor');
+      expected = candidate;
+      // Permit the first pointer-bearing marker above a legacy chain.
+      if (read === 0) readLimit += 1;
+      const previous = readPublicationMarker(repo, parent);
+      if (previous.owner !== owner) throw new Error('Managed publication acquisition changed owner');
+      if (previous.publication?.acquisition === candidate) {
+        publicationPredecessor(repo, parent);
+        const acquired = readPublicationMarker(repo, candidate);
+        if (
+          acquired.owner !== owner ||
+          acquired.publication !== null ||
+          gitResult(repo, ['--no-replace-objects', 'merge-base', '--is-ancestor', candidate, parent]).status !== 0
+        )
+          throw new Error('Managed publication acquisition is outside its owner history');
+        publicationPredecessor(repo, candidate);
+        return candidate;
+      }
+    }
+    oid = parent;
+  }
+  throw new Error('Cannot find the managed acquisition within the legacy owner history limit');
 }
 
 /** Read the paired Git evidence using an independently reviewed local source binding.
@@ -702,16 +758,14 @@ export function inspectCompletionEpochCandidate(repo, acquisition) {
   const marker = readPublicationMarker(repo, acquisition);
   if (marker.owner !== owner || marker.publication !== null)
     throw new Error('Completion epoch requires an acquisition marker for the local managed owner');
-  const parents = git(repo, ['--no-replace-objects', 'show', '-s', '--format=%P', acquisition]);
-  if (parents && !fullSha.test(parents))
-    throw new Error('A managed acquisition must name zero or one predecessor');
+  const predecessor = publicationPredecessor(repo, acquisition);
   // The ticket authority accepts ULIDs. Preserve all generation bits in the existing ID format.
   // Its timestamp portion is opaque here. The clone owner persists through later acquisitions.
   const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   let bits = BigInt(`0x${marker.generation.replaceAll('-', '')}`);
   let epoch = '';
   for (let digit = 0; digit < 26; digit++, bits >>= 5n) epoch = alphabet[Number(bits & 31n)] + epoch;
-  return { owner, acquisition: acquisition.toLowerCase(), predecessor: parents || null, epoch };
+  return { owner, acquisition: acquisition.toLowerCase(), predecessor, epoch };
 }
 
 function localAcquisition(repo, ref) {
@@ -750,12 +804,14 @@ export function prepareCompletionEpochCandidate(repo, operation, predecessor) {
 
 function assertPublicationMarker(repo, previous, next, publication) {
   const value = readPublicationMarker(repo, next);
+  const owner = publicationOwner(repo);
   if (
-    value.owner !== publicationOwner(repo) ||
+    value.owner !== owner ||
     (value.publication?.target ?? null) !== (publication?.target ?? null) ||
     (value.publication?.head ?? null) !== (publication?.head ?? null) ||
     !isDeepStrictEqual(value.publication?.completionIntent, publication?.completionIntent) ||
-    git(repo, ['--no-replace-objects', 'show', '-s', '--format=%P', next]) !== (previous === zero ? '' : previous)
+    publicationPredecessor(repo, next) !== (previous === zero ? null : previous) ||
+    (publication && value.publication.acquisition !== publicationAcquisition(repo, previous, owner))
   )
     throw new Error('Outgoing marker does not match the managed publication action');
 }
@@ -1235,6 +1291,7 @@ export async function pushMain(repo, args) {
         throw new Error('Managed publication origin refs changed while gating; inspect the new base before publishing');
       if (oldTip === window.value.head) return window.value.head;
       const previous = current.refs[publicationRef];
+      const acquisition = publicationAcquisition(repo, previous, current.owner);
       let completion = {};
       if (preparedIntent) {
         check();
@@ -1248,6 +1305,7 @@ export async function pushMain(repo, args) {
         next: newPublicationMarker(repo, current.owner, previous, {
           target: options.target,
           head: window.value.head,
+          acquisition,
           ...completion,
         }),
       };

@@ -1626,6 +1626,10 @@ recovery, refusal of a moved ticket origin or a superseded code owner, stale
 proof refusal after Ready, and no legacy terminal reservation for that owner.
 The Ready fixture checks a later same-owner publication, reacquisition by the
 same clone, missing local owner, nonlinear history and a long history refusal.
+HS2-ZGW4XK exercises legacy marker adoption, the exact guarded code CAS after
+more than 64 pointer-bearing markers, same-clone reacquisition and refusal of a
+stale or malformed pointer. The native Ready fixture covers continuity through
+the long pointer history and retains the refusal for an unpaired legacy chain.
 HS2-BND42N adds `scripts/main-integration-options.test.mjs` for allowed targets
 and gate flags, `scripts/main-integration-authority.test.mjs` for live integrator,
 assignment, expiry and standalone decisions, and

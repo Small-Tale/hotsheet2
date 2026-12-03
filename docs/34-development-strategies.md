@@ -122,17 +122,20 @@ transfer. Recovery of an unpushed acquisition after loss of all local copies
 also remains open.
 
 Ready authority can be inspected without an owner ID supplied by the caller.
-The native reader matches the clone's local owner to the current ticket
-pairing and walks at most 64 exact linear code-owner markers to verify the
-most recent acquisition. A later main publication by the same owner retains
-the pairing. A new acquisition, including reacquisition by the same clone,
-invalidates it. A changed observation requires a new read.
+The native reader matches the clone's local owner to the current ticket pairing.
+An ordinary guarded code update carries the acquisition OID in its version 1
+publication marker (HS2-ZGW4XK). The hook checks the pointer against the exact
+previous owner marker in the paired ref update. A new acquisition, including
+reacquisition by the same clone, has a new OID and invalidates the previous
+pairing. A changed observation requires a new read.
 
-An acquisition beyond the scan limit returns an explicit refusal. The ticket
-record retains the acquisition OID, but an ordinary version 1 code marker
-lacks that pointer. Rollout needs a code marker that carries the current
-acquisition OID and preserves its continuity on each guarded publication, so
-valid long-lived owners do not depend on history length.
+The reader still accepts earlier version 1 markers without the pointer. To
+adopt a legacy history, the writer verifies the acquisition within a bounded
+linear walk. It refuses to write when the legacy acquisition is beyond the
+bound. With successive guarded pointers, a current reader checks their agreement
+and verifies the exact retained acquisition object and ancestry without parsing
+each intervening marker. This continuity relies on all writers using the paired
+guard. The trusted remote writer and rollout remain separate requirements.
 Staged and batch projection recovery is tracked in HS2-Q0SN8S. Offline local
 editing, verification, and handoff preparation remain available.
 

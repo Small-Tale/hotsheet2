@@ -256,14 +256,11 @@ impl GithubCodeOrigin {
         code_head: Option<&str>,
     ) -> Result<(), SerialCompletionError> {
         let mut current = marker.to_owned();
-        for _ in 0..READY_HISTORY_LIMIT {
-            let record: CodeMarker = authority_marker(&self.root, &current)?;
-            if record.version != 1
-                || record.owner != binding.object.owner
-                || uuid_bits(&record.generation).is_none()
-            {
-                return Err(SerialCompletionError::Evidence);
-            }
+        let mut read_limit = READY_HISTORY_LIMIT;
+        let mut read = 0;
+        while read < read_limit {
+            read += 1;
+            let record = self.ready_marker(&current, &binding.object.owner)?;
             let Some(published) = record.publication else {
                 if current == binding.acquisition
                     && self.acquisition_object(&current)? == binding.object
@@ -278,11 +275,47 @@ impl GithubCodeOrigin {
             {
                 return Err(SerialCompletionError::Evidence);
             }
-            current = self
+            let parent = self
                 .owner_predecessor(&current)?
                 .ok_or(SerialCompletionError::Evidence)?;
+            if let Some(acquisition) = published.acquisition {
+                if acquisition != binding.acquisition {
+                    return Err(SerialCompletionError::Evidence);
+                }
+                let previous = self.ready_marker(&parent, &binding.object.owner)?;
+                if previous
+                    .publication
+                    .and_then(|publication| publication.acquisition)
+                    .as_deref()
+                    == Some(acquisition.as_str())
+                {
+                    // The guarded writer checks the pointer against the exact
+                    // predecessor before each CAS. The referenced acquisition
+                    // must still be a matching immutable ancestor.
+                    self.owner_predecessor(&parent)?;
+                    if ancestor(&self.root, &acquisition, &parent)
+                        && self.acquisition_object(&acquisition)? == binding.object
+                    {
+                        return Ok(());
+                    }
+                    return Err(SerialCompletionError::Evidence);
+                }
+                if read == 1 {
+                    // Permit the first pointer-bearing marker above a legacy chain.
+                    read_limit += 1;
+                }
+            }
+            current = parent;
         }
         Err(SerialCompletionError::ReadyHistoryLimit)
+    }
+
+    fn ready_marker(&self, oid: &str, owner: &str) -> Result<CodeMarker, SerialCompletionError> {
+        let record: CodeMarker = authority_marker(&self.root, oid)?;
+        if record.version != 1 || record.owner != owner || uuid_bits(&record.generation).is_none() {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(record)
     }
 
     #[cfg(test)]
@@ -452,8 +485,18 @@ struct CodeMarker {
 struct CodePublication {
     target: String,
     head: String,
+    #[serde(default, deserialize_with = "present_acquisition")]
+    acquisition: Option<String>,
     #[serde(default, deserialize_with = "present_intent")]
     completion_intent: Option<IntentBinding>,
+}
+
+fn present_acquisition<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    let oid = String::deserialize(value)?;
+    if !valid_oid(&oid) {
+        return Err(serde::de::Error::custom("invalid publication acquisition"));
+    }
+    Ok(Some(oid))
 }
 
 fn present_intent<'de, D: Deserializer<'de>>(value: D) -> Result<Option<IntentBinding>, D::Error> {
