@@ -604,9 +604,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   HS2-AZTESX).
   The phone reader's content scrolls beneath the collapsed terminal drawer's floating restore
   control, and its last actions, and anything focused or scrolled into view, rest above it: the
-  reader's Pane opts into Kerf's block-end scroll clearance, and the app publishes the control's
-  measured cover (`components/reader-restore-clearance.ts`) until the Workbench restore corner does
-  (KF-9ZG865, HS2-7D85SD).
+  reader's Pane opts into the block-end scroll clearance published by the Workbench restore corner
+  (KF-9ZG865, HS2-7D85SD, HS2-X0XS0F).
   A hidden inspector (side rail or overlay) opens on its own only to show one ticket's
   details: selecting a whole column or group selects its tickets and leaves it hidden
   (HS2-85TR7P).
@@ -2263,7 +2262,7 @@ checkout name>`, where the host is the machine name the peer last reported on th
   along with toolbars, toolbar text/control groups, page headers, loading indicators,
   and Lucide rendering; the client does not carry local copies of those primitives.
   The web client pins `kerfjs`, `@kerfjs/ui`, `create-kerf-component`, and
-  `eslint-plugin-kerfjs` at 5.0.0-beta.144 (HS2-XA0PBH). Its Kerf/Web Awesome
+  `eslint-plugin-kerfjs` at 5.0.0-beta.145 (HS2-X0XS0F). Its Kerf/Web Awesome
   spike remains pinned to beta.117 for its compatibility proof (HS2-F83DZZ).
   Run `npx kerfjs setup --ui --guidance-source ../../AGENTS.md` from `clients/web` to
   review the proposed setup, then add `--write --yes` to apply it. The `kerf-app` and

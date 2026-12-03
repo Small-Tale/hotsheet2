@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { TicketReader } from './ticket-reader';
+import { ticketReaderNavigationView } from './ticket-reader-view';
 
 const ticket = {
   slug: 'HS2-1',
@@ -13,6 +14,11 @@ const ticket = {
 };
 
 describe('TicketReader controlled layers', () => {
+  it('opts the phone reader Pane into Workbench block-end clearance', () => {
+    const view = ticketReaderNavigationView({ ...ticket, viewKey: 'reader:front' });
+    expect(view.pane?.scrollClearance).toBe('block-end');
+  });
+
   it('uses Kerf geometry and names the active native modal', () => {
     const markup = String(
       TicketReader({ ...ticket, frameId: 'front', stackPosition: 2, stackSize: 2, largeText: true }),

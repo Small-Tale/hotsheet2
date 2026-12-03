@@ -12457,6 +12457,7 @@ test('selects feedback choices with platform modifiers and preserves a freeform 
 });
 
 test('responds to feedback choices embedded in the ticket description', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
   const patches = await mockProject(page, true, 'details');
   await page.goto('/');
   await openMockedProject(page);
@@ -12476,6 +12477,8 @@ test('responds to feedback choices embedded in the ticket description', async ({
   await sidebarDetails.screenshot({ path: 'target/visual-captures/hs2-11n1wj-details-feedback-sidebar.png' });
   await expect(open).toBeVisible();
   await open.click();
+  const readerDialog = page.locator('dialog[data-reader-dialog]');
+  await expect(readerDialog).toBeVisible();
   const reader = ticketReader(page, 'Read and edit HS2-DEMO01'),
     readerSurface = reader.locator('.ticket-info-panel__details-surface[data-feedback-needed="true"]'),
     details = reader.locator('[data-details-feedback="true"]'),
@@ -12540,9 +12543,16 @@ test('responds to feedback choices embedded in the ticket description', async ({
       return Math.max(...bottoms) <= controls.y;
     })
     .toBe(true);
-  await page.screenshot({ path: 'target/visual-captures/hs2-7d85sd-reader-feedback-actions-390.png' });
-  await page.setViewportSize({ width: 940, height: 844 });
-  await details.getByRole('button', { name: 'Respond' }).click();
+  await page.screenshot({
+    path: 'target/visual-captures/hs2-7d85sd-reader-feedback-actions-390.png',
+    animations: 'disabled',
+  });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect(readerDialog).toBeVisible();
+  await expect(readerDialog.getByRole('textbox', { name: 'Feedback response' })).toHaveValue(
+    'This matches the exported design.',
+  );
+  await readerDialog.getByRole('button', { name: 'Respond', exact: true }).click();
   await expect
     .poll(() => patches.find((patch) => patch.note_kind === 'regular')?.note)
     .toBe('Selected choice:\n- Use `attachment:proof.png`\n\nThis matches the exported design.');

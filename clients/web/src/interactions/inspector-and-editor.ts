@@ -7,7 +7,6 @@ import { Api, type CodeReview, type FullTicket } from '../api';
 import { boardColumnStatus, isPerColumnBoardView } from '../board-pagination';
 import { wireMinimizedTicketsControl } from '../components/minimized-tickets-control';
 import type { NoteMetadataMode } from '../components/note-metadata-dialog';
-import { wireReaderRestoreClearance } from '../components/reader-restore-clearance';
 import { codeReviewTarget } from '../components/ticket-code-review';
 import {
   wireMarkdownDetailsEditor,
@@ -1662,7 +1661,6 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   );
   // HS2-2V0XVP: offer "Show full title" only for a title the phone clamp actually cuts.
   lifetime.add(wireTicketTitleClip(document.body));
-  lifetime.add(wireReaderRestoreClearance(document.body));
   lifetime.add(
     wireMinimizedTicketsControl(document.body, {
       restore: (id) => {
