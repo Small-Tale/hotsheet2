@@ -85,6 +85,7 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
         trend,
         partial: partialSourcesByProject.value[item.id] ?? false,
         ...(live ? { live } : {}),
+        ...(stores.length ? { storeKeys: stores.map((state) => state.store).sort() } : {}),
       };
     });
     if (hosted.size > 0) scheduleGlanceClock();

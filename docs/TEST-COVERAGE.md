@@ -728,6 +728,12 @@ HS2-3AJS22 unifies paste and drag ticket copies:
 - `clients/web/src/ticket-copy.test.ts` covers the same-host route, the cross-host re-creation with every note's metadata, title de-duplication, refusal while titles are unreadable, and rollback bookkeeping.
 - `tests/providers.spec.ts` exercises paste, cut-paste, the duplicate target and a drop on another project tab through the shipped shell.
 
+HS2-AZX4H6 counts a project open in two tabs once in the All projects completion summary:
+
+- `terminal-operations-sidebar.test.ts` covers identical, partial and missing store-key sets.
+- `terminal-operations-surface.test.ts` covers each project's sorted live store keys.
+- `tests/grid-sidebar-shared-store.spec.ts` opens two tabs of one store in the real shell and checks that All projects shows one tab's count, across wide, phone and returned-wide states.
+
 HS2-9PX4Z5 upgrades the four pinned Kerf web packages to beta.146. The installed interaction conventions are unchanged from beta.145. The only release change is KF-2E7BPX: an expanded SearchField now honors `disabled` changes. The app disables its ticket search fields while no project is open, and a disabled retained editor no longer accepts edits. The lockstep policy test, catalog check and doctor carry the upgrade, and the search-field Playwright cases exercise the shipped fields.
 
 HS2-XA0PBH upgrades the four pinned Kerf web packages to beta.144. The

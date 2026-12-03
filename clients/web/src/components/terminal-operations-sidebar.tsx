@@ -26,15 +26,30 @@ export interface TerminalProjectSummary {
   partial?: boolean;
   /** The project's live numbers for the gauge and triage pages (HS2-E1AQE8). */
   live?: GridSidebarLive;
+  /**
+   * The live store keys the project reads, sorted (HS2-AZX4H6). Two tabs of one project, such as
+   * a local and a remote-host tab, report the same set and count once in All projects.
+   */
+  storeKeys?: readonly string[];
 }
 
 export function aggregateTerminalProjectSummaries(projects: readonly TerminalProjectSummary[]): TerminalProjectSummary {
-  const trend = aggregateAlignedChartValues(projects.map((project) => project.trend));
+  // HS2-AZX4H6: count each ticket-store set once, as the live numbers already do; a project
+  // without live store keys counts as its own.
+  const counted = new Set<string>(),
+    unique = projects.filter((project) => {
+      if (!project.storeKeys?.length) return true;
+      const key = project.storeKeys.join('\n');
+      if (counted.has(key)) return false;
+      counted.add(key);
+      return true;
+    });
+  const trend = aggregateAlignedChartValues(unique.map((project) => project.trend));
   return {
     id: 'all',
     name: 'All projects',
-    completedToday: projects.reduce((sum, project) => sum + project.completedToday, 0),
-    inProgress: projects.reduce((sum, project) => sum + project.inProgress, 0),
+    completedToday: unique.reduce((sum, project) => sum + project.completedToday, 0),
+    inProgress: unique.reduce((sum, project) => sum + project.inProgress, 0),
     trend,
     ...(projects.some((project) => project.partial) ? { partial: true } : {}),
   };

@@ -2,7 +2,10 @@ import { signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CheckoutTicketCounts, LiveStoreState } from '../api';
-import { GRID_SIDEBAR_PAGE_STORAGE_KEY } from '../components/terminal-operations-sidebar';
+import {
+  aggregateTerminalProjectSummaries,
+  GRID_SIDEBAR_PAGE_STORAGE_KEY,
+} from '../components/terminal-operations-sidebar';
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
 import { createTerminalOperationsSurface } from './terminal-operations-surface';
@@ -82,6 +85,23 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
       ['p2', 'may_be_stuck', 1200],
     ]);
     expect(props.allLive).toMatchObject({ state: 'may_be_stuck', tokensPerMinute: 1200, workersLive: 2 });
+    surface.dispose();
+  });
+
+  it('gives each project its sorted live store keys for the All projects completion count (HS2-AZX4H6)', () => {
+    const liveStates = createLiveStateStore();
+    liveStates.apply(store('s2', ['p1', 'p2']));
+    liveStates.apply(store('s1', ['p1', 'p2']));
+    const surface = surfaceWith({
+      liveStates,
+      projectTicketCounts: () => ({ completed_today: 3, started: 2 }) as CheckoutTicketCounts,
+    });
+    const props = surface.terminalOperationsSurfaceProps();
+    expect(props.projects.map((item) => item.storeKeys)).toEqual([
+      ['s1', 's2'],
+      ['s1', 's2'],
+    ]);
+    expect(aggregateTerminalProjectSummaries(props.projects)).toMatchObject({ completedToday: 3, inProgress: 2 });
     surface.dispose();
   });
 

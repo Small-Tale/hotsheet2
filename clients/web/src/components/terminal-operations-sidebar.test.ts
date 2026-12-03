@@ -44,6 +44,20 @@ describe('TerminalOperationsSidebar', () => {
       trend: [1, 3, 6],
     });
   });
+  it('counts each ticket-store set once when one project is open in two tabs (HS2-AZX4H6)', () => {
+    const local = { ...projects[0], storeKeys: ['store-a'] },
+      remote = { ...projects[0], id: 'remote-one', name: 'Host · One', storeKeys: ['store-a'] },
+      other = { ...projects[1], storeKeys: ['store-b'] };
+    expect(aggregateTerminalProjectSummaries([local, remote, other])).toMatchObject({
+      completedToday: 6,
+      inProgress: 4,
+      trend: [1, 3, 6],
+    });
+    // A partly shared store set, and a project without live store keys, still count on their own.
+    const overlapping = { ...projects[1], id: 'three', storeKeys: ['store-a', 'store-b'] };
+    expect(aggregateTerminalProjectSummaries([local, overlapping]).completedToday).toBe(6);
+    expect(aggregateTerminalProjectSummaries([projects[0], projects[0]]).completedToday).toBe(4);
+  });
   it('marks the aggregate incomplete when one project has a partial source', () => {
     expect(aggregateTerminalProjectSummaries([{ ...projects[0], partial: true }, projects[1]]).partial).toBe(true);
   });
