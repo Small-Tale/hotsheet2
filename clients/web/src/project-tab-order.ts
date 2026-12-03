@@ -39,3 +39,13 @@ export function projectTabRanks(order: readonly string[]): (key: string, fallbac
   const position = new Map(order.map((key, index) => [key, index]));
   return (key, fallback) => position.get(key) ?? order.length + fallback;
 }
+
+/**
+ * The remembered roots that still need a pending tab (HS2-YK0PAN): a root whose project already
+ * registered shows only its real tab. Restore registers the opened project before it settles the
+ * root, so without this both tabs drew for that moment, two tabs with the same name.
+ */
+export function pendingRestoreRoots(pending: readonly string[], registeredRoots: readonly string[]): string[] {
+  const registered = new Set(registeredRoots);
+  return pending.filter((root) => !registered.has(root));
+}

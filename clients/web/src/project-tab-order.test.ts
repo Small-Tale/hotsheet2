@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadProjectTabOrder, PROJECT_TAB_ORDER_KEY, projectTabRanks, saveProjectTabOrder } from './project-tab-order';
+import {
+  loadProjectTabOrder,
+  pendingRestoreRoots,
+  PROJECT_TAB_ORDER_KEY,
+  projectTabRanks,
+  saveProjectTabOrder,
+} from './project-tab-order';
 import { REMOTE_TAB_RANK_BASE } from './remote-projects/reconnect';
 
 const memory = (initial?: string) => {
@@ -56,5 +62,17 @@ describe('remembered project tab order (HS2-NRBWGF)', () => {
     expect(rank('/a', 0)).toBe(0);
     expect(rank('/b', 1)).toBe(1);
     expect(rank('remote:x', REMOTE_TAB_RANK_BASE)).toBe(REMOTE_TAB_RANK_BASE);
+  });
+});
+
+describe('HS2-YK0PAN pending restore tabs', () => {
+  it('drops a remembered root once its project has registered, keeping the others in order', () => {
+    expect(pendingRestoreRoots(['/work/alpha', '/work/beta', '/work/gamma'], ['/work/beta'])).toEqual([
+      '/work/alpha',
+      '/work/gamma',
+    ]);
+    expect(pendingRestoreRoots(['/work/alpha'], ['/work/alpha'])).toEqual([]);
+    expect(pendingRestoreRoots([], ['/work/alpha'])).toEqual([]);
+    expect(pendingRestoreRoots(['/work/alpha'], [])).toEqual(['/work/alpha']);
   });
 });

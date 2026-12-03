@@ -290,7 +290,7 @@ import {
 } from '../project-minimization';
 import { openProjectFetch, restoreRememberedProjects } from '../project-startup';
 import { projectTabActionFit } from '../project-tab-action-fit';
-import { loadProjectTabOrder, projectTabRanks } from '../project-tab-order';
+import { loadProjectTabOrder, pendingRestoreRoots, projectTabRanks } from '../project-tab-order';
 import { createProjectTabRefreshCoordinator } from '../project-tab-refresh';
 import {
   appendUniqueTicketRows,
@@ -810,7 +810,10 @@ export async function startHotSheetWebClient() {
   // The combined local-and-remote tab order a drag saved; ranks both kinds of tab on reload (HS2-NRBWGF).
   const projectTabRank = projectTabRanks(loadProjectTabOrder(localStorage));
   const pendingRestoreEntries = <T,>(item: (root: string) => T) =>
-    projectRestorePendingRoots.value.map((root) => ({
+    pendingRestoreRoots(
+      projectRestorePendingRoots.value,
+      projects.value.map((project) => project.root),
+    ).map((root) => ({
       rank: projectTabRank(root, rememberedRoots.indexOf(root)),
       item: item(root),
     }));
