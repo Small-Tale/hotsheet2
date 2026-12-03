@@ -16,6 +16,7 @@ import {
   type CiClearTarget,
   ciClearTarget,
   ciRow,
+  ciRunLabel,
   ciRunNaming,
 } from '../ci-presentation';
 import type { HostGaugeReadings } from '../host-gauges';
@@ -135,10 +136,11 @@ export function ProjectLiveSection({
   expanded = false,
 }: ProjectLiveSectionProps) {
   const chips = summary ? liveChips(summary) : [];
-  // HS2-15TCAN: the Needs-you chip acts on its own, so in compact mode it is a sibling action beside
-  // the toggle rather than part of it (a button cannot hold another control).
-  const waiting = expanded ? undefined : chips.find((chip) => chip.kind === 'waiting'),
-    toggleChips = waiting ? chips.filter((chip) => chip !== waiting) : chips;
+  // HS2-15TCAN, HS2-P46CQ5: the Needs-you chip and each CI chip whose run has a page act on their own, so
+  // in compact mode they are sibling actions beside the toggle rather than part of it (a button cannot
+  // hold another control). The rest stay inside the toggle.
+  const actionChips = expanded ? [] : chips.filter(actsOnItsOwn),
+    toggleChips = actionChips.length ? chips.filter((chip) => !actsOnItsOwn(chip)) : chips;
   return (
     <section
       class="project-live-section"
@@ -148,21 +150,11 @@ export function ProjectLiveSection({
     >
       {/* 16px between the gauges and badges and the host callouts (HS2-0EQMZZ); callouts stay 8px apart. */}
       <List gap="m">
-        {summary && !waiting && liveToggle(summary, expanded, chips)}
-        {summary && waiting && (
-          <Row gap="xs" vAlign="middle" textInsets="r" rootAttributes={{ 'data-live-compact-row': '' }}>
-            {liveToggle(summary, expanded, toggleChips)}
-            <Chip
-              action={SEARCH_AND_COMPOSER_ACTIONS.showNeedsYouTickets.value}
-              actionLabel={`Show tickets waiting on you (${waiting.text})`}
-              tone={waiting.tone}
-              appearance="quiet"
-              shape="pill"
-              icon={<LucideIcon icon={chipIcon(waiting, summary).icon} name={chipIcon(waiting, summary).name} />}
-              rootAttributes={{ 'data-live-chip': 'waiting' }}
-            >
-              {waiting.text}
-            </Chip>
+        {summary && actionChips.length === 0 && liveToggle(summary, expanded, chips)}
+        {summary && actionChips.length > 0 && (
+          <Row gap="xs" vAlign="middle" wrap textInsets="rl" rootAttributes={{ 'data-live-compact-row': '' }}>
+            {liveToggle(summary, expanded, toggleChips, false)}
+            {actionChips.map((chip) => actionChip(chip, summary, chips))}
           </Row>
         )}
         {callouts.length > 0 && (
@@ -195,8 +187,73 @@ export function ProjectLiveSection({
   );
 }
 
+/** Whether a compact chip is its own action (HS2-15TCAN, HS2-P46CQ5): Needs you, or a CI run with a page. */
+function actsOnItsOwn(chip: LiveChip): boolean {
+  return chip.kind === 'waiting' || (chip.kind === 'ci' && chip.ci?.runUrl !== undefined);
+}
+
+/**
+ * A compact chip that acts on its own, beside the toggle: Needs you searches for the tickets it counts
+ * (HS2-15TCAN), and a CI chip opens its run's page (HS2-P46CQ5) while keeping its Clear CI Status target.
+ * Kerf `Chip` takes no `title` yet (KF-AYF812), so an app wrapper that adds no box carries the hover hint.
+ */
+function actionChip(chip: LiveChip, summary: ProjectLiveSummary, chips: readonly LiveChip[]) {
+  return (
+    <span class="project-live-section__hint" title={chip.title} data-live-chip-hint={chip.kind}>
+      {actionChipControl(chip, summary, chips)}
+    </span>
+  );
+}
+
+function actionChipControl(chip: LiveChip, summary: ProjectLiveSummary, chips: readonly LiveChip[]) {
+  const icon = chipIcon(chip, summary),
+    glyph = <LucideIcon icon={icon.icon} name={icon.name} />;
+  if (chip.kind === 'waiting')
+    return (
+      <Chip
+        action={SEARCH_AND_COMPOSER_ACTIONS.showNeedsYouTickets.value}
+        actionLabel={`Show tickets waiting on you (${chip.text})`}
+        tone={chip.tone}
+        appearance="quiet"
+        shape="pill"
+        icon={glyph}
+        rootAttributes={{ 'data-live-chip': 'waiting' }}
+      >
+        {chip.text}
+      </Chip>
+    );
+  const ci = chip.ci!,
+    naming = ciRunNaming(chips.flatMap((each) => each.ci ?? [])),
+    clear = ciClearTarget(ci, naming);
+  return (
+    <Chip
+      action={COMMANDS_AND_AI_ACTIONS.openLiveCiRun.value}
+      actionLabel={`${chip.text || chip.title}: open the ${ciRunLabel(ci, naming)} run`}
+      tone={chip.tone}
+      appearance="quiet"
+      shape="pill"
+      {...(chip.text ? { icon: glyph } : {})}
+      rootAttributes={{
+        'data-live-chip': 'ci',
+        'data-key': `ci:${ci.branch}:${ci.workflow ?? ''}`,
+        'data-run-url': ci.runUrl,
+        ...(clear ? ciClearAttributes(clear) : {}),
+      }}
+    >
+      {chip.text || glyph}
+    </Chip>
+  );
+}
+
 /** The compact/detail toggle: the gauges and every chip that does not act on its own (HS2-9J6PPR). */
-function liveToggle(summary: ProjectLiveSummary, expanded: boolean, chips: readonly LiveChip[]) {
+function liveToggle(
+  summary: ProjectLiveSummary,
+  expanded: boolean,
+  chips: readonly LiveChip[],
+  // Beside action chips the outer row owns the text insets, so a wrapped chip aligns with the gauges and
+  // no inset is counted twice (HS2-P46CQ5).
+  insets = true,
+) {
   return (
     <button
       type="button"
@@ -205,7 +262,7 @@ function liveToggle(summary: ProjectLiveSummary, expanded: boolean, chips: reado
       aria-expanded={String(expanded)}
       aria-label={`${liveToggleLabel(expanded)}. ${liveStateDescription(summary)}, ${lastProgressDescription(summary)}`}
     >
-      {expanded ? expandedContent(summary) : compactContent(summary, chips)}
+      {expanded ? expandedContent(summary) : compactContent(summary, chips, insets)}
     </button>
   );
 }
@@ -216,9 +273,9 @@ function liveToggleLabel(expanded: boolean): string {
 }
 
 /** Compact (`r3`): one line of two bare gauges and the chips that have something to say. */
-function compactContent(summary: ProjectLiveSummary, chips: readonly LiveChip[]) {
+function compactContent(summary: ProjectLiveSummary, chips: readonly LiveChip[], insets: boolean) {
   return (
-    <Row gap="xs" vAlign="middle" wrap textInsets="rl">
+    <Row gap="xs" vAlign="middle" wrap {...(insets ? { textInsets: 'rl' as const } : {})}>
       {gauges(summary, false)}
       {chips.map((chip) => {
         const icon = chipIcon(chip, summary),

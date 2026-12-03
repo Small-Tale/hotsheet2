@@ -318,20 +318,22 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const live = sidebar.locator('[data-component="project-live-section"]');
     await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
-    const chip = live.locator('[data-live-chip="ci"]');
+    const chip = live.locator('[data-live-chip="ci"]'),
+      // The run has a page, so the chip is an action and its hover title is on its hint (HS2-P46CQ5).
+      hint = live.locator('[data-live-chip-hint="ci"]');
     await expect(chip).toHaveCount(0);
 
     // Queued first: a word, no clock. (A later report only replaces it when it did not start earlier.)
     await fixture.report(1, 'CI', 'queued', Date.now() - 90_000);
     await expect(chip).toHaveText('CI · queued', { timeout: 30_000 });
-    await expect(chip).toHaveAttribute('title', 'main CI queued · 9f8e7d6');
+    await expect(hint).toHaveAttribute('title', 'main CI queued · 9f8e7d6');
     await expect(chip.locator('[data-lucide="clock"]')).toBeVisible();
 
     // Running from a start 65 seconds ago: `CI · 1:05` or a second or two later, then it counts up.
     await fixture.report(1, 'CI', 'in_progress', Date.now() - 65_000);
     await expect(chip).toHaveText(/^CI · 1:0\d$/u, { timeout: 30_000 });
     await expect(chip).toHaveAttribute('data-tone', 'neutral');
-    await expect(chip).toHaveAttribute('title', /^main CI running for 1:\d\d · 9f8e7d6$/u);
+    await expect(hint).toHaveAttribute('title', /^main CI running for 1:\d\d · 9f8e7d6$/u);
     await expect(chip.locator('[data-lucide="loader-circle"]')).toBeVisible();
     const seconds = async () => {
       const match = /(\d+):(\d\d)$/u.exec((await chip.textContent()) ?? '');
@@ -475,7 +477,11 @@ test('HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit', 
       ci = chips.filter({ hasText: /^CI · \d+:\d\d$/u });
     await expect(platforms).toHaveCount(1);
     await expect(ci).toHaveCount(1);
-    await expect(platforms).toHaveAttribute('title', /^main Platforms running for \d+:\d\d · 9f8e7d6$/u);
+    // A CI chip whose run has a page is an action; its hover title is on its hint wrapper (KF-AYF812).
+    await expect(live.locator('[data-live-chip-hint]').filter({ hasText: /^Platforms · / })).toHaveAttribute(
+      'title',
+      /^main Platforms running for \d+:\d\d · 9f8e7d6$/u,
+    );
     await expect(platforms).toHaveAttribute('data-ci-clear-workflow', 'Platforms');
     // Both clocks tick.
     const before = await platforms.textContent();
@@ -1239,5 +1245,47 @@ test('the Live Needs-you chip searches for exactly the tickets waiting on you wi
     await expect(live).toHaveAttribute('data-mode', 'expanded');
   } finally {
     await server.stop(page);
+  }
+});
+
+test('a Live CI chip opens its run page without toggling Live (HS2-P46CQ5)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const fixture = await watchedCiFixture();
+  const { server } = fixture;
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openProject(page, server);
+    // Record the opened URL instead of leaving the app; the desktop shell routes the same call.
+    await page.evaluate(() => {
+      const opened: string[] = [];
+      (window as unknown as { opened: string[] }).opened = opened;
+      window.open = (url?: string | URL) => {
+        opened.push(String(url));
+        return null;
+      };
+    });
+    const live = page
+      .locator('section[aria-label="Project sidebar"]')
+      .first()
+      .locator('[data-component="project-live-section"]');
+    await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
+    await fixture.report(7, 'CI', 'in_progress', Date.now() - 65_000);
+    const chip = live.getByRole('button', { name: /^CI · \d+:\d\d: open the main CI run$/u });
+    await expect(chip).toBeVisible({ timeout: 30_000 });
+    await page.screenshot({ path: test.info().outputPath('hs2-p46cq5-ci-chip.png') });
+    await chip.click();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened))
+      .toEqual(['https://github.com/acme/widgets/actions/runs/7']);
+    await expect(live).toHaveAttribute('data-mode', 'compact');
+    // The keyboard reaches it too, and the rest of the row still toggles.
+    await chip.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened.length)).toBe(2);
+    await expect(live).toHaveAttribute('data-mode', 'compact');
+    await live.getByRole('button', { name: /^Show live details\. / }).click();
+    await expect(live).toHaveAttribute('data-mode', 'expanded');
+  } finally {
+    await fixture.stop(page);
   }
 });

@@ -31,6 +31,7 @@ describe('ProjectLiveSection (HS2-F788GW)', () => {
     // The explanations are titles and accessible names only.
     // HS2-15TCAN: the Needs-you chip is its own action, named for what it shows.
     expect(markup).toContain('aria-label="Show tickets waiting on you (2)"');
+    expect(markup).toContain('title="Needs you · 2 tickets waiting on you"');
     expect(markup).toContain('title="HS2-R76MMW past ETA by 18m"');
     expect(markup).not.toContain('>Needs you<');
     expect(markup).not.toContain('data-live-row');
@@ -240,6 +241,24 @@ describe('ProjectLiveSection main CI (HS2-57BYEA)', () => {
       expect(markup).not.toContain('data-live-row="ci"');
       expect(markup).not.toContain('unknown');
     }
+  });
+
+  it('makes a CI chip whose run has a page its own action beside the toggle (HS2-P46CQ5)', () => {
+    const url = 'https://github.com/example/repo/actions/runs/42';
+    const linked = projectLiveSummary([{ ...demoLiveState('quiet'), ci: { ...ci, run_url: url } }], DEMO_LIVE_NOW_MS);
+    const markup = String(ProjectLiveSection({ summary: linked }));
+    const chipAt = markup.indexOf('data-live-chip="ci"');
+    expect(chipAt).toBeGreaterThan(markup.indexOf('</button>'));
+    expect(markup).toMatch(/<button[^>]*data-action="open-live-ci-run"[^>]*>/);
+    expect(markup).toContain(`data-run-url="${url}"`);
+    expect(markup).toContain('aria-label="CI failed: open the main CI run"');
+    // Its hover title rides on an app wrapper until Kerf's Chip takes one (KF-AYF812).
+    expect(markup).toContain('title="main CI failed · 9f8e7d6" data-live-chip-hint="ci"');
+    // It keeps its Clear CI Status target for the section's context menu (HS2-7PSBHQ).
+    expect(markup).toContain('data-ci-clear-label="main CI"');
+    // A run without a page stays inside the toggle; expanded mode has no separate action.
+    expect(String(ProjectLiveSection({ summary: failing }))).not.toContain('open-live-ci-run');
+    expect(String(ProjectLiveSection({ summary: linked, expanded: true }))).not.toContain('open-live-ci-run');
   });
 
   it('shows one chip and one row per run in flight, each naming its run (HS2-D3JJ49)', () => {

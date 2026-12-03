@@ -206,6 +206,14 @@ the default) and `m1-project-sidebar-live-{light,dark}` (expanded).
   on a feedback answer that the count holds, and leaves the Live mode unchanged. Its accessible name is
   "Show tickets waiting on you (N)". The rest of the compact line still toggles, and the expanded
   Needs you row stays part of the toggle.
+- **CI run action (HS2-P46CQ5).** In compact mode a CI chip whose run reports a page (`run_url`, for
+  GitHub the Actions run) is also its own action `Chip` beside the toggle: clicking it, or Enter or
+  Space, opens that page through the app's one window-opening path (`openExternal`, the system browser
+  in the desktop app, a new tab on the web) and leaves the Live mode unchanged. Its accessible name is
+  the chip text followed by "open the <run> run" (for example "CI · 1:05: open the main CI run"). It
+  keeps its Clear CI Status target for the section's context menu. A run without a page keeps its
+  chip inside the toggle. Kerf `Chip` takes no `title` yet (KF-AYF812), so each action chip's hover
+  title rides on an app wrapper that adds no box (`display: contents`).
 - **Shipped (HS2-F788GW).** `ProjectLiveSection` renders the compact line and the expanded rows from the
   live state of the project's linked stores and the host health snapshot, both pushed and resynced on the
   change stream. Ages and decaying rates re-render from a local 30-second render clock that runs only while

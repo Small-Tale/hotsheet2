@@ -3762,6 +3762,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/components/project-live-section.test.ts # renders the compact Needs-you chip as its own action beside the toggle (HS2-15TCAN)`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
 - End to end: `clients/web/tests/project-live-section.spec.ts # the Live Needs-you chip searches for exactly the tickets waiting on you without toggling Live (HS2-15TCAN)` on a real server: two counted tickets listed, a Not Started question and a Started ticket without one excluded, the mode unchanged (Chromium and WebKit).
 
+### Live CI chip opens its run (HS2-P46CQ5)
+
+- Behavior: a compact Live CI chip whose run has a page is its own action that opens the run through `openExternal` without toggling the Live section; it keeps its Clear CI Status target and hover title, and a run without a page stays inside the toggle.
+- Unit: `clients/web/src/components/project-live-section.test.ts # makes a CI chip whose run has a page its own action beside the toggle (HS2-P46CQ5)`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
+- End to end: `clients/web/tests/project-live-section.spec.ts # a Live CI chip opens its run page without toggling Live (HS2-P46CQ5)` on a real server and monitor: click and Enter each open the reported run URL, the mode is unchanged, and the rest of the row still toggles; the HS2-D3JJ49/HS2-7PSBHQ specs cover the context menu on the action chips.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

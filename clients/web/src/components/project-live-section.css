@@ -23,6 +23,11 @@
   width: auto;
   min-width: 0;
 }
+/* HS2-P46CQ5: beside action chips the toggle hugs the gauges, so its ring sits just outside it like the
+   chips' own rings rather than over the dials. */
+[data-live-compact-row] > .project-live-section__toggle:focus-visible {
+  outline-offset: 1px;
+}
 .project-live-section__toggle:hover {
   background: var(--wa-color-neutral-fill-quiet);
 }
@@ -30,4 +35,9 @@
 .project-live-section__toggle:focus-visible {
   outline: 2px solid var(--wa-color-focus);
   outline-offset: -2px;
+}
+/* HS2-15TCAN, HS2-P46CQ5: carries a native hover title for an action Chip until Kerf's Chip takes one
+   (KF-AYF812); it adds no box, so the chip stays the Row's own item. */
+.project-live-section__hint {
+  display: contents;
 }
