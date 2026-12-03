@@ -77,6 +77,13 @@ already contains the reserved HEAD, inspect its existing publication before
 retrying. The intent alone grants no permission to finish a ticket. Activation
 still requires the trusted serial finalizer, verification of covering CI, and
 the current ticket-side claim.
+The first admission requires fresh verified CI and the exact live claim. An
+already admitted operation can finish with the retained proof when CI becomes
+unavailable or the same claim expires (HS2-RZ7DB9). Recovery matches the
+selected code marker and run attempt, original worker claim attempt, owner
+epoch and ticket branch. Finalization still compares the admitted owner,
+branch and current claim and confirms the exact receipt. A reopened ticket
+exposes the earlier completion as a historical receipt.
 The native read verifier resolves a registered GitHub.com origin, verifies
 the exact code-owner ancestry, and reads the immutable intent through the
 effective Git-ref claim repository and remote (HS2-YDF0P6). It checks the

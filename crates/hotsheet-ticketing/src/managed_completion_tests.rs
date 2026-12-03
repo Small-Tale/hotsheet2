@@ -257,7 +257,9 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
         code_repository,
         code_marker: &code_marker,
         run_id: 747,
+        run_attempt: 2,
         worker: "worker",
+        claim_attempt: attempt,
         actor: &actor,
     };
     let expected: PublicationEvidence = serde_json::from_value(serde_json::json!({
@@ -355,7 +357,7 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
     assert_eq!(a.cas.read(&claim_ref).unwrap().unwrap().0, before_ref);
     assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
     #[cfg(unix)]
-    {
+    let result = {
         use std::os::unix::fs::PermissionsExt;
         let hook = bare.join("hooks/pre-receive");
         std::fs::write(&hook, "#!/bin/sh\nwhile read -r old new ref; do\n  [ \"$ref\" != refs/heads/main ] || exit 1\ndone\n").unwrap();
@@ -366,29 +368,81 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
                 CompletionError::RemoteUnconfirmed
             ))
         ));
-        assert!(
-            publication
-                .reservation(&reservation_ref(operation))
-                .unwrap()
-                .is_some()
-        );
+        let (_, reserved) = publication
+            .reservation(&reservation_ref(operation))
+            .unwrap()
+            .unwrap();
         assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
+        let retry_at = expires.plus_minutes(1);
+        let admitted = a.cas.read(&claim_ref).unwrap().unwrap();
+        assert!(!admitted.1.is_live(millis(&retry_at)));
+        let disputed_proof = SerialExecution {
+            run_attempt: 3,
+            ..execution
+        };
+        let check_ci = || panic!("an admitted operation must not read CI");
         assert!(matches!(
-            serial.finalize_verified(
-                &execution,
-                || {
-                    let mut changed_attempt = verified.clone();
-                    changed_attempt.gate.attempt += 1;
-                    Ok(changed_attempt)
-                },
-                clock
-            ),
+            serial.finalize_verified(&disputed_proof, check_ci, || retry_at.clone()),
+            Err(SerialCompletionError::Evidence)
+        ));
+        let other_attempt = SerialExecution {
+            claim_attempt: Ulid::new(),
+            ..execution
+        };
+        assert!(matches!(
+            serial.finalize_verified(&other_attempt, check_ci, || retry_at.clone()),
             Err(SerialCompletionError::Completion(
-                CompletionError::OperationConflict
+                CompletionError::ClaimChanged
             ))
         ));
         std::fs::remove_file(hook).unwrap();
-    }
+        let replacement = publication
+            .prepare_owner(Ulid::new(), Some(&reserved.owner_marker))
+            .unwrap();
+        assert!(matches!(
+            serial.finalize_verified(&execution, check_ci, || retry_at.clone()),
+            Err(SerialCompletionError::Completion(
+                CompletionError::OwnerChanged
+            ))
+        ));
+        assert_eq!(a.cas.read(&claim_ref).unwrap().unwrap(), admitted);
+        assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
+        assert_eq!(publication.receipt(operation).unwrap(), None);
+        // Restore the exact reserved owner in the disposable receiver for the
+        // successful outage retry. Real owners use the separate handover protocol.
+        command(
+            &bare,
+            &[
+                "update-ref",
+                OWNER_REF,
+                &reserved.owner_marker,
+                &replacement,
+            ],
+        );
+        let restarted = root.path().join("admitted-recovery");
+        command(
+            root.path(),
+            &[
+                "clone",
+                "-q",
+                "--no-local",
+                bare.to_str().unwrap(),
+                "admitted-recovery",
+            ],
+        );
+        let recovery_gate = gate(restarted.clone());
+        let recovery_checkout = register("admitted-recovery.json", restarted);
+        let recovery_ticket = qualified(&recovery_checkout);
+        SerialCompletion::bind(&recovery_checkout, &recovery_ticket, &recovery_gate, BRANCH)
+            .unwrap()
+            .finalize_verified(
+                &execution,
+                || Err(SerialCompletionError::Evidence),
+                || retry_at.clone(),
+            )
+            .unwrap()
+    };
+    #[cfg(not(unix))]
     let result = serial
         .finalize_verified(&execution, || Ok(verified.clone()), clock)
         .unwrap();
@@ -397,6 +451,10 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
     };
     assert_eq!(result.publication, verified);
     assert_eq!(receipt.request.completed_ticket, candidate.completed_ticket);
+    assert_eq!(
+        command(&bare, &["rev-parse", BRANCH]),
+        receipt.request.completed_ticket
+    );
     assert_eq!(a.cas.read(&claim_ref).unwrap(), None);
 
     let successor = root.path().join("successor");
@@ -434,6 +492,26 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
     assert!(matches!(
         recovered.recover_verified(&wrong_run),
         Err(SerialCompletionError::Evidence)
+    ));
+    let wrong_owner = SerialExecution {
+        owner: Ulid::new(),
+        ..execution
+    };
+    assert!(matches!(
+        recovered.recover_verified(&wrong_owner),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OperationConflict
+        ))
+    ));
+    let wrong_attempt = SerialExecution {
+        claim_attempt: Ulid::new(),
+        ..execution
+    };
+    assert!(matches!(
+        recovered.recover_verified(&wrong_attempt),
+        Err(SerialCompletionError::Completion(
+            CompletionError::ClaimChanged
+        ))
     ));
     assert_eq!(
         command(&bare, &["rev-parse", BRANCH]),

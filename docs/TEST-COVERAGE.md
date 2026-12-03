@@ -1593,6 +1593,9 @@ uncovered verdict are refused before the serial adapter can use the proof.
 The operator proof combines the paired Git and exact CI observations. The serial
 native fixture verifies that a captured typed proof is retained by the actual Git
 reservation and recoverable from a second clone without another terminal write.
+With terminal receive interrupted, a fresh fixture clone retries after the
+admitted lease expires while CI is unavailable. The adapter refuses a changed
+run or claim attempt or superseded owner and confirms the exact retained receipt.
 It also verifies that reopened cycles with a historical receipt stay out of Done.
 The same window suite runs the guarded serial writer against disposable code
 and ticket remotes. A rejected code receive leaves one exact reusable intent

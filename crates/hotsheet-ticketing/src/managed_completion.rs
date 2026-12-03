@@ -423,6 +423,7 @@ impl<'a> CompletionStore<'a> {
         now_ms: impl FnOnce() -> u64,
     ) -> Result<CompletionReservation, CompletionError> {
         self.reserve_inner(request, now_ms, false)
+            .map(|(_, reservation)| reservation)
     }
 
     fn reserve_inner(
@@ -430,15 +431,15 @@ impl<'a> CompletionStore<'a> {
         request: &CompletionRequest,
         now_ms: impl FnOnce() -> u64,
         retain_publication: bool,
-    ) -> Result<CompletionReservation, CompletionError> {
+    ) -> Result<(String, CompletionReservation), CompletionError> {
         Self::validate_request(request)?;
         let reservation_ref = reservation_ref(request.operation);
-        if let Some((_, reservation)) = self.reservation(&reservation_ref)? {
+        if let Some((oid, reservation)) = self.reservation(&reservation_ref)? {
             if reservation.request != *request {
                 return Err(CompletionError::OperationConflict);
             }
             self.check_reserved_owner(&reservation)?;
-            return Ok(reservation);
+            return Ok((oid, reservation));
         }
         let (owner_oid, owner) = self.owner(request.owner)?;
         if owner.paired.is_some() {
@@ -498,19 +499,19 @@ impl<'a> CompletionStore<'a> {
             RefUpdate::change(&claim_ref, &claim_oid, &reservation.admitted_claim),
             RefUpdate::create(&reservation_ref, &reservation_marker),
         ]);
-        let reservation = if let Err(error) = pushed {
-            let Some((_, confirmed)) = self.reservation(&reservation_ref)? else {
+        let (reservation_oid, reservation) = if let Err(error) = pushed {
+            let Some((oid, confirmed)) = self.reservation(&reservation_ref)? else {
                 return Err(error);
             };
             if confirmed.request != *request {
                 return Err(CompletionError::OperationConflict);
             }
-            confirmed
+            (oid, confirmed)
         } else {
-            reservation
+            (reservation_marker, reservation)
         };
         self.check_reserved_owner(&reservation)?;
-        Ok(reservation)
+        Ok((reservation_oid, reservation))
     }
 
     /// Publish once under the reserved claim and owner. Lease time is checked
@@ -520,12 +521,27 @@ impl<'a> CompletionStore<'a> {
         owner_id: Ulid,
         operation: Ulid,
     ) -> Result<CompletionReceipt, CompletionError> {
+        self.finalize_inner(owner_id, operation, None)
+    }
+
+    fn finalize_inner(
+        &self,
+        owner_id: Ulid,
+        operation: Ulid,
+        expected_reservation: Option<&str>,
+    ) -> Result<CompletionReceipt, CompletionError> {
         if let Some(receipt) = self.receipt(operation)? {
+            if expected_reservation.is_some_and(|expected| expected != receipt.reservation_marker) {
+                return Err(CompletionError::OperationConflict);
+            }
             return Ok(receipt);
         }
         let (reservation_oid, reservation) = self
             .reservation(&reservation_ref(operation))?
             .ok_or(CompletionError::MissingReservation)?;
+        if expected_reservation.is_some_and(|expected| expected != reservation_oid) {
+            return Err(CompletionError::OperationConflict);
+        }
         let request = &reservation.request;
         if request.operation != operation || request.owner != owner_id {
             return Err(CompletionError::OwnerChanged);

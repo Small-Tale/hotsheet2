@@ -10,14 +10,14 @@ use hotsheet_sync::paths::canonicalize;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    CompletionError, CompletionReceipt, CompletionRequest, CompletionStore, GithubCodeOrigin,
-    GithubRun, PublicationCheck, publication, reservation_ref, valid_oid,
+    CompletionError, CompletionReceipt, CompletionRequest, CompletionReservation, CompletionStore,
+    GithubCodeOrigin, GithubRun, PublicationCheck, publication, reservation_ref, valid_oid,
 };
 use crate::actor::{self, MutationActor};
 use crate::checkouts::Checkout;
 use crate::claim_gate::{TicketGate, attempt_id};
 use crate::distclaim::git_stdin;
-use crate::gitref_cas::{GitRefCas, millis};
+use crate::gitref_cas::{COMPLETION_RESERVATION_KEY, GitRefCas, RefMarker, millis};
 use crate::store::SHARD_ID_SUFFIX_2;
 use crate::{ManagedCompletionMode, STORE_METADATA_FILE, STORE_SCHEMA_VERSION, StoreMetadata, ops};
 
@@ -55,6 +55,14 @@ pub enum ReceiptCycle {
     Historical(CompletionReceipt),
 }
 
+impl ReceiptCycle {
+    fn receipt(&self) -> &CompletionReceipt {
+        match self {
+            Self::Current(receipt) | Self::Historical(receipt) => receipt,
+        }
+    }
+}
+
 /// Identifier-only result of the trusted reviewed code and CI verifier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -88,7 +96,9 @@ pub struct SerialExecution<'a> {
     pub code_repository: &'a str,
     pub code_marker: &'a str,
     pub run_id: u64,
+    pub run_attempt: u32,
     pub worker: &'a str,
+    pub claim_attempt: Ulid,
     pub actor: &'a MutationActor,
 }
 
@@ -164,9 +174,8 @@ impl<'a> SerialCompletion<'a> {
         )
     }
 
-    /// One controlled serial execution for an already reviewed operation. The caller
-    /// supplies a trusted verifier, never a caller-provided assertion. This seam is not
-    /// an independently callable CLI command.
+    /// Execute an already reviewed operation. Only a new admission needs the
+    /// trusted verifier. An admitted reservation retains its immutable proof.
     pub fn finalize_verified(
         &self,
         operation: &SerialExecution<'_>,
@@ -176,31 +185,17 @@ impl<'a> SerialCompletion<'a> {
         if let Some(recovered) = self.recover_verified(operation)? {
             return Ok(recovered);
         }
-        let publication = verify()?;
-        self.check_publication(operation, &publication)?;
         let reservation = reservation_ref(operation.operation);
-        let request = if let Some((anchor, recorded)) = self.store.reservation(&reservation)? {
-            let request = recorded.request;
-            if request.owner != operation.owner
-                || request.ticket != self.ticket
-                || request.branch_base != publication.ticket_base
-                || self
-                    .store
-                    .ticket_at(&request.branch_base, &self.path())?
-                    .claimed_by
-                    .as_deref()
-                    != Some(operation.worker)
-                || self.retained_publication(&request, &anchor)? != publication
-            {
-                return Err(CompletionError::OperationConflict.into());
-            }
-            request
+        let (anchor, recorded) = if let Some(admitted) = self.store.reservation(&reservation)? {
+            admitted
         } else {
+            let publication = verify()?;
+            self.check_publication(operation, &publication)?;
             let prepared = self.prepare(operation.worker, operation.actor, &clock())?;
             if prepared.branch_base != publication.ticket_base {
                 return Err(SerialCompletionError::Evidence);
             }
-            CompletionRequest {
+            let request = CompletionRequest {
                 operation: operation.operation,
                 owner: operation.owner,
                 ticket: self.ticket,
@@ -208,13 +203,22 @@ impl<'a> SerialCompletion<'a> {
                 completed_ticket: prepared.completed_ticket,
                 claim: prepared.claim,
                 publication: self.store.marker(&publication, &[])?,
-            }
+            };
+            self.check_request_claim(operation, &request)?;
+            self.store
+                .reserve_inner(&request, || millis(&clock()), true)?
         };
-        self.store
-            .reserve_inner(&request, || millis(&clock()), true)?;
-        self.store.finalize(operation.owner, operation.operation)?;
-        self.recover_verified(operation)?
-            .ok_or(CompletionError::RemoteUnconfirmed.into())
+        self.check_retained_publication(operation, &recorded, &anchor)?;
+        let receipt =
+            self.store
+                .finalize_inner(operation.owner, operation.operation, Some(&anchor))?;
+        let recovered = self
+            .recover_verified(operation)?
+            .ok_or(CompletionError::RemoteUnconfirmed)?;
+        if recovered.cycle.receipt() != &receipt {
+            return Err(CompletionError::OperationConflict.into());
+        }
+        Ok(recovered)
     }
 
     /// Resolve the retained proof and current ticket cycle through the canonical receipt.
@@ -226,15 +230,13 @@ impl<'a> SerialCompletion<'a> {
         let Some(cycle) = self.recover(operation.operation)? else {
             return Ok(None);
         };
-        let receipt = match &cycle {
-            ReceiptCycle::Current(receipt) | ReceiptCycle::Historical(receipt) => receipt,
-        };
+        let receipt = cycle.receipt();
+        let reservation: CompletionReservation = self.store.read_marker(
+            &reservation_ref(operation.operation),
+            &receipt.reservation_marker,
+        )?;
         let publication =
-            self.retained_publication(&receipt.request, &receipt.reservation_marker)?;
-        self.check_publication(operation, &publication)?;
-        if publication.ticket_base != receipt.request.branch_base {
-            return Err(SerialCompletionError::Evidence);
-        }
+            self.check_retained_publication(operation, &reservation, &receipt.reservation_marker)?;
         Ok(Some(VerifiedCompletion { cycle, publication }))
     }
 
@@ -253,6 +255,7 @@ impl<'a> SerialCompletion<'a> {
             || evidence.code_marker != operation.code_marker
             || evidence.gate.run_id != operation.run_id
             || evidence.gate.run_id == 0
+            || evidence.gate.attempt != operation.run_attempt
             || evidence.gate.attempt == 0
             || [
                 &evidence.ticket_base,
@@ -269,22 +272,67 @@ impl<'a> SerialCompletion<'a> {
         Ok(())
     }
 
-    fn retained_publication(
+    fn check_request_claim(
         &self,
+        operation: &SerialExecution<'_>,
         request: &CompletionRequest,
-        reservation: &str,
+    ) -> Result<RefMarker, SerialCompletionError> {
+        if request.owner != operation.owner
+            || request.operation != operation.operation
+            || request.ticket != self.ticket
+        {
+            return Err(CompletionError::OperationConflict.into());
+        }
+        let base = self.store.ticket_at(&request.branch_base, &self.path())?;
+        let claim: RefMarker = self
+            .store
+            .read_marker(&GitRefCas::ticket_ref(&self.ticket), &request.claim)?;
+        if base.claimed_by.as_deref() != Some(operation.worker)
+            || attempt_id(&base, operation.worker) != Some(operation.claim_attempt)
+            || claim.claim_id != operation.claim_attempt.to_string()
+            || !self.gate.owns(&claim.worker, operation.worker)
+        {
+            return Err(CompletionError::ClaimChanged.into());
+        }
+        Ok(claim)
+    }
+
+    fn check_retained_publication(
+        &self,
+        operation: &SerialExecution<'_>,
+        reservation: &CompletionReservation,
+        anchor: &str,
     ) -> Result<PublicationEvidence, SerialCompletionError> {
-        let (ok, parents, _) = self.store.git(&["show", "-s", "--format=%P", reservation]);
-        let parents = parents.split_whitespace().collect::<Vec<_>>();
+        let request = &reservation.request;
+        let (ok, parents, _) = self.store.git(&["show", "-s", "--format=%P", anchor]);
+        let expected = [
+            request.completed_ticket.as_str(),
+            reservation.admitted_claim.as_str(),
+            request.publication.as_str(),
+        ];
+        let (has_claim_parent, claim_parent, _) =
+            self.store
+                .git(&["show", "-s", "--format=%P", &reservation.admitted_claim]);
         if !ok
-            || !matches!(parents.as_slice(), [candidate, _, proof]
-            if *candidate == request.completed_ticket && *proof == request.publication)
+            || !parents.split_whitespace().eq(expected)
+            || !has_claim_parent
+            || claim_parent.trim() != request.claim
         {
             return Err(SerialCompletionError::Evidence);
         }
-        Ok(self
-            .store
-            .read_marker(&reservation_ref(request.operation), &request.publication)?)
+        let mut claim = self.check_request_claim(operation, request)?;
+        claim.metadata.insert(
+            COMPLETION_RESERVATION_KEY.into(),
+            operation.operation.to_string(),
+        );
+        let name = reservation_ref(request.operation);
+        let admitted: RefMarker = self.store.read_marker(&name, &reservation.admitted_claim)?;
+        let publication = self.store.read_marker(&name, &request.publication)?;
+        self.check_publication(operation, &publication)?;
+        if admitted != claim || publication.ticket_base != request.branch_base {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(publication)
     }
 
     /// Prepare a single-ticket candidate from the current canonical branch and claim.
