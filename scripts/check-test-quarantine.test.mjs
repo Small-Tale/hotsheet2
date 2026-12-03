@@ -2,9 +2,21 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 
 import { listedQuarantines, readSources, sourceMarkers, validateQuarantine } from "./check-test-quarantine.mjs";
+
+/** HS2-SMJDWT: each fixture root is removed by its test's teardown; the suite then proves none is left. */
+const createdRoots = [];
+function tempRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hs2-quarantine-"));
+  createdRoots.push(root);
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+after(() => {
+  assert.deepEqual(createdRoots.filter((root) => fs.existsSync(root)), []);
+});
 
 const list = (...rows) => `# Quarantine
 
@@ -53,8 +65,8 @@ test("rows must be complete and the markers present", () => {
   assert.deepEqual(validateQuarantine({}, "no markers"), ["quarantine list markers are missing"]);
 });
 
-test("reads sources under the scan roots and skips build and fixture directories", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hs2-quarantine-"));
+test("reads sources under the scan roots and skips build and fixture directories", (t) => {
+  const root = tempRoot(t);
   for (const [file, text] of [
     ["crates/x/src/lib.rs", "a"],
     ["crates/x/target/gen.rs", "b"],
