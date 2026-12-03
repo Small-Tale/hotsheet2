@@ -378,7 +378,9 @@ describe('web ESLint policy', () => {
     expect(script).toContain('tests/project-live-section.spec.ts');
     const spec = readFileSync(new URL('../tests/project-live-section.spec.ts', import.meta.url), 'utf8');
     expect(spec.match(/its own chip and row @ci-webkit'/g)).toHaveLength(1);
-    expect(spec.match(/@ci-webkit/g)).toHaveLength(1);
+    // HS2-JR5ADM: the CI clock's fixed-row regression also runs in the WebKit route.
+    expect(spec.match(/when the CI clock changes format @ci-webkit'/g)).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(2);
   });
 
   it('HS2-WM3SBV ignores generated web target files globally', () => {
