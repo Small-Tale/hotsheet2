@@ -1272,6 +1272,107 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
     expect(searchMatchKeys.value).toEqual(new Set());
     expect(error.value).toContain('Structured search unavailable');
   });
+  it('HS2-15TCAN matches hosted feedback by qualified source and keeps mixed candidates for OR and NOT', async () => {
+    const waiting: TicketRow = {
+        connection_id: 'git-source',
+        native_id: 'one',
+        qualified_id: 'git-source:one',
+        id: 'one',
+        slug: 'HS2-HOSTED',
+        title: 'Hosted feedback',
+        status: 'started',
+        up_next: false,
+        feedback_needed: true,
+        needs_review: true,
+        tags: [],
+        blocked_by: [],
+        claim_count: 0,
+      },
+      reviewOnly: TicketRow = {
+        ...waiting,
+        native_id: 'two',
+        qualified_id: 'git-source:two',
+        id: 'two',
+        slug: 'HS2-REVIEW',
+        feedback_needed: false,
+      },
+      external: TicketRow = {
+        ...waiting,
+        connection_id: 'external-source',
+        qualified_id: 'external-source:one',
+        slug: 'EXT-FEEDBACK',
+      },
+      searchMatchKeys = signal<Set<string> | undefined>(undefined),
+      selectedView = signal<TicketView>('all'),
+      calls: URLSearchParams[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (url) => {
+        const { searchParams } = new URL(
+          typeof url === 'string' ? url : url instanceof URL ? url.href : url.url,
+          'http://local',
+        );
+        calls.push(searchParams);
+        const candidates =
+            searchParams.get('source') === 'git' ? [waiting, reviewOnly] : [waiting, reviewOnly, external],
+          items = searchParams.get('status') === 'backlog' ? [] : candidates;
+        return Response.json({
+          items,
+          counts: { total: 3, queued: 3, backlog: 0, archive: 0, open: 3, up_next: 0, active: 0, started: 3 },
+        });
+      }),
+    );
+    const owner = createWorkspaceSearchController({
+      searchQuery: signal(''),
+      searchTokens: signal<InlineSearchToken[]>([]),
+      searchHelpOpen: signal(false),
+      searchMatchKeys,
+      sidebarSearchCounts: signal<SidebarSearchCounts | undefined>(undefined),
+      selectedView,
+      searchAllTickets: signal(false),
+      error: signal(''),
+      ticketPageQuery: signal<CheckoutTicketQuery>({}),
+      ticketNextCursor: signal<string | undefined>(undefined),
+      tickets: signal<TicketRow[]>([]),
+      ticketRowsByProject: signal({}),
+      project: () => project('a'),
+      customViewFor: () => undefined,
+      customViewsFor: () => [],
+      activeWorkspaceSort: () => ({ sort: 'priority', sortDirection: 'descending' }),
+      ticketSearchKey: (ticket) => ticket.qualified_id,
+      mergeTicketLinkRows: (_existing, incoming) => [...incoming],
+      refreshProject: vi.fn(async () => undefined),
+      resetBoardColumnPages: vi.fn(),
+      resetProgressiveTicketRendering: vi.fn(),
+      scheduleProjectSessionPersistence: vi.fn(),
+    });
+    replaceTicketSearch(owner.workspaceSearchModel, 'is:waiting-on-you');
+    await owner.refreshTicketSearch();
+    expect(calls[0].get('source')).toBe('git');
+    expect(searchMatchKeys.value).toEqual(new Set([waiting.qualified_id]));
+
+    for (const [expression, expected] of [
+      ['is:waiting-on-you OR EXT-FEEDBACK', [waiting.qualified_id, external.qualified_id]],
+      ['NOT is:waiting-on-you', [reviewOnly.qualified_id, external.qualified_id]],
+      ['is:waiting-on-you HS2-HOSTED', [waiting.qualified_id]],
+    ] as const) {
+      calls.length = 0;
+      replaceTicketSearch(owner.workspaceSearchModel, expression);
+      await owner.refreshTicketSearch();
+      expect(calls[0].has('source')).toBe(false);
+      expect(calls.some((query) => query.get('source') === 'git' && query.get('counts') === 'false')).toBe(true);
+      expect(searchMatchKeys.value).toEqual(new Set(expected));
+    }
+    selectedView.value = 'backlog';
+    for (const expression of ['is:waiting-on-you', 'is:waiting-on-you OR EXT-FEEDBACK']) {
+      calls.length = 0;
+      replaceTicketSearch(owner.workspaceSearchModel, expression);
+      await owner.refreshTicketSearch();
+      expect(calls[0].get('status')).toBe('backlog');
+      expect(calls.some((query) => query.get('source') === 'git' && query.get('status') === 'backlog')).toBe(true);
+      expect(searchMatchKeys.value).toEqual(new Set());
+    }
+  });
   it('workspace search: All Tickets scope toggles, re-scopes the request, and ends with the search (HS2-4J6764)', async () => {
     const searchQuery = signal(''),
       searchTokens = signal<InlineSearchToken[]>([]),

@@ -6097,6 +6097,9 @@ including review requests and unanswered feedback; a response removes a feedback
 ticket from the results. Boolean expressions, view scope, and All Tickets scope retain
 the same meaning. A lone `is:needs-review` term filters at the provider/index before
 pagination; composed expressions are evaluated over all candidate pages.
+Use `is:waiting-on-you` for the Live sidebar's narrower set of Started tickets
+with unanswered feedback in the project's hosted Git stores (HS2-15TCAN).
+Combined searches use that same source membership for the term.
 The sidebar inspector uses the "Needs review" banner without adding a redundant full-height
 purple rail; the modal reader retains the rail and banner. The underlying note still carries
 the specific question and feedback editor. The unified needs-review row/reader rail

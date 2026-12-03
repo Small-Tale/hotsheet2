@@ -10,7 +10,7 @@ import { demoHardwareFrame } from '../src/ux-demo/host-gauge-fixtures';
 import { demoHostHealth, demoLiveCiRuns, demoLiveState } from '../src/ux-demo/live-section-fixtures';
 import { fakeGithubActions } from './fake-github-actions';
 import { openMockedProject, projectTab } from './open-mocked-project';
-import { showProjectSidebarAt } from './project-sidebar-layout';
+import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
@@ -1291,11 +1291,18 @@ test('the Live Needs-you chip searches for exactly the tickets waiting on you wi
       await server.request(`/tickets/${ticket.id}`, 'PATCH', { status });
       return ticket;
     };
-    // Two Started tickets wait on you. A waiting ticket that is not Started and a Started ticket with
-    // no question are not counted, and the search must not list them either.
+    // Two Started tickets wait on you. A queued question, ongoing work, and an explicit review
+    // request without a question are outside the chip's count.
     const waiting = [await create('First question', 'started', true), await create('Second question', 'started', true)];
     const queued = await create('Queued question', 'not_started', true);
     const running = await create('Running work', 'started', false);
+    const reviewOnly = await create('Review-only work', 'started', false);
+    const reviewed = await server.request<{ feedback_needed: boolean; needs_review: boolean }>(
+      `/tickets/${reviewOnly.id}/assign`,
+      'POST',
+      { reviews: [{ who: 'reviewer@example.invalid', kind: 'review' }] },
+    );
+    expect(reviewed).toMatchObject({ feedback_needed: false, needs_review: true });
     await page.routeWebSocket(/.*/, (route) => {
       void route.close();
     });
@@ -1307,18 +1314,34 @@ test('the Live Needs-you chip searches for exactly the tickets waiting on you wi
       .locator('[data-component="project-live-section"]');
     const chip = live.getByRole('button', { name: 'Show tickets waiting on you (2)' });
     await expect(chip).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(`[data-ticket-slug="${reviewOnly.slug}"]`)).toBeVisible();
     await expect(live).toHaveAttribute('data-mode', 'compact');
-    await page.screenshot({ path: test.info().outputPath('hs2-15tcan-live-chip.png') });
+    await page.screenshot({ path: test.info().outputPath('hs2-15tcan-live-chip-1280.png') });
     await chip.click();
     await expect(live).toHaveAttribute('data-mode', 'compact');
-    await expect(page.getByRole('searchbox', { name: 'Search tickets' })).toContainText('is:started');
+    await expect(page.getByRole('searchbox', { name: 'Search tickets' })).toContainText('is:waiting-on-you');
     await expect(
       page.locator('[data-search-field-id="workspace-search"] [data-component="search-field-token"]'),
-    ).toHaveCount(2);
+    ).toHaveCount(1);
     for (const ticket of waiting) await expect(page.locator(`[data-ticket-slug="${ticket.slug}"]`)).toBeVisible();
-    for (const ticket of [queued, running])
+    for (const ticket of [queued, running, reviewOnly])
       await expect(page.locator(`[data-ticket-slug="${ticket.slug}"]`)).toHaveCount(0);
-    await page.screenshot({ path: test.info().outputPath('hs2-15tcan-needs-you-search.png') });
+    await expect(page.locator('[data-ticket-slug]')).toHaveCount(waiting.length);
+    await page.screenshot({ path: test.info().outputPath('hs2-15tcan-waiting-results-1280.png') });
+    for (const width of [1024, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute(
+        'data-mobile',
+        String(isMobileViewport(width)),
+      );
+      await expectProjectSidebarLayout(page, !isMobileViewport(width));
+      await expect(page.locator('[data-ticket-slug]')).toHaveCount(waiting.length);
+      for (const ticket of waiting) await expect(page.locator(`[data-ticket-slug="${ticket.slug}"]`)).toBeVisible();
+      await page.screenshot({
+        animations: 'disabled',
+        path: test.info().outputPath(`hs2-15tcan-waiting-results-${width === 1280 ? '1280-restored' : width}.png`),
+      });
+    }
     // The keyboard reaches the chip as its own stop, and the rest of the row still toggles.
     await live.getByRole('button', { name: /^Show live details\. / }).click();
     await expect(live).toHaveAttribute('data-mode', 'expanded');

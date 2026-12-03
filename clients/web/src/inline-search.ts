@@ -11,6 +11,7 @@ export const SEARCH_LIFECYCLES = [
   'up-next',
   'active',
   'needs-review',
+  'waiting-on-you',
   'blocked',
   'open',
   'closed',
@@ -23,6 +24,7 @@ export const SEARCH_LIFECYCLES = [
   'backlogged',
   'archived',
 ] as const;
+export const WAITING_ON_YOU_SEARCH = 'is:waiting-on-you';
 export type SearchLifecycle = (typeof SEARCH_LIFECYCLES)[number];
 /** Alternate spellings the syntax help does not list separately (`backlogged` is `backlog`). */
 export const SEARCH_LIFECYCLE_ALIASES: ReadonlySet<SearchLifecycle> = new Set(['backlogged']);

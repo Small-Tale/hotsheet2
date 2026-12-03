@@ -22,12 +22,18 @@ const hasStatus =
   (...statuses: string[]) =>
   (ticket: TicketRow) =>
     statuses.includes(ticket.status ?? '');
+/** A candidate from a hosted Git ticket store counts once it is Started and awaiting feedback. */
+export function matchesHostedWaitingTicket(ticket: Pick<TicketRow, 'status' | 'feedback_needed'>): boolean {
+  return ticket.status === 'started' && ticket.feedback_needed;
+}
 /** One predicate per supported `is:` value; the Record type keeps it exhaustive (HS2-2GCMY1). */
 const lifecyclePredicates: Record<SearchLifecycle, (ticket: TicketRow, now: number) => boolean> = {
   'ai-created': (ticket) => ticket.created_by?.role === 'ai',
   'up-next': (ticket) => ticket.up_next,
   active: (ticket, now) => isTicketActivelyWorkedOn(ticket, now),
   'needs-review': (ticket) => ticket.needs_review ?? ticket.feedback_needed,
+  // HS2-15TCAN: the workspace resolver proves Git-source membership before applying the predicate.
+  'waiting-on-you': () => false,
   // HS2-2GCMY1: blocked means a non-empty blocked reason, as on the server.
   blocked: (ticket) => Boolean(ticket.blocked_reason?.trim()),
   open: hasStatus('not_started', 'started'),
@@ -189,10 +195,11 @@ function matchesTerm(ticket: TicketRow, value: string, now: number) {
   const state = lifecyclePattern.exec(value)?.[1].toLowerCase() as SearchLifecycle | undefined;
   return state ? lifecyclePredicates[state](ticket, now) : false;
 }
-type StructuredTerm = Extract<InlineSearchToken, { kind: 'has' | 'attachment' | 'date' }>;
+type StructuredTerm = Extract<InlineSearchToken, { kind: 'has' | 'attachment' | 'date' | 'is' }>;
 function structuredTerm(value: string): StructuredTerm | undefined {
   const token = tokenFromRaw(value);
   if (token?.kind === 'has' && token.value === 'group') return undefined;
+  if (token?.kind === 'is' && token.value === 'waiting-on-you') return token;
   return token?.kind === 'has' || token?.kind === 'attachment' || token?.kind === 'date' ? token : undefined;
 }
 export function structuredSearchTerms(query: string): StructuredTerm[] {

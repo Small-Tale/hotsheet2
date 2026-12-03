@@ -3,13 +3,20 @@ import { batch, effect, type Signal } from 'kerfjs';
 import {
   collectMatchingSearchPages,
   filterAdvancedSearchResults,
+  matchesHostedWaitingTicket,
   structuredSearchTerms,
   type StructuredTermResolver,
   usesAdvancedSearchExpression,
   usesBooleanSearchExpression,
 } from '../advanced-search';
 import { Api, type CheckoutTicketQuery, type CustomView, type TicketRow as WireTicketRow } from '../api';
-import { effectiveSearch, type InlineSearchToken, sameInlineSearchState, tokenQuery } from '../inline-search';
+import {
+  effectiveSearch,
+  type InlineSearchToken,
+  sameInlineSearchState,
+  tokenQuery,
+  WAITING_ON_YOU_SEARCH,
+} from '../inline-search';
 import { restoreInlineSearchCaret } from '../inline-search-caret';
 import type { Project } from '../interactions/types';
 import { customViewSearch } from '../saved-views';
@@ -193,6 +200,8 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     return workspaceSearchModel.state.value.tokens.find((token) => token.value === raw)?.offset;
   }
   type EffectiveTicketSearch = ReturnType<typeof effectiveSearch>;
+  const isLoneWaitingSearch = (search: EffectiveTicketSearch) =>
+    search.text.trim().toLowerCase() === WAITING_ON_YOU_SEARCH;
   const searchSignature = () => JSON.stringify([searchQuery.value.trim(), searchTokens.value]);
   const searchScopeQuery = (view: TicketScope) => (customTicketViewKey(view) ? {} : ticketViewQuery(view));
   function sortedTicketQuery(query: CheckoutTicketQuery): CheckoutTicketQuery {
@@ -230,17 +239,27 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     view: TicketScope,
     active: () => boolean,
   ): Promise<StructuredTermResolver | undefined> {
-    if (!usesBooleanSearchExpression(effective.text)) return undefined;
-    const terms = structuredSearchTerms(effective.text);
+    // The lone positive search already restricts its candidate read to the hosted Git stores.
+    if (isLoneWaitingSearch(effective)) return matchesHostedWaitingTicket;
+    const boolean = usesBooleanSearchExpression(effective.text);
+    const terms = structuredSearchTerms(effective.text).filter((term) => boolean || term.kind === 'is');
     if (!terms.length) return undefined;
     const memberships = new Map<string, Set<string>>();
     for (const term of terms) {
-      const members = new Set<string>(),
+      const needsHostedWaiting = term.kind === 'is',
+        scope = searchScopeQuery(view),
+        members = new Set<string>(),
         seen = new Set<string>(),
         query: CheckoutTicketQuery = {
-          ...searchScopeQuery(view),
-          ...tokenQuery([term]),
-          fields: 'slug,connection_id,native_id,qualified_id,id',
+          ...scope,
+          ...(needsHostedWaiting
+            ? {
+                source: 'git',
+                status: scope.status ?? 'started',
+                needs_review: true,
+                fields: 'slug,connection_id,native_id,qualified_id,id,status,feedback_needed',
+              }
+            : { ...tokenQuery([term]), fields: 'slug,connection_id,native_id,qualified_id,id' }),
         };
       let cursor: string | undefined;
       do {
@@ -251,7 +270,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
         for (const row of page.items) {
           if (!row.connection_id || !row.native_id || !row.qualified_id)
             throw new Error('Structured search returned a row without a qualified ticket identity.');
-          members.add(ticketSearchKey(row));
+          if (!needsHostedWaiting || matchesHostedWaitingTicket(row)) members.add(ticketSearchKey(row));
         }
         cursor = page.next_cursor;
         if (cursor) {
@@ -266,15 +285,17 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
   function searchRequest(effective: EffectiveTicketSearch, view: TicketScope): CheckoutTicketQuery {
     const advanced = usesAdvancedSearchExpression(effective.text),
       serverTokens = usesBooleanSearchExpression(effective.text) ? [] : effective.tokens,
-      tokenFilters = tokenQuery(serverTokens);
+      tokenFilters = tokenQuery(serverTokens),
+      scope = searchScopeQuery(view);
     // Only a lone positive review term can be pushed down. In a composed expression,
     // the provider must leave all candidates for the local Boolean evaluator.
     if (effective.text.trim().toLowerCase() !== 'is:needs-review') delete tokenFilters.needs_review;
     if (effective.text.trim().toLowerCase() !== 'is:ai-created') delete tokenFilters.ai_created;
     return sortedTicketQuery({
-      ...searchScopeQuery(view),
+      ...scope,
       text: advanced ? '' : effective.text,
       ...tokenFilters,
+      ...(isLoneWaitingSearch(effective) ? { source: 'git', status: scope.status ?? 'started' } : {}),
     });
   }
   function activeSidebarSearchCount(state: SidebarSearchCounts) {

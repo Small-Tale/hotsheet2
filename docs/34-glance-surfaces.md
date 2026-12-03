@@ -202,8 +202,9 @@ the default) and `m1-project-sidebar-live-{light,dark}` (expanded).
   callouts are not part of the toggle.
 - **Needs-you action (HS2-15TCAN).** In compact mode the Needs-you count is its own Kerf action
   `Chip` beside the toggle, not part of it: clicking it, or pressing Enter or Space on it, opens the
-  ticket search across All Tickets with `is:started is:needs-review`, the same Started tickets waiting
-  on a feedback answer that the count holds, and leaves the Live mode unchanged. Its accessible name is
+  ticket search across All Tickets with `is:waiting-on-you`, the Started tickets waiting on a
+  feedback answer in the project's hosted Git stores. Explicit review requests without open feedback
+  and tickets from other providers do not count. The Live mode stays unchanged. Its accessible name is
   "Show tickets waiting on you (N)". The rest of the compact line still toggles, and the expanded
   Needs you row stays part of the toggle.
 - **CI run action (HS2-P46CQ5).** In compact mode a CI chip whose run reports a page (`run_url`, for

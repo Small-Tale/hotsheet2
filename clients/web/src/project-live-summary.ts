@@ -2,6 +2,7 @@ import type { LiveStoreState, LiveWord } from './api';
 import { ciChipText, ciChipTicks, ciRunLabel, ciRunName, ciRunNaming, formatCiElapsed } from './ci-presentation';
 import type { HostHealthSignalId, HostHealthSnapshot } from './host-health';
 import { hostHealthCallouts } from './host-health';
+import { WAITING_ON_YOU_SEARCH } from './inline-search';
 import {
   aggregateLiveStates,
   etaOverrunMs,
@@ -183,7 +184,7 @@ function ciChipTitle(ci: RightNowCi, label: string): string {
  * The search that lists exactly the tickets the Needs-you count holds (HS2-15TCAN): Started tickets
  * waiting on a feedback answer, the same set the server counts (`live_state.rs`, HS2-JGW031).
  */
-export const NEEDS_YOU_SEARCH = 'is:started is:needs-review';
+export const NEEDS_YOU_SEARCH = WAITING_ON_YOU_SEARCH;
 
 export function liveChips(summary: ProjectLiveSummary): LiveChip[] {
   const chips: LiveChip[] = [];

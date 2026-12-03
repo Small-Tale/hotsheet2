@@ -75,6 +75,7 @@ export const demoCatalog: DemoCategory[] = [
         'host-gauges',
         'list-header',
         'badge',
+        'chip',
         'state-banner',
         'row',
         'text',

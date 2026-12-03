@@ -3760,9 +3760,9 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 
 ### Live Needs-you chip searches for the waiting tickets (HS2-15TCAN)
 
-- Behavior: the compact Live Needs-you chip is its own action that searches All Tickets for `is:started is:needs-review` (the counted set) without toggling the Live section; the rest of the row still toggles.
-- Unit: `clients/web/src/components/project-live-section.test.ts # renders the compact Needs-you chip as its own action beside the toggle (HS2-15TCAN)`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
-- End to end: `clients/web/tests/project-live-section.spec.ts # the Live Needs-you chip searches for exactly the tickets waiting on you without toggling Live (HS2-15TCAN)` on a real server: two counted tickets listed, a Not Started question and a Started ticket without one excluded, the mode unchanged (Chromium and WebKit).
+- Behavior: the compact Live Needs-you chip searches All Tickets with `is:waiting-on-you`, matching Started tickets with unanswered feedback in hosted Git stores. The chip leaves the Live mode in place and the disclosure still toggles.
+- Unit: `clients/web/src/components/project-live-section.test.ts # renders the compact Needs-you chip as its own action beside the toggle (HS2-15TCAN)`; `clients/web/src/interaction-wiring.test.ts` registration inventory; `clients/web/src/features/runtime-split-controllers.test.ts # HS2-15TCAN matches hosted feedback by qualified source and keeps mixed candidates for OR and NOT`; `crates/hotsheet-ticketing/src/saved_views.rs # hs2_15tcan_waiting_on_you_requires_started_feedback`.
+- End to end: `clients/web/tests/project-live-section.spec.ts # the Live Needs-you chip searches for exactly the tickets waiting on you without toggling Live (HS2-15TCAN)` uses a real server. Both counted questions are listed and the Not Started, ordinary Started, and Started review-only cases are excluded. The Live mode stays compact.
 
 ### Live CI chip opens its run (HS2-P46CQ5)
 

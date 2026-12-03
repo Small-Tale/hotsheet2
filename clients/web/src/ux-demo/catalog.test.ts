@@ -347,6 +347,7 @@ describe('UX demo catalog', () => {
               'badge',
               'button',
               'checkbox',
+              'chip',
               'column-track',
               'gauge',
               'list',

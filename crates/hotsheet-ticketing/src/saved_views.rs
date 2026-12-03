@@ -227,6 +227,7 @@ const LIFECYCLES: &[&str] = &[
     "up-next",
     "active",
     "needs-review",
+    "waiting-on-you",
     "blocked",
     "open",
     "closed",
@@ -785,6 +786,7 @@ fn is_state(state: &str, t: &Ticket, now: OffsetDateTime) -> bool {
                     .is_some_and(|expiry| expiry > now);
         }
         "needs-review" => return t.feedback_needed() || !t.review_requests.is_empty(),
+        "waiting-on-you" => return t.status == Status::Started && t.feedback_needed(),
         // HS2-2GCMY1: the same definition claim-next uses: a non-empty blocked reason.
         "blocked" => return crate::ops::is_blocked(t, &std::collections::HashSet::new()),
         "duplicate" => return t.close_reason == Some(CloseReason::Duplicate),
@@ -1166,6 +1168,27 @@ mod tests {
         });
         assert!(matches("is:needs-review", &t));
         assert!(!matches("is:bogus", &t));
+    }
+
+    #[test]
+    fn hs2_15tcan_waiting_on_you_requires_started_feedback() {
+        let mut t = ticket();
+        t.status = Status::Started;
+        t.review_requests.push(ReviewRequest {
+            who: "reviewer@example.invalid".into(),
+            kind: ReviewKind::Review,
+            by: Ulid::new(),
+            at: Timestamp::new("2026-10-02T00:00:00Z"),
+            requested_by: None,
+        });
+        assert!(matches("is:needs-review", &t));
+        assert!(!matches("is:waiting-on-you", &t));
+        t.details = "FEEDBACK NEEDED: Which option should we use?".into();
+        assert!(matches("is:waiting-on-you", &t));
+        assert!(!matches("NOT is:waiting-on-you", &t));
+        t.status = Status::NotStarted;
+        assert!(matches("is:needs-review", &t));
+        assert!(!matches("is:waiting-on-you", &t));
     }
 
     #[test]
