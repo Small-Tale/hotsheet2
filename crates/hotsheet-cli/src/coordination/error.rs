@@ -1,37 +1,30 @@
 //! Shared worker transport failures (HS2-F6JFZ3).
 
-use hotsheet_ticketing::{StoreError, settings::SettingsError};
-use std::{fmt, io};
+use hotsheet_ticketing::{
+    StoreError, checkouts::CheckoutError, provisional::SpeculationPolicyError,
+    settings::SettingsError,
+};
+use std::io;
 
 use super::strategy::StrategyPolicyError;
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum CoordinationError {
+    #[error("{0}")]
     Invalid(String),
+    #[error("{0}")]
     NotFound(String),
+    #[error("{0}")]
     Conflict(String),
+    #[error("{0}")]
     UnsupportedVersion(String),
+    #[error("{0}")]
     Corrupt(String),
+    #[error("{0}")]
     UnsupportedSource(String),
+    #[error("{0}")]
     Storage(String),
 }
-
-impl fmt::Display for CoordinationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let message = match self {
-            Self::Invalid(message)
-            | Self::NotFound(message)
-            | Self::Conflict(message)
-            | Self::UnsupportedVersion(message)
-            | Self::Corrupt(message)
-            | Self::UnsupportedSource(message)
-            | Self::Storage(message) => message,
-        };
-        formatter.write_str(message)
-    }
-}
-
-impl std::error::Error for CoordinationError {}
 
 impl CoordinationError {
     pub fn code(&self) -> &'static str {
@@ -108,42 +101,42 @@ impl From<StoreError> for CoordinationError {
     }
 }
 
-impl From<anyhow::Error> for CoordinationError {
-    fn from(error: anyhow::Error) -> Self {
-        let error = match error.downcast::<Self>() {
-            Ok(classified) => return classified,
-            Err(error) => error,
-        };
+impl From<io::Error> for CoordinationError {
+    fn from(error: io::Error) -> Self {
+        Self::io(&error, error.to_string())
+    }
+}
+
+impl From<serde_json::Error> for CoordinationError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::json(&error, error.to_string())
+    }
+}
+
+impl From<SpeculationPolicyError> for CoordinationError {
+    fn from(error: SpeculationPolicyError) -> Self {
+        Self::Conflict(error.to_string())
+    }
+}
+
+impl From<CheckoutError> for CoordinationError {
+    fn from(error: CheckoutError) -> Self {
+        Self::Conflict(error.to_string())
+    }
+}
+
+impl From<StrategyPolicyError> for CoordinationError {
+    fn from(error: StrategyPolicyError) -> Self {
         let message = error.to_string();
-        if let Some(error) = error.downcast_ref::<StoreError>() {
-            return Self::store(error, message);
+        match error {
+            StrategyPolicyError::Settings(error) => Self::settings(&error, message),
+            StrategyPolicyError::Io(error) => Self::io(&error, message),
+            StrategyPolicyError::Serialization(error) => Self::json(&error, message),
+            StrategyPolicyError::Invalid(_)
+            | StrategyPolicyError::Conflict(_)
+            | StrategyPolicyError::Unsupported(_)
+            | StrategyPolicyError::InvalidSetting { .. } => Self::Conflict(message),
         }
-        // HS2-KT24W3: the Worker snapshot still crosses this adapter. Its older
-        // strategy policy refusals surfaced as conflicts, while source errors
-        // retained their store-specific transport classifications.
-        if let Some(error) = error.downcast_ref::<StrategyPolicyError>() {
-            return match error {
-                StrategyPolicyError::Settings(error) => Self::settings(error, message),
-                StrategyPolicyError::Io(error) => Self::io(error, message),
-                StrategyPolicyError::Serialization(error) => Self::json(error, message),
-                StrategyPolicyError::Invalid(_)
-                | StrategyPolicyError::Conflict(_)
-                | StrategyPolicyError::Unsupported(_)
-                | StrategyPolicyError::InvalidSetting { .. } => Self::Conflict(message),
-            };
-        }
-        if let Some(error) = error.downcast_ref::<SettingsError>() {
-            return Self::settings(error, message);
-        }
-        if let Some(error) = error.downcast_ref::<io::Error>() {
-            return Self::io(error, message);
-        }
-        if let Some(error) = error.downcast_ref::<serde_json::Error>() {
-            return Self::json(error, message);
-        }
-        // HS2-R745NB: private coordination still contains untyped policy refusals.
-        // Preserve their current conflict response until each producer is migrated.
-        Self::Conflict(message)
     }
 }
 
@@ -165,7 +158,7 @@ mod tests {
                 404,
             ),
             (
-                anyhow::anyhow!("plan revision conflict").into(),
+                CoordinationError::Conflict("plan revision conflict".into()),
                 "conflict",
                 409,
             ),
@@ -175,7 +168,8 @@ mod tests {
                 426,
             ),
             (
-                anyhow::Error::from(serde_json::from_slice::<serde_json::Value>(b"{").unwrap_err())
+                serde_json::from_slice::<serde_json::Value>(b"{")
+                    .unwrap_err()
                     .into(),
                 "corrupt",
                 500,
@@ -188,11 +182,7 @@ mod tests {
                 501,
             ),
             (
-                anyhow::Error::from(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "synthetic storage denial",
-                ))
-                .into(),
+                io::Error::new(io::ErrorKind::PermissionDenied, "synthetic storage denial").into(),
                 "storage",
                 503,
             ),
@@ -245,7 +235,7 @@ mod tests {
         ];
         for (error, code, status) in cases {
             let diagnostic = error.to_string();
-            let mapped = CoordinationError::from(anyhow::Error::from(error));
+            let mapped = CoordinationError::from(error);
             assert_eq!(mapped.to_string(), diagnostic);
             assert_eq!(mapped.code(), code);
             assert_eq!(mapped.status(), status);

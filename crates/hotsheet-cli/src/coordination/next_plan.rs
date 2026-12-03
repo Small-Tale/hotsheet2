@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{Result, ensure};
 use hotsheet_ticketing::{FsStore, TicketRef, git_connection_id};
 use time::OffsetDateTime;
 
@@ -46,7 +45,7 @@ impl Coordinator {
         let entries = entries
             .into_iter()
             .map(|mut entry| {
-                ensure!(
+                ensure_coordination!(
                     !entry.operation.trim().is_empty()
                         && !entry.worker.trim().is_empty()
                         && !entry.generation.trim().is_empty()
@@ -57,11 +56,11 @@ impl Coordinator {
                             .into(),
                     )
                 );
-                ensure!(
+                ensure_coordination!(
                     operations.insert(entry.operation.clone()),
                     CoordinationError::Invalid("duplicate plan operation id".into())
                 );
-                ensure!(
+                ensure_coordination!(
                     tickets.insert(entry.ticket.qualified()),
                     CoordinationError::Invalid("ticket has duplicate planned placements".into())
                 );
@@ -80,14 +79,14 @@ impl Coordinator {
                 }
                 Ok(entry)
             })
-            .collect::<Result<Vec<_>>>()?;
-        self.change(|state| {
+            .collect::<Result<Vec<_>, CoordinationError>>()?;
+        self.change_transaction(|state| {
             Self::assignment_authority(state, authority, generation, clock())?;
-            ensure!(
+            ensure_coordination!(
                 state.stopped.is_none(),
                 CoordinationError::Conflict("coordination run is stopped".into())
             );
-            ensure!(
+            ensure_coordination!(
                 state.plan_revision == expected_revision,
                 CoordinationError::Conflict(format!(
                     "plan revision conflict: current {} expected {expected_revision}",
@@ -95,7 +94,7 @@ impl Coordinator {
                 ))
             );
             if state.version < 7 {
-                ensure!(
+                ensure_coordination!(
                     all_participants_upgraded,
                     CoordinationError::Conflict(
                         "stop old participants and upgrade to schema seven before publishing a next plan".into()
@@ -104,14 +103,14 @@ impl Coordinator {
                 state.version = 7;
             }
             for entry in &entries {
-                ensure!(
+                ensure_coordination!(
                     state.workers.get(&entry.worker).is_some_and(|session| session.generation == entry.generation),
                     CoordinationError::Conflict(format!(
                         "planned worker generation is unknown or replaced: {}",
                         entry.worker
                     ))
                 );
-                ensure!(
+                ensure_coordination!(
                     !state.assignments.values().any(|assignment| assignment.ticket == entry.ticket && assignment.phase.pending() && !assignment.returned_for_review()),
                     CoordinationError::Conflict(
                         "ticket already assigned or awaiting integration/CI".into()
@@ -123,7 +122,7 @@ impl Coordinator {
                 Self::record_plan_event(state, PlanEventKind::Replaced, entries);
             }
             Ok(state.plan_revision)
-        }).map_err(CoordinationError::from)
+        })
     }
 
     pub fn next_plan_events(
@@ -199,7 +198,6 @@ impl Coordinator {
             base,
             None,
         )
-        .map_err(CoordinationError::from)
     }
 
     /// [`Self::dispatch_next_plan`] with an injected gate probe for an enabled
@@ -219,7 +217,7 @@ impl Coordinator {
         operation: &str,
         base: &str,
         probe: Option<&dyn super::speculation_runtime::BaseProbe>,
-    ) -> Result<Assignment> {
+    ) -> Result<Assignment, CoordinationError> {
         let speculation = hotsheet_ticketing::provisional::SpeculationPolicy::read(
             &hotsheet_ticketing::Settings::for_project(&self.project),
         )?;
@@ -261,22 +259,22 @@ impl Coordinator {
             )
         })?
         .clone();
-        ensure!(
-            self.source
-                .join(hotsheet_ticketing::STORE_METADATA_FILE)
-                .exists(),
-            CoordinationError::UnsupportedSource(
+        if !self
+            .source
+            .join(hotsheet_ticketing::STORE_METADATA_FILE)
+            .exists()
+        {
+            return Err(CoordinationError::UnsupportedSource(
                 "provider dispatch verification is unsupported for this source (HS2-3ETJ26)".into(),
-            )
-        );
+            ));
+        }
         let store = FsStore::open_without_maintenance(&self.source)?;
-        ensure!(
-            entry.ticket.connection_id == git_connection_id(&store),
-            CoordinationError::UnsupportedSource(
+        if entry.ticket.connection_id != git_connection_id(&store) {
+            return Err(CoordinationError::UnsupportedSource(
                 "provider dispatch verification is unsupported for this connection (HS2-3ETJ26)"
                     .into(),
-            )
-        );
+            ));
+        }
         let ticket_id = entry
             .ticket
             .native_id
@@ -290,11 +288,11 @@ impl Coordinator {
             .clone();
         let check_entry = entry.clone();
         let check: ReservationCheck<'_> = Box::new(move |current, replayed| {
-            ensure!(
+            ensure_coordination!(
                 current.plan_revision == expected_revision || replayed.is_some(),
                 CoordinationError::Conflict("plan revision conflict".into())
             );
-            ensure!(
+            ensure_coordination!(
                 current
                     .next_plan
                     .iter()

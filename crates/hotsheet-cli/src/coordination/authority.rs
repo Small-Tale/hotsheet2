@@ -66,75 +66,87 @@ pub const CAPABILITIES: Capabilities = Capabilities {
 impl Coordinator {
     /// Schema three must stay exactly what a schema-three artifact writes, and schema four
     /// exactly what a schema-four artifact can read without dropping shared sections.
-    pub(super) fn schema_fence(state: &State) -> Result<()> {
-        if state.version < super::preferences::PREFERENCES_SCHEMA {
-            ensure!(
-                state
-                    .integrator
-                    .iter()
-                    .chain(state.dispatcher.iter())
-                    .chain(state.workers.values())
-                    .all(|session| session.preferences.is_empty()),
+    pub(super) fn schema_fence(state: &State) -> Result<(), CoordinationError> {
+        if state.version < super::preferences::PREFERENCES_SCHEMA
+            && state
+                .integrator
+                .iter()
+                .chain(state.dispatcher.iter())
+                .chain(state.workers.values())
+                .any(|session| !session.preferences.is_empty())
+        {
+            return Err(CoordinationError::Conflict(
                 "worker ticket preferences require schema nine; upgrade every participant first"
-            );
+                    .into(),
+            ));
         }
-        if state.version < 8 {
-            ensure!(
-                state
-                    .integrator
-                    .iter()
-                    .chain(state.dispatcher.iter())
-                    .chain(state.workers.values())
-                    .all(|session| session.strategy.is_serial()),
-                "a non-serial integration strategy requires schema eight; upgrade every participant first"
-            );
+        if state.version < 8
+            && state
+                .integrator
+                .iter()
+                .chain(state.dispatcher.iter())
+                .chain(state.workers.values())
+                .any(|session| !session.strategy.is_serial())
+        {
+            return Err(CoordinationError::Conflict(
+                "a non-serial integration strategy requires schema eight; upgrade every participant first".into(),
+            ));
         }
-        if state.version < 7 {
-            ensure!(
-                state.next_plan.is_empty()
-                    && state.plan_revision == 0
-                    && state.plan_events.is_empty(),
-                "next plans require schema seven; upgrade every participant first"
-            );
+        if state.version < 7
+            && (!state.next_plan.is_empty()
+                || state.plan_revision != 0
+                || !state.plan_events.is_empty())
+        {
+            return Err(CoordinationError::Conflict(
+                "next plans require schema seven; upgrade every participant first".into(),
+            ));
         }
-        if state.version < 6 {
-            ensure!(
-                state.assignments.values().all(|a| {
-                    a.phase != Phase::SuspendedIntegration
-                        && a.suspension.is_none()
-                        && a.suspension_history.is_empty()
-                }),
-                "suspended integration evidence requires schema six; upgrade every participant first"
-            );
+        if state.version < 6
+            && state.assignments.values().any(|a| {
+                a.phase == Phase::SuspendedIntegration
+                    || a.suspension.is_some()
+                    || !a.suspension_history.is_empty()
+            })
+        {
+            return Err(CoordinationError::Conflict(
+                "suspended integration evidence requires schema six; upgrade every participant first".into(),
+            ));
         }
         if state.version < 5 {
             let sectioned = |scopes: &[String]| scopes.iter().any(|s| s.contains('#'));
-            ensure!(
-                state.integration.as_ref().is_none_or(|report| {
-                    report.shared.is_empty() && !sectioned(&report.in_flight)
-                }) && !state.assignments.values().any(|a| sectioned(&a.scope)),
-                "shared sections require schema five; publish them with --all-participants-upgraded first"
-            );
+            if state
+                .integration
+                .as_ref()
+                .is_some_and(|report| !report.shared.is_empty() || sectioned(&report.in_flight))
+                || state.assignments.values().any(|a| sectioned(&a.scope))
+            {
+                return Err(CoordinationError::Conflict(
+                    "shared sections require schema five; publish them with --all-participants-upgraded first".into(),
+                ));
+            }
         }
-        if state.version < 4 {
-            ensure!(
-                state.authority == Authority::Integrator
-                    && state.dispatcher.is_none()
-                    && state.integration.is_none()
-                    && state.assignments.values().all(|a| a.scope.is_empty()),
-                "schema-four coordination data requires enabling dispatcher authority first"
-            );
+        if state.version < 4
+            && (state.authority != Authority::Integrator
+                || state.dispatcher.is_some()
+                || state.integration.is_some()
+                || state.assignments.values().any(|a| !a.scope.is_empty()))
+        {
+            return Err(CoordinationError::Conflict(
+                "schema-four coordination data requires enabling dispatcher authority first".into(),
+            ));
         }
         Ok(())
     }
 
-    pub(super) fn require_dispatcher_authority(state: &State) -> Result<()> {
-        ensure!(
-            state.version >= 4 && state.authority == Authority::Dispatcher,
-            "assignment authority is the integrator (schema {}); the live integrator must run `coordination authority --mode dispatcher --all-participants-upgraded` after every participant uses a schema-four artifact",
-            state.version
-        );
-        Ok(())
+    pub(super) fn require_dispatcher_authority(state: &State) -> Result<(), CoordinationError> {
+        if state.version >= 4 && state.authority == Authority::Dispatcher {
+            Ok(())
+        } else {
+            Err(CoordinationError::Conflict(format!(
+                "assignment authority is the integrator (schema {}); the live integrator must run `coordination authority --mode dispatcher --all-participants-upgraded` after every participant uses a schema-four artifact",
+                state.version
+            )))
+        }
     }
 
     pub(super) fn assignment_authority(
@@ -142,27 +154,32 @@ impl Coordinator {
         id: &str,
         generation: &str,
         now: i64,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         match state.authority {
             Authority::Integrator => {
-                ensure!(
-                    !state
-                        .dispatcher
-                        .as_ref()
-                        .is_some_and(|s| s.id == id && s.generation == generation),
-                    "assignment authority is the integrator; a dispatcher cannot assign in legacy mode"
-                );
-                Self::integrator(state, id, generation, now).map_err(Into::into)
+                if state
+                    .dispatcher
+                    .as_ref()
+                    .is_some_and(|s| s.id == id && s.generation == generation)
+                {
+                    return Err(CoordinationError::Conflict(
+                        "assignment authority is the integrator; a dispatcher cannot assign in legacy mode".into(),
+                    ));
+                }
+                Self::integrator(state, id, generation, now)
             }
             Authority::Dispatcher => {
-                ensure!(
-                    state
-                        .dispatcher
-                        .as_ref()
-                        .is_some_and(|s| s.id == id && s.generation == generation && s.live(now)),
-                    "assignment authority is the dispatcher; register or renew the exact dispatcher session (the integrator cannot assign)"
-                );
-                Ok(())
+                if state
+                    .dispatcher
+                    .as_ref()
+                    .is_some_and(|s| s.id == id && s.generation == generation && s.live(now))
+                {
+                    Ok(())
+                } else {
+                    Err(CoordinationError::Conflict(
+                        "assignment authority is the dispatcher; register or renew the exact dispatcher session (the integrator cannot assign)".into(),
+                    ))
+                }
             }
         }
     }
@@ -267,40 +284,48 @@ impl Coordinator {
         in_flight: &[String],
         shared: &[String],
         all_participants_upgraded: bool,
-    ) -> Result<()> {
-        ensure!(
-            base.len() == 40 && base.bytes().all(|c| c.is_ascii_hexdigit()),
-            "base must be a full shipping SHA"
-        );
-        ensure!(
-            blocked
-                .iter()
-                .all(|t| !t.connection_id.is_empty() && !t.native_id.is_empty()),
-            "blocked tickets must be qualified connection:native references"
-        );
-        let in_flight = normalized_scope(in_flight)?;
-        let shared = normalized_shared(shared)?;
+    ) -> Result<(), CoordinationError> {
+        if !valid_full_sha(base) {
+            return Err(CoordinationError::Conflict(
+                "base must be a full shipping SHA".into(),
+            ));
+        }
+        if !blocked
+            .iter()
+            .all(|t| !t.connection_id.is_empty() && !t.native_id.is_empty())
+        {
+            return Err(CoordinationError::Conflict(
+                "blocked tickets must be qualified connection:native references".into(),
+            ));
+        }
+        let in_flight = normalized_scope(in_flight)
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+        let shared = normalized_shared(shared)
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
         for held in &in_flight {
             let held = entry(held);
-            ensure!(
-                held.section.is_none() || shared.iter().any(|path| path == held.path),
-                "in-flight section of {} requires publishing it as a shared document",
-                held.path
-            );
+            if held.section.is_some() && !shared.iter().any(|path| path == held.path) {
+                return Err(CoordinationError::Conflict(format!(
+                    "in-flight section of {} requires publishing it as a shared document",
+                    held.path
+                )));
+            }
         }
-        self.change(|state| {
+        self.change_transaction(|state| {
             // Sampled at the serialized boundary, after any blocking validation and lock
             // wait, so an integrator that expired meanwhile cannot publish (HS2-YHYNJ6).
             Self::integrator(state, integrator, generation, clock())?;
-            ensure!(
-                state.version >= 4,
-                "integration reports require dispatcher authority (schema four)"
-            );
+            if state.version < 4 {
+                return Err(CoordinationError::Conflict(
+                    "integration reports require dispatcher authority (schema four)".into(),
+                ));
+            }
             if !shared.is_empty() && state.version < 5 {
-                ensure!(
-                    all_participants_upgraded,
-                    "stop old waiters and switch every participant to a schema-five artifact, then pass --all-participants-upgraded"
-                );
+                if !all_participants_upgraded {
+                    return Err(CoordinationError::Conflict(
+                        "stop old waiters and switch every participant to a schema-five artifact, then pass --all-participants-upgraded".into(),
+                    ));
+                }
                 state.version = 5;
             }
             state.integration = Some(IntegrationReport {
@@ -326,23 +351,25 @@ impl Coordinator {
         now: i64,
         mode: Authority,
         all_participants_upgraded: bool,
-    ) -> Result<()> {
-        self.change(|state| {
+    ) -> Result<(), CoordinationError> {
+        self.change_transaction(|state| {
             Self::integrator(state, integrator, generation, now)?;
             match mode {
                 Authority::Dispatcher => {
-                    ensure!(
-                        all_participants_upgraded || state.version >= 4,
-                        "stop old waiters and switch every participant to a schema-four artifact, then pass --all-participants-upgraded"
-                    );
+                    if !all_participants_upgraded && state.version < 4 {
+                        return Err(CoordinationError::Conflict(
+                            "stop old waiters and switch every participant to a schema-four artifact, then pass --all-participants-upgraded".into(),
+                        ));
+                    }
                     state.version = state.version.max(4);
                     state.authority = Authority::Dispatcher;
                 }
                 Authority::Integrator => {
-                    ensure!(
-                        !state.dispatcher.as_ref().is_some_and(|s| s.live(now)),
-                        "a live dispatcher still holds assignment authority; it must leave or expire first"
-                    );
+                    if state.dispatcher.as_ref().is_some_and(|s| s.live(now)) {
+                        return Err(CoordinationError::Conflict(
+                            "a live dispatcher still holds assignment authority; it must leave or expire first".into(),
+                        ));
+                    }
                     state.authority = Authority::Integrator;
                     state.dispatcher = None;
                 }

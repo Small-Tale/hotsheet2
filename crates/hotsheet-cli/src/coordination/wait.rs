@@ -5,19 +5,19 @@ use std::fs::OpenOptions;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use anyhow::{Result, bail};
 use hotsheet_jobs::watch::{BackgroundWatcher, Delivery, EventKind, RecursiveMode, rescan_event};
 use hotsheet_ticketing::FileLock;
 use sha2::{Digest, Sha256};
 
-use super::{Coordinator, RequestRefusal, Role, Snapshot, WaitRequest};
+use super::source_support::provider_registry_conflict;
+use super::{CoordinationError, Coordinator, RequestRefusal, Role, Snapshot, WaitRequest};
 
 fn now() -> i64 {
     time::OffsetDateTime::now_utc().unix_timestamp()
 }
 
 impl Coordinator {
-    pub fn next(&self, request: &WaitRequest) -> Result<Snapshot> {
+    fn lock_waiter(&self, request: &WaitRequest) -> Result<FileLock, CoordinationError> {
         // The OS releases this lock on SIGKILL too. A duplicate waiter must not renew
         // another process's availability or consume the same assignment.
         let key = format!(
@@ -30,8 +30,13 @@ impl Coordinator {
             .read(true)
             .write(true)
             .open(self.directory.join(format!("wait-{key}.lock")))?;
-        let _waiter = FileLock::try_acquire(file)?
-            .ok_or_else(|| anyhow::anyhow!("another active wait owns this session"))?;
+        FileLock::try_acquire(file)?.ok_or_else(|| {
+            CoordinationError::Conflict("another active wait owns this session".into())
+        })
+    }
+
+    pub fn next(&self, request: &WaitRequest) -> Result<Snapshot, CoordinationError> {
+        let _waiter = self.lock_waiter(request)?;
         let (sender, receiver) = mpsc::channel();
         std::fs::create_dir_all(&self.registry_home)?;
         // HS2-7QPJ05: platform events name canonical paths (`/private/var` on macOS), and
@@ -41,7 +46,8 @@ impl Coordinator {
         let registry_file = registry_home.join("checkouts.json");
         // HS2-7QPJ05: provider configuration is the machine's one registry in the home.
         let providers_file =
-            hotsheet_ticketing::ProviderConfigRegistry::for_store_in(&registry_home, &self.source)?
+            hotsheet_ticketing::ProviderConfigRegistry::for_store_in(&registry_home, &self.source)
+                .map_err(provider_registry_conflict)?
                 .path()
                 .to_path_buf();
         let providers_directory = providers_file
@@ -161,12 +167,9 @@ impl Coordinator {
             // HS2-F6F42W: until the stream is live nothing reports a change, so read again
             // at the re-check interval (local files only).
             let pending = watcher.recheck();
-            let timeout = match deadline {
-                Some(deadline) => Some(Duration::from_secs(u64::try_from(
-                    (deadline - current).max(0),
-                )?)),
-                None => None,
-            };
+            let timeout = deadline.map(|deadline| {
+                Duration::from_secs(u64::try_from(deadline - current).unwrap_or_default())
+            });
             let timeout = match (timeout, pending) {
                 (Some(timeout), Some(pending)) => Some(timeout.min(pending)),
                 (timeout, pending) => timeout.or(pending),
@@ -198,11 +201,15 @@ impl Coordinator {
                         });
                 }
                 Ok(Ok(_)) => {}
-                Ok(Err(error)) => bail!(
-                    "coordination watch failed; reconnect and reconcile durable state: {error}"
-                ),
+                Ok(Err(error)) => {
+                    return Err(CoordinationError::Storage(format!(
+                        "coordination watch failed; reconnect and reconcile durable state: {error}"
+                    )));
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    bail!("coordination watch disconnected; reconnect")
+                    return Err(CoordinationError::Storage(
+                        "coordination watch disconnected; reconnect".into(),
+                    ));
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     if pending.is_some() {
@@ -331,5 +338,54 @@ pub(super) fn ready(
             .after
             .as_ref()
             .is_none_or(|after| after != &snapshot.cursor),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::coordination::{ReturnRoute, State, tests::fixture};
+
+    fn request() -> WaitRequest {
+        WaitRequest {
+            role: Role::Worker,
+            id: "synthetic-worker".into(),
+            generation: "generation-1".into(),
+            lease_seconds: 120,
+            return_route: ReturnRoute::HumanRelay,
+            after: None,
+            strategy: Default::default(),
+            preferences: Default::default(),
+        }
+    }
+
+    #[test]
+    fn hs2_r745nb_next_reports_duplicate_wait_without_registering_it() {
+        let (_root, coordinator) = fixture();
+        let request = request();
+        let before = coordinator.state().unwrap();
+        let _active = coordinator.lock_waiter(&request).unwrap();
+        let error = coordinator.next(&request).unwrap_err();
+        assert_eq!((error.code(), error.status()), ("conflict", 409));
+        assert_eq!(error.to_string(), "another active wait owns this session");
+        assert_eq!(coordinator.state().unwrap(), before);
+    }
+
+    #[test]
+    fn hs2_r745nb_next_preserves_corrupt_state_and_releases_the_wait_lock() {
+        let (_root, coordinator) = fixture();
+        let path = coordinator.directory.join("state.json");
+        let bytes = b"{";
+        std::fs::write(&path, bytes).unwrap();
+        let diagnostic = serde_json::from_slice::<State>(bytes)
+            .unwrap_err()
+            .to_string();
+
+        let request = request();
+        let error = coordinator.next(&request).unwrap_err();
+        assert_eq!((error.code(), error.status()), ("corrupt", 500));
+        assert_eq!(error.to_string(), diagnostic);
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+        assert!(coordinator.lock_waiter(&request).is_ok());
     }
 }

@@ -10,11 +10,10 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 
-use anyhow::{Result, bail, ensure};
 use hotsheet_ticketing::checkouts::CheckoutRegistry;
 use serde::Serialize;
 
-use super::{Coordinator, State};
+use super::{CoordinationError, Coordinator, State};
 
 /// Appended once per migration, beside `state.json`; the pool schema is unchanged.
 pub(super) const MIGRATION_LOG: &str = "identity-migrations.log";
@@ -77,7 +76,7 @@ impl Coordinator {
         source: &Path,
         registry_home: std::path::PathBuf,
         dry_run: bool,
-    ) -> Result<IdentityReport> {
+    ) -> Result<IdentityReport, CoordinationError> {
         let this = Self::locate(project, source, registry_home)?;
         let _lock = this.lock()?;
         let path = this.directory.join("state.json");
@@ -99,11 +98,12 @@ impl Coordinator {
             Err(error) => return Err(error.into()),
         };
         let mut state = serde_json::from_slice::<State>(&bytes)?;
-        ensure!(
-            matches!(state.version, 1..=9),
-            "incompatible coordination state: pool schema {} is not supported by this executable",
-            state.version
-        );
+        if !matches!(state.version, 1..=9) {
+            return Err(CoordinationError::UnsupportedVersion(format!(
+                "incompatible coordination state: pool schema {} is not supported by this executable",
+                state.version,
+            )));
+        }
         report.stored_project_id = Some(state.project_id.clone());
         report.stored_source_id = Some(state.source_id.clone());
         match this.prove(&state) {
@@ -121,7 +121,7 @@ impl Coordinator {
                     let line =
                         this.migrate(&mut state, &project_evidence, &source_evidence, "repair");
                     state.revision += 1;
-                    this.write_state(&state, &path)?;
+                    this.persist_pool_json(&state, &path)?;
                     this.record_migration(&line)?;
                     report.migrated = true;
                 }
@@ -135,7 +135,10 @@ impl Coordinator {
     /// Inside `change()`, under the state lock: follow a proven move, or refuse naming the
     /// repair command. A pool that already matches is untouched. Returns the provenance
     /// line to record once the migrated state is persisted.
-    pub(super) fn reconcile_identity(&self, state: &mut State) -> Result<Option<String>> {
+    pub(super) fn reconcile_identity(
+        &self,
+        state: &mut State,
+    ) -> Result<Option<String>, CoordinationError> {
         match self.prove(state) {
             Proof::Current => Ok(None),
             Proof::Equivalent { project, source } => {
@@ -143,20 +146,22 @@ impl Coordinator {
             }
             Proof::Refused(reason) => {
                 let hint = repair_command(&self.project, &self.source);
-                if state.project_id == self.project_id {
-                    bail!(
+                let message = if state.project_id == self.project_id {
+                    format!(
                         "coordination pool is bound to another source; use the same explicit -C source as the integrator ({reason}). If this checkout or its ticket store moved, run `{hint}`"
                     )
-                }
-                bail!(
-                    "incompatible coordination state: {reason}. If this checkout or its ticket store moved, run `{hint}`"
-                )
+                } else {
+                    format!(
+                        "incompatible coordination state: {reason}. If this checkout or its ticket store moved, run `{hint}`"
+                    )
+                };
+                Err(CoordinationError::Conflict(message))
             }
         }
     }
 
     /// Append one provenance line after the migrated pool was persisted.
-    pub(super) fn record_migration(&self, line: &str) -> Result<()> {
+    pub(super) fn record_migration(&self, line: &str) -> Result<(), CoordinationError> {
         OpenOptions::new()
             .create(true)
             .append(true)

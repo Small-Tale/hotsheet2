@@ -95,8 +95,10 @@ fn hs2_2d3099_suspension_fences_replay_and_serial_resume() {
         failure_note: Ulid::new().to_string(),
         resumed: None,
     };
-    assert!(
-        c.suspend_integration(
+    let path = c.directory.join("state.json");
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .suspend_integration(
             "integrator",
             "generation-1",
             NOW,
@@ -104,8 +106,13 @@ fn hs2_2d3099_suspension_fences_replay_and_serial_resume() {
             suspended.clone(),
             false,
         )
-        .is_err()
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        "stop old participants and switch every participant to a schema-six artifact, then pass --all-participants-upgraded"
     );
+    assert_eq!(fs::read(&path).unwrap(), before);
     assert_eq!(c.state().unwrap().version, 3);
     assert!(
         c.suspend_integration(
@@ -187,10 +194,16 @@ fn hs2_2d3099_suspension_fences_replay_and_serial_resume() {
         tree: "dddddddddddddddddddddddddddddddddddddddd".into(),
         evidence_note: Ulid::new().to_string(),
     };
-    assert!(
-        c.resume_integration("integrator", "generation-1", NOW, "original", gate.clone())
-            .is_err()
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .resume_integration("integrator", "generation-1", NOW, "original", gate.clone())
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        "another ticket is integrating or verifying; serialize integrator work"
     );
+    assert_eq!(fs::read(path).unwrap(), before);
     c.mark("integrator", "generation-1", NOW, "prerequisite", Phase::Ci)
         .unwrap();
     c.resume_integration("integrator", "generation-1", NOW, "original", gate.clone())
@@ -321,6 +334,61 @@ fn hs2_2d3099_suspension_fences_replay_and_serial_resume() {
             .to_string()
             .contains("requires schema six")
     );
+}
+
+#[test]
+fn hs2_r745nb_transaction_refusals_preserve_pool_bytes() {
+    let (_root, coordinator) = fixture();
+    let path = coordinator.directory.join("state.json");
+    let before = fs::read(&path).unwrap();
+    let revision = coordinator.state().unwrap().revision;
+
+    let callback = coordinator
+        .change_transaction(|state| {
+            state.plan_revision += 1;
+            Err::<(), _>(CoordinationError::Invalid(
+                "synthetic transaction refusal".into(),
+            ))
+        })
+        .unwrap_err();
+    assert_eq!((callback.code(), callback.status()), ("invalid", 400));
+    assert_eq!(callback.to_string(), "synthetic transaction refusal");
+    assert_eq!(fs::read(&path).unwrap(), before);
+
+    let fence = coordinator
+        .change_transaction::<_, CoordinationError>(|state| {
+            state.plan_revision += 1;
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!((fence.code(), fence.status()), ("conflict", 409));
+    assert_eq!(
+        fence.to_string(),
+        "next plans require schema seven; upgrade every participant first"
+    );
+    assert_eq!(coordinator.state().unwrap().revision, revision);
+    assert_eq!(fs::read(path).unwrap(), before);
+}
+
+#[test]
+fn hs2_r745nb_pool_lock_failure_is_typed_without_writing_state() {
+    let (_root, coordinator) = fixture();
+    let state_path = coordinator.directory.join("state.json");
+    let lock_path = coordinator.directory.join("state.lock");
+    let before = fs::read(&state_path).unwrap();
+    fs::remove_file(&lock_path).unwrap();
+    fs::create_dir(&lock_path).unwrap();
+
+    let error = coordinator
+        .change_transaction::<(), CoordinationError>(|_| panic!("pool lock was not held"))
+        .err()
+        .unwrap();
+    assert_eq!((error.code(), error.status()), ("storage", 503));
+    assert_eq!(fs::read(&state_path).unwrap(), before);
+
+    fs::remove_dir(lock_path).unwrap();
+    coordinator.state().unwrap();
+    assert_eq!(fs::read(state_path).unwrap(), before);
 }
 
 #[test]
@@ -623,14 +691,22 @@ fn hs2_a1f615_findings_handoff_is_fenced_and_never_enters_code_ci() {
     c.worker_transition("a", "generation-1", "findings", Phase::Accepted, None)
         .unwrap();
     let note_id = Ulid::new().to_string();
-    assert!(
-        c.worker_findings_transition("a", "stale-generation", "findings", note_id.clone())
-            .is_err()
+    let state_path = c.directory.join("state.json");
+    let before = fs::read(&state_path).unwrap();
+    let stale = c
+        .worker_findings_transition("a", "stale-generation", "findings", note_id.clone())
+        .unwrap_err();
+    assert_eq!((stale.code(), stale.status()), ("conflict", 409));
+    assert_eq!(stale.to_string(), "assignment belongs to another session");
+    let invalid = c
+        .worker_findings_transition("a", "generation-1", "findings", "invalid".into())
+        .unwrap_err();
+    assert_eq!((invalid.code(), invalid.status()), ("conflict", 409));
+    assert_eq!(
+        invalid.to_string(),
+        Ulid::from_string("invalid").unwrap_err().to_string()
     );
-    assert!(
-        c.worker_findings_transition("a", "generation-1", "findings", "invalid".into())
-            .is_err()
-    );
+    assert_eq!(fs::read(&state_path).unwrap(), before);
     c.worker_findings_transition("a", "generation-1", "findings", note_id.clone())
         .unwrap();
     c.worker_findings_transition("a", "generation-1", "findings", note_id.clone())
@@ -643,10 +719,13 @@ fn hs2_a1f615_findings_handoff_is_fenced_and_never_enters_code_ci() {
         evidence.handoff,
         Some(HandoffEvidence::Findings { note_id })
     );
-    assert!(
-        c.mark("i", "generation-1", NOW, "findings", Phase::Integrating)
-            .is_err()
-    );
+    let before = fs::read(&state_path).unwrap();
+    let refusal = c
+        .mark("i", "generation-1", NOW, "findings", Phase::Integrating)
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(refusal.to_string(), "only code handoffs enter integration");
+    assert_eq!(fs::read(&state_path).unwrap(), before);
     assert!(
         c.mark("i", "generation-1", NOW, "findings", Phase::Ci)
             .is_err()
@@ -843,10 +922,14 @@ fn hs2_76vmyg_explicit_recovery_and_serial_integration_preserve_old_artifacts() 
     c.assign("i", "generation-1", NOW, assignment("one", "a", "1"))
         .unwrap();
     let evidence = Ulid::new().to_string();
-    assert!(
-        c.recover("i", "generation-1", NOW, "one", &evidence)
-            .is_err()
-    );
+    let path = c.directory.join("state.json");
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .recover("i", "generation-1", NOW, "one", &evidence)
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(refusal.to_string(), "worker availability is still live");
+    assert_eq!(fs::read(path).unwrap(), before);
     register(&c, Role::Integrator, "i", "generation-1", NOW + 200);
     c.recover("i", "generation-1", NOW + 200, "one", &evidence)
         .unwrap();
@@ -997,7 +1080,15 @@ fn hs2_76vmyg_live_claim_outside_up_next_is_neither_idle_nor_drained() {
     assert!(snapshot.local_queue.unwrap().is_empty());
     assert!(snapshot.live_workers.is_empty());
     assert_eq!(snapshot.live_claims.len(), 1);
-    assert!(c.finish("i", "generation-1", NOW, "drained").is_err());
+    let path = c.directory.join("state.json");
+    let before = fs::read(&path).unwrap();
+    let refusal = c.finish("i", "generation-1", NOW, "drained").unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        "live ticket claims remain in flight, including tickets outside Up Next"
+    );
+    assert_eq!(fs::read(path).unwrap(), before);
     ops::release(&store, &t.id, at(NOW), "a", false).unwrap();
     assert_eq!(c.snapshot(NOW).unwrap().live_workers, ["a"]);
     c.finish("i", "generation-1", NOW, "drained").unwrap();

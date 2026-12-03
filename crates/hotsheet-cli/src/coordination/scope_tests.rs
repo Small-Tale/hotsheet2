@@ -293,7 +293,7 @@ fn raw(c: &Coordinator) -> Vec<u8> {
     fs::read(c.directory.join("state.json")).unwrap()
 }
 
-fn assign(c: &Coordinator, a: Assignment) -> Result<Assignment> {
+fn assign(c: &Coordinator, a: Assignment) -> Result<Assignment, CoordinationError> {
     c.assign("dispatcher", "dispatch-1", NOW, a)
 }
 

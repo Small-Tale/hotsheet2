@@ -195,7 +195,7 @@ fn hs2_xcmavt_restart_replacement_and_dispatch_preserve_exact_plan() {
     .unwrap();
     let before = reopened.state().unwrap();
     assert_eq!(before.next_plan.len(), 1);
-    // HS2-F95Q28: check the producer before the public transport's conflict fallback.
+    // HS2-F95Q28: check the typed producer before transport mapping.
     for (revision, operation) in [(0, "planned-op"), (1, "unknown-op")] {
         let error = reopened
             .dispatch_next_plan_probed(
@@ -208,9 +208,8 @@ fn hs2_xcmavt_restart_replacement_and_dispatch_preserve_exact_plan() {
                 None,
             )
             .unwrap_err();
-        let conflict = error.downcast_ref::<CoordinationError>().unwrap();
         assert_conflict(
-            conflict,
+            &error,
             "plan revision conflict or unknown planned operation",
         );
         assert_eq!(reopened.state().unwrap(), before);

@@ -14,11 +14,11 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
-use anyhow::{Result, ensure};
 use hotsheet_model::{Priority, Ticket};
 use hotsheet_ticketing::{TicketRef, ops};
 use serde::{Deserialize, Serialize};
 
+use super::CoordinationError;
 use super::contract::{Authority, State, TransitionActor};
 
 /// The schema that first stores worker preferences.
@@ -235,29 +235,32 @@ impl WorkerPreferences {
         only: Vec<TicketFilter>,
         avoid: Vec<TicketFilter>,
         request: Option<String>,
-    ) -> Result<Self> {
+    ) -> Result<Self, CoordinationError> {
         let normalize = |mut filters: Vec<TicketFilter>| {
             filters.sort();
             filters.dedup();
             filters
         };
         let (prefer, only, avoid) = (normalize(prefer), normalize(only), normalize(avoid));
-        ensure!(
-            prefer.len() + only.len() + avoid.len() <= MAX_FILTERS,
-            "at most {MAX_FILTERS} preference filters"
-        );
-        ensure!(
-            !only.iter().any(|filter| avoid.contains(filter)),
-            "a filter cannot be both --only and --avoid"
-        );
+        if prefer.len() + only.len() + avoid.len() > MAX_FILTERS {
+            return Err(CoordinationError::Invalid(format!(
+                "at most {MAX_FILTERS} preference filters"
+            )));
+        }
+        if only.iter().any(|filter| avoid.contains(filter)) {
+            return Err(CoordinationError::Invalid(
+                "a filter cannot be both --only and --avoid".into(),
+            ));
+        }
         let request = request.map(|slug| slug.trim().to_owned());
-        if let Some(slug) = &request {
-            ensure!(
-                !slug.is_empty()
-                    && slug.chars().count() <= MAX_FILTER_CHARS
-                    && !slug.chars().any(|c| c.is_whitespace() || c.is_control()),
-                "request must be one ticket slug"
-            );
+        if request.as_ref().is_some_and(|slug| {
+            slug.is_empty()
+                || slug.chars().count() > MAX_FILTER_CHARS
+                || slug.chars().any(|c| c.is_whitespace() || c.is_control())
+        }) {
+            return Err(CoordinationError::Invalid(
+                "request must be one ticket slug".into(),
+            ));
         }
         Ok(Self {
             prefer,

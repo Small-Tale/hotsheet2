@@ -18,7 +18,6 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use super::batch::{
@@ -302,16 +301,21 @@ pub(super) fn staging_status(state: &State, ledger: &BatchLedger) -> Option<Stag
     })
 }
 
-fn staged_mut<'a>(ledger: &'a mut BatchLedger, batch_id: &str) -> Result<&'a mut BatchManifest> {
+fn staged_mut<'a>(
+    ledger: &'a mut BatchLedger,
+    batch_id: &str,
+) -> Result<&'a mut BatchManifest, CoordinationError> {
     let batch = ledger
         .batches
         .get_mut(batch_id)
-        .ok_or_else(|| anyhow::anyhow!("unknown batch {batch_id}"))?;
-    ensure!(
-        batch.staging.is_some(),
-        "batch {batch_id} is not a staged batch; ci-staged commands apply only to batches a ci-staged integrator opened"
-    );
-    Ok(batch)
+        .ok_or_else(|| CoordinationError::Conflict(format!("unknown batch {batch_id}")))?;
+    if batch.staging.is_some() {
+        Ok(batch)
+    } else {
+        Err(CoordinationError::Conflict(format!(
+            "batch {batch_id} is not a staged batch; ci-staged commands apply only to batches a ci-staged integrator opened"
+        )))
+    }
 }
 
 fn staging_mut(batch: &mut BatchManifest) -> &mut StagedBatch {
@@ -334,21 +338,23 @@ impl Coordinator {
         ledger: &BatchLedger,
         requested: &[&str],
         open: &StagingOpen,
-    ) -> Result<StagedBatch> {
-        validate_staging_branch(&open.branch)?;
-        ensure!(
-            valid_full_sha(&open.main_commit),
-            "a staged batch needs the full remote main SHA"
-        );
+    ) -> Result<StagedBatch, CoordinationError> {
+        validate_staging_branch(&open.branch)
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+        if !valid_full_sha(&open.main_commit) {
+            return Err(CoordinationError::Conflict(
+                "a staged batch needs the full remote main SHA".into(),
+            ));
+        }
         if let Some(red) = ledger
             .batches
             .values()
             .find(|b| b.staging.is_some() && b.state == BatchState::Red)
         {
-            bail!(
+            return Err(CoordinationError::Conflict(format!(
                 "staged batch {} is red; record its follow-ups and re-stage it with batch-restage before staging another",
                 red.id
-            );
+            )));
         }
         for b in ledger.batches.values() {
             let Some(staging) = &b.staging else { continue };
@@ -356,22 +362,21 @@ impl Coordinator {
                 .iter()
                 .find(|r| staging.held.iter().any(|h| h == *r))
             {
-                bail!(
+                return Err(CoordinationError::Conflict(format!(
                     "assignment {held} is held as a suspect of re-staged batch {}; review-return it to its worker instead of staging it again",
                     b.id
-                );
+                )));
             }
         }
         let (parent, base_commit) = match tip(ledger) {
             Some(tip) => {
                 let staging = tip.staging.as_ref().expect("pending batches are staged");
-                ensure!(
-                    staging.branch == open.branch,
-                    "staged batch {} uses staging branch {}; promote or re-stage it before switching to {}",
-                    tip.id,
-                    staging.branch,
-                    open.branch
-                );
+                if staging.branch != open.branch {
+                    return Err(CoordinationError::Conflict(format!(
+                        "staged batch {} uses staging branch {}; promote or re-stage it before switching to {}",
+                        tip.id, staging.branch, open.branch
+                    )));
+                }
                 (
                     Some(tip.id.clone()),
                     staging
@@ -406,7 +411,7 @@ impl Coordinator {
         members: Vec<(String, Vec<String>)>,
         limits: CircuitBreaker,
         staging: StagingOpen,
-    ) -> Result<BatchManifest> {
+    ) -> Result<BatchManifest, CoordinationError> {
         self.batch_open_unit(
             integrator,
             generation,
@@ -432,21 +437,25 @@ impl Coordinator {
         staged_commit: &str,
         shipping: std::collections::BTreeMap<String, Vec<String>>,
         smoke_checks: Vec<String>,
-    ) -> Result<BatchManifest> {
-        ensure!(
-            valid_full_sha(staged_commit),
-            "the staged commit must be a full SHA"
-        );
-        ensure!(
-            !smoke_checks.is_empty() && smoke_checks.iter().all(|c| !c.trim().is_empty()),
-            "record the smoke checks that passed"
-        );
-        ensure!(
-            shipping
-                .values()
-                .all(|shas| !shas.is_empty() && shas.iter().all(|s| valid_full_sha(s))),
-            "each member needs full shipping commit SHAs"
-        );
+    ) -> Result<BatchManifest, CoordinationError> {
+        if !valid_full_sha(staged_commit) {
+            return Err(CoordinationError::Conflict(
+                "the staged commit must be a full SHA".into(),
+            ));
+        }
+        if smoke_checks.is_empty() || smoke_checks.iter().any(|c| c.trim().is_empty()) {
+            return Err(CoordinationError::Conflict(
+                "record the smoke checks that passed".into(),
+            ));
+        }
+        if shipping
+            .values()
+            .any(|shas| shas.is_empty() || shas.iter().any(|sha| !valid_full_sha(sha)))
+        {
+            return Err(CoordinationError::Conflict(
+                "each member needs full shipping commit SHAs".into(),
+            ));
+        }
         self.change_batches(|state, ledger| {
             Self::batch_integrator(state, integrator, generation, now)?;
             let batch = staged_mut(ledger, batch_id)?;
@@ -455,9 +464,11 @@ impl Coordinator {
                 .iter()
                 .map(|t| t.assignment.as_str())
                 .collect();
-            ensure!(
+            ensure_coordination!(
                 shipping.keys().map(String::as_str).collect::<BTreeSet<_>>() == members,
-                "record shipping commits for exactly the batch members"
+                CoordinationError::Conflict(
+                    "record shipping commits for exactly the batch members".into()
+                )
             );
             match batch.state {
                 BatchState::Integrating => {
@@ -470,7 +481,7 @@ impl Coordinator {
                     staging_mut(batch).staged_commit = Some(staged_commit.to_owned());
                 }
                 _ if batch.pushed_at.is_some() => {
-                    ensure!(
+                    ensure_coordination!(
                         batch
                             .staging
                             .as_ref()
@@ -481,11 +492,17 @@ impl Coordinator {
                                 .tickets
                                 .iter()
                                 .all(|t| shipping.get(&t.assignment) == Some(&t.shipping_commits)),
-                        "batch {batch_id} already recorded a different staged push"
+                        CoordinationError::Conflict(format!(
+                            "batch {batch_id} already recorded a different staged push"
+                        ))
                     );
                     return Ok(batch.clone());
                 }
-                state => bail!("batch {batch_id} is {state}; only an integrating batch is staged"),
+                state => {
+                    return Err(CoordinationError::Conflict(format!(
+                        "batch {batch_id} is {state}; only an integrating batch is staged"
+                    )));
+                }
             }
             let batch = batch.clone();
             for member in batch.assignments() {
@@ -508,7 +525,7 @@ impl Coordinator {
         run: &str,
         conclusion: BatchConclusion,
         limits: CircuitBreaker,
-    ) -> Result<BatchResultReport> {
+    ) -> Result<BatchResultReport, CoordinationError> {
         let batch = staged_mut(ledger, batch_id)?;
         let staged_commit = batch
             .staging
@@ -560,9 +577,11 @@ impl Coordinator {
                         )
                     });
             }
-            (current, _) => bail!(
-                "staged batch {batch_id} is {current}; record a CI result only for a staged batch in CI (a green batch never turns red)"
-            ),
+            (current, _) => {
+                return Err(CoordinationError::Conflict(format!(
+                    "staged batch {batch_id} is {current}; record a CI result only for a staged batch in CI (a green batch never turns red)"
+                )));
+            }
         }
         Ok(BatchResultReport {
             batch: ledger.batches[batch_id].clone(),
@@ -578,7 +597,7 @@ impl Coordinator {
         integrator: &str,
         now: i64,
         by: &str,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         for id in descendants(ledger, by) {
             let batch = ledger
                 .batches
@@ -610,20 +629,23 @@ impl Coordinator {
         now: i64,
         batch_id: &str,
         main_commit: &str,
-    ) -> Result<BatchManifest> {
-        ensure!(
-            valid_full_sha(main_commit),
-            "promotion records the full main SHA"
-        );
+    ) -> Result<BatchManifest, CoordinationError> {
+        if !valid_full_sha(main_commit) {
+            return Err(CoordinationError::Conflict(
+                "promotion records the full main SHA".into(),
+            ));
+        }
         self.change_batches(|state, ledger| {
             Self::batch_integrator(state, integrator, generation, now)?;
             let batch = staged_mut(ledger, batch_id)?;
             match batch.state {
                 BatchState::Promoted => {
-                    ensure!(
+                    ensure_coordination!(
                         batch.main_commit.as_deref() == Some(main_commit),
-                        "batch {batch_id} was already promoted with main {}",
-                        batch.main_commit.as_deref().unwrap_or_default()
+                        CoordinationError::Conflict(format!(
+                            "batch {batch_id} was already promoted with main {}",
+                            batch.main_commit.as_deref().unwrap_or_default()
+                        ))
                     );
                     return Ok(batch.clone());
                 }
@@ -633,22 +655,28 @@ impl Coordinator {
                         .as_ref()
                         .and_then(|s| s.staged_commit.as_deref())
                         .unwrap_or_default();
-                    ensure!(
+                    ensure_coordination!(
                         staged == main_commit,
-                        "promotion fast-forwards main to exactly the green staged commit {staged}, not {main_commit}"
+                        CoordinationError::Conflict(format!(
+                            "promotion fast-forwards main to exactly the green staged commit {staged}, not {main_commit}"
+                        ))
                     );
                 }
-                current => bail!(
-                    "staged batch {batch_id} is {current}; only a green staged batch is promoted"
-                ),
+                current => {
+                    return Err(CoordinationError::Conflict(format!(
+                        "staged batch {batch_id} is {current}; only a green staged batch is promoted"
+                    )));
+                }
             }
             let chain = ancestors(ledger, batch_id);
             for ancestor in &chain {
                 let parent = &ledger.batches[ancestor];
-                ensure!(
+                ensure_coordination!(
                     matches!(parent.state, BatchState::Green | BatchState::Promoted),
-                    "batch {batch_id} stacks on {ancestor}, which is {}; it cannot reach main first",
-                    parent.state
+                    CoordinationError::Conflict(format!(
+                        "batch {batch_id} stacks on {ancestor}, which is {}; it cannot reach main first",
+                        parent.state
+                    ))
                 );
             }
             for id in chain.iter().chain(std::iter::once(&batch_id.to_owned())) {
@@ -676,44 +704,57 @@ impl Coordinator {
         batch_id: &str,
         reason: &str,
         held: Vec<String>,
-    ) -> Result<BatchManifest> {
+    ) -> Result<BatchManifest, CoordinationError> {
         let reason = reason.trim();
-        ensure!(
-            !reason.is_empty() && reason.chars().count() <= MAX_REASON_CHARS,
-            "a re-stage reason of 1-{MAX_REASON_CHARS} characters is required"
-        );
+        if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+            return Err(CoordinationError::Conflict(format!(
+                "a re-stage reason of 1-{MAX_REASON_CHARS} characters is required"
+            )));
+        }
         let distinct: BTreeSet<&String> = held.iter().collect();
-        ensure!(distinct.len() == held.len(), "hold each suspect once");
+        if distinct.len() != held.len() {
+            return Err(CoordinationError::Conflict("hold each suspect once".into()));
+        }
         self.change_batches(|state, ledger| {
             Self::batch_integrator(state, integrator, generation, now)?;
             let batch = staged_mut(ledger, batch_id)?;
             for suspect in &held {
-                ensure!(
+                ensure_coordination!(
                     batch.member(suspect),
-                    "held suspect {suspect} is not a member of batch {batch_id}"
+                    CoordinationError::Conflict(format!(
+                        "held suspect {suspect} is not a member of batch {batch_id}"
+                    ))
                 );
             }
             match batch.state {
                 BatchState::Restaged => {
                     let staging = batch.staging.as_ref().expect("staged");
-                    ensure!(
+                    ensure_coordination!(
                         staging.restage_reason.as_deref() == Some(reason) && staging.held == held,
-                        "batch {batch_id} was already re-staged differently"
+                        CoordinationError::Conflict(format!(
+                            "batch {batch_id} was already re-staged differently"
+                        ))
                     );
                     return Ok(batch.clone());
                 }
-                BatchState::Red => ensure!(
+                BatchState::Red => ensure_coordination!(
                     batch.attributed && !batch.failures.is_empty(),
-                    "staged batch {batch_id} is red; run CI failure attribution and record a follow-up for each failure with batch-follow-ups before re-staging it"
+                    CoordinationError::Conflict(format!(
+                        "staged batch {batch_id} is red; run CI failure attribution and record a follow-up for each failure with batch-follow-ups before re-staging it"
+                    ))
                 ),
-                BatchState::Ci | BatchState::Green => ensure!(
+                BatchState::Ci | BatchState::Green => ensure_coordination!(
                     held.is_empty(),
-                    "only a red batch holds suspects; batch {batch_id} is {}",
-                    batch.state
+                    CoordinationError::Conflict(format!(
+                        "only a red batch holds suspects; batch {batch_id} is {}",
+                        batch.state
+                    ))
                 ),
-                current => bail!(
-                    "staged batch {batch_id} is {current}; only a staged batch in CI, green and unpromoted, or red is re-staged"
-                ),
+                current => {
+                    return Err(CoordinationError::Conflict(format!(
+                        "staged batch {batch_id} is {current}; only a staged batch in CI, green and unpromoted, or red is re-staged"
+                    )));
+                }
             }
             Self::invalidate_above(state, ledger, integrator, now, batch_id)?;
             let batch = ledger.batches.get_mut(batch_id).expect("checked above");

@@ -17,7 +17,7 @@ fn register_integrator(
     generation: &str,
     now: i64,
     request: StrategyRequest,
-) -> Result<()> {
+) -> Result<(), CoordinationError> {
     c.register_with_strategy(
         Role::Integrator,
         "integrator",

@@ -247,7 +247,7 @@ fn hs2_aebjyn_findings_return_rejects_wrong_evidence_source_session_and_live_cla
     n.text = "## Findings handoff\nSynthetic result".into();
     store.write_ticket(&t).unwrap();
     assert_eq!(c.state().unwrap(), before);
-    c.change(|s| {
+    c.change_transaction::<_, CoordinationError>(|s| {
         s.assignments
             .get_mut("original")
             .unwrap()
@@ -260,7 +260,7 @@ fn hs2_aebjyn_findings_return_rejects_wrong_evidence_source_session_and_live_cla
         c.review_return("i", "generation-1", at(), "original", &review.to_string())
             .is_err()
     );
-    c.change(|s| {
+    c.change_transaction::<_, CoordinationError>(|s| {
         s.assignments
             .get_mut("original")
             .unwrap()
@@ -305,7 +305,7 @@ fn hs2_aebjyn_verifying_requires_release_even_after_claim_expiry_and_other_phase
     ] {
         let (_root, c) = fixture();
         let (_store, _ticket, _findings, review) = handoff(&c);
-        c.change(|s| {
+        c.change_transaction::<_, CoordinationError>(|s| {
             s.assignments.get_mut("original").unwrap().phase = phase;
             Ok(())
         })

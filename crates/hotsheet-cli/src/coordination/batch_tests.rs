@@ -192,6 +192,8 @@ fn hs2_9g0m3v_batch_commands_are_refused_under_a_serial_session_and_never_create
         Some(SHA.into()),
     )
     .unwrap();
+    let path = c.directory.join("state.json");
+    let before = fs::read(&path).unwrap();
     let refused = c
         .batch_open(
             "integrator",
@@ -201,9 +203,13 @@ fn hs2_9g0m3v_batch_commands_are_refused_under_a_serial_session_and_never_create
             vec![member("a0", "src/a.rs")],
             LIMITS,
         )
-        .unwrap_err()
-        .to_string();
-    assert!(refused.contains("this session runs serial"), "{refused}");
+        .unwrap_err();
+    assert_eq!((refused.code(), refused.status()), ("conflict", 409));
+    assert_eq!(
+        refused.to_string(),
+        "batch integration requires an integrator session registered with the batch strategy; this session runs serial"
+    );
+    assert_eq!(fs::read(path).unwrap(), before);
     assert_eq!(phase(&c, "a0"), Phase::Handoff);
     assert!(!c.directory.join(LEDGER_FILE).exists());
     assert!(c.snapshot(NOW).unwrap().batches.is_none());
@@ -303,8 +309,10 @@ fn hs2_9g0m3v_open_push_green_lifecycle_replays_and_gates_completion() {
         .contains("abort the batch")
     );
     // The push must name exactly the members.
-    assert!(
-        c.batch_pushed(
+    let path = c.directory.join(LEDGER_FILE);
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .batch_pushed(
             "integrator",
             "generation-1",
             NOW,
@@ -313,8 +321,13 @@ fn hs2_9g0m3v_open_push_green_lifecycle_replays_and_gates_completion() {
             shipping(&["a0"]),
             vec!["cargo lint".into()],
         )
-        .is_err()
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        "record shipping commits for exactly the batch members"
     );
+    assert_eq!(fs::read(path).unwrap(), before);
     let pushed = c
         .batch_pushed(
             "integrator",
@@ -646,16 +659,20 @@ fn hs2_9g0m3v_red_batch_completes_only_once_every_failure_has_a_follow_up() {
         vec![failure("k1", "HS-9")],
     )
     .unwrap();
-    assert!(
-        c.batch_follow_ups(
+    let path = c.directory.join(LEDGER_FILE);
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .batch_follow_ups(
             "integrator",
             "generation-1",
             NOW,
             "batch-1",
             vec![failure("k1", "HS-11")],
         )
-        .is_err()
-    );
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(refusal.to_string(), "failure k1 already has follow-up HS-9");
+    assert_eq!(fs::read(path).unwrap(), before);
     c.mark("integrator", "generation-1", NOW, "a0", Phase::Done)
         .unwrap();
     c.mark("integrator", "generation-1", NOW, "a1", Phase::Done)
@@ -869,6 +886,12 @@ fn hs2_fat84e_batch_recovery_refusals_are_typed_and_leave_evidence_intact() {
             ("conflict", 409)
         );
         assert_eq!(error.to_string(), snapshot_error.to_string());
+        let ledger_error = coordinator.batch_ledger().unwrap_err();
+        assert_eq!(
+            (ledger_error.code(), ledger_error.status()),
+            ("conflict", 409)
+        );
+        assert_eq!(ledger_error.to_string(), snapshot_error.to_string());
         assert_eq!(fs::read(&ledger_path).unwrap(), bytes);
     }
 
@@ -920,6 +943,9 @@ fn hs2_9g0m3v_circuit_breaker_trips_when_main_stays_red_past_the_time_limit() {
     // next open records the trip and refuses.
     let later = NOW + 30 * 60;
     renew(&c, later);
+    let state_path = c.directory.join("state.json");
+    let pool_before = fs::read(&state_path).unwrap();
+    assert!(c.batch_ledger().unwrap().unwrap().breaker.tripped.is_none());
     let refused = c
         .batch_open(
             "integrator",
@@ -929,13 +955,17 @@ fn hs2_9g0m3v_circuit_breaker_trips_when_main_stays_red_past_the_time_limit() {
             vec![member("a1", "src/a1.rs")],
             limits,
         )
-        .unwrap_err()
-        .to_string();
-    assert!(refused.contains("red for 30 minutes"), "{refused}");
+        .unwrap_err();
+    assert_eq!((refused.code(), refused.status()), ("conflict", 409));
+    assert!(
+        refused.to_string().contains("red for 30 minutes"),
+        "{refused}"
+    );
     let ledger = c.batch_ledger().unwrap().unwrap();
     assert_eq!(ledger.breaker.tripped.unwrap().at, later);
     assert!(!ledger.batches.contains_key("batch-2"));
     assert_eq!(phase(&c, "a1"), Phase::Handoff);
+    assert_eq!(fs::read(state_path).unwrap(), pool_before);
 }
 
 #[test]

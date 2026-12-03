@@ -1,6 +1,17 @@
 //! Durable, same-project local mailboxes and event waits (HS2-76VMYG).
 //! Assignment is a reservation, not a ticket claim or permission to integrate.
 
+macro_rules! ensure_coordination {
+    ($condition:expr, $error:expr $(,)?) => {
+        if !($condition) {
+            return Err($error);
+        }
+    };
+    (@convert $condition:expr, $error:expr $(,)?) => {
+        ensure_coordination!($condition, From::from($error));
+    };
+}
+
 mod assignment;
 mod authority;
 #[cfg(test)]
@@ -58,7 +69,6 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail, ensure};
 use hotsheet_ticketing::{FileLock, FsStore, TicketRef, checkouts, git_connection_id, ops};
 use sha2::{Digest, Sha256};
 
@@ -102,12 +112,13 @@ pub struct Coordinator {
 
 /// Fresh reservation checks run under the ticket transaction and state lock, after the
 /// current assignment authority is verified: the state and any replayed operation.
-pub type ReservationCheck<'a> = Box<dyn FnOnce(&State, Option<&Assignment>) -> Result<()> + 'a>;
+pub type ReservationCheck<'a, E = CoordinationError> =
+    Box<dyn FnOnce(&State, Option<&Assignment>) -> Result<(), E> + 'a>;
 
 /// HS2-26JAEN: what a reservation records beside the pool, run under the same lock as
 /// the reservation itself (also for a replay), so no reader sees one without the other.
-pub type ReservationRecord<'a> =
-    Box<dyn FnOnce(&Coordinator, &State, &Assignment) -> Result<()> + 'a>;
+pub type ReservationRecord<'a, E = CoordinationError> =
+    Box<dyn FnOnce(&Coordinator, &State, &Assignment) -> Result<(), E> + 'a>;
 
 fn valid_full_sha(sha: &str) -> bool {
     sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -116,9 +127,8 @@ fn valid_full_sha(sha: &str) -> bool {
 impl Coordinator {
     /// Idempotent local setup. The directory is under the shipping checkout's private
     /// git directory, so worker worktrees share it and no local path enters a commit.
-    pub fn open(project: &Path, source: &Path) -> Result<Self> {
+    pub fn open(project: &Path, source: &Path) -> Result<Self, CoordinationError> {
         Self::open_with_registry_home(project, source, hotsheet_plugins::hotsheet_home())
-            .map_err(anyhow::Error::from)
     }
 
     /// Use the host's injected machine home for registered checkout lookups.
@@ -129,26 +139,33 @@ impl Coordinator {
         registry_home: PathBuf,
     ) -> Result<Self, CoordinationError> {
         let this = Self::locate(project, source, registry_home)?;
-        this.change(|_| Ok(()))?;
+        this.change_transaction::<_, CoordinationError>(|_| Ok(()))?;
         Ok(this)
     }
 
     /// Resolve the shipping checkout, pool directory and current ids without reading the pool.
-    fn locate(project: &Path, source: &Path, registry_home: PathBuf) -> Result<Self> {
+    fn locate(
+        project: &Path,
+        source: &Path,
+        registry_home: PathBuf,
+    ) -> Result<Self, CoordinationError> {
         let project = hotsheet_sync::paths::canonicalize(project)?;
         let output = hotsheet_ticketing::git::launch("git")
             .arg("-C")
             .arg(&project)
             .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
             .output()?;
-        ensure!(
-            output.status.success(),
-            CoordinationError::Invalid("project must be a code Git checkout".into())
-        );
-        let common = PathBuf::from(String::from_utf8(output.stdout)?.trim());
+        if !output.status.success() {
+            return Err(CoordinationError::Invalid(
+                "project must be a code Git checkout".into(),
+            ));
+        }
+        let common = String::from_utf8(output.stdout)
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+        let common = PathBuf::from(common.trim());
         let shipping = common
             .parent()
-            .ok_or_else(|| anyhow::anyhow!("missing shipping checkout"))?;
+            .ok_or_else(|| CoordinationError::Conflict("missing shipping checkout".into()))?;
         let project_id = checkouts::checkout_id(shipping)?;
         let directory = common.join("hotsheet-coordination");
         fs::create_dir_all(&directory)?;
@@ -169,7 +186,7 @@ impl Coordinator {
         })
     }
 
-    fn lock(&self) -> Result<FileLock> {
+    fn lock(&self) -> Result<FileLock, CoordinationError> {
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -179,24 +196,33 @@ impl Coordinator {
         Ok(FileLock::acquire(file)?)
     }
 
-    fn write_state(&self, state: &State, path: &Path) -> Result<()> {
+    fn persist_pool_json(
+        &self,
+        value: &impl serde::Serialize,
+        path: &Path,
+    ) -> Result<(), CoordinationError> {
         let mut temporary = tempfile::NamedTempFile::new_in(&self.directory)?;
-        serde_json::to_writer_pretty(&mut temporary, state)?;
+        serde_json::to_writer_pretty(&mut temporary, value)?;
         temporary.write_all(b"\n")?;
         temporary.as_file().sync_all()?;
         hotsheet_sync::files::persist(temporary, path)?;
         Ok(())
     }
 
-    fn change<T>(&self, update: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+    fn change_transaction<T, E: From<CoordinationError>>(
+        &self,
+        update: impl FnOnce(&mut State) -> Result<T, E>,
+    ) -> Result<T, E> {
         let _lock = self.lock()?;
         let path = self.directory.join("state.json");
         let mut state = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<State>(&bytes)?,
+            Ok(bytes) => {
+                serde_json::from_slice::<State>(&bytes).map_err(CoordinationError::from)?
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 State::new(self.project_id.clone(), self.source_id.clone())
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(CoordinationError::from(error).into()),
         };
         // HS2-TWZW7X: schema four is read and written only once the live integrator has
         // explicitly enabled dispatcher authority; schema five only once it has published
@@ -204,13 +230,13 @@ impl Coordinator {
         // integrator suspends a gate-blocked integration (HS2-2D3099); schema eight only once
         // an integrator records a non-serial strategy (HS2-NEY1QH); schema nine only once a
         // worker states ticket preferences (HS2-6WFCZR). Newer is refused.
-        ensure!(
-            matches!(state.version, 1..=9),
-            CoordinationError::UnsupportedVersion(format!(
+        if !matches!(state.version, 1..=9) {
+            return Err(CoordinationError::UnsupportedVersion(format!(
                 "incompatible coordination state: pool schema {} is not supported by this executable",
                 state.version,
-            )),
-        );
+            ))
+            .into());
+        }
         let before = state.clone();
         // HS2-67N8SJ: a pool whose ids predate a proven checkout or store move follows it
         // here, under the lock; any other id mismatch is refused naming the repair command.
@@ -232,7 +258,7 @@ impl Coordinator {
         Self::schema_fence(&state)?;
         if state != before || !path.exists() {
             state.revision += 1;
-            self.write_state(&state, &path)?;
+            self.persist_pool_json(&state, &path)?;
         }
         if let Some(line) = migration {
             self.record_migration(&line)?;
@@ -240,8 +266,8 @@ impl Coordinator {
         Ok(result)
     }
 
-    pub fn state(&self) -> Result<State> {
-        self.change(|state| Ok(state.clone()))
+    pub fn state(&self) -> Result<State, CoordinationError> {
+        self.change_transaction(|state| Ok(state.clone()))
     }
 
     pub fn register(
@@ -252,7 +278,7 @@ impl Coordinator {
         now: i64,
         lease: i64,
         return_route: ReturnRoute,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         self.register_with_strategy(
             role,
             id,
@@ -276,7 +302,7 @@ impl Coordinator {
         lease: i64,
         return_route: ReturnRoute,
         strategy: StrategyRequest,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         self.register_full(
             role,
             id,
@@ -302,9 +328,9 @@ impl Coordinator {
         return_route: ReturnRoute,
         strategy: StrategyRequest,
         preferences: PreferenceRequest,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         Self::valid_registration(id, generation, lease)?;
-        self.change(|state| {
+        self.change_transaction(|state| {
             if role == Role::Dispatcher {
                 Self::require_dispatcher_authority(state)?;
             }
@@ -333,7 +359,7 @@ impl Coordinator {
         now: i64,
         lease: i64,
         return_route: ReturnRoute,
-    ) -> Result<bool> {
+    ) -> Result<bool, CoordinationError> {
         self.try_register_with_strategy(
             role,
             id,
@@ -355,7 +381,7 @@ impl Coordinator {
         lease: i64,
         return_route: ReturnRoute,
         strategy: StrategyRequest,
-    ) -> Result<bool> {
+    ) -> Result<bool, CoordinationError> {
         self.try_register_full(
             role,
             id,
@@ -379,9 +405,9 @@ impl Coordinator {
         return_route: ReturnRoute,
         strategy: StrategyRequest,
         preferences: PreferenceRequest,
-    ) -> Result<bool> {
+    ) -> Result<bool, CoordinationError> {
         Self::valid_registration(id, generation, lease)?;
-        self.change(|state| {
+        self.change_transaction(|state| {
             if role == Role::Dispatcher && Self::require_dispatcher_authority(state).is_err() {
                 return Ok(false);
             }
@@ -400,19 +426,20 @@ impl Coordinator {
         })
     }
 
-    fn valid_registration(id: &str, generation: &str, lease: i64) -> Result<()> {
-        ensure!(
-            !id.trim().is_empty() && id.len() <= 256,
-            "invalid session id"
-        );
-        ensure!(
-            !generation.trim().is_empty() && generation.len() <= 256,
-            "invalid session generation"
-        );
-        ensure!(
-            (10..=3600).contains(&lease),
-            "availability lease must be 10..3600 seconds"
-        );
+    fn valid_registration(id: &str, generation: &str, lease: i64) -> Result<(), CoordinationError> {
+        if id.trim().is_empty() || id.len() > 256 {
+            return Err(CoordinationError::Invalid("invalid session id".into()));
+        }
+        if generation.trim().is_empty() || generation.len() > 256 {
+            return Err(CoordinationError::Invalid(
+                "invalid session generation".into(),
+            ));
+        }
+        if !(10..=3600).contains(&lease) {
+            return Err(CoordinationError::Invalid(
+                "availability lease must be 10..3600 seconds".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -427,14 +454,14 @@ impl Coordinator {
         return_route: ReturnRoute,
         strategy: StrategyRequest,
         preferences: PreferenceRequest,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         if role == Role::Worker
             && let Some(a) = state.active_assignment(id)
+            && a.generation != generation
         {
-            ensure!(
-                a.generation == generation,
-                "stale assignment requires explicit recovery; do not overwrite its worktree"
-            );
+            return Err(CoordinationError::Conflict(
+                "stale assignment requires explicit recovery; do not overwrite its worktree".into(),
+            ));
         }
         let previous = match role {
             Role::Integrator => state.integrator.as_ref(),
@@ -442,15 +469,19 @@ impl Coordinator {
             Role::Worker => state.workers.get(id),
         };
         if let Some(previous) = previous {
-            ensure!(
-                previous.id == id && previous.generation == generation || !previous.live(now),
-                "another live session holds this role/worker identity"
-            );
-            if role == Role::Worker && previous.generation != generation {
-                ensure!(
-                    state.active_assignment(id).is_none(),
+            if previous.live(now) && (previous.id != id || previous.generation != generation) {
+                return Err(CoordinationError::Conflict(
+                    "another live session holds this role/worker identity".into(),
+                ));
+            }
+            if role == Role::Worker
+                && previous.generation != generation
+                && state.active_assignment(id).is_some()
+            {
+                return Err(CoordinationError::Conflict(
                     "stale assignment requires explicit recovery; do not overwrite its worktree"
-                );
+                        .into(),
+                ));
             }
         }
         let same = previous.filter(|p| p.id == id && p.generation == generation);
@@ -485,30 +516,33 @@ impl Coordinator {
         role: Role,
         kept: Option<IntegrationStrategy>,
         request: StrategyRequest,
-    ) -> Result<IntegrationStrategy> {
+    ) -> Result<IntegrationStrategy, CoordinationError> {
         if role != Role::Integrator {
-            ensure!(
-                request.requested.is_none() && request.default.is_serial(),
-                "only the integrator selects an integration strategy"
-            );
+            if request.requested.is_some() || !request.default.is_serial() {
+                return Err(CoordinationError::Conflict(
+                    "only the integrator selects an integration strategy".into(),
+                ));
+            }
             return Ok(IntegrationStrategy::Serial);
         }
         let strategy = match (kept, request.requested) {
             (Some(kept), Some(requested)) => {
-                ensure!(
-                    kept == requested,
-                    "this integrator session runs the {kept} strategy; leave and register a new session to use {requested}"
-                );
+                if kept != requested {
+                    return Err(CoordinationError::Conflict(format!(
+                        "this integrator session runs the {kept} strategy; leave and register a new session to use {requested}"
+                    )));
+                }
                 kept
             }
             (Some(kept), None) => kept,
             (None, requested) => requested.unwrap_or(request.default),
         };
         if !strategy.is_serial() && state.version < 8 {
-            ensure!(
-                request.all_participants_upgraded,
-                "stop old participants and switch every participant to a schema-eight artifact, then pass --all-participants-upgraded to record the {strategy} strategy"
-            );
+            if !request.all_participants_upgraded {
+                return Err(CoordinationError::Conflict(format!(
+                    "stop old participants and switch every participant to a schema-eight artifact, then pass --all-participants-upgraded to record the {strategy} strategy"
+                )));
+            }
             state.version = 8;
         }
         Ok(strategy)
@@ -524,12 +558,13 @@ impl Coordinator {
         role: Role,
         kept: Option<WorkerPreferences>,
         request: PreferenceRequest,
-    ) -> Result<WorkerPreferences> {
+    ) -> Result<WorkerPreferences, CoordinationError> {
         if role != Role::Worker {
-            ensure!(
-                request.set.as_ref().is_none_or(WorkerPreferences::is_empty),
-                "only a worker states ticket preferences or requests"
-            );
+            if request.set.as_ref().is_some_and(|set| !set.is_empty()) {
+                return Err(CoordinationError::Conflict(
+                    "only a worker states ticket preferences or requests".into(),
+                ));
+            }
             return Ok(WorkerPreferences::default());
         }
         let preferences = match (request.set, kept) {
@@ -543,10 +578,12 @@ impl Coordinator {
             (None, None) => WorkerPreferences::default(),
         };
         if !preferences.is_empty() && state.version < preferences::PREFERENCES_SCHEMA {
-            ensure!(
-                request.all_participants_upgraded,
-                "stop old participants and switch every participant to a schema-nine artifact, then pass --all-participants-upgraded to record worker preferences"
-            );
+            if !request.all_participants_upgraded {
+                return Err(CoordinationError::Conflict(
+                    "stop old participants and switch every participant to a schema-nine artifact, then pass --all-participants-upgraded to record worker preferences"
+                        .into(),
+                ));
+            }
             state.version = preferences::PREFERENCES_SCHEMA;
         }
         Ok(preferences)
@@ -565,19 +602,20 @@ impl Coordinator {
         slug: &str,
         reason: RefusalReason,
         detail: Option<String>,
-    ) -> Result<RequestRefusal> {
+    ) -> Result<RequestRefusal, CoordinationError> {
         let detail = detail
             .map(|detail| detail.trim().to_owned())
             .filter(|detail| !detail.is_empty());
-        if let Some(detail) = &detail {
-            ensure!(
-                detail.chars().count() <= preferences::MAX_DETAIL_CHARS
-                    && !detail.chars().any(char::is_control),
+        if detail.as_ref().is_some_and(|detail| {
+            detail.chars().count() > preferences::MAX_DETAIL_CHARS
+                || detail.chars().any(char::is_control)
+        }) {
+            return Err(CoordinationError::Invalid(format!(
                 "refusal detail must be one line of at most {} characters",
                 preferences::MAX_DETAIL_CHARS
-            );
+            )));
         }
-        self.change(|state| {
+        self.change_transaction(|state| {
             Self::assignment_authority(state, authority, generation, now)?;
             let by = TransitionActor {
                 role: match state.authority {
@@ -590,10 +628,14 @@ impl Coordinator {
                 .workers
                 .get_mut(worker)
                 .filter(|session| session.generation == worker_generation)
-                .ok_or_else(|| anyhow::anyhow!("worker session is not registered"))?;
-            ensure!(
+                .ok_or_else(|| {
+                    CoordinationError::Conflict("worker session is not registered".into())
+                })?;
+            ensure_coordination!(
                 session.preferences.requests(slug),
-                "worker {worker} does not currently request {slug}"
+                CoordinationError::Conflict(format!(
+                    "worker {worker} does not currently request {slug}"
+                ))
             );
             if let Some(existing) = session
                 .preferences
@@ -608,7 +650,8 @@ impl Coordinator {
                 reason,
                 detail,
                 at: time::OffsetDateTime::now_utc()
-                    .format(&time::format_description::well_known::Rfc3339)?,
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .map_err(|error| CoordinationError::Conflict(error.to_string()))?,
                 by,
             };
             session.preferences.refusal = Some(refusal.clone());
@@ -651,7 +694,7 @@ impl Coordinator {
         generation: &str,
         now: i64,
         assignment: Assignment,
-    ) -> Result<Assignment> {
+    ) -> Result<Assignment, CoordinationError> {
         self.assign_verified(
             authority,
             generation,
@@ -669,14 +712,14 @@ impl Coordinator {
     /// `clock` is sampled inside that boundary and again after ticket validation, before the
     /// final authority and worker availability checks. Neither lock contention nor validation
     /// that outlasts a session can authorize a reservation or replay (HS2-TWZW7X).
-    pub fn assign_verified(
+    pub fn assign_verified<E: From<CoordinationError> + From<hotsheet_ticketing::StoreError>>(
         &self,
         authority: &str,
         generation: &str,
         clock: &dyn Fn() -> i64,
         assignment: Assignment,
-        check: ReservationCheck<'_>,
-    ) -> Result<Assignment> {
+        check: ReservationCheck<'_, E>,
+    ) -> Result<Assignment, E> {
         self.assign_recorded(
             authority,
             generation,
@@ -689,20 +732,20 @@ impl Coordinator {
 
     /// [`Self::assign_verified`] that also writes `record` inside the reservation's own
     /// lock session, after the assignment is in the pool and before it is persisted.
-    pub fn assign_recorded(
+    pub fn assign_recorded<E: From<CoordinationError> + From<hotsheet_ticketing::StoreError>>(
         &self,
         authority: &str,
         generation: &str,
         clock: &dyn Fn() -> i64,
         assignment: Assignment,
-        check: ReservationCheck<'_>,
-        record: ReservationRecord<'_>,
-    ) -> Result<Assignment> {
-        ensure!(
-            assignment.base.len() == 40 && assignment.base.bytes().all(|c| c.is_ascii_hexdigit()),
+        check: ReservationCheck<'_, E>,
+        record: ReservationRecord<'_, E>,
+    ) -> Result<Assignment, E> {
+        ensure_coordination!(@convert
+            valid_full_sha(&assignment.base),
             CoordinationError::Invalid("base must be a full shipping SHA".into())
         );
-        ensure!(
+        ensure_coordination!(@convert
             !assignment.id.is_empty()
                 && assignment.phase == Phase::Offered
                 && assignment.commit.is_none()
@@ -710,13 +753,14 @@ impl Coordinator {
                 && assignment.suspension.is_none()
                 && assignment.suspension_history.is_empty()
                 && assignment.transitions.is_empty(),
-            "new assignment must be an offered operation id"
+            CoordinationError::Conflict("new assignment must be an offered operation id".into())
         );
-        ensure!(
+        ensure_coordination!(@convert
             !assignment.ticket.connection_id.is_empty() && !assignment.ticket.native_id.is_empty(),
-            "qualified ticket reference required"
+            CoordinationError::Conflict("qualified ticket reference required".into())
         );
-        let scope = scope::normalized_scope(&assignment.scope)?;
+        let scope = scope::normalized_scope(&assignment.scope)
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
         let assignment = Assignment {
             scope,
             ..assignment
@@ -730,13 +774,16 @@ impl Coordinator {
         } else {
             None
         };
-        let reserve = || {
-            self.change(|state| {
+        let reserve =
+            || {
+                self.change_transaction(|state| {
                 let now = clock();
                 Self::assignment_authority(state, authority, generation, now)?;
-                ensure!(
+                ensure_coordination!(@convert
                     state.stopped.is_none(),
-                    "coordination run is stopped; resume explicitly"
+                    CoordinationError::Conflict(
+                        "coordination run is stopped; resume explicitly".into()
+                    )
                 );
                 check(state, state.assignments.get(&assignment.id))?;
                 // Ticket reads may themselves outlast availability while both locks are held.
@@ -744,7 +791,7 @@ impl Coordinator {
                 let now = clock();
                 Self::assignment_authority(state, authority, generation, now)?;
                 if let Some(existing) = state.assignments.get(&assignment.id) {
-                    ensure!(
+                    ensure_coordination!(@convert
                         existing.worker == assignment.worker
                             && existing.generation == assignment.generation
                             && existing.ticket == assignment.ticket
@@ -752,7 +799,9 @@ impl Coordinator {
                             && existing.base == assignment.base
                             && existing.return_route == assignment.return_route
                             && existing.scope == assignment.scope,
-                        "operation id already refers to a different assignment"
+                        CoordinationError::Conflict(
+                            "operation id already refers to a different assignment".into()
+                        )
                     );
                     let existing = existing.clone();
                     record(self, state, &existing)?;
@@ -760,25 +809,27 @@ impl Coordinator {
                 }
                 Self::dispatch_rules(state, &assignment)?;
                 Self::preference_rules(state, local_store.as_ref(), &assignment)?;
-                ensure!(
+                ensure_coordination!(@convert
                     state
                         .workers
                         .get(&assignment.worker)
                         .is_some_and(|s| s.generation == assignment.generation && s.live(now)),
-                    "worker is not currently available"
+                    CoordinationError::Conflict("worker is not currently available".into())
                 );
-                ensure!(
+                ensure_coordination!(@convert
                     state.active_assignment(&assignment.worker).is_none(),
-                    "worker already has an active assignment"
+                    CoordinationError::Conflict("worker already has an active assignment".into())
                 );
-                ensure!(
+                ensure_coordination!(@convert
                     !state
                         .assignments
                         .values()
                         .any(|a| a.ticket == assignment.ticket
                             && a.phase.pending()
                             && !a.returned_for_review()),
-                    "ticket already assigned or awaiting integration/CI"
+                    CoordinationError::Conflict(
+                        "ticket already assigned or awaiting integration/CI".into()
+                    )
                 );
                 let mut offered = assignment.clone();
                 offered.record_transition(
@@ -789,7 +840,7 @@ impl Coordinator {
                         Authority::Dispatcher => Role::Dispatcher,
                     },
                     authority,
-                )?;
+                ).map_err(|error| CoordinationError::Conflict(error.to_string()))?;
                 state
                     .assignments
                     .insert(offered.id.clone(), offered.clone());
@@ -804,7 +855,7 @@ impl Coordinator {
                 record(self, state, &offered)?;
                 Ok(offered)
             })
-        };
+            };
         match &local_store {
             Some(store) => store.with_ticket_transaction(reserve),
             None => reserve(),
@@ -817,7 +868,7 @@ impl Coordinator {
         state: &State,
         store: Option<&FsStore>,
         assignment: &Assignment,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         let Some(preferences) = state
             .workers
             .get(&assignment.worker)
@@ -829,20 +880,27 @@ impl Coordinator {
         let store = store
             .filter(|store| assignment.ticket.connection_id == git_connection_id(store))
             .ok_or_else(|| {
-                anyhow::anyhow!(
+                CoordinationError::Conflict(format!(
                     "worker {} states strict ticket preferences, which cannot be checked for this ticket source",
                     assignment.worker
-                )
+                ))
             })?;
-        let ticket = store.read_ticket(&assignment.ticket.native_id.parse()?)?;
-        ensure!(
-            preferences.admits(&ticket),
-            "{} does not match worker {}'s strict preferences ({}); the dispatcher must not override them",
-            assignment.slug,
-            assignment.worker,
-            preferences.strict_summary()
-        );
-        Ok(())
+        let id = assignment
+            .ticket
+            .native_id
+            .parse::<hotsheet_model::Ulid>()
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+        let ticket = store.read_ticket(&id)?;
+        if preferences.admits(&ticket) {
+            Ok(())
+        } else {
+            Err(CoordinationError::Conflict(format!(
+                "{} does not match worker {}'s strict preferences ({}); the dispatcher must not override them",
+                assignment.slug,
+                assignment.worker,
+                preferences.strict_summary()
+            )))
+        }
     }
 
     pub fn worker_transition(
@@ -852,7 +910,7 @@ impl Coordinator {
         id: &str,
         phase: Phase,
         commit: Option<String>,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         self.worker_handoff_transition(
             worker,
             generation,
@@ -868,7 +926,7 @@ impl Coordinator {
         generation: &str,
         id: &str,
         note_id: String,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         self.worker_handoff_transition(
             worker,
             generation,
@@ -888,31 +946,36 @@ impl Coordinator {
         generation: &str,
         id: &str,
         path: String,
-    ) -> Result<()> {
-        ensure!(
-            Path::new(&path).is_absolute()
-                && path.len() <= 4096
-                && !path.chars().any(char::is_control),
-            "worktree must be a bounded absolute path"
-        );
-        if self
-            .state()?
-            .assignments
-            .get(id)
-            .is_some_and(|a| a.worker == worker && a.worktree.as_deref() == Some(path.as_str()))
+    ) -> Result<(), CoordinationError> {
+        if !Path::new(&path).is_absolute()
+            || path.len() > 4096
+            || path.chars().any(char::is_control)
         {
+            return Err(CoordinationError::Conflict(
+                "worktree must be a bounded absolute path".into(),
+            ));
+        }
+        let replayed = self.change_transaction::<_, CoordinationError>(|state| {
+            Ok(state.assignments.get(id).is_some_and(|a| {
+                a.worker == worker && a.worktree.as_deref() == Some(path.as_str())
+            }))
+        })?;
+        if replayed {
             return Ok(());
         }
-        self.change(|state| {
+        self.change_transaction(|state| {
             let a = state
                 .assignments
                 .get_mut(id)
-                .ok_or_else(|| anyhow::anyhow!("unknown assignment"))?;
-            ensure!(
-                a.worker == worker && a.generation == generation,
-                "assignment belongs to another session"
-            );
-            ensure!(a.phase.pending(), "the assignment is done");
+                .ok_or_else(|| CoordinationError::Conflict("unknown assignment".into()))?;
+            if a.worker != worker || a.generation != generation {
+                return Err(CoordinationError::Conflict(
+                    "assignment belongs to another session".into(),
+                ));
+            }
+            if !a.phase.pending() {
+                return Err(CoordinationError::Conflict("the assignment is done".into()));
+            }
             a.worktree = Some(path);
             Ok(())
         })
@@ -925,41 +988,52 @@ impl Coordinator {
         id: &str,
         phase: Phase,
         handoff: Option<HandoffEvidence>,
-    ) -> Result<()> {
-        self.change(|state| {
+    ) -> Result<(), CoordinationError> {
+        self.change_transaction(|state| {
             let a = state
                 .assignments
                 .get_mut(id)
-                .ok_or_else(|| anyhow::anyhow!("unknown assignment"))?;
-            ensure!(
-                a.worker == worker && a.generation == generation,
-                "assignment belongs to another session"
-            );
+                .ok_or_else(|| CoordinationError::Conflict("unknown assignment".into()))?;
+            if a.worker != worker || a.generation != generation {
+                return Err(CoordinationError::Conflict(
+                    "assignment belongs to another session".into(),
+                ));
+            }
             if phase == a.phase && handoff == a.handoff {
                 return Ok(());
             }
-            ensure!(
-                matches!(
-                    (a.phase, phase),
-                    (Phase::Offered, Phase::Accepted)
-                        | (Phase::Accepted, Phase::Handoff)
-                        | (Phase::Offered | Phase::Accepted, Phase::Blocked)
-                ),
-                "invalid worker transition"
-            );
+            if !matches!(
+                (a.phase, phase),
+                (Phase::Offered, Phase::Accepted)
+                    | (Phase::Accepted, Phase::Handoff)
+                    | (Phase::Offered | Phase::Accepted, Phase::Blocked)
+            ) {
+                return Err(CoordinationError::Conflict(
+                    "invalid worker transition".into(),
+                ));
+            }
             if phase == Phase::Handoff {
                 match handoff.as_ref() {
-                    Some(HandoffEvidence::Code { commit }) => ensure!(
-                        commit.len() == 40 && commit.bytes().all(|c| c.is_ascii_hexdigit()),
-                        "code handoff requires full verified commit SHA"
-                    ),
-                    Some(HandoffEvidence::Findings { note_id }) => {
-                        let _ = hotsheet_model::Ulid::from_string(note_id)?;
+                    Some(HandoffEvidence::Code { commit }) if !valid_full_sha(commit) => {
+                        return Err(CoordinationError::Conflict(
+                            "code handoff requires full verified commit SHA".into(),
+                        ));
                     }
-                    None => anyhow::bail!("handoff requires a code commit or findings note"),
+                    Some(HandoffEvidence::Code { .. }) => {}
+                    Some(HandoffEvidence::Findings { note_id }) => {
+                        let _ = hotsheet_model::Ulid::from_string(note_id)
+                            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+                    }
+                    None => {
+                        return Err(CoordinationError::Conflict(
+                            "handoff requires a code commit or findings note".into(),
+                        ));
+                    }
                 }
-            } else {
-                ensure!(handoff.is_none(), "evidence is only recorded with handoff");
+            } else if handoff.is_some() {
+                return Err(CoordinationError::Conflict(
+                    "evidence is only recorded with handoff".into(),
+                ));
             }
             a.commit = match handoff.as_ref() {
                 Some(HandoffEvidence::Code { commit }) => Some(commit.clone()),
@@ -972,7 +1046,8 @@ impl Coordinator {
                 time::OffsetDateTime::now_utc(),
                 Role::Worker,
                 worker,
-            )?;
+            )
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
             Ok(())
         })
     }
@@ -984,7 +1059,7 @@ impl Coordinator {
         now: i64,
         id: &str,
         phase: Phase,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         // HS2-2SJPCH: provisional work enters integration only as its rule allows. A pool
         // without a speculation ledger is not read here at all.
         if phase == Phase::Integrating {
@@ -992,52 +1067,58 @@ impl Coordinator {
         }
         self.change_batches(|state, ledger| {
             Self::integrator(state, integrator, generation, now)?;
-            ensure!(
+            ensure_coordination!(
                 phase != Phase::SuspendedIntegration,
-                "use suspend-integration with exact prerequisite and failed-gate evidence"
+                CoordinationError::Conflict(
+                    "use suspend-integration with exact prerequisite and failed-gate evidence".into()
+                )
             );
             if matches!(phase, Phase::Integrating | Phase::Verifying)
                 && Self::active_strategy(state).rules().exclusive_integration
             {
-                ensure!(
+                ensure_coordination!(
                     !state
                         .assignments
                         .values()
                         .any(|a| a.id != id
                             && matches!(a.phase, Phase::Integrating | Phase::Verifying)),
-                    "another ticket is integrating or verifying; serialize integrator work"
+                    CoordinationError::Conflict(
+                        "another ticket is integrating or verifying; serialize integrator work".into()
+                    )
                 );
             }
             let a = state
                 .assignments
                 .get_mut(id)
-                .ok_or_else(|| anyhow::anyhow!("unknown assignment"))?;
+                .ok_or_else(|| CoordinationError::Conflict("unknown assignment".into()))?;
             if phase == Phase::Integrating {
-                ensure!(
+                ensure_coordination!(
                     matches!(a.handoff, Some(HandoffEvidence::Code { .. })),
-                    "only code handoffs enter integration"
+                    CoordinationError::Conflict("only code handoffs enter integration".into())
                 );
             }
             if phase == Phase::Verifying {
-                ensure!(
+                ensure_coordination!(
                     matches!(a.handoff, Some(HandoffEvidence::Findings { .. })),
-                    "only findings handoffs enter verification"
+                    CoordinationError::Conflict("only findings handoffs enter verification".into())
                 );
             }
             if phase == Phase::Ci {
-                ensure!(
+                ensure_coordination!(
                     matches!(a.handoff, Some(HandoffEvidence::Code { .. })),
-                    "only code handoffs enter CI"
+                    CoordinationError::Conflict("only code handoffs enter CI".into())
                 );
             }
-            ensure!(
+            ensure_coordination!(
                 !a.returned_for_review(),
-                "review-returned handoff is preserved; integrate its correction assignment instead"
+                CoordinationError::Conflict(
+                    "review-returned handoff is preserved; integrate its correction assignment instead".into()
+                )
             );
             // HS2-9G0M3V: a batch member moves with its batch and completes only once the
             // batch is green, or red with a follow-up for every failure.
             Self::batch_mark_rule(ledger, id, a.phase, phase)?;
-            ensure!(
+            ensure_coordination!(
                 a.phase == phase
                     || matches!(
                         (a.phase, phase),
@@ -1049,7 +1130,7 @@ impl Coordinator {
                             | (Phase::Ci, Phase::Integrating)
                             | (Phase::Blocked, Phase::Done)
                     ),
-                "invalid integrator transition"
+                CoordinationError::Conflict("invalid integrator transition".into())
             );
             if a.phase != phase {
                 a.phase = phase;
@@ -1058,7 +1139,7 @@ impl Coordinator {
                     time::OffsetDateTime::now_utc(),
                     Role::Integrator,
                     integrator,
-                )?;
+                ).map_err(|error| CoordinationError::Conflict(error.to_string()))?;
             }
             Ok(())
         })
@@ -1076,55 +1157,67 @@ impl Coordinator {
         id: &str,
         evidence: IntegrationSuspension,
         all_participants_upgraded: bool,
-    ) -> Result<()> {
-        ensure!(
-            valid_full_sha(&evidence.main_commit),
-            "suspended integration requires a full main commit SHA"
-        );
-        ensure!(
-            !evidence.prerequisite.connection_id.is_empty()
-                && !evidence.prerequisite.native_id.is_empty(),
-            "prerequisite must be a qualified ticket reference"
-        );
-        let _ = hotsheet_model::Ulid::from_string(&evidence.failure_note)?;
-        ensure!(
-            evidence.resumed.is_none(),
-            "a new suspension cannot carry a prior resumption"
-        );
+    ) -> Result<(), CoordinationError> {
+        if !valid_full_sha(&evidence.main_commit) {
+            return Err(CoordinationError::Conflict(
+                "suspended integration requires a full main commit SHA".into(),
+            ));
+        }
+        if evidence.prerequisite.connection_id.is_empty()
+            || evidence.prerequisite.native_id.is_empty()
+        {
+            return Err(CoordinationError::Conflict(
+                "prerequisite must be a qualified ticket reference".into(),
+            ));
+        }
+        let _ = hotsheet_model::Ulid::from_string(&evidence.failure_note)
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+        if evidence.resumed.is_some() {
+            return Err(CoordinationError::Conflict(
+                "a new suspension cannot carry a prior resumption".into(),
+            ));
+        }
         self.change_batches(|state, ledger| {
             Self::integrator(state, integrator, generation, now)?;
             if let Some(batch) = ledger.batch_of(id) {
-                bail!(
+                return Err(CoordinationError::Conflict(format!(
                     "assignment {id} belongs to batch {}; abort the batch instead of suspending one member",
                     batch.id
-                );
+                )));
             }
             let a = state
                 .assignments
                 .get_mut(id)
-                .ok_or_else(|| anyhow::anyhow!("unknown assignment"))?;
+                .ok_or_else(|| CoordinationError::Conflict("unknown assignment".into()))?;
             if a.phase == Phase::SuspendedIntegration && a.suspension.as_ref() == Some(&evidence) {
                 return Ok(());
             }
-            ensure!(a.phase == Phase::Integrating, "only an integrating code handoff can be suspended");
-            ensure!(
+            ensure_coordination!(
+                a.phase == Phase::Integrating,
+                CoordinationError::Conflict("only an integrating code handoff can be suspended".into())
+            );
+            ensure_coordination!(
                 matches!(a.handoff, Some(HandoffEvidence::Code { .. })),
-                "suspension requires a verified code handoff"
+                CoordinationError::Conflict("suspension requires a verified code handoff".into())
             );
-            ensure!(
+            ensure_coordination!(
                 a.ticket != evidence.prerequisite,
-                "the prerequisite must be a different ticket"
+                CoordinationError::Conflict("the prerequisite must be a different ticket".into())
             );
-            ensure!(
+            ensure_coordination!(
                 state.version >= 6 || all_participants_upgraded,
-                "stop old participants and switch every participant to a schema-six artifact, then pass --all-participants-upgraded"
+                CoordinationError::Conflict(
+                    "stop old participants and switch every participant to a schema-six artifact, then pass --all-participants-upgraded".into()
+                )
             );
             state.version = state.version.max(6);
             a.phase = Phase::SuspendedIntegration;
             if let Some(previous) = a.suspension.replace(evidence) {
-                ensure!(
+                ensure_coordination!(
                     previous.resumed.is_some(),
-                    "a previous suspension must have a gate receipt before another suspension"
+                    CoordinationError::Conflict(
+                        "a previous suspension must have a gate receipt before another suspension".into()
+                    )
                 );
                 a.suspension_history.push(previous);
             }
@@ -1133,7 +1226,7 @@ impl Coordinator {
                 time::OffsetDateTime::now_utc(),
                 Role::Integrator,
                 integrator,
-            )?;
+            ).map_err(|error| CoordinationError::Conflict(error.to_string()))?;
             Ok(())
         })
     }
@@ -1147,39 +1240,48 @@ impl Coordinator {
         now: i64,
         id: &str,
         gate: PrerequisiteGate,
-    ) -> Result<()> {
-        ensure!(
-            valid_full_sha(&gate.main_commit) && valid_full_sha(&gate.tree),
-            "resumption requires full main commit and passed tree SHAs"
-        );
-        let _ = hotsheet_model::Ulid::from_string(&gate.evidence_note)?;
-        self.change(|state| {
+    ) -> Result<(), CoordinationError> {
+        if !valid_full_sha(&gate.main_commit) || !valid_full_sha(&gate.tree) {
+            return Err(CoordinationError::Conflict(
+                "resumption requires full main commit and passed tree SHAs".into(),
+            ));
+        }
+        let _ = hotsheet_model::Ulid::from_string(&gate.evidence_note)
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+        self.change_transaction(|state| {
             Self::integrator(state, integrator, generation, now)?;
-            ensure!(
-                !Self::active_strategy(state).rules().exclusive_integration
-                    || !state.assignments.values().any(|a| {
-                        a.id != id && matches!(a.phase, Phase::Integrating | Phase::Verifying)
-                    }),
-                "another ticket is integrating or verifying; serialize integrator work"
-            );
+            if Self::active_strategy(state).rules().exclusive_integration
+                && state
+                    .assignments
+                    .values()
+                    .any(|a| a.id != id && matches!(a.phase, Phase::Integrating | Phase::Verifying))
+            {
+                return Err(CoordinationError::Conflict(
+                    "another ticket is integrating or verifying; serialize integrator work".into(),
+                ));
+            }
             let a = state
                 .assignments
                 .get_mut(id)
-                .ok_or_else(|| anyhow::anyhow!("unknown assignment"))?;
+                .ok_or_else(|| CoordinationError::Conflict("unknown assignment".into()))?;
             let suspension = a.suspension.as_mut().ok_or_else(|| {
-                anyhow::anyhow!("assignment has no preserved integration suspension")
+                CoordinationError::Conflict(
+                    "assignment has no preserved integration suspension".into(),
+                )
             })?;
             if a.phase == Phase::Integrating && suspension.resumed.as_ref() == Some(&gate) {
                 return Ok(());
             }
-            ensure!(
-                a.phase == Phase::SuspendedIntegration,
-                "only suspended integration can resume"
-            );
-            ensure!(
-                gate.main_commit != suspension.main_commit,
-                "prerequisite gate must cover a newer main commit"
-            );
+            if a.phase != Phase::SuspendedIntegration {
+                return Err(CoordinationError::Conflict(
+                    "only suspended integration can resume".into(),
+                ));
+            }
+            if gate.main_commit == suspension.main_commit {
+                return Err(CoordinationError::Conflict(
+                    "prerequisite gate must cover a newer main commit".into(),
+                ));
+            }
             suspension.resumed = Some(gate);
             a.phase = Phase::Integrating;
             a.record_transition(
@@ -1187,41 +1289,52 @@ impl Coordinator {
                 time::OffsetDateTime::now_utc(),
                 Role::Integrator,
                 integrator,
-            )?;
+            )
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
             Ok(())
         })
     }
 
-    pub fn finish(&self, integrator: &str, generation: &str, now: i64, reason: &str) -> Result<()> {
-        ensure!(
-            matches!(reason, "drained" | "blocked"),
-            "finish reason must be drained or blocked"
-        );
+    pub fn finish(
+        &self,
+        integrator: &str,
+        generation: &str,
+        now: i64,
+        reason: &str,
+    ) -> Result<(), CoordinationError> {
+        if !matches!(reason, "drained" | "blocked") {
+            return Err(CoordinationError::Conflict(
+                "finish reason must be drained or blocked".into(),
+            ));
+        }
         let snapshot = self.snapshot(now)?;
-        ensure!(
-            snapshot.live_claims.is_empty(),
-            "live ticket claims remain in flight, including tickets outside Up Next"
-        );
-        if reason == "drained" {
-            ensure!(
-                snapshot.uncovered_sources.is_empty(),
+        if !snapshot.live_claims.is_empty() {
+            return Err(CoordinationError::Conflict(
+                "live ticket claims remain in flight, including tickets outside Up Next".into(),
+            ));
+        }
+        if reason == "drained" && !snapshot.uncovered_sources.is_empty() {
+            return Err(CoordinationError::Conflict(
                 "additional enabled ticket sources are not covered by the local queue adapter"
-            );
+                    .into(),
+            ));
         }
         if let Some(queue) = &snapshot.local_queue {
-            if reason == "drained" {
-                ensure!(queue.is_empty(), "Up Next is not drained");
+            if reason == "drained" && !queue.is_empty() {
+                return Err(CoordinationError::Conflict("Up Next is not drained".into()));
             }
-            ensure!(
-                !queue.iter().any(|t| t.claimed_by.is_some()
-                    || t.phase == Some(hotsheet_model::StartedPhase::FinalTesting)),
-                "ticket work or CI remains in flight"
-            );
-        } else {
-            ensure!(
-                reason != "drained",
-                "provider queue cannot be declared drained without its query/event adapter"
-            );
+            if queue.iter().any(|t| {
+                t.claimed_by.is_some()
+                    || t.phase == Some(hotsheet_model::StartedPhase::FinalTesting)
+            }) {
+                return Err(CoordinationError::Conflict(
+                    "ticket work or CI remains in flight".into(),
+                ));
+            }
+        } else if reason == "drained" {
+            return Err(CoordinationError::Conflict(
+                "provider queue cannot be declared drained without its query/event adapter".into(),
+            ));
         }
         // HS2-V9BXWF: an assignment whose selected-source ticket is closed is terminal
         // for `finish`, including review-returned and findings handoffs.
@@ -1230,25 +1343,25 @@ impl Coordinator {
             .iter()
             .map(String::as_str)
             .collect();
-        self.change(|state| {
+        self.change_transaction(|state| {
             Self::integrator(state, integrator, generation, now)?;
-            ensure!(
-                !state
-                    .assignments
-                    .values()
-                    .any(|a| !finished.contains(a.id.as_str())
-                        && matches!(
-                            a.phase,
-                            Phase::Offered
-                                | Phase::Accepted
-                                | Phase::Handoff
-                                | Phase::Verifying
-                                | Phase::Integrating
-                                | Phase::SuspendedIntegration
-                                | Phase::Ci
-                        )),
-                "work or CI remains in flight"
-            );
+            if state.assignments.values().any(|a| {
+                !finished.contains(a.id.as_str())
+                    && matches!(
+                        a.phase,
+                        Phase::Offered
+                            | Phase::Accepted
+                            | Phase::Handoff
+                            | Phase::Verifying
+                            | Phase::Integrating
+                            | Phase::SuspendedIntegration
+                            | Phase::Ci
+                    )
+            }) {
+                return Err(CoordinationError::Conflict(
+                    "work or CI remains in flight".into(),
+                ));
+            }
             state.stopped = Some(reason.into());
             Ok(())
         })
@@ -1263,25 +1376,29 @@ impl Coordinator {
         now: i64,
         id: &str,
         evidence_note: &str,
-    ) -> Result<()> {
-        let _ = hotsheet_model::Ulid::from_string(evidence_note)?;
-        self.change(|state| {
+    ) -> Result<(), CoordinationError> {
+        let _ = hotsheet_model::Ulid::from_string(evidence_note)
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
+        self.change_transaction(|state| {
             Self::integrator(state, integrator, generation, now)?;
             let a = state
                 .assignments
                 .get(id)
-                .ok_or_else(|| anyhow::anyhow!("unknown assignment"))?;
-            ensure!(
-                matches!(a.phase, Phase::Offered | Phase::Accepted),
-                "only an interrupted worker reservation can be recovered"
-            );
-            ensure!(
-                !state
-                    .workers
-                    .get(&a.worker)
-                    .is_some_and(|s| s.generation == a.generation && s.live(now)),
-                "worker availability is still live"
-            );
+                .ok_or_else(|| CoordinationError::Conflict("unknown assignment".into()))?;
+            if !matches!(a.phase, Phase::Offered | Phase::Accepted) {
+                return Err(CoordinationError::Conflict(
+                    "only an interrupted worker reservation can be recovered".into(),
+                ));
+            }
+            if state
+                .workers
+                .get(&a.worker)
+                .is_some_and(|s| s.generation == a.generation && s.live(now))
+            {
+                return Err(CoordinationError::Conflict(
+                    "worker availability is still live".into(),
+                ));
+            }
             let a = state
                 .assignments
                 .get_mut(id)
@@ -1293,20 +1410,21 @@ impl Coordinator {
                 time::OffsetDateTime::now_utc(),
                 Role::Integrator,
                 integrator,
-            )?;
+            )
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
             Ok(())
         })
     }
 
-    pub fn resume(&self) -> Result<()> {
-        self.change(|state| {
+    pub fn resume(&self) -> Result<(), CoordinationError> {
+        self.change_transaction(|state| {
             state.stopped = None;
             Ok(())
         })
     }
 
-    pub fn leave(&self, role: Role, id: &str, generation: &str) -> Result<()> {
-        self.change(|state| {
+    pub fn leave(&self, role: Role, id: &str, generation: &str) -> Result<(), CoordinationError> {
+        self.change_transaction(|state| {
             match role {
                 Role::Integrator => {
                     if state

@@ -132,7 +132,7 @@ fn failure(key: &str) -> BatchFailure {
     }
 }
 
-fn error<T: std::fmt::Debug>(outcome: Result<T>) -> String {
+fn error<T: std::fmt::Debug>(outcome: Result<T, impl std::fmt::Display>) -> String {
     outcome.unwrap_err().to_string()
 }
 
@@ -233,8 +233,10 @@ fn hs2_gt57bq_staged_batch_reaches_main_only_after_green_and_exact_promotion() {
         vec!["cargo lint".into()],
     )
     .unwrap();
-    assert!(
-        error(c.batch_staged(
+    let path = c.directory.join(LEDGER_FILE);
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .batch_staged(
             I,
             G,
             NOW + 2,
@@ -242,9 +244,14 @@ fn hs2_gt57bq_staged_batch_reaches_main_only_after_green_and_exact_promotion() {
             S2,
             shipping(&["a0", "a1"], S2),
             vec!["cargo lint".into()],
-        ))
-        .contains("different staged push")
+        )
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        "batch batch-1 already recorded a different staged push"
     );
+    assert_eq!(fs::read(&path).unwrap(), before);
     let pushed = batch(&c, "batch-1");
     assert_eq!(pushed.state, BatchState::Ci);
     assert_eq!(pushed.main_commit, None);
@@ -255,7 +262,19 @@ fn hs2_gt57bq_staged_batch_reaches_main_only_after_green_and_exact_promotion() {
         serde_json::from_slice(&std::fs::read(c.directory.join(LEDGER_FILE)).unwrap()).unwrap();
     assert_eq!(on_disk["version"], LEDGER_VERSION);
     // Neither CI nor a green run alone lets a staged ticket complete.
-    assert!(error(c.mark(I, G, NOW, "a0", Phase::Done)).contains("promoted"));
+    let before = c.state().unwrap();
+    let ledger_before = fs::read(c.directory.join(LEDGER_FILE)).unwrap();
+    let refusal = c.mark(I, G, NOW, "a0", Phase::Done).unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        "staged batch batch-1 is ci; its tickets complete only after main is promoted to it"
+    );
+    assert_eq!(c.state().unwrap(), before);
+    assert_eq!(
+        fs::read(c.directory.join(LEDGER_FILE)).unwrap(),
+        ledger_before
+    );
     assert!(error(c.batch_promote(I, G, NOW, "batch-1", S1)).contains("only a green"));
     let green = result(&c, "batch-1", "501", BatchConclusion::Success, NOW + 10);
     assert_eq!(green.batch.state, BatchState::Green);
@@ -269,7 +288,18 @@ fn hs2_gt57bq_staged_batch_reaches_main_only_after_green_and_exact_promotion() {
     assert_eq!(candidate.last_green_main_at, None);
     assert_eq!(candidate.next_target_at, None);
     // Promotion fast-forwards to exactly the green SHA: another (moved) main is refused.
-    assert!(error(c.batch_promote(I, G, NOW, "batch-1", MOVED_MAIN)).contains("exactly the green"));
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .batch_promote(I, G, NOW, "batch-1", MOVED_MAIN)
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        format!(
+            "promotion fast-forwards main to exactly the green staged commit {S1}, not {MOVED_MAIN}"
+        )
+    );
+    assert_eq!(fs::read(path).unwrap(), before);
     let promoted = c.batch_promote(I, G, NOW + 20, "batch-1", S1).unwrap();
     assert_eq!(promoted.state, BatchState::Promoted);
     assert_eq!(promoted.main_commit.as_deref(), Some(S1));
@@ -318,10 +348,17 @@ fn hs2_gt57bq_red_batch_leaves_main_untouched_follows_the_follow_up_rule_and_res
     assert_eq!(restaged.staging.as_ref().unwrap().held, ["a0"]);
     c.batch_restage(I, G, NOW + 21, "batch-1", "red run 601", vec!["a0".into()])
         .unwrap();
-    assert!(
-        error(c.batch_restage(I, G, NOW, "batch-1", "other", Vec::new()))
-            .contains("already re-staged differently")
+    let path = c.directory.join(LEDGER_FILE);
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .batch_restage(I, G, NOW, "batch-1", "other", Vec::new())
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        "batch batch-1 was already re-staged differently"
     );
+    assert_eq!(fs::read(path).unwrap(), before);
     assert_eq!(phase(&c, "a0"), Phase::Handoff);
     assert_eq!(phase(&c, "a1"), Phase::Handoff);
     // The red result never moves to done or follows the members.
@@ -547,12 +584,18 @@ fn hs2_gt57bq_staged_commands_are_gated_by_strategy() {
     );
     // A ci-staged integrator must stage: the plain open lacks the staging branch.
     let (_root, c) = pool(1, IntegrationStrategy::CiStaged);
-    assert!(
-        error(c.batch_open(I, G, NOW, "batch-1", members(&["a0"]), LIMITS))
-            .contains("staging branch")
+    let path = c.directory.join("state.json");
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .batch_open(I, G, NOW, "batch-1", members(&["a0"]), LIMITS)
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        "a ci-staged batch needs its staging branch and remote main base"
     );
-    assert!(
-        error(c.batch_open_staged(
+    let refusal = c
+        .batch_open_staged(
             I,
             G,
             NOW,
@@ -561,11 +604,14 @@ fn hs2_gt57bq_staged_commands_are_gated_by_strategy() {
             LIMITS,
             StagingOpen {
                 branch: "main".into(),
-                main_commit: MAIN.into()
-            }
-        ))
-        .contains("must not be main")
-    );
+                main_commit: MAIN.into(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(refusal.to_string(), "the staging branch must not be main");
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert!(!c.directory.join(LEDGER_FILE).exists());
     // A serial session runs none of it.
     let (_root, c) = pool(1, IntegrationStrategy::Serial);
     assert!(

@@ -65,13 +65,16 @@ impl Coordinator {
         now: time::OffsetDateTime,
         actor: Option<NoteActor>,
         dry_run: bool,
-    ) -> Result<RetirementReport> {
-        ensure!(
-            self.source
-                .join(hotsheet_ticketing::STORE_METADATA_FILE)
-                .exists(),
-            "retiring finished assignments needs the selected local ticket source; provider ticket status is unavailable (HS2-3ETJ26)"
-        );
+    ) -> Result<RetirementReport, CoordinationError> {
+        if !self
+            .source
+            .join(hotsheet_ticketing::STORE_METADATA_FILE)
+            .exists()
+        {
+            return Err(CoordinationError::Conflict(
+                "retiring finished assignments needs the selected local ticket source; provider ticket status is unavailable (HS2-3ETJ26)".into(),
+            ));
+        }
         let store = FsStore::open_without_maintenance(&self.source)?;
         let connection = git_connection_id(&store);
         let state = self.state()?;
@@ -122,7 +125,7 @@ impl Coordinator {
         // Everything is checked again so a reopen, claim or concurrent transition after the
         // notes were written leaves that record untouched.
         store.with_ticket_transaction(|| {
-            self.change(|state| {
+            self.change_transaction::<_, CoordinationError>(|state| {
                 Self::integrator(state, integrator, generation, now.unix_timestamp())?;
                 let mut confirmed = Vec::new();
                 for retired in std::mem::take(&mut report.retired) {
@@ -148,7 +151,8 @@ impl Coordinator {
                         .expect("assignment checked above");
                     a.phase = Phase::Done;
                     a.retirement_note.clone_from(&retired.note);
-                    a.record_transition(TransitionKind::Done, now, Role::Integrator, integrator)?;
+                    a.record_transition(TransitionKind::Done, now, Role::Integrator, integrator)
+                        .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
                     confirmed.push(retired);
                 }
                 report.retired = confirmed;
@@ -192,7 +196,7 @@ impl Coordinator {
         a: &Assignment,
         actor: Option<NoteActor>,
         now: time::OffsetDateTime,
-    ) -> Result<String> {
+    ) -> Result<String, CoordinationError> {
         if let Some(note) = ticket.notes.iter().find(|note| {
             note.kind == NoteKind::Regular
                 && note.text.lines().next() == Some(RETIREMENT_HEADING)
@@ -238,7 +242,8 @@ impl Coordinator {
                 ..ops::NoteMetadataInput::default()
             },
             text,
-        )?;
+        )
+        .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
         Ok(note_id.to_string())
     }
 }

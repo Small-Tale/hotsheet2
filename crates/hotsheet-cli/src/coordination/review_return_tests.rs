@@ -141,7 +141,7 @@ fn hs2_j6mp01_review_return_classifies_refusals_without_persisting() {
         assert_eq!(c.state().unwrap(), before);
     }
 
-    c.change(|state| {
+    c.change_transaction::<_, CoordinationError>(|state| {
         state
             .assignments
             .get_mut("original")
@@ -331,7 +331,7 @@ fn hs2_65etrj_return_never_cancels_integration_ci_or_an_ordinary_blocker() {
     ] {
         let (_root, c) = fixture();
         let (_store, _ticket, note) = handoff(&c);
-        c.change(|state| {
+        c.change_transaction::<_, CoordinationError>(|state| {
             state.assignments.get_mut("original").unwrap().phase = phase;
             Ok(())
         })

@@ -33,7 +33,7 @@ fn register_worker(
     generation: &str,
     now: i64,
     preferences: PreferenceRequest,
-) -> Result<()> {
+) -> Result<(), CoordinationError> {
     c.register_full(
         Role::Worker,
         id,
@@ -48,6 +48,12 @@ fn register_worker(
 
 fn state_json(c: &Coordinator) -> serde_json::Value {
     serde_json::from_slice(&fs::read(c.directory.join("state.json")).unwrap()).unwrap()
+}
+
+fn assert_preference_error(error: &CoordinationError, code: &str, status: u16, message: &str) {
+    assert_eq!(error.code(), code);
+    assert_eq!(error.status(), status);
+    assert_eq!(error.to_string(), message);
 }
 
 struct Tickets {
@@ -167,23 +173,26 @@ fn hs2_6wfczr_stated_preferences_normalize_and_reject_contradictions() {
     assert_eq!(prefs.prefer, filters(&["tag:a", "tag:b"]));
     assert_eq!(prefs.request.as_deref(), Some("HS-1"));
     assert!(!prefs.is_strict() && !prefs.is_empty());
-    assert!(
+    let error =
         WorkerPreferences::stated(filters(&[]), filters(&["tag:x"]), filters(&["tag:x"]), None)
-            .unwrap_err()
-            .to_string()
-            .contains("both --only and --avoid")
+            .unwrap_err();
+    assert_preference_error(
+        &error,
+        "invalid",
+        400,
+        "a filter cannot be both --only and --avoid",
     );
     for request in ["", "two words", "a\tb"] {
-        assert!(
+        let error =
             WorkerPreferences::stated(Vec::new(), Vec::new(), Vec::new(), Some(request.into()))
-                .is_err(),
-            "{request:?}"
-        );
+                .unwrap_err();
+        assert_preference_error(&error, "invalid", 400, "request must be one ticket slug");
     }
     let many: Vec<TicketFilter> = (0..33)
         .map(|i| TicketFilter::Tag(format!("t{i}")))
         .collect();
-    assert!(WorkerPreferences::stated(many, Vec::new(), Vec::new(), None).is_err());
+    let error = WorkerPreferences::stated(many, Vec::new(), Vec::new(), None).unwrap_err();
+    assert_preference_error(&error, "invalid", 400, "at most 32 preference filters");
     assert!(
         WorkerPreferences::stated(Vec::new(), Vec::new(), Vec::new(), None)
             .unwrap()
@@ -227,9 +236,13 @@ fn hs2_6wfczr_first_preferences_require_an_explicit_upgrade_and_persist_schema_n
         NOW + 1,
         PreferenceRequest::replace(stated(&["tag:glance"], &[], &[], None), false),
     )
-    .unwrap_err()
-    .to_string();
-    assert!(refused.contains("--all-participants-upgraded"), "{refused}");
+    .unwrap_err();
+    assert_preference_error(
+        &refused,
+        "conflict",
+        409,
+        "stop old participants and switch every participant to a schema-nine artifact, then pass --all-participants-upgraded to record worker preferences",
+    );
     // A refused upgrade changes nothing: same bytes, same schema, same lease.
     assert_eq!(fs::read(c.directory.join("state.json")).unwrap(), before);
     register_worker(
@@ -266,9 +279,13 @@ fn hs2_6wfczr_first_preferences_require_an_explicit_upgrade_and_persist_schema_n
             StrategyRequest::default(),
             PreferenceRequest::replace(stated(&["tag:x"], &[], &[], None), true),
         )
-        .unwrap_err()
-        .to_string();
-    assert!(other.contains("only a worker"), "{other}");
+        .unwrap_err();
+    assert_preference_error(
+        &other,
+        "conflict",
+        409,
+        "only a worker states ticket preferences or requests",
+    );
 }
 
 #[test]
@@ -429,6 +446,8 @@ fn hs2_6wfczr_strict_filters_bind_assignment_and_prefer_ranks_within_priority() 
         std::slice::from_ref(&urgent.slug)
     );
     // Strict filters are enforced at the reservation boundary, whoever assigns.
+    let state_path = c.directory.join("state.json");
+    let before = fs::read(&state_path).unwrap();
     let refused = c
         .assign(
             "integrator",
@@ -436,8 +455,9 @@ fn hs2_6wfczr_strict_filters_bind_assignment_and_prefer_ranks_within_priority() 
             NOW,
             t.assignment("op-urgent", "soft", &urgent),
         )
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
+    assert_eq!((refused.code(), refused.status()), ("conflict", 409));
+    let refused = refused.to_string();
     assert!(
         refused.contains("strict preferences") && refused.contains("avoiding tier:T2"),
         "{refused}"
@@ -449,9 +469,11 @@ fn hs2_6wfczr_strict_filters_bind_assignment_and_prefer_ranks_within_priority() 
             NOW,
             t.assignment("op-bug", "strict", &bug),
         )
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
+    assert_eq!((refused.code(), refused.status()), ("conflict", 409));
+    let refused = refused.to_string();
     assert!(refused.contains("only tag:glance"), "{refused}");
+    assert_eq!(fs::read(state_path).unwrap(), before);
     c.assign(
         "integrator",
         "generation-1",
@@ -646,13 +668,35 @@ fn hs2_6wfczr_refusals_are_authority_checked_idempotent_and_tied_to_the_request(
             Some("scope crates/a overlaps HS-2".into()),
         )
     };
-    assert!(refuse("intruder", &wanted.slug, RefusalReason::Overlap).is_err());
-    assert!(
-        refuse("integrator", "HS-OTHER", RefusalReason::Overlap)
-            .unwrap_err()
-            .to_string()
-            .contains("does not currently request")
+    let before = c.state().unwrap();
+    let error = refuse("intruder", &wanted.slug, RefusalReason::Overlap).unwrap_err();
+    assert_preference_error(
+        &error,
+        "conflict",
+        409,
+        "register or renew the exact integrator session first",
     );
+    let error = refuse("integrator", "HS-OTHER", RefusalReason::Overlap).unwrap_err();
+    assert_preference_error(
+        &error,
+        "conflict",
+        409,
+        "worker worker does not currently request HS-OTHER",
+    );
+    let error = c
+        .refuse_request(
+            "integrator",
+            "generation-1",
+            NOW,
+            "worker",
+            "superseded-generation",
+            &wanted.slug,
+            RefusalReason::Overlap,
+            None,
+        )
+        .unwrap_err();
+    assert_preference_error(&error, "conflict", 409, "worker session is not registered");
+    assert_eq!(c.state().unwrap(), before);
     let first = refuse("integrator", &wanted.slug, RefusalReason::Overlap).unwrap();
     assert_eq!(first.by.role, Role::Integrator);
     let revision = c.state().unwrap().revision;
@@ -703,8 +747,9 @@ fn hs2_6wfczr_refusals_are_authority_checked_idempotent_and_tied_to_the_request(
             .is_none()
     );
     // Too long a detail is refused before any write.
-    assert!(
-        c.refuse_request(
+    let before = c.state().unwrap();
+    let error = c
+        .refuse_request(
             "integrator",
             "generation-1",
             NOW,
@@ -714,8 +759,14 @@ fn hs2_6wfczr_refusals_are_authority_checked_idempotent_and_tied_to_the_request(
             RefusalReason::Overlap,
             Some("x".repeat(501)),
         )
-        .is_err()
+        .unwrap_err();
+    assert_preference_error(
+        &error,
+        "invalid",
+        400,
+        "refusal detail must be one line of at most 500 characters",
     );
+    assert_eq!(c.state().unwrap(), before);
 }
 
 #[test]

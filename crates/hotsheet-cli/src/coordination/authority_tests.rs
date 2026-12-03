@@ -32,7 +32,7 @@ fn dispatcher_pool() -> (tempfile::TempDir, Coordinator) {
     (root, c)
 }
 
-fn error(result: Result<impl std::fmt::Debug>) -> String {
+fn error(result: Result<impl std::fmt::Debug, impl std::fmt::Display>) -> String {
     result.unwrap_err().to_string()
 }
 
@@ -119,6 +119,36 @@ fn hs2_twzw7x_legacy_authority_refuses_every_dispatcher_feature() {
     );
     assert_eq!(c.state().unwrap().version, 3);
     assert!(c.state().unwrap().assignments.is_empty());
+}
+
+#[test]
+fn hs2_r745nb_authority_report_refusals_do_not_change_schema_or_state() {
+    let (_root, coordinator) = fixture();
+    register(&coordinator, Role::Integrator, "root", "root-1", NOW);
+    let path = coordinator.directory.join("state.json");
+    let before = fs::read(&path).unwrap();
+    let report = |base| {
+        coordinator
+            .publish("root", "root-1", &|| NOW, base, Vec::new(), &[], &[], false)
+            .unwrap_err()
+    };
+    for (refusal, expected) in [
+        (report("wrong"), "base must be a full shipping SHA"),
+        (
+            report(SHA),
+            "integration reports require dispatcher authority (schema four)",
+        ),
+        (
+            coordinator
+                .set_authority("root", "root-1", NOW, Authority::Dispatcher, false)
+                .unwrap_err(),
+            "stop old waiters and switch every participant to a schema-four artifact, then pass --all-participants-upgraded",
+        ),
+    ] {
+        assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+        assert_eq!(refusal.to_string(), expected);
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
 }
 
 #[test]
@@ -354,10 +384,7 @@ fn hs2_twzw7x_dispatcher_reads_the_published_base_blockers_and_scopes() {
     wrong_base.base = OTHER_SHA.into();
     let before = c.state().unwrap();
     let refusal = assign(wrong_base).unwrap_err();
-    assert!(matches!(
-        refusal.downcast_ref::<CoordinationError>(),
-        Some(CoordinationError::Conflict(_))
-    ));
+    assert!(matches!(refusal, CoordinationError::Conflict(_)));
     assert_eq!(
         refusal.to_string(),
         format!("base must be the integrator's published safe shipping base {SHA}")
@@ -626,6 +653,51 @@ fn dispatcher_wait() -> WaitRequest {
 }
 
 #[test]
+fn hs2_r745nb_registration_keeps_typed_input_and_session_refusals() {
+    for (id, generation, lease, diagnostic) in [
+        (" ", "generation-1", 120, "invalid session id"),
+        ("integrator", "", 120, "invalid session generation"),
+        (
+            "integrator",
+            "generation-1",
+            9,
+            "availability lease must be 10..3600 seconds",
+        ),
+    ] {
+        let error = Coordinator::valid_registration(id, generation, lease).unwrap_err();
+        assert_eq!((error.code(), error.status()), ("invalid", 400));
+        assert_eq!(error.to_string(), diagnostic);
+    }
+
+    let (_root, coordinator) = fixture();
+    register(
+        &coordinator,
+        Role::Integrator,
+        "integrator",
+        "generation-1",
+        NOW,
+    );
+    let state_path = coordinator.directory.join("state.json");
+    let before = std::fs::read(&state_path).unwrap();
+    let error = coordinator
+        .register(
+            Role::Integrator,
+            "integrator",
+            "generation-2",
+            NOW + 1,
+            120,
+            ReturnRoute::HumanRelay,
+        )
+        .unwrap_err();
+    assert_eq!((error.code(), error.status()), ("conflict", 409));
+    assert_eq!(
+        error.to_string(),
+        "another live session holds this role/worker identity"
+    );
+    assert_eq!(std::fs::read(state_path).unwrap(), before);
+}
+
+#[test]
 fn hs2_twzw7x_try_register_is_atomic_and_keeps_real_conflicts() {
     let (_root, c) = fixture();
     let try_dispatcher = |c: &Coordinator, generation: &str, now| {
@@ -706,7 +778,7 @@ fn hs2_twzw7x_reservation_checks_are_serialized_with_authority_switches() {
     let (done_tx, done) = std::sync::mpsc::channel();
     let switch = std::cell::RefCell::new(None);
     let reserved = c
-        .assign_verified(
+        .assign_verified::<CoordinationError>(
             "root",
             "root-1",
             &|| NOW,
@@ -763,7 +835,7 @@ fn hs2_twzw7x_reservation_samples_its_clock_inside_the_serialized_boundary() {
         sampled.set(sampled.get() + 1);
         NOW + 121
     };
-    let refused = c.assign_verified(
+    let refused = c.assign_verified::<CoordinationError>(
         "dispatcher",
         "dispatch-1",
         &late,
@@ -776,7 +848,7 @@ fn hs2_twzw7x_reservation_samples_its_clock_inside_the_serialized_boundary() {
     // A live dispatcher with an expired worker is refused on the worker instead.
     register(&c, Role::Dispatcher, "dispatcher", "dispatch-1", NOW + 121);
     assert!(
-        error(c.assign_verified(
+        error(c.assign_verified::<CoordinationError>(
             "dispatcher",
             "dispatch-1",
             &|| NOW + 121,
@@ -830,26 +902,59 @@ fn hs2_twzw7x_reservation_rechecks_sessions_after_ticket_validation() {
         let path = c.directory.join("state.json");
         let unchanged = fs::read(&path).unwrap();
         let clock = std::cell::Cell::new(NOW);
-        let refused = c.assign_verified(
-            "dispatcher",
-            "dispatch-1",
-            &|| clock.get(),
-            reservation,
-            Box::new(|_, _| {
-                // Ticket validation can outlast availability even after both locks are held.
-                clock.set(NOW + 121);
-                Ok(())
-            }),
-        );
+        let refused = c
+            .assign_verified::<CoordinationError>(
+                "dispatcher",
+                "dispatch-1",
+                &|| clock.get(),
+                reservation,
+                Box::new(|_, _| {
+                    // Ticket validation can outlast availability even after both locks are held.
+                    clock.set(NOW + 121);
+                    Ok(())
+                }),
+            )
+            .unwrap_err();
+        assert_eq!((refused.code(), refused.status()), ("conflict", 409));
         let expected = if expired_role == Role::Dispatcher {
-            "exact dispatcher session"
+            "assignment authority is the dispatcher; register or renew the exact dispatcher session (the integrator cannot assign)"
         } else {
             "worker is not currently available"
         };
-        assert!(
-            error(refused).contains(expected),
+        assert_eq!(
+            refused.to_string(),
+            expected,
             "{expired_role:?}, replay={replay}"
         );
         assert_eq!(fs::read(path).unwrap(), unchanged);
     }
+}
+
+#[test]
+fn hs2_r745nb_reservation_preserves_validator_error_and_pool_bytes() {
+    let (_root, c) = dispatcher_pool();
+    worker(&c, "worker", NOW);
+    let path = c.directory.join("state.json");
+    let before = fs::read(&path).unwrap();
+    let refusal = c
+        .assign_verified(
+            "dispatcher",
+            "dispatch-1",
+            &|| NOW,
+            scoped("op", "worker", "1", &["a"]),
+            Box::new(|_, _| {
+                Err(anyhow::Error::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "synthetic validation read",
+                ))
+                .context("synthetic validation callback"))
+            }),
+        )
+        .unwrap_err();
+    assert_eq!(refusal.to_string(), "synthetic validation callback");
+    assert_eq!(
+        refusal.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(fs::read(path).unwrap(), before);
 }

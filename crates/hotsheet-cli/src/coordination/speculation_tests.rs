@@ -146,7 +146,7 @@ fn reserve(
     op: &str,
     t: &Ticket,
     base: &str,
-) -> Result<Option<SpeculativeRecord>> {
+) -> Result<Option<SpeculativeRecord>, CoordinationError> {
     let worker = format!("worker-{op}");
     register(c, Role::Integrator, "i", GEN, NOW);
     register(c, Role::Worker, &worker, GEN, NOW);
@@ -320,7 +320,12 @@ fn hs2_2sjpch_two_gates_confirm_only_when_both_are_green_in_any_order() {
 #[test]
 fn hs2_2sjpch_ledger_refuses_invalid_records_runs_and_foreign_replays() {
     let mut ledger = SpeculationLedger::default();
-    assert!(ledger.record(record("a", &[]), NOW).is_err());
+    let refused = ledger.record(record("a", &[]), NOW).unwrap_err();
+    assert_eq!((refused.code(), refused.status()), ("conflict", 409));
+    assert_eq!(
+        refused.to_string(),
+        "a provisional assignment names at least one pending gate"
+    );
     assert!(
         ledger
             .record(record("a", &[("short", GateResult::Pending)]), NOW)
@@ -331,7 +336,14 @@ fn hs2_2sjpch_ledger_refuses_invalid_records_runs_and_foreign_replays() {
         .unwrap();
     let mut foreign = record("a", &[(GATE_B, GateResult::Pending)]);
     foreign.worker = "other".into();
-    assert!(ledger.record(foreign, NOW).is_err());
+    let before = ledger.clone();
+    let refused = ledger.record(foreign, NOW).unwrap_err();
+    assert_eq!((refused.code(), refused.status()), ("conflict", 409));
+    assert_eq!(
+        refused.to_string(),
+        "assignment a already has a different provisional record"
+    );
+    assert_eq!(ledger, before);
     // A replay keeps the first record, with every reading applied since.
     ledger
         .apply(GATE_A, &read(GateResult::Red, "9.1"), NOW, &|_| false)
@@ -340,18 +352,20 @@ fn hs2_2sjpch_ledger_refuses_invalid_records_runs_and_foreign_replays() {
         .record(record("a", &[(GATE_A, GateResult::Pending)]), NOW)
         .unwrap();
     assert_eq!(ledger.records["a"].state, SpeculationState::AtRisk);
-    assert!(
-        ledger
-            .apply(GATE_A, &read(GateResult::Red, "not a run!"), NOW, &|_| {
-                false
-            })
-            .is_err()
-    );
+    let before = ledger.clone();
+    let refused = ledger
+        .apply(GATE_A, &read(GateResult::Red, "not a run!"), NOW, &|_| {
+            false
+        })
+        .unwrap_err();
+    assert_eq!((refused.code(), refused.status()), ("conflict", 409));
+    assert_eq!(refused.to_string(), "run must be a provider run identifier");
     assert!(
         ledger
             .apply("short", &read(GateResult::Red, "1.1"), NOW, &|_| false)
             .is_err()
     );
+    assert_eq!(ledger, before);
     // A red result that names no run is recorded once under a fixed name.
     let mut unnamed = SpeculationLedger::default();
     unnamed
@@ -372,6 +386,72 @@ fn hs2_2sjpch_ledger_refuses_invalid_records_runs_and_foreign_replays() {
         unnamed
     );
     assert!(serde_json::from_str::<SpeculationLedger>(r#"{"version":1,"extra":1}"#).is_err());
+}
+
+#[test]
+fn hs2_r745nb_speculation_ledger_refusal_preserves_pool_and_ledger_bytes() {
+    let (_root, coordinator) = fixture();
+    let path = coordinator.directory.join(LEDGER_FILE);
+    let state_path = coordinator.directory.join("state.json");
+    let state = fs::read(&state_path).unwrap();
+    let newer = SpeculationLedger {
+        version: super::speculation::LEDGER_VERSION + 1,
+        ..Default::default()
+    };
+    let corrupt = b"{".to_vec();
+    let corrupt_error = serde_json::from_slice::<SpeculationLedger>(&corrupt).unwrap_err();
+    for (bytes, expected) in [
+        (
+            corrupt,
+            format!("invalid speculation ledger: {corrupt_error}"),
+        ),
+        (
+            serde_json::to_vec(&newer).unwrap(),
+            format!(
+                "speculation ledger version {} is not supported by this executable",
+                newer.version
+            ),
+        ),
+    ] {
+        fs::write(&path, &bytes).unwrap();
+        for refusal in [
+            coordinator.speculation_ledger().unwrap_err(),
+            coordinator.snapshot(NOW).unwrap_err(),
+        ] {
+            assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+            assert_eq!(refusal.to_string(), expected);
+        }
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(fs::read(&state_path).unwrap(), state);
+    }
+}
+
+#[test]
+fn hs2_r745nb_speculation_wait_bound_leaves_the_pool_untouched() {
+    use super::speculation_api::{MAX_HTTP_SYNC_WAIT_MS, SpeculationRequest, speculation_request};
+
+    let (_root, coordinator) = fixture();
+    let state_path = coordinator.directory.join("state.json");
+    let state = fs::read(&state_path).unwrap();
+    let refusal = speculation_request(
+        &coordinator,
+        &coordinator.project,
+        None,
+        SpeculationRequest::Sync {
+            wait_ms: MAX_HTTP_SYNC_WAIT_MS + 1,
+        },
+        None,
+        MAX_HTTP_SYNC_WAIT_MS,
+        NOW,
+    )
+    .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        format!("wait-ms is at most {MAX_HTTP_SYNC_WAIT_MS}; call again to keep waiting")
+    );
+    assert!(!coordinator.directory.join(LEDGER_FILE).exists());
+    assert_eq!(fs::read(state_path).unwrap(), state);
 }
 
 #[test]
@@ -911,7 +991,20 @@ fn hs2_2sjpch_reopen_keeps_the_record_notes_the_ticket_and_reopens_a_closed_one(
             .changes
             .is_empty()
     );
-    assert!(c.speculation_integration_rule("op").is_err());
+    let ledger_before = fs::read(c.directory.join(LEDGER_FILE)).unwrap();
+    let refusal = c.speculation_integration_rule("op").unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        format!(
+            "{} was reopened after its base gate failed; it cannot be integrated from this assignment",
+            dependent.slug
+        )
+    );
+    assert_eq!(
+        fs::read(c.directory.join(LEDGER_FILE)).unwrap(),
+        ledger_before
+    );
     let status = c.speculation_ledger().unwrap().unwrap().status();
     assert!(status.repair_first.is_empty());
     assert_eq!(status.records[0].state, SpeculationState::Reopened);
@@ -973,6 +1066,18 @@ fn hs2_2sjpch_idle_wait_reads_once_per_wake_and_never_on_a_timer() {
     )
     .unwrap();
     assert_eq!(reads, 1);
+    let error = follow::<u8>(
+        Duration::from_secs(30),
+        || {
+            Err(CoordinationError::Storage(
+                "synthetic event source failure".into(),
+            ))
+        },
+        |_, _| panic!("a failed read must not wait"),
+    )
+    .unwrap_err();
+    assert_eq!((error.code(), error.status()), ("storage", 503));
+    assert_eq!(error.to_string(), "synthetic event source failure");
 }
 
 fn git(project: &Path, args: &[&str]) -> String {
@@ -1657,7 +1762,9 @@ fn hs2_26jaen_a_reservation_and_its_record_are_written_together() {
     // A record that fails takes the reservation with it.
     let failed = assign(Box::new(|_, state, assigned| {
         assert!(state.assignments.contains_key(&assigned.id));
-        anyhow::bail!("synthetic record failure")
+        Err(CoordinationError::Conflict(
+            "synthetic record failure".into(),
+        ))
     }));
     assert!(failed.is_err());
     assert!(c.state().unwrap().assignments.is_empty());

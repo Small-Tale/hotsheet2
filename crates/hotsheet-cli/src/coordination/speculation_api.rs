@@ -6,7 +6,6 @@
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{Result, bail, ensure};
 use hotsheet_ticketing::provisional::{
     GateObservation, GateProbe, GateResult, IntegrationRule, SpeculationPolicy,
 };
@@ -14,8 +13,8 @@ use hotsheet_ticketing::{FsStore, Settings};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::Coordinator;
 use super::speculation::{Rebase, follow};
+use super::{CoordinationError, Coordinator};
 
 /// Longest single `sync` wait the CLI accepts; a caller that needs longer asks again.
 pub const MAX_SYNC_WAIT_MS: u64 = 10 * 60 * 1000;
@@ -85,15 +84,20 @@ impl SpeculationRequest {
 
 /// Read, and with a change write, the project's provisional readiness policy. The same
 /// change again writes nothing.
-pub fn speculation_policy(project: &Path, change: &PolicyChange) -> Result<SpeculationPolicy> {
-    ensure!(
-        !(change.base_branch.is_some() && change.clear_base_branch),
-        "base_branch and clear_base_branch conflict"
-    );
-    ensure!(
-        !(change.ci_workflow.is_some() && change.clear_ci_workflow),
-        "ci_workflow and clear_ci_workflow conflict"
-    );
+pub fn speculation_policy(
+    project: &Path,
+    change: &PolicyChange,
+) -> Result<SpeculationPolicy, CoordinationError> {
+    if change.base_branch.is_some() && change.clear_base_branch {
+        return Err(CoordinationError::Conflict(
+            "base_branch and clear_base_branch conflict".into(),
+        ));
+    }
+    if change.ci_workflow.is_some() && change.clear_ci_workflow {
+        return Err(CoordinationError::Conflict(
+            "ci_workflow and clear_ci_workflow conflict".into(),
+        ));
+    }
     let settings = Settings::for_project(project);
     let mut policy = SpeculationPolicy::read(&settings)?;
     let before = policy.clone();
@@ -135,7 +139,7 @@ pub fn speculation_request(
     actor: Option<&str>,
     max_wait_ms: u64,
     now: i64,
-) -> Result<Value> {
+) -> Result<Value, CoordinationError> {
     let policy = SpeculationPolicy::read(&Settings::for_project(project))?;
     Ok(match request {
         SpeculationRequest::Status => serde_json::json!({
@@ -144,13 +148,17 @@ pub fn speculation_request(
         }),
         SpeculationRequest::Explain { ticket } => {
             let Some(store) = store else {
-                bail!("explaining readiness needs the local ticket source");
+                return Err(CoordinationError::Conflict(
+                    "explaining readiness needs the local ticket source".into(),
+                ));
             };
             let tickets = store.list_tickets()?;
             let found = tickets
                 .iter()
                 .find(|t| t.slug.eq_ignore_ascii_case(&ticket) || t.id.to_string() == ticket)
-                .ok_or_else(|| anyhow::anyhow!("no ticket {ticket} in this source"))?;
+                .ok_or_else(|| {
+                    CoordinationError::Conflict(format!("no ticket {ticket} in this source"))
+                })?;
             let probe = coordinator.speculation_probe(&policy);
             serde_json::to_value(
                 coordinator.speculation_explain(&policy, &probe, found, &tickets)?,
@@ -161,10 +169,11 @@ pub fn speculation_request(
             result,
             run,
         } => {
-            ensure!(
-                result != GateResult::Unknown,
-                "an unknown result records nothing; omit the request"
-            );
+            if result == GateResult::Unknown {
+                return Err(CoordinationError::Conflict(
+                    "an unknown result records nothing; omit the request".into(),
+                ));
+            }
             serde_json::to_value(coordinator.speculation_result(
                 &gate_commit,
                 GateObservation { result, run },
@@ -173,10 +182,11 @@ pub fn speculation_request(
             )?)?
         }
         SpeculationRequest::Sync { wait_ms } => {
-            ensure!(
-                wait_ms <= max_wait_ms,
-                "wait-ms is at most {max_wait_ms}; call again to keep waiting"
-            );
+            if wait_ms > max_wait_ms {
+                return Err(CoordinationError::Conflict(format!(
+                    "wait-ms is at most {max_wait_ms}; call again to keep waiting"
+                )));
+            }
             let probe = coordinator.speculation_probe(&policy);
             // HS2-X6FB9V: the sync also starts the watches its gates need.
             let watch = coordinator.speculation_watcher(
@@ -240,7 +250,9 @@ pub fn speculation_request(
         }
         SpeculationRequest::Reopen { assignment, reason } => {
             let Some(store) = store else {
-                bail!("reopening writes a ticket note; it needs the local ticket source");
+                return Err(CoordinationError::Conflict(
+                    "reopening writes a ticket note; it needs the local ticket source".into(),
+                ));
             };
             serde_json::to_value(coordinator.speculation_reopen_noted(
                 store,

@@ -174,6 +174,27 @@ fn hs2_fg7zmf_snapshot_metadata_is_additive_and_never_changes_state_or_covers_so
     assert_eq!(c.state().unwrap().version, 3);
 }
 
+#[test]
+fn hs2_r745nb_source_diagnostic_keeps_provider_registry_conflict() {
+    let (_root, coordinator) = super::tests::fixture();
+    let registry =
+        ProviderConfigRegistry::for_store_in(&coordinator.registry_home, &coordinator.source)
+            .unwrap();
+    fs::create_dir_all(registry.path().parent().unwrap()).unwrap();
+    fs::write(registry.path(), b"{").unwrap();
+    let pool_path = coordinator.directory.join("state.json");
+    let before = fs::read(&pool_path).unwrap();
+    let diagnostic = registry.load().unwrap_err().to_string();
+
+    let error = coordinator
+        .unsupported_source("synthetic-external")
+        .unwrap_err();
+    assert_eq!(error.code(), "conflict");
+    assert_eq!(error.status(), 409);
+    assert_eq!(error.to_string(), diagnostic);
+    assert_eq!(fs::read(pool_path).unwrap(), before);
+}
+
 /// HS2-83KFB5: each uncovered source appears once, by its human-readable name, with a reason
 /// that separates unsupported-by-design, failed reads and unobserved sources.
 #[test]

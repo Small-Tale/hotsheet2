@@ -3,23 +3,34 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use hotsheet_ticketing::{ProviderCapabilities, ProviderConnection, checkouts::Checkout};
+use hotsheet_ticketing::{
+    ProviderCapabilities, ProviderConnection, ProviderError, checkouts::Checkout,
+};
 
+use super::CoordinationError;
 use super::contract::{CoverageGap, CoverageGapReason, SourceConfiguration, SourceSupport};
+
+/// Keep the worker coordination contract for provider registry failures.
+pub(super) fn provider_registry_conflict(error: ProviderError) -> CoordinationError {
+    CoordinationError::Conflict(error.to_string())
+}
 
 impl super::Coordinator {
     /// Explain an existing foreign-source rejection without resolving its tickets or secrets.
-    pub fn unsupported_source(&self, connection_id: &str) -> anyhow::Result<String> {
+    pub fn unsupported_source(&self, connection_id: &str) -> Result<String, CoordinationError> {
         let all_checkouts = hotsheet_ticketing::checkouts::CheckoutRegistry::new(
             self.registry_home.join("checkouts.json"),
         )
-        .list()?;
+        .list()
+        .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
         let connections = project_connections(
             hotsheet_ticketing::ProviderConfigRegistry::for_store_in(
                 &self.registry_home,
                 &self.source,
-            )?
-            .load()?,
+            )
+            .map_err(provider_registry_conflict)?
+            .load()
+            .map_err(provider_registry_conflict)?,
             &all_checkouts,
             &self.project_id,
         );

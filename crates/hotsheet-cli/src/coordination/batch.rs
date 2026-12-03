@@ -18,7 +18,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{bail, ensure};
 use serde::{Deserialize, Serialize};
 
 use super::scope::scopes_overlap;
@@ -298,35 +297,32 @@ impl BatchManifest {
 
     /// Whether this batch's tickets may complete: green, or red with a recorded follow-up
     /// for every failure the batch caused.
-    pub fn completable(&self) -> Result<()> {
+    pub fn completable(&self) -> Result<(), CoordinationError> {
         if self.staging.is_some() {
             // HS2-GT57BQ: a staged ticket is on main only after promotion.
             return match self.state {
                 BatchState::Promoted => Ok(()),
-                BatchState::Red => bail!(
+                BatchState::Red => Err(CoordinationError::Conflict(format!(
                     "staged batch {} is red and never reached main; record its follow-ups, re-stage it and integrate the members again",
                     self.id
-                ),
-                state => bail!(
+                ))),
+                state => Err(CoordinationError::Conflict(format!(
                     "staged batch {} is {state}; its tickets complete only after main is promoted to it",
                     self.id
-                ),
+                ))),
             };
         }
         match self.state {
             BatchState::Green => Ok(()),
-            BatchState::Red => {
-                ensure!(
-                    self.attributed && !self.failures.is_empty(),
-                    "batch {} is red; run CI failure attribution and record a follow-up for each failure with batch-follow-ups before completing its tickets",
-                    self.id
-                );
-                Ok(())
-            }
-            state => bail!(
+            BatchState::Red if self.attributed && !self.failures.is_empty() => Ok(()),
+            BatchState::Red => Err(CoordinationError::Conflict(format!(
+                "batch {} is red; run CI failure attribution and record a follow-up for each failure with batch-follow-ups before completing its tickets",
+                self.id
+            ))),
+            state => Err(CoordinationError::Conflict(format!(
                 "batch {} is {state}; its tickets complete only after its CI result",
                 self.id
-            ),
+            ))),
         }
     }
 }
@@ -517,25 +513,44 @@ enum BatchLedgerFormatError {
     UnexpectedStaging(u32),
 }
 
+impl From<BatchLedgerFormatError> for CoordinationError {
+    fn from(error: BatchLedgerFormatError) -> Self {
+        let message = error.to_string();
+        match error {
+            BatchLedgerFormatError::UnsupportedVersion(_) => Self::UnsupportedVersion(message),
+            BatchLedgerFormatError::Decode(_) | BatchLedgerFormatError::UnexpectedStaging(_) => {
+                Self::Corrupt(message)
+            }
+        }
+    }
+}
+
 impl Coordinator {
     fn ledger_path(&self) -> PathBuf {
         self.directory.join(LEDGER_FILE)
     }
 
-    fn read_ledger(path: &Path) -> Result<BatchLedger> {
+    fn read_ledger(
+        path: &Path,
+        map_format: fn(BatchLedgerFormatError) -> CoordinationError,
+    ) -> Result<BatchLedger, CoordinationError> {
         let ledger = match fs::read(path) {
             Ok(bytes) => serde_json::from_slice::<BatchLedger>(&bytes)
-                .map_err(|error| BatchLedgerFormatError::Decode(error.to_string()))?,
+                .map_err(|error| map_format(BatchLedgerFormatError::Decode(error.to_string())))?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(BatchLedger::default());
             }
             Err(error) => return Err(error.into()),
         };
         if !(LEDGER_VERSION_UNSTAGED..=LEDGER_VERSION).contains(&ledger.version) {
-            return Err(BatchLedgerFormatError::UnsupportedVersion(ledger.version).into());
+            return Err(map_format(BatchLedgerFormatError::UnsupportedVersion(
+                ledger.version,
+            )));
         }
         if ledger.version < LEDGER_VERSION && ledger.batches.values().any(|b| b.staging.is_some()) {
-            return Err(BatchLedgerFormatError::UnexpectedStaging(ledger.version).into());
+            return Err(map_format(BatchLedgerFormatError::UnexpectedStaging(
+                ledger.version,
+            )));
         }
         Ok(ledger)
     }
@@ -544,30 +559,40 @@ impl Coordinator {
     /// when it changed, so serial pools never create it.
     pub(super) fn change_batches<T>(
         &self,
-        update: impl FnOnce(&mut State, &mut BatchLedger) -> Result<T>,
-    ) -> Result<T> {
+        update: impl FnOnce(&mut State, &mut BatchLedger) -> Result<T, CoordinationError>,
+    ) -> Result<T, CoordinationError> {
+        self.change_batch_transaction(update, Self::batch_format_conflict)
+    }
+
+    /// Keep the established Worker snapshot and ordinary batch refusal. Explicit
+    /// recovery gives operators a more specific decode or upgrade code.
+    fn batch_format_conflict(error: BatchLedgerFormatError) -> CoordinationError {
+        CoordinationError::Conflict(error.to_string())
+    }
+
+    fn change_batch_transaction<T>(
+        &self,
+        update: impl FnOnce(&mut State, &mut BatchLedger) -> Result<T, CoordinationError>,
+        map_format: fn(BatchLedgerFormatError) -> CoordinationError,
+    ) -> Result<T, CoordinationError> {
         let path = self.ledger_path();
-        self.change(|state| {
-            let mut ledger = Self::read_ledger(&path)?;
+        self.change_transaction(|state| {
+            let mut ledger = Self::read_ledger(&path, map_format)?;
             let before = ledger.clone();
             let result = update(state, &mut ledger)?;
             if ledger != before {
-                let mut temporary = tempfile::NamedTempFile::new_in(&self.directory)?;
-                serde_json::to_writer_pretty(&mut temporary, &ledger)?;
-                temporary.write_all(b"\n")?;
-                temporary.as_file().sync_all()?;
-                hotsheet_sync::files::persist(temporary, &path)?;
+                self.persist_pool_json(&ledger, &path)?;
             }
             Ok(result)
         })
     }
 
     /// The batch ledger, or `None` when no batch was ever opened in this pool.
-    pub fn batch_ledger(&self) -> Result<Option<BatchLedger>> {
+    pub fn batch_ledger(&self) -> Result<Option<BatchLedger>, CoordinationError> {
         let path = self.ledger_path();
-        self.change(|_| {
+        self.change_transaction(|_| {
             if path.exists() {
-                Ok(Some(Self::read_ledger(&path)?))
+                Ok(Some(Self::read_ledger(&path, Self::batch_format_conflict)?))
             } else {
                 Ok(None)
             }
@@ -609,14 +634,16 @@ impl Coordinator {
         id: &str,
         generation: &str,
         now: i64,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         Self::integrator(state, id, generation, now)?;
         let strategy = Self::active_strategy(state);
-        ensure!(
-            strategy.rules().batch_integration,
-            "batch integration requires an integrator session registered with the batch strategy; this session runs {strategy}"
-        );
-        Ok(())
+        if strategy.rules().batch_integration {
+            Ok(())
+        } else {
+            Err(CoordinationError::Conflict(format!(
+                "batch integration requires an integrator session registered with the batch strategy; this session runs {strategy}"
+            )))
+        }
     }
 
     pub(super) fn move_member(
@@ -625,20 +652,19 @@ impl Coordinator {
         assignment: &str,
         from: Phase,
         to: Phase,
-    ) -> Result<()> {
-        let a = state
-            .assignments
-            .get_mut(assignment)
-            .ok_or_else(|| anyhow::anyhow!("unknown assignment {assignment}"))?;
+    ) -> Result<(), CoordinationError> {
+        let a = state.assignments.get_mut(assignment).ok_or_else(|| {
+            CoordinationError::Conflict(format!("unknown assignment {assignment}"))
+        })?;
         if a.phase == to {
             return Ok(());
         }
-        ensure!(
-            a.phase == from,
-            "batch member {assignment} is {:?}, not {:?}",
-            a.phase,
-            from
-        );
+        if a.phase != from {
+            return Err(CoordinationError::Conflict(format!(
+                "batch member {assignment} is {:?}, not {:?}",
+                a.phase, from
+            )));
+        }
         a.phase = to;
         a.record_transition(
             to.into(),
@@ -646,7 +672,7 @@ impl Coordinator {
             Role::Integrator,
             integrator,
         )
-        .map_err(Into::into)
+        .map_err(|error| CoordinationError::Conflict(error.to_string()))
     }
 
     /// Open a batch: every member moves from handoff to integrating atomically. Refused
@@ -661,7 +687,7 @@ impl Coordinator {
         batch_id: &str,
         members: Vec<(String, Vec<String>)>,
         limits: CircuitBreaker,
-    ) -> Result<BatchManifest> {
+    ) -> Result<BatchManifest, CoordinationError> {
         self.batch_open_unit(integrator, generation, now, batch_id, members, limits, None)
     }
 
@@ -677,26 +703,32 @@ impl Coordinator {
         members: Vec<(String, Vec<String>)>,
         limits: CircuitBreaker,
         staging: Option<super::batch_staged::StagingOpen>,
-    ) -> Result<BatchManifest> {
+    ) -> Result<BatchManifest, CoordinationError> {
         valid_id("batch id", batch_id)?;
-        ensure!(!members.is_empty(), "a batch needs at least one handoff");
+        if members.is_empty() {
+            return Err(CoordinationError::Conflict(
+                "a batch needs at least one handoff".into(),
+            ));
+        }
         let outcome = self.change_batches(|state, ledger| {
             Self::batch_integrator(state, integrator, generation, now)?;
             let staged = Self::active_strategy(state).rules().staged_integration;
-            ensure!(
+            ensure_coordination!(
                 staged == staging.is_some(),
-                "{}",
-                if staged {
+                CoordinationError::Conflict(if staged {
                     "a ci-staged batch needs its staging branch and remote main base"
                 } else {
                     "only a ci-staged integrator stages a batch"
                 }
+                .into())
             );
             let requested: Vec<&str> = members.iter().map(|(a, _)| a.as_str()).collect();
             if let Some(existing) = ledger.batches.get(batch_id) {
-                ensure!(
+                ensure_coordination!(
                     existing.state == BatchState::Integrating && existing.assignments() == requested,
-                    "batch id {batch_id} already records a different or later batch"
+                    CoordinationError::Conflict(format!(
+                        "batch id {batch_id} already records a different or later batch"
+                    ))
                 );
                 for member in &requested {
                     Self::move_member(state, integrator, member, Phase::Handoff, Phase::Integrating)?;
@@ -704,17 +736,18 @@ impl Coordinator {
                 return Ok(Ok(existing.clone()));
             }
             if let Some(reason) = ledger.breaker.evaluate(now, limits) {
+                // Persist a newly discovered trip before reporting the refusal.
                 return Ok(Err(reason));
             }
             if let Some(trip) = &ledger.breaker.tripped {
                 return Ok(Err(trip.reason.clone()));
             }
             if let Some(open) = ledger.open_batch_for(staged) {
-                bail!(
+                return Err(CoordinationError::Conflict(format!(
                     "batch {} is {}; record its push or abort it before opening another",
                     open.id,
                     open.state
-                );
+                )));
             }
             // HS2-GT57BQ: stack on the newest staged tip, never over a red batch or a held
             // suspect.
@@ -723,16 +756,18 @@ impl Coordinator {
                 .map(|open| Self::staged_open_rule(ledger, &requested, open))
                 .transpose()?;
             let distinct: BTreeSet<&str> = requested.iter().copied().collect();
-            ensure!(
+            ensure_coordination!(
                 distinct.len() == requested.len(),
-                "a batch lists each handoff once"
+                CoordinationError::Conflict("a batch lists each handoff once".into())
             );
-            ensure!(
+            ensure_coordination!(
                 !state.assignments.values().any(|a| matches!(
                     a.phase,
                     Phase::Integrating | Phase::Verifying | Phase::SuspendedIntegration
                 )),
-                "another ticket is integrating or verifying; finish it before opening a batch"
+                CoordinationError::Conflict(
+                    "another ticket is integrating or verifying; finish it before opening a batch".into()
+                )
             );
             // HS2-CK4S3F: a batch member is integrated, so provisional work passes the same
             // integration rule as `mark --phase integrating`. A pool without a speculation
@@ -747,26 +782,30 @@ impl Coordinator {
                 let a = state
                     .assignments
                     .get(assignment)
-                    .ok_or_else(|| anyhow::anyhow!("unknown assignment {assignment}"))?;
-                ensure!(
+                    .ok_or_else(|| CoordinationError::Conflict(format!("unknown assignment {assignment}")))?;
+                ensure_coordination!(
                     a.phase == Phase::Handoff && !a.returned_for_review(),
-                    "batch member {assignment} must be a ready handoff"
+                    CoordinationError::Conflict(format!(
+                        "batch member {assignment} must be a ready handoff"
+                    ))
                 );
                 let Some(HandoffEvidence::Code { commit }) = &a.handoff else {
-                    bail!("batch member {assignment} is not a code handoff");
+                    return Err(CoordinationError::Conflict(format!(
+                        "batch member {assignment} is not a code handoff"
+                    )));
                 };
-                ensure!(
+                ensure_coordination!(
                     !paths.is_empty(),
-                    "batch member {assignment} changes no paths"
+                    CoordinationError::Conflict(format!("batch member {assignment} changes no paths"))
                 );
                 if let Some(other) = tickets
                     .iter()
                     .find(|t: &&BatchTicket| paths_overlap(&t.paths, paths))
                 {
-                    bail!(
+                    return Err(CoordinationError::Conflict(format!(
                         "batch members {} and {assignment} change overlapping paths; integrate one in a later batch",
                         other.assignment
-                    );
+                    )));
                 }
                 tickets.push(BatchTicket {
                     assignment: assignment.clone(),
@@ -804,9 +843,9 @@ impl Coordinator {
             Ok(Ok(manifest))
         })?;
         outcome.map_err(|reason| {
-            anyhow::anyhow!(
+            CoordinationError::Conflict(format!(
                 "the batch circuit breaker is tripped ({reason}); integrate serially until main is green, then run batch-recover"
-            )
+            ))
         })
     }
 
@@ -819,23 +858,26 @@ impl Coordinator {
         now: i64,
         batch_id: &str,
         reason: &str,
-    ) -> Result<BatchManifest> {
+    ) -> Result<BatchManifest, CoordinationError> {
         let reason = reason.trim();
-        ensure!(
-            !reason.is_empty() && reason.chars().count() <= MAX_REASON_CHARS,
-            "an abort reason of 1-{MAX_REASON_CHARS} characters is required"
-        );
+        if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+            return Err(CoordinationError::Conflict(format!(
+                "an abort reason of 1-{MAX_REASON_CHARS} characters is required"
+            )));
+        }
         self.change_batches(|state, ledger| {
             Self::integrator(state, integrator, generation, now)?;
             let batch = ledger
                 .batches
                 .get_mut(batch_id)
-                .ok_or_else(|| anyhow::anyhow!("unknown batch {batch_id}"))?;
+                .ok_or_else(|| CoordinationError::Conflict(format!("unknown batch {batch_id}")))?;
             match batch.state {
                 BatchState::Aborted => {
-                    ensure!(
+                    ensure_coordination!(
                         batch.abort_reason.as_deref() == Some(reason),
-                        "batch {batch_id} was already aborted for another reason"
+                        CoordinationError::Conflict(format!(
+                            "batch {batch_id} was already aborted for another reason"
+                        ))
                     );
                 }
                 BatchState::Integrating => {
@@ -844,7 +886,9 @@ impl Coordinator {
                     batch.concluded_at = Some(now);
                 }
                 state => {
-                    bail!("batch {batch_id} is {state}; only an unpushed batch can be aborted")
+                    return Err(CoordinationError::Conflict(format!(
+                        "batch {batch_id} is {state}; only an unpushed batch can be aborted"
+                    )));
                 }
             }
             let members: Vec<String> = batch.tickets.iter().map(|t| t.assignment.clone()).collect();
@@ -874,50 +918,58 @@ impl Coordinator {
         main_commit: &str,
         shipping: BTreeMap<String, Vec<String>>,
         smoke_checks: Vec<String>,
-    ) -> Result<BatchManifest> {
-        ensure!(
-            valid_full_sha(main_commit),
-            "the batch main commit must be a full SHA"
-        );
-        ensure!(
-            !smoke_checks.is_empty() && smoke_checks.iter().all(|c| !c.trim().is_empty()),
-            "record the smoke checks that passed"
-        );
-        ensure!(
-            shipping
-                .values()
-                .all(|shas| !shas.is_empty() && shas.iter().all(|s| valid_full_sha(s))),
-            "each member needs full shipping commit SHAs"
-        );
+    ) -> Result<BatchManifest, CoordinationError> {
+        if !valid_full_sha(main_commit) {
+            return Err(CoordinationError::Conflict(
+                "the batch main commit must be a full SHA".into(),
+            ));
+        }
+        if smoke_checks.is_empty() || smoke_checks.iter().any(|c| c.trim().is_empty()) {
+            return Err(CoordinationError::Conflict(
+                "record the smoke checks that passed".into(),
+            ));
+        }
+        if shipping
+            .values()
+            .any(|shas| shas.is_empty() || shas.iter().any(|sha| !valid_full_sha(sha)))
+        {
+            return Err(CoordinationError::Conflict(
+                "each member needs full shipping commit SHAs".into(),
+            ));
+        }
         self.change_batches(|state, ledger| {
             Self::batch_integrator(state, integrator, generation, now)?;
             let batch = ledger
                 .batches
                 .get_mut(batch_id)
-                .ok_or_else(|| anyhow::anyhow!("unknown batch {batch_id}"))?;
-            ensure!(
+                .ok_or_else(|| CoordinationError::Conflict(format!("unknown batch {batch_id}")))?;
+            ensure_coordination!(
                 batch.staging.is_none(),
-                "batch {batch_id} is staged; record its integration-branch push with batch-staged"
+                CoordinationError::Conflict(format!(
+                    "batch {batch_id} is staged; record its integration-branch push with batch-staged"
+                ))
             );
             let members: BTreeSet<&str> = batch
                 .tickets
                 .iter()
                 .map(|t| t.assignment.as_str())
                 .collect();
-            ensure!(
+            ensure_coordination!(
                 shipping.keys().map(String::as_str).collect::<BTreeSet<_>>() == members,
-                "record shipping commits for exactly the batch members"
+                CoordinationError::Conflict("record shipping commits for exactly the batch members".into())
             );
             match batch.state {
                 BatchState::Ci => {
-                    ensure!(
+                    ensure_coordination!(
                         batch.main_commit.as_deref() == Some(main_commit)
                             && batch.smoke_checks == smoke_checks
                             && batch
                                 .tickets
                                 .iter()
                                 .all(|t| shipping.get(&t.assignment) == Some(&t.shipping_commits)),
-                        "batch {batch_id} already recorded a different push"
+                        CoordinationError::Conflict(format!(
+                            "batch {batch_id} already recorded a different push"
+                        ))
                     );
                 }
                 BatchState::Integrating => {
@@ -929,7 +981,11 @@ impl Coordinator {
                     batch.pushed_at = Some(now);
                     batch.state = BatchState::Ci;
                 }
-                state => bail!("batch {batch_id} is {state}; only an integrating batch is pushed"),
+                state => {
+                    return Err(CoordinationError::Conflict(format!(
+                        "batch {batch_id} is {state}; only an integrating batch is pushed"
+                    )));
+                }
             }
             let batch = batch.clone();
             for member in batch.assignments() {
@@ -952,7 +1008,7 @@ impl Coordinator {
         run: &str,
         conclusion: BatchConclusion,
         limits: CircuitBreaker,
-    ) -> Result<BatchResultReport> {
+    ) -> Result<BatchResultReport, CoordinationError> {
         valid_id("CI run id", run)?;
         self.change_batches(|state, ledger| {
             Self::integrator(state, integrator, generation, now)?;
@@ -968,7 +1024,7 @@ impl Coordinator {
             let batch = ledger
                 .batches
                 .get_mut(batch_id)
-                .ok_or_else(|| anyhow::anyhow!("unknown batch {batch_id}"))?;
+                .ok_or_else(|| CoordinationError::Conflict(format!("unknown batch {batch_id}")))?;
             let main_commit = batch.main_commit.clone().unwrap_or_default();
             let target = match conclusion {
                 BatchConclusion::Success => BatchState::Green,
@@ -980,9 +1036,11 @@ impl Coordinator {
             } else {
                 match (batch.state, target) {
                     (BatchState::Ci, _) | (BatchState::Red, BatchState::Green) => {}
-                    (state, _) => bail!(
-                        "batch {batch_id} is {state}; record a CI result only for a pushed batch"
-                    ),
+                    (state, _) => {
+                        return Err(CoordinationError::Conflict(format!(
+                            "batch {batch_id} is {state}; record a CI result only for a pushed batch"
+                        )));
+                    }
                 }
                 batch.state = target;
                 batch.run = Some(run.to_owned());
@@ -1018,37 +1076,42 @@ impl Coordinator {
         now: i64,
         batch_id: &str,
         failures: Vec<BatchFailure>,
-    ) -> Result<BatchManifest> {
-        ensure!(
-            !failures.is_empty(),
-            "record at least one failure follow-up"
-        );
+    ) -> Result<BatchManifest, CoordinationError> {
+        if failures.is_empty() {
+            return Err(CoordinationError::Conflict(
+                "record at least one failure follow-up".into(),
+            ));
+        }
         for failure in &failures {
             valid_id("failure key", &failure.key)?;
-            ensure!(
-                !failure.follow_up.trim().is_empty(),
-                "failure {} needs a follow-up ticket",
-                failure.key
-            );
+            if failure.follow_up.trim().is_empty() {
+                return Err(CoordinationError::Conflict(format!(
+                    "failure {} needs a follow-up ticket",
+                    failure.key
+                )));
+            }
         }
         self.change_batches(|state, ledger| {
             Self::integrator(state, integrator, generation, now)?;
             let batch = ledger
                 .batches
                 .get_mut(batch_id)
-                .ok_or_else(|| anyhow::anyhow!("unknown batch {batch_id}"))?;
-            ensure!(
+                .ok_or_else(|| CoordinationError::Conflict(format!("unknown batch {batch_id}")))?;
+            ensure_coordination!(
                 batch.state == BatchState::Red,
-                "batch {batch_id} is {}; follow-ups record a red batch's failures",
-                batch.state
+                CoordinationError::Conflict(format!(
+                    "batch {batch_id} is {}; follow-ups record a red batch's failures",
+                    batch.state
+                ))
             );
             for failure in failures {
                 if let Some(known) = batch.failures.iter_mut().find(|f| f.key == failure.key) {
-                    ensure!(
+                    ensure_coordination!(
                         known.follow_up == failure.follow_up,
-                        "failure {} already has follow-up {}",
-                        failure.key,
-                        known.follow_up
+                        CoordinationError::Conflict(format!(
+                            "failure {} already has follow-up {}",
+                            failure.key, known.follow_up
+                        ))
                     );
                     for suspect in failure.suspects {
                         if !known.suspects.contains(&suspect) {
@@ -1083,30 +1146,26 @@ impl Coordinator {
                 "recovery requires the green run's full main SHA".into(),
             ));
         }
-        self.change_batches(|state, ledger| {
-            Self::integrator(state, integrator, generation, now)?;
-            if ledger.breaker.tripped.is_none() {
-                ensure!(
-                    ledger
+        self.change_batch_transaction(
+            |state, ledger| {
+                Self::integrator(state, integrator, generation, now)?;
+                if ledger.breaker.tripped.is_none() {
+                    if !ledger
                         .breaker
                         .recovered
                         .as_ref()
-                        .is_some_and(|r| r.run == run && r.main_commit == main_commit),
-                    CoordinationError::Conflict("the batch circuit breaker is not tripped".into())
-                );
-                return Ok(ledger.breaker.clone());
-            }
-            ledger.breaker.record_green(now, run, main_commit);
-            Ok(ledger.breaker.clone())
-        })
-        .map_err(
-            |error| match error.downcast_ref::<BatchLedgerFormatError>() {
-                Some(BatchLedgerFormatError::UnsupportedVersion(_)) => {
-                    CoordinationError::UnsupportedVersion(error.to_string())
+                        .is_some_and(|r| r.run == run && r.main_commit == main_commit)
+                    {
+                        return Err(CoordinationError::Conflict(
+                            "the batch circuit breaker is not tripped".into(),
+                        ));
+                    }
+                    return Ok(ledger.breaker.clone());
                 }
-                Some(_) => CoordinationError::Corrupt(error.to_string()),
-                None => error.into(),
+                ledger.breaker.record_green(now, run, main_commit);
+                Ok(ledger.breaker.clone())
             },
+            CoordinationError::from,
         )
     }
 
@@ -1116,7 +1175,7 @@ impl Coordinator {
         id: &str,
         from: Phase,
         to: Phase,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         let Some(batch) = ledger.batch_of(id) else {
             return Ok(());
         };
@@ -1125,10 +1184,12 @@ impl Coordinator {
         }
         match to {
             Phase::Done => batch.completable(),
-            Phase::Integrating | Phase::Ci | Phase::Handoff | Phase::SuspendedIntegration => bail!(
-                "assignment {id} belongs to batch {}; batch members move with batch-open, batch-abort and batch-pushed",
-                batch.id
-            ),
+            Phase::Integrating | Phase::Ci | Phase::Handoff | Phase::SuspendedIntegration => {
+                Err(CoordinationError::Conflict(format!(
+                    "assignment {id} belongs to batch {}; batch members move with batch-open, batch-abort and batch-pushed",
+                    batch.id
+                )))
+            }
             _ => Ok(()),
         }
     }

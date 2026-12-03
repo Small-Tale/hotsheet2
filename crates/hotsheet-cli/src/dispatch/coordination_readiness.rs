@@ -609,6 +609,7 @@ fn record_mailbox(
             note_id.to_string(),
         ),
     }
+    .map_err(anyhow::Error::from)
 }
 
 fn handoff_note(assignment: &str, evidence: &Evidence, marker: &str) -> String {

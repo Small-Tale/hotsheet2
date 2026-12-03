@@ -20,7 +20,6 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use anyhow::{bail, ensure};
 use hotsheet_ticketing::provisional::{
     GateObservation, GateResult, IntegrationRule, ProvisionalBase, explain_base,
 };
@@ -408,48 +407,53 @@ pub struct Rebase {
     pub base: Option<String>,
 }
 
-fn valid_commit(commit: &str) -> Result<String> {
-    ensure!(
-        super::valid_full_sha(commit),
-        "a gate or base commit must be a full 40-character SHA"
-    );
-    Ok(commit.to_ascii_lowercase())
+fn valid_commit(commit: &str) -> Result<String, CoordinationError> {
+    if super::valid_full_sha(commit) {
+        Ok(commit.to_ascii_lowercase())
+    } else {
+        Err(CoordinationError::Conflict(
+            "a gate or base commit must be a full 40-character SHA".into(),
+        ))
+    }
 }
 
-fn valid_run(run: Option<&str>) -> Result<Option<String>> {
+fn valid_run(run: Option<&str>) -> Result<Option<String>, CoordinationError> {
     match run.map(str::trim) {
         None | Some("") => Ok(None),
-        Some(run) => {
-            ensure!(
-                run.chars().count() <= MAX_RUN_CHARS
-                    && run
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':')),
-                "run must be a provider run identifier"
-            );
+        Some(run)
+            if run.chars().count() <= MAX_RUN_CHARS
+                && run
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':')) =>
+        {
             Ok(Some(run.to_owned()))
         }
+        Some(_) => Err(CoordinationError::Conflict(
+            "run must be a provider run identifier".into(),
+        )),
     }
 }
 
 impl SpeculationLedger {
     /// Record a provisional reservation. A replay keeps the existing record, so readings
     /// applied since the first write are never rolled back.
-    pub fn record(&mut self, record: SpeculativeRecord, now: i64) -> Result<()> {
-        ensure!(
-            !record.gates.is_empty(),
-            "a provisional assignment names at least one pending gate"
-        );
+    pub fn record(&mut self, record: SpeculativeRecord, now: i64) -> Result<(), CoordinationError> {
+        if record.gates.is_empty() {
+            return Err(CoordinationError::Conflict(
+                "a provisional assignment names at least one pending gate".into(),
+            ));
+        }
         valid_commit(&record.base)?;
         for gate in &record.gates {
             valid_commit(&gate.commit)?;
         }
         if let Some(existing) = self.records.get(&record.assignment) {
-            ensure!(
-                existing.ticket == record.ticket && existing.worker == record.worker,
-                "assignment {} already has a different provisional record",
-                record.assignment
-            );
+            if existing.ticket != record.ticket || existing.worker != record.worker {
+                return Err(CoordinationError::Conflict(format!(
+                    "assignment {} already has a different provisional record",
+                    record.assignment
+                )));
+            }
         } else {
             let mut record = record;
             record.state = SpeculationState::Provisional;
@@ -472,7 +476,7 @@ impl SpeculationLedger {
         observation: &GateObservation,
         now: i64,
         integrated: &dyn Fn(&str) -> bool,
-    ) -> Result<Vec<SpeculationChange>> {
+    ) -> Result<Vec<SpeculationChange>, CoordinationError> {
         self.apply_matching(commit, None, observation, now, integrated, &|_| true)
     }
 
@@ -484,7 +488,7 @@ impl SpeculationLedger {
         now: i64,
         integrated: &dyn Fn(&str) -> bool,
         applies: &dyn Fn(&str) -> bool,
-    ) -> Result<Vec<SpeculationChange>> {
+    ) -> Result<Vec<SpeculationChange>, CoordinationError> {
         self.apply_matching(commit, Some(basis), observation, now, integrated, applies)
     }
 
@@ -496,7 +500,7 @@ impl SpeculationLedger {
         now: i64,
         integrated: &dyn Fn(&str) -> bool,
         applies: &dyn Fn(&str) -> bool,
-    ) -> Result<Vec<SpeculationChange>> {
+    ) -> Result<Vec<SpeculationChange>, CoordinationError> {
         let commit = valid_commit(commit)?;
         let run = valid_run(observation.run.as_deref())?;
         let mut changes = Vec::new();
@@ -632,7 +636,7 @@ impl SpeculationLedger {
         landed: bool,
         now: i64,
         actor: Option<&str>,
-    ) -> Result<SpeculativeRecord> {
+    ) -> Result<SpeculativeRecord, CoordinationError> {
         self.rebase_matching(assignment, rebase, None, landed, now, actor)
     }
 
@@ -643,7 +647,7 @@ impl SpeculationLedger {
         basis: &QualifiedGateBasis,
         landed: bool,
         now: i64,
-    ) -> Result<SpeculativeRecord> {
+    ) -> Result<SpeculativeRecord, CoordinationError> {
         self.rebase_matching(assignment, rebase, Some(basis), landed, now, None)
     }
 
@@ -655,46 +659,53 @@ impl SpeculationLedger {
         landed: bool,
         now: i64,
         actor: Option<&str>,
-    ) -> Result<SpeculativeRecord> {
+    ) -> Result<SpeculativeRecord, CoordinationError> {
         let replaces = valid_commit(&rebase.replaces)?;
         let gate_commit = valid_commit(&rebase.gate_commit)?;
         let base = rebase.base.as_deref().map(valid_commit).transpose()?;
         let gate = &rebase.gate;
         let run = valid_run(gate.run.as_deref())?;
-        let record = self
-            .records
-            .get_mut(assignment)
-            .ok_or_else(|| anyhow::anyhow!("assignment {assignment} has no provisional record"))?;
-        ensure!(
-            basis.is_none()
-                || record
-                    .gates
-                    .iter()
-                    .all(|gate| gate.qualified_basis.is_some()),
-            "assignment {assignment} needs its qualified gate bases verified before rebasing"
-        );
+        let record = self.records.get_mut(assignment).ok_or_else(|| {
+            CoordinationError::Conflict(format!(
+                "assignment {assignment} has no provisional record"
+            ))
+        })?;
+        if basis.is_some()
+            && record
+                .gates
+                .iter()
+                .any(|gate| gate.qualified_basis.is_none())
+        {
+            return Err(CoordinationError::Conflict(format!(
+                "assignment {assignment} needs its qualified gate bases verified before rebasing"
+            )));
+        }
         let replayed = record.gates.iter().any(|g| g.matches(&gate_commit, basis))
             && !record.gates.iter().any(|g| g.matches(&replaces, basis))
             && base.as_ref().is_none_or(|base| *base == record.base);
         if replayed {
             return Ok(record.clone());
         }
-        ensure!(
-            record.state != SpeculationState::Reopened,
-            "assignment {assignment} was reopened; assign its ticket again instead of rebasing"
-        );
-        ensure!(
-            replaces != gate_commit,
-            "the repaired gate commit must differ from the one it replaces"
-        );
-        ensure!(
-            landed || base.is_some(),
-            "work that is still on its branch must name the base it was rebased onto"
-        );
-        ensure!(
-            !matches!(gate.result, GateResult::Red),
-            "the replacing gate is red; repair it first"
-        );
+        if record.state == SpeculationState::Reopened {
+            return Err(CoordinationError::Conflict(format!(
+                "assignment {assignment} was reopened; assign its ticket again instead of rebasing"
+            )));
+        }
+        if replaces == gate_commit {
+            return Err(CoordinationError::Conflict(
+                "the repaired gate commit must differ from the one it replaces".into(),
+            ));
+        }
+        if !landed && base.is_none() {
+            return Err(CoordinationError::Conflict(
+                "work that is still on its branch must name the base it was rebased onto".into(),
+            ));
+        }
+        if gate.result == GateResult::Red {
+            return Err(CoordinationError::Conflict(
+                "the replacing gate is red; repair it first".into(),
+            ));
+        }
         let mut slots: Vec<_> = record
             .gates
             .iter_mut()
@@ -703,14 +714,16 @@ impl SpeculationLedger {
         if basis.is_none() {
             slots.truncate(1);
         }
-        ensure!(
-            !slots.is_empty(),
-            "assignment {assignment} does not depend on gate commit {replaces}"
-        );
-        ensure!(
-            slots.iter().all(|slot| slot.result != GateResult::Green),
-            "gate commit {replaces} is green; there is nothing to rebase"
-        );
+        if slots.is_empty() {
+            return Err(CoordinationError::Conflict(format!(
+                "assignment {assignment} does not depend on gate commit {replaces}"
+            )));
+        }
+        if slots.iter().any(|slot| slot.result == GateResult::Green) {
+            return Err(CoordinationError::Conflict(format!(
+                "gate commit {replaces} is green; there is nothing to rebase"
+            )));
+        }
         for slot in slots {
             slot.commit = gate_commit.clone();
             slot.result = gate.result;
@@ -741,23 +754,26 @@ impl SpeculationLedger {
         reason: &str,
         now: i64,
         actor: Option<&str>,
-    ) -> Result<SpeculativeRecord> {
+    ) -> Result<SpeculativeRecord, CoordinationError> {
         let reason = reason.trim();
-        ensure!(
-            !reason.is_empty() && reason.chars().count() <= MAX_REASON_CHARS,
-            "a reopen needs a reason of at most {MAX_REASON_CHARS} characters"
-        );
-        let record = self
-            .records
-            .get_mut(assignment)
-            .ok_or_else(|| anyhow::anyhow!("assignment {assignment} has no provisional record"))?;
+        if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+            return Err(CoordinationError::Conflict(format!(
+                "a reopen needs a reason of at most {MAX_REASON_CHARS} characters"
+            )));
+        }
+        let record = self.records.get_mut(assignment).ok_or_else(|| {
+            CoordinationError::Conflict(format!(
+                "assignment {assignment} has no provisional record"
+            ))
+        })?;
         if record.state == SpeculationState::Reopened {
             return Ok(record.clone());
         }
-        ensure!(
-            record.state != SpeculationState::Confirmed,
-            "assignment {assignment} is confirmed; a confirmed base cannot invalidate it"
-        );
+        if record.state == SpeculationState::Confirmed {
+            return Err(CoordinationError::Conflict(format!(
+                "assignment {assignment} is confirmed; a confirmed base cannot invalidate it"
+            )));
+        }
         record.state = SpeculationState::Reopened;
         record.reopen_reason = Some(reason.to_owned());
         record.event(now, SpeculationEventKind::Reopened, None, actor);
@@ -765,26 +781,28 @@ impl SpeculationLedger {
     }
 
     /// Whether this work may enter integration now.
-    pub fn integration_rule(&self, assignment: &str) -> Result<()> {
+    pub fn integration_rule(&self, assignment: &str) -> Result<(), CoordinationError> {
         let Some(record) = self.records.get(assignment) else {
             return Ok(());
         };
         match (record.state, record.integration) {
             (SpeculationState::Confirmed, _) => Ok(()),
-            (SpeculationState::Reopened, _) => bail!(
+            (SpeculationState::Reopened, _) => Err(CoordinationError::Conflict(format!(
                 "{} was reopened after its base gate failed; it cannot be integrated from this assignment",
                 record.slug
-            ),
-            (SpeculationState::AtRisk, _) => bail!(
+            ))),
+            (SpeculationState::AtRisk, _) => Err(CoordinationError::Conflict(format!(
                 "{} is at risk ({}); rebase it onto the fix and rerun its affected gates before integrating",
                 record.slug,
                 record.explain()
-            ),
-            (SpeculationState::Provisional, IntegrationRule::Parked) => bail!(
-                "{} stays parked on its branch until its base gate is green ({})",
-                record.slug,
-                record.explain()
-            ),
+            ))),
+            (SpeculationState::Provisional, IntegrationRule::Parked) => {
+                Err(CoordinationError::Conflict(format!(
+                    "{} stays parked on its branch until its base gate is green ({})",
+                    record.slug,
+                    record.explain()
+                )))
+            }
             (SpeculationState::Provisional, IntegrationRule::PushPerTicket) => Ok(()),
         }
     }
@@ -921,9 +939,9 @@ impl SpeculationLedger {
 /// changes and how many times `step` ran, which is one per wake and never per interval.
 pub fn follow<T>(
     timeout: Duration,
-    mut step: impl FnMut() -> Result<(Vec<T>, u64)>,
-    mut wait: impl FnMut(u64, Duration) -> Result<u64>,
-) -> Result<(Vec<T>, u32)> {
+    mut step: impl FnMut() -> Result<(Vec<T>, u64), CoordinationError>,
+    mut wait: impl FnMut(u64, Duration) -> Result<u64, CoordinationError>,
+) -> Result<(Vec<T>, u32), CoordinationError> {
     let deadline = std::time::Instant::now() + timeout;
     let mut reads = 0;
     loop {
@@ -945,20 +963,22 @@ impl Coordinator {
         self.directory.join(LEDGER_FILE)
     }
 
-    pub(super) fn read_speculation(path: &Path) -> Result<SpeculationLedger> {
+    pub(super) fn read_speculation(path: &Path) -> Result<SpeculationLedger, CoordinationError> {
         let ledger = match fs::read(path) {
-            Ok(bytes) => serde_json::from_slice::<SpeculationLedger>(&bytes)
-                .map_err(|error| anyhow::anyhow!("invalid speculation ledger: {error}"))?,
+            Ok(bytes) => serde_json::from_slice::<SpeculationLedger>(&bytes).map_err(|error| {
+                CoordinationError::Conflict(format!("invalid speculation ledger: {error}"))
+            })?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(SpeculationLedger::default());
             }
             Err(error) => return Err(error.into()),
         };
-        ensure!(
-            ledger.version == LEDGER_VERSION,
-            "speculation ledger version {} is not supported by this executable",
-            ledger.version
-        );
+        if ledger.version != LEDGER_VERSION {
+            return Err(CoordinationError::Conflict(format!(
+                "speculation ledger version {} is not supported by this executable",
+                ledger.version
+            )));
+        }
         Ok(ledger)
     }
 
@@ -966,9 +986,9 @@ impl Coordinator {
     /// written only when it changed, so a pool without provisional work never has one.
     pub(super) fn change_speculation<T>(
         &self,
-        update: impl FnOnce(&State, &mut SpeculationLedger) -> Result<T>,
-    ) -> Result<T> {
-        self.change(|state| self.speculation_locked(state, update))
+        update: impl FnOnce(&State, &mut SpeculationLedger) -> Result<T, CoordinationError>,
+    ) -> Result<T, CoordinationError> {
+        self.change_transaction(|state| self.speculation_locked(state, update))
     }
 
     /// Change the speculation ledger while the caller holds the pool lock (inside
@@ -976,24 +996,20 @@ impl Coordinator {
     pub(super) fn speculation_locked<T>(
         &self,
         state: &State,
-        update: impl FnOnce(&State, &mut SpeculationLedger) -> Result<T>,
-    ) -> Result<T> {
+        update: impl FnOnce(&State, &mut SpeculationLedger) -> Result<T, CoordinationError>,
+    ) -> Result<T, CoordinationError> {
         let path = self.speculation_path();
         let mut ledger = Self::read_speculation(&path)?;
         let before = ledger.clone();
         let result = update(state, &mut ledger)?;
         if ledger != before {
-            let mut temporary = tempfile::NamedTempFile::new_in(&self.directory)?;
-            serde_json::to_writer_pretty(&mut temporary, &ledger)?;
-            temporary.write_all(b"\n")?;
-            temporary.as_file().sync_all()?;
-            hotsheet_sync::files::persist(temporary, &path)?;
+            self.persist_pool_json(&ledger, &path)?;
         }
         Ok(result)
     }
 
     /// The ledger, or `None` when this pool never reserved provisional work.
-    pub fn speculation_ledger(&self) -> Result<Option<SpeculationLedger>> {
+    pub fn speculation_ledger(&self) -> Result<Option<SpeculationLedger>, CoordinationError> {
         let path = self.speculation_path();
         if !path.exists() {
             return Ok(None);
@@ -1009,7 +1025,7 @@ impl Coordinator {
         integration: IntegrationRule,
         gates: Vec<PendingGate>,
         now: i64,
-    ) -> Result<SpeculativeRecord> {
+    ) -> Result<SpeculativeRecord, CoordinationError> {
         self.change_speculation(|state, ledger| {
             Self::record_reservation(state, ledger, assignment, depth, integration, gates, now)
         })
@@ -1025,12 +1041,11 @@ impl Coordinator {
         integration: IntegrationRule,
         gates: Vec<PendingGate>,
         now: i64,
-    ) -> Result<SpeculativeRecord> {
+    ) -> Result<SpeculativeRecord, CoordinationError> {
         {
-            let reserved = state
-                .assignments
-                .get(assignment)
-                .ok_or_else(|| anyhow::anyhow!("unknown assignment {assignment}"))?;
+            let reserved = state.assignments.get(assignment).ok_or_else(|| {
+                CoordinationError::Conflict(format!("unknown assignment {assignment}"))
+            })?;
             ledger.record(
                 SpeculativeRecord {
                     assignment: reserved.id.clone(),
@@ -1064,7 +1079,7 @@ impl Coordinator {
         &self,
         readings: &[(String, GateObservation)],
         now: i64,
-    ) -> Result<Vec<SpeculationChange>> {
+    ) -> Result<Vec<SpeculationChange>, CoordinationError> {
         if readings.is_empty() || !self.speculation_path().exists() {
             return Ok(Vec::new());
         }
@@ -1085,7 +1100,7 @@ impl Coordinator {
         rebase: &Rebase,
         now: i64,
         actor: Option<&str>,
-    ) -> Result<SpeculativeRecord> {
+    ) -> Result<SpeculativeRecord, CoordinationError> {
         self.change_speculation(|state, ledger| {
             ledger.rebase(
                 assignment,
@@ -1103,11 +1118,16 @@ impl Coordinator {
         reason: &str,
         now: i64,
         actor: Option<&str>,
-    ) -> Result<SpeculativeRecord> {
+    ) -> Result<SpeculativeRecord, CoordinationError> {
         self.change_speculation(|_, ledger| ledger.reopen(assignment, reason, now, actor))
     }
 
-    pub fn speculation_noted(&self, assignment: &str, gate_commit: &str, run: &str) -> Result<()> {
+    pub fn speculation_noted(
+        &self,
+        assignment: &str,
+        gate_commit: &str,
+        run: &str,
+    ) -> Result<(), CoordinationError> {
         self.change_speculation(|_, ledger| {
             ledger.noted(assignment, gate_commit, run);
             Ok(())
@@ -1116,7 +1136,7 @@ impl Coordinator {
 
     /// The integration rule for provisional work (HS2-2SJPCH). A pool without a ledger,
     /// and an assignment without a record, pass untouched.
-    pub fn speculation_integration_rule(&self, assignment: &str) -> Result<()> {
+    pub fn speculation_integration_rule(&self, assignment: &str) -> Result<(), CoordinationError> {
         match self.speculation_ledger()? {
             Some(ledger) => ledger.integration_rule(assignment),
             None => Ok(()),

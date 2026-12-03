@@ -2508,7 +2508,7 @@ mod core_backend {
                 .checkout_registry
                 .resolve(&decoded)
                 .map_err(checkout_err)?;
-            let failed = |error: anyhow::Error| BackendError {
+            let failed = |error: hotsheet_cli::coordination::CoordinationError| BackendError {
                 status: Some(409),
                 message: error.to_string(),
             };

@@ -5,7 +5,6 @@ use super::*;
 impl Coordinator {
     pub fn snapshot(&self, now: i64) -> Result<Snapshot, CoordinationError> {
         self.snapshot_probed(now, None)
-            .map_err(CoordinationError::from)
     }
 
     /// [`Self::snapshot`] with an injected gate probe for an enabled speculation
@@ -14,7 +13,7 @@ impl Coordinator {
         &self,
         now: i64,
         probe: Option<&dyn super::speculation_runtime::BaseProbe>,
-    ) -> Result<Snapshot> {
+    ) -> Result<Snapshot, CoordinationError> {
         // HS2-26JAEN: the pool, its batch ledger and its speculation ledger are read in
         // one lock session, so a reservation is never seen without its record.
         let (state, ledger, speculation_ledger) = self.change_batches(|state, ledger| {
@@ -64,7 +63,8 @@ impl Coordinator {
             let connection_id = git_connection_id(&store);
             selected_connection = Some(connection_id.clone());
             let now = hotsheet_model::Timestamp::from_datetime(
-                time::OffsetDateTime::from_unix_timestamp(now)?,
+                time::OffsetDateTime::from_unix_timestamp(now)
+                    .map_err(|error| CoordinationError::Conflict(error.to_string()))?,
             );
             let mut tickets = store.list_tickets()?;
             selected_tickets = Some(tickets.clone());
@@ -134,8 +134,10 @@ impl Coordinator {
             hotsheet_ticketing::ProviderConfigRegistry::for_store_in(
                 &self.registry_home,
                 &self.source,
-            )?
-            .load()?,
+            )
+            .map_err(super::source_support::provider_registry_conflict)?
+            .load()
+            .map_err(super::source_support::provider_registry_conflict)?,
             &all_checkouts,
             &self.project_id,
         );
@@ -258,7 +260,8 @@ impl Coordinator {
         // HS2-6WFCZR: preference matches read ticket tags, category and priority, which
         // the queue entries omit, so they are part of the semantic cursor too.
         let claim_now = hotsheet_model::Timestamp::from_datetime(
-            time::OffsetDateTime::from_unix_timestamp(now)?,
+            time::OffsetDateTime::from_unix_timestamp(now)
+                .map_err(|error| CoordinationError::Conflict(error.to_string()))?,
         );
         let facts = selected_connection
             .as_deref()
@@ -324,7 +327,7 @@ impl Coordinator {
         })
     }
 
-    pub(crate) fn state_cursor(state: &State, now: i64) -> Result<String> {
+    pub(crate) fn state_cursor(state: &State, now: i64) -> Result<String, CoordinationError> {
         let mut semantic = state.clone();
         semantic.revision = 0;
         for session in semantic

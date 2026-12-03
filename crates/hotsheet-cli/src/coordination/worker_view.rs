@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use super::contract::{
     CoverageGap, HandoffEvidence, IntegrationSuspension, PlanEvent, PlannedTicket, SourceSupport,
 };
+use super::source_support::provider_registry_conflict;
 use super::{
     Authority, CoordinationError, Coordinator, IntegrationStrategy, Phase, ReturnRoute, Role,
     Snapshot, WorkerMatch, WorkerPreferences,
@@ -489,7 +490,6 @@ impl Coordinator {
         cancelled: Option<&AtomicBool>,
     ) -> Result<Snapshot, CoordinationError> {
         self.watch_worker_snapshot_observed(after, max_wait, cancelled, &mut |_| {})
-            .map_err(CoordinationError::from)
     }
 
     /// The wait loop, reporting each [`WatchStep`] so tests can synchronize on
@@ -500,7 +500,7 @@ impl Coordinator {
         max_wait: Duration,
         cancelled: Option<&AtomicBool>,
         observe: &mut dyn FnMut(WatchStep),
-    ) -> anyhow::Result<Snapshot> {
+    ) -> Result<Snapshot, CoordinationError> {
         let (sender, receiver) = mpsc::channel();
         std::fs::create_dir_all(&self.registry_home)?;
         // HS2-7QPJ05: platform events name canonical paths (`/private/var` on macOS), and
@@ -511,7 +511,8 @@ impl Coordinator {
         let mut settings_directory_watched = settings_directory.is_dir();
         // HS2-7QPJ05: provider configuration is the machine's one registry in the home.
         let providers =
-            hotsheet_ticketing::ProviderConfigRegistry::for_store_in(&registry_home, &self.source)?
+            hotsheet_ticketing::ProviderConfigRegistry::for_store_in(&registry_home, &self.source)
+                .map_err(provider_registry_conflict)?
                 .path()
                 .to_path_buf();
         let providers_directory = providers
@@ -613,13 +614,15 @@ impl Coordinator {
                     }
                     expired.then_some(WatchStep::Rescanned)
                 }
-                Ok(Wake::Event(Err(error))) => anyhow::bail!(CoordinationError::Storage(format!(
-                    "worker view watch failed: {error}"
-                ))),
+                Ok(Wake::Event(Err(error))) => {
+                    return Err(CoordinationError::Storage(format!(
+                        "worker view watch failed: {error}"
+                    )));
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    anyhow::bail!(CoordinationError::Storage(
-                        "worker view watch disconnected; reconnect from cursor".into()
-                    ))
+                    return Err(CoordinationError::Storage(
+                        "worker view watch disconnected; reconnect from cursor".into(),
+                    ));
                 }
             };
             if let Some(step) = read {
@@ -940,6 +943,26 @@ mod tests {
             }
             (snapshot, rest)
         }
+    }
+
+    #[test]
+    fn hs2_r745nb_worker_watcher_preflight_keeps_storage_error() {
+        let (root, mut coordinator) = crate::coordination::tests::fixture();
+        coordinator.registry_home = root.path().join("not-a-directory");
+        std::fs::write(&coordinator.registry_home, b"synthetic file").unwrap();
+        let pool_path = coordinator.directory.join("state.json");
+        let before = std::fs::read(&pool_path).unwrap();
+        let diagnostic = std::fs::create_dir_all(&coordinator.registry_home)
+            .unwrap_err()
+            .to_string();
+
+        let error = coordinator
+            .watch_worker_snapshot("synthetic-cursor", Duration::ZERO)
+            .unwrap_err();
+        assert_eq!(error.code(), "storage");
+        assert_eq!(error.status(), 503);
+        assert_eq!(error.to_string(), diagnostic);
+        assert_eq!(std::fs::read(pool_path).unwrap(), before);
     }
 
     #[test]

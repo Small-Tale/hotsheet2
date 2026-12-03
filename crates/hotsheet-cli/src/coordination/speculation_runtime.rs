@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use anyhow::{bail, ensure};
 use hotsheet_jobs::{CiTarget, CiWatchOptions, GateState, JobStore, TicketLink, gate_of};
 use hotsheet_model::{NoteKind, Status, Ticket, Timestamp, Ulid};
 use hotsheet_ticketing::provisional::{
@@ -293,7 +292,12 @@ fn has_line(ticket: &Ticket, line: &str) -> bool {
         .any(|note| note.text.lines().any(|found| found.trim() == line))
 }
 
-fn add_note(store: &FsStore, id: &Ulid, summary: &str, text: String) -> Result<()> {
+fn add_note(
+    store: &FsStore,
+    id: &Ulid,
+    summary: &str,
+    text: String,
+) -> Result<(), CoordinationError> {
     ops::add_note_with_summary(
         store,
         id,
@@ -302,7 +306,8 @@ fn add_note(store: &FsStore, id: &Ulid, summary: &str, text: String) -> Result<(
         NoteKind::Regular,
         Some(summary.to_owned()),
         text,
-    )?;
+    )
+    .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
     Ok(())
 }
 
@@ -321,7 +326,7 @@ impl Coordinator {
         reservation: &ProvisionalReservation,
         integration: hotsheet_ticketing::provisional::IntegrationRule,
         now: i64,
-    ) -> Result<()> {
+    ) -> Result<(), CoordinationError> {
         self.speculation_locked(state, |state, ledger| {
             Self::record_reservation(
                 state,
@@ -346,7 +351,7 @@ impl Coordinator {
         probe: &dyn GateProbe,
         tickets: &[Ticket],
         ledger: Option<&speculation::SpeculationLedger>,
-    ) -> Result<std::collections::BTreeSet<Ulid>> {
+    ) -> Result<std::collections::BTreeSet<Ulid>, CoordinationError> {
         let mut ready = std::collections::BTreeSet::new();
         if !policy.enabled || ledger.is_some_and(|ledger| !ledger.repair_first().is_empty()) {
             return Ok(ready);
@@ -444,7 +449,7 @@ impl Coordinator {
     /// (the reservation check runs under the ticket transaction and the state lock).
     pub(super) fn speculation_ledger_locked(
         &self,
-    ) -> Result<Option<speculation::SpeculationLedger>> {
+    ) -> Result<Option<speculation::SpeculationLedger>, CoordinationError> {
         let path = self.directory.join(speculation::LEDGER_FILE);
         if !path.exists() {
             return Ok(None);
@@ -463,34 +468,37 @@ impl Coordinator {
         ticket: &Ticket,
         tickets: &[Ticket],
         base: &str,
-    ) -> Result<Option<ProvisionalReservation>> {
+    ) -> Result<Option<ProvisionalReservation>, CoordinationError> {
         let readiness = ticket_readiness(policy, ticket, tickets, probe);
         match readiness.level {
             ReadinessLevel::Confirmed => return Ok(None),
-            ReadinessLevel::Blocked => bail!(
-                "ticket {} is not ready: {}; close the dependency, wait for its pushed CI gate commit, or remove the dependency before assigning it",
-                ticket.slug,
-                readiness.explain()
-            ),
+            ReadinessLevel::Blocked => {
+                return Err(CoordinationError::Conflict(format!(
+                    "ticket {} is not ready: {}; close the dependency, wait for its pushed CI gate commit, or remove the dependency before assigning it",
+                    ticket.slug,
+                    readiness.explain()
+                )));
+            }
             ReadinessLevel::Provisional => {}
         }
         let repairs = self
             .speculation_ledger_locked()?
             .map(|ledger| ledger.repair_first())
             .unwrap_or_default();
-        ensure!(
-            repairs.is_empty(),
-            "a base gate is red; repair {} before reserving new provisional work",
-            repairs.join(", ")
-        );
+        if !repairs.is_empty() {
+            return Err(CoordinationError::Conflict(format!(
+                "a base gate is red; repair {} before reserving new provisional work",
+                repairs.join(", ")
+            )));
+        }
         let bases = readiness.provisional_bases();
         for found in &bases {
-            ensure!(
-                probe.contains(&found.base_commit, base) == Some(true),
-                "base {base} does not contain the pushed commit {} of {}; provisional work must start from a base that contains its prerequisite",
-                found.base_commit,
-                found.slug
-            );
+            if probe.contains(&found.base_commit, base) != Some(true) {
+                return Err(CoordinationError::Conflict(format!(
+                    "base {base} does not contain the pushed commit {} of {}; provisional work must start from a base that contains its prerequisite",
+                    found.base_commit, found.slug
+                )));
+            }
         }
         Ok(Some(ProvisionalReservation {
             depth: readiness.depth,
@@ -505,7 +513,7 @@ impl Coordinator {
         probe: &dyn GateProbe,
         ticket: &Ticket,
         tickets: &[Ticket],
-    ) -> Result<SpeculationExplanation> {
+    ) -> Result<SpeculationExplanation, CoordinationError> {
         let readiness = ticket_readiness(policy, ticket, tickets, probe);
         let native = ticket.id.to_string();
         let record = self.speculation_ledger()?.and_then(|ledger| {
@@ -533,7 +541,10 @@ impl Coordinator {
     /// the dependent naming the run and its recovery, and one on the failing
     /// prerequisite saying its repair comes first. A key line makes each idempotent
     /// across a restart between the note and the ledger.
-    pub fn speculation_write_notes(&self, store: Option<&FsStore>) -> Result<Vec<String>> {
+    pub fn speculation_write_notes(
+        &self,
+        store: Option<&FsStore>,
+    ) -> Result<Vec<String>, CoordinationError> {
         let Some(ledger) = self.speculation_ledger()? else {
             return Ok(Vec::new());
         };
@@ -546,7 +557,11 @@ impl Coordinator {
             if owed.ticket.connection_id != connection {
                 continue;
             }
-            let id: Ulid = owed.ticket.native_id.parse()?;
+            let id = owed
+                .ticket
+                .native_id
+                .parse::<Ulid>()
+                .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
             let ticket = store.read_ticket(&id)?;
             let key = risk_key(&owed);
             if !has_line(&ticket, &key) {
@@ -595,7 +610,7 @@ impl Coordinator {
         &self,
         changes: Vec<SpeculationChange>,
         store: Option<&FsStore>,
-    ) -> Result<SpeculationReport> {
+    ) -> Result<SpeculationReport, CoordinationError> {
         let notes_written = self.speculation_write_notes(store)?;
         let ledger = self.speculation_ledger()?.unwrap_or_default();
         Ok(SpeculationReport {
@@ -614,7 +629,7 @@ impl Coordinator {
         observation: GateObservation,
         store: Option<&FsStore>,
         now: i64,
-    ) -> Result<SpeculationReport> {
+    ) -> Result<SpeculationReport, CoordinationError> {
         let changes = self.speculation_apply(&[(commit.to_owned(), observation)], now)?;
         self.speculation_report(changes, store)
     }
@@ -627,7 +642,7 @@ impl Coordinator {
         probe: &dyn GateProbe,
         store: Option<&FsStore>,
         now: i64,
-    ) -> Result<SpeculationReport> {
+    ) -> Result<SpeculationReport, CoordinationError> {
         self.speculation_sync_watching(probe, None, store, now)
     }
 
@@ -646,7 +661,7 @@ impl Coordinator {
         watch: Option<&dyn GateWatch>,
         store: Option<&FsStore>,
         now: i64,
-    ) -> Result<SpeculationReport> {
+    ) -> Result<SpeculationReport, CoordinationError> {
         let mut watched = Vec::new();
         let mut watch_unavailable = None;
         let mut follow = |commit: &str, ticket: TicketRef| {
@@ -800,16 +815,18 @@ impl Coordinator {
         rebase: &Rebase,
         now: i64,
         actor: Option<&str>,
-    ) -> Result<SpeculativeRecord> {
-        ensure!(
-            probe.reachable(&rebase.gate_commit) == Some(true),
-            "the repaired gate commit is not reachable from the shipping branch"
-        );
-        if let Some(base) = &rebase.base {
-            ensure!(
-                probe.contains(&rebase.gate_commit, base) == Some(true),
-                "the new base does not contain the repaired gate commit"
-            );
+    ) -> Result<SpeculativeRecord, CoordinationError> {
+        if probe.reachable(&rebase.gate_commit) != Some(true) {
+            return Err(CoordinationError::Conflict(
+                "the repaired gate commit is not reachable from the shipping branch".into(),
+            ));
+        }
+        if let Some(base) = &rebase.base
+            && probe.contains(&rebase.gate_commit, base) != Some(true)
+        {
+            return Err(CoordinationError::Conflict(
+                "the new base does not contain the repaired gate commit".into(),
+            ));
         }
         self.speculation_rebase(assignment, rebase, now, actor)
     }
@@ -823,13 +840,18 @@ impl Coordinator {
         reason: &str,
         now: i64,
         actor: Option<&str>,
-    ) -> Result<SpeculativeRecord> {
+    ) -> Result<SpeculativeRecord, CoordinationError> {
         let record = self.speculation_reopen(assignment, reason, now, actor)?;
-        ensure!(
-            record.ticket.connection_id == git_connection_id(store),
-            "the reopened ticket belongs to another source; pass its store with -C"
-        );
-        let id: Ulid = record.ticket.native_id.parse()?;
+        if record.ticket.connection_id != git_connection_id(store) {
+            return Err(CoordinationError::Conflict(
+                "the reopened ticket belongs to another source; pass its store with -C".into(),
+            ));
+        }
+        let id = record
+            .ticket
+            .native_id
+            .parse::<Ulid>()
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
         let ticket = store.read_ticket(&id)?;
         let key = format!("Speculation reopen key: {assignment}");
         if !has_line(&ticket, &key) {
@@ -859,7 +881,8 @@ impl Coordinator {
                     status: Some(Status::Started),
                     ..ops::TicketPatch::default()
                 },
-            )?;
+            )
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
         }
         Ok(record)
     }
@@ -867,24 +890,37 @@ impl Coordinator {
     /// Record the speculative base and pending gates on the worker's worktree branch, as
     /// Git config under `branch.<name>.`. Run again after any change: a confirmed record
     /// clears the pending gates and keeps the base.
-    pub fn speculation_branch(&self, worktree: &Path, assignment: &str) -> Result<BranchRecord> {
+    pub fn speculation_branch(
+        &self,
+        worktree: &Path,
+        assignment: &str,
+    ) -> Result<BranchRecord, CoordinationError> {
         let record = self
             .speculation_ledger()?
             .and_then(|ledger| ledger.records.get(assignment).cloned())
-            .ok_or_else(|| anyhow::anyhow!("assignment {assignment} has no provisional record"))?;
+            .ok_or_else(|| {
+                CoordinationError::Conflict(format!(
+                    "assignment {assignment} has no provisional record"
+                ))
+            })?;
         let head = git(worktree, &["symbolic-ref", "--quiet", "--short", "HEAD"])
             .filter(|output| output.status.success())
-            .ok_or_else(|| anyhow::anyhow!("the worktree is not on a branch"))?;
-        let branch = String::from_utf8(head.stdout)?.trim().to_owned();
+            .ok_or_else(|| CoordinationError::Conflict("the worktree is not on a branch".into()))?;
+        let branch = String::from_utf8(head.stdout)
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?
+            .trim()
+            .to_owned();
         let key = |name: &str| format!("branch.{branch}.{name}");
-        let set = |args: &[&str]| -> Result<()> {
-            let output = git(worktree, args)
-                .ok_or_else(|| anyhow::anyhow!("could not run git config in the worktree"))?;
+        let set = |args: &[&str]| -> Result<(), CoordinationError> {
+            let output = git(worktree, args).ok_or_else(|| {
+                CoordinationError::Conflict("could not run git config in the worktree".into())
+            })?;
             // `--unset-all` of an absent key exits 5; that is the wanted state.
-            ensure!(
-                output.status.success() || output.status.code() == Some(5),
-                "could not record the speculation on the worktree branch"
-            );
+            if !output.status.success() && output.status.code() != Some(5) {
+                return Err(CoordinationError::Conflict(
+                    "could not record the speculation on the worktree branch".into(),
+                ));
+            }
             Ok(())
         };
         let pending_gates: Vec<String> = record

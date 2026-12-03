@@ -29,13 +29,13 @@ impl Coordinator {
         }
         let store = FsStore::open_without_maintenance(&self.source)?;
         store.with_ticket_transaction(|| {
-            self.change(|state| {
+            self.change_transaction::<_, CoordinationError>(|state| {
                 Self::integrator(state, integrator, generation, now.unix_timestamp())?;
                 let a = state
                     .assignments
                     .get_mut(id)
                     .ok_or_else(|| CoordinationError::NotFound("unknown assignment".into()))?;
-                ensure!(
+                ensure_coordination!(
                     a.ticket.connection_id == git_connection_id(&store),
                     CoordinationError::UnsupportedSource(format!(
                         "provider review-return verification is unsupported for this connection; {}",
@@ -43,7 +43,7 @@ impl Coordinator {
                     ))
                 );
                 if a.returned_for_review() {
-                    ensure!(
+                    ensure_coordination!(
                         a.recovery_note.as_deref() == Some(evidence_note),
                         CoordinationError::Conflict("review return already recorded with different evidence".into())
                     );
@@ -51,7 +51,7 @@ impl Coordinator {
                 }
                 let original_evidence = match a.handoff.as_ref() {
                     Some(HandoffEvidence::Findings { note_id }) => {
-                        ensure!(
+                        ensure_coordination!(
                             matches!(a.phase, Phase::Handoff | Phase::Verifying),
                             CoordinationError::Conflict(
                                 "only a findings handoff or verification can be returned for review".into()
@@ -60,7 +60,7 @@ impl Coordinator {
                         note_id.as_str()
                     }
                     _ => {
-                        ensure!(
+                        ensure_coordination!(
                             a.phase == Phase::Handoff,
                             CoordinationError::Conflict("only a handoff can be returned for review".into())
                         );
@@ -70,14 +70,14 @@ impl Coordinator {
                 let ticket_id = Ulid::from_string(&a.ticket.native_id)
                     .map_err(|error| CoordinationError::Corrupt(error.to_string()))?;
                 let ticket = store.read_ticket(&ticket_id)?;
-                ensure!(
+                ensure_coordination!(
                     ops::is_open(&ticket)
                         && ops::claim_available(&ticket, &Timestamp::from_datetime(now)),
                     CoordinationError::Conflict("review return requires an open ticket without a live claim".into())
                 );
                 if matches!(a.handoff, Some(HandoffEvidence::Findings { .. })) {
                     if a.phase == Phase::Verifying {
-                        ensure!(
+                        ensure_coordination!(
                             ticket.claimed_by.is_none(),
                             CoordinationError::Conflict(
                                 "release the integrator claim before returning findings verification".into()
@@ -86,7 +86,7 @@ impl Coordinator {
                     }
                     let original_note = Ulid::from_string(original_evidence)
                         .map_err(|error| CoordinationError::Corrupt(error.to_string()))?;
-                    ensure!(
+                    ensure_coordination!(
                         ticket.notes.iter().any(|note| note.id == original_note
                             && note.kind == NoteKind::Regular
                             && note.text.lines().next() == Some("## Findings handoff")
@@ -96,7 +96,7 @@ impl Coordinator {
                         )
                     );
                 }
-                ensure!(
+                ensure_coordination!(
                     ticket.notes.iter().any(|note| note.id == note_id
                         && note.kind == NoteKind::Regular
                         && note.text.lines().any(|line| line == "## Review return")
@@ -109,10 +109,10 @@ impl Coordinator {
                 );
                 a.phase = Phase::Blocked;
                 a.recovery_note = Some(evidence_note.into());
-                a.record_transition(TransitionKind::ReviewReturn, now, Role::Integrator, integrator)?;
+                a.record_transition(TransitionKind::ReviewReturn, now, Role::Integrator, integrator)
+                    .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
                 Ok(())
             })
-            .map_err(CoordinationError::from)
         })
     }
 }

@@ -14,6 +14,24 @@ fn at() -> time::OffsetDateTime {
     time::OffsetDateTime::from_unix_timestamp(NOW).unwrap()
 }
 
+#[test]
+fn hs2_r745nb_retirement_requires_a_local_source_before_touching_state() {
+    let (root, mut coordinator) = fixture();
+    coordinator.source = root.path().join("unlinked");
+    fs::create_dir(&coordinator.source).unwrap();
+    let path = coordinator.directory.join("state.json");
+    let before = fs::read(&path).unwrap();
+    let refusal = coordinator
+        .retire_finished("i", GEN, at(), None, false)
+        .unwrap_err();
+    assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+    assert_eq!(
+        refusal.to_string(),
+        "retiring finished assignments needs the selected local ticket source; provider ticket status is unavailable (HS2-3ETJ26)"
+    );
+    assert_eq!(fs::read(path).unwrap(), before);
+}
+
 fn ticket(store: &FsStore, title: &str) -> Ticket {
     ops::create(
         store,

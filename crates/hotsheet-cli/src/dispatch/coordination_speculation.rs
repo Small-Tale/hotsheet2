@@ -135,4 +135,5 @@ pub(super) fn run(
         MAX_SYNC_WAIT_MS,
         now,
     )
+    .map_err(anyhow::Error::from)
 }

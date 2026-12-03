@@ -42,7 +42,7 @@ impl Moved {
         Coordinator::open_with_registry_home(&self.project, &self.store, self.home())
     }
 
-    fn repair(&self, dry_run: bool) -> Result<IdentityReport> {
+    fn repair(&self, dry_run: bool) -> Result<IdentityReport, CoordinationError> {
         Coordinator::repair_identity(&self.project, &self.store, self.home(), dry_run)
     }
 
@@ -168,7 +168,11 @@ fn hs2_67n8sj_project_match_with_a_foreign_source_chain_is_refused() {
     let old = &m.old_source_id[..16];
     write_registry(&m, &m.old_project_id, &[(old, "ffffffffffffffff")]);
     let bytes = fs::read(m.pool()).unwrap();
-    let message = m.open().err().unwrap().to_string();
+    let error = m.open().err().unwrap();
+    assert!(matches!(&error, CoordinationError::Conflict(_)));
+    assert_eq!(error.code(), "conflict");
+    assert_eq!(error.status(), 409);
+    let message = error.to_string();
     assert!(
         message.contains("incompatible coordination state"),
         "{message}"
@@ -288,6 +292,48 @@ fn hs2_67n8sj_dry_run_reports_without_writing() {
     );
     assert_eq!(fs::read(m.pool()).unwrap(), bytes);
     assert!(m.log().is_empty());
+}
+
+#[test]
+fn hs2_r745nb_identity_repair_preserves_corrupt_and_newer_pool_bytes() {
+    let m = moved(true);
+    let original = fs::read(m.pool()).unwrap();
+    let mut newer: State = serde_json::from_slice(&original).unwrap();
+    newer.version = u32::MAX;
+
+    let corrupt = b"{".to_vec();
+    let corrupt_diagnostic = serde_json::from_slice::<State>(&corrupt)
+        .unwrap_err()
+        .to_string();
+    let newer_diagnostic = format!(
+        "incompatible coordination state: pool schema {} is not supported by this executable",
+        newer.version
+    );
+    for (bytes, code, status, message) in [
+        (corrupt, "corrupt", 500_u16, corrupt_diagnostic.as_str()),
+        (
+            serde_json::to_vec(&newer).unwrap(),
+            "unsupported_version",
+            426,
+            newer_diagnostic.as_str(),
+        ),
+    ] {
+        fs::write(m.pool(), &bytes).unwrap();
+        let unchanged = |error: CoordinationError| {
+            assert_eq!(error.code(), code);
+            assert_eq!(error.status(), status);
+            assert_eq!(error.to_string(), message);
+            assert_eq!(fs::read(m.pool()).unwrap(), bytes);
+            assert!(m.log().is_empty());
+        };
+        unchanged(m.repair(true).unwrap_err());
+        unchanged(m.repair(false).unwrap_err());
+        unchanged(m.open().err().unwrap());
+    }
+
+    fs::write(m.pool(), original).unwrap();
+    assert!(m.repair(false).unwrap().migrated);
+    assert_eq!(m.log().lines().count(), 1);
 }
 
 #[test]

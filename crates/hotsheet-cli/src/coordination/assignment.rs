@@ -1,6 +1,5 @@
 //! Direct assignment of an exact ticket under the coordinator's reservation locks.
 
-use anyhow::{Result, ensure};
 use hotsheet_model::{NoteKind, Ticket, Ulid};
 use hotsheet_ticketing::provisional::SpeculationPolicy;
 use hotsheet_ticketing::{FsStore, Settings, TicketRef, git_connection_id};
@@ -8,7 +7,10 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 
 use super::eligibility;
-use super::{Assignment, Coordinator, Phase, ReservationCheck, ReservationRecord, ReturnRoute};
+use super::{
+    Assignment, CoordinationError, Coordinator, Phase, ReservationCheck, ReservationRecord,
+    ReturnRoute,
+};
 
 pub struct DirectAssignment {
     pub operation: String,
@@ -30,21 +32,29 @@ impl Coordinator {
         authority: &str,
         generation: &str,
         request: DirectAssignment,
-    ) -> Result<Assignment> {
+    ) -> Result<Assignment, CoordinationError> {
         let state = self.state()?;
-        ensure!(
-            self.source
-                .join(hotsheet_ticketing::STORE_METADATA_FILE)
-                .exists(),
-            "provider dispatch verification is unsupported for this selected source (HS2-3ETJ26)"
-        );
+        if !self
+            .source
+            .join(hotsheet_ticketing::STORE_METADATA_FILE)
+            .exists()
+        {
+            return Err(CoordinationError::Conflict(
+                "provider dispatch verification is unsupported for this selected source (HS2-3ETJ26)".into(),
+            ));
+        }
         let store = FsStore::open_without_maintenance(&self.source)?;
-        ensure!(
-            request.ticket.connection_id == git_connection_id(&store),
-            "provider dispatch verification is unsupported for this connection (HS2-3ETJ26); {}",
-            self.unsupported_source(&request.ticket.connection_id)?
-        );
-        let ticket_id: Ulid = request.ticket.native_id.parse()?;
+        if request.ticket.connection_id != git_connection_id(&store) {
+            let source = self.unsupported_source(&request.ticket.connection_id)?;
+            return Err(CoordinationError::Conflict(format!(
+                "provider dispatch verification is unsupported for this connection (HS2-3ETJ26); {source}"
+            )));
+        }
+        let ticket_id = request
+            .ticket
+            .native_id
+            .parse::<Ulid>()
+            .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
         let speculation = SpeculationPolicy::read(&Settings::for_project(&self.project))?;
         let probe = speculation
             .enabled
@@ -52,7 +62,7 @@ impl Coordinator {
         let default_route = &state
             .integrator
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("register integrator first"))?
+            .ok_or_else(|| CoordinationError::Conflict("register integrator first".into()))?
             .return_route;
         // A retry without an override keeps the original route across integrator
         // registration changes (HS2-HM9FRV).
@@ -175,35 +185,185 @@ fn verify_addressed_route(
     request: &DirectAssignment,
     route: &ReturnRoute,
     author: Option<&str>,
-) -> Result<()> {
-    let id = Ulid::from_string(note_id)?;
+) -> Result<(), CoordinationError> {
+    let id = Ulid::from_string(note_id)
+        .map_err(|error| CoordinationError::Conflict(error.to_string()))?;
     let note = ticket
         .notes
         .iter()
         .find(|note| note.id == id)
-        .ok_or_else(|| anyhow::anyhow!("route evidence note is absent from this exact ticket"))?;
-    ensure!(
-        note.kind == NoteKind::Regular,
-        "route evidence must be a regular note"
-    );
-    if let Some(author) = author {
-        ensure!(
-            note.actor.as_ref().and_then(|actor| actor.id.as_deref()) == Some(author),
-            "route evidence must be a regular note authored by the exact active assignment authority"
-        );
+        .ok_or_else(|| {
+            CoordinationError::Conflict(
+                "route evidence note is absent from this exact ticket".into(),
+            )
+        })?;
+    if note.kind != NoteKind::Regular {
+        return Err(CoordinationError::Conflict(
+            "route evidence must be a regular note".into(),
+        ));
+    }
+    if author.is_some_and(|author| {
+        note.actor.as_ref().and_then(|actor| actor.id.as_deref()) != Some(author)
+    }) {
+        return Err(CoordinationError::Conflict(
+            "route evidence must be a regular note authored by the exact active assignment authority".into(),
+        ));
     }
     let body = note
         .text
         .strip_prefix("## Assignment return route\n")
-        .ok_or_else(|| anyhow::anyhow!("route evidence must start with the exact heading"))?;
+        .ok_or_else(|| {
+            CoordinationError::Conflict("route evidence must start with the exact heading".into())
+        })?;
     let evidence: AddressedRouteEvidence = serde_json::from_str(body.trim())?;
-    let addressed_route: ReturnRoute = evidence.route.parse().map_err(anyhow::Error::msg)?;
-    ensure!(
-        evidence.operation == request.operation
-            && evidence.worker == request.worker
-            && evidence.generation == request.worker_generation
-            && addressed_route == *route,
-        "route evidence must address this exact operation, worker, generation and route"
-    );
+    let addressed_route: ReturnRoute = evidence
+        .route
+        .parse()
+        .map_err(CoordinationError::Conflict)?;
+    if evidence.operation != request.operation
+        || evidence.worker != request.worker
+        || evidence.generation != request.worker_generation
+        || addressed_route != *route
+    {
+        return Err(CoordinationError::Conflict(
+            "route evidence must address this exact operation, worker, generation and route".into(),
+        ));
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hotsheet_model::{Note, Timestamp};
+
+    #[test]
+    fn hs2_r745nb_direct_assignment_checks_source_then_identity_then_integrator() {
+        let (_root, coordinator) = super::super::tests::fixture();
+        let store = FsStore::open_without_maintenance(&coordinator.source).unwrap();
+        let path = coordinator.directory.join("state.json");
+        let before = std::fs::read(&path).unwrap();
+        let request = |connection_id: String, native_id: String| DirectAssignment {
+            operation: "op".into(),
+            worker: "worker".into(),
+            worker_generation: "worker-1".into(),
+            ticket: TicketRef {
+                connection_id,
+                native_id,
+            },
+            slug: "HS-1".into(),
+            base: "a".repeat(40),
+            route_override: None,
+            scope: Vec::new(),
+        };
+        let foreign = "synthetic-foreign-source";
+        let source = coordinator.unsupported_source(foreign).unwrap();
+        let invalid = "invalid-id";
+        let bad_id = invalid.parse::<Ulid>().unwrap_err();
+        let connection = git_connection_id(&store);
+        for (request, expected) in [
+            (
+                request(foreign.into(), invalid.into()),
+                format!(
+                    "provider dispatch verification is unsupported for this connection (HS2-3ETJ26); {source}"
+                ),
+            ),
+            (
+                request(connection.clone(), invalid.into()),
+                bad_id.to_string(),
+            ),
+            (
+                request(connection, Ulid::new().to_string()),
+                "register integrator first".into(),
+            ),
+        ] {
+            let refusal = coordinator
+                .assign_ticket("integrator", "i-1", request)
+                .unwrap_err();
+            assert_eq!((refusal.code(), refusal.status()), ("conflict", 409));
+            assert_eq!(refusal.to_string(), expected);
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn hs2_r745nb_addressed_route_keeps_proof_and_json_classifications() {
+        let timestamp = Timestamp::new("2026-01-01T00:00:00Z");
+        let mut ticket = Ticket::new(
+            Ulid::new(),
+            "HS-1",
+            "Synthetic route",
+            "task",
+            timestamp.clone(),
+            timestamp.clone(),
+        );
+        let route = ReturnRoute::HumanRelay;
+        let note_id = Ulid::new();
+        let note_selector = note_id.to_string();
+        let request = DirectAssignment {
+            operation: "op".into(),
+            worker: "worker".into(),
+            worker_generation: "worker-1".into(),
+            ticket: TicketRef {
+                connection_id: "synthetic-store".into(),
+                native_id: ticket.id.to_string(),
+            },
+            slug: ticket.slug.clone(),
+            base: "a".repeat(40),
+            route_override: Some((route.clone(), note_selector.clone())),
+            scope: Vec::new(),
+        };
+        let missing =
+            verify_addressed_route(&ticket, &note_selector, &request, &route, None).unwrap_err();
+        assert_eq!((missing.code(), missing.status()), ("conflict", 409));
+        assert_eq!(
+            missing.to_string(),
+            "route evidence note is absent from this exact ticket"
+        );
+
+        ticket.notes.push(Note {
+            id: note_id,
+            kind: NoteKind::Regular,
+            kind_explicit: true,
+            created_at: timestamp.clone(),
+            edited_at: timestamp,
+            summary: None,
+            confidence: None,
+            feedback_for: None,
+            feedback_request: false,
+            response_to: None,
+            ai_feedback: None,
+            human_edited: false,
+            actor: None,
+            text: "## Assignment return route\n{".into(),
+        });
+        let corrupt =
+            verify_addressed_route(&ticket, &note_selector, &request, &route, None).unwrap_err();
+        let diagnostic = serde_json::from_str::<AddressedRouteEvidence>("{")
+            .err()
+            .unwrap()
+            .to_string();
+        assert_eq!((corrupt.code(), corrupt.status()), ("corrupt", 500));
+        assert_eq!(corrupt.to_string(), diagnostic);
+
+        ticket.notes[0].text = concat!(
+            "## Assignment return route\n",
+            r#"{"operation":"op","worker":"worker","generation":"worker-1","route":"human"}"#
+        )
+        .into();
+        let unauthored = verify_addressed_route(
+            &ticket,
+            &note_selector,
+            &request,
+            &route,
+            Some("integrator"),
+        )
+        .unwrap_err();
+        assert_eq!((unauthored.code(), unauthored.status()), ("conflict", 409));
+        assert_eq!(
+            unauthored.to_string(),
+            "route evidence must be a regular note authored by the exact active assignment authority"
+        );
+        verify_addressed_route(&ticket, &note_selector, &request, &route, None).unwrap();
+    }
 }
