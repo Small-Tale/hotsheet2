@@ -3497,6 +3497,29 @@ refused unless that session runs a strategy with `batch_integration`.
 | Record              | `node scripts/integration-batch.mjs record ...`                                                                      | Adds one `## Batch manifest` note per ticket, with `CI gate commit: <batch main SHA>`, the qualified ticket, source and shipping SHAs, members and smoke checks. Writes the ticket's `integration-record.mjs` record. Idempotent by batch id.                                                                                                                                                                                                      |
 | CI result           | `node scripts/integration-batch.mjs ci ...`, or `batch-result --batch <id> --run <id> --conclusion success\|failure` | Reads the batch commit's CI push run once, with no polling. A missing, running or cancelled run records nothing. Green records `green`. Red records `red`, writes the HS2-HAHX20 attribution manifest, runs `scripts/ci-failure-attribution.mjs`, and records its non-flaky `filed` follow-ups with `batch-follow-ups --attribution-file <json>` (or `--failure <key>=<slug>`). The CLI verifies that each follow-up exists in the selected store. |
 
+**Recover an interrupted ordinary batch push (HS2-FGNNZP).** For a
+recoverable ordinary `origin/main` batch, supply `--batch-journal <review.json>`
+to the guarded smoke push. The review file has `batch` with the open batch ID
+and `shipping` with one array of full shipping SHAs per assignment ID. Explicitly
+pass the inspected previous main with `--gate-arg --base --gate-arg <sha>`
+so the smoke receipt can be verified after the upstream moves. The guard checks
+the exact reviewed local checkout, live ordinary-batch generation and smoke
+receipt, then writes the immutable journal in its Git common directory before
+the push. The same batch ID cannot replace that journal with different evidence.
+Sealing and recovery both require accessible Git history without local grafts
+or shallow boundaries.
+
+If Git published but the local projection stopped, use
+`node scripts/integration-batch.mjs reconcile-published --project <checkout>
+--store <source> --batch <id> --main-commit <exact-sha> --integrator-id <id>
+--integrator-session <session>` in the producing checkout. It requires the
+original live generation, exact actual `origin/main`, the sealed mappings and
+the verifiable smoke receipt. It replays the ordinary pushed ledger and local
+integration records. Existing ticket notes, normal CI and completion continue
+through their ordinary commands. A missing journal, replaced generation, moved
+main or unavailable authority requires inspection. Another clone cannot
+recover the producing checkout's local journal.
+
 **Completion rule.** `mark --phase done` on a batch member is refused until its batch
 is `green`, or `red` with a recorded follow-up for every failure the batch caused.
 Individual `mark` moves to `integrating` or `ci`, and `suspend-integration`, are

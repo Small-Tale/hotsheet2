@@ -10,6 +10,7 @@
 //   node scripts/integration-batch.mjs recover --project <main> --store <store> --integrator-id <id> --integrator-session <s>
 //   node scripts/integration-batch.mjs promote --project <main> --store <store> --batch <id> --integrator-id <id> --integrator-session <s>
 //   node scripts/integration-batch.mjs reconcile-promoted --project <main> --store <store> --batch <id> --main-commit <exact-sha> --integrator-id <id> --integrator-session <s>
+//   node scripts/integration-batch.mjs reconcile-published --project <main> --store <store> --batch <id> --main-commit <exact-sha> --integrator-id <id> --integrator-session <s>
 //
 // HS2-GT57BQ (ci-staged): `record` notes the staged SHA as each ticket's CI gate commit and defers
 // the integration record; `ci` reads the run on the staging branch; `promote` fast-forwards main
@@ -20,6 +21,7 @@ import { lstatSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readBatchJournal, requireJournalMain, verifyJournalMembers, verifyJournalProof } from './batch-publication-journal.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { latestGreenRun } from './ci-gate.mjs';
 import { normalizedMapping, recordIntegration } from './integration-record.mjs';
@@ -345,13 +347,13 @@ export function promote(options, { run = command, recordIntegrationFn = recordIn
   const promoted = Object.values(ledger.batches ?? {}).filter(
     (item) => item.staging && item.state === 'promoted' && item.main_commit === sha,
   );
-  const tickets = recordPromotedMappings(options, project, promoted, recordIntegrationFn);
+  const tickets = recordBatchMappings(options, project, promoted, recordIntegrationFn);
   return { batch: batch.id, status: 'promoted', main_commit: sha, completable: true, tickets };
 }
 
-function recordPromotedMappings(options, project, promoted, recordIntegrationFn) {
+function recordBatchMappings(options, project, batches, recordIntegrationFn, expectedRemoteTip) {
   const tickets = [];
-  for (const item of promoted)
+  for (const item of batches)
     for (const ticket of item.tickets) {
       recordIntegrationFn({
         project: options.project,
@@ -359,6 +361,7 @@ function recordPromotedMappings(options, project, promoted, recordIntegrationFn)
         operation: ticket.assignment,
         source: [ticket.source_commit],
         shipping: ticket.shipping_commits,
+        ...(expectedRemoteTip ? { expectedRemoteTip } : {}),
       });
       tickets.push({ batch: item.id, slug: ticket.slug, integration: 'recorded' });
     }
@@ -513,8 +516,52 @@ export function reconcilePromoted(options, { run = command, recordIntegrationFn 
       throw new Error('The saved promotion operations changed during recovery');
     return current;
   });
-  const tickets = recordPromotedMappings(options, project, promoted, recordIntegrationFn);
+  const tickets = recordBatchMappings(options, project, promoted, recordIntegrationFn);
   return { batch: batch.id, status: 'reconciled', main_commit: sha, tickets };
+}
+
+/** HS2-FGNNZP: recover a guarded ordinary batch push from the producing clone's journal. */
+export function reconcilePublished(options, { run = command, recordIntegrationFn = recordIntegration } = {}) {
+  const journal = readBatchJournal(options.project, options.batch);
+  if (journal.head !== options.mainCommit)
+    throw new Error('Recovery requires the exact main commit named in the batch publication journal');
+  const integrator = { id: options.integratorId, session: options.integratorSession };
+  const validate = () => {
+    const { state } = coordination(options, ['status'], run);
+    if (
+      state?.integrator?.id !== integrator.id ||
+      state.integrator.generation !== integrator.session ||
+      state.integrator.strategy !== 'batch' ||
+      !(state.integrator.expires_at > Math.floor(Date.now() / 1000))
+    )
+      throw new Error('Batch publication recovery requires the original live ordinary-batch generation');
+    const { batch } = batchOf(options, run);
+    verifyJournalMembers(journal, batch, integrator, { project: state.project_id, source: state.source_id });
+    return batch;
+  };
+  validate();
+  requireJournalMain(options.project, journal);
+  const execOptions = { cwd: options.project, timeout: 120_000 };
+  const gate = ['scripts/check.sh', '--smoke', '--base', journal.base];
+  const plan = JSON.parse(ok(run('bash', ['scripts/check.sh', '--plan', ...gate.slice(1)], execOptions), 'read batch smoke plan'));
+  verifyJournalProof(options.project, journal, plan);
+  ok(run('bash', [gate[0], '--verify-receipt', ...gate.slice(1)], execOptions), 'verify exact batch smoke receipt');
+  ok(run('git', ['--no-replace-objects', 'fetch', '--no-tags', 'origin', 'refs/heads/main'], execOptions), 'fetch journaled main');
+  const current = ok(run('git', ['--no-replace-objects', 'rev-parse', '--verify', 'refs/remotes/origin/main'], execOptions), 'read fetched main').trim();
+  if (current !== journal.head) throw new Error('Fetched origin/main differs from the journaled batch commit');
+  requireJournalMain(options.project, journal);
+  if (['integrating', 'ci'].includes(validate().state)) {
+    coordination(options, [
+      'batch-pushed', ...identity(options), '--batch', journal.batch, '--main-commit', journal.head,
+      ...journal.members.flatMap(({ assignment, shipping }) => shipping.flatMap((commit) => ['--shipping', `${assignment}=${commit}`])),
+      ...journal.smoke.checks.flatMap((check) => ['--smoke-check', check]),
+    ], run);
+  }
+  const projected = validate();
+  if (projected.state === 'integrating') throw new Error('The ordinary batch push was not projected');
+  requireJournalMain(options.project, journal);
+  const tickets = recordBatchMappings(options, journal.coordinator.project, [projected], recordIntegrationFn, journal.head);
+  return { batch: journal.batch, status: 'reconciled', main_commit: journal.head, tickets };
 }
 
 /** Clear a tripped breaker once the newest green main run covers the last red batch push. */
@@ -567,13 +614,14 @@ export function parseArgs(argv) {
     if (!name || !rest[index + 1]) throw new Error(`Unknown or valueless option ${rest[index]}`);
     options[name] = rest[index + 1];
   }
-  if (!['record', 'ci', 'recover', 'promote', 'reconcile-promoted'].includes(action))
-    throw new Error('Expected record, ci, recover, promote or reconcile-promoted');
+  const replays = ['reconcile-promoted', 'reconcile-published'];
+  if (!['record', 'ci', 'recover', 'promote', ...replays].includes(action))
+    throw new Error('Expected record, ci, recover, promote, reconcile-promoted or reconcile-published');
   for (const required of ['project', 'store', 'integratorId', 'integratorSession'])
     if (!options[required]) throw new Error(`--${required.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} is required`);
   if (action !== 'recover' && !options.batch) throw new Error('--batch is required');
-  if (action === 'reconcile-promoted' ? !SHA.test(options.mainCommit ?? '') : options.mainCommit !== undefined)
-    throw new Error('--main-commit <exact SHA> is required only for reconcile-promoted');
+  if (replays.includes(action) ? !SHA.test(options.mainCommit ?? '') : options.mainCommit !== undefined)
+    throw new Error('--main-commit <exact SHA> is required only for reconciliation');
   options.project = resolve(options.project);
   options.store = resolve(options.store);
   return options;
@@ -582,7 +630,8 @@ export function parseArgs(argv) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const options = parseArgs(process.argv.slice(2));
-    const result = { record, ci, recover, promote, 'reconcile-promoted': reconcilePromoted }[options.action](options);
+    const commands = { record, ci, recover, promote, 'reconcile-promoted': reconcilePromoted, 'reconcile-published': reconcilePublished };
+    const result = commands[options.action](options);
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
     console.error(error.message);

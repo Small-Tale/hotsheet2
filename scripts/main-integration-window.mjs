@@ -388,7 +388,7 @@ export function authorizeMainState(state, value, projectId, sourceId, now, ledge
   return 'standalone';
 }
 
-function authority(repo, value) {
+function authority(repo, value, batchId) {
   const common = commonDir(repo);
   const directory = join(common, 'hotsheet-coordination');
   if (!existsSync(directory)) return authorizeMainState(null, value);
@@ -406,7 +406,11 @@ function authority(repo, value) {
     .replace(/^-+|-+$/g, '');
   const projectId = `${slug}-${createHash('sha256').update(shipping).digest('hex').slice(0, 12)}`;
   const sourceId = createHash('sha256').update(realpathSync(value.sourceStore)).digest('hex');
-  return authorizeMainState(state, value, projectId, sourceId, Math.floor(Date.now() / 1000), ledger, shipping);
+  const authorized = authorizeMainState(state, value, projectId, sourceId, Math.floor(Date.now() / 1000), ledger, shipping);
+  if (batchId === undefined) return authorized;
+  if (state.integrator?.strategy !== 'batch' || !Object.hasOwn(ledger?.batches ?? {}, batchId))
+    throw new Error('Batch journal requires a live ordinary-batch integrator and an existing batch');
+  return { batch: ledger.batches[batchId], coordinator: { project: projectId, source: sourceId } };
 }
 
 async function child(
@@ -1222,6 +1226,7 @@ async function verifyReceipt(repo, options, signal) {
 
 export async function pushMain(repo, args) {
   const options = parseMainPushArgs(args);
+  const batchJournal = options.batchJournal && await import('./batch-publication-journal.mjs');
   options.sourceStore = selectedSourceStore(repo, options.sourceStore);
   const managed = managedPublication(repo);
   if (options.completionIntent && !managed)
@@ -1274,6 +1279,9 @@ export async function pushMain(repo, args) {
   try {
     authority(repo, window.value);
     const before = await preflight(repo, window.value, control.signal, managed);
+    const journalBase = options.gateArgs[options.gateArgs.indexOf('--base') + 1];
+    if (batchJournal && (before !== journalBase || before === window.value.head))
+      throw new Error('Batch journal requires the exact previous origin/main before publishing');
     const publication = managed ? await publicationSnapshot(repo, window.value, control.signal) : null;
     check();
     // HS2-GT57BQ: a promotion's gate is the green CI run on the exact SHA, not a local receipt.
@@ -1290,6 +1298,33 @@ export async function pushMain(repo, args) {
     authority(repo, window.value);
     const oldTip = await preflight(repo, window.value, control.signal, managed);
     check();
+    let journal;
+    if (batchJournal) {
+      if (oldTip !== journalBase) throw new Error('Origin/main moved while the batch smoke gate ran');
+      let request;
+      try {
+        request = JSON.parse(readFileSync(resolve(repo, options.batchJournal), 'utf8'));
+      } catch {
+        throw new Error('Could not read the reviewed batch publication input');
+      }
+      if (typeof request?.batch !== 'string' || !request.batch)
+        throw new Error('Batch journal review must name a batch and its shipping mapping');
+      const plan = JSON.parse(await child(repo, 'bash', ['scripts/check.sh', '--plan', ...options.gateArgs], {
+        signal: control.signal,
+        output: true,
+        timeoutMs: 120_000,
+      }));
+      check();
+      journal = batchJournal.sealBatchJournal(repo, {
+        ...authority(repo, window.value, request.batch),
+        identity: options.identity,
+        assignments: options.assignments,
+        request,
+        base: oldTip,
+        head: window.value.head,
+        plan,
+      });
+    }
     let phaseTickets;
     let preparedIntent;
     if (options.completionIntent) {
@@ -1332,6 +1367,10 @@ export async function pushMain(repo, args) {
     check();
     for (const ticket of phaseTickets) await editPhase(repo, options, ticket, 'integrating', control.signal);
     check();
+    if (journal) {
+      const { batch, coordinator } = authority(repo, window.value, journal.batch);
+      batchJournal.verifyJournalMembers(journal, batch, options.identity, coordinator);
+    }
     const ready = writeWindow(repo, readWindow(repo).oid, {
       ...window.value,
       phase: 'ready',
@@ -1350,6 +1389,11 @@ export async function pushMain(repo, args) {
     const gitFlags = marker ? [...options.gitFlags, ...managedPushArgs(marker.previous)] : options.gitFlags;
     const refspecs = [`${window.value.head}:${options.target}`];
     if (marker) refspecs.push(`${marker.next}:${publicationRef}`);
+    if (journal) {
+      if (JSON.stringify(batchJournal.readBatchJournal(repo, journal.batch)) !== JSON.stringify(journal))
+        throw new Error('The immutable batch journal changed before publication');
+      batchJournal.requireJournalOrigin(repo, journal);
+    }
     await child(repo, 'git', ['push', ...gitFlags, ...lease, options.remote, ...refspecs], {
       signal: control.signal,
       timeoutMs: 10 * 60_000,

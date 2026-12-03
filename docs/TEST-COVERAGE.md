@@ -4461,6 +4461,11 @@ Authority report and switch refusals in `crates/hotsheet-cli/src/coordination/au
   the parent, duplicate mappings, and changed projected stage boundaries before
   integration records are written.
 
+### Ordinary batch projection recovery (HS2-FGNNZP)
+
+- Behavior: an opt-in guarded ordinary main batch seals its reviewed member mapping and exact smoke receipt before any code push. Reconciliation requires the producing clone's journal, the same live generation, exact actual origin main and the same smoke receipt, then replays the ordinary pushed ledger and immutable local mappings. A rejected push, conflicting journal, changed membership or advanced main cannot authorize replay.
+- Tests: `scripts/main-integration-options.test.mjs # HS2-FGNNZP` checks the option, strategy flag shape and exact smoke base. `scripts/main-integration-window.test.mjs # HS2-FGNNZP` runs the real guarded shell and Git push against a disposable bare remote, verifies pre-push journal visibility and retry, and uses a controlled native coordination and smoke responder to show local projection and repeat recovery without another push. Harmless shallow metadata refuses both sealing and recovery without advancing the remote or writing a projection. Related staged projection coverage stays in HS2-MYCHV4.
+
 ### Worker preferences and requests (HS2-6WFCZR)
 
 - Behavior: `register|next --role worker` states repeatable `--prefer`, `--only` and `--avoid` filters (`tag:`, `category:`, `priority:`, `tier:`) and `--request <slug>`. Stated flags replace the set; none keep it across renewals and waits; a new generation starts empty. Strict filters bind `assign` and `plan-dispatch`; `prefer` ranks candidates within priority order. An idle strict worker reports an `idle_reason`, ready tickets no idle worker admits are `unmatched_tickets`, a request reports its visible refusal reasons, an honored request is consumed, and `refuse-request` records the authority's refusal, which wakes that worker's wait once. The first preferences persist schema nine behind `--all-participants-upgraded`. `status`, `workers`, REST `/workers`, MCP `hotsheet_workers` and the web worker card report them.

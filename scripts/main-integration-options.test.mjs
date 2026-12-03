@@ -2,6 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseMainPushArgs } from './main-integration-options.mjs';
 
+test('HS2-FGNNZP only enables a journal on the exact ordinary origin smoke push', () => {
+  const identity = ['--integrator-id', 'integrator', '--integrator-session', 'generation', '--assignment', 'op'];
+  const smoke = ['--gate-arg', '--smoke'];
+  const base = ['--gate-arg', '--base', '--gate-arg', 'a'.repeat(40)];
+  const review = ['--batch-journal', 'review.json'];
+  assert.equal(parseMainPushArgs([...identity, ...review, ...smoke, ...base]).batchJournal, 'review.json');
+  for (const args of [
+    [...identity, ...review, ...smoke],
+    [...identity, ...review, ...base],
+    [...review, ...smoke, ...base],
+    ['alternate', ...identity, ...review, ...smoke, ...base],
+    ['--staged', ...identity, ...review, ...smoke, ...base],
+  ]) assert.throws(() => parseMainPushArgs(args), /--batch-journal requires/);
+});
+
 test('HS2-Q390N2 explicit test override is standalone only', () => {
   assert.equal(parseMainPushArgs(['--standalone', '--skip-tests']).skipTests, true);
   assert.equal(parseMainPushArgs(['--standalone']).skipTests, false);

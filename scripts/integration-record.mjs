@@ -131,6 +131,7 @@ export function recordIntegration({
   shipping,
   remote = 'origin',
   branch = 'main',
+  expectedRemoteTip,
 }) {
   project = resolve(project);
   const stable = normalizedMapping({ ticket, operation, remote, branch, source, shipping });
@@ -141,6 +142,8 @@ export function recordIntegration({
   if (!sha.test(remoteSha ?? '') || remoteRef !== `refs/heads/${branch}` || extra)
     throw new Error('Remote shipping branch returned no single commit');
   const remoteTip = remoteSha.toLowerCase();
+  if (expectedRemoteTip !== undefined && remoteTip !== expectedRemoteTip)
+    throw new Error('Current remote shipping tip differs from the exact integration recovery commit');
   try {
     git(project, ['cat-file', '-e', `${remoteTip}^{commit}`]);
   } catch {

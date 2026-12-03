@@ -28,6 +28,7 @@ export function parseMainPushArgs(args) {
     gateArgs: [],
     sourceStore: null,
     completionIntent: null,
+    batchJournal: null,
     identity: null,
     assignment: null,
     // HS2-9G0M3V: a batch push names every integrating member and the tickets it moves.
@@ -59,6 +60,10 @@ export function parseMainPushArgs(args) {
     else if (value === '--completion-intent') {
       if (result.completionIntent !== null) throw new Error('Duplicate --completion-intent');
       result.completionIntent = next(index++, value);
+    }
+    else if (value === '--batch-journal') {
+      if (result.batchJournal !== null) throw new Error('Duplicate --batch-journal');
+      result.batchJournal = next(index++, value);
     }
     else if (value === '--integrator-id') identity.id = next(index++, value);
     else if (value === '--integrator-session') identity.session = next(index++, value);
@@ -148,6 +153,16 @@ export function parseMainPushArgs(args) {
     throw new Error('--smoke cannot be combined with --full, --ticket, --tier, --t2-stage or --budget');
   if (result.assignments.length > 1 && !seenGateFlags.has('--smoke'))
     throw new Error('A batch push of several assignments runs the --smoke gate');
+  if (
+    result.batchJournal !== null &&
+    (result.mode !== 'main' ||
+      result.remote !== 'origin' ||
+      !result.identity ||
+      !result.assignments.length ||
+      !seenGateFlags.has('--smoke') ||
+      !fullSha.test(result.gateArgs[result.gateArgs.indexOf('--base') + 1] ?? ''))
+  )
+    throw new Error('--batch-journal requires a coordinated origin main smoke push with exact --base and assignments');
   if (result.completionIntent !== null) {
     const ticketIndex = result.gateArgs.indexOf('--ticket');
     if (

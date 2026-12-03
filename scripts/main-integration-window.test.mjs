@@ -17,6 +17,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { readBatchJournal, requireJournalMain } from './batch-publication-journal.mjs';
+import { reconcilePublished } from './integration-batch.mjs';
+import { integrationRecordPath } from './integration-record.mjs';
 import {
   acceptedHooksPath,
   gateDiagnostics,
@@ -41,6 +44,13 @@ const put = (path, contents, executable = false) => {
 };
 const gateScript = `#!/bin/sh
 tree=$(git rev-parse 'HEAD^{tree}')
+if [ "$1" = '--plan' ]; then
+  test "$#" -eq 4 && test "$2" = '--smoke' && test "$3" = '--base' || exit 1
+  head=$(git rev-parse HEAD)
+  key=$(printf '%s\n' "$tree" "$4" | shasum -a 256 | cut -d ' ' -f 1)
+  printf '{"mode":"smoke","head":"%s","tree":"%s","base":"%s","key":"%s","dirty":false,"checks":[{"cwd":".","command":"synthetic smoke"}]}\n' "$head" "$tree" "$4" "$key"
+  exit 0
+fi
 verify=0
 if [ "\${1:-}" = '--verify-receipt' ]; then verify=1; shift; fi
 selection=$(printf '%s\\n' "$@" | shasum -a 256 | cut -c 1-12)
@@ -75,6 +85,7 @@ function fixture() {
   run('git', ['config', 'user.email', 'test@invalid.example'], repo);
   for (const path of [
     'scripts/push.sh',
+    'scripts/batch-publication-journal.mjs',
     'scripts/main-integration-window.mjs',
     'scripts/main-integration-options.mjs',
     'scripts/integration-record.mjs',
@@ -97,6 +108,7 @@ function fixture() {
     [
       'add',
       'scripts/push.sh',
+      'scripts/batch-publication-journal.mjs',
       'scripts/main-integration-window.mjs',
       'scripts/main-integration-options.mjs',
       'scripts/integration-record.mjs',
@@ -1466,6 +1478,139 @@ const stagedLedger = (state, sha, tripped = false) => ({
 });
 
 const integrator = ['--integrator-id', 'i', '--integrator-session', 'g'];
+
+test('HS2-FGNNZP seals before a guarded push and replays local batch projections without another push', () => {
+  const f = fixture();
+  try {
+    const git = (repo, ...args) => run('git', args, repo, f.env);
+    gated(f);
+    const base = git(f.repo, 'rev-parse', 'HEAD');
+    git(f.repo, 'branch', '--set-upstream-to', 'origin/main', 'main');
+    function nextCommit(name) {
+      commit(f.repo, name, f.env);
+      return git(f.repo, 'rev-parse', 'HEAD');
+    }
+    const first = nextCommit('batch-first');
+    const head = nextCommit('batch-second');
+    const batch = {
+      id: 'batch-1',
+      integrator: 'i',
+      generation: 'g',
+      state: 'integrating',
+      tickets: [
+        { assignment: 'op-one', slug: 'TS-ONE001', ticket: { connection_id: 'store', native_id: 'one' }, source_commit: first },
+        { assignment: 'op-two', slug: 'TS-TWO002', ticket: { connection_id: 'store', native_id: 'two' }, source_commit: head },
+      ],
+    };
+    const ledger = { version: 1, batches: { 'batch-1': batch } };
+    stagedPool(f, ledger);
+    const statePath = resolve(f.repo, '.git/hotsheet-coordination/state.json');
+    const state = JSON.parse(readFileSync(statePath, 'utf8'));
+    state.integrator.strategy = 'batch';
+    state.assignments = Object.fromEntries(batch.tickets.map(({ assignment, source_commit }) =>
+      [assignment, { id: assignment, phase: 'integrating', commit: source_commit }],
+    ));
+    put(statePath, JSON.stringify(state));
+    const review = resolve(f.root, 'review.json');
+    const shipping = { 'op-one': [first], 'op-two': [head] };
+    put(review, JSON.stringify({ batch: batch.id, shipping }));
+    const push = ['scripts/push.sh', ...integrator, '--assignment', 'op-one', '--assignment', 'op-two',
+      '--gate-arg', '--smoke', '--gate-arg', '--base', '--gate-arg', base, '--batch-journal', review];
+    const journalName = `${createHash('sha256').update(batch.id).digest('hex')}.json`;
+    const reject = resolve(f.root, 'reject-push');
+    const seen = resolve(f.root, 'seen-push');
+    put(resolve(f.remote, 'hooks/pre-receive'), '#!/bin/sh\ntest -f "$TEST_JOURNAL" || exit 1\nprintf "push\\n" >> "$TEST_SEEN"\ntest ! -f "$TEST_REJECT"\n', true);
+    const env = {
+      ...f.env,
+      TEST_JOURNAL: resolve(f.repo, '.git/hotsheet-batch-journals', journalName),
+      TEST_REJECT: reject,
+      TEST_SEEN: seen,
+    };
+    const shallowMetadata = resolve(f.repo, '.git/shallow');
+    put(shallowMetadata, '');
+    assert.throws(() => run('bash', push, f.repo, env), /accessible history without local grafts or shallow boundaries/);
+    assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), base);
+    assert.equal(existsSync(env.TEST_JOURNAL), false);
+    assert.equal(existsSync(seen), false);
+    rmSync(shallowMetadata);
+    put(reject, 'reject the first guarded push');
+    assert.throws(() => run('bash', push, f.repo, env), /pre-receive hook declined/);
+    assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), base);
+    const sealed = readFileSync(env.TEST_JOURNAL, 'utf8');
+    const journal = readBatchJournal(f.repo, batch.id);
+    assert.equal(journal.head, head);
+    assert.deepEqual(journal.members.map((member) => member.shipping), [[first], [head]]);
+    assert.throws(() => requireJournalMain(f.repo, journal), /Actual origin\/main does not equal/);
+
+    put(review, JSON.stringify({ batch: batch.id, shipping: { ...shipping, 'op-one': [head] } }));
+    assert.throws(() => run('bash', push, f.repo, env), /different immutable publication journal/);
+    assert.equal(readFileSync(env.TEST_JOURNAL, 'utf8'), sealed);
+    put(review, JSON.stringify({ batch: batch.id, shipping }));
+    rmSync(reject);
+    run('bash', push, f.repo, env);
+    assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), head);
+    assert.equal(readFileSync(seen, 'utf8'), 'push\npush\n');
+
+    const options = { project: f.repo, store: f.repo, cli: 'synthetic-cli', batch: batch.id, mainCommit: head,
+      integratorId: 'i', integratorSession: 'g' };
+    const observed = [];
+    const reply = (value) => ({ status: 0, stdout: JSON.stringify(value), stderr: '' });
+    const command = (binary, args, extra) => {
+      if (binary !== options.cli) return spawnSync(binary, args, { ...extra, env, encoding: 'utf8' });
+      const task = args[args.indexOf('--project') + 2];
+      observed.push(task);
+      if (task === 'status') return reply({ state });
+      if (task === 'batch-status') return reply(ledger);
+      assert.equal(task, 'batch-pushed');
+      assert.deepEqual(args.slice(-8), ['--main-commit', head, '--shipping', `op-one=${first}`,
+        '--shipping', `op-two=${head}`, '--smoke-check', '.::synthetic smoke']);
+      batch.state = 'ci';
+      batch.main_commit = head;
+      batch.smoke_checks = ['.::synthetic smoke'];
+      for (const ticket of batch.tickets) ticket.shipping_commits = shipping[ticket.assignment];
+      return reply(batch);
+    };
+    const path = integrationRecordPath(f.repo, `@${state.project_id}/store:one`, 'op-one');
+    put(shallowMetadata, '');
+    assert.throws(() => reconcilePublished(options, { run: command }), /accessible history without local grafts or shallow boundaries/);
+    assert.equal(batch.state, 'integrating');
+    assert.equal(observed.includes('batch-pushed'), false);
+    assert.equal(existsSync(path), false);
+    assert.equal(git(f.remote, 'rev-parse', 'refs/heads/main'), head);
+    rmSync(shallowMetadata);
+    assert.throws(() => reconcilePublished(options, { run: command, recordIntegrationFn: () => { throw new Error('interrupted mapping'); } }), /interrupted mapping/);
+    assert.equal(batch.state, 'ci');
+    const recovered = reconcilePublished(options, { run: command });
+    assert.deepEqual(reconcilePublished(options, { run: command }), recovered);
+    assert.equal(recovered.tickets.length, 2);
+    assert.ok(observed.every((task) => ['status', 'batch-status', 'batch-pushed'].includes(task)));
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).shipping_commits, [first]);
+    assert.equal(readFileSync(seen, 'utf8'), 'push\npush\n');
+
+    state.integrator.generation = 'replacement';
+    assert.throws(() => reconcilePublished(options, { run: command }), /original live ordinary-batch generation/);
+    state.integrator.generation = 'g';
+    batch.tickets[0].source_commit = head;
+    assert.throws(() => reconcilePublished(options, { run: command }), /member operations changed/);
+    batch.tickets[0].source_commit = first;
+    git(f.repo, 'config', 'remote.origin.pushurl', resolve(f.root, 'unknown.git'));
+    assert.throws(() => reconcilePublished(options, { run: command }), /matching fetch and push URLs/);
+    git(f.repo, 'config', '--unset', 'remote.origin.pushurl');
+    const other = resolve(f.root, 'other');
+    git(f.root, 'clone', f.remote, other);
+    assert.throws(() => reconcilePublished({ ...options, project: other }, { run: command }), /missing or invalid/);
+    const deniedPlan = (binary, args, extra) => binary === 'bash' && args.includes('--verify-receipt')
+      ? { status: 1, stderr: 'synthetic missing receipt' } : command(binary, args, extra);
+    assert.throws(() => reconcilePublished(options, { run: deniedPlan }), /verify exact batch smoke receipt failed/);
+    run('git', ['-c', 'user.name=Hot Sheet Test', '-c', 'user.email=test@invalid.example',
+      'commit', '--allow-empty', '-m', 'independent main advance'], other, f.env);
+    run('git', ['push', 'origin', 'main'], other, env);
+    assert.throws(() => reconcilePublished(options, { run: command }), /Actual origin\/main does not equal/);
+    assert.equal(readFileSync(seen, 'utf8'), 'push\npush\npush\n');
+  } finally {
+    f.dispose();
+  }
+});
 
 test('HS2-GT57BQ staged pushes move only the integration branch and promotion fast-forwards main exactly', () => {
   const f = fixture();
