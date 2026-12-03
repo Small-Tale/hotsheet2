@@ -1654,7 +1654,9 @@ commands`, and the server's command saves). Switching between Archive and Delete
   reconnect, overflow) re-reads it too, as does a Devices read refused with 401 or 403. A 401
   drops every grant. The grants are a signal in `client-origin.ts`, so host-only controls,
   the Open Project flow, and this category (which starts or refuses its long poll on every
-  grant change) update in place. Nothing polls on a timer.
+  grant change) update in place. Nothing polls on a timer. A refused device action announces
+  its failure once through the app toast and keeps the reason in Devices through later list
+  updates. A list read failure has its own in-panel reason (HS2-KT2ZKK).
   An admin or host page learns about a new pairing request without opening the category
   (HS2-BZHMEV). The server pushes `pairing_requests`, only to device managers, when a request
   arrives or is approved or rejected; `features/pairing-requests.ts` then re-reads

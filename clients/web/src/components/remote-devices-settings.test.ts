@@ -116,9 +116,15 @@ describe('HS2-DXM0YN App Settings → Devices', () => {
     expect(refused).toContain('data-remote-devices-state="forbidden"');
     expect(refused).not.toContain('Pairing Requests');
 
-    const failed = render({ state: 'loading', message: 'Could not load the device list.' });
+    const failed = render({
+      state: 'loading',
+      readError: 'Could not load the device list.',
+      writeError: 'The pairing request has already expired.',
+    });
     expect(failed).toContain('role="alert"');
     expect(failed).toContain('Could not load the device list.');
+    expect(failed).toContain('The pairing request has already expired.');
+    expect(failed.match(/role="alert"/g)).toHaveLength(1);
   });
 
   it('keeps an approved request visible without offering a second approval', () => {

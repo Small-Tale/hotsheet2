@@ -4315,6 +4315,13 @@ private-directory removal, and preservation of the unexpected exception.
 - Verification: the original startup/presence owners failed eight of the nine new real-flow tests; after explicitly rebuilding the owned MCP executable, all 94 affected MCP tests passed, including the new status classifier and nine integration cases, portable-project, registry-presence and generic HTTP redirect suites. Strict affected MCP clippy (all targets and features), Rust formatting, documentation formatting and the 559-row coverage validator also passed. The integrated exact-tree gate and covering main CI remain required. Fixtures use synthetic state and no customer content.
 - Fixture isolation: actual ticket stores share `tests/support/git.rs`, which creates an owned repository and initial tracked metadata commit using the scrubbed Git launcher and local synthetic identity. The existing serverless notification assertions and deadlines remain intact. The original metadata-only fixture failed below an ignored enclosing checkout and passed unchanged outside it; the committed-Git fixture also passed below that ignored checkout. HS2-ABV2J3 tracks Git ownership validation and index-baseline diagnostics separately; no production index or notification behavior changed.
 
+### Refused Devices changes (HS2-KT2ZKK)
+
+- Behavior: App Settings → Devices announces a refused change once and retains the reason independently of the list read state. A successful retry clears the reason and the ordinary cursor update exposes the changed list.
+- Unit: `clients/web/src/features/remote-devices.test.ts` covers the five mutation routes, their busy guard, refused changes, list recovery and retry. `clients/web/src/components/remote-devices-settings.test.ts` covers the two simultaneous messages and their roles.
+- End to end: `clients/web/tests/pairing-requests-notice.spec.ts # HS2-KT2ZKK` exercises the Reject menu, HTTP refusal, toast dismissal, list refresh, responsive widths and successful retry in the shipped Settings view.
+- Manual: See `docs/manual-test-plan.md # Refused Devices changes (HS2-KT2ZKK)`.
+
 ### mTLS site local access and headless pairing (HS2-QPJQ7A, HS2-FZXXTG)
 
 - Unit: `crates/hotsheet-server/src/main.rs` pins the loopback-only local listener rule; `crates/hotsheet-cli/src/dispatch/server.rs` checks the `--local-bind` pass-through and the `remote listener:` inventory line; `crates/hotsheet-ticketing/src/remote_servers/tests.rs` pins when the bearer may be empty; `crates/hotsheet-remotes/src/tests.rs` covers the pairing-bundle reader (identity match, origin override, legacy object, refused formats).

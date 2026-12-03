@@ -642,6 +642,14 @@ browser shows neither (HS2-BZHMEV); rejecting it clears the count. Confirm a req
 redeems after 14 minutes and the proposed device name matches the browser and
 platform on an iPhone, an iPad, and a Mac.
 
+### Refused Devices changes (HS2-KT2ZKK)
+
+In a disposable host, have the server refuse a pending pairing request rejection from
+App Settings → Devices. Check the single failure toast and the reason in the panel.
+Dismiss the toast, update the list, and confirm the request and its reason are still
+visible. Resize wide, medium, narrow and back to wide. Allow the same action and check
+that the request disappears and the reason clears after the list updates.
+
 ### Direct remote listener modes (HS2-W4JJJE)
 
 Using only a disposable synthetic store, start the server off-loopback without a

@@ -211,7 +211,8 @@ export function RemoteDevicesSettingsDemo() {
         <RemoteDevicesSettings
           state={host.devices.state.value}
           list={host.devices.list.value}
-          message={host.devices.message.value}
+          readError={host.devices.readError.value}
+          writeError={host.devices.writeError.value}
           busy={host.devices.busy.value}
           formatTime={time}
         />
@@ -232,10 +233,13 @@ export function RemoteDevicesSettingsDemo() {
       <CatalogExample label="Administrator Required">
         <RemoteDevicesSettings state="forbidden" />
       </CatalogExample>
-      <CatalogExample label="Load Failure">
+      <CatalogExample label="List and Action Failures">
         <RemoteDevicesSettings
-          state="loading"
-          message="Could not load the device list. The Hot Sheet server is not responding."
+          state="ready"
+          list={fixtureList()}
+          readError="Could not load the device list. The Hot Sheet server is not responding."
+          writeError="The pairing request has already expired."
+          formatTime={time}
         />
       </CatalogExample>
     </>

@@ -35,8 +35,10 @@ export interface RemoteDevicesSettingsProps {
   state?: RemoteDevicesState;
   /** The host's answer; absent while loading or when refused. */
   list?: RemoteDeviceList;
-  /** The last failure, shown until the next change or successful load. */
-  message?: string;
+  /** The latest list read failure, cleared by a successful read. */
+  readError?: string;
+  /** The latest device action refusal, cleared when another action starts. */
+  writeError?: string;
   /** Devices and requests with a change in flight. */
   busy?: readonly string[];
   /** Formats a Unix time in seconds; the catalog passes a fixed clock. */
@@ -85,7 +87,8 @@ function deviceStatus(device: RemoteDevice, self: boolean) {
 export function RemoteDevicesSettings({
   state = 'idle',
   list,
-  message = '',
+  readError = '',
+  writeError = '',
   busy = [],
   formatTime = deviceTime,
 }: RemoteDevicesSettingsProps) {
@@ -99,9 +102,14 @@ export function RemoteDevicesSettings({
         <List gap="xs">
           <Text variant="h2">Devices</Text>
           <Text tone="quiet">{`Browsers and computers paired with Hot Sheet on this computer. A pairing request expires after ${String(minutes)} minutes. An approval lasts 90 days, or 30 days without use; Renew restarts it without pairing again.`}</Text>
-          {message ? (
+          {readError ? (
             <Text tone="danger" size="compact" role="alert">
-              {message}
+              {readError}
+            </Text>
+          ) : null}
+          {writeError ? (
+            <Text tone="danger" size="compact">
+              {writeError}
             </Text>
           ) : null}
         </List>

@@ -49,6 +49,7 @@ export function createRemoteDevices(
     canManage?: () => boolean;
     /** A gated read answered 401 or 403: this page's grants may be stale (HS2-A3TDNH). */
     onForbidden?: () => void;
+    showToast?: (message: string) => void;
     wait?: (ms: number, signal: AbortSignal) => Promise<void>;
   } = {},
 ) {
@@ -58,7 +59,8 @@ export function createRemoteDevices(
     onForbidden = dependencies.onForbidden;
   const list = signal<RemoteDeviceList | undefined>(undefined),
     state = signal<RemoteDevicesState>('idle'),
-    message = signal(''),
+    readError = signal(''),
+    writeError = signal(''),
     busy = signal<readonly string[]>([]);
   let running: AbortController | undefined;
   // A plain mirror of `list`: `start` runs inside the runtime's category effect, which must not
@@ -76,11 +78,11 @@ export function createRemoteDevices(
       current = next;
       list.value = next;
       state.value = 'ready';
-      if (message.value.startsWith('Could not load')) message.value = '';
+      readError.value = '';
       return 'ok';
     } catch (reason) {
       if (abort.aborted) return 'aborted';
-      message.value = `Could not load the device list. ${messageOf(reason)}`.trim();
+      readError.value = `Could not load the device list. ${messageOf(reason)}`.trim();
       return 'failed';
     }
   }
@@ -138,10 +140,16 @@ export function createRemoteDevices(
   }
 
   /** Run one change; the long poll then reports the server's new list. */
-  async function change(id: string, method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) {
+  async function change(
+    id: string,
+    failure: string,
+    method: 'POST' | 'PATCH' | 'DELETE',
+    path: string,
+    body?: unknown,
+  ) {
     if (busy.value.includes(id)) return false;
     busy.value = [...busy.value, id];
-    message.value = '';
+    writeError.value = '';
     try {
       const response = await request(path, {
         method,
@@ -154,7 +162,9 @@ export function createRemoteDevices(
       }
       return true;
     } catch (reason) {
-      message.value = messageOf(reason);
+      const message = messageOf(reason);
+      writeError.value = message;
+      dependencies.showToast?.(`${failure} ${message}`);
       return false;
     } finally {
       busy.value = busy.value.filter((item) => item !== id);
@@ -164,18 +174,37 @@ export function createRemoteDevices(
   return {
     list,
     state,
-    message,
+    readError,
+    writeError,
     busy,
     start,
     stop,
     approve: (id: string, role: RemoteDeviceRole, grants: { admin?: boolean; local?: boolean } = {}) =>
-      change(id, 'POST', `${REMOTE_DEVICES_PATH}/approve`, { id, role, ...grants }),
-    reject: (id: string) => change(id, 'POST', `${REMOTE_DEVICES_PATH}/reject`, { id }),
+      change(id, 'Could not approve the pairing request.', 'POST', `${REMOTE_DEVICES_PATH}/approve`, {
+        id,
+        role,
+        ...grants,
+      }),
+    reject: (id: string) =>
+      change(id, 'Could not reject the pairing request.', 'POST', `${REMOTE_DEVICES_PATH}/reject`, { id }),
     update: (id: string, update: RemoteDeviceChange) =>
-      change(id, 'PATCH', `${REMOTE_DEVICES_PATH}/devices/${encodeURIComponent(id)}`, update),
-    revoke: (id: string) => change(id, 'DELETE', `${REMOTE_DEVICES_PATH}/devices/${encodeURIComponent(id)}`),
+      change(
+        id,
+        'Could not update device access.',
+        'PATCH',
+        `${REMOTE_DEVICES_PATH}/devices/${encodeURIComponent(id)}`,
+        update,
+      ),
+    revoke: (id: string) =>
+      change(id, 'Could not revoke the device.', 'DELETE', `${REMOTE_DEVICES_PATH}/devices/${encodeURIComponent(id)}`),
     /** Renew a device in place, before or after it expired (HS2-4B0KSD). */
-    renew: (id: string) => change(id, 'POST', `${REMOTE_DEVICES_PATH}/devices/${encodeURIComponent(id)}/renew`),
+    renew: (id: string) =>
+      change(
+        id,
+        'Could not renew the device.',
+        'POST',
+        `${REMOTE_DEVICES_PATH}/devices/${encodeURIComponent(id)}/renew`,
+      ),
   };
 }
 

@@ -116,7 +116,7 @@ describe('HS2-DXM0YN remote devices controller', () => {
     devices.start();
     for (let attempt = 0; attempt < 7; attempt += 1)
       (await host.next()).answer(Response.json({ error: 'server unavailable' }, { status: 503 }));
-    expect(devices.message.value).toBe('Could not load the device list. server unavailable');
+    expect(devices.readError.value).toBe('Could not load the device list. server unavailable');
     (await host.next()).answer(Response.json(list(3)));
     (await host.next()).answer(new Response('not json', { status: 502 }));
     await host.next();
@@ -130,10 +130,10 @@ describe('HS2-DXM0YN remote devices controller', () => {
     devices.start();
     (await host.next()).answer(Response.json({ unexpected: true }));
     const retry = await host.next();
-    expect(devices.message.value).toMatch(/^Could not load the device list\. The host returned an invalid/);
+    expect(devices.readError.value).toMatch(/^Could not load the device list\. The host returned an invalid/);
     retry.answer(Response.json(list(1)));
     await host.next();
-    expect(devices.message.value).toBe('');
+    expect(devices.readError.value).toBe('');
     devices.stop();
   });
 
@@ -216,7 +216,8 @@ describe('HS2-DXM0YN remote devices controller', () => {
 
   it('sends each change once, marks it busy, and reports a refusal in place', async () => {
     const host = scriptedHost();
-    const devices = createRemoteDevices({ request: host.request, canManage: () => true });
+    const showToast = vi.fn();
+    const devices = createRemoteDevices({ request: host.request, canManage: () => true, showToast });
     const approving = devices.approve('P1', 'read_write');
     expect(devices.busy.value).toEqual(['P1']);
     expect(await devices.approve('P1', 'read_only')).toBe(false);
@@ -235,7 +236,7 @@ describe('HS2-DXM0YN remote devices controller', () => {
     expect([reject.method, reject.path, reject.body]).toEqual(['POST', `${REMOTE_DEVICES_PATH}/reject`, { id: 'P2' }]);
     reject.answer(Response.json({ error: 'pairing request not found or expired' }, { status: 404 }));
     expect(await rejecting).toBe(false);
-    expect(devices.message.value).toBe('pairing request not found or expired');
+    expect(devices.writeError.value).toBe('pairing request not found or expired');
 
     const updating = devices.update('D 1', { admin: true });
     const update = await host.next();
@@ -244,7 +245,7 @@ describe('HS2-DXM0YN remote devices controller', () => {
       `${REMOTE_DEVICES_PATH}/devices/D%201`,
       { admin: true },
     ]);
-    expect(devices.message.value).toBe('');
+    expect(devices.writeError.value).toBe('');
     update.answer(Response.json({ error: 'administrator access required' }, { status: 403 }));
     expect(await updating).toBe(false);
 
@@ -257,7 +258,7 @@ describe('HS2-DXM0YN remote devices controller', () => {
     ]);
     revoke.answer(new Response('', { status: 500 }));
     expect(await revoking).toBe(false);
-    expect(devices.message.value).toBe('The host refused the change.');
+    expect(devices.writeError.value).toBe('The host refused the change.');
 
     // HS2-4B0KSD: Renew restarts the device's lifetime in place.
     const renewing = devices.renew('D 1');
@@ -265,5 +266,49 @@ describe('HS2-DXM0YN remote devices controller', () => {
     expect([renew.method, renew.path]).toEqual(['POST', `${REMOTE_DEVICES_PATH}/devices/D%201/renew`]);
     renew.answer(Response.json({ id: 'D 1' }));
     expect(await renewing).toBe(true);
+    expect(showToast.mock.calls).toEqual([
+      ['Could not reject the pairing request. pairing request not found or expired'],
+      ['Could not update device access. administrator access required'],
+      ['Could not revoke the device. The host refused the change.'],
+    ]);
+  });
+
+  it('HS2-KT2ZKK retains a write refusal across list recovery and clears it on a successful retry', async () => {
+    const host = scriptedHost();
+    const showToast = vi.fn();
+    const devices = createRemoteDevices({
+      request: host.request,
+      canManage: () => true,
+      wait: async () => {},
+      showToast,
+    });
+    try {
+      devices.start();
+      (await host.next()).answer(Response.json(list(1)));
+      (await host.next()).answer(Response.json({ error: 'List temporarily unavailable.' }, { status: 503 }));
+      const recovery = await host.next();
+
+      const rejecting = devices.reject('P1');
+      (await host.next()).answer(Response.json({ error: 'Try the pairing request again.' }, { status: 409 }));
+      expect(await rejecting).toBe(false);
+      expect(devices.readError.value).toBe('Could not load the device list. List temporarily unavailable.');
+      expect(devices.writeError.value).toBe('Try the pairing request again.');
+      expect(showToast).toHaveBeenCalledExactlyOnceWith(
+        'Could not reject the pairing request. Try the pairing request again.',
+      );
+
+      recovery.answer(Response.json(list(2)));
+      await host.next();
+      expect(devices.readError.value).toBe('');
+      expect(devices.writeError.value).toBe('Try the pairing request again.');
+
+      const retrying = devices.reject('P1');
+      (await host.next()).answer(new Response(null, { status: 204 }));
+      expect(await retrying).toBe(true);
+      expect(devices.writeError.value).toBe('');
+      expect(showToast).toHaveBeenCalledTimes(1);
+    } finally {
+      devices.stop();
+    }
   });
 });

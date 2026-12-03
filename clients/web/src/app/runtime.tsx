@@ -2038,7 +2038,7 @@ export async function startHotSheetWebClient() {
         });
     }
   });
-  const remoteDevices = createRemoteDevices({ onForbidden: () => void browserGrants.refresh() });
+  const remoteDevices = createRemoteDevices({ onForbidden: () => void browserGrants.refresh(), showToast });
   effect(() => {
     if (selectedSettingsCategory.value === 'devices' && Boolean(project())) remoteDevices.start();
     else remoteDevices.stop();
@@ -6406,7 +6406,8 @@ export async function startHotSheetWebClient() {
     remoteDevices: () => ({
       state: remoteDevices.state.value,
       list: remoteDevices.list.value,
-      message: remoteDevices.message.value,
+      readError: remoteDevices.readError.value,
+      writeError: remoteDevices.writeError.value,
       busy: remoteDevices.busy.value,
     }),
     registeredProjects: () => ({

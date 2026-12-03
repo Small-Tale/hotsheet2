@@ -22,6 +22,7 @@ interface Host {
   /** `GET /remote-auth/owner` reads (the badge's reads and the Devices list's first read). */
   reads: number;
   rejects: string[];
+  rejectFailure?: string;
   /** The change channel's events, in cursor order. */
   events: { cursor: number; store: string; kind: string; id: string; slug: string }[];
   /** Release the Devices list's held long poll with the current list. */
@@ -64,6 +65,7 @@ async function openHost(page: Page): Promise<Host> {
       if (url.pathname.endsWith('/reject')) {
         const id = (route.request().postDataJSON() as { id: string }).id;
         host.rejects.push(id);
+        if (host.rejectFailure) return route.fulfill({ status: 409, json: { error: host.rejectFailure } });
         host.pending = host.pending.filter((item) => item.id !== id);
         host.revision += 1;
         return route.fulfill({ status: 204, body: '' });
@@ -201,5 +203,65 @@ test('a new pairing request badges Settings and Devices and announces itself, wi
   await expect(devicesRow(page).locator('[data-settings-pending="devices"]')).toHaveCount(0);
   await expect(settingsChoice(page).locator('.view-mode-switcher__badge')).toHaveCount(0);
   await expect(settingsChoice(page)).toHaveAttribute('aria-label', 'Settings View');
+  host.wake();
+});
+
+test('HS2-KT2ZKK announces a refused pairing request rejection and lets it be retried', async ({
+  page,
+  browserName,
+}) => {
+  const name = 'Synthetic tablet';
+  const id = '01SYNTHETICTABLET';
+  const reason = 'The host could not decline this pairing request yet.';
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const host = await openHost(page);
+  host.pending = [await request(page, id, name)];
+  host.revision += 1;
+  host.rejectFailure = reason;
+  await settingsChoice(page).click();
+  await devicesRow(page).click();
+  const settings = page.locator('[data-component="remote-devices-settings"]');
+  const pending = settings.locator('[data-remote-pending]', { hasText: name });
+  const detail = settings.getByText(reason, { exact: true });
+  const toast = page.locator('wa-toast-item .app-toast', { hasText: reason });
+  async function reject() {
+    await page.getByRole('button', { name: `Actions for ${name}` }).click();
+    await page.getByRole('menuitem', { name: 'Reject' }).click();
+  }
+
+  await expect(pending).toBeVisible();
+  await reject();
+  await expect(toast).toHaveText(`Could not reject the pairing request. ${reason}`);
+  await expect(toast).toHaveCount(1);
+  await expect(pending).toBeVisible();
+  await expect(detail).toBeVisible();
+  for (const [step, width] of [1440, 900, 390, 1440].entries()) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    await detail.scrollIntoViewIfNeeded();
+    await expect(detail).toBeVisible();
+    expect(await settings.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({
+      path: `target/visual-captures/hs2-kt2zkk/refused-${step}-${width}-${browserName}.png`,
+      animations: 'disabled',
+    });
+    if (step === 0) await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await expect(toast).toHaveCount(0);
+
+  const refreshed = page.waitForResponse(
+    (response) => new URL(response.url()).pathname.endsWith('/owner/changes') && response.ok(),
+  );
+  host.revision += 1;
+  host.wake();
+  await refreshed;
+  await expect(detail).toBeVisible();
+
+  host.rejectFailure = undefined;
+  await reject();
+  await expect.poll(() => host.rejects).toEqual([id, id]);
+  host.wake();
+  await expect(pending).toHaveCount(0);
+  await expect(detail).toHaveCount(0);
+  await expect(toast).toHaveCount(0);
   host.wake();
 });
