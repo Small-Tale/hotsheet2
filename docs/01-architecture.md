@@ -51,6 +51,11 @@ transport contracts live in the network-free `hotsheet-ticketing` crate.
 Clap dispatch, HTTP routing, MCP routing, and the host's pairing authority
 live in their own adapters.
 
+The shared read-only local host finder resolves machine and project routes by
+checking canonical instance records and process liveness (HS2-87W8D6). The CLI
+owns host bootstrap, interactive launch and build provenance. The server owns
+instance registration and lifecycle.
+
 The CLI library retains its public `remote_servers` re-export while remaining
 workflows move to their shared owners under HS2-JK8Z75.
 

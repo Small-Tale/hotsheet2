@@ -2985,10 +2985,10 @@ mod core_backend {
                     message: "provider usage needs a running Hot Sheet host".into(),
                 };
                 let home = self.host_sync_home.as_ref().ok_or_else(unavailable)?;
-                let instance = hotsheet_cli::external_launch::discover_local_host(
+                let instance = hotsheet_remotes::local_host::discover_local_host(
                     self.store.root(),
                     home,
-                    hotsheet_cli::external_launch::HostScope::Machine,
+                    hotsheet_remotes::local_host::HostScope::Machine,
                 )
                 .map_err(|_| unavailable())?;
                 return crate::HttpBackend::new(instance.url, instance.secret.into_inner())

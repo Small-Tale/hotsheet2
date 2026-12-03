@@ -15,6 +15,7 @@ use hotsheet_ticketing::remote_servers::{
 use hotsheet_ticketing::{OsKeychain, SecretStore};
 use serde::de::DeserializeOwned;
 
+pub mod local_host;
 pub mod machine;
 mod pairing;
 

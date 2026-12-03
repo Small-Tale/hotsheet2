@@ -1322,6 +1322,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "hotsheet-http",
+ "hotsheet-process-journal",
  "hotsheet-sync",
  "hotsheet-ticketing",
  "hotsheet-tls",

@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 hotsheet-http.workspace = true
+hotsheet-process-journal.workspace = true
 hotsheet-sync.workspace = true
 hotsheet-ticketing.workspace = true
 hotsheet-tls.workspace = true

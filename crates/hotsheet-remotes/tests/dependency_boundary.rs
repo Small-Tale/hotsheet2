@@ -60,6 +60,7 @@ fn hs2_nsa1v8_remotes_declares_no_upward_workspace_dependencies() {
         direct,
         BTreeSet::from([
             "hotsheet-http",
+            "hotsheet-process-journal",
             "hotsheet-sync",
             "hotsheet-ticketing",
             "hotsheet-tls",

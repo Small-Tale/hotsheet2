@@ -54,7 +54,7 @@ hotsheet2/
     hotsheet-terminals/           # PTY manager + broker client + busy inference. Nearly standalone
                                   #   (needs project cwd/config, not the ticket index).
     hotsheet-types/               # wire/API types (serde) + client codegen (ts-rs → Kerf/TS; later Swift)
-    hotsheet-remotes/             # shared live remote discovery, pairing, and transport
+    hotsheet-remotes/             # remote transport and read-only local host discovery
     hotsheet-server/  (bin)       # axum/tokio — HTTP/WS/MCP + watcher + terminal host
     hotsheet-cli/     (bin)       # clap — ticket ops + init/serve/reindex/doctor + merge-driver
     hotsheet-ptybroker/ (bin)     # the detached PTY broker
@@ -89,10 +89,11 @@ hotsheet2/
     half, injected adapters for testability §12.7, a conformance gate) even though the
     _interfaces_ differ; extract a shared `hotsheet-plugin-core` only if a third type
     reveals real common machinery — don't pre-abstract.
-- **`hotsheet-remotes`** depends directly on ticketing, HTTP, sync, and TLS within
-  the workspace (HS2-NSA1V8). It owns the shared live remote adapter for CLI, HTTP,
-  and serverless MCP. Keep request routing in those surfaces and the registry
-  and transport contracts in ticketing. The Cargo metadata policy test checks
+- **`hotsheet-remotes`** depends directly on ticketing, HTTP, sync, TLS, and the
+  process journal within the workspace (HS2-NSA1V8, HS2-87W8D6). It owns the live
+  remote adapter and the read-only local host finder. The latter uses the existing
+  process journal liveness probe. Keep request routing in CLI, HTTP and MCP, and
+  the remote registry and transport contracts in ticketing. The Cargo metadata policy checks
   every declared dependency kind and prevents dependencies on CLI, server, or MCP,
   including through another workspace crate.
 - **`hotsheet-terminals`** is nearly standalone (project cwd/config, not the ticket

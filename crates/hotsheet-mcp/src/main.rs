@@ -258,7 +258,7 @@ fn launched_route(
 /// this shim's own machine home counts: a route inherited from another home (another
 /// Hot Sheet's terminal) is never used.
 fn recorded_here(route: &(String, String), home: &Path) -> bool {
-    hotsheet_cli::external_launch::running_servers(home)
+    hotsheet_remotes::local_host::running_servers(home)
         .iter()
         .any(|server| {
             server.url.trim_end_matches('/') == route.0 && server.secret.expose() == route.1
@@ -274,9 +274,9 @@ fn attach_route(launched: &(String, String), home: &Path) -> Result<(String, Str
     if recorded_here(launched, home) {
         return Ok(launched.clone());
     }
-    let machine = hotsheet_cli::external_launch::machine_host_store(home);
+    let machine = hotsheet_remotes::local_host::machine_host_store(home);
     let server =
-        hotsheet_cli::external_launch::discover_running_server(&machine, home).map_err(|_| {
+        hotsheet_remotes::local_host::discover_running_server(&machine, home).map_err(|_| {
             anyhow::anyhow!(
                 "the Hot Sheet server that launched this session ({}) is not running under this \
                  machine home, and no machine host is running; this session's MCP tools start \
