@@ -1317,12 +1317,20 @@ test('keeps inline feedback replies and choices per linked reader frame (HS2-ANR
   await page.screenshot({ path: 'target/visual-captures/hs2-anrxae-linked-feedback-narrow.png' });
   await page.setViewportSize({ width: 1280, height: 900 });
   // Respond while the last keys may still be coalescing: the frame's own inline reply is answered.
-  await linked
-    .locator('article[data-note-id="FB1"]')
-    .getByRole('button', { name: 'Respond', exact: true })
-    .evaluate((button) => {
-      (button as HTMLElement).click();
-    });
+  // HS2-RT4WW7: the return to wide re-renders the frame and can replace this button after a locator
+  // resolves it, so find and click it in one synchronous step; a detached button reaches no handler.
+  const linkedFrameId = await linked.locator('[data-reader-frame-id]').first().getAttribute('data-reader-frame-id');
+  expect(
+    await page.evaluate((frameId) => {
+      const button = [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          `[data-reader-frame-id="${frameId}"] article[data-note-id="FB1"] button[data-note-response="true"]`,
+        ),
+      ].find((candidate) => candidate.textContent.trim() === 'Respond');
+      button?.click();
+      return Boolean(button?.isConnected);
+    }, linkedFrameId),
+  ).toBe(true);
   await expect
     .poll(() => requests.find((item) => item.body?.note_kind === 'regular')?.body?.note)
     .toBe('> FEEDBACK NEEDED\n>\n> Two questions\n>\n> 1. Something\n> 2. Another thing\n\nLinked inline reply');

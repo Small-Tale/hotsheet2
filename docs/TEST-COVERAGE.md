@@ -723,6 +723,8 @@ typed locator.
 
 HS2-G94TFP fixes the WebKit native-modality focus assertion in `tests/ticket-reader-stack.spec.ts`. Containment now means that no page element outside the reader is focused; focus may leave the document for the browser chrome, as WebKit on macOS does on Shift+Tab from the heading because its default keyboard model skips buttons. The test passed 10/10 in WebKit and 3/3 in Chromium with retries off.
 
+HS2-RT4WW7 fixes a WebKit race in `tests/ticket-reader-stack.spec.ts` "keeps inline feedback replies and choices per linked reader frame". After the return from phone to wide width, the linked frame re-renders and can replace its Respond button after the locator resolves it. A trace showed the clicked button detached in the failing run, so no handler ran. The test now finds and clicks the button in one synchronous step, scoped to the linked frame's id, and asserts the clicked button was connected. It passed 12/12 in WebKit and 3/3 in Chromium with retries off. The app's Respond path was traced and is unchanged.
+
 HS2-3NXPGC isolates the Git hook fixtures in `scripts/git-hooks.test.mjs`. Every Git process they start reads `.cargo/test-gitconfig` (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`), so ambient `maintenance.auto` settings can no longer start a detached `git maintenance run --auto` that outlives `dispose()`. A new case asserts that the fixture sees `maintenance.auto=false`, `gc.auto=0` and its own identity, and that cleanup removes the root. The suite passed 5/5 runs.
 
 HS2-27QCGC evaluates Boolean search expressions in the server:
