@@ -318,7 +318,17 @@ mod catalog_diagnostic_tests {
     "#;
     const KEEP_PIPES_OPEN: &str = "while read -r request; do :; done";
 
+    /// HS2-YYDTGS: a version stage meant to succeed gets a generous deadline. Under the
+    /// instrumented coverage build, spawning `/bin/sh` for a successful `--version` exceeded
+    /// 500 ms, so only the case that must time out uses the short one.
+    const VERSION_DEADLINE: Duration = Duration::from_secs(10);
+    const TIMEOUT_DEADLINE: Duration = Duration::from_millis(500);
+
     fn fixture(script: Option<&str>) -> CatalogProbeReport {
+        fixture_with(script, VERSION_DEADLINE)
+    }
+
+    fn fixture_with(script: Option<&str>, version_deadline: Duration) -> CatalogProbeReport {
         let workspace = tempfile::tempdir().unwrap();
         let path = workspace.path().join("private-program-path");
         if let Some(script) = script {
@@ -329,8 +339,8 @@ mod catalog_diagnostic_tests {
         fixture.diagnostics_with_deadlines(
             "test-tool",
             workspace.path(),
-            Duration::from_millis(500),
-            Duration::from_millis(500),
+            version_deadline,
+            TIMEOUT_DEADLINE,
         )
     }
 
@@ -361,7 +371,12 @@ mod catalog_diagnostic_tests {
             (Some("exit 0"), EmptyVersion),
             (Some("exec /bin/sleep 20"), TimedOut),
         ] {
-            let report = fixture(script);
+            let deadline = if outcome == TimedOut {
+                TIMEOUT_DEADLINE
+            } else {
+                VERSION_DEADLINE
+            };
+            let report = fixture_with(script, deadline);
             assert_eq!(report.source, CatalogSource::Manifest);
             assert_outcomes(&report, [outcome, NotRun, NotRun, NotRun, NotRun]);
         }
