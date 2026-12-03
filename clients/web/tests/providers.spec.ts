@@ -13340,6 +13340,20 @@ test('lists associated commits and opens a validated commit or range in the conf
       ),
     )
     .toBe(true);
+  // HS2-M4P3QM: a refused open is announced through the toast and keeps its reason in the panel.
+  const refusal = 'The diff tool is not configured on this host.';
+  let refuseOpen = true;
+  await page.route(/\/tickets\/[^/]+\/code-review$/i, async (route) => {
+    if (route.request().method() === 'POST' && refuseOpen) {
+      refuseOpen = false;
+      await route.fulfill({ status: 409, json: { error: refusal } });
+      return;
+    }
+    await route.fallback();
+  });
+  await review.getByRole('button', { name: 'Open Commit bbb2222 in Glassbox' }).click();
+  await expect(page.locator('.app-toast').filter({ hasText: `Could not open the diff. ${refusal}` })).toHaveCount(1);
+  await expect(review.locator('.ticket-code-review__message')).toContainText(refusal);
   await page.screenshot({ path: 'target/visual-captures/hs2-ggjed1-code-review-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 600 });
   await expect(review.locator('.ticket-code-review__range')).toHaveCount(2);

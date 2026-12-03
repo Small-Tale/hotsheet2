@@ -1719,8 +1719,12 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
             // The inline message can sit below the fold of a long commit list (HS2-F78B1S).
             codeReviewMessage.value = '';
             showToast(reason.message);
-          } else if (project()?.id === current.id && selectedTicket.value?.id === ticket.id)
-            codeReviewMessage.value = reason instanceof Error ? reason.message : String(reason);
+          } else if (project()?.id === current.id && selectedTicket.value?.id === ticket.id) {
+            // HS2-M4P3QM: a refused open is announced; the panel keeps the reason.
+            const message = reason instanceof Error ? reason.message : String(reason);
+            codeReviewMessage.value = message;
+            showToast(`Could not open the diff. ${message}`);
+          }
         });
     }),
   );
@@ -1822,7 +1826,11 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
         if (reason instanceof HostOnlyActionError) {
           setMessage('');
           showToast(reason.message);
-        } else setMessage(reason instanceof Error ? reason.message : String(reason));
+        } else {
+          const message = reason instanceof Error ? reason.message : String(reason);
+          setMessage(message);
+          showToast(`Could not open the diff. ${message}`);
+        }
       });
   }
   return () => {

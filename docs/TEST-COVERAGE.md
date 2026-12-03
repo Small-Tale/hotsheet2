@@ -3718,6 +3718,11 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Behavior: Settings → Ticket Sources and Accounts announce each refused action in one toast that names the action and reason, while the panel keeps the reason inline. Validation and read failures stay inline only.
 - End to end: `clients/web/tests/providers.spec.ts # uses one provider dialog for onboarding, repeated connection creation, and editing` refuses one sign-out, asserts the toast and the inline reason, and then signs out on retry (Chromium; the case grants Chromium clipboard permissions).
 
+### Refused code review opens (HS2-M4P3QM)
+
+- Behavior: the Code Review panel, in the inspector or a linked reader, announces a refused commit, range or file diff open in one toast and keeps the reason in the panel. A failed review read stays inline only.
+- End to end: `clients/web/tests/providers.spec.ts # lists associated commits and opens a validated commit or range in the configured diff tool` refuses one open and asserts the toast and the panel reason (Chromium and WebKit).
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

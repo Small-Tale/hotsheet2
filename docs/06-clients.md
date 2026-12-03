@@ -3498,7 +3498,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   tool receives each selected file as an ordinary per-file diff from a single git process
   (HS2-J7HQ5E, HS2-TRJ9P7). The server derives
   and revalidates every exact path and the range; a request containing any arbitrary
-  browser-supplied file is rejected as a whole.
+  browser-supplied file is rejected as a whole. A refused open, whether a commit, a range, or
+  Show Diff, is announced in one toast ("Could not open the diff. …") and the panel keeps the
+  reason; a failed review read stays inline only (HS2-M4P3QM).
   Classification runs against that committed range (not the browser's working tree) and is configurable through the effective project setting
   `code_review_file_classes`, whose JSON object contains `docs`, `tests`, and `source`
   glob arrays. The defaults recognize `docs/**`, Markdown, conventional test/spec paths,
