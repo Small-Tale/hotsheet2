@@ -1295,6 +1295,12 @@ the server starts) is asked again after the backoff, so the follower catches up 
 as the host is back (HS2-K41M77). A target with no unfinished run is not contacted at
 all, and a run a person took over is still followed.
 
+If a target follower, waiting-gate follower, CI-branch follower or hosted-head follower
+cannot construct its runtime or join its current step, the server ends that loop and
+releases its task key. It warns with the operation, stable error code, validated checkout
+ID when available and process-local failure count (HS2-F9REM5). The warning excludes
+error text and checkout paths. Orderly shutdown stays quiet.
+
 A change written straight to a target store, such as by a headless `hotsheet-cli` in the
 session's checkout rather than through a server route, reaches the feed through that
 store's file watcher, so it is seen while the hosting server hosts the store (a project

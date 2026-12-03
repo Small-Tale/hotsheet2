@@ -12,9 +12,12 @@ use hotsheet_cli::orchestration::{
     request_cleanup_now,
 };
 use hotsheet_sync::LockExt;
-use hotsheet_ticketing::orchestration::OrchestrationError;
+use hotsheet_ticketing::orchestration::{OrchestrationError, valid_identifier};
 use serde_json::Value;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static FOLLOWER_EXIT_FAILURES: AtomicU64 = AtomicU64::new(0);
 
 /// The shared runtime with this server as its capacity probe (HS2-J8PRTV) and its
 /// terminal host (HS2-GDJXGZ): sessions live here, so only this process can say what
@@ -400,11 +403,13 @@ fn ensure_watchers(state: &AppState, owner: &str) {
                                 MAX_TARGET_EVENT_WAIT_MS,
                             )
                         });
-                    (step, watch)
+                    step.map(|step| (step, watch))
                 });
                 // HS2-H1CSSN: a stop ends the loop now; the step in flight ends within
                 // its bounded wait and its result is dropped.
-                let Some(Ok((Ok(step), returned))) = until_stopping(&state, step).await else {
+                let Some((step, returned)) =
+                    await_follower_step(&state, "target_watch", &owner, step).await
+                else {
                     break;
                 };
                 watch = returned;
@@ -432,6 +437,42 @@ async fn until_stopping<T>(
         done = work => Some(done),
         () = state.stopping() => None,
     }
+}
+
+/// Distinguish an unexpected follower exit from an orderly stop. The caller
+/// releases the loop key after either outcome.
+async fn await_follower_step<T>(
+    state: &AppState,
+    operation: &'static str,
+    owner: &str,
+    work: tokio::task::JoinHandle<Result<T, OrchestrationError>>,
+) -> Option<T> {
+    let code = match until_stopping(state, work).await? {
+        Ok(Ok(result)) => return Some(result),
+        Ok(Err(_)) => "runtime_unavailable",
+        Err(_) => "blocking_task_join_failed",
+    };
+    if !state.is_stopping() {
+        let failure_count = FOLLOWER_EXIT_FAILURES
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                Some(value.saturating_add(1))
+            })
+            .unwrap_or_else(std::convert::identity)
+            .saturating_add(1);
+        let checkout_id = if valid_identifier(owner).is_ok() {
+            owner
+        } else {
+            ""
+        };
+        tracing::warn!(
+            operation = %operation,
+            checkout_id = %checkout_id,
+            code = %code,
+            failure_count,
+            "orchestration follower exited"
+        );
+    }
+    None
 }
 
 /// HS2-H1CSSN: a follower's backoff delay, cut short by a stop. Whether it may go on.
@@ -477,9 +518,11 @@ fn ensure_gate_follower(state: &AppState, owner: &str) {
                 let step = runtime(&task_state, tokio::runtime::Handle::current()).map(|runtime| {
                     runtime.gate_follow_step_now(&task_owner, &mut follow, MAX_TARGET_EVENT_WAIT_MS)
                 });
-                (step, follow)
+                step.map(|step| (step, follow))
             });
-            let Some(Ok((Ok(step), returned))) = until_stopping(&state, step).await else {
+            let Some((step, returned)) =
+                await_follower_step(&state, "gate_follow", &owner, step).await
+            else {
                 break;
             };
             follow = returned;
@@ -532,9 +575,11 @@ pub(crate) fn ensure_branch_watchers(state: &AppState, owner: &str) {
                                 MAX_BRANCH_WAIT_MS,
                             )
                         });
-                    (step, follow)
+                    step.map(|step| (step, follow))
                 });
-                let Some(Ok((Ok(step), returned))) = until_stopping(&state, step).await else {
+                let Some((step, returned)) =
+                    await_follower_step(&state, "branch_watch", &owner, step).await
+                else {
                     break;
                 };
                 follow = returned;
@@ -580,7 +625,8 @@ pub(crate) fn ensure_branch_watchers(state: &AppState, owner: &str) {
                         )
                     })
                 });
-                let Some(Ok(Ok(step))) = until_stopping(&state, step).await else {
+                let Some(step) = await_follower_step(&state, "head_watch", &owner, step).await
+                else {
                     break;
                 };
                 if !step.active {
@@ -1271,6 +1317,117 @@ pub(crate) async fn write(
     // HS2-CRBR8X: the hosting machine's session journal names who asked.
     let requester = requester.map(|axum::Extension(requester)| requester.0);
     execute(state, method, uri.path().into(), body, requester).await
+}
+
+#[cfg(test)]
+mod follower_exit_tests {
+    use super::*;
+    use std::{future, time::Duration};
+
+    #[test]
+    fn hs2_f9rem5_follower_exits_report_failures_and_keep_orderly_shutdown_quiet() {
+        let root = tempfile::tempdir().unwrap();
+        let store = hotsheet_ticketing::FsStore::init(
+            root.path().join("synthetic-store"),
+            &hotsheet_ticketing::StoreMetadata::new("HS"),
+        )
+        .unwrap();
+        let home = root.path().join("synthetic-home");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::write(
+            home.join("server-identity.json"),
+            "synthetic-corrupt-identity",
+        )
+        .unwrap();
+        let state = AppState::new(store, "synthetic-token".into())
+            .unwrap()
+            .with_machine_home(&home);
+        let captured = tempfile::NamedTempFile::new_in(root.path()).unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(captured.reopen().unwrap())
+            .finish();
+        let executor = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        tracing::subscriber::with_default(subscriber, || {
+            executor.block_on(async {
+                let owner = "synthetic-checkout-012345";
+                let tasks = state.orchestration_tasks();
+                let key = format!("{}|gates", loop_key(&state, owner));
+                ensure_gate_follower(&state, owner);
+                assert_eq!(tasks.running_loops(), 1);
+                // Join while the server's own lifecycle is still running, so the
+                // real follower observes the obstructed runtime rather than stopping.
+                assert!(tasks.shutdown(Duration::from_secs(5)).await.is_complete());
+                assert!(!state.is_stopping());
+                assert!(tasks.begin_loop(&key), "failed follower freed its key");
+                tasks.end_loop(&key);
+
+                let returned =
+                    tokio::task::spawn_blocking(|| Ok::<_, OrchestrationError>((41, 42)));
+                assert_eq!(
+                    await_follower_step(&state, "target_watch", "successful-owner", returned).await,
+                    Some((41, 42))
+                );
+
+                for operation in ["branch_watch", "head_watch"] {
+                    let lost = tokio::spawn(future::pending::<Result<(), OrchestrationError>>());
+                    lost.abort();
+                    assert!(
+                        await_follower_step(&state, operation, "private/path name", lost)
+                            .await
+                            .is_none()
+                    );
+                }
+
+                state.begin_stopping();
+                let waiting = tokio::spawn(future::pending::<Result<(), OrchestrationError>>());
+                let cleanup = waiting.abort_handle();
+                assert!(
+                    await_follower_step(&state, "gate_follow", "stopped-owner", waiting)
+                        .await
+                        .is_none()
+                );
+                cleanup.abort();
+            });
+        });
+
+        let log = std::fs::read_to_string(captured.path()).unwrap();
+        let reports: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("orchestration follower exited"))
+            .collect();
+        assert_eq!(reports.len(), 3, "{log}");
+        assert!(reports[0].contains("operation=gate_follow"), "{log}");
+        assert!(reports[0].contains("code=runtime_unavailable"), "{log}");
+        assert!(
+            reports[0].contains("checkout_id=synthetic-checkout-012345"),
+            "{log}"
+        );
+        for (report, operation) in reports[1..].iter().zip(["branch_watch", "head_watch"]) {
+            assert!(report.contains(&format!("operation={operation}")), "{log}");
+            assert!(report.contains("code=blocking_task_join_failed"), "{log}");
+        }
+        assert!(
+            reports
+                .iter()
+                .all(|report| report.contains("failure_count="))
+        );
+        for private in [
+            "synthetic-corrupt-identity",
+            "synthetic-token",
+            "private/path name",
+            "successful-owner",
+            "stopped-owner",
+            home.to_str().unwrap(),
+        ] {
+            assert!(!log.contains(private), "{log}");
+        }
+    }
 }
 
 #[cfg(test)]

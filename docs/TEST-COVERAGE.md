@@ -4808,6 +4808,11 @@ production persistence defect.
 - Runtime flow: `crates/hotsheet-cli/src/orchestration/tests/hosted_gates.rs # hs2_jgat4h_obstructed_audit_writes_report_codes_without_changing_decisions` exercises both actual call sites and real isolated journal storage. It checks refusing the unrelated repository without starting a watch, saving healthy scheduler evidence, and emitting content-free warnings when storage rejects an append.
 - CLI output: `crates/hotsheet-cli/tests/orchestration_diagnostics.rs # hs2_a7qxh9` covers the CLI stderr tracing path and structured stdout.
 
+### Unexpected orchestration follower exits (HS2-F9REM5)
+
+- Runtime flow: `crates/hotsheet-server/src/routes/orchestration.rs # hs2_f9rem5_follower_exits_report_failures_and_keep_orderly_shutdown_quiet` starts the real gate follower against a corrupt synthetic server identity and verifies its task-key release and structured warning. It also exercises lost CI-branch and hosted-head tasks, successful return values and an orderly stop through the shared wait, and checks that unsafe identifiers, local paths and raw errors stay out of the report.
+- Hosted-head flow: existing `crates/hotsheet-server/tests/remote_servers/triggers.rs # hs2_w8s3tv_a_landed_commit_fires_from_the_branch_head_without_ci` exercises the branch-head follower's normal delivery without a CI adapter.
+
 ### Dropped orchestration ticket notes (HS2-RHBXEZ)
 
 - Behavior: run activity, final validation and reopened provisional decisions use the same best-effort note writer. A failed lookup or append yields a warning with the operation, identifiers, failure stage, stable code and process-local count.
