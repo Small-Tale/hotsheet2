@@ -1150,7 +1150,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   global|shared|local), `key` (encrypted machine-local keys under one OS credential-store master: set/get/list/delete plus master-export/-restore/-rotate/-resume/-cleanup-legacy),
   `import`, `doctor`, `claim`, `claim-next`, `release` (`--all --worker <id>`), `renew`, `trigger` (the headless "play":
   `launch <tool>` runs a hook-capable interactive tool in the caller's terminal, waits, and
-  releases the claims left by its `HOTSHEET_WORKER_ID` session (HS2-1VAW1C), discovering the store from `.hotsheet2/store` (legacy `.hotsheet/store` fallback) and the permission route-back
+  releases confirmed unreserved attempts left by its `HOTSHEET_WORKER_ID` session (HS2-1VAW1C, HS2-2949EJ), discovering the store from `.hotsheet2/store` (legacy `.hotsheet/store` fallback) and the permission route-back
   from `${HOTSHEET_HOME}/instances` (Claude today — HS2-C46G58). `trigger` can
   drive a real AI tool for the project and stream one turn — HS2-109; HS2-103 launch
   safety baked in — HS2-117), `work` (the headless loop: `trigger` one turn at a time

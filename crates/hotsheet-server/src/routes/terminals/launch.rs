@@ -1066,7 +1066,7 @@ pub(crate) fn release_session_claims_blocking(
         let Some(entry) = host.get(&id) else {
             continue;
         };
-        match ops::release_worker(&entry.store, now(), worker) {
+        match ops::release_worker_automatically(&entry.store, now(), worker) {
             Ok(tickets) => released.extend(tickets.into_iter().map(|ticket| ticket.slug)),
             Err(error) => {
                 tracing::warn!(worker, store = %id, %error, "releasing worker claims failed")
@@ -1181,7 +1181,7 @@ pub async fn release_orphaned_drive_sessions(state: &AppState) -> Vec<String> {
             match FsStore::open(&drive.store_path)
                 .map_err(|error| error.to_string())
                 .and_then(|store| {
-                    ops::release_worker(&store, now(), &drive.worker_id)
+                    ops::release_worker_automatically(&store, now(), &drive.worker_id)
                         .map_err(|error| error.to_string())
                 }) {
                 Ok(tickets) => released.extend(tickets.into_iter().map(|ticket| ticket.slug)),

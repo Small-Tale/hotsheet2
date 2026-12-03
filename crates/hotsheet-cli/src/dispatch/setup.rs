@@ -1136,7 +1136,7 @@ pub(crate) fn cmd_launch(
             let Ok(store) = FsStore::open(&source.locator) else {
                 continue;
             };
-            match ops::release_worker(&store, now_ts(), &worker) {
+            match ops::release_worker_automatically(&store, now_ts(), &worker) {
                 Ok(released) if !released.is_empty() => eprintln!(
                     "Released claims left by {tool}: {}",
                     released

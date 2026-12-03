@@ -16,6 +16,8 @@ use crate::{AppState, multistore};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use hotsheet_model::Ulid;
+use hotsheet_ticketing::claim_gate;
 use hotsheet_ticketing::command_schedules::{
     self, CommandDeliveryFailure, CommandDeliveryStage, CommandSchedule, DeliveryRetry,
     OccurrenceOutcome, OccurrenceResult, Recurrence, ScheduleAction, ScheduleRecord,
@@ -512,15 +514,15 @@ pub(crate) async fn run_ai(
                 }
             })
             .await;
-            if let Err((failure, worker)) = result {
+            if let Err((failure, claim)) = result {
                 if let Some(id) = run_id {
                     state
                         .commands
                         .set_delivery_failure(&id, failure.diagnostic());
                 }
                 note_manual_failure(&state, &reference, &ticket_id, failure);
-                if let Some(worker) = worker {
-                    release_delivery_claim(&state, &reference, &ticket_id, &worker);
+                if let Some(claim) = claim {
+                    release_delivery_claim(&state, &reference, &ticket_id, &claim).await;
                 }
             }
         });
@@ -927,9 +929,17 @@ enum DeliveryAttempt {
 
 struct AcceptedDelivery {
     completed: tokio::sync::oneshot::Receiver<DrivenTurnCompletion>,
-    worker: String,
+    claim: DeliveryClaim,
     tool: String,
     remaining: std::vec::IntoIter<CommandProvider>,
+}
+
+struct DeliveryClaim {
+    worker: String,
+    attempt: Ulid,
+    ticket: Ulid,
+    store: String,
+    store_instance: Option<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -1160,7 +1170,7 @@ async fn try_command_providers(
         );
         let worker = hotsheet_aitools::session_worker_id(&provider.tool, &connection_id);
         let now = crate::now();
-        match ops::claim_with_eta(
+        let claim = match ops::claim_with_eta(
             &entry.store,
             &ticket.id,
             &now,
@@ -1176,7 +1186,19 @@ async fn try_command_providers(
             ),
             None,
         ) {
-            Ok(ticket) => state.changed_in(&entry, "claimed", &ticket),
+            Ok(ticket) => {
+                state.changed_in(&entry, "claimed", &ticket);
+                let Some(attempt) = claim_gate::attempt_id(&ticket, &worker) else {
+                    return DeliveryAttempt::Failed(DeliveryFailure::uncertain());
+                };
+                DeliveryClaim {
+                    worker,
+                    attempt,
+                    ticket: ticket.id,
+                    store: source.clone(),
+                    store_instance: entry.instance_id.clone(),
+                }
+            }
             Err(ops::OpError::WrongWorker { .. } | ops::OpError::ClaimUnavailable { .. }) => {
                 return if fenced {
                     DeliveryFailure::stop("ticket_claimed")
@@ -1185,11 +1207,16 @@ async fn try_command_providers(
                 };
             }
             Err(_) => return DeliveryFailure::retry("ticket_claim_failed"),
-        }
+        };
         // Keep the restart ambiguity fence through the whole in-process provider pass.
         if !fenced && !target.record_change(DeliveryChange::Dispatching(target.now_ms)) {
-            release_delivery_claim(state, target.reference, target.ticket_id, &worker);
-            return DeliveryAttempt::AwaitClaim;
+            return if release_delivery_claim(state, target.reference, target.ticket_id, &claim)
+                .await
+            {
+                DeliveryAttempt::AwaitClaim
+            } else {
+                DeliveryAttempt::Failed(DeliveryFailure::uncertain())
+            };
         }
         fenced = true;
         let prompt = format!(
@@ -1216,13 +1243,14 @@ async fn try_command_providers(
             Ok(completed) => {
                 return DeliveryAttempt::Accepted(AcceptedDelivery {
                     completed,
-                    worker,
+                    claim,
                     tool: provider.tool,
                     remaining,
                 });
             }
             Err(error) => {
-                if !release_delivery_claim(state, target.reference, target.ticket_id, &worker) {
+                if !release_delivery_claim(state, target.reference, target.ticket_id, &claim).await
+                {
                     return DeliveryAttempt::Failed(DeliveryFailure::uncertain());
                 }
                 let candidate_unavailable = error.has_code(DRIVE_PREPARE_FAILED)
@@ -1244,7 +1272,7 @@ async fn wait_for_delivery(
     target: &DeliveryTarget<'_>,
     mut accepted: AcceptedDelivery,
     on_backup: impl Fn(&str),
-) -> Result<String, (DeliveryFailure, Option<String>)> {
+) -> Result<String, (DeliveryFailure, Option<DeliveryClaim>)> {
     loop {
         let limit = match accepted.completed.await {
             Ok(DrivenTurnCompletion::Succeeded) => return Ok(accepted.tool),
@@ -1252,16 +1280,17 @@ async fn wait_for_delivery(
                 return Ok(accepted.tool);
             }
             Ok(DrivenTurnCompletion::Failed(limit)) => limit,
-            _ => return Err((DeliveryFailure::uncertain(), Some(accepted.worker))),
+            _ => return Err((DeliveryFailure::uncertain(), Some(accepted.claim))),
         };
         let refusal = DeliveryFailure::accepted_turn(limit);
         if !limit.is_some_and(|limit| limit.refused_before_execution)
             || accepted.remaining.as_slice().is_empty()
             || state.is_stopping()
         {
-            return Err((refusal, Some(accepted.worker)));
+            return Err((refusal, Some(accepted.claim)));
         }
-        if !release_delivery_claim(state, target.reference, target.ticket_id, &accepted.worker) {
+        if !release_delivery_claim(state, target.reference, target.ticket_id, &accepted.claim).await
+        {
             return Err((refusal, None));
         }
         if !target.record_change(DeliveryChange::Continue) {
@@ -1284,7 +1313,7 @@ async fn wait_for_delivery(
             let completion = accepted.completed.await;
             return match completion {
                 Ok(DrivenTurnCompletion::Succeeded) => Ok(accepted.tool),
-                _ => Err((DeliveryFailure::uncertain(), Some(accepted.worker))),
+                _ => Err((DeliveryFailure::uncertain(), Some(accepted.claim))),
             };
         }
         on_backup(&accepted.tool);
@@ -1308,23 +1337,42 @@ impl DeliveryTarget<'_> {
     }
 }
 
-fn release_delivery_claim(
+async fn release_delivery_claim(
     state: &AppState,
     reference: &str,
     ticket_id: &str,
-    worker: &str,
+    claim: &DeliveryClaim,
 ) -> bool {
     let Ok((entry, native_id)) = claims::checkout_claim_entry(state, reference, ticket_id) else {
         return false;
     };
+    if multistore::store_url_id(&entry.store) != claim.store
+        || entry.instance_id != claim.store_instance
+    {
+        return false;
+    }
     let Ok(Some(ticket)) = entry.resolve(&native_id) else {
         return false;
     };
-    let Ok(ticket) = ops::release(&entry.store, &ticket.id, crate::now(), worker, false) else {
+    if ticket.id != claim.ticket {
         return false;
-    };
-    state.changed_in(&entry, "released", &ticket);
-    true
+    }
+    let store = entry.store.clone();
+    let worker = claim.worker.clone();
+    let attempt = claim.attempt;
+    let id = claim.ticket;
+    let outcome = tokio::task::spawn_blocking(move || {
+        ops::release_automatic(&store, &id, crate::now(), &worker, attempt)
+    })
+    .await;
+    match outcome {
+        Ok(Ok(ops::AutomaticRelease::Released(ticket))) => {
+            state.changed_in(&entry, "released", &ticket);
+            true
+        }
+        Ok(Ok(ops::AutomaticRelease::AlreadyClear)) => true,
+        _ => false,
+    }
 }
 
 enum DeliveryChange {
@@ -1767,7 +1815,7 @@ async fn deliver_pending_at(
                                 emit_changed(&state, &checkout_id, &command.id);
                             }
                         }
-                        Err((failure, worker)) => {
+                        Err((failure, claim)) => {
                             let change = if failure.stage == CommandDeliveryStage::Uncertain {
                                 DeliveryChange::Uncertain
                             } else {
@@ -1797,8 +1845,9 @@ async fn deliver_pending_at(
                                     note_delivery_uncertain(&state, &reference, &ticket_id);
                                 }
                             }
-                            if let Some(worker) = worker {
-                                release_delivery_claim(&state, &reference, &ticket_id, &worker);
+                            if let Some(claim) = claim {
+                                release_delivery_claim(&state, &reference, &ticket_id, &claim)
+                                    .await;
                             }
                         }
                     }
@@ -1909,6 +1958,7 @@ mod tests {
     struct ScheduledFakeDrive {
         preparations: Arc<Mutex<Vec<PreparationRecord>>>,
         turns: Arc<Mutex<Vec<String>>>,
+        before_prepare: Option<fn(&FsStore, &str)>,
         fail_prepare_once: Arc<AtomicBool>,
         fail_provider: Option<&'static str>,
         fail_turn_once: Arc<AtomicBool>,
@@ -1938,6 +1988,9 @@ mod tests {
                 claimed,
                 request.permission_mode,
             ));
+            if let Some(before_prepare) = self.before_prepare {
+                before_prepare(&store, &request.tool);
+            }
             if self.fail_provider == Some(request.tool.as_str())
                 || self.fail_prepare_once.swap(false, Ordering::SeqCst)
             {
@@ -2601,6 +2654,171 @@ mod tests {
             body["configured_tool_order"],
             json!(["missing-tool", "claude"])
         );
+    }
+
+    #[tokio::test]
+    async fn hs2_2949ej_delayed_cleanup_does_not_release_the_same_workers_replacement() {
+        let (_root, state, checkout, settings, store) = fixture();
+        let (ticket_id, _) = due_ticket(&state, &checkout, &settings, ScheduleAction::NewAiSession);
+        let (entry, native_id) =
+            claims::checkout_claim_entry(&state, &checkout, &ticket_id).unwrap();
+        let id = entry.resolve(&native_id).unwrap().unwrap().id;
+        let at = crate::now();
+        let worker = "synthetic-worker";
+        let first = ops::claim(&store, &id, &at, at.plus_minutes(30), worker, None).unwrap();
+        let claim = DeliveryClaim {
+            worker: worker.into(),
+            attempt: claim_gate::attempt_id(&first, worker).unwrap(),
+            ticket: id,
+            store: multistore::store_url_id(&entry.store),
+            store_instance: entry.instance_id,
+        };
+        ops::release(&store, &id, at.plus_minutes(1), worker, false).unwrap();
+        let replacement = ops::claim(
+            &store,
+            &id,
+            &at.plus_minutes(2),
+            at.plus_minutes(32),
+            worker,
+            None,
+        )
+        .unwrap();
+        assert_ne!(
+            claim_gate::attempt_id(&replacement, worker),
+            Some(claim.attempt)
+        );
+        assert!(!release_delivery_claim(&state, &checkout, &ticket_id, &claim).await);
+        assert_eq!(store.read_ticket(&id).unwrap(), replacement);
+    }
+
+    #[tokio::test]
+    async fn hs2_2949ej_reserved_command_claim_never_allows_the_backup_provider() {
+        use hotsheet_ticketing::claim_backends::{
+            BackendConfiguration, BackendKind, Scope, git_store_sources,
+        };
+        use hotsheet_ticketing::gitref_cas::{Acquired, GitRefCas};
+
+        for before_execution in [false, true] {
+            let (root, state, checkout, settings, store) = fixture();
+            let receiver = root.path().join("claim-receiver.git");
+            let git = |cwd: &std::path::Path, args: &[&str]| {
+                let result = hotsheet_ticketing::git::launch("git")
+                    .current_dir(cwd)
+                    .args(args)
+                    .output()
+                    .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+            };
+            git(
+                root.path(),
+                &["init", "--bare", "-q", receiver.to_str().unwrap()],
+            );
+            git(
+                store.root(),
+                &["remote", "add", "origin", receiver.to_str().unwrap()],
+            );
+            let sources = git_store_sources(&store);
+            Scope::Project {
+                root: store.root().to_path_buf(),
+            }
+            .update(|registry| {
+                registry.upsert_configuration(BackendConfiguration::new(
+                    "synthetic",
+                    BackendKind::GitRef,
+                )?)?;
+                registry.bind_source(&sources[0], "synthetic");
+                Ok(())
+            })
+            .unwrap();
+            configure_backup(&settings, "codex");
+            let backend = ScheduledFakeDrive {
+                before_prepare: Some(|store, tool| {
+                    if tool != "codex" {
+                        return;
+                    }
+                    let ticket = ops::query(store, &TicketQuery::default())
+                        .unwrap()
+                        .remove(0);
+                    let gate = claim_gate::ticket_gate(store).unwrap().unwrap();
+                    let name = GitRefCas::ticket_ref(&ticket.id);
+                    let (_, mut marker) = gate.cas.read(&name).unwrap().unwrap();
+                    marker.metadata.insert(
+                        "hotsheet.completion-reservation".into(),
+                        Ulid::new().to_string(),
+                    );
+                    let now = u64::try_from(Timestamp::now().as_millisecond()).unwrap();
+                    assert!(matches!(
+                        gate.cas.acquire(&name, marker, now).unwrap(),
+                        Acquired::Won(_)
+                    ));
+                }),
+                ..Default::default()
+            };
+            let expected = if before_execution {
+                *backend.limit_once.lock().unwrap() = Some(ProviderLimit {
+                    refused_before_execution: true,
+                    ..synthetic_quota()
+                });
+                OccurrenceOutcome::DeliveryFailed
+            } else {
+                backend.fail_prepare_once.store(true, Ordering::SeqCst);
+                OccurrenceOutcome::DeliveryUncertain
+            };
+            let state = with_scheduled_backend(state, backend.clone());
+            let (ticket_id, _) =
+                due_ticket(&state, &checkout, &settings, ScheduleAction::NewAiSession);
+            deliver_pending(&state, &checkout).await.unwrap();
+            let result = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    let item = records(&settings).unwrap()[0].history[0].clone();
+                    if matches!(
+                        item.outcome,
+                        OccurrenceOutcome::DeliveryFailed | OccurrenceOutcome::DeliveryUncertain
+                    ) || item.turn_completed == Some(true)
+                    {
+                        break item;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(result.outcome, expected);
+            assert_eq!(result.ticket_id.as_deref(), Some(ticket_id.as_str()));
+            let ticket = ops::query(&store, &TicketQuery::default())
+                .unwrap()
+                .remove(0);
+            {
+                let preparation = backend.preparations.lock().unwrap();
+                assert_eq!(preparation.len(), 1);
+                assert_eq!(preparation[0].0, "codex");
+                assert_eq!(ticket.claimed_by, preparation[0].3);
+            }
+            assert!(ticket.claimed_by.is_some());
+            let gate = claim_gate::ticket_gate(&store).unwrap().unwrap();
+            let (_, marker) = gate
+                .cas
+                .read(&GitRefCas::ticket_ref(&ticket.id))
+                .unwrap()
+                .unwrap();
+            assert!(
+                marker
+                    .metadata
+                    .contains_key("hotsheet.completion-reservation")
+            );
+            assert_ne!(
+                ticket.claim_history.last().map(|event| event.kind),
+                Some(hotsheet_model::ClaimEventKind::Release)
+            );
+            deliver_pending_at(&state, &checkout, i64::MAX)
+                .await
+                .unwrap();
+            assert_eq!(backend.preparations.lock().unwrap().len(), 1);
+        }
     }
 
     #[tokio::test]

@@ -3646,19 +3646,13 @@ pub fn release_automatic(
     use crate::claim_release::{self, ClaimAttempt, RemoteRelease};
 
     store.with_ticket_transaction(|| {
-        let mut ticket = store.read_ticket(id)?;
+        let ticket = store.read_ticket(id)?;
         let local_clear = ticket.claimed_by.is_none();
         if !local_clear && !is_exact_claim(&ticket, worker, attempt) {
             return Ok(AutomaticRelease::Replaced);
         }
         let Some(gate) = claim_gate::ticket_gate(store)? else {
-            if local_clear {
-                return Ok(AutomaticRelease::AlreadyClear);
-            }
-            end_claim(&mut ticket, &now);
-            ticket.updated_at = now;
-            store.write_ticket_committing(&ticket)?;
-            return Ok(AutomaticRelease::Released(Box::new(ticket)));
+            return release_local_automatically(store, ticket, now);
         };
         let Some(identity) = ClaimAttempt::new(store, *id, attempt)? else {
             return Ok(AutomaticRelease::Unverified);
@@ -3680,6 +3674,52 @@ pub fn release_automatic(
             Ok(RemoteRelease::Replaced) => Ok(AutomaticRelease::Replaced),
             Ok(RemoteRelease::Unverified) | Err(_) => Ok(AutomaticRelease::Unverified),
         }
+    })
+}
+
+fn release_local_automatically(
+    store: &FsStore,
+    mut ticket: Ticket,
+    now: Timestamp,
+) -> Result<AutomaticRelease, OpError> {
+    if store.metadata()?.managed_completion == Some(ManagedCompletionMode::CooperativeGit) {
+        return Ok(AutomaticRelease::Unverified);
+    }
+    if ticket.claimed_by.is_none() {
+        return Ok(AutomaticRelease::AlreadyClear);
+    }
+    let before = ticket.clone();
+    end_claim(&mut ticket, &now);
+    ticket.updated_at = now;
+    let message = format!("{}: release automatic local claim", ticket.slug);
+    store.write_ticket_changes_committing(&[(before, ticket.clone())], &message)?;
+    Ok(AutomaticRelease::Released(Box::new(ticket)))
+}
+
+fn release_legacy_local_claim(
+    store: &FsStore,
+    observed: &Ticket,
+    now: Timestamp,
+) -> Result<AutomaticRelease, OpError> {
+    store.with_ticket_transaction(|| {
+        let ticket = store.read_ticket(&observed.id)?;
+        if claim_gate::ticket_gate(store)?.is_some() {
+            return Ok(AutomaticRelease::Unverified);
+        }
+        if ticket.claimed_by.is_none() {
+            return release_local_automatically(store, ticket, now);
+        }
+        if ticket.claimed_by != observed.claimed_by
+            || ticket.claim_lease_expires_at != observed.claim_lease_expires_at
+            || ticket.claim_eta_at != observed.claim_eta_at
+            || ticket.worker_label != observed.worker_label
+            || ticket.claim_host != observed.claim_host
+            || ticket.claim_count != observed.claim_count
+            || ticket.claim_history != observed.claim_history
+        {
+            return Ok(AutomaticRelease::Replaced);
+        }
+        release_local_automatically(store, ticket, now)
     })
 }
 
@@ -3776,6 +3816,31 @@ pub fn release_worker(
     held.iter()
         .map(|id| release(store, id, now.clone(), worker, false))
         .collect()
+}
+
+/// Exit cleanup only releases the attempts it observed. Reserved and unverified
+/// claims remain available to their current owner and are absent from the result.
+pub fn release_worker_automatically(
+    store: &FsStore,
+    now: Timestamp,
+    worker: &str,
+) -> Result<Vec<Ticket>, OpError> {
+    let mut released = Vec::new();
+    for ticket in store
+        .list_tickets_resilient()?
+        .tickets
+        .into_iter()
+        .filter(|ticket| ticket.claimed_by.as_deref() == Some(worker))
+    {
+        let outcome = match claim_gate::attempt_id(&ticket, worker) {
+            Some(attempt) => release_automatic(store, &ticket.id, now.clone(), worker, attempt)?,
+            None => release_legacy_local_claim(store, &ticket, now.clone())?,
+        };
+        if let AutomaticRelease::Released(ticket) = outcome {
+            released.push(*ticket);
+        }
+    }
+    Ok(released)
 }
 
 /// Renew a claim's lease. Must be the holding `worker`.
@@ -8708,6 +8773,90 @@ mod tests {
         );
         // An unknown worker releases nothing.
         assert!(release_worker(&store, now, "nobody").unwrap().is_empty());
+    }
+
+    #[test]
+    fn hs2_2949ej_legacy_local_exit_releases_only_the_original_claim_projection() {
+        let (_d, store) = store();
+        let now = ts("2026-08-19T00:10:00Z");
+        let id = Ulid::new();
+        create(
+            &store,
+            id,
+            "HS",
+            now.clone(),
+            NewTicket {
+                title: "Synthetic legacy claim".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut observed = claim(&store, &id, &now, now.plus_minutes(10), "worker", None).unwrap();
+        observed.claim_history.clear();
+        store.write_ticket(&observed).unwrap();
+
+        let mut changed = observed.clone();
+        changed.claim_lease_expires_at = Some(now.plus_minutes(20));
+        store.write_ticket(&changed).unwrap();
+        assert!(matches!(
+            release_legacy_local_claim(&store, &observed, now.clone()).unwrap(),
+            AutomaticRelease::Replaced
+        ));
+        assert_eq!(store.read_ticket(&id).unwrap(), changed);
+
+        let released = release_worker_automatically(&store, now, "worker").unwrap();
+        assert_eq!(released.len(), 1);
+        assert_eq!(released[0].id, id);
+        assert!(released[0].claimed_by.is_none());
+        assert_eq!(released[0].claim_history[0].kind, ClaimEventKind::Release);
+    }
+
+    #[test]
+    fn hs2_2949ej_managed_store_without_a_claim_backend_cannot_auto_release() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut metadata = crate::StoreMetadata::new("HS");
+        metadata.managed_completion = Some(ManagedCompletionMode::CooperativeGit);
+        let store = FsStore::init(directory.path(), &metadata).unwrap();
+        assert!(claim_gate::ticket_gate(&store).unwrap().is_none());
+        let now = ts("2026-08-19T00:10:00Z");
+        let id = Ulid::new();
+        create(
+            &store,
+            id,
+            "HS",
+            now.clone(),
+            NewTicket {
+                title: "Synthetic unbound managed ticket".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let claimed = claim(&store, &id, &now, now.plus_minutes(10), "worker", None).unwrap();
+        let attempt = claim_gate::attempt_id(&claimed, "worker").unwrap();
+        assert!(matches!(
+            release_automatic(&store, &id, now.clone(), "worker", attempt).unwrap(),
+            AutomaticRelease::Unverified
+        ));
+        assert_eq!(store.read_ticket(&id).unwrap(), claimed);
+
+        let mut legacy = claimed.clone();
+        legacy.claim_history.clear();
+        store.write_ticket(&legacy).unwrap();
+        assert!(
+            release_worker_automatically(&store, now.clone(), "worker")
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(store.read_ticket(&id).unwrap(), legacy);
+
+        store.write_ticket(&claimed).unwrap();
+        let cleared = release(&store, &id, now.clone(), "worker", false).unwrap();
+        assert!(cleared.claimed_by.is_none());
+        assert!(matches!(
+            release_automatic(&store, &id, now, "worker", attempt).unwrap(),
+            AutomaticRelease::Unverified
+        ));
+        assert_eq!(store.read_ticket(&id).unwrap(), cleared);
     }
 
     /// HS2-JRPA23 regression: another ticket that cannot be parsed (a corrupt file, or one

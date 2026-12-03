@@ -3818,6 +3818,28 @@ when the acceptance write is missing, and ambiguous delivery records from before
 the diagnostic stage was persisted. The web unit test keeps a streamed backup
 update when an older launch response arrives afterward.
 
+HS2-2949EJ preserves the exact reserved claim after a primary tool refuses
+preparation or refuses a turn before it executes. The real scheduler path in
+`crates/hotsheet-server/src/routes/command_schedules.rs # hs2_2949ej_reserved_command_claim_never_allows_the_backup_provider`
+uses a disposable Git receiver and the existing synthetic provider. It verifies
+that no backup starts, no release event is written, and a later schedule pass
+cannot retry. The ordinary backup controls above remain in place.
+`crates/hotsheet-server/src/routes/command_schedules.rs # hs2_2949ej_delayed_cleanup_does_not_release_the_same_workers_replacement`
+checks a delayed outcome after the same worker acquired a different attempt.
+`crates/hotsheet-ticketing/src/claim_gate_tests.rs # hs2_2949ej_worker_exit_keeps_reserved_and_unconfirmed_attempts`
+verifies a shared unreserved exit, expired reservation, missing authority and
+deliberate release. `crates/hotsheet-ticketing/src/ops.rs # hs2_2949ej_legacy_local_exit_releases_only_the_original_claim_projection`
+checks the legacy local claim projection and a changed lease.
+`crates/hotsheet-ticketing/src/ops.rs # hs2_2949ej_managed_store_without_a_claim_backend_cannot_auto_release`
+covers a missing managed backend with an exact claim, a legacy claim and an
+apparently clear local projection.
+`crates/hotsheet-ticketing/src/claim_gate_tests.rs # hs2_2949ej_automatic_exit_preserves_the_admitted_operation_until_completion`
+uses two real Git clones to admit a reservation, run automatic cleanup after lease
+expiry, and recover the resulting receipt from the peer without changing the remote.
+`crates/hotsheet-ticketing/src/claim_gate_tests.rs # hs2_2949ej_deliberate_same_attempt_release_fences_the_pending_finalizer`
+explicitly releases the same attempt and checks that finalization refuses with the
+canonical branch and remaining refs intact.
+
 ### Provider hook fixture binary selection (HS2-RYBN6N)
 
 `clients/web/tests/providers.spec.ts` exercises the hook report (HS2-PTC0FD),

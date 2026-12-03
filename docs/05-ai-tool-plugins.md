@@ -886,8 +886,9 @@ pins that guidance.
 **Launcher-owned worker ids** are the mechanical safety net behind that guidance
 (HS2-1VAW1C). A launcher that starts an AI session gives it a worker id,
 `<tool>-<session>`, in `HOTSHEET_WORKER_ID`. The blocks and skills tell the AI to claim with
-that id whenever it is set. When the session ends, the launcher releases every claim the id
-still holds, leaving other workers' claims and every ticket's status alone. The release
+that id whenever it is set. When the session ends, the launcher releases the unreserved
+claims it can confirm still belong to that session, leaving other workers' claims and every
+ticket's status alone. The release
 scans the store resiliently: an unreadable ticket elsewhere, whether corrupt or caught
 mid-write by another process, is skipped rather than aborting every other release
 (HS2-JRPA23):
@@ -906,8 +907,8 @@ mid-write by another process, is skipped rather than aborting every other releas
   claims when the terminal exits or is deleted (HS2-RXWXQ8). It also releases them whenever
   a command the user started, such as an AI tool, exits back to the prompt while the shell
   stays open (HS2-WQQYT1). The signal is the PTY's foreground process group changing from the
-  command back to the shell, checked every 500 ms on Unix, so it needs no shell integration. A
-  claim in that terminal therefore lasts only as long as the foreground command that took it.
+  command back to the shell, checked every 500 ms on Unix, so it needs no shell integration. An
+  ordinary claim in that terminal therefore lasts only as long as the foreground command that took it.
   On platforms without the signal, the terminal's exit still releases the claims.
 - **After a server restart:** each terminal records the worker id from its launch
   environment and the detached broker reports it. On startup the server resumes the monitors
@@ -924,7 +925,18 @@ mid-write by another process, is skipped rather than aborting every other releas
   of replacing itself. It ignores the terminal's interrupt, quit and hang-up signals, which
   belong to the tool, so it can release the session's claims even when the terminal window
   closes. It then exits with the tool's exit code, or `128 + signal`.
-- **By hand:** `hotsheet-cli release --all --worker <id>` is the same release, headless.
+- **By hand:** `hotsheet-cli release --all --worker <id>` deliberately releases the worker's claims.
+
+Automatic exit cleanup records and releases the exact observed claim attempt (HS2-2949EJ).
+An admitted completion reservation survives terminal or tool exit, including after its
+original lease expires. A replaced or unverified attempt remains untouched, including
+on a managed store whose claim authority is unavailable or a Git-ref receiver that
+cannot atomically record the release. A legacy
+claim without a claim history can still be cleaned up on a local store if its claim
+fields are unchanged when written. Deliberate release keeps its ability to fence a
+pending finalizer. A manual or scheduled AI command requires a confirmed release or
+already-clear outcome before trying a backup after refusal. A preserved or unverified
+claim ends that candidate pass.
 
 Lease expiry remains the backstop for anything a launcher cannot observe. That includes a
 command shorter than the 500 ms foreground check, a server that crashes before recording a new

@@ -1338,6 +1338,72 @@ exit 1
 }
 
 #[test]
+fn hs2_2949ej_worker_exit_keeps_reserved_and_unconfirmed_attempts() {
+    use crate::gitref_cas::{COMPLETION_RESERVATION_KEY, marker_commit};
+
+    let f = fleet(4, OfflinePolicy::FailClosed);
+    let reserved_id = f.tickets[0];
+    let unconfirmed_id = f.tickets[1];
+    let ordinary_id = f.tickets[2];
+    let historyless_id = f.tickets[3];
+    for id in &f.tickets {
+        claim(&f.a, id, "worker-a").unwrap();
+    }
+
+    let gate = ticket_gate(&f.a).unwrap().unwrap();
+    let reserved_ref = GitRefCas::ticket_ref(&reserved_id);
+    let (observed, mut reserved) = gate.cas.read(&reserved_ref).unwrap().unwrap();
+    reserved
+        .metadata
+        .insert(COMPLETION_RESERVATION_KEY.into(), Ulid::new().to_string());
+    let reserved_oid = marker_commit(f.a.root(), &reserved, &[&observed]).unwrap();
+    git(
+        f.a.root(),
+        &[
+            "push",
+            &format!("--force-with-lease={reserved_ref}:{observed}"),
+            "origin",
+            &format!("{reserved_oid}:{reserved_ref}"),
+        ],
+    );
+    let missing_ref = GitRefCas::ticket_ref(&unconfirmed_id);
+    let (_, last_seen) = gate.cas.read(&missing_ref).unwrap().unwrap();
+    assert!(gate.cas.release(&missing_ref, &last_seen.claim_id).unwrap());
+    let historyless_ref = GitRefCas::ticket_ref(&historyless_id);
+    let (historyless_oid, _) = gate.cas.read(&historyless_ref).unwrap().unwrap();
+    let mut historyless = f.a.read_ticket(&historyless_id).unwrap();
+    historyless.claim_history.clear();
+    f.a.write_ticket(&historyless).unwrap();
+
+    let after_expiry = lease(600);
+    assert!(!reserved.is_live(millis(&after_expiry)));
+    let released = ops::release_worker_automatically(&f.a, after_expiry, "worker-a").unwrap();
+    assert_eq!(
+        released.iter().map(|ticket| ticket.id).collect::<Vec<_>>(),
+        [ordinary_id]
+    );
+    assert_eq!(
+        gate.cas.read(&reserved_ref).unwrap().unwrap().0,
+        reserved_oid
+    );
+    assert!(marker(&f, &ordinary_id).is_none());
+    assert!(marker(&f, &unconfirmed_id).is_none());
+    assert_eq!(
+        gate.cas.read(&historyless_ref).unwrap().unwrap().0,
+        historyless_oid
+    );
+    for id in [reserved_id, unconfirmed_id, historyless_id] {
+        assert_eq!(
+            f.a.read_ticket(&id).unwrap().claimed_by.as_deref(),
+            Some("worker-a")
+        );
+    }
+
+    ops::release(&f.a, &reserved_id, now(), "worker-a", false).unwrap();
+    assert!(marker(&f, &reserved_id).is_none());
+}
+
+#[test]
 fn hs2_xkamkg_preserves_an_expired_reservation_and_unverified_missing_claim() {
     use crate::gitref_cas::{COMPLETION_RESERVATION_KEY, marker_commit};
 
@@ -1469,11 +1535,9 @@ done
     assert_eq!(f.a.read_ticket(&id).unwrap(), ticket);
 }
 
-#[test]
-fn hs2_xkamkg_a_canonical_completion_is_recoverable_without_a_release_receipt() {
+fn reserve_synthetic_completion(f: &Fleet) -> (crate::managed_completion::CompletionRequest, Ulid) {
     use crate::managed_completion::{CompletionRequest, CompletionStore};
 
-    let f = fleet(1, OfflinePolicy::FailClosed);
     let id = f.tickets[0];
     let mut ticket = claim(&f.a, &id, "worker-a").unwrap();
     let attempt = attempt_id(&ticket, "worker-a").unwrap();
@@ -1522,7 +1586,19 @@ fn hs2_xkamkg_a_canonical_completion_is_recoverable_without_a_release_receipt() 
         publication: "1234567890123456789012345678901234567890".into(),
     };
     store.reserve(&request, || millis(&now())).unwrap();
-    let receipt = store.finalize(owner, request.operation).unwrap();
+    (request, attempt)
+}
+
+#[test]
+fn hs2_xkamkg_a_canonical_completion_is_recoverable_without_a_release_receipt() {
+    use crate::managed_completion::CompletionStore;
+
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    let (request, attempt) = reserve_synthetic_completion(&f);
+    let id = request.ticket;
+    let gate = ticket_gate(&f.a).unwrap().unwrap();
+    let store = CompletionStore::new(&gate.cas, "refs/heads/main").unwrap();
+    let receipt = store.finalize(request.owner, request.operation).unwrap();
     assert!(matches!(
         ops::release_automatic(&f.b, &id, now(), "worker-a", attempt).unwrap(),
         ops::AutomaticRelease::Unverified
@@ -1540,6 +1616,84 @@ fn hs2_xkamkg_a_canonical_completion_is_recoverable_without_a_release_receipt() 
         Some(receipt)
     );
     assert!(marker(&f, &id).is_none());
+}
+
+#[test]
+fn hs2_2949ej_automatic_exit_preserves_the_admitted_operation_until_completion() {
+    use crate::gitref_cas::timestamp;
+    use crate::managed_completion::CompletionStore;
+
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    let (request, attempt) = reserve_synthetic_completion(&f);
+    let id = request.ticket;
+    let refs = || {
+        git(
+            &f.bare,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let before = refs();
+    let local = f.b.read_ticket(&id).unwrap();
+    assert_eq!(attempt_id(&local, "worker-a"), Some(attempt));
+    let claim = marker(&f, &id).unwrap();
+    let expired = claim.expires_at_ms + 1;
+    assert!(!claim.is_live(expired));
+
+    assert!(
+        ops::release_worker_automatically(&f.b, timestamp(expired), "worker-a")
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(f.b.read_ticket(&id).unwrap(), local);
+    assert_eq!(refs(), before);
+
+    let gate = ticket_gate(&f.a).unwrap().unwrap();
+    let store = CompletionStore::new(&gate.cas, "refs/heads/main").unwrap();
+    let receipt = store.finalize(request.owner, request.operation).unwrap();
+    assert_eq!(receipt.request, request);
+    assert!(marker(&f, &id).is_none());
+
+    let settled = refs();
+    let peer = ticket_gate(&f.b).unwrap().unwrap();
+    let recovered = CompletionStore::new(&peer.cas, "refs/heads/main").unwrap();
+    assert_eq!(recovered.receipt(request.operation).unwrap(), Some(receipt));
+    assert_eq!(refs(), settled);
+}
+
+#[test]
+fn hs2_2949ej_deliberate_same_attempt_release_fences_the_pending_finalizer() {
+    use crate::managed_completion::{CompletionError, CompletionStore};
+
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    let (request, attempt) = reserve_synthetic_completion(&f);
+    let id = request.ticket;
+    assert_eq!(
+        attempt_id(&f.b.read_ticket(&id).unwrap(), "worker-a"),
+        Some(attempt)
+    );
+    let released = ops::release(&f.b, &id, now(), "worker-a", false).unwrap();
+    assert!(released.claimed_by.is_none());
+    assert!(marker(&f, &id).is_none());
+    assert_eq!(
+        git(&f.bare, &["rev-parse", "refs/heads/main"]).trim(),
+        request.branch_base
+    );
+    let refs = || {
+        git(
+            &f.bare,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let before = refs();
+
+    let gate = ticket_gate(&f.a).unwrap().unwrap();
+    let store = CompletionStore::new(&gate.cas, "refs/heads/main").unwrap();
+    assert!(matches!(
+        store.finalize(request.owner, request.operation),
+        Err(CompletionError::ClaimChanged)
+    ));
+    assert!(store.receipt(request.operation).unwrap().is_none());
+    assert_eq!(refs(), before);
 }
 
 #[test]
