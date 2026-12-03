@@ -4,9 +4,10 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
-use hotsheet_cli::publication_ci::{GITHUB_API_ORIGIN, read_run};
+use hotsheet_cli::publication_ci::{GITHUB_API_ORIGIN, read_repository, read_run};
 use hotsheet_extsync::{ConnectionRead, public_connection_access_token};
 use hotsheet_model::{ProjectTicketRef, Ulid};
+use hotsheet_sync::secret::SecretString;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::checkouts::{Checkout, CheckoutRegistry};
 use hotsheet_ticketing::claim_gate::ticket_gate_at;
@@ -71,7 +72,7 @@ pub(crate) struct ManagedHandoverArgs {
     /// The stable local acquisition operation.
     #[arg(long)]
     operation: Ulid,
-    /// The numeric GitHub.com repository ID recorded in the existing pairing.
+    /// The reviewed numeric GitHub.com repository ID.
     #[arg(long)]
     repository_id: u64,
     #[command(subcommand)]
@@ -89,6 +90,15 @@ enum HandoverAction {
     Finish {
         #[arg(long)]
         pending: String,
+    },
+    /// Adopt the exact code acquisition already published on the reviewed origin.
+    AdoptFirst {
+        /// Reviewed public GitHub.com connection used to authenticate repository identity.
+        #[arg(long)]
+        github_connection: String,
+        /// SHA-256 of the reviewed effective ticket origin URL, without a newline.
+        #[arg(long)]
+        ticket_origin_fingerprint: String,
     },
 }
 
@@ -152,6 +162,30 @@ pub(super) fn run_handover(args: ManagedHandoverArgs, ctx: &Ctx) -> Result<()> {
                 args.repository_id,
                 args.operation,
                 &pending,
+            )?;
+            json!({ "operation": args.operation, "ready": ready })
+        }
+        HandoverAction::AdoptFirst {
+            github_connection,
+            ticket_origin_fingerprint,
+        } => {
+            let ready = serial.adopt_first_paired_owner(
+                &code,
+                args.repository_id,
+                args.operation,
+                &ticket_origin_fingerprint,
+                |repository| {
+                    read_reviewed_source(
+                        &home,
+                        &checkout,
+                        &github_connection,
+                        repository,
+                        |token| {
+                            read_repository(token, repository)
+                                .map_err(|_| SerialCompletionError::ProviderUnavailable)
+                        },
+                    )
+                },
             )?;
             json!({ "operation": args.operation, "ready": ready })
         }
@@ -222,6 +256,18 @@ fn reviewed_run(
     repository: &str,
     run_id: u64,
 ) -> Result<GithubRun, SerialCompletionError> {
+    read_reviewed_source(home, checkout, source, repository, |token| {
+        read_run(token, repository, run_id).map_err(|_| SerialCompletionError::ProviderUnavailable)
+    })
+}
+
+fn read_reviewed_source<T>(
+    home: &Path,
+    checkout: &Checkout,
+    source: &str,
+    repository: &str,
+    read_provider: impl FnOnce(&SecretString) -> Result<T, SerialCompletionError>,
+) -> Result<T, SerialCompletionError> {
     let registry = ProviderConfigRegistry::for_machine(home);
     let available = registry
         .load()
@@ -232,11 +278,10 @@ fn reviewed_run(
         .map_err(|_| SerialCompletionError::ProviderBinding)?;
     let token = public_connection_access_token(&read, OffsetDateTime::now_utc().unix_timestamp())
         .map_err(|_| SerialCompletionError::ProviderUnavailable)?;
-    let run = read_run(&token.into(), repository, run_id)
-        .map_err(|_| SerialCompletionError::ProviderUnavailable)?;
+    let result = read_provider(&token.into())?;
     read.check()
         .map_err(|_| SerialCompletionError::ProviderBinding)?;
-    Ok(run)
+    Ok(result)
 }
 
 fn reviewed_source<'a>(

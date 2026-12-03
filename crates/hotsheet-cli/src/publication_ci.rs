@@ -4,7 +4,8 @@ use std::io::Read;
 use std::time::Duration;
 
 use hotsheet_sync::secret::SecretString;
-use hotsheet_ticketing::managed_completion::GithubRun;
+use hotsheet_ticketing::managed_completion::{GithubRepository, GithubRun};
+use serde::de::DeserializeOwned;
 use ureq::http::{HeaderValue, Request, StatusCode};
 
 pub const GITHUB_API_ORIGIN: &str = "https://api.github.com";
@@ -31,7 +32,19 @@ pub fn read_run(
     repository: &str,
     run_id: u64,
 ) -> Result<GithubRun, PublicationCiError> {
-    let request = run_request(credential, repository, run_id)?;
+    read_reviewed(run_request(credential, repository, run_id)?)
+}
+
+/// Resolve the numeric identity of the already-reviewed repository. The
+/// authorizing caller still compares the returned slug and selected ID.
+pub fn read_repository(
+    credential: &SecretString,
+    repository: &str,
+) -> Result<GithubRepository, PublicationCiError> {
+    read_reviewed(repository_request(credential, repository)?)
+}
+
+fn read_reviewed<T: DeserializeOwned>(request: Request<()>) -> Result<T, PublicationCiError> {
     let mut response = reviewed_agent()
         .run(request)
         .map_err(|_| PublicationCiError::Unavailable)?;
@@ -41,7 +54,7 @@ pub fn read_run(
         .with_config()
         .limit(MAX_RESPONSE_BYTES)
         .reader();
-    decode_run(status, reader)
+    decode_response(status, reader)
 }
 
 fn reviewed_agent() -> ureq::Agent {
@@ -59,6 +72,24 @@ fn run_request(
     repository: &str,
     run_id: u64,
 ) -> Result<Request<()>, PublicationCiError> {
+    if run_id == 0 {
+        return Err(PublicationCiError::Selector);
+    }
+    reviewed_request(credential, repository, &format!("/actions/runs/{run_id}"))
+}
+
+fn repository_request(
+    credential: &SecretString,
+    repository: &str,
+) -> Result<Request<()>, PublicationCiError> {
+    reviewed_request(credential, repository, "")
+}
+
+fn reviewed_request(
+    credential: &SecretString,
+    repository: &str,
+    suffix: &str,
+) -> Result<Request<()>, PublicationCiError> {
     let part = |value: &str| {
         !value.is_empty()
             && !matches!(value, "." | "..")
@@ -66,10 +97,9 @@ fn run_request(
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
     };
-    if run_id == 0
-        || !repository
-            .split_once('/')
-            .is_some_and(|(owner, name)| part(owner) && part(name))
+    if !repository
+        .split_once('/')
+        .is_some_and(|(owner, name)| part(owner) && part(name))
     {
         return Err(PublicationCiError::Selector);
     }
@@ -79,18 +109,19 @@ fn run_request(
     let mut auth = HeaderValue::from_str(&format!("Bearer {}", credential.expose()))
         .map_err(|_| PublicationCiError::Credential)?;
     auth.set_sensitive(true);
-    Request::get(format!(
-        "{GITHUB_API_ORIGIN}/repos/{repository}/actions/runs/{run_id}"
-    ))
-    .header("Authorization", auth)
-    .header("Accept", "application/vnd.github+json")
-    .header("X-GitHub-Api-Version", "2022-11-28")
-    .header("User-Agent", "hotsheet-cli")
-    .body(())
-    .map_err(|_| PublicationCiError::Selector)
+    Request::get(format!("{GITHUB_API_ORIGIN}/repos/{repository}{suffix}"))
+        .header("Authorization", auth)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header("User-Agent", "hotsheet-cli")
+        .body(())
+        .map_err(|_| PublicationCiError::Selector)
 }
 
-fn decode_run(status: StatusCode, body: impl Read) -> Result<GithubRun, PublicationCiError> {
+fn decode_response<T: DeserializeOwned>(
+    status: StatusCode,
+    body: impl Read,
+) -> Result<T, PublicationCiError> {
     if status != StatusCode::OK {
         return Err(PublicationCiError::Status(status.as_u16()));
     }
@@ -129,6 +160,33 @@ mod tests {
     }
 
     #[test]
+    fn hs2_12befv_repository_identity_uses_the_pinned_authenticated_route() {
+        let credential = SecretString::from("synthetic-token");
+        let request = repository_request(&credential, "example/widget").unwrap();
+        assert_eq!(
+            request.uri().to_string(),
+            "https://api.github.com/repos/example/widget"
+        );
+        assert!(request.headers()["Authorization"].is_sensitive());
+        assert_eq!(reviewed_agent().config().max_redirects(), 0);
+        assert!(repository_request(&credential, "outside.invalid/example/widget").is_err());
+        assert!(
+            decode_response::<GithubRepository>(
+                StatusCode::FOUND,
+                br#"{"id":42,"full_name":"example/widget"}"#.as_slice()
+            )
+            .is_err()
+        );
+        assert!(
+            decode_response::<GithubRepository>(
+                StatusCode::OK,
+                br#"{"id":42,"full_name":"example/widget"}"#.as_slice()
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
     fn hs2_ydf0p6_exact_run_transport_refuses_redirects_and_invalid_bodies() {
         for status in [
             StatusCode::FOUND,
@@ -137,12 +195,12 @@ mod tests {
             StatusCode::PARTIAL_CONTENT,
         ] {
             assert!(matches!(
-                decode_run(status, std::io::empty()),
+                decode_response::<GithubRun>(status, std::io::empty()),
                 Err(PublicationCiError::Status(code)) if code == status.as_u16()
             ));
         }
         assert!(matches!(
-            decode_run(StatusCode::OK, std::io::empty()),
+            decode_response::<GithubRun>(StatusCode::OK, std::io::empty()),
             Err(PublicationCiError::Response)
         ));
         let fixture = br#"{
@@ -151,6 +209,6 @@ mod tests {
             "head_sha":"1111111111111111111111111111111111111111",
             "repository":{ "id":6,"full_name":"example/widget" }
         }"#;
-        assert!(decode_run(StatusCode::OK, fixture.as_slice()).is_ok());
+        assert!(decode_response::<GithubRun>(StatusCode::OK, fixture.as_slice()).is_ok());
     }
 }

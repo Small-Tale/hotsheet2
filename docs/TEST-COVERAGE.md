@@ -1705,6 +1705,14 @@ refused activation after the code transfer, continuation after removing the
 local acquisition anchor, and idempotent recovery from the paired Ready ref.
 The CLI parser checks the qualified native operator route and local-store
 side effect exclusion.
+HS2-12BEFV adds disposable two-remote tests in
+`crates/hotsheet-ticketing/src/managed_handover_tests.rs` for authenticating the
+first owner through the public operation, simulated acknowledgement loss and a
+missing local anchor, refusing a tracked sibling branch or a wrong owner,
+and verifying that both CAS writes and their reads stay pinned when the live
+origin alias moves. The existing successor activation APIs refuse the sealed
+first Pending marker. Other ticket refs and the code refs stay unchanged. `crates/hotsheet-cli/src/publication_ci.rs` checks the
+pinned authenticated repository metadata request with synthetic inputs.
 HS2-ZGW4XK exercises legacy marker adoption, the exact guarded code CAS after
 more than 64 pointer-bearing markers, same-clone reacquisition and refusal of a
 stale or malformed pointer. The native Ready fixture covers continuity through

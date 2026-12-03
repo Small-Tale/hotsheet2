@@ -587,6 +587,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_legacy_owner(true)
+    }
+
+    fn with_legacy_owner(publish_legacy: bool) -> Self {
         let root = tempfile::tempdir().unwrap();
         let remote = root.path().join("tickets.git");
         command(
@@ -645,8 +649,10 @@ impl Fixture {
         let (claim, _) = owner.read(&claim_ref).unwrap().unwrap();
         let identity = Ulid::new();
         let store = CompletionStore::new(&owner, BRANCH).unwrap();
-        let pending = store.prepare_owner(identity, None).unwrap();
-        store.activate_owner(identity, &pending).unwrap();
+        if publish_legacy {
+            let pending = store.prepare_owner(identity, None).unwrap();
+            store.activate_owner(identity, &pending).unwrap();
+        }
         document.status = Status::Completed;
         document.completed_at = Some(now);
         document.started_phase = None;

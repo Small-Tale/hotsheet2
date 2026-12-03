@@ -88,13 +88,7 @@ impl ReviewedManagedPush {
     pub(crate) fn push(self, store: &Path) -> GitRun {
         let lease = format!("--force-with-lease={}:{}", self.branch, self.upstream);
         let update = format!("{}:{}", self.head, self.branch);
-        let mut command = crate::git::command_in(store);
-        command.env("GIT_CONFIG_COUNT", self.remote.settings.len().to_string());
-        for (index, (key, value)) in self.remote.settings.into_iter().enumerate() {
-            command.env(format!("GIT_CONFIG_KEY_{index}"), key);
-            command.env(format!("GIT_CONFIG_VALUE_{index}"), value);
-        }
-        git_run_command(command.args([
+        git_run_command(self.remote.command(store).args([
             "--no-replace-objects",
             "push",
             "--quiet",
@@ -195,12 +189,42 @@ fn check_outgoing(store: &Path, head: &str, upstream: &str) -> Result<(), Manage
     Ok(())
 }
 
-struct RemoteSnapshot {
-    name: String,
+pub(crate) struct RemoteSnapshot {
+    pub(crate) name: String,
     settings: Vec<(String, String)>,
 }
 
-fn remote_snapshot(store: &Path) -> Result<RemoteSnapshot, ManagedSyncError> {
+impl RemoteSnapshot {
+    /// Use one rewrite from a unique private transport spelling to the
+    /// already-reviewed effective endpoint. Passing the effective URL to Git
+    /// as the original spelling could apply a configured rewrite again.
+    pub(crate) fn pin_endpoint(mut self, effective: &str) -> Self {
+        let path = format!("hotsheet-pinned://{}", self.name);
+        let fetch = format!("remote.{}.url", self.name);
+        let push = format!("remote.{}.pushurl", self.name);
+        self.settings
+            .retain(|(key, _)| key != &fetch && key != &push);
+        // An explicit push URL prevents a separate pushInsteadOf rule.
+        self.settings.extend([
+            (fetch, path.clone()),
+            (push, path.clone()),
+            (format!("url.{effective}.insteadOf"), path),
+        ]);
+        self
+    }
+
+    pub(crate) fn command(&self, repository: &Path) -> std::process::Command {
+        let mut command = crate::git::command_in(repository);
+        command.env("GIT_CONFIG_COUNT", self.settings.len().to_string());
+        for (index, (key, value)) in self.settings.iter().enumerate() {
+            command.env(format!("GIT_CONFIG_KEY_{index}"), key);
+            command.env(format!("GIT_CONFIG_VALUE_{index}"), value);
+        }
+        command
+    }
+}
+
+pub(crate) fn remote_snapshot(store: &Path) -> Result<RemoteSnapshot, ManagedSyncError> {
     let fetch = read_git(store, &["remote", "get-url", "--all", "origin"])?;
     let push = read_git(store, &["remote", "get-url", "--push", "--all", "origin"])?;
     if fetch.lines().count() != 1 || fetch != push {
@@ -214,6 +238,7 @@ fn remote_snapshot(store: &Path) -> Result<RemoteSnapshot, ManagedSyncError> {
     for key in [
         "url",
         "pushurl",
+        "uploadpack",
         "receivepack",
         "proxy",
         "proxyauthmethod",

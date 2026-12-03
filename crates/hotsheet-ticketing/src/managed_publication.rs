@@ -180,6 +180,7 @@ impl GithubCodeOrigin {
             operation: acquisition.operation,
             acquisition: acquisition.oid.clone(),
             object: acquisition.object.clone(),
+            first_admission: None,
         })
     }
 
@@ -283,6 +284,72 @@ impl GithubCodeOrigin {
         if self.acquisition_object(&binding.acquisition)? != binding.object
             || authority_refs(&self.root, ORIGIN, &[CODE_OWNER])? != refs
         {
+            return Err(SerialCompletionError::Evidence);
+        }
+        self.require_managed_origin()
+    }
+
+    pub(super) fn reviewed_first_owner_origin(&self) -> Result<&str, SerialCompletionError> {
+        self.require_managed_origin()?;
+        Ok(&self.origin)
+    }
+
+    pub(super) fn verify_first_owner_repository(
+        &self,
+        expected: u64,
+        verify: impl FnOnce(&str) -> Result<GithubRepository, SerialCompletionError>,
+    ) -> Result<(), SerialCompletionError> {
+        self.require_managed_origin()?;
+        let reviewed = verify(&self.slug)?;
+        if expected == 0
+            || reviewed.id != expected
+            || !reviewed.full_name.eq_ignore_ascii_case(&self.slug)
+        {
+            return Err(SerialCompletionError::ProviderBinding);
+        }
+        self.require_managed_origin()
+    }
+
+    pub(super) fn require_first_owner_acquisition(
+        &self,
+        binding: &PairedOwnerBinding,
+        repository_id: u64,
+    ) -> Result<(), SerialCompletionError> {
+        if self.local_owner()? != binding.object.owner {
+            return Err(SerialCompletionError::Evidence);
+        }
+        self.recover_paired_acquisition(binding, repository_id)?;
+
+        // The sealed Pending can recover when its local anchor is absent.
+        // An extant conflicting, broken or symbolic anchor is evidence of a
+        // different intent and must never be treated as absence.
+        let anchor = format!("{LOCAL_ACQUISITIONS}/{}", binding.operation);
+        let symbolic = crate::git::command_in(&self.root)
+            .args(["symbolic-ref", "--quiet", "--no-recurse", &anchor])
+            .output()
+            .map_err(|_| SerialCompletionError::Evidence)?;
+        let (listed, exact, error) = authority_git(
+            &self.root,
+            &["for-each-ref", "--format=%(refname)", &anchor],
+        );
+        if symbolic.status.code() != Some(1)
+            || !symbolic.stdout.is_empty()
+            || !symbolic.stderr.is_empty()
+            || !listed
+            || !error.is_empty()
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        if !exact.is_empty() {
+            if exact.trim_end() != anchor {
+                return Err(SerialCompletionError::Evidence);
+            }
+            let local = self.prepared_acquisition(binding.operation)?;
+            if local.oid != binding.acquisition || local.object != binding.object {
+                return Err(SerialCompletionError::Evidence);
+            }
+        }
+        if self.local_owner()? != binding.object.owner {
             return Err(SerialCompletionError::Evidence);
         }
         self.require_managed_origin()
@@ -532,6 +599,8 @@ pub(super) struct PairedOwnerBinding {
     pub(super) operation: Ulid,
     pub(super) acquisition: String,
     object: AcquisitionObject,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) first_admission: Option<super::first_owner::FirstOwnerSeal>,
 }
 
 impl PairedOwnerBinding {
@@ -548,6 +617,10 @@ impl PairedOwnerBinding {
             && uuid_bits(&self.object.owner).is_some()
             && valid_oid(&self.acquisition)
             && self.object.predecessor.as_deref().is_none_or(valid_oid)
+            && self
+                .first_admission
+                .as_ref()
+                .is_none_or(super::first_owner::FirstOwnerSeal::valid)
     }
 }
 
@@ -634,6 +707,13 @@ impl VerifiedPublication {
         }
         Ok(self.evidence)
     }
+}
+
+/// The repository identity read through the authenticated reviewed GitHub route.
+#[derive(Deserialize)]
+pub struct GithubRepository {
+    id: u64,
+    full_name: String,
 }
 
 /// The minimal GitHub Actions response consumed by the reviewed read path.

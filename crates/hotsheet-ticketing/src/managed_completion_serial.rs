@@ -203,6 +203,38 @@ impl<'a> SerialCompletion<'a> {
             .finish_paired_handover(code, repository_id, operation, pending)
     }
 
+    /// Adopt the exact code acquisition already present on the reviewed origin.
+    /// The authenticated identity read and the canonical ticket binding precede
+    /// any ticket owner write. This operation never publishes a code ref.
+    pub fn adopt_first_paired_owner(
+        &self,
+        code: &GithubCodeOrigin,
+        repository_id: u64,
+        operation: Ulid,
+        reviewed_ticket_origin: &str,
+        verify: impl FnOnce(&str) -> Result<super::GithubRepository, SerialCompletionError>,
+    ) -> Result<String, SerialCompletionError> {
+        code.require_checkout_root(self.checkout_root)?;
+        let origin = self
+            .store
+            .capture_first_ticket_origin(reviewed_ticket_origin)?;
+        let store = self.store.with_first_origin(&origin);
+        store.require_first_canonical_branch()?;
+        self.current_ticket_from(&store)?;
+        code.verify_first_owner_repository(repository_id, verify)?;
+        store.require_first_ticket_origin(reviewed_ticket_origin)?;
+        store.require_first_canonical_branch()?;
+        self.current_ticket_from(&store)?;
+        store.adopt_first_owner(
+            code,
+            repository_id,
+            operation,
+            self.ticket,
+            self.store_identity,
+            reviewed_ticket_origin,
+        )
+    }
+
     /// Read the exact remote publication, immutable intent and provider verdict.
     /// This does not reserve the claim or change the ticket or either remote.
     pub fn verify_publication(
@@ -561,15 +593,19 @@ impl<'a> SerialCompletion<'a> {
     }
 
     fn current_ticket(&self) -> Result<(String, Ticket), SerialCompletionError> {
-        let branch = self
-            .store
-            .refs(&[self.store.branch])?
-            .remove(self.store.branch)
+        self.current_ticket_from(&self.store)
+    }
+
+    fn current_ticket_from(
+        &self,
+        store: &CompletionStore<'_>,
+    ) -> Result<(String, Ticket), SerialCompletionError> {
+        let branch = store
+            .refs(&[store.branch])?
+            .remove(store.branch)
             .ok_or(CompletionError::BranchChanged)?;
-        self.store.fetch_object(self.store.branch, &branch)?;
-        let (ok, metadata, _) = self
-            .store
-            .git(&["show", &format!("{branch}:{STORE_METADATA_FILE}")]);
+        store.fetch_object(store.branch, &branch)?;
+        let (ok, metadata, _) = store.git(&["show", &format!("{branch}:{STORE_METADATA_FILE}")]);
         let metadata: StoreMetadata =
             serde_json::from_str(&metadata).map_err(|_| SerialCompletionError::Binding)?;
         if !ok
@@ -580,7 +616,7 @@ impl<'a> SerialCompletion<'a> {
         {
             return Err(SerialCompletionError::Binding);
         }
-        let ticket = self.store.ticket_at(&branch, &self.path())?;
+        let ticket = store.ticket_at(&branch, &self.path())?;
         if ticket.id != self.ticket {
             return Err(SerialCompletionError::Binding);
         }

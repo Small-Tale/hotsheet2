@@ -957,3 +957,549 @@ fn hs2_p0g8xn_ready_proof_follows_the_latest_linear_local_owner_acquisition() {
     assert_eq!(fixture.snapshot(), snapshot);
     fixture.assert_pending(&fixture.request.claim);
 }
+
+#[test]
+fn hs2_12befv_adopts_and_recovers_only_the_authenticated_first_owner() {
+    check_first_adoption(true);
+}
+
+#[test]
+fn hs2_12befv_authenticated_public_operation_creates_pending_then_ready() {
+    check_first_adoption(false);
+}
+
+fn check_first_adoption(recover_pending: bool) {
+    use crate::checkouts::CheckoutRegistry;
+    use crate::claim_gate::{HolderKey, TicketGate};
+    use crate::managed_completion::SerialCompletion;
+    use crate::orchestration::OfflinePolicy;
+    use crate::{FsStore, ManagedCompletionMode, STORE_METADATA_FILE, StoreMetadata};
+    use hotsheet_model::ProjectTicketRef;
+
+    let fixture = Fixture::with_legacy_owner(false);
+    let root = fixture._root.path();
+    let code_remote = root.join("first-code.git");
+    let issuer = root.join("first-admission-code");
+    let unrelated = root.join("other-code-owner");
+    command(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            code_remote.to_str().unwrap(),
+        ],
+    );
+    configure_code(&issuer, &code_remote);
+    configure_code(&unrelated, &code_remote);
+    // Materialize a distinct clone-local owner for the competing context.
+    prepare_script(&unrelated, Ulid::new(), None);
+    let code = GithubCodeOrigin::fixture(issuer.clone());
+    let other = GithubCodeOrigin::fixture(unrelated);
+    let ticket_checkout = fixture.successor.repository();
+    let mut metadata = StoreMetadata::new("HS");
+    metadata.managed_completion = Some(ManagedCompletionMode::CooperativeGit);
+    FsStore::init(ticket_checkout, &metadata).unwrap();
+    command(ticket_checkout, &["add", "--", STORE_METADATA_FILE]);
+    super::commit(ticket_checkout, "Configure synthetic first owner");
+    command(ticket_checkout, &["push", "-q", "origin", "HEAD:main"]);
+
+    let checkout = CheckoutRegistry::new(root.join("first-registration.json"))
+        .register(&issuer, None, None, vec![ticket_checkout.to_owned()])
+        .unwrap();
+    let qualified = ProjectTicketRef {
+        project_id: checkout.id.clone(),
+        connection_id: checkout.sources[0].connection_id.clone(),
+        native_id: fixture.request.ticket.to_string(),
+    };
+    let store_id = &checkout.store_instance_ids[&qualified.connection_id];
+    let gate = TicketGate {
+        configuration: "synthetic-first-owner".into(),
+        cas: crate::gitref_cas::GitRefCas::new(ticket_checkout, "origin"),
+        offline: OfflinePolicy::FailClosed,
+        holder: HolderKey::Plain,
+    };
+    let serial = SerialCompletion::bind(&checkout, &qualified, &gate, BRANCH).unwrap();
+    let store = fixture.store();
+    let second = CompletionStore::new(&fixture.successor, BRANCH).unwrap();
+    let repository_id = 4912;
+    let reviewed = |slug: &str| {
+        assert_eq!(slug, "example/widget");
+        Ok(serde_json::from_value(json!({"id": repository_id, "full_name": slug})).unwrap())
+    };
+    let original_ticket_refs = fixture.snapshot();
+    let code_snapshot = || {
+        command(
+            &code_remote,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let non_owner_ticket_refs = || {
+        fixture
+            .snapshot()
+            .lines()
+            .filter(|line| !line.starts_with(&format!("{OWNER_REF} ")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let without_owner = non_owner_ticket_refs();
+    let operation = Ulid::new();
+    let ticket = fixture.request.ticket;
+    let seal = store.first_owner_seal(&code, ticket, store_id).unwrap();
+    let ticket_origin = store.first_ticket_origin().unwrap();
+    let snapshot = store.capture_first_ticket_origin(&ticket_origin).unwrap();
+    let store = store.with_first_origin(&snapshot);
+
+    prepare_script(&issuer, operation, None);
+    let acquisition = code.prepared_acquisition(operation).unwrap();
+    assert!(
+        serial
+            .adopt_first_paired_owner(&code, repository_id, operation, &ticket_origin, reviewed)
+            .is_err()
+    );
+    assert_eq!(fixture.snapshot(), original_ticket_refs);
+    let sent = guarded_code_update(&issuer, &acquisition);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    let original_code_refs = code_snapshot();
+    assert!(matches!(
+        serial.adopt_first_paired_owner(
+            &code,
+            repository_id + 1,
+            operation,
+            &ticket_origin,
+            reviewed
+        ),
+        Err(SerialCompletionError::ProviderBinding)
+    ));
+    assert!(
+        serial
+            .adopt_first_paired_owner(&code, repository_id, Ulid::new(), &ticket_origin, reviewed)
+            .is_err()
+    );
+    assert_eq!(fixture.snapshot(), original_ticket_refs);
+
+    // An orphaned reservation is not evidence that the store is unowned.
+    let orphan = format!("refs/hotsheet/completion-reservations/{}", Ulid::new());
+    let ticket_base = command(&fixture.remote, &["rev-parse", BRANCH]);
+    command(&fixture.remote, &["update-ref", &orphan, &ticket_base]);
+    assert!(matches!(
+        serial.adopt_first_paired_owner(&code, repository_id, operation, &ticket_origin, reviewed),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OwnerBusy
+        ))
+    ));
+    command(&fixture.remote, &["update-ref", "-d", &orphan]);
+
+    if !recover_pending {
+        let sibling = "refs/heads/sibling";
+        command(
+            ticket_checkout,
+            &["push", "-q", "origin", &format!("HEAD:{sibling}")],
+        );
+        command(
+            ticket_checkout,
+            &["switch", "-q", "--track", "origin/sibling"],
+        );
+        let sibling_serial = SerialCompletion::bind(&checkout, &qualified, &gate, sibling).unwrap();
+        let before = fixture.snapshot();
+        assert!(matches!(
+            sibling_serial.adopt_first_paired_owner(
+                &code,
+                repository_id,
+                operation,
+                &ticket_origin,
+                |_| panic!("reject the sibling before using GitHub")
+            ),
+            Err(SerialCompletionError::Binding)
+        ));
+        assert_eq!(fixture.snapshot(), before);
+        command(ticket_checkout, &["switch", "-q", "main"]);
+        let public_nonowner_before = non_owner_ticket_refs();
+        let ready = serial
+            .adopt_first_paired_owner(&code, repository_id, operation, &ticket_origin, reviewed)
+            .unwrap();
+        let ready_record = store.read_owner(&ready).unwrap();
+        assert_eq!(ready_record.state, OwnerState::Ready);
+        let pending = store.graph_git(&["show", "-s", "--format=%P", &ready]).1;
+        let pending = pending.trim();
+        assert!(crate::managed_completion::valid_oid(pending));
+        let pending_record = store.read_owner(pending).unwrap();
+        assert_eq!(pending_record.state, OwnerState::Pending);
+        assert_eq!(pending_record.paired, ready_record.paired);
+        assert!(
+            store
+                .graph_git(&["show", "-s", "--format=%P", pending])
+                .1
+                .trim()
+                .is_empty()
+        );
+        assert_eq!(non_owner_ticket_refs(), public_nonowner_before);
+        assert_eq!(code_snapshot(), original_code_refs);
+        return;
+    }
+
+    // Exercise the post-Pending checkpoint without relying on the caller's
+    // acknowledgement: keep the actual remote update, then lose the anchor.
+    let pending = store
+        .begin_first_owner(&code, repository_id, operation, &seal)
+        .unwrap();
+    let pending_record = store.read_owner(&pending).unwrap();
+    assert_eq!(pending_record.state, OwnerState::Pending);
+    assert_eq!(
+        store
+            .graph_git(&["show", "-s", "--format=%P", &pending])
+            .1
+            .trim(),
+        ""
+    );
+    assert_eq!(non_owner_ticket_refs(), without_owner);
+    assert_eq!(code_snapshot(), original_code_refs);
+
+    let anchor = format!("refs/hotsheet/local-completion-acquisitions/{operation}");
+    command(&issuer, &["update-ref", "-d", &anchor]);
+    let pending_snapshot = fixture.snapshot();
+    assert!(
+        second
+            .recover_paired_owner(&pending, operation, &code, repository_id)
+            .is_err()
+    );
+    assert!(
+        second
+            .finish_paired_handover(&code, repository_id, operation, &pending)
+            .is_err()
+    );
+    let second_snapshot = second.capture_first_ticket_origin(&ticket_origin).unwrap();
+    let second_first = second.with_first_origin(&second_snapshot);
+    assert!(
+        second_first
+            .adopt_first_owner(
+                &other,
+                repository_id,
+                operation,
+                ticket,
+                store_id,
+                &ticket_origin
+            )
+            .is_err()
+    );
+    assert!(
+        second_first
+            .adopt_first_owner(
+                &code,
+                repository_id,
+                Ulid::new(),
+                ticket,
+                store_id,
+                &ticket_origin
+            )
+            .is_err()
+    );
+    assert!(
+        second_first
+            .adopt_first_owner(
+                &code,
+                repository_id,
+                operation,
+                ticket,
+                "different-store",
+                &ticket_origin
+            )
+            .is_err()
+    );
+    assert_eq!(fixture.snapshot(), pending_snapshot);
+
+    let ready = serial
+        .adopt_first_paired_owner(&code, repository_id, operation, &ticket_origin, reviewed)
+        .unwrap();
+    let ready_record = store.read_owner(&ready).unwrap();
+    assert_eq!(ready_record.state, OwnerState::Ready);
+    assert_eq!(ready_record.paired, pending_record.paired);
+    assert_eq!(
+        store
+            .graph_git(&["show", "-s", "--format=%P", &ready])
+            .1
+            .trim(),
+        pending
+    );
+    // The complete response can be lost as well; the same operation returns
+    // the same Ready OID and performs no additional update.
+    assert_eq!(
+        serial
+            .adopt_first_paired_owner(&code, repository_id, operation, &ticket_origin, reviewed)
+            .unwrap(),
+        ready
+    );
+    assert!(
+        second
+            .finish_paired_handover(&code, repository_id, operation, &pending)
+            .is_err()
+    );
+    assert_eq!(non_owner_ticket_refs(), without_owner);
+    assert_eq!(code_snapshot(), original_code_refs);
+}
+
+#[test]
+fn hs2_12befv_refuses_a_moved_code_owner_and_competing_ticket_epochs() {
+    let fixture = Fixture::with_legacy_owner(false);
+    let root = fixture._root.path();
+    let code_remote = root.join("competing-code.git");
+    let issuer = root.join("issuer");
+    command(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            code_remote.to_str().unwrap(),
+        ],
+    );
+    configure_code(&issuer, &code_remote);
+    let code = GithubCodeOrigin::fixture(issuer.clone());
+    let repository_id = 4912;
+    let operation = Ulid::new();
+    let prepared = prepare_script(&issuer, operation, None);
+    let acquisition = code.prepared_acquisition(operation).unwrap();
+    let sent = guarded_code_update(&issuer, &acquisition);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+
+    let store = fixture.store();
+    let ticket = fixture.request.ticket;
+    let store_id = "synthetic-first-store";
+    let seal = store.first_owner_seal(&code, ticket, store_id).unwrap();
+    let ticket_origin = store.first_ticket_origin().unwrap();
+    let snapshot = store.capture_first_ticket_origin(&ticket_origin).unwrap();
+    let store = store.with_first_origin(&snapshot);
+    let pending = store
+        .begin_first_owner(&code, repository_id, operation, &seal)
+        .unwrap();
+    let owner = store.read_owner(&pending).unwrap();
+    let ticket_snapshot = fixture.snapshot();
+
+    // A later publication is not the exact acquisition, even for the same
+    // local holder and from the same raw code route.
+    let successor = crate::gitref_cas::marker_commit(
+        &code_remote,
+        &json!({
+            "version": 1, "owner": prepared["owner"],
+            "generation": "44444444-2222-4333-8444-555555555555",
+            "publication": {"target": "refs/heads/main", "head": acquisition.oid()}
+        }),
+        &[acquisition.oid()],
+    )
+    .unwrap();
+    command(&code_remote, &["update-ref", CODE_OWNER_REF, &successor]);
+    assert!(
+        store
+            .adopt_first_owner(
+                &code,
+                repository_id,
+                operation,
+                ticket,
+                store_id,
+                &ticket_origin
+            )
+            .is_err()
+    );
+    assert_eq!(fixture.snapshot(), ticket_snapshot);
+    assert_eq!(
+        command(&code_remote, &["rev-parse", CODE_OWNER_REF]),
+        successor
+    );
+    command(
+        &code_remote,
+        &["update-ref", CODE_OWNER_REF, acquisition.oid()],
+    );
+
+    // Retargeting origin to a copy of the exact old Pending still refuses.
+    let alternate = root.join("alternate-tickets.git");
+    command(
+        root,
+        &[
+            "clone",
+            "-q",
+            "--mirror",
+            fixture.remote.to_str().unwrap(),
+            alternate.to_str().unwrap(),
+        ],
+    );
+    let ticket_repository = fixture.successor.repository();
+    let alternate_snapshot = command(
+        &alternate,
+        &["for-each-ref", "--format=%(refname) %(objectname)"],
+    );
+    let second = CompletionStore::new(&fixture.successor, BRANCH).unwrap();
+    let second_snapshot = second.capture_first_ticket_origin(&ticket_origin).unwrap();
+    let second_first = second.with_first_origin(&second_snapshot);
+    command(
+        ticket_repository,
+        &["remote", "set-url", "origin", alternate.to_str().unwrap()],
+    );
+    assert!(
+        second_first
+            .adopt_first_owner(
+                &code,
+                repository_id,
+                operation,
+                ticket,
+                store_id,
+                &ticket_origin
+            )
+            .is_err()
+    );
+    assert_eq!(
+        command(
+            &alternate,
+            &["for-each-ref", "--format=%(refname) %(objectname)"]
+        ),
+        alternate_snapshot
+    );
+    command(&alternate, &["update-ref", "-d", OWNER_REF]);
+    assert!(matches!(
+        second_first.adopt_first_owner(
+            &code,
+            repository_id,
+            operation,
+            ticket,
+            store_id,
+            &ticket_origin
+        ),
+        Err(SerialCompletionError::Binding)
+    ));
+    assert!(
+        command(
+            &alternate,
+            &["for-each-ref", "--format=%(objectname)", OWNER_REF]
+        )
+        .is_empty()
+    );
+    command(
+        ticket_repository,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            fixture.remote.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(fixture.snapshot(), ticket_snapshot);
+
+    // Another ticket writer already changed the owner; the old first-intent
+    // never replaces either its unrelated Ready or its Reserved state.
+    let another_owner =
+        crate::managed_completion::Owner::new(BRANCH, Ulid::new(), OwnerState::Ready);
+    for changed in [
+        another_owner,
+        owner.advance(OwnerState::Reserved(Ulid::new())),
+    ] {
+        let changed = store.marker(&changed, &[&pending]).unwrap();
+        command(
+            &fixture.remote,
+            &[
+                "fetch",
+                "-q",
+                fixture.owner.repository().to_str().unwrap(),
+                &format!("+{changed}:{OWNER_REF}"),
+            ],
+        );
+        let changed_snapshot = fixture.snapshot();
+        assert!(
+            second_first
+                .adopt_first_owner(
+                    &code,
+                    repository_id,
+                    operation,
+                    ticket,
+                    store_id,
+                    &ticket_origin
+                )
+                .is_err()
+        );
+        assert_eq!(fixture.snapshot(), changed_snapshot);
+    }
+    assert_eq!(
+        command(&code_remote, &["rev-parse", CODE_OWNER_REF]),
+        acquisition.oid()
+    );
+}
+
+#[test]
+fn hs2_12befv_first_owner_transport_remains_pinned_after_live_alias_moves() {
+    use crate::managed_completion::{Owner, RefUpdate};
+
+    let fixture = Fixture::with_legacy_owner(false);
+    let root = fixture._root.path();
+    let alternate = root.join("displaced-origin.git");
+    command(
+        root,
+        &[
+            "clone",
+            "-q",
+            "--mirror",
+            fixture.remote.to_str().unwrap(),
+            alternate.to_str().unwrap(),
+        ],
+    );
+    let snapshot = |remote: &Path| {
+        command(
+            remote,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let alternate_before = snapshot(&alternate);
+    let local = fixture.owner.repository();
+    let raw = "synthetic-ticket-origin://reviewed";
+    let original_rule = format!("url.{}.insteadOf", fixture.remote.display());
+    command(local, &["config", &original_rule, raw]);
+    command(local, &["remote", "set-url", "origin", raw]);
+    let store = fixture.store();
+    let fingerprint = store.first_ticket_origin().unwrap();
+    assert!(matches!(
+        store.pin_reviewed_ticket_endpoint(alternate.to_str().unwrap(), &fingerprint),
+        Err(SerialCompletionError::Binding)
+    ));
+    let trailing_space = format!("{} ", fixture.remote.display());
+    assert!(matches!(
+        store.pin_reviewed_ticket_endpoint(&trailing_space, &fingerprint),
+        Err(SerialCompletionError::Binding)
+    ));
+    let origin = store.capture_first_ticket_origin(&fingerprint).unwrap();
+    let pinned = store.with_first_origin(&origin);
+    pinned.require_first_canonical_branch().unwrap();
+    assert!(pinned.refs(&[OWNER_REF]).unwrap().is_empty());
+
+    // Move the live alias after the last validation and before the
+    // first-owner transport writes. These exact CAS calls must still use the
+    // captured receiver, including their follow-up reads.
+    let displaced_rule = format!("url.{}.insteadOf", alternate.display());
+    command(local, &["config", "--unset", &original_rule]);
+    command(local, &["config", &displaced_rule, raw]);
+    command(
+        local,
+        &["remote", "set-url", "origin", alternate.to_str().unwrap()],
+    );
+    let old = Owner::new(BRANCH, Ulid::new(), OwnerState::Pending);
+    let pending = pinned.write_pending_owner(&old, None).unwrap();
+    assert_eq!(pinned.refs(&[OWNER_REF]).unwrap()[OWNER_REF], pending);
+    let ready = pinned
+        .marker(&old.advance(OwnerState::Ready), &[&pending])
+        .unwrap();
+    pinned
+        .push(&[RefUpdate::change(OWNER_REF, &pending, &ready)])
+        .unwrap();
+    assert_eq!(pinned.refs(&[OWNER_REF]).unwrap()[OWNER_REF], ready);
+    assert_eq!(command(&fixture.remote, &["rev-parse", OWNER_REF]), ready);
+    assert_eq!(snapshot(&alternate), alternate_before);
+    assert!(pinned.require_first_ticket_origin(&fingerprint).is_err());
+}

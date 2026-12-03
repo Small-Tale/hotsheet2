@@ -84,6 +84,41 @@ fn check_exact_command() {
 }
 
 #[test]
+fn hs2_12befv_adopt_first_requires_the_reviewed_ticket_origin_and_github_source() {
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            let qualified = format!("@project/git:{TICKET}");
+            let digest = "f".repeat(64);
+            let mut invocation = vec![
+                "hotsheet-cli", "managed-handover",
+                "--ticket", &qualified,
+                "--ticket-branch", "refs/heads/main",
+                "--operation", TICKET,
+                "--repository-id", "25",
+                "adopt-first", "--github-connection", "synthetic-github",
+            ];
+            assert!(crate::Cli::try_parse_from(&invocation).is_err());
+            invocation.extend(["--ticket-origin-fingerprint", &digest]);
+            let command = crate::Cli::try_parse_from(invocation).unwrap().command;
+            assert!(!command.resolves_store_path());
+            assert!(!command.refreshes_worklists());
+            assert!(!crate::writes_tickets(&command));
+            let crate::Cmd::ManagedHandover(args) = command else {
+                panic!("first adoption must route to the native operator");
+            };
+            assert!(matches!(
+                args.action,
+                HandoverAction::AdoptFirst { github_connection, ticket_origin_fingerprint }
+                    if github_connection == "synthetic-github" && ticket_origin_fingerprint == digest
+            ));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn hs2_ydf0p6_credential_selection_requires_the_reviewed_public_source_and_exact_repository() {
     let mut checkout: Checkout = serde_json::from_value(json!({
         "id": "project",

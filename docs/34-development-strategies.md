@@ -199,6 +199,41 @@ the local anchor. A confirmed Ready successor can also be returned again.
 Production rollout requires receiver or writer permissions that limit owner
 transfers to this supervised path.
 
+### First paired owner (HS2-12BEFV)
+
+The supervised first adoption is available only when the reviewed ticket origin
+has no completion owner or prior reservation or receipt refs, and the reviewed
+code origin already holds the exact acquisition retained by the local clone.
+A later code publication or a legacy owner requires a separate reviewed path.
+Use the registered canonical Git ticket, an authenticated public GitHub.com
+connection for the code repository and the independently reviewed ticket-origin
+fingerprint. The ticket clone must be on the branch that tracks the origin's own
+HEAD. The fingerprint is the lowercase SHA-256 of the single effective fetch
+and push URL, excluding the trailing newline. Record it during review and reuse
+that value for every retry. The first-owner reads and CAS use the same frozen
+remote settings. A change to the live ticket origin requires a new review.
+
+```sh
+hotsheet-cli managed-handover --actor-role human \
+  --ticket <qualified-ticket> --ticket-branch <full-ticket-ref> \
+  --operation <existing-acquisition-operation> --repository-id <reviewed-GitHub-ID> \
+  adopt-first --github-connection <reviewed-GitHub-source> \
+  --ticket-origin-fingerprint <reviewed-ticket-origin-sha256>
+```
+
+The operator compares the authenticated repository ID and publishes only the
+ticket owner ref. It creates a sealed Pending marker from confirmed absence,
+then compares that exact marker to record Ready. The code and ticket origins
+are rechecked before activation and before reporting Ready. The same operation
+can recover a lost Pending or Ready acknowledgement, or a lost local acquisition
+anchor after Pending, if the matching local clone owner and the exact code
+acquisition still exist. A missing initial anchor cannot establish an operation.
+Older readers refuse the sealed pairing. Once the first epoch is Ready, ordinary
+successor handover follows the existing paired authority rules. The two origin
+comparisons remain cooperative and independent. Live commissioning requires
+the trusted receiver contract under HS2-7J9J01. Pre-publication object loss
+remains under HS2-09V69C.
+
 The native paired continuation (HS2-6S70BY) keeps the version 2 code association
 through Ready, Reserved and Ready again. Admission checks the locally held
 acquisition and verified publication before reserving the live claim. A

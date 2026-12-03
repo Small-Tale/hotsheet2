@@ -246,6 +246,7 @@ pub struct CompletionStore<'a> {
     repository: &'a Path,
     remote: &'a str,
     branch: &'a str,
+    first_origin: Option<&'a crate::sync_managed::RemoteSnapshot>,
 }
 
 impl<'a> CompletionStore<'a> {
@@ -254,6 +255,7 @@ impl<'a> CompletionStore<'a> {
             repository: claims.repository(),
             remote: claims.remote(),
             branch,
+            first_origin: None,
         };
         if !branch.starts_with("refs/heads/")
             || !result.git(&["check-ref-format", branch]).0
@@ -318,6 +320,13 @@ impl<'a> CompletionStore<'a> {
         let predecessor = if let Some(current) = current {
             let owner = self.read_owner(current)?;
             if owner.state == OwnerState::Pending && owner.paired.is_some() {
+                if owner
+                    .paired
+                    .as_ref()
+                    .is_some_and(|binding| binding.first_admission.is_some())
+                {
+                    return Err(CompletionError::OperationConflict.into());
+                }
                 let (ok, parents, _) = self.graph_git(&["show", "-s", "--format=%P", current]);
                 if owner.paired.as_ref() == Some(&paired)
                     && ok
@@ -374,7 +383,7 @@ impl<'a> CompletionStore<'a> {
             .ok_or(CompletionError::OwnerChanged)?;
         let owner = self.read_owner(&current)?;
         let binding = owner.paired.ok_or(CompletionError::OwnerChanged)?;
-        if binding.operation != operation {
+        if binding.operation != operation || binding.first_admission.is_some() {
             return Err(CompletionError::OperationConflict.into());
         }
         if owner.state == OwnerState::Ready {
@@ -426,7 +435,7 @@ impl<'a> CompletionStore<'a> {
         let ticket_origin = self.paired_ticket_origin()?;
         let owner = self.read_paired_pending(expected_pending)?;
         let paired = owner.paired.ok_or(CompletionError::OwnerChanged)?;
-        if paired.operation != operation {
+        if paired.operation != operation || paired.first_admission.is_some() {
             return Err(CompletionError::OperationConflict.into());
         }
         code.recover_paired_acquisition(&paired, reviewed_repository_id)?;
@@ -985,7 +994,30 @@ impl<'a> CompletionStore<'a> {
     }
 
     fn git(&self, args: &[&str]) -> (bool, String, String) {
-        authority_git(self.repository, args)
+        if self.first_origin.is_none() {
+            return authority_git(self.repository, args);
+        }
+        match self.authority_command().args(args).output() {
+            Ok(output) => (
+                output.status.success(),
+                String::from_utf8_lossy(&output.stdout).into_owned(),
+                String::from_utf8_lossy(&output.stderr).into_owned(),
+            ),
+            Err(_) => (false, String::new(), String::new()),
+        }
+    }
+
+    fn authority_command(&self) -> std::process::Command {
+        let mut command = self.first_origin.map_or_else(
+            || crate::git::command_in(self.repository),
+            |origin| origin.command(self.repository),
+        );
+        command.arg("--no-replace-objects");
+        command
+    }
+
+    fn remote_name(&self) -> &str {
+        self.first_origin.map_or(self.remote, |origin| &origin.name)
     }
 
     fn graph_git(&self, args: &[&str]) -> (bool, String, String) {
@@ -993,11 +1025,11 @@ impl<'a> CompletionStore<'a> {
     }
 
     fn refs(&self, names: &[&str]) -> Result<BTreeMap<String, String>, CompletionError> {
-        authority_refs(self.repository, self.remote, names)
+        read_authority_refs(self.remote_name(), names, |args| self.git(args))
     }
 
     fn fetch_object(&self, name: &str, oid: &str) -> Result<(), CompletionError> {
-        fetch_authority_commit(self.repository, self.remote, name, oid)
+        read_authority_commit(self.remote_name(), name, oid, |args| self.git(args))
     }
 
     fn read_marker<T: DeserializeOwned>(
@@ -1016,11 +1048,13 @@ impl<'a> CompletionStore<'a> {
 
     fn push(&self, updates: &[RefUpdate<'_>]) -> Result<(), CompletionError> {
         let history = require_authority_history(self.repository)?;
-        let (fetch_ok, fetch_urls, _) = self.git(&["remote", "get-url", "--all", self.remote]);
-        let (push_ok, push_urls, _) =
-            self.git(&["remote", "get-url", "--push", "--all", self.remote]);
-        if !fetch_ok || !push_ok || fetch_urls.lines().count() != 1 || fetch_urls != push_urls {
-            return Err(CompletionError::Invalid);
+        if self.first_origin.is_none() {
+            let (fetch_ok, fetch_urls, _) = self.git(&["remote", "get-url", "--all", self.remote]);
+            let (push_ok, push_urls, _) =
+                self.git(&["remote", "get-url", "--push", "--all", self.remote]);
+            if !fetch_ok || !push_ok || fetch_urls.lines().count() != 1 || fetch_urls != push_urls {
+                return Err(CompletionError::Invalid);
+            }
         }
         let mut args = vec![
             "push".to_owned(),
@@ -1034,7 +1068,7 @@ impl<'a> CompletionStore<'a> {
                 update.previous.unwrap_or("")
             )
         }));
-        args.push(self.remote.to_owned());
+        args.push(self.remote_name().to_owned());
         args.extend(
             updates
                 .iter()
@@ -1085,9 +1119,17 @@ fn authority_refs(
     remote: &str,
     names: &[&str],
 ) -> Result<BTreeMap<String, String>, CompletionError> {
+    read_authority_refs(remote, names, |args| authority_git(repository, args))
+}
+
+fn read_authority_refs(
+    remote: &str,
+    names: &[&str],
+    git: impl FnOnce(&[&str]) -> (bool, String, String),
+) -> Result<BTreeMap<String, String>, CompletionError> {
     let mut args = vec!["ls-remote", "--refs", remote];
     args.extend_from_slice(names);
-    let (ok, stdout, _) = authority_git(repository, &args);
+    let (ok, stdout, _) = git(&args);
     if !ok {
         return Err(CompletionError::RemoteUnconfirmed);
     }
@@ -1110,23 +1152,29 @@ fn fetch_authority_commit(
     name: &str,
     oid: &str,
 ) -> Result<(), CompletionError> {
+    read_authority_commit(remote, name, oid, |args| authority_git(repository, args))
+}
+
+fn read_authority_commit(
+    remote: &str,
+    name: &str,
+    oid: &str,
+    git: impl Fn(&[&str]) -> (bool, String, String),
+) -> Result<(), CompletionError> {
     let object = format!("{oid}^{{commit}}");
-    let present = || authority_git(repository, &["cat-file", "-e", &object]).0;
+    let present = || git(&["cat-file", "-e", &object]).0;
     if present() {
         return Ok(());
     }
-    if authority_git(
-        repository,
-        &[
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-write-fetch-head",
-            "--refmap=",
-            remote,
-            name,
-        ],
-    )
+    if git(&[
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--no-write-fetch-head",
+        "--refmap=",
+        remote,
+        name,
+    ])
     .0 && present()
     {
         Ok(())
@@ -1186,12 +1234,15 @@ fn valid_oid(oid: &str) -> bool {
         && oid.bytes().any(|byte| byte != b'0')
 }
 
+#[path = "managed_first_owner.rs"]
+mod first_owner;
 #[path = "managed_publication.rs"]
 mod publication;
 #[path = "managed_completion_serial.rs"]
 mod serial;
 pub use publication::{
-    CodeOwnerAcquisition, GithubCodeOrigin, GithubRun, PublicationCheck, VerifiedPublication,
+    CodeOwnerAcquisition, GithubCodeOrigin, GithubRepository, GithubRun, PublicationCheck,
+    VerifiedPublication,
 };
 pub use serial::{
     PublicationEvidence, PublicationRun, ReceiptCycle, SerialCompletion, SerialCompletionError,
