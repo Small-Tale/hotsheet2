@@ -199,25 +199,38 @@ impl TerminalBroker {
         let mut contender = spawn()?;
         let started = std::time::Instant::now();
         let mut attempts = 0;
+        let mut foreign_lock = false;
         loop {
             let error = match BrokerClient::connect(&self.socket).await {
                 Ok(client) => return Ok(client),
                 Err(error) => error,
             };
             attempts += 1;
+            let lock = hotsheet_terminals::broker_socket::owner_lock_held(&self.socket);
             let absent = matches!(
                 error.kind(),
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-            ) && matches!(
-                hotsheet_terminals::broker_socket::owner_lock_held(&self.socket),
-                Ok(false)
-            );
-            let state = contender.state();
+            ) && matches!(lock, Ok(false));
+            let mut state = contender.state();
+            // HS2-2ETGGC: a broker that lost the socket lock to another process exits at once
+            // with WouldBlock. That holder may still bind, so follow it as a running contender up
+            // to the startup ceiling instead of failing after the grace window.
+            if let (ContenderState::Exited(reason), Ok(true)) = (&state, &lock) {
+                foreign_lock = true;
+                state = ContenderState::Running(format!(
+                    "{reason}; another process holds the broker lock"
+                ));
+            }
             if !keep_waiting(BROKER_STARTUP, attempts, started.elapsed(), &state, absent) {
+                let lock_note = if foreign_lock && !state.describe().contains("broker lock") {
+                    "; another process held the broker lock earlier"
+                } else {
+                    ""
+                };
                 return Err(std::io::Error::new(
                     error.kind(),
                     format!(
-                        "terminal broker did not come up on {} after {} ms ({}; last connect: {error})",
+                        "terminal broker did not come up on {} after {} ms ({}{lock_note}; last connect: {error})",
                         self.socket.display(),
                         started.elapsed().as_millis(),
                         state.describe()

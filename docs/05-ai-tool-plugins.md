@@ -1264,7 +1264,10 @@ install --server <bundled hotsheet-server>` before it starts the local bridge. T
     executable on macOS can wait more than 3.5 s in the host's assessment queue
     (HS2-04D6DW). A broker process that has exited while nothing owns its socket fails at
     once instead of waiting out the window; an exited contender whose socket another broker
-    owns keeps the grace window so it can still adopt that winner. A relayed broker's state
+    owns keeps the grace window so it can still adopt that winner. A contender that exited
+    because another process holds the broker lock (WouldBlock) is followed like a running one
+    up to the 30 s ceiling, since that holder may still bind; the failure text then says that
+    another process held the lock (HS2-2ETGGC). A relayed broker's state
     is read with a signal-0 probe. The failure text also names the elapsed wait.
 - Environment scrubbing (drop tool-marker vars like `TSX_*`/`npm_*`, plus the host's `HOT_SHEET_*` build pins, that leak into
   child shells — HS1 §22.13.1). Every launched process also drops the inherited

@@ -4314,6 +4314,11 @@ private-directory removal, and preservation of the unexpected exception.
 - End to end: `crates/hotsheet-server/tests/broker_startup.rs` keeps the real detached startup and restart path green; a real slow first launch is not reproduced in CI.
 - Manual: none; the slow first launch is driven by the delayed-bind fixtures.
 
+### Exited broker follows a foreign lock holder (HS2-2ETGGC)
+
+- Behavior: when the spawned broker exits because another process holds the broker lock, the server keeps waiting, up to the 30 s ceiling, for that holder to bind, and a failure names the foreign lock.
+- Unit/real process: `crates/hotsheet-server/src/terminal_broker_startup_tests.rs # hs2_2etggc_an_exited_contender_follows_a_lock_holder_that_binds_late` holds the lock, binds after 2.5 s, and adopts that broker; it fails at the grace window without the fix.
+
 ### GitHub endpoint provenance and recovery (HS2-6H8ZY6)
 
 - Unit: `hotsheet-ticketing/src/github_endpoint` covers Explicit, Inferred and

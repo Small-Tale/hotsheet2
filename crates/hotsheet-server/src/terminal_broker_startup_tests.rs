@@ -366,3 +366,61 @@ async fn hs2_kcm23w_a_restart_whose_broker_exited_fails_fast() {
     assert!(started.elapsed() < Duration::from_secs(1), "{error}");
     assert!(error.contains("child exited: exit status: 17"), "{error}");
 }
+
+/// Hold `<socket>.lock` the way another broker process does (HS2-2ETGGC).
+fn hold_broker_lock(socket: &Path) -> std::fs::File {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(socket.with_extension("lock"))
+        .unwrap();
+    // SAFETY: lock owns a valid descriptor for the lifetime of the returned file.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    lock
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_2etggc_an_exited_contender_follows_a_lock_holder_that_binds_late() {
+    // Main CI saw the spawned broker exit with WouldBlock while another process held the broker
+    // lock. That holder may still bind after the 2 s grace window, so it is adopted, not refused.
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let socket = home.path().join("held.sock");
+    let lock = hold_broker_lock(&socket);
+    let broker = TerminalBroker::at(&socket, "proj");
+    let bind_at = socket.clone();
+    let contender_home = home.path().to_owned();
+    let started = Instant::now();
+    let mut client = broker
+        .connect_or_restart(move || {
+            tokio::spawn(async move {
+                tokio::time::sleep(SLOW_BIND).await;
+                let listener = tokio::net::UnixListener::bind(&bind_at).unwrap();
+                hotsheet_terminals::serve_broker(
+                    listener,
+                    "proj".into(),
+                    Arc::new(hotsheet_terminals::TerminalManager::new()),
+                )
+                .await;
+            });
+            Ok(HeldChild(exited_child(&contender_home)))
+        })
+        .await
+        .unwrap();
+    assert!(started.elapsed() >= SLOW_BIND);
+    assert!(matches!(
+        client
+            .request(&hotsheet_terminals::BrokerRequest::Ping)
+            .await
+            .unwrap(),
+        BrokerResponse::Pong
+    ));
+    drop(lock);
+}
