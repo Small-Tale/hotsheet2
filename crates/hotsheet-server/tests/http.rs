@@ -977,14 +977,27 @@ permission_modes = [{modes}]
         wait_idle(first.clone(), "chat").await["permission_mode"],
         "yolo"
     );
-    let listed = body_json(
-        first
-            .clone()
-            .oneshot(authed("GET", "/drive/sessions", None))
-            .await
-            .unwrap(),
-    )
-    .await;
+    // HS2-31B02D: `busy` can read false after the turn is accepted but before it starts, so the
+    // session (and its thread id) is recorded only once the turn has run; wait for it, bounded.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let listed = loop {
+        let listed = body_json(
+            first
+                .clone()
+                .oneshot(authed("GET", "/drive/sessions", None))
+                .await
+                .unwrap(),
+        )
+        .await;
+        if !listed[0]["session_id"].is_null() {
+            break listed;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the chat's session was never recorded: {listed}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    };
     assert_eq!(listed[0]["session_id"], "thread-1");
     assert_eq!(
         listed[0]["permission_mode"], "yolo",
@@ -1027,6 +1040,15 @@ permission_modes = [{modes}]
         .unwrap();
     assert_eq!(next.status(), StatusCode::ACCEPTED);
     wait_idle(second.clone(), "chat").await;
+    // HS2-31B02D: idle can be observed before the accepted turn starts; wait for it to run.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while second_backend.turn_modes.lock().unwrap().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the second turn never ran"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     assert_eq!(
         *second_backend.turn_modes.lock().unwrap(),
         [Some("yolo".to_string())]
