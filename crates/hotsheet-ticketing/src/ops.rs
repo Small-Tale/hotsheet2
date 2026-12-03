@@ -3147,7 +3147,8 @@ fn gated_next_claim(
             store.write_ticket_committing(&current)?;
             Ok(false)
         }
-        _ => Ok(true),
+        claim_gate::GateOutcome::Exclusive | claim_gate::GateOutcome::Provisional => Ok(true),
+        claim_gate::GateOutcome::Retired(_) | claim_gate::GateOutcome::Missing => Ok(false),
     }
 }
 
@@ -3276,14 +3277,15 @@ pub fn claim_with_eta(
     eta: Option<Timestamp>,
 ) -> Result<Ticket, OpError> {
     store.with_ticket_transaction(|| {
-        let mut t = prepare_claim(store, id, now, lease_expires, worker, label, eta)?;
+        let (mut t, fresh) = prepare_claim(store, id, now, lease_expires, worker, label, eta)?;
         // HS2-WJF0D8: a store bound to a claim backend takes the claim there first.
         if let Some(gate) = claim_gate::ticket_gate(store)? {
-            if let claim_gate::GateOutcome::HeldBy(holder) =
+            let outcome = if fresh {
                 claim_gate::gate_claim(store, &gate, &t, worker, now)?
-            {
-                return Err(held_elsewhere(store, &gate, id, &holder, worker, now)?);
-            }
+            } else {
+                claim_gate::gate_reclaim(store, &gate, &t, worker, now)?
+            };
+            check_claim_outcome(store, &gate, &t, worker, now, outcome)?;
         }
         start_claimed_ticket(&mut t, now);
         store.write_ticket_committing(&t)?;
@@ -3350,7 +3352,7 @@ fn prepare_claim(
     worker: &str,
     label: Option<String>,
     eta: Option<Timestamp>,
-) -> Result<Ticket, OpError> {
+) -> Result<(Ticket, bool), OpError> {
     let tickets = store.list_tickets()?;
     let mut t = tickets
         .iter()
@@ -3368,7 +3370,8 @@ fn prepare_claim(
     // update, re-evaluate, or clear the reason. Only automatic selection
     // (`claim_next_eligible`, distwork, the dispatcher) skips blocked tickets.
 
-    if !claim_available(&t, now) {
+    let fresh = claim_available(&t, now);
+    if !fresh {
         let holder = t
             .claimed_by
             .as_deref()
@@ -3425,7 +3428,7 @@ fn prepare_claim(
         );
     }
     t.updated_at = now.clone();
-    Ok(t)
+    Ok((t, fresh))
 }
 
 /// Release a claim. Only the holding `worker` may release unless `force`.
@@ -3454,6 +3457,137 @@ pub fn release(
         store.write_ticket_committing(&t)?;
         Ok(t)
     })
+}
+
+/// Outcomes of automatic exit cleanup. An unverified or preserved claim cannot
+/// be treated as permission to take a replacement delivery route.
+#[derive(Debug)]
+pub enum AutomaticRelease {
+    Released(Box<Ticket>),
+    AlreadyClear,
+    Reserved,
+    Replaced,
+    Unverified,
+}
+
+/// End only the exact attempt selected by a cleanup caller. Deliberate
+/// cancellation continues to use [`release`].
+pub fn release_automatic(
+    store: &FsStore,
+    id: &Ulid,
+    now: Timestamp,
+    worker: &str,
+    attempt: Ulid,
+) -> Result<AutomaticRelease, OpError> {
+    use crate::claim_release::{self, ClaimAttempt, RemoteRelease};
+
+    store.with_ticket_transaction(|| {
+        let mut ticket = store.read_ticket(id)?;
+        let local_clear = ticket.claimed_by.is_none();
+        if !local_clear && !is_exact_claim(&ticket, worker, attempt) {
+            return Ok(AutomaticRelease::Replaced);
+        }
+        let Some(gate) = claim_gate::ticket_gate(store)? else {
+            if local_clear {
+                return Ok(AutomaticRelease::AlreadyClear);
+            }
+            end_claim(&mut ticket, &now);
+            ticket.updated_at = now;
+            store.write_ticket_committing(&ticket)?;
+            return Ok(AutomaticRelease::Released(Box::new(ticket)));
+        };
+        let Some(identity) = ClaimAttempt::new(store, *id, attempt)? else {
+            return Ok(AutomaticRelease::Unverified);
+        };
+        let owns = |holder: &str| gate.owns(holder, worker);
+        let remote = if local_clear {
+            claim_release::recover(&gate.cas, identity, owns)
+        } else {
+            claim_release::release(&gate.cas, identity, &now, owns)
+        };
+        match remote {
+            Ok(RemoteRelease::Confirmed(receipt)) => {
+                match project_automatic_release(store, id, worker, attempt, &receipt)? {
+                    Some(ticket) => Ok(AutomaticRelease::Released(Box::new(ticket))),
+                    None => Ok(AutomaticRelease::AlreadyClear),
+                }
+            }
+            Ok(RemoteRelease::Reserved) => Ok(AutomaticRelease::Reserved),
+            Ok(RemoteRelease::Replaced) => Ok(AutomaticRelease::Replaced),
+            Ok(RemoteRelease::Unverified) | Err(_) => Ok(AutomaticRelease::Unverified),
+        }
+    })
+}
+
+fn is_exact_claim(ticket: &Ticket, worker: &str, attempt: Ulid) -> bool {
+    ticket.claimed_by.as_deref() == Some(worker)
+        && claim_gate::attempt_id(ticket, worker) == Some(attempt)
+}
+
+pub(crate) fn project_automatic_release(
+    store: &FsStore,
+    id: &Ulid,
+    worker: &str,
+    attempt: Ulid,
+    receipt: &crate::claim_release::ReleaseReceipt,
+) -> Result<Option<Ticket>, StoreError> {
+    let before = store.read_ticket(id)?;
+    let already_projected = before.claim_history.iter().any(|event| {
+        event.id == receipt.event && event.kind == ClaimEventKind::Release && event.worker == worker
+    });
+    if !is_exact_claim(&before, worker, attempt) {
+        if already_projected {
+            claim_gate::clear_provisional_attempt(store, *id, worker, attempt);
+        }
+        return Ok(None);
+    }
+    let mut ticket = before.clone();
+    if !already_projected {
+        ticket.claim_history.push(ClaimEvent {
+            id: receipt.event,
+            kind: ClaimEventKind::Release,
+            worker: worker.to_owned(),
+            at: receipt.released_at.clone(),
+            lease_expires_at: None,
+            eta_at: None,
+            worker_label: None,
+            host: None,
+        });
+    }
+    clear_claim_fields(&mut ticket);
+    if ticket.updated_at.chronological_cmp(&receipt.released_at) == Some(Ordering::Less) {
+        ticket.updated_at = receipt.released_at.clone();
+    }
+    let message = format!("{}: recover automatic claim release", ticket.slug);
+    store.write_ticket_changes_committing(&[(before, ticket.clone())], &message)?;
+    claim_gate::clear_provisional_attempt(store, *id, worker, attempt);
+    Ok(Some(ticket))
+}
+
+fn check_claim_outcome(
+    store: &FsStore,
+    gate: &claim_gate::TicketGate,
+    ticket: &Ticket,
+    worker: &str,
+    now: &Timestamp,
+    outcome: claim_gate::GateOutcome,
+) -> Result<(), OpError> {
+    match outcome {
+        claim_gate::GateOutcome::Exclusive | claim_gate::GateOutcome::Provisional => Ok(()),
+        claim_gate::GateOutcome::HeldBy(holder) => Err(held_elsewhere(
+            store, gate, &ticket.id, &holder, worker, now,
+        )?),
+        claim_gate::GateOutcome::Retired(receipt) => {
+            if let Some(attempt) = claim_gate::attempt_id(ticket, worker) {
+                project_automatic_release(store, &ticket.id, worker, attempt, &receipt)?;
+            }
+            Err(OpError::NotClaimed(ticket.slug.clone()))
+        }
+        claim_gate::GateOutcome::Missing => Err(OpError::ClaimUnavailable {
+            slug: ticket.slug.clone(),
+            reason: "inspect the unverified shared claim before acquiring a new attempt",
+        }),
+    }
 }
 
 /// Release every claim `worker` holds in `store`, returning the released tickets. This is the
@@ -3582,11 +3716,9 @@ where
                 reason: "claim attempt changed; inspect ownership before continuing",
             });
         }
-        if let Some(gate) = &gate
-            && let claim_gate::GateOutcome::HeldBy(holder) =
-                claim_gate::gate_renew(store, gate, &t, worker, &now, &lease_expires)?
-        {
-            return Err(held_elsewhere(store, gate, id, &holder, worker, &now)?);
+        if let Some(gate) = &gate {
+            let outcome = claim_gate::gate_renew(store, gate, &t, worker, &now, &lease_expires)?;
+            check_claim_outcome(store, gate, &t, worker, &now, outcome)?;
         }
         t.claim_lease_expires_at = Some(lease_expires.clone());
         if let Some(eta) = eta {

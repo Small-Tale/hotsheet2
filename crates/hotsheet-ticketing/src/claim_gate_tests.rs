@@ -314,9 +314,14 @@ fn hs2_wjf0d8_a_provisional_claim_nobody_contested_is_confirmed() {
     let f = fleet(1, OfflinePolicy::Provisional);
     let id = f.tickets[0];
     go_offline(&f.a);
-    claim(&f.a, &id, "worker-a").unwrap();
+    let first = claim(&f.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&first, "worker-a").unwrap();
+    assert!(provisional_claims(&f.a)[&id].allows_rebind(&attempt, "worker-a"));
+    ops::renew(&f.a, &id, now(), lease(50), "worker-a").unwrap();
+    assert!(provisional_claims(&f.a)[&id].allows_rebind(&attempt, "worker-a"));
     go_online(&f, &f.a);
-    ops::renew(&f.a, &id, now(), lease(60), "worker-a").unwrap();
+    let confirmed = ops::renew(&f.a, &id, now(), lease(60), "worker-a").unwrap();
+    assert_eq!(attempt_id(&confirmed, "worker-a"), Some(attempt));
     assert!(provisional_claims(&f.a).is_empty());
     assert_eq!(marker(&f, &id).unwrap().worker, "worker-a");
     // Now exclusive: the other clone is refused.
@@ -415,6 +420,7 @@ fn hs2_zr8b4n_claim_standing_follows_provisional_lost_and_confirmed_claims() {
             ProvisionalClaim {
                 claim_id: "x".into(),
                 worker: "worker-gone".into(),
+                began_offline: false,
             },
         )]),
         lost: BTreeMap::new(),
@@ -859,7 +865,7 @@ fn hs2_68jay3_a_store_that_gains_a_git_directory_gets_its_claim_records_without_
     // Without a Git directory there is nowhere to record, and nothing is written.
     record_conflict(&store, lost_conflict(ticket, "worker-a"));
     assert!(pending_conflicts(&store).is_empty());
-    assert!(record_provisional(&store, ticket, &Ulid::new(), "worker-a").is_err());
+    assert!(record_provisional(&store, ticket, &Ulid::new(), "worker-a", true).is_err());
 
     git(store.root(), &["init", "--quiet", "-b", "main"]);
     let git_dir = canonical(&store.root().join(".git"));
@@ -874,7 +880,7 @@ fn hs2_68jay3_a_store_that_gains_a_git_directory_gets_its_claim_records_without_
         Some(ClaimStanding::Lost { ref worker, .. }) if worker == "worker-a"
     ));
     let other = Ulid::new();
-    record_provisional(&store, other, &Ulid::new(), "worker-b").unwrap();
+    record_provisional(&store, other, &Ulid::new(), "worker-b", true).unwrap();
     assert_eq!(provisional_claims(&store)[&other].worker, "worker-b");
     assert!(git_dir.join(PROVISIONAL_FILE).is_file());
 }
@@ -988,4 +994,555 @@ fn hs2_68jay3_record_writes_that_fail_are_reported_not_fatal() {
     remove_record(&present);
     assert!(!present.exists());
     remove_record(&present);
+}
+
+#[test]
+fn hs2_xkamkg_replays_automatic_release_after_projection_is_lost() {
+    use crate::claim_release::{self, ClaimAttempt, RemoteRelease};
+
+    let f = fleet(1, OfflinePolicy::Provisional);
+    let id = f.tickets[0];
+    let ticket = claim(&f.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&ticket, "worker-a").unwrap();
+    git(f.a.root(), &["push", "origin", "main"]);
+    git(f.b.root(), &["pull", "--ff-only"]);
+    let gate = ticket_gate(&f.a).unwrap().unwrap();
+    let identity = ClaimAttempt::new(&f.a, id, attempt).unwrap().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // The receiver commits normally, but the local Git push reports failure.
+        let receive = f._dir.path().join("receive-then-fail");
+        std::fs::write(
+            &receive,
+            r#"#!/bin/sh
+git receive-pack "$@"
+exit 1
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&receive, std::fs::Permissions::from_mode(0o700)).unwrap();
+        git(
+            f.a.root(),
+            &[
+                "config",
+                "remote.origin.receivepack",
+                receive.to_str().unwrap(),
+            ],
+        );
+    }
+    let RemoteRelease::Confirmed(receipt) =
+        claim_release::release(&gate.cas, identity, &now(), |worker| worker == "worker-a").unwrap()
+    else {
+        panic!("remote release was not confirmed");
+    };
+    #[cfg(unix)]
+    git(
+        f.a.root(),
+        &["config", "--unset", "remote.origin.receivepack"],
+    );
+    assert!(marker(&f, &id).is_none());
+    assert_eq!(
+        f.a.read_ticket(&id).unwrap().claimed_by.as_deref(),
+        Some("worker-a")
+    );
+
+    // The remote half survived a lost local write. A second clone has only
+    // the old ticket and converges on the same release event on renewal.
+    assert!(matches!(
+        ops::renew(&f.b, &id, now(), lease(60), "worker-a"),
+        Err(OpError::NotClaimed(_))
+    ));
+    record_provisional(&f.a, id, &attempt, "worker-a", false).unwrap();
+    reconcile(&f.a, &now()).unwrap();
+    assert!(provisional_claims(&f.a).is_empty());
+    record_provisional(&f.a, id, &attempt, "worker-a", false).unwrap();
+    for store in [&f.a, &f.b] {
+        let released = store.read_ticket(&id).unwrap();
+        assert_eq!(released.claimed_by, None);
+        let events: Vec<_> = released
+            .claim_history
+            .iter()
+            .filter(|event| event.kind == ClaimEventKind::Release)
+            .collect();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].id, receipt.event);
+        assert!(matches!(
+            ops::release_automatic(store, &id, now(), "worker-a", attempt).unwrap(),
+            ops::AutomaticRelease::AlreadyClear
+        ));
+    }
+    assert!(marker(&f, &id).is_none());
+    assert!(provisional_claims(&f.a).is_empty());
+
+    let successor = claim(&f.b, &id, "worker-b").unwrap();
+    assert_ne!(attempt_id(&successor, "worker-b"), Some(attempt));
+    assert!(matches!(
+        ops::release_automatic(&f.a, &id, now(), "worker-a", attempt).unwrap(),
+        ops::AutomaticRelease::Replaced
+    ));
+    ops::release(&f.b, &id, now(), "worker-b", false).unwrap();
+    // Even when the mutable ref is absent again, the old attempt's receipt stands.
+    assert!(matches!(
+        claim_release::recover(&gate.cas, identity, |worker| worker == "worker-a").unwrap(),
+        RemoteRelease::Confirmed(ref proof) if proof == &receipt
+    ));
+    assert!(marker(&f, &id).is_none());
+}
+
+#[test]
+fn hs2_xkamkg_preserves_an_expired_reservation_and_unverified_missing_claim() {
+    use crate::gitref_cas::{COMPLETION_RESERVATION_KEY, marker_commit};
+
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    let id = f.tickets[0];
+    let ticket = claim(&f.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&ticket, "worker-a").unwrap();
+    git(f.a.root(), &["push", "origin", "main"]);
+    git(f.b.root(), &["pull", "--ff-only"]);
+    let gate = ticket_gate(&f.a).unwrap().unwrap();
+    let claim_ref = GitRefCas::ticket_ref(&id);
+    let (observed, mut reserved) = gate.cas.read(&claim_ref).unwrap().unwrap();
+    reserved
+        .metadata
+        .insert(COMPLETION_RESERVATION_KEY.into(), Ulid::new().to_string());
+    let reserved_oid = marker_commit(f.a.root(), &reserved, &[&observed]).unwrap();
+    git(
+        f.a.root(),
+        &[
+            "push",
+            &format!("--force-with-lease={claim_ref}:{observed}"),
+            "origin",
+            &format!("{reserved_oid}:{claim_ref}"),
+        ],
+    );
+    let after_expiry = lease(600);
+    assert!(!reserved.is_live(millis(&after_expiry)));
+    assert!(matches!(
+        ops::release_automatic(&f.b, &id, after_expiry, "worker-a", attempt).unwrap(),
+        ops::AutomaticRelease::Reserved
+    ));
+    assert_eq!(gate.cas.read(&claim_ref).unwrap().unwrap().0, reserved_oid);
+    ops::release(&f.a, &id, now(), "worker-a", false).unwrap();
+    assert!(marker(&f, &id).is_none());
+    assert!(matches!(
+        ops::release_automatic(&f.b, &id, now(), "worker-a", attempt).unwrap(),
+        ops::AutomaticRelease::Unverified
+    ));
+    assert!(matches!(
+        ops::renew(&f.b, &id, now(), lease(60), "worker-a"),
+        Err(OpError::ClaimUnavailable { .. })
+    ));
+    assert!(marker(&f, &id).is_none());
+    go_offline(&f.b);
+    assert!(matches!(
+        ops::release_automatic(&f.b, &id, now(), "worker-a", attempt).unwrap(),
+        ops::AutomaticRelease::Unverified
+    ));
+    assert_eq!(
+        f.b.read_ticket(&id).unwrap().claimed_by.as_deref(),
+        Some("worker-a")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_xkamkg_a_reservation_that_arrives_during_cleanup_fences_both_refs() {
+    use crate::gitref_cas::{COMPLETION_RESERVATION_KEY, marker_commit};
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    let id = f.tickets[0];
+    let ticket = claim(&f.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&ticket, "worker-a").unwrap();
+    let claim_ref = GitRefCas::ticket_ref(&id);
+    let receiver = ticket_gate(&f.b).unwrap().unwrap();
+    let (observed, mut reserved) = receiver.cas.read(&claim_ref).unwrap().unwrap();
+    reserved
+        .metadata
+        .insert(COMPLETION_RESERVATION_KEY.into(), Ulid::new().to_string());
+    let reserved_oid = marker_commit(f.b.root(), &reserved, &[&observed]).unwrap();
+
+    let hook = f.bare.join("hooks/pre-receive");
+    std::fs::write(
+        &hook,
+        r#"#!/bin/sh
+while read -r old new ref; do
+    case "$ref" in
+        refs/hotsheet/ticket-claim-attempts/*) hold=yes ;;
+    esac
+done
+[ "$hold" = yes ] || exit 0
+touch receiving-release
+tries=0
+while [ ! -f continue-release ]; do
+    [ "$tries" -lt 1000 ] || exit 1
+    tries=$((tries + 1))
+    sleep 0.02
+done
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let refs = || {
+        git(
+            &f.bare,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    std::thread::scope(|scope| {
+        let cleanup = scope.spawn(|| ops::release_automatic(&f.a, &id, now(), "worker-a", attempt));
+        let entered = f.bare.join("receiving-release");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !entered.exists() {
+            assert!(
+                Instant::now() < deadline,
+                "automatic cleanup never reached the receiver"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        git(
+            f.b.root(),
+            &[
+                "push",
+                &format!("--force-with-lease={claim_ref}:{observed}"),
+                "origin",
+                &format!("{reserved_oid}:{claim_ref}"),
+            ],
+        );
+        let reserved_refs = refs();
+        std::fs::write(f.bare.join("continue-release"), "").unwrap();
+        assert!(matches!(
+            cleanup.join().unwrap().unwrap(),
+            ops::AutomaticRelease::Reserved
+        ));
+        assert_eq!(refs(), reserved_refs);
+    });
+    assert_eq!(f.a.read_ticket(&id).unwrap(), ticket);
+}
+
+#[test]
+fn hs2_xkamkg_a_canonical_completion_is_recoverable_without_a_release_receipt() {
+    use crate::managed_completion::{CompletionRequest, CompletionStore};
+
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    let id = f.tickets[0];
+    let mut ticket = claim(&f.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&ticket, "worker-a").unwrap();
+    let base = git(f.a.root(), &["rev-parse", "HEAD"]).trim().to_owned();
+    git(f.a.root(), &["push", "origin", "main"]);
+    git(f.b.root(), &["pull", "--ff-only"]);
+    let gate = ticket_gate(&f.a).unwrap().unwrap();
+    let claim_ref = GitRefCas::ticket_ref(&id);
+    let (claim, _) = gate.cas.read(&claim_ref).unwrap().unwrap();
+    let owner = Ulid::new();
+    let store = CompletionStore::new(&gate.cas, "refs/heads/main").unwrap();
+    let pending = store.prepare_owner(owner, None).unwrap();
+    store.activate_owner(owner, &pending).unwrap();
+
+    ticket.status = hotsheet_model::Status::Completed;
+    ticket.completed_at = Some(now());
+    ticket.started_phase = None;
+    ticket.claimed_by = None;
+    ticket.claim_lease_expires_at = None;
+    ticket.claim_eta_at = None;
+    ticket.claim_host = None;
+    ticket.worker_label = None;
+    let completed_path = f.a.write_ticket(&ticket).unwrap();
+    git(f.a.root(), &["add", "--", completed_path.to_str().unwrap()]);
+    git(
+        f.a.root(),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "Complete synthetic ticket",
+        ],
+    );
+    let request = CompletionRequest {
+        operation: Ulid::new(),
+        ticket: id,
+        owner,
+        branch_base: base,
+        completed_ticket: git(f.a.root(), &["rev-parse", "HEAD"]).trim().to_owned(),
+        claim,
+        publication: "1234567890123456789012345678901234567890".into(),
+    };
+    store.reserve(&request, || millis(&now())).unwrap();
+    let receipt = store.finalize(owner, request.operation).unwrap();
+    assert!(matches!(
+        ops::release_automatic(&f.b, &id, now(), "worker-a", attempt).unwrap(),
+        ops::AutomaticRelease::Unverified
+    ));
+    assert!(matches!(
+        ops::renew(&f.b, &id, now(), lease(60), "worker-a"),
+        Err(OpError::ClaimUnavailable { .. })
+    ));
+    let peer = ticket_gate(&f.b).unwrap().unwrap();
+    assert_eq!(
+        CompletionStore::new(&peer.cas, "refs/heads/main")
+            .unwrap()
+            .receipt(request.operation)
+            .unwrap(),
+        Some(receipt)
+    );
+    assert!(marker(&f, &id).is_none());
+}
+
+#[test]
+fn hs2_xkamkg_old_advisory_record_cannot_readmit_a_legacy_claim() {
+    let f = fleet(1, OfflinePolicy::Provisional);
+    let id = f.tickets[0];
+    let ticket = claim(&f.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&ticket, "worker-a").unwrap();
+    let store = f.a.metadata().unwrap().instance_id.unwrap();
+    // Model a claim admitted by an earlier client with no attempt ref.
+    git(
+        &f.bare,
+        &[
+            "update-ref",
+            "-d",
+            &format!("refs/hotsheet/ticket-claim-attempts/{store}/{id}/{attempt}"),
+        ],
+    );
+    let old_record = BTreeMap::from([(
+        id,
+        serde_json::json!({ "claim_id": attempt, "worker": "worker-a" }),
+    )]);
+    let path = git_path(&f.a, PROVISIONAL_FILE).unwrap();
+    std::fs::write(&path, serde_json::to_vec(&old_record).unwrap()).unwrap();
+    assert!(!provisional_claims(&f.a)[&id].allows_rebind(&attempt, "worker-a"));
+    let peer = ticket_gate(&f.b).unwrap().unwrap();
+    assert!(
+        peer.cas
+            .release(&GitRefCas::ticket_ref(&id), &attempt.to_string())
+            .unwrap()
+    );
+
+    assert!(matches!(
+        ops::renew(&f.a, &id, now(), lease(45), "worker-a"),
+        Err(OpError::ClaimUnavailable { .. })
+    ));
+    go_offline(&f.a);
+    ops::renew(&f.a, &id, now(), lease(50), "worker-a").unwrap();
+    assert!(!provisional_claims(&f.a)[&id].allows_rebind(&attempt, "worker-a"));
+    go_online(&f, &f.a);
+    assert!(matches!(
+        ops::renew(&f.a, &id, now(), lease(60), "worker-a"),
+        Err(OpError::ClaimUnavailable { .. })
+    ));
+    assert!(marker(&f, &id).is_none());
+    assert_eq!(
+        attempt_id(&f.a.read_ticket(&id).unwrap(), "worker-a"),
+        Some(attempt)
+    );
+
+    ops::release(&f.a, &id, now(), "worker-a", false).unwrap();
+    let replacement = claim(&f.a, &id, "worker-a").unwrap();
+    let replacement_attempt = attempt_id(&replacement, "worker-a").unwrap();
+    assert_ne!(replacement_attempt, attempt);
+    assert_eq!(
+        marker(&f, &id).unwrap().claim_id,
+        replacement_attempt.to_string()
+    );
+}
+
+fn assert_ordinary_claim_without_paired_cleanup(f: &Fleet) {
+    let id = f.tickets[0];
+    let ticket = claim(&f.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&ticket, "worker-a").unwrap();
+    assert_eq!(marker(f, &id).unwrap().claim_id, attempt.to_string());
+    let renewed = ops::renew(&f.a, &id, now(), lease(60), "worker-a").unwrap();
+    assert_eq!(attempt_id(&renewed, "worker-a"), Some(attempt));
+    let refs = || {
+        git(
+            &f.bare,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let before = refs();
+    assert!(!before.contains("refs/hotsheet/ticket-claim-attempts/"));
+    assert!(matches!(
+        ops::release_automatic(&f.a, &id, now(), "worker-a", attempt).unwrap(),
+        ops::AutomaticRelease::Unverified
+    ));
+    assert_eq!(refs(), before);
+    assert_eq!(f.a.read_ticket(&id).unwrap(), renewed);
+    ops::release(&f.a, &id, now(), "worker-a", false).unwrap();
+    assert!(marker(f, &id).is_none());
+}
+
+#[test]
+fn hs2_xkamkg_split_fetch_and_push_keep_ordinary_claims() {
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    let push = url::Url::from_file_path(canonical(&f.bare)).unwrap();
+    git(
+        f.a.root(),
+        &["config", "remote.origin.pushurl", push.as_str()],
+    );
+    assert_ne!(
+        git(f.a.root(), &["remote", "get-url", "origin"]),
+        git(f.a.root(), &["remote", "get-url", "--push", "origin"]),
+    );
+    assert_ordinary_claim_without_paired_cleanup(&f);
+}
+
+#[test]
+fn hs2_xkamkg_receiver_without_atomic_push_keeps_ordinary_claims() {
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    git(&f.bare, &["config", "receive.advertiseAtomic", "false"]);
+    assert_ordinary_claim_without_paired_cleanup(&f);
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_xkamkg_rejected_atomic_claim_cannot_downgrade_to_ordinary_push() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = fleet(1, OfflinePolicy::Provisional);
+    let id = f.tickets[0];
+    let hook = f.bare.join("hooks/pre-receive");
+    std::fs::write(
+        &hook,
+        r#"#!/bin/sh
+while read -r old new ref; do
+    case "$ref" in
+        refs/hotsheet/ticket-claim-attempts/*) exit 1 ;;
+    esac
+done
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let refs = || {
+        git(
+            &f.bare,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let before = refs();
+    let ticket = f.a.read_ticket(&id).unwrap();
+    assert!(matches!(
+        claim(&f.a, &id, "worker-a"),
+        Err(OpError::Store(StoreError::ClaimBackendUnreachable(_)))
+    ));
+    assert_eq!(refs(), before);
+    assert_eq!(f.a.read_ticket(&id).unwrap(), ticket);
+    assert!(provisional_claims(&f.a).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_xkamkg_lost_reobservation_cannot_create_a_provisional_claim() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = fleet(1, OfflinePolicy::Provisional);
+    let id = f.tickets[0];
+    let ticket = f.a.read_ticket(&id).unwrap();
+    let refs = || {
+        git(
+            &f.bare,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let before = refs();
+    let upload_pack = f._dir.path().join("upload-pack");
+    std::fs::write(
+        &upload_pack,
+        r#"#!/bin/sh
+[ ! -f "$1/hide-reobservation" ] || exit 1
+exec git upload-pack "$@"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&upload_pack, std::fs::Permissions::from_mode(0o700)).unwrap();
+    git(
+        f.a.root(),
+        &[
+            "config",
+            "remote.origin.uploadpack",
+            upload_pack.to_str().unwrap(),
+        ],
+    );
+    let hook = f.bare.join("hooks/pre-receive");
+    std::fs::write(
+        &hook,
+        r#"#!/bin/sh
+while read -r old new ref; do
+    case "$ref" in
+        refs/hotsheet/ticket-claim-attempts/*) touch hide-reobservation; exit 1 ;;
+    esac
+done
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(matches!(
+        claim(&f.a, &id, "worker-a"),
+        Err(OpError::Store(StoreError::ClaimBackendUnreachable(_)))
+    ));
+    assert!(f.bare.join("hide-reobservation").is_file());
+    assert_eq!(refs(), before);
+    assert_eq!(f.a.read_ticket(&id).unwrap(), ticket);
+    assert!(provisional_claims(&f.a).is_empty());
+}
+
+#[test]
+fn hs2_xkamkg_local_projection_leaves_republished_claim_and_replacement_advisory() {
+    use crate::claim_release::{self, ClaimAttempt, RemoteRelease};
+    use crate::gitref_cas::{COMPLETION_RESERVATION_KEY, marker_commit};
+
+    let f = fleet(1, OfflinePolicy::Provisional);
+    let id = f.tickets[0];
+    let ticket = claim(&f.a, &id, "worker-a").unwrap();
+    let attempt = attempt_id(&ticket, "worker-a").unwrap();
+    let gate = ticket_gate(&f.a).unwrap().unwrap();
+    let peer = ticket_gate(&f.b).unwrap().unwrap();
+    let identity = ClaimAttempt::new(&f.a, id, attempt).unwrap().unwrap();
+    let claim_ref = GitRefCas::ticket_ref(&id);
+    let (old, mut intervening) = peer.cas.read(&claim_ref).unwrap().unwrap();
+    let RemoteRelease::Confirmed(receipt) =
+        claim_release::release(&gate.cas, identity, &now(), |worker| worker == "worker-a").unwrap()
+    else {
+        panic!("remote release was not confirmed");
+    };
+
+    // An older writer can still reach this raw ref. Model an intervening
+    // write after receipt verification and before local projection.
+    intervening
+        .metadata
+        .insert(COMPLETION_RESERVATION_KEY.into(), Ulid::new().to_string());
+    let reserved = marker_commit(f.b.root(), &intervening, &[&old]).unwrap();
+    git(
+        f.b.root(),
+        &["push", "origin", &format!("{reserved}:{claim_ref}")],
+    );
+    let replacement = Ulid::new();
+    record_provisional(&f.a, id, &replacement, "worker-a", true).unwrap();
+
+    let refs = || {
+        git(
+            &f.bare,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let before = refs();
+    let projected =
+        f.a.with_ticket_transaction(|| {
+            ops::project_automatic_release(&f.a, &id, "worker-a", attempt, &receipt)
+        })
+        .unwrap()
+        .unwrap();
+    assert!(projected.claimed_by.is_none());
+    assert_eq!(projected.claim_history.last().unwrap().id, receipt.event);
+    assert_eq!(f.a.read_ticket(&id).unwrap(), projected);
+    assert_eq!(refs(), before);
+    assert!(provisional_claims(&f.a)[&id].allows_rebind(&replacement, "worker-a"));
 }

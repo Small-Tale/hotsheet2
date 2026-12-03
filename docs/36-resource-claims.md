@@ -519,10 +519,33 @@ takes the next one).
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Claim, marker free or lapsed            | The marker is pushed for the new claim attempt (the claim event's id), then the frontmatter is written                                                 |
 | Claim, another machine holds it         | Refused as `WrongWorker` naming the holder; the local ticket is repaired to name the holder with the marker's claim id                                 |
-| Renew                                   | The attempt's marker is extended; a missing marker (provisional, or a claim from before the binding) is acquired now                                   |
+| Renew                                   | The attempt's marker is extended; a missing marker can be acquired by a recorded provisional attempt that has never been admitted                      |
 | Renew after losing the ticket           | Refused naming the holder, and the local ticket is repaired. A worker whose own claim a merge overwrote in the frontmatter is restored from the marker |
 | Release, completion, any terminal state | The write that ends the claim deletes the attempt's marker (best effort; a marker left behind lapses at its lease)                                     |
 | Sync that pulled                        | Every live claim this host holds is checked against its marker; one another machine holds is repaired and recorded as a conflict                       |
+
+**Automatic cleanup (HS2-XKAMKG).** The store operation accepts the exact claim
+attempt. It requires an identified Git store, one resolved URL for both reads
+and writes, and a receiver that supports atomic push. On that authority it
+atomically deletes the observed unreserved claim marker and records the release
+under `refs/hotsheet/ticket-claim-attempts/<store>/<ticket>/<attempt>`. Such an
+admission registers the attempt in the same ref transaction as the claim.
+Ordinary claims on split fetch and push routes or receivers without atomic push
+continue through the single-ref flow. Automatic cleanup on those routes returns
+an unverified outcome and preserves the claim. An attempted paired admission
+with an unconfirmed outcome refuses local admission, including provisional
+admission. Actual offline acquisition before attempting a remote update can
+still use the configured provisional policy. The retained
+attempt ref fences a stale renewal even if the mutable claim ref is absent again
+after a successor. Only a matching release record can resolve uncertain cleanup;
+an active reservation, replacement, or unknown result stops fallback. A previously
+bound attempt with a missing marker and no trace of local provisional admission
+requires inspection and a new claim. The local release event uses the durable
+receipt's identity so a second clone can recover the same projection without
+sending a second claim mutation. Advisory cleanup is limited to the exact
+projected attempt. Keep those attempt refs at the claim authority. Compatible writers use the same reviewed
+remote for reads and pushes. The receiving restriction for raw and older writers
+and wiring of scheduler and process-exit callers remain separate.
 
 An unbound store, or one bound to a `local` configuration, behaves exactly as before.
 
@@ -532,7 +555,11 @@ reached answers `claim_backend_unreachable` (HTTP 503) and nothing is written. W
 Git directory (`hotsheet-provisional-claims.json`); `hotsheet-cli claim` says it is
 advisory, and `claim_gate::provisional_claims` lists such claims. The next renew or sync
 that reaches the remote confirms it, or, when another machine took the ticket meanwhile,
-refuses it naming that holder. A release always succeeds locally.
+refuses it naming that holder. Recreating an absent marker requires a stable store
+identity and a record that the exact attempt began as a new offline claim. Old
+provisional records and offline renewals of previously observed claims carry no
+such evidence. Inspect any missing shared claim or completion receipt before
+deliberately releasing its local projection and acquiring a new attempt.
 
 **Conflicts.** A claim this host lost is appended to the clone's
 `hotsheet-claim-conflicts.json` (at most 256 entries: ticket, slug, the local worker,

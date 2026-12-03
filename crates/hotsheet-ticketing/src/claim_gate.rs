@@ -8,8 +8,8 @@
 //! - **claim** ([`gate_claim`]): acquire `refs/hotsheet/claims/<ULID>` for the new claim
 //!   attempt; a live marker of another attempt refuses the claim and the local ticket is
 //!   repaired to name that holder.
-//! - **renew** ([`gate_renew`]): extend the attempt's own marker; a missing marker (a
-//!   provisional claim, or one taken before the binding) is acquired now.
+//! - **renew** ([`gate_renew`]): extend the attempt's own marker or reconcile a documented
+//!   provisional attempt. Durable automatic-release evidence prevents stale reacquisition.
 //! - **release** ([`after_write`]): a write that ended a claim deletes its marker, which
 //!   covers explicit release, completion and every other terminal transition.
 //! - **offline**: `fail_closed` refuses with [`StoreError::ClaimBackendUnreachable`];
@@ -38,6 +38,8 @@ use hotsheet_model::{ClaimEvent, ClaimEventKind, Ticket, Timestamp, Ulid};
 
 use crate::claim_backends::{BackendKind, Registries, git_store_sources};
 use crate::claim_codec::{ClaimKey, KEY_LEN, MetadataCodec, MetadataCodecs, MetadataValue};
+pub use crate::claim_release::ReleaseReceipt;
+use crate::claim_release::{self, ClaimAttempt, TicketAcquisition};
 use crate::gitref_cas::{Acquired, CasError, GitRefCas, RefMarker, millis};
 use crate::orchestration::OfflinePolicy;
 use crate::{FsStore, StoreError};
@@ -251,6 +253,10 @@ pub enum GateOutcome {
     Provisional,
     /// Another claim holds the ticket.
     HeldBy(Box<RefMarker>),
+    /// An exact automatic release survived its local projection.
+    Retired(ReleaseReceipt),
+    /// A shared attempt was already admitted, but no current claim can be verified.
+    Missing,
 }
 
 fn unreachable(gate: &TicketGate, ticket: &Ticket, message: &str) -> StoreError {
@@ -267,11 +273,12 @@ fn offline(
     attempt: &Ulid,
     worker: &str,
     error: CasError,
+    began_offline: bool,
 ) -> Result<GateOutcome, StoreError> {
     let message = error.to_string();
     match (gate.offline, error) {
         (OfflinePolicy::Provisional, CasError::Unreachable(_)) => {
-            record_provisional(store, ticket.id, attempt, worker)?;
+            record_provisional(store, ticket.id, attempt, worker, began_offline)?;
             Ok(GateOutcome::Provisional)
         }
         _ => Err(unreachable(gate, ticket, &message)),
@@ -287,6 +294,27 @@ pub fn gate_claim(
     worker: &str,
     now: &Timestamp,
 ) -> Result<GateOutcome, StoreError> {
+    acquire_ticket(store, gate, ticket, worker, now, true)
+}
+
+pub(crate) fn gate_reclaim(
+    store: &FsStore,
+    gate: &TicketGate,
+    ticket: &Ticket,
+    worker: &str,
+    now: &Timestamp,
+) -> Result<GateOutcome, StoreError> {
+    acquire_ticket(store, gate, ticket, worker, now, false)
+}
+
+fn acquire_ticket(
+    store: &FsStore,
+    gate: &TicketGate,
+    ticket: &Ticket,
+    worker: &str,
+    now: &Timestamp,
+    fresh: bool,
+) -> Result<GateOutcome, StoreError> {
     let attempt = attempt_id(ticket, worker)
         .ok_or_else(|| config_error("a claim write without a claim event"))?;
     let lease = ticket.claim_lease_expires_at.as_ref().map_or(0, millis);
@@ -299,25 +327,53 @@ pub fn gate_claim(
     );
     marker.metadata = gate.marker_metadata(ticket.worker_label.as_deref().unwrap_or(worker))?;
     marker.host.clone_from(&ticket.claim_host);
-    match gate
-        .cas
-        .acquire(&GitRefCas::ticket_ref(&ticket.id), marker, now_ms)
-    {
-        Ok(Acquired::Won(_)) => {
+    let result = if let Some(identity) = ClaimAttempt::new(store, ticket.id, attempt)? {
+        let provisional = !fresh
+            && provisional_claims(store)
+                .get(&ticket.id)
+                .is_some_and(|entry| entry.allows_rebind(&attempt, worker));
+        claim_release::acquire(&gate.cas, identity, marker, now_ms, fresh || provisional)
+    } else if fresh {
+        gate.cas
+            .acquire(&GitRefCas::ticket_ref(&ticket.id), marker, now_ms)
+            .map(TicketAcquisition::Claim)
+    } else {
+        let refname = GitRefCas::ticket_ref(&ticket.id);
+        gate.cas.read(&refname).and_then(|current| {
+            if current.as_ref().is_some_and(|(_, holder)| {
+                holder.claim_id == marker.claim_id || holder.is_live(now_ms)
+            }) {
+                gate.cas
+                    .acquire_observed(&refname, &mut marker, now_ms, current.as_ref())
+                    .map(|outcome| {
+                        outcome.map_or(TicketAcquisition::Missing, TicketAcquisition::Claim)
+                    })
+            } else {
+                Ok(TicketAcquisition::Missing)
+            }
+        })
+    };
+    match result {
+        Ok(TicketAcquisition::Retired(receipt)) => Ok(GateOutcome::Retired(receipt)),
+        Ok(TicketAcquisition::Missing) => Ok(GateOutcome::Missing),
+        Ok(TicketAcquisition::Unconfirmed) => Err(StoreError::ClaimBackendUnreachable(format!(
+            "{}: paired claim update on '{}' could not be verified",
+            ticket.slug, gate.configuration
+        ))),
+        Ok(TicketAcquisition::Claim(Acquired::Won(_))) => {
             clear_provisional(store, ticket.id);
             Ok(GateOutcome::Exclusive)
         }
-        Ok(Acquired::Held(holder)) => {
+        Ok(TicketAcquisition::Claim(Acquired::Held(holder))) => {
             // A provisional claim that lost is settled: the caller adopts the holder.
             clear_provisional(store, ticket.id);
             Ok(GateOutcome::HeldBy(Box::new(holder)))
         }
-        Err(error) => offline(store, gate, ticket, &attempt, worker, error),
+        Err(error) => offline(store, gate, ticket, &attempt, worker, error, fresh),
     }
 }
 
-/// Extend the backend claim of `worker`'s attempt to `lease`. A marker that is gone is
-/// acquired again (a provisional claim reconciling, or a claim from before the binding).
+/// Extend the backend claim of `worker`'s attempt to `lease`.
 pub fn gate_renew(
     store: &FsStore,
     gate: &TicketGate,
@@ -345,9 +401,9 @@ pub fn gate_renew(
         Ok(Err(_)) => {
             let mut renewed = ticket.clone();
             renewed.claim_lease_expires_at = Some(lease.clone());
-            gate_claim(store, gate, &renewed, worker, now)
+            gate_reclaim(store, gate, &renewed, worker, now)
         }
-        Err(error) => offline(store, gate, ticket, &attempt, worker, error),
+        Err(error) => offline(store, gate, ticket, &attempt, worker, error, false),
     }
 }
 
@@ -433,6 +489,15 @@ const MAX_CONFLICTS: usize = 256;
 pub struct ProvisionalClaim {
     pub claim_id: String,
     pub worker: String,
+    /// The local claim was first prepared while its backend was unreachable.
+    #[serde(default)]
+    pub began_offline: bool,
+}
+
+impl ProvisionalClaim {
+    fn allows_rebind(&self, attempt: &Ulid, worker: &str) -> bool {
+        self.began_offline && self.claim_id == attempt.to_string() && self.worker == worker
+    }
 }
 
 /// A claim this host held locally that the backend gives to another claim.
@@ -498,26 +563,52 @@ fn record_provisional(
     ticket: Ulid,
     attempt: &Ulid,
     worker: &str,
+    began_offline: bool,
 ) -> Result<(), StoreError> {
     let path = git_path(store, PROVISIONAL_FILE)
         .ok_or_else(|| config_error("the store has no Git directory for provisional claims"))?;
     let mut claims: BTreeMap<Ulid, ProvisionalClaim> = read_json(&path);
+    let began_offline = began_offline
+        || claims
+            .get(&ticket)
+            .is_some_and(|claim| claim.allows_rebind(attempt, worker));
     claims.insert(
         ticket,
         ProvisionalClaim {
             claim_id: attempt.to_string(),
             worker: worker.to_owned(),
+            began_offline,
         },
     );
     write_json(&path, &claims)
 }
 
 fn clear_provisional(store: &FsStore, ticket: Ulid) {
+    clear_provisional_if(store, ticket, |_| true);
+}
+
+pub(crate) fn clear_provisional_attempt(
+    store: &FsStore,
+    ticket: Ulid,
+    worker: &str,
+    attempt: Ulid,
+) {
+    clear_provisional_if(store, ticket, |entry| {
+        entry.worker == worker && entry.claim_id == attempt.to_string()
+    });
+}
+
+fn clear_provisional_if(
+    store: &FsStore,
+    ticket: Ulid,
+    matches: impl FnOnce(&ProvisionalClaim) -> bool,
+) {
     let Some(path) = git_path(store, PROVISIONAL_FILE) else {
         return;
     };
     let mut claims: BTreeMap<Ulid, ProvisionalClaim> = read_json(&path);
-    if claims.remove(&ticket).is_some() {
+    if claims.get(&ticket).is_some_and(matches) {
+        claims.remove(&ticket);
         save_record(&path, &claims);
     }
 }
@@ -710,6 +801,14 @@ pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Vec<ClaimConflict>,
             Err(StoreError::ClaimBackendUnreachable(_)) => break,
             Err(error) => return Err(error),
         };
+        if let GateOutcome::Retired(receipt) = &outcome
+            && let Some(attempt) = attempt_id(&ticket, &worker)
+        {
+            store.with_ticket_transaction(|| {
+                crate::ops::project_automatic_release(store, &ticket.id, &worker, attempt, receipt)
+                    .map(|_| ())
+            })?;
+        }
         if let GateOutcome::HeldBy(holder) = outcome {
             store.with_ticket_transaction(|| {
                 let mut current = store.read_ticket(&ticket.id)?;

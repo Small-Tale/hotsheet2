@@ -134,7 +134,7 @@ pub struct GitRefCas {
     remote: String,
 }
 
-const ATTEMPTS: usize = 4;
+pub(crate) const ATTEMPTS: usize = 4;
 
 impl GitRefCas {
     pub fn new(repository: impl Into<PathBuf>, remote: impl Into<String>) -> Self {
@@ -156,28 +156,35 @@ impl GitRefCas {
         format!("{TICKET_REF_PREFIX}{id}")
     }
 
-    fn git(&self, args: &[&str]) -> (bool, String, String) {
+    pub(crate) fn git(&self, args: &[&str]) -> (bool, String, String) {
         git(&self.repository, args)
     }
 
     /// The current marker of `refname` and the oid it points at, read from the remote.
     pub fn read(&self, refname: &str) -> Result<Option<(String, RefMarker)>, CasError> {
+        self.remote_oid(refname)?
+            .map(|oid| self.marker_at(refname, &oid).map(|marker| (oid, marker)))
+            .transpose()
+    }
+
+    pub(crate) fn remote_oid(&self, refname: &str) -> Result<Option<String>, CasError> {
         let (ok, out, err) = self.git(&["ls-remote", &self.remote, refname]);
         if !ok {
             return Err(CasError::Unreachable(err.trim().to_owned()));
         }
-        let Some(oid) = out
+        Ok(out
             .lines()
             .find(|line| line.split_whitespace().nth(1) == Some(refname))
             .and_then(|line| line.split_whitespace().next())
-            .map(str::to_owned)
-        else {
-            return Ok(None);
-        };
-        Ok(Some((oid.clone(), self.marker_at(refname, &oid)?)))
+            .map(str::to_owned))
     }
 
     fn marker_at(&self, refname: &str, oid: &str) -> Result<RefMarker, CasError> {
+        serde_json::from_str(self.commit_message_at(refname, oid)?.trim())
+            .map_err(|error| CasError::Git(format!("unreadable claim marker {refname}: {error}")))
+    }
+
+    pub(crate) fn commit_message_at(&self, refname: &str, oid: &str) -> Result<String, CasError> {
         if !self
             .git(&["cat-file", "-e", &format!("{oid}^{{commit}}")])
             .0
@@ -197,8 +204,7 @@ impl GitRefCas {
         if !ok {
             return Err(CasError::Git(format!("show: {}", err.trim())));
         }
-        serde_json::from_str(message.trim())
-            .map_err(|error| CasError::Git(format!("unreadable claim marker {refname}: {error}")))
+        Ok(message)
     }
 
     /// Every marker under `prefix` (a ref namespace ending in `/`), by ref name.
