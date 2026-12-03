@@ -565,6 +565,7 @@ pub fn claude_result_usage(result: &Value) -> Option<crate::drive::Usage> {
         tokens_in,
         tokens_out,
         cost_usd,
+        context: None,
     })
 }
 
@@ -589,6 +590,7 @@ fn absorb_usage(total: &mut Option<crate::drive::Usage>, usage: Option<crate::dr
                 (Some(left), Some(right)) => Some(left.max(right)),
                 (left, right) => left.or(right),
             },
+            context: usage.context.or(previous.context),
         },
     };
     *total = Some(merged);
@@ -1512,6 +1514,7 @@ mod usage_tests {
                 tokens_in,
                 tokens_out,
                 cost_usd,
+                context: None,
             })
         };
         let mut total = None;

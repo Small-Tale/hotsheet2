@@ -387,6 +387,17 @@ session ID is used for binding and stays out of the snapshot and live event. The
 stream's `terminal_provider_usage` event carries the Hot Sheet terminal ID so a reader can
 refresh that resource. Context and allowances do not appear on the host-wide route.
 
+A driven Codex App Server connection reports its conversation context through the typed
+`thread/tokenUsage/updated` notification (HS2-6ZBZ9V): `last.totalTokens` is the current
+context, the optional `modelContextWindow` its ceiling, and `total` the session's usage. The
+turn's last reading is kept per connection and read through
+`GET /checkouts/{reference}/drive/connections/{id}/provider-usage`, which returns the same
+`SessionUsageSnapshot` with only `context` filled; `observation` is null before the first
+reading. Percentages and other counters the provider does not report stay absent. The change
+stream's `drive_provider_usage` event carries the connection ID so a reader refreshes without
+polling, and native identifiers and raw counters stay out of the shared host and turn streams.
+A connection of another checkout is not found, and closing the chat forgets its reading.
+
 Claude Code reports optional five-hour and seven-day subscription windows independently, along
 with context size, percentages and token counters when available. Gateway spend stays separate
 and preserves the reported USD estimate and limit, period and percentage. The dollar values can

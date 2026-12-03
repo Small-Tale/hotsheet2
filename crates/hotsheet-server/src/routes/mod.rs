@@ -10,6 +10,7 @@ pub(crate) mod checkouts;
 pub(crate) mod claims;
 mod command_provider_order;
 pub(crate) mod command_schedules;
+pub(crate) mod drive_provider_usage;
 pub(crate) mod features;
 pub(crate) mod feedback_journal;
 pub(crate) mod feedback_session;

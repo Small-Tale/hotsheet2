@@ -450,6 +450,8 @@ pub struct AppState {
     /// AI sessions whose Hot Sheet hooks reported in from a terminal, by terminal id (HS2-EV1XK3).
     terminal_ai_connections: Arc<Mutex<std::collections::HashMap<String, TerminalAiConnection>>>,
     terminal_provider_usage: Arc<routes::terminals::provider_usage::TerminalProviderUsage>,
+    /// HS2-6ZBZ9V: each driven connection's latest conversation context.
+    drive_provider_usage: Arc<routes::drive_provider_usage::DriveProviderUsage>,
     /// Per-terminal follows of a native Claude session's transcript for continuous usage
     /// (HS2-SSMDQ1). Dropping an entry stops its watcher.
     claude_usage_follows: Arc<
@@ -746,6 +748,7 @@ impl AppState {
             terminal_questions: Arc::new(Mutex::new(std::collections::HashMap::new())),
             terminal_ai_connections: Arc::new(Mutex::new(std::collections::HashMap::new())),
             terminal_provider_usage: Arc::default(),
+            drive_provider_usage: Arc::default(),
             claude_usage_follows: Arc::default(),
             feedback_primary_choices: Arc::default(),
             terminal_ai_last_reports: Arc::new(Mutex::new(std::collections::HashMap::new())),
@@ -2832,6 +2835,10 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/checkouts/{reference}/drive/connections/{id}",
             delete(delete_drive_connection),
+        )
+        .route(
+            "/checkouts/{reference}/drive/connections/{id}/provider-usage",
+            get(routes::drive_provider_usage::read_drive_provider_usage),
         )
         .route("/drive/connections/{id}/turns", post(send_drive_turn))
         .route(

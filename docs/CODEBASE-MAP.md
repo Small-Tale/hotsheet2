@@ -12,6 +12,9 @@ contract. The Claude parser lives in `crates/hotsheet-aitools/src/claude_status_
 wrapper is in `crates/hotsheet-cli/src/dispatch/claude_status_line.rs`, and terminal session
 reads and ingestion share `crates/hotsheet-server/src/routes/terminals/provider_usage.rs`
 (HS2-B93V1H).
+A driven Codex connection's conversation context is parsed in
+`crates/hotsheet-aitools/src/codex.rs` (`conversation_context`) and kept per connection by
+`crates/hotsheet-server/src/routes/drive_provider_usage.rs` (HS2-6ZBZ9V).
 Explicit OpenAI API billing uses `crates/hotsheet-cli/src/dispatch/provider_billing.rs`
 for the machine credential namespace and `crates/hotsheet-aitools/src/openai_billing/`
 for fixed-host Admin request construction and sanitized results (HS2-GBRC9J).

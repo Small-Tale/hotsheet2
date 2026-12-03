@@ -20633,6 +20633,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/drive/connections/{id}/provider-usage:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: read_drive_provider_usage
+      description:
+        The driven connection's latest conversation context reading (HS2-6ZBZ9V); observation is null before its first
+        report. A connection of another checkout is not found.
+      responses:
+        '200':
+          description: Current conversation context observation for this driven connection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionUsageSnapshot'
+        '404':
+          description: The checkout or its driven connection is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:

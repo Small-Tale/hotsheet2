@@ -71,8 +71,8 @@ pub use codex::{
     turn_usage as codex_turn_usage,
 };
 pub use drive::{
-    BackingService, ClaudeChannelClient, DoneReason, Drive, DriveCtx, DriveError, DriveInfo,
-    PermReq, Target, Transport, TurnControl, TurnEvent, TurnHandle, Usage,
+    BackingService, ClaudeChannelClient, ConversationContext, DoneReason, Drive, DriveCtx,
+    DriveError, DriveInfo, PermReq, Target, Transport, TurnControl, TurnEvent, TurnHandle, Usage,
 };
 pub use host::{TriggerError, TriggerRequest, Triggered, drive_for, trigger};
 pub use live::{LiveError, LiveTrigger, TurnDone, run_trigger, run_trigger_controlled};

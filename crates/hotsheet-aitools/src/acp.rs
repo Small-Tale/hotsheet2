@@ -789,6 +789,7 @@ pub fn usage(value: &Value) -> Option<Usage> {
         tokens_in,
         tokens_out,
         cost_usd: None,
+        context: None,
     })
 }
 
@@ -886,7 +887,8 @@ mod tests {
                 model: None,
                 tokens_in: 41,
                 tokens_out: 7,
-                cost_usd: None
+                cost_usd: None,
+                context: None,
             })
         );
         assert!(usage(&json!({"result":{"usage":{"total_tokens":48}}})).is_none());
@@ -980,7 +982,8 @@ mod tests {
                 model: None,
                 tokens_in: 4,
                 tokens_out: 2,
-                cost_usd: None
+                cost_usd: None,
+                context: None,
             }))
         );
         assert_eq!(

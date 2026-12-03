@@ -739,6 +739,7 @@ pub fn turn_usage(turn: &Value) -> Option<crate::drive::Usage> {
         tokens_in,
         tokens_out,
         cost_usd,
+        context: None,
     })
 }
 
@@ -773,7 +774,8 @@ pub fn notification_usage(notification: &Value) -> Option<crate::drive::Usage> {
     if notification.get("method").and_then(Value::as_str) != Some("thread/tokenUsage/updated") {
         return None;
     }
-    let usage = notification.get("params")?.get("tokenUsage")?.get("last")?;
+    let token_usage = notification.get("params")?.get("tokenUsage")?;
+    let usage = token_usage.get("last")?;
     Some(crate::drive::Usage {
         model: None,
         tokens_in: usage.get("inputTokens")?.as_u64()?,
@@ -782,7 +784,29 @@ pub fn notification_usage(notification: &Value) -> Option<crate::drive::Usage> {
             .and_then(Value::as_u64)
             .unwrap_or(0),
         cost_usd: None,
+        context: conversation_context(token_usage),
     })
+}
+
+/// HS2-6ZBZ9V: `last.totalTokens` is the conversation's current context, `modelContextWindow`
+/// its optional ceiling, and `total` the session's usage. A counter Codex does not report
+/// stays absent; none is derived.
+fn conversation_context(token_usage: &Value) -> Option<crate::drive::ConversationContext> {
+    let count = |section: &str, key: &str| {
+        token_usage
+            .get(section)
+            .and_then(|value| value.get(key))
+            .and_then(Value::as_u64)
+    };
+    let context = crate::drive::ConversationContext {
+        used_tokens: count("last", "totalTokens"),
+        context_window_tokens: token_usage
+            .get("modelContextWindow")
+            .and_then(Value::as_u64),
+        total_input_tokens: count("total", "inputTokens"),
+        total_output_tokens: count("total", "outputTokens"),
+    };
+    (context != crate::drive::ConversationContext::default()).then_some(context)
 }
 
 /// Extract one completed transcript item belonging to this turn. Codex 0.152.1's
@@ -2212,6 +2236,46 @@ mod usage_tests {
 
         assert!(token_usage_updated(&notification, "other-thread", Some("turn-1")).is_none());
         assert!(token_usage_updated(&notification, "thread-1", Some("other-turn")).is_none());
+    }
+
+    #[test]
+    fn hs2_6zbz9v_reads_the_conversation_context_and_keeps_absent_counters_absent() {
+        let notification = |token_usage: serde_json::Value| {
+            json!({
+                "method": "thread/tokenUsage/updated",
+                "params": { "threadId": "thread-1", "turnId": "turn-1", "tokenUsage": token_usage }
+            })
+        };
+        let full = notification(json!({
+            "last": { "inputTokens": 900, "outputTokens": 100, "totalTokens": 1000 },
+            "total": { "inputTokens": 5000, "outputTokens": 700, "totalTokens": 5700 },
+            "modelContextWindow": 272000
+        }));
+        let context = token_usage_updated(&full, "thread-1", Some("turn-1"))
+            .unwrap()
+            .context
+            .unwrap();
+        assert_eq!(
+            context,
+            crate::drive::ConversationContext {
+                used_tokens: Some(1000),
+                context_window_tokens: Some(272000),
+                total_input_tokens: Some(5000),
+                total_output_tokens: Some(700),
+            }
+        );
+        // No window reported: the ceiling stays absent, and nothing turns it into zero.
+        let unbounded = notification(json!({
+            "last": { "inputTokens": 900, "outputTokens": 100, "totalTokens": 1000 },
+            "modelContextWindow": null
+        }));
+        let context = notification_usage(&unbounded).unwrap().context.unwrap();
+        assert_eq!(context.used_tokens, Some(1000));
+        assert_eq!(context.context_window_tokens, None);
+        assert_eq!(context.total_input_tokens, None);
+        // A reading with no context counters at all carries no context.
+        let bare = notification(json!({ "last": { "inputTokens": 3, "outputTokens": 1 } }));
+        assert_eq!(notification_usage(&bare).unwrap().context, None);
     }
 }
 

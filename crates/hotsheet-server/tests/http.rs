@@ -390,6 +390,13 @@ impl PreparedClientDrive for FakePreparedClientDrive {
                 tokens_in: 1_000,
                 tokens_out: 100,
                 cost_usd: None,
+                // HS2-6ZBZ9V: a session context reading, as Codex reports it.
+                context: Some(hotsheet_aitools::ConversationContext {
+                    used_tokens: Some(1_100),
+                    context_window_tokens: Some(272_000),
+                    total_input_tokens: Some(5_000),
+                    total_output_tokens: Some(700),
+                }),
             },
         ));
         if request.prompt == "complete" {
@@ -502,6 +509,29 @@ async fn client_drive_prepares_the_requested_code_checkout_not_the_ticket_store(
         );
     }
 
+    // HS2-6ZBZ9V: the connection's context route reads through its checkout.
+    let usage_path =
+        format!("/checkouts/{checkout_id}/drive/connections/checkout-drive/provider-usage");
+    let before = router
+        .clone()
+        .oneshot(authed("GET", &usage_path, None))
+        .await
+        .unwrap();
+    assert_eq!(before.status(), StatusCode::OK);
+    let before = body_json(before).await;
+    assert_eq!(before["provider"], "fake");
+    assert!(before["observation"].is_null());
+    let unknown = router
+        .clone()
+        .oneshot(authed(
+            "GET",
+            &format!("/checkouts/{checkout_id}/drive/connections/no-such-drive/provider-usage"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+
     let started = router
         .clone()
         .oneshot(authed(
@@ -529,6 +559,38 @@ async fn client_drive_prepares_the_requested_code_checkout_not_the_ticket_store(
     let linked_activity = hotsheet_ticketing::activity::read_recent(&linked_store).unwrap();
     assert_eq!(linked_activity.len(), 1);
     assert_eq!(linked_activity[0].summary, "codex ran `cargo test`");
+    let after = body_json(
+        router
+            .clone()
+            .oneshot(authed("GET", &usage_path, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let context = &after["observation"]["context"];
+    assert_eq!(context["used_tokens"], 1_100);
+    assert_eq!(context["context_window_tokens"], 272_000);
+    assert_eq!(context["total_input_tokens"], 5_000);
+    assert_eq!(context["total_output_tokens"], 700);
+    assert!(context["used_percentage"].is_null());
+    assert_eq!(context["availability"], "available");
+    // Closing the chat forgets its reading.
+    let closed = router
+        .clone()
+        .oneshot(authed(
+            "DELETE",
+            &format!("/checkouts/{checkout_id}/drive/connections/checkout-drive"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(closed.status(), StatusCode::NO_CONTENT);
+    let gone = router
+        .clone()
+        .oneshot(authed("GET", &usage_path, None))
+        .await
+        .unwrap();
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND);
     assert!(
         hotsheet_ticketing::activity::read_recent(&FsStore::open(store_dir.path()).unwrap())
             .unwrap()

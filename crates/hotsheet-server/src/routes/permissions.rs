@@ -1284,6 +1284,7 @@ pub(crate) async fn delete_drive_connection(
         release_session_claims(state.host.clone(), worker_id.clone()).await;
     }
     if closed != client_drive::DriveClosed::NotFound {
+        state.drive_provider_usage.forget(&id);
         let permissions = state.permission_bridge();
         // The chat is gone, so are its "Allow for this chat" answers (HS2-JNHAYB).
         if permissions.forget_connection(&id) > 0 {
@@ -1549,6 +1550,7 @@ async fn send_drive_turn_inner(
     let tool = info.tool.clone();
     let selected_model = job.selected_model().map(str::to_owned);
     let activity_project = info.project.clone();
+    let usage_store = info.source.clone();
     let prompt = request.content;
     let thread_id = id.clone();
     let turn_id = job.turn_id().to_owned();
@@ -1596,11 +1598,21 @@ async fn send_drive_turn_inner(
                             &crate::multistore::store_url_id(&thread_store),
                         );
                     }
+                    // HS2-6ZBZ9V: the session's context stays on its connection's route.
+                    if let Some(context) = &usage.context {
+                        crate::routes::drive_provider_usage::record_drive_context(
+                            &thread_state,
+                            &thread_id,
+                            &usage_store,
+                            context,
+                        );
+                    }
                     hotsheet_aitools::TurnEvent::Usage(hotsheet_aitools::Usage {
                         model: priced.model,
                         tokens_in: priced.tokens_in,
                         tokens_out: priced.tokens_out,
                         cost_usd: priced.cost_usd,
+                        context: usage.context.clone(),
                     })
                 }
                 hotsheet_aitools::TurnEvent::NativeActivity { source, payload } => {

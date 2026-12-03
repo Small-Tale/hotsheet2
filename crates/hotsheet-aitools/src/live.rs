@@ -492,6 +492,7 @@ mod pump_tests {
                 tokens_in: 100,
                 tokens_out: 20,
                 cost_usd: None,
+                context: None,
             }),
         };
         let mut reg = reg_with("c1");

@@ -237,6 +237,20 @@ pub struct Usage {
     pub tokens_out: u64,
     /// A tool-reported cost in USD, when available (HS2-CQ6B96). `None` → priced from the table.
     pub cost_usd: Option<f64>,
+    /// The session's conversation context after this turn, when the tool reports it
+    /// (HS2-6ZBZ9V). Session-scoped: never added to account or metrics totals.
+    pub context: Option<ConversationContext>,
+}
+
+/// A driven session's latest conversation context reading (HS2-6ZBZ9V). Codex reports the
+/// current context in `last.totalTokens`, the model's window in `modelContextWindow`, and the
+/// session's usage in `total`. Absent counters stay `None`: nothing is derived from a guess.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConversationContext {
+    pub used_tokens: Option<u64>,
+    pub context_window_tokens: Option<u64>,
+    pub total_input_tokens: Option<u64>,
+    pub total_output_tokens: Option<u64>,
 }
 
 /// A failed `run`.
