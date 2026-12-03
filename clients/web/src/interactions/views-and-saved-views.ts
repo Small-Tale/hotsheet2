@@ -40,6 +40,8 @@ export interface ViewAndSavedViewInteractionsDependencies {
   readonly savedViewDeleteBusy: Signal<boolean>;
   /** HS2-J89JC7: the Orchestration view's cards, groups, kick-off, and inspector actions. */
   readonly orchestrationView: OrchestrationTimelineBindings;
+  readonly selectProviderQueueSource?: (connectionId: string) => void;
+  readonly refreshProviderQueue?: () => void;
 }
 
 /** Register this group only when the application wiring owner invokes it. */
@@ -64,8 +66,20 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
     closeSavedViewDelete,
     savedViewDeleteBusy,
     orchestrationView,
+    selectProviderQueueSource,
+    refreshProviderQueue,
   } = dependencies;
   lifetime.add(wireOrchestrationTimeline(document.body, orchestrationView));
+  lifetime.add(
+    delegate(document.body, 'change', VIEWS_AND_SAVED_VIEWS_TARGETS.providerQueueSource.selector, (_event, target) => {
+      selectProviderQueueSource?.((target as HTMLElement & { value: string }).value);
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.refreshProviderQueue.selector, () => {
+      refreshProviderQueue?.();
+    }),
+  );
   const savedViewNameInput = createCoalescedInput<string>((name) => {
     savedViewName.value = name;
   });

@@ -1883,6 +1883,10 @@ pub fn app(state: AppState) -> Router {
             get(resolve_checkout).delete(remove_checkout_route),
         )
         .route("/checkouts/{reference}/workers", get(checkout_workers))
+        .route(
+            "/checkouts/{reference}/workers/up-next/{connection_id}",
+            get(routes::providers::queue_observation::observe_provider_queue),
+        )
         // The latest CI run a local tool observed (HS2-M8HHEA); no inbound exposure.
         .route(
             "/checkouts/{reference}/ci-status",

@@ -96,6 +96,7 @@ describe('UX demo catalog', () => {
       'ticket-board',
       'ticket-board-column',
       'worker-columns',
+      'provider-queue-preview',
       'orchestration-timeline-view',
       'orchestration-toolbar',
       'orchestration-inspector',

@@ -433,6 +433,12 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   `coverage_gaps` falls back to `uncovered_sources`, so coverage never reads as
   complete when it is not. Ticket activation opens the existing inspector; this
   monitoring view adds no launch, stop, or message actions.
+  **GitHub Up Next** (HS2-53Q87P) shows a read-only preview after choosing a linked GitHub
+  source. It reads up to 40 open issues with the provider's `up-next` label, marks
+  a truncated result, and distinguishes empty results from unavailable or disconnected data.
+  Existing source-qualified change events and cursor recovery refresh the preview while
+  it is selected. A verified GitHub delivery is needed for live provider updates.
+  The Workers coverage warning still describes the coverage of worker and claim information.
   The integrator card adds an outline badge naming the session's recorded
   integration strategy (for example **Serial integration**) when the server reports
   one; older servers omit it (HS2-NEY1QH). The policy itself is edited headlessly

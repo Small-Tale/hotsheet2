@@ -301,6 +301,7 @@ import {
   type ProjectTicketRefresh,
 } from '../project-ticket-refresh';
 import { createProjectWarmCache } from '../project-warm-cache';
+import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { createRemoteHostHealth, projectHostHealth } from '../remote-host-health';
 import { createRemoteLiveStates, projectLiveStates } from '../remote-live-states';
@@ -1888,6 +1889,30 @@ export async function startHotSheetWebClient() {
     void refreshTicketCollection(view);
   });
   const project = () => projects.value.find((item) => item.id === selectedProjectId.value);
+  const providerQueueSelection = signal<{ projectId: string; connectionId: string } | undefined>(undefined);
+  const providerQueueState = signal<ProviderQueueState>({ kind: 'idle' });
+  const providerQueue = createProviderQueueObservation({
+    read: ({ apiPath, projectId, connectionId }, signal) =>
+      new Api(apiPath, '', { trackBusy: false }).observeProviderQueue(projectId, connectionId, signal),
+    publish: (state) => {
+      providerQueueState.value = state;
+    },
+  });
+  const providerQueueSources = (projectId: string) =>
+    (defaultProviders.value[projectId]?.sources ?? []).filter((source) => source.provider === 'github');
+  effect(() => {
+    const current = project(),
+      selection = providerQueueSelection.value,
+      source =
+        current && selection?.projectId === current.id
+          ? providerQueueSources(current.id).find((candidate) => candidate.connectionId === selection.connectionId)
+          : undefined;
+    providerQueue.select(
+      current && viewMode.value === 'workers' && selection && source
+        ? { ...selection, apiPath: current.apiPath, locator: source.locator }
+        : undefined,
+    );
+  });
   let workerStreamKey = '',
     workerStreamStop: (() => void) | undefined,
     workerDetailRefresh: ReturnType<typeof createWorkerTicketRefresh> | undefined,
@@ -5474,7 +5499,10 @@ export async function startHotSheetWebClient() {
     onStreamHealth: (projectId, live) => {
       standby.streamHealth(projectId, live);
       remoteStreamHealth(projectId, live);
+      if (live === false) providerQueue.disconnected(projectId);
+      if (live === undefined) providerQueue.forget(projectId);
     },
+    providerQueue,
     liveHistory: { resync: () => statsOvernight.resync?.() ?? Promise.resolve() },
   });
   wakeChangeStreamRef.current = wakeProjectChangeStream;
@@ -7165,6 +7193,18 @@ export async function startHotSheetWebClient() {
     workerErrors,
     workerSources,
     workerLoading,
+    providerQueue: () => {
+      const current = project();
+      if (!current) return;
+      const sources = providerQueueSources(current.id);
+      if (sources.length === 0) return;
+      const selected = providerQueueSelection.value;
+      const selection =
+        selected?.projectId === current.id && sources.some((source) => source.connectionId === selected.connectionId)
+          ? selected.connectionId
+          : '';
+      return { sources, selection, state: selection ? providerQueueState.value : { kind: 'idle' } };
+    },
     selectedTicketQualifiedId: () => selectedTicket.value?.qualified_id,
     orchestrationView: () => ({
       timeline: orchestrationView.timeline.value,
@@ -7869,6 +7909,17 @@ export async function startHotSheetWebClient() {
   const interactionBindingsPort: InteractionBindingsPort = {
     ticketGroups,
     settingScopes,
+    refreshProviderQueue: () => {
+      providerQueue.refresh();
+    },
+    selectProviderQueueSource: (connectionId) => {
+      const current = project();
+      if (!current || viewMode.value !== 'workers') return;
+      providerQueueSelection.value =
+        connectionId && providerQueueSources(current.id).some((source) => source.connectionId === connectionId)
+          ? { projectId: current.id, connectionId }
+          : undefined;
+    },
     orchestrationView: {
       select: (stepId, moved) => {
         orchestrationView.select(stepId);
@@ -8968,6 +9019,7 @@ export async function startHotSheetWebClient() {
       disposeRemoteHostNames();
       wakeChangeStreamRef.current = undefined;
       disposeProjectChangeStreams();
+      providerQueue.select();
       statsGlance.dispose();
       hostCpu.stop();
       disposeSidebarCpu();

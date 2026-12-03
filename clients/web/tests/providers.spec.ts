@@ -535,6 +535,135 @@ test('lists each uncovered Workers source once by name, with failures apart from
   }
 });
 
+test('HS2-53Q87P previews the selected GitHub Up Next source without counting it as worker coverage', async ({
+  page,
+}) => {
+  await mockProject(page);
+  const providerId = 'synthetic-github-queue';
+  const name = 'GitHub Synthetic Issues';
+  const sockets: import('@playwright/test').WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/__hotsheet\/project-api\/demo-checkout\/ws\/sync(?:\?|$)/u, (socket) => {
+    sockets.push(socket);
+  });
+  await page.route('**/__hotsheet/project-api/demo-checkout/providers', (route) =>
+    route.fulfill({
+      json: [
+        {
+          connection_id: providerId,
+          provider: 'github',
+          display_name: name,
+          locator: 'synthetic/issues',
+          default: true,
+          capabilities: {
+            ...gitProviderCapabilities,
+            ai_feedback: false,
+            note_edit: false,
+            note_delete: false,
+            attachments: false,
+            review_requests: false,
+            dependencies: false,
+            claims: false,
+            advisory_claims: false,
+            atomic_batch: false,
+            not_working_report: false,
+            offline_mutation: false,
+            watch: false,
+            provider_idempotency: false,
+            note_confidence: true,
+            query_fields: [
+              'status',
+              'priority',
+              'up_next',
+              'category',
+              'tags',
+              'assignee',
+              'close_reason',
+              'closed',
+              'created_at',
+              'updated_at',
+            ],
+          },
+        },
+      ],
+    }),
+  );
+  let reads = 0;
+  await page.route(`**/checkouts/demo-checkout/workers/up-next/${providerId}`, (route) => {
+    reads += 1;
+    return route.fulfill({
+      json: {
+        watch_ready: reads > 2,
+        truncated: reads === 1,
+        items:
+          reads === 1 || reads === 3
+            ? Array.from({ length: reads === 1 ? 40 : 1 }, (_, index) => ({
+                ...row,
+                id: String(index + 7),
+                slug: `synthetic/issues#${index + 7}`,
+                native_id: String(index + 7),
+                connection_id: providerId,
+                qualified_id: `${providerId}:${index + 7}`,
+                title: `Synthetic queued issue ${index + 1}`,
+                status: 'not_started',
+                needs_review: false,
+                tags: [],
+                completed_at: null,
+                verified_at: null,
+                closed_at: null,
+                close_reason: null,
+                duplicate_of: null,
+                claimed_by: null,
+                claim_lease_expires_at: null,
+                worker_label: null,
+                auto_context: [],
+              }))
+            : [],
+      },
+    });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Workers' }).click();
+  const preview = page.locator('[data-provider-queue-preview]');
+  await preview.locator('summary').click();
+  const source = preview.getByRole('combobox', { name: 'GitHub Source' });
+  const firstIssue = preview.getByText('Synthetic queued issue 1', { exact: true });
+  expect(reads).toBe(0);
+  await source.click();
+  await page.getByRole('option', { name, exact: true }).click();
+  await expect(firstIssue).toBeVisible();
+  await expect(preview).toContainText('More issues may match. This preview shows up to 40.');
+  await expect(page.locator('.worker-columns')).toContainText('Workers not shown for 1 source');
+  for (const [width, height, size] of [
+    [1440, 900, 'wide'],
+    [900, 900, 'medium'],
+    [390, 844, 'narrow'],
+    [1440, 900, 'wide-again'],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(source).toBeInViewport();
+    await expect(firstIssue).toBeInViewport();
+    await page.screenshot({ path: test.info().outputPath(`github-up-next-${size}.png`), animations: 'disabled' });
+  }
+  await preview.getByRole('button', { name: 'Refresh' }).click();
+  await expect(preview).toContainText('No open issues are labeled Up Next.');
+  expect(reads).toBe(2);
+  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  sockets.at(-1)!.send(
+    JSON.stringify({
+      cursor: 1,
+      store: providerId,
+      kind: 'changed',
+      id: '7',
+      slug: 'synthetic/issues#7',
+    }),
+  );
+  await expect(firstIssue).toBeVisible();
+  expect(reads).toBe(3);
+  await expect(page.locator('.worker-columns')).toContainText('Workers not shown for 1 source');
+});
+
 test('reads Workers coverage from the authenticated real checkout cursor (HS2-E9SR7R)', async ({ page }) => {
   test.setTimeout(120_000);
   const server = await realTicketServer({

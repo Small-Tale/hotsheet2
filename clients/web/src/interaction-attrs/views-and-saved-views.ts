@@ -16,6 +16,7 @@ export const VIEWS_AND_SAVED_VIEWS_ACTIONS = {
   cancelSavedView: action('cancel-saved-view'),
   confirmDeleteSavedView: action('confirm-delete-saved-view'),
   cancelDeleteSavedView: action('cancel-delete-saved-view'),
+  refreshProviderQueue: action('refresh-provider-queue'),
 } as const;
 
 /**
@@ -25,6 +26,7 @@ export const VIEWS_AND_SAVED_VIEWS_ACTIONS = {
  */
 export const VIEWS_AND_SAVED_VIEWS_TARGETS = {
   ticketSelectionRoot: attr('data-ticket-selection-root', 'true'),
+  providerQueueSource: attr('data-provider-queue-source', 'true'),
   savedViewNameField: attr('name', 'saved-view-name'),
   savedViewDialog: attr('data-dialog-component', 'saved-view-dialog'),
   savedViewDeleteDialog: attr('data-dialog-component', 'saved-view-delete-dialog'),

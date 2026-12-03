@@ -80,6 +80,7 @@ import type {
   ProviderConnection,
   ProviderDescriptor,
   ProviderOutboxOperation,
+  ProviderQueueObservation,
   QueuedProviderResult,
   RemovedOrchestrationProject,
   RepositoryFile,
@@ -912,6 +913,13 @@ const fullTicketRequired: Record<string, Check> = {
 
 /** A checkout ticket row: a `fields=` projection keeps only `slug` (plus `store`), so only it is required. */
 export const parseTicketRow = shape<TicketRow>('ticket row', { slug: isString }, rowOptional);
+
+export const parseProviderQueueObservation: ResponseParser<ProviderQueueObservation> = (value) => {
+  const what = 'provider queue observation',
+    body = record(value, what);
+  if (!isBoolean(body.truncated) || !isBoolean(body.watch_ready)) return invalid(what);
+  return { items: parseTicketRow.list(body.items), truncated: body.truncated, watch_ready: body.watch_ready };
+};
 
 export const parseFullTicket = shape<FullTicket>('ticket', fullTicketRequired, {
   ...rowOptional,

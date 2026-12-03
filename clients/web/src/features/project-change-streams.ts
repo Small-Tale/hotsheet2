@@ -92,6 +92,10 @@ export interface ProjectChangeStreamsDependencies {
    * reads what it shows again; nothing is polled.
    */
   orchestrationChanged?: (target: Project) => void;
+  providerQueue?: {
+    events(projectId: string, events: readonly ChangeEvent[]): void;
+    resync(projectId: string): void;
+  };
   /**
    * Per-store live state for glance surfaces (HS2-JTTQMY): `live_state` events apply to it,
    * and each stream resync re-reads `GET /live-state` once. No timer reads it.
@@ -315,6 +319,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     loadRepositorySize,
     loadTicketStoreSync,
     orchestrationChanged,
+    providerQueue,
     reloadTicketGroups,
     liveStates,
     remoteLiveStates,
@@ -465,6 +470,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             if (reason === 'initial') handshakeGap.handshake(cursor);
             onStreamHealth?.(current.id, true);
             if (reason !== 'initial') orchestrationChanged?.(current);
+            providerQueue?.resync(current.id);
             await Promise.all([
               refreshPermissions(current.id),
               ...(refreshAdvisoryClaim ? [refreshAdvisoryClaim(current)] : []),
@@ -488,6 +494,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           },
           onEvents: contained(async (response) => {
             onStreamHealth?.(current.id, true);
+            if (!response.overflow) providerQueue?.events(current.id, response.events);
             projectLiveStore?.applyEvents(response.events);
             void projectHostHealth?.applyEvents(response.events);
             void standbySettings?.applyEvents(response.events);

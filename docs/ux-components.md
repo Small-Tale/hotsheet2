@@ -1162,6 +1162,8 @@ always retain native clipboard behavior.
   distinguish offered, working, planned, handoff, integration, and remote CI.
   Source-qualified row identity drives inspector activation. A coverage banner
   and unknown state prevent incomplete provider observations from looking empty.
+  The Coverage Gaps specimen includes the separate **GitHub Up Next** preview
+  (HS2-53Q87P). Its source selector and list use Kerf Select, Disclosure, and List.
 
 Comprehensive platform-aware keyboard shortcuts are planned in HS2-KTHGVE. They must
 follow macOS conventions on Apple platforms and standard web/OS conventions elsewhere,

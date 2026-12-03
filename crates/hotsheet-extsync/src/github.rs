@@ -907,12 +907,18 @@ impl GitHubProvider {
         cursor: Option<&str>,
         updated_after: Option<&str>,
         limit: usize,
+        open_up_next: bool,
     ) -> Result<GitHubIssuePage, ProviderError> {
         let mut url = if let Some(cursor) = cursor {
             self.page_cursor(cursor)?
         } else {
+            let filter = if open_up_next {
+                "state=open&labels=up-next"
+            } else {
+                "state=all"
+            };
             self.endpoint(&format!(
-                "issues?state=all&direction=asc&per_page={}",
+                "issues?{filter}&direction=asc&per_page={}",
                 limit.min(100)
             ))
         };
@@ -1038,7 +1044,7 @@ impl GitHubProvider {
         loop {
             self.enter_page_walk(&mut walk, cursor.as_deref())?;
             let (page, next, server_time) =
-                self.issue_page(cursor.as_deref(), updated_after, 100)?;
+                self.issue_page(cursor.as_deref(), updated_after, 100, false)?;
             if cursor.is_none() {
                 server_watermark = server_time;
             }
@@ -1205,8 +1211,12 @@ impl TicketProvider for GitHubProvider {
                 next_cursor: (end < rows.len()).then(|| end.to_string()),
             });
         }
-        let (issues, next_cursor, _) =
-            self.issue_page(cursor, query.updated_after.as_deref(), limit)?;
+        let (issues, next_cursor, _) = self.issue_page(
+            cursor,
+            query.updated_after.as_deref(),
+            limit,
+            query.open_only && query.up_next_only,
+        )?;
         Ok(ProviderTicketPage {
             items: filter_provider_ticket_page(
                 issues
@@ -1247,8 +1257,12 @@ impl TicketProvider for GitHubProvider {
                 restart_allowed = false;
             }
             self.enter_page_walk(&mut walk, cursor)?;
-            let (issues, next, _) =
-                self.issue_page(cursor, query.updated_after.as_deref(), NATIVE_KEYSET_PAGE)?;
+            let (issues, next, _) = self.issue_page(
+                cursor,
+                query.updated_after.as_deref(),
+                NATIVE_KEYSET_PAGE,
+                false,
+            )?;
             Ok((
                 issues
                     .into_iter()
@@ -2980,7 +2994,7 @@ mod tests {
         let issues = json!([issue(41, "plain", "details"), queued, closed]);
         let transport =
             FakeTransport::with(vec![response(200, issues.clone()), response(200, issues)]);
-        let github = provider(transport);
+        let github = provider(transport.clone());
         let query = TicketQuery {
             up_next_only: true,
             ..Default::default()
@@ -2994,9 +3008,25 @@ mod tests {
         );
         assert!(rows[0].tags.contains(&"customer".to_string()));
         assert!(!rows[0].tags.contains(&"up-next".to_string()));
-        let page = github.query_page(&query, None, 100).unwrap();
+        let page = github
+            .query_page(
+                &TicketQuery {
+                    open_only: true,
+                    ..query
+                },
+                None,
+                41,
+            )
+            .unwrap();
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].native_id, "42");
+        let requests = transport.requests.lock_or_recover();
+        assert!(requests[0].1.contains("state=all"));
+        assert!(
+            requests[1]
+                .1
+                .contains("state=open&labels=up-next&direction=asc&per_page=41")
+        );
     }
 
     /// HS2-Z3SBRQ: an AI author's FEEDBACK NEEDED comment carries the author in its

@@ -4,6 +4,7 @@
 pub(crate) mod admission_tests;
 #[cfg(test)]
 mod disabled_transfer_tests;
+pub(crate) mod queue_observation;
 mod tickets;
 pub(crate) use tickets::{
     assign_provider_current_user, assign_provider_ticket, close_provider_ticket,

@@ -120,6 +120,7 @@ import {
   parseProviderConnection,
   parseProviderDescriptor,
   parseProviderOutboxOperation,
+  parseProviderQueueObservation,
   parseQueuedProviderResult,
   parseRemovedOrchestrationProject,
   parseRepositoryCommitPage,
@@ -434,6 +435,12 @@ export interface ProviderDescriptor {
   /** A Git source's display prefix for new ticket slugs (HS2-8QJ6W3); other providers omit it. */
   ticket_prefix?: string;
   capabilities: Capabilities;
+}
+
+export interface ProviderQueueObservation {
+  items: TicketRow[];
+  truncated: boolean;
+  watch_ready: boolean;
 }
 
 /** Best-effort provider marker; this never proves an exclusive lease (HS2-2MZWZT). */
@@ -2472,6 +2479,12 @@ export class Api {
       false,
     );
   };
+  observeProviderQueue = (checkout: string, connectionId: string, signal: AbortSignal) =>
+    this.parsed(
+      parseProviderQueueObservation,
+      `/checkouts/${encodeURIComponent(checkout)}/workers/up-next/${encodeURIComponent(connectionId)}`,
+      { signal },
+    );
   /**
    * HS2-J89JC7: the orchestration timeline of an owning checkout. With `after` (a version) it is a genuine
    * long poll that answers when what the timeline shows changes, with no idle busy state.

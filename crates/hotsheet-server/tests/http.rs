@@ -4964,8 +4964,21 @@ async fn hs2_sgq183_webhook_setup_and_delivery_are_authenticated_and_source_boun
     let transport = Arc::new(FakeGitHub {
         responses: Mutex::new(
             vec![
+                github_response(200, serde_json::json!([])),
                 github_response(200, github_issue(7, "synthetic issue")),
                 github_response(200, serde_json::json!([])),
+                github_response(
+                    200,
+                    serde_json::json!(
+                        (7..48)
+                            .map(|id| {
+                                let mut issue = github_issue(id, "synthetic queued issue");
+                                issue["labels"] = serde_json::json!([{"name":"up-next"}]);
+                                issue
+                            })
+                            .collect::<Vec<_>>()
+                    ),
+                ),
                 github_response(200, github_issue(7, "synthetic issue")),
                 github_response(200, serde_json::json!([])),
                 github_response(500, serde_json::json!({"message":"synthetic failure"})),
@@ -4982,6 +4995,7 @@ async fn hs2_sgq183_webhook_setup_and_delivery_are_authenticated_and_source_boun
                 }),
                 github_response(200, serde_json::json!([])),
                 github_response(404, serde_json::json!({"message":"Not Found"})),
+                github_response(200, serde_json::json!([github_issue(8, "unlabeled issue")])),
             ]
             .into(),
         ),
@@ -4989,7 +5003,7 @@ async fn hs2_sgq183_webhook_setup_and_delivery_are_authenticated_and_source_boun
     });
     let provider = GitHubProvider::new(
         GitHubConfig::new("github-hook-test", "synthetic/issues", "synthetic-token"),
-        transport,
+        transport.clone(),
     );
     let st = st
         .with_checkout_registry(registry.path().join("checkouts.json"))
@@ -5033,6 +5047,42 @@ async fn hs2_sgq183_webhook_setup_and_delivery_are_authenticated_and_source_boun
         .find(|item| item["connection_id"] == "github-hook-test")
         .unwrap();
     assert_eq!(source["capabilities"]["watch"], false);
+    // HS2-53Q87P: the observation is an authenticated read of this exact linked
+    // source. Refusals must leave the following provider response untouched.
+    let queue_path = format!("/checkouts/{checkout_id}/workers/up-next/github-hook-test");
+    let anonymous = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(&queue_path)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    let foreign = router
+        .clone()
+        .oneshot(authed(
+            "GET",
+            &format!("/checkouts/{checkout_id}/workers/up-next/foreign-github"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+    let empty = router
+        .clone()
+        .oneshot(authed("GET", &queue_path, None))
+        .await
+        .unwrap();
+    assert_eq!(empty.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(empty).await,
+        serde_json::json!({
+            "items": [], "truncated": false, "watch_ready": false
+        })
+    );
     let payload = serde_json::json!({
         "action":"edited",
         "repository":{"full_name":"synthetic/issues"},
@@ -5092,6 +5142,25 @@ async fn hs2_sgq183_webhook_setup_and_delivery_are_authenticated_and_source_boun
     assert_eq!(replay["events"][0]["kind"], "changed");
     assert_eq!(replay["events"][0]["store"], "github-hook-test");
     assert_eq!(replay["events"][0]["id"], "7");
+    let visible = router
+        .clone()
+        .oneshot(authed("GET", &queue_path, None))
+        .await
+        .unwrap();
+    assert_eq!(visible.status(), StatusCode::OK);
+    let visible = body_json(visible).await;
+    assert_eq!(visible["watch_ready"], true);
+    assert_eq!(visible["truncated"], true);
+    let rows = visible["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 40);
+    assert!(rows.iter().all(|row| {
+        row["connection_id"] == "github-hook-test"
+            && row["qualified_id"]
+                .as_str()
+                .unwrap()
+                .starts_with("github-hook-test:")
+            && row["up_next"] == true
+    }));
     let duplicate = router
         .clone()
         .oneshot(request(&signature, "delivery-1", &payload))
@@ -5247,6 +5316,18 @@ async fn hs2_sgq183_webhook_setup_and_delivery_are_authenticated_and_source_boun
         .unwrap();
     assert_eq!(deleted.status(), StatusCode::OK);
     assert_eq!(body_json(deleted).await["cursor"], 4);
+    let unlabeled = router
+        .clone()
+        .oneshot(authed("GET", &queue_path, None))
+        .await
+        .unwrap();
+    assert_eq!(unlabeled.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(unlabeled).await,
+        serde_json::json!({
+            "items": [], "truncated": false, "watch_ready": true
+        })
+    );
     let removal = router
         .clone()
         .oneshot(authed(
@@ -5257,6 +5338,13 @@ async fn hs2_sgq183_webhook_setup_and_delivery_are_authenticated_and_source_boun
         .await
         .unwrap();
     assert_eq!(removal.status(), StatusCode::OK);
+    let no_longer_linked = router
+        .clone()
+        .oneshot(authed("GET", &queue_path, None))
+        .await
+        .unwrap();
+    assert_eq!(no_longer_linked.status(), StatusCode::NOT_FOUND);
+    assert!(transport.responses.lock().unwrap().is_empty());
     let after_removal = router
         .clone()
         .oneshot(request(&signature, "delivery-after-removal", &payload))

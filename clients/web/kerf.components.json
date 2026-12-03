@@ -2227,6 +2227,45 @@
       }
     },
     {
+      "id": "provider-queue-preview",
+      "name": "ProviderQueuePreview",
+      "kind": "composition",
+      "purpose": "Read-only Up Next preview for the selected linked GitHub source.",
+      "source": "src/components/provider-queue-preview.tsx",
+      "publicExports": [{ "name": "ProviderQueuePreview" }],
+      "sourceLinks": ["src/components/provider-queue-preview.tsx"],
+      "composition": {
+        "parents": { "mode": "any", "entries": [] },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": { "mode": "any", "concepts": [], "requiredConcepts": [] },
+        "state": [],
+        "wiring": { "required": false, "helpers": [], "obligations": [] },
+        "responsive": { "owner": "not-applicable", "behaviors": [] },
+        "layout": {
+          "roles": ["structure"],
+          "geometry": { "margin": "parent", "border": "child", "padding": "child" }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": { "obligations": [] },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/provider-queue-preview.tsx",
+        "composition": "src/components/provider-queue-preview.tsx"
+      },
+      "selection": {
+        "useWhen": ["Workers shows read-only Up Next issues from one linked GitHub source."],
+        "avoidWhen": ["The results represent worker coverage or assignments."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "worker-columns",
       "name": "WorkerColumns",
       "kind": "composition",

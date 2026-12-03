@@ -1,8 +1,37 @@
+import { delegate, signal } from 'kerfjs';
+import { createScope } from 'kerfjs/scope';
+
 import type { TicketRow as WireTicketRow } from '../api';
 import type { TicketRowProps } from '../components/ticket-row';
 import { WorkerColumns } from '../components/worker-columns';
+import {
+  VIEWS_AND_SAVED_VIEWS_ACTIONS,
+  VIEWS_AND_SAVED_VIEWS_TARGETS,
+} from '../interaction-attrs/views-and-saved-views';
 import type { WorkerCoverageSource, WorkerRow, WorkerTicket, WorkerView } from '../worker-view-model';
 import { collectionTickets } from './ticket-collections-demo';
+
+const demoQueueSource = { connectionId: 'github-small-tale-hotsheet2', name: 'GitHub Small-Tale/hotsheet2' };
+const demoQueueSelection = signal('');
+const demoQueueUpdated = signal(false);
+
+export function wireWorkerQueueDemo(root: HTMLElement): () => void {
+  const lifetime = createScope();
+  lifetime.add(
+    delegate(root, 'change', VIEWS_AND_SAVED_VIEWS_TARGETS.providerQueueSource.selector, (_event, target) => {
+      demoQueueSelection.value = (target as HTMLElement & { value: string }).value;
+      demoQueueUpdated.value = false;
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.refreshProviderQueue.selector, () => {
+      demoQueueUpdated.value = true;
+    }),
+  );
+  return () => {
+    lifetime.dispose();
+  };
+}
 
 function demoTicket(ticket: TicketRowProps): WireTicketRow {
   return {
@@ -63,7 +92,7 @@ function worker(
 /** HS2-7WE7CQ: a GitHub source the server names by id and the client by name, plus real gaps. */
 const DEMO_SOURCES: WorkerCoverageSource[] = [
   { connectionId: 'demo', name: 'Demo git tickets', provider: 'git' },
-  { connectionId: 'github-small-tale-hotsheet2', name: 'GitHub Small-Tale/hotsheet2', provider: 'github' },
+  { ...demoQueueSource, provider: 'github' },
   { connectionId: 'git-archive', name: 'Archive git tickets', provider: 'git' },
   { connectionId: 'git-shared', name: 'Shared git tickets', provider: 'git' },
 ];
@@ -157,6 +186,31 @@ export function DemoWorkerColumns({
       sourceErrors={[]}
       sources={coverage === 'gaps' ? DEMO_SOURCES : DEMO_SOURCES.slice(0, 1)}
       layout={layout}
+      providerQueue={
+        coverage === 'gaps'
+          ? {
+              sources: [demoQueueSource],
+              selection: demoQueueSelection.value,
+              state: demoQueueSelection.value
+                ? {
+                    kind: 'ready',
+                    stale: false,
+                    snapshot: {
+                      items: demoQueueUpdated.value
+                        ? []
+                        : rows.slice(0, 1).map((row) => ({
+                            ...row,
+                            connection_id: demoQueueSource.connectionId,
+                            qualified_id: `${demoQueueSource.connectionId}:${row.native_id}`,
+                          })),
+                      truncated: false,
+                      watch_ready: demoQueueUpdated.value,
+                    },
+                  }
+                : { kind: 'idle' },
+            }
+          : undefined
+      }
     />
   );
 }

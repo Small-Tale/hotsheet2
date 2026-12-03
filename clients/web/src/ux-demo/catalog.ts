@@ -140,7 +140,10 @@ export const demoCatalog: DemoCategory[] = [
       {
         id: 'worker-columns',
         name: 'Workers',
-        demos: [cataloged('worker-columns', ['column-track', 'ticket-row', 'state-banner'])],
+        demos: [
+          cataloged('worker-columns', ['column-track', 'ticket-row', 'state-banner', 'provider-queue-preview']),
+          cataloged('provider-queue-preview'),
+        ],
       },
       {
         // HS2-J89JC7: the Orchestration view, its page header and its card inspector.

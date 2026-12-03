@@ -7,6 +7,7 @@ import type { createClientNotifications } from '../client-notifications';
 import type { CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
 import { type NotificationView, notificationViewTitle } from '../components/notification-navigation';
 import type { OrchestrationTimelineViewProps } from '../components/orchestration-timeline-view';
+import type { ProviderQueuePreviewProps } from '../components/provider-queue-preview';
 import { type TicketEmptyStateProps } from '../components/ticket-empty-state';
 import { TicketPageMore } from '../components/ticket-page-more';
 import { type TicketRowProps } from '../components/ticket-row';
@@ -67,6 +68,7 @@ export interface WorkspaceSurfaceDependencies {
   /** HS2-7WE7CQ: the project's ticket sources for Workers coverage; undefined while not loaded. */
   workerSources: Signal<WorkerCoverageSource[] | undefined>;
   workerLoading: Signal<boolean>;
+  providerQueue?: () => ProviderQueuePreviewProps | undefined;
   selectedTicketQualifiedId: () => string | undefined;
   /** The search's scope: the selected view, or All Tickets (HS2-4J6764). */
   searchScope: () => TicketScope;
@@ -120,6 +122,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
     workerErrors,
     workerSources,
     workerLoading,
+    providerQueue,
     selectedTicketQualifiedId,
     searchScope,
     orchestrationView,
@@ -194,6 +197,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
             sourceErrors: Object.values(workerErrors.value),
             sources: workerSources.value,
             layout: viewportMobile.value ? 'paged' : 'grid',
+            providerQueue: providerQueue?.(),
           },
         };
       case 'orchestration':

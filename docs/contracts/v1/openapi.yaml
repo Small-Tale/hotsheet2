@@ -20826,6 +20826,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/workers/up-next/{connection_id}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: observe_provider_queue
+      summary: Read the Up Next preview for an exact linked GitHub source
+      responses:
+        '200':
+          description: The bounded provider-owned Up Next preview. This does not certify worker coverage.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, truncated, watch_ready]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 40
+                    items:
+                      type: object
+                      additionalProperties: true
+                  truncated:
+                    type: boolean
+                  watch_ready:
+                    type: boolean
+        default:
+          description: The linked source is unavailable, disabled, unsupported, or has changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:

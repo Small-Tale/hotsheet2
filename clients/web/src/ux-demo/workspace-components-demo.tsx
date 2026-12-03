@@ -78,6 +78,7 @@ import { DEMO_ACTIONS, DEMO_FIELDS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm, DemoSettingsPreview } from './demo-settings-form';
 import { demoClock, demoTimeline } from './orchestration-fixtures';
+import { ProviderQueuePreviewCatalogDemo } from './provider-queue-preview-catalog-demo';
 import { syncSettingsControls } from './settings-controls';
 import { terminalSearchDemoModel, terminalSearchDemoOpen } from './terminal-components-demo';
 import { collectionEvent, collectionTickets, recordCollectionEvent } from './ticket-collections-demo';
@@ -93,7 +94,7 @@ import {
   toggleDemoHelp,
 } from './ticket-search-field-demo';
 import { WorkerColumnsCatalogDemo } from './worker-columns-catalog-demo';
-import { DemoWorkerColumns } from './worker-columns-demo';
+import { DemoWorkerColumns, wireWorkerQueueDemo } from './worker-columns-demo';
 
 export const workspaceMode = signal<WorkspaceViewMode>('list');
 function workspaceHeadingTitle(mode: WorkspaceViewMode): string {
@@ -845,6 +846,7 @@ export function TicketInspectorSkeletonDemo() {
 
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
 function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
+  const stopWorkerQueueDemo = wireWorkerQueueDemo(root);
   const demoListeners = createScope();
   // The same shared TicketSearchField wiring the application uses, routed to demo state (HS2-N5G6JS);
   // it is wired before Kerf's so its focus handlers see a chip before Kerf removes or expands it.
@@ -1201,6 +1203,7 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
     }),
   );
   return () => {
+    stopWorkerQueueDemo();
     demoListeners.dispose();
   };
 }
@@ -1209,6 +1212,7 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
 export const demoModule: DemoModule = {
   entries: {
     'worker-columns': { catalogExamples: true, Demo: WorkerColumnsCatalogDemo },
+    'provider-queue-preview': { catalogExamples: true, Demo: ProviderQueuePreviewCatalogDemo },
     'workspace-header': { catalogExamples: true, Demo: WorkspaceHeaderDemo },
     'quick-ticket-composer': {
       catalogExamples: true,

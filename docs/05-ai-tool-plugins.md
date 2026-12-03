@@ -3036,6 +3036,9 @@ be missing. `connection_coverage: false` stays the separate, explicit unknown fo
 connection observation. The Workers view presents these as described in
 [06](06-clients.md) (HS2-7WE7CQ).
 HS2-3ETJ26 owns provider-native query, claim-verification, and genuine event adapters.
+HS2-53Q87P adds an explicit authenticated GitHub Up Next preview in Workers.
+Its checkout-qualified read and source-change subscription are independent of the
+local mailbox, the uncovered-source list and the drained predicate.
 Its native claim and authenticated event/setup prerequisites are HS2-BPKM76 and
 HS2-SGQ183. Additive `source_support` snapshot entries expose registry-only implementation
 support (HS2-FG7ZMF): canonical provider capabilities, native query/evidence-read support,

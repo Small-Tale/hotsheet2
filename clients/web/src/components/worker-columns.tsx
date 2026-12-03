@@ -29,6 +29,7 @@ import {
   workerTicketOperationKey,
   type WorkerView,
 } from '../worker-view-model';
+import { ProviderQueuePreview, type ProviderQueuePreviewProps } from './provider-queue-preview';
 import { TicketRow, type TicketRowProps } from './ticket-row';
 
 export interface WorkerColumnsProps {
@@ -42,6 +43,7 @@ export interface WorkerColumnsProps {
   /** The project's ticket sources; undefined while they are not loaded. */
   sources: readonly WorkerCoverageSource[] | undefined;
   layout: 'grid' | 'paged';
+  providerQueue?: ProviderQueuePreviewProps;
 }
 
 const sourceCount = (count: number) => `${count} ${count === 1 ? 'source' : 'sources'}`;
@@ -186,6 +188,7 @@ export function WorkerColumns({
   sourceErrors,
   sources,
   layout,
+  providerQueue,
 }: WorkerColumnsProps) {
   // HS2-KX87JC: do not render stale availability from a source that failed after its last snapshot.
   const failedSources = new Set(sourceErrors.map((error) => error.connectionId)),
@@ -200,7 +203,7 @@ export function WorkerColumns({
     cadenceViews = currentViews.filter((view) => view.cadence),
     // HS2-N8H97X: work built ahead of a prerequisite's CI, on the shared TicketRow orchestration line.
     provisional = provisionalLines(currentViews.map((view) => view.speculation));
-  return (
+  const columns = (
     <section
       class="worker-columns"
       data-component="ticket-board"
@@ -343,5 +346,13 @@ export function WorkerColumns({
         </div>
       )}
     </section>
+  );
+  return providerQueue ? (
+    <div class="worker-columns-workspace">
+      <ProviderQueuePreview {...providerQueue} />
+      {columns}
+    </div>
+  ) : (
+    columns
   );
 }
