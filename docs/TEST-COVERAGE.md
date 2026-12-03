@@ -2367,6 +2367,13 @@ isolated production-host browser flow in `clients/web/scripts/local-host.e2e.tes
 removes its original bundle and candidate binaries before opening a project at
 desktop and phone widths.
 
+HS2-VZDF1S uses each production fixture child's announced loopback origin after
+the kernel chooses its port. `clients/web/src/local-host.test.ts` checks that an
+occupied fixed port fails with `EADDRINUSE` while a second port-zero host can
+listen alongside the first. The concurrent real-host browser cases in
+`clients/web/scripts/local-host.e2e.test.mjs` continue to open the bridge through
+their own listeners.
+
 HS2-EF4BGZ and HS2-ZF70Y9 cover the production `/ux-demo` catalog. The host tests
 in `clients/web/src/local-host.test.ts` check the default GET and HEAD responses,
 query, subpath, cache policy and missing build. The route matcher and optional

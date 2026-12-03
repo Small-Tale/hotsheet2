@@ -55,38 +55,58 @@ function hostStartupPhase(output) {
   return 'snapshotting the launch artifacts or binding its listener (selection printed, no ready line)';
 }
 
+function captureHostOutput(child, append) {
+  let stdout = '',
+    output = '';
+  child.stdout.on('data', (chunk) => {
+    stdout += chunk;
+    output += chunk;
+    append(chunk);
+  });
+  child.stderr.on('data', (chunk) => {
+    output += chunk;
+    append(chunk);
+  });
+  return { stdout: () => stdout, output: () => output };
+}
+
 /**
  * Wait for the host's own readiness signal: the ready line it prints once its listener accepts
  * connections and its client URL is published (HS2-SNH42P). A cold CI disk can take longer than any
  * fixed deadline to copy the debug binaries, so only the host exiting or the test's own timeout
  * (`signal`) ends the wait, and either failure names the startup phase and elapsed time.
  */
-async function waitForHost(url, child, output, signal) {
-  const ready = `Hot Sheet production client on ${url}`,
-    started = Date.now(),
+async function waitForHost(child, { stdout, output }, signal) {
+  const started = Date.now(),
     stream = child.stdout;
+  // HS2-VZDF1S: the kernel picks the port. Another host may publish its own URL under the same home.
+  const ready = /^Hot Sheet production client on (http:\/\/127\.0\.0\.1:[1-9]\d*)\/\r?\n/mu;
   const describe = () =>
     `${((Date.now() - started) / 1000).toFixed(1)} s after spawn, pid ${String(child.pid)}, ` +
     `while ${hostStartupPhase(output())}.\n${output()}`;
-  await new Promise((resolveReady, reject) => {
-    const settle = (error) => {
+  const origin = await new Promise((resolveReady, reject) => {
+    const cleanup = () => {
       stream.off('data', check);
       child.off('exit', exited);
       signal?.removeEventListener('abort', aborted);
-      if (error) reject(error);
-      else resolveReady();
     };
-    // The caller's own `data` listener appended this chunk to the output first.
+    // The capture listener appends each chunk before the readiness check runs.
     const check = () => {
-        if (output().includes(ready)) settle();
+        const match = ready.exec(stdout());
+        if (!match) return;
+        cleanup();
+        resolveReady(match[1]);
       },
-      exited = (code, exitSignal) =>
-        settle(new Error(`Local host for ${url} exited (${String(code ?? exitSignal)}) ${describe()}`)),
+      exited = (code, exitSignal) => {
+        cleanup();
+        reject(new Error(`Local host exited (${String(code ?? exitSignal)}) ${describe()}`));
+      },
       aborted = () => {
-        const error = new Error(`Local host for ${url} was not ready ${describe()}`);
+        cleanup();
+        const error = new Error(`Local host was not ready ${describe()}`);
         // A timed-out test reports only its timeout; keep the cause in the test's output too.
         console.error(error.message);
-        settle(error);
+        reject(error);
       };
     stream.on('data', check);
     child.once('exit', exited);
@@ -95,8 +115,9 @@ async function waitForHost(url, child, output, signal) {
     else if (signal?.aborted) aborted();
     else check();
   });
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Local host announced ${url} but answered ${String(response.status)}.`);
+  const response = await fetch(origin);
+  if (!response.ok) throw new Error(`Local host announced ${origin} but answered ${String(response.status)}.`);
+  return origin;
 }
 
 /** Live fixture processes, including the broker whose socket lives under /tmp. */
@@ -294,15 +315,14 @@ const windowsBudget = process.platform === 'win32' ? 2 : 1;
 it.concurrent(
   'serves the production client and the local bridge without Vite',
   async ({ expect, signal }) => {
-    const home = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-home-')),
-      port = await availablePort(),
-      origin = `http://127.0.0.1:${port}`;
+    const home = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-home-'));
     let log = '',
       child,
       other,
       otherBuildRoot,
       legacySnapshot,
       browser;
+    const append = (chunk) => (log += chunk);
     // HS2-NJBE9K: this test normally takes about 51 s in CI but once ran into its 120 s limit with no
     // sign of where. Each phase is recorded, and a timeout prints the phase it stopped in.
     const started = Date.now(),
@@ -349,7 +369,7 @@ it.concurrent(
         (await run(workingTreeBinaries.HOTSHEET_SERVER_BIN, ['--revision-status'])).stdout,
       ).build_revision;
       phase('start host');
-      child = spawn(process.execPath, [resolve(buildRoot, 'dist-host/local-host.js'), '--port', String(port)], {
+      child = spawn(process.execPath, [resolve(buildRoot, 'dist-host/local-host.js'), '--port', '0'], {
         cwd: webRoot,
         env: {
           ...productionEnvironment,
@@ -360,10 +380,9 @@ it.concurrent(
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-      child.stdout.on('data', (chunk) => (log += chunk));
-      child.stderr.on('data', (chunk) => (log += chunk));
+      const output = captureHostOutput(child, append);
       browser = await chromium.launch();
-      await waitForHost(`${origin}/`, child, () => log, signal);
+      const origin = await waitForHost(child, output, signal);
       // HS2-D2JQ9A: the host says which server build it launches (release when one is built), and it
       // says so before its ready line, which waitForHost has already seen (HS2-SNH42P).
       expect(log).toMatch(/Using (release|debug) Hot Sheet binaries/);
@@ -581,26 +600,19 @@ it.concurrent(
       );
       const hold = await fetch(`${api}/checkouts/${encodeURIComponent(id)}/commands/hold/run`, { method: 'POST' });
       expect(hold.status, await hold.clone().text()).toBe(202);
-      const otherPort = await availablePort(),
-        otherOrigin = `http://127.0.0.1:${otherPort}`;
-      other = spawn(
-        process.execPath,
-        [resolve(otherBuildRoot, 'dist-host/local-host.js'), '--port', String(otherPort)],
-        {
-          cwd: webRoot,
-          env: {
-            ...productionEnvironment,
-            ...workingTreeBinaries,
-            HOT_SHEET_BUILD_REVISION: `source-sha256:${'0'.repeat(64)}`,
-            HOTSHEET_HOME: home,
-            HOTSHEET_REPO_ROOT: checkout,
-          },
-          stdio: ['ignore', 'pipe', 'pipe'],
+      other = spawn(process.execPath, [resolve(otherBuildRoot, 'dist-host/local-host.js'), '--port', '0'], {
+        cwd: webRoot,
+        env: {
+          ...productionEnvironment,
+          ...workingTreeBinaries,
+          HOT_SHEET_BUILD_REVISION: `source-sha256:${'0'.repeat(64)}`,
+          HOTSHEET_HOME: home,
+          HOTSHEET_REPO_ROOT: checkout,
         },
-      );
-      other.stdout.on('data', (chunk) => (log += chunk));
-      other.stderr.on('data', (chunk) => (log += chunk));
-      await waitForHost(`${otherOrigin}/`, other, () => log, signal);
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const otherOrigin = await waitForHost(other, captureHostOutput(other, append), signal);
+      expect(otherOrigin).not.toBe(origin);
       const mismatched = await fetch(`${otherOrigin}/__hotsheet/projects/open`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -667,12 +679,11 @@ it.concurrent(
   async ({ expect, signal }) => {
     const home = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-owner-')),
       runtimeTemp = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-owner-runtime-')),
-      pinnedPort = await availablePort(),
       devPort = await availablePort(),
-      pinnedOrigin = `http://127.0.0.1:${pinnedPort}`,
       devOrigin = `http://127.0.0.1:${devPort}`,
       env = { ...process.env, HOTSHEET_HOME: home, HOTSHEET_TEST_SERVER_OWNER_PID: 'host' };
     let log = '',
+      pinnedOrigin,
       pinned,
       dev,
       browser;
@@ -761,17 +772,17 @@ it.concurrent(
         .toEqual([]);
 
       // The pinned host then takes ownership: the idle dev-launched server restarts onto its snapshot.
-      pinned = spawn(
-        process.execPath,
-        [resolve(ownershipBuildRoot, 'dist-host/local-host.js'), '--port', String(pinnedPort)],
-        {
-          cwd: webRoot,
-          env: { ...productionEnvironment, ...pinnedBinaries, HOT_SHEET_BUILD_REVISION: revision, HOTSHEET_HOME: home },
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
+      pinned = spawn(process.execPath, [resolve(ownershipBuildRoot, 'dist-host/local-host.js'), '--port', '0'], {
+        cwd: webRoot,
+        env: { ...productionEnvironment, ...pinnedBinaries, HOT_SHEET_BUILD_REVISION: revision, HOTSHEET_HOME: home },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      pinnedOrigin = await waitForHost(
+        pinned,
+        captureHostOutput(pinned, (chunk) => (log += chunk)),
+        signal,
       );
-      capture(pinned);
-      await waitForHost(`${pinnedOrigin}/`, pinned, () => log, signal);
+      expect(pinnedOrigin).not.toBe(devOrigin);
       const adopted = await openThrough(pinnedOrigin, project, ticketStore);
       expect(adopted.status, JSON.stringify(adopted.body)).toBe(201);
       expect(adopted.body.serverBuildNotice).toBeUndefined();

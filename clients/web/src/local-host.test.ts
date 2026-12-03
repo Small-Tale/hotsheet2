@@ -275,6 +275,29 @@ describe('local host client build announcement (HS2-KPJWBK)', () => {
     await writeFile(resolve(dist, 'index.html'), '<!doctype html><title>Hot Sheet</title>');
     expect(await announcedAfterStart()).toBeUndefined();
   });
+
+  it('HS2-VZDF1S binds a distinct port when another production host is already listening', async () => {
+    const first = await startLocalHost({ port: 0, distRoot: dist });
+    try {
+      const occupied = first.address();
+      if (!occupied || typeof occupied === 'string') throw new Error('missing first host address');
+      await expect(startLocalHost({ port: occupied.port, distRoot: dist })).rejects.toMatchObject({
+        code: 'EADDRINUSE',
+      });
+
+      const second = await startLocalHost({ port: 0, distRoot: dist });
+      try {
+        const address = second.address();
+        if (!address || typeof address === 'string') throw new Error('missing second host address');
+        expect(address.port).toBeGreaterThan(0);
+        expect(address.port).not.toBe(occupied.port);
+      } finally {
+        await new Promise((resolveClose) => second.close(resolveClose));
+      }
+    } finally {
+      await new Promise((resolveClose) => first.close(resolveClose));
+    }
+  });
 });
 
 describe('release binaries for the production host (HS2-D2JQ9A)', () => {
