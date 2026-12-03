@@ -109,6 +109,24 @@ enum PairedUpdate {
     Unsupported,
 }
 
+fn atomic_capability_refused(exit_code: Option<i32>, stdout: &[u8], stderr: &[u8]) -> bool {
+    if exit_code != Some(128) || !stdout.is_empty() {
+        return false;
+    }
+    let Ok(stderr) = std::str::from_utf8(stderr) else {
+        return false;
+    };
+    let mut lines = stderr.lines();
+    // send-pack aborts before sending updates. A local receive-pack may report
+    // the resulting EOF on the same stderr after the capability diagnostic.
+    lines.next() == Some("fatal: the receiving end does not support --atomic push")
+        && matches!(
+            lines.next(),
+            None | Some("fatal: the remote end hung up unexpectedly")
+        )
+        && lines.next().is_none()
+}
+
 fn update_refs(
     cas: &GitRefCas,
     names: [&str; 2],
@@ -142,13 +160,7 @@ fn update_refs(
     if output.status.success() {
         return Ok(PairedUpdate::Applied);
     }
-    // Git exits before sending any update when the negotiated atomic
-    // capability is absent. Other push failures have uncertain outcomes.
-    if output.status.code() == Some(128)
-        && output.stdout.is_empty()
-        && String::from_utf8_lossy(&output.stderr).trim()
-            == "fatal: the receiving end does not support --atomic push"
-    {
+    if atomic_capability_refused(output.status.code(), &output.stdout, &output.stderr) {
         return Ok(PairedUpdate::Unsupported);
     }
     Err(CasError::Unreachable(
@@ -387,4 +399,45 @@ pub(crate) fn release(
         current.as_ref().map(|(_, marker)| marker),
         &owns,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::atomic_capability_refused;
+
+    #[test]
+    fn hs2_xkamkg_only_a_complete_capability_refusal_allows_ordinary_claims() {
+        let capability = "fatal: the receiving end does not support --atomic push";
+        let eof = "fatal: the remote end hung up unexpectedly";
+        for stderr in [
+            format!("{capability}\n"),
+            format!("{capability}\n{eof}\n"),
+            format!("{capability}\r\n{eof}\r\n"),
+        ] {
+            assert!(atomic_capability_refused(Some(128), b"", stderr.as_bytes()));
+        }
+        for stderr in [
+            format!("{eof}\n"),
+            format!("{eof}\n{capability}\n"),
+            format!("remote: {capability}\nremote: {eof}\n"),
+            format!("{capability}\n{eof}\nerror: failed to push some refs\n"),
+            format!("{capability}\nerror: failed to push some refs\n"),
+        ] {
+            assert!(!atomic_capability_refused(
+                Some(128),
+                b"",
+                stderr.as_bytes()
+            ));
+        }
+        assert!(!atomic_capability_refused(
+            Some(1),
+            b"",
+            capability.as_bytes()
+        ));
+        assert!(!atomic_capability_refused(
+            Some(128),
+            b"push status",
+            capability.as_bytes()
+        ));
+    }
 }

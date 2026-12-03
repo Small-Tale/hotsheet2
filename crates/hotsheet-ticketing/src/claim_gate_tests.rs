@@ -1413,7 +1413,11 @@ fn hs2_xkamkg_rejected_atomic_claim_cannot_downgrade_to_ordinary_push() {
         r#"#!/bin/sh
 while read -r old new ref; do
     case "$ref" in
-        refs/hotsheet/ticket-claim-attempts/*) exit 1 ;;
+        refs/hotsheet/ticket-claim-attempts/*)
+            printf '%s\n' 'fatal: the receiving end does not support --atomic push' \
+                'fatal: the remote end hung up unexpectedly' >&2
+            exit 1
+            ;;
     esac
 done
 "#,

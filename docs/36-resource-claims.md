@@ -531,10 +531,12 @@ atomically deletes the observed unreserved claim marker and records the release
 under `refs/hotsheet/ticket-claim-attempts/<store>/<ticket>/<attempt>`. Such an
 admission registers the attempt in the same ref transaction as the claim.
 Ordinary claims on split fetch and push routes or receivers without atomic push
-continue through the single-ref flow. Automatic cleanup on those routes returns
-an unverified outcome and preserves the claim. An attempted paired admission
-with an unconfirmed outcome refuses local admission, including provisional
-admission. Actual offline acquisition before attempting a remote update can
+continue through the single-ref flow. Git's capability refusal may include the
+local receive process's EOF diagnostic. Both refs are checked again before an
+ordinary admission after that refusal. Automatic cleanup on those routes
+returns an unverified outcome and preserves the claim. An attempted paired
+admission with an unconfirmed outcome refuses local admission, including
+provisional admission. Actual offline acquisition before attempting a remote update can
 still use the configured provisional policy. The retained
 attempt ref fences a stale renewal even if the mutable claim ref is absent again
 after a successor. Only a matching release record can resolve uncertain cleanup;
