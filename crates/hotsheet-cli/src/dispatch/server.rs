@@ -1202,9 +1202,11 @@ mod tests {
     fn hs2_82a7a7_project_reads_name_the_selected_store() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("project.hs2");
-        let store =
-            hotsheet_ticketing::FsStore::init(&path, &hotsheet_ticketing::StoreMetadata::new("HS"))
-                .unwrap();
+        let store = hotsheet_ticketing::FsStore::init(
+            &path,
+            &hotsheet_ticketing::StoreMetadata::new(hotsheet_ticketing::DEFAULT_TICKET_PREFIX),
+        )
+        .unwrap();
         let id = hotsheet_ticketing::git_connection_id(&store);
         assert_eq!(
             store_route(&path, "analytics/tickets").unwrap(),

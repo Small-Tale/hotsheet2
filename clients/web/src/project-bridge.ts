@@ -914,14 +914,14 @@ export async function removeImportedHs1Data(projectId: string): Promise<string[]
   return removeHs1LiveData(resolve(root, '.hotsheet'));
 }
 
+// The CLI owns the default ticket prefix for every store it creates (HS2-WCF6NY), so the GUI never
+// passes one and cannot drift from `init`, `import`, `launch` and `hotsheet-migrate`.
 export function localStoreInitArgs(path: string, standalone = false): string[] {
-  return standalone
-    ? ['init', '--standalone', '--at', path, '--prefix', 'HS2']
-    : ['init', '-C', path, '--prefix', 'HS2'];
+  return standalone ? ['init', '--standalone', '--at', path] : ['init', '-C', path];
 }
 
 export function projectBootstrapArgs(root: string, store: string, remote?: string): string[] {
-  return ['bootstrap', '--project', root, '--store', store, '--prefix', 'HS2', ...(remote ? ['--remote', remote] : [])];
+  return ['bootstrap', '--project', root, '--store', store, ...(remote ? ['--remote', remote] : [])];
 }
 
 export function projectServerPlan(

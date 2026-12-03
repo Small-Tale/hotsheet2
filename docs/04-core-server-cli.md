@@ -1318,6 +1318,12 @@ runs the same prune at startup, so the machine project list recovers without use
   worklist. Registered checkout worklists now skip a missing root ([03](03-indexing-and-query.md)
   §3.6).
 
+Every path that creates a store defaults its ticket prefix to `HS`, HS1's prefix: CLI
+`init`, `bootstrap`, `import` and `launch --create-ticket-store`, `hotsheet-migrate`, and the
+GUI, which passes no prefix and so takes the CLI default. One shared constant,
+`hotsheet_ticketing::DEFAULT_TICKET_PREFIX`, holds it (HS2-WCF6NY). `--prefix` still chooses
+another prefix, and the source's prefix can be changed later as described below.
+
 A Git source's descriptor carries its store's `ticket_prefix`; other providers omit it.
 `PUT /checkouts/{reference}/sources/{connection_id}/ticket-prefix` accepts
 `{"ticket_prefix":"<PREFIX>"}` for a Git source linked to that checkout (404 otherwise) and

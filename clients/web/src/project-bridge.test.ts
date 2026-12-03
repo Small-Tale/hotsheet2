@@ -710,23 +710,15 @@ describe('native folder chooser', () => {
     expect((await createDevApp(false).request('/__hotsheet/folders/choose', { method: 'POST' })).status).toBe(404);
   });
   it('creates bootstrap and standalone stores through explicit CLI argument arrays', () => {
-    expect(localStoreInitArgs('/tmp/bootstrap')).toEqual(['init', '-C', '/tmp/bootstrap', '--prefix', 'HS2']);
-    expect(localStoreInitArgs('/work/demo.hs2', true)).toEqual([
-      'init',
-      '--standalone',
-      '--at',
-      '/work/demo.hs2',
-      '--prefix',
-      'HS2',
-    ]);
+    // HS2-WCF6NY: no prefix argument, so every store gets the CLI's single default prefix.
+    expect(localStoreInitArgs('/tmp/bootstrap')).toEqual(['init', '-C', '/tmp/bootstrap']);
+    expect(localStoreInitArgs('/work/demo.hs2', true)).toEqual(['init', '--standalone', '--at', '/work/demo.hs2']);
     expect(projectBootstrapArgs('/work/demo', '/work/demo.hs2')).toEqual([
       'bootstrap',
       '--project',
       '/work/demo',
       '--store',
       '/work/demo.hs2',
-      '--prefix',
-      'HS2',
     ]);
     expect(projectBootstrapArgs('/work/demo', '/work/demo.hs2', 'git@example.com:tickets.git')).toEqual([
       'bootstrap',
@@ -734,11 +726,15 @@ describe('native folder chooser', () => {
       '/work/demo',
       '--store',
       '/work/demo.hs2',
-      '--prefix',
-      'HS2',
       '--remote',
       'git@example.com:tickets.git',
     ]);
+    for (const args of [
+      localStoreInitArgs('/tmp/bootstrap'),
+      localStoreInitArgs('/work/demo.hs2', true),
+      projectBootstrapArgs('/work/demo', '/work/demo.hs2'),
+    ])
+      expect(args).not.toContain('--prefix');
     const first = projectServerPlan('/machine/bootstrap.hs2', '/work/one', '/work/one.hs2'),
       second = projectServerPlan('/machine/bootstrap.hs2', '/work/two', '/work/two.hs2');
     expect(first).toEqual({

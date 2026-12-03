@@ -90,7 +90,7 @@ enum Cmd {
     /// Initialize a git-backed store here, or create and link a standalone one.
     Init {
         /// Display prefix for ticket slugs (e.g. HS → HS-7F3K9Q).
-        #[arg(long, default_value = "HS")]
+        #[arg(long, default_value = hotsheet_ticketing::DEFAULT_TICKET_PREFIX)]
         prefix: String,
         /// Create a separate git-backed ticket store and link the current project to it.
         #[arg(long)]
@@ -102,7 +102,7 @@ enum Cmd {
         #[arg(long, value_name = "URL", requires = "standalone")]
         remote: Option<String>,
     },
-    /// Idempotently prepare a code project and standalone HS2 store for headless AI work.
+    /// Idempotently prepare a code project and standalone Hot Sheet store for headless AI work.
     Bootstrap {
         /// Code project to prepare (defaults to the current directory).
         #[arg(long, default_value = ".")]
@@ -111,7 +111,7 @@ enum Cmd {
         #[arg(long, value_name = "PATH")]
         store: Option<PathBuf>,
         /// Display prefix for newly created ticket slugs.
-        #[arg(long, default_value = "HS2")]
+        #[arg(long, default_value = hotsheet_ticketing::DEFAULT_TICKET_PREFIX)]
         prefix: String,
         /// Configure this existing Git remote as `origin` without replacing another URL.
         #[arg(long, value_name = "URL")]
@@ -638,7 +638,7 @@ enum Cmd {
     Import {
         file: PathBuf,
         /// Prefix used if the store must be created first.
-        #[arg(long, default_value = "HS")]
+        #[arg(long, default_value = hotsheet_ticketing::DEFAULT_TICKET_PREFIX)]
         prefix: String,
         /// Read-only JSON comparison of exported attachment identities and payloads.
         #[arg(long, conflicts_with_all = ["restore_attachment", "confirm_omission"])]

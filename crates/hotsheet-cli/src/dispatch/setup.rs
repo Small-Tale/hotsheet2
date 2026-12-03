@@ -1052,7 +1052,10 @@ pub(crate) fn cmd_launch(
             .with_context(|| format!("{} is not a Hot Sheet ticket store", path.display()))?;
         Some(hotsheet_sync::paths::canonicalize(&path).unwrap_or(path))
     } else if let Some(path) = create_ticket_store {
-        hotsheet_cli::init_store(&path, &StoreMetadata::new("HS"))?;
+        hotsheet_cli::init_store(
+            &path,
+            &StoreMetadata::new(hotsheet_ticketing::DEFAULT_TICKET_PREFIX),
+        )?;
         Some(hotsheet_sync::paths::canonicalize(&path).unwrap_or(path))
     } else {
         None
@@ -1060,7 +1063,10 @@ pub(crate) fn cmd_launch(
     let home = hotsheet_plugins::hotsheet_home();
     let bootstrap = home.join("server-bootstrap.hs2");
     if FsStore::open(&bootstrap).is_err() {
-        FsStore::init(&bootstrap, &StoreMetadata::new("HS"))?;
+        FsStore::init(
+            &bootstrap,
+            &StoreMetadata::new(hotsheet_ticketing::DEFAULT_TICKET_PREFIX),
+        )?;
     }
     hotsheet_cli::setup::run_setup(&bootstrap, &project, Some(tool), false)?;
     hotsheet_cli::external_launch::ensure_running_server(&bootstrap, &home)?;

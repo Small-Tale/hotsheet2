@@ -151,6 +151,11 @@ struct MarkupChange {
     crop_change: Option<Option<hotsheet_model::ImageCrop>>,
 }
 
+/// The ticket prefix every path gives a newly created store unless asked for another one: CLI `init`,
+/// `bootstrap`, `import` and `launch --create-ticket-store`, `hotsheet-migrate`, and the GUI, which
+/// relies on the CLI default (HS2-WCF6NY). It matches HS1's slugs.
+pub const DEFAULT_TICKET_PREFIX: &str = "HS";
+
 /// Store metadata (`hotsheet-store.json`, `docs/02` §2.3). camelCase on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

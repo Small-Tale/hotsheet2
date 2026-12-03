@@ -40,7 +40,7 @@ struct Cli {
     #[arg(short = 'C', long = "path", default_value = ".")]
     path: PathBuf,
     /// Prefix used if the store must be created.
-    #[arg(long, default_value = "HS")]
+    #[arg(long, default_value = hotsheet_ticketing::DEFAULT_TICKET_PREFIX)]
     prefix: String,
     /// Path to the migrator's `export.mjs` (auto-detected, or $HOTSHEET_MIGRATOR).
     #[arg(long)]

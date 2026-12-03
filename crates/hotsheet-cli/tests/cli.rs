@@ -7821,6 +7821,44 @@ fn bootstrap_prepares_a_clean_project_headlessly_and_is_idempotent() {
 }
 
 #[test]
+fn hs2_wcf6ny_bootstrap_and_init_share_the_default_ticket_prefix() {
+    // The GUI passes no prefix, so these CLI defaults are what every created store gets.
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    let store = root.path().join("project.hs2");
+    let plain = root.path().join("plain-store");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::create_dir(&plain).unwrap();
+    Command::new(workspace_bin::path("hotsheet-cli"))
+        .env("HOTSHEET_HOME", root.path().join("home"))
+        .args([
+            "bootstrap",
+            "--project",
+            project.to_str().unwrap(),
+            "--store",
+            store.to_str().unwrap(),
+            "--tool",
+            "claude",
+        ])
+        .assert()
+        .success();
+    hs(&plain).arg("init").assert().success();
+    for created in [&store, &plain] {
+        let metadata: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(created.join("hotsheet-store.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            metadata["ticketPrefix"],
+            hotsheet_ticketing::DEFAULT_TICKET_PREFIX,
+            "{}",
+            created.display()
+        );
+    }
+    assert_eq!(hotsheet_ticketing::DEFAULT_TICKET_PREFIX, "HS");
+}
+
+#[test]
 fn bootstrap_prints_exact_remote_instructions_when_origin_is_absent() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("project with spaces");

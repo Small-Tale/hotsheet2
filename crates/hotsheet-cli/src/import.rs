@@ -657,7 +657,10 @@ pub(crate) fn import_id(project: &ProjectInfo, ticket: &ExportTicket, index: usi
     let source = format!(
         "hotsheet1\0{}\0{}\0{}",
         project.name.as_deref().unwrap_or(""),
-        project.ticket_prefix.as_deref().unwrap_or("HS"),
+        project
+            .ticket_prefix
+            .as_deref()
+            .unwrap_or(hotsheet_ticketing::DEFAULT_TICKET_PREFIX),
         ticket
             .ticket_number
             .as_deref()

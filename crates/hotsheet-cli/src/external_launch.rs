@@ -154,7 +154,10 @@ pub fn discover_local_host(store: &Path, home: &Path, scope: HostScope) -> Resul
 /// The server owns all registered sources; this store is only its local instance anchor.
 pub fn ensure_running_server(store: &Path, home: &Path) -> Result<ServerInstance> {
     if !store.join("hotsheet-store.json").exists() {
-        FsStore::init(store, &StoreMetadata::new("HS"))?;
+        FsStore::init(
+            store,
+            &StoreMetadata::new(hotsheet_ticketing::DEFAULT_TICKET_PREFIX),
+        )?;
     } else {
         FsStore::open(store)?;
     }
