@@ -1726,6 +1726,14 @@ ticket clone, receipt recovery after reopen, and abandonment that preserves
 the claim and pairing. A different code clone, a new acquisition on the same
 clone, a replacement claim and a legacy caller cannot finalize the reservation.
 The provider verdict is synthetic.
+HS2-M3MK0J adds a two-remote fixture in
+`crates/hotsheet-ticketing/src/managed_receiving_tests.rs`. Receiver-owned
+authorization observes the exact requested ref sets and rejects disallowed
+handover, admission, and completion writes without changing either remote.
+Permitted successors can finish one admitted operation after claim expiry,
+and a separate clone reads the receipt without another publication. The
+fixture models permissions locally. Production receiving configuration and
+credentials remain outside this coverage.
 HS2-BND42N adds `scripts/main-integration-options.test.mjs` for allowed targets
 and gate flags, `scripts/main-integration-authority.test.mjs` for live integrator,
 assignment, expiry and standalone decisions, and

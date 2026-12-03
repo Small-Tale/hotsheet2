@@ -13,6 +13,9 @@ mod handover;
 #[path = "managed_paired_completion_tests.rs"]
 mod paired;
 
+#[path = "managed_receiving_tests.rs"]
+mod receiving;
+
 #[test]
 fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receipt() {
     use crate::actor::{self, MutationActor};
