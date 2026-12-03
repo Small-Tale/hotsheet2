@@ -558,6 +558,16 @@ status, and `verified` remains the human-checked flag on top of a completed tick
 This mirrors the up-next rule (a ticket leaving the active set drops off Up Next,
 HS2-55610S).
 
+**Cooperative Git completion (HS2-RZ7DB9, HS2-7J9J01).** A canonical ticket store
+can declare `managedCompletion: "cooperativeGit"` in its shared `hotsheet-store.json`.
+Compatible writers then refuse ordinary Completed and Verified edits on Not Started,
+Started, and Backlog tickets, and refuse ordinary closes with any reason on those
+same tickets. They leave the ticket and its claim intact and report
+`managed_completion_required`. Other edits and local preparation can continue offline.
+Stores without the field keep ordinary completion. Enablement requires the supported
+serial finalizer and verified code publication and covering CI. The policy assumes
+compatible cooperative writers, and raw Git authors require trusted writer control.
+
 `up_next: true` is valid only for `not_started` and `started`. Every store write
 normalizes it off for all other statuses, update operations reapply that invariant even
 when a patch only tries to set Up Next, and queries/projectors defensively ignore stale

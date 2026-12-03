@@ -4974,7 +4974,7 @@ mod core_backend {
             | StoreError::GroupRegistryRequired(_)
             | StoreError::MilestoneLink(_)
             | StoreError::InvalidNoteKindEdit => 400,
-            StoreError::Admission(_) => 409,
+            StoreError::Admission(_) | StoreError::ManagedCompletionRequired { .. } => 409,
             error if error.is_io_kind(std::io::ErrorKind::NotFound) => 404,
             _ => 500,
         };
@@ -6504,6 +6504,40 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = FsStore::init_git(dir.path(), &StoreMetadata::new("HS")).unwrap();
         (dir, CoreBackend::new(store))
+    }
+
+    #[test]
+    fn hs2_rz7db9_managed_completion_is_a_serverless_conflict_before_writes() {
+        use hotsheet_ticketing::{MANAGED_COMPLETION_REQUIRED, ManagedCompletionMode};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut metadata = StoreMetadata::new("HS");
+        metadata.managed_completion = Some(ManagedCompletionMode::CooperativeGit);
+        let store = FsStore::init_git(dir.path(), &metadata).unwrap();
+        let backend = CoreBackend::new(store.clone());
+        let created = call(
+            &backend,
+            "hotsheet_create",
+            json!({"title": "synthetic ticket"}),
+        );
+        let id = created["id"].as_str().unwrap();
+        let native_id = Ulid::from_string(id).unwrap();
+        let before = store.read_ticket(&native_id).unwrap();
+        for (method, tail, body) in [
+            (
+                "PATCH",
+                "",
+                json!({"status": "verified", "note": "do not append this note"}),
+            ),
+            ("POST", "/close", json!({"reason": "obsolete"})),
+        ] {
+            let error = backend
+                .send(method, &format!("/tickets/{id}{tail}"), &body)
+                .unwrap_err();
+            assert_eq!(error.status, Some(409));
+            assert!(error.message.contains(MANAGED_COMPLETION_REQUIRED));
+        }
+        assert_eq!(store.read_ticket(&native_id).unwrap(), before);
     }
 
     /// A renew reports `eta_expired` against the backend's own clock (HS2-DQQ0AX): false

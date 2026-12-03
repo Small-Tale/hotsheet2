@@ -7,6 +7,9 @@ import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'nod
 import { loadavg } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { exactCoveringRun } from './ci-gate.mjs';
+import { completionIntentRecord, completionPublicationMapping } from './integration-record.mjs';
 import { parseMainPushArgs, validStagingBranch } from './main-integration-options.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
@@ -548,13 +551,13 @@ function publicationOwner(repo, create = false) {
   return identity;
 }
 
-async function publicationRefs(repo, signal) {
-  const lines = await child(repo, 'git', ['ls-remote', '--refs', 'origin', publicationRef, mainRef, stagingRef], {
+async function inspectedRefs(repo, remote, names, signal) {
+  const lines = await child(repo, 'git', ['ls-remote', '--refs', remote, ...names], {
     output: true,
     signal,
     timeoutMs: 120_000,
   });
-  const result = { [publicationRef]: null, [mainRef]: null, [stagingRef]: null };
+  const result = Object.fromEntries(names.map((name) => [name, null]));
   for (const line of lines ? lines.split('\n') : []) {
     const [oid, name, extra] = line.split('\t');
     if (!fullSha.test(oid) || !Object.hasOwn(result, name) || result[name] || extra !== undefined)
@@ -562,6 +565,10 @@ async function publicationRefs(repo, signal) {
     result[name] = oid;
   }
   return result;
+}
+
+function publicationRefs(repo, signal) {
+  return inspectedRefs(repo, 'origin', [publicationRef, mainRef, stagingRef], signal);
 }
 
 function readPublicationMarker(repo, oid) {
@@ -583,13 +590,90 @@ function readPublicationMarker(repo, oid) {
     )
   )
     throw new Error('Origin has an invalid or unsupported managed publication marker');
+  if (Object.hasOwn(value.publication ?? {}, 'completionIntent')) completionPublicationMapping(value.publication);
   return value;
 }
 
-function newPublicationMarker(repo, owner, previous, publication = null) {
+/** Read the paired Git evidence using an independently reviewed local source binding.
+ * This verifies snapshots and ancestry. It neither admits a claim nor verifies a provider CI run. */
+export async function inspectCompletionPublication(repo, marker, selected, reviewed, signal) {
+  const { ticketRepository, ticketRemote, ticketBranch } = reviewed;
+  if (
+    typeof marker !== 'string' || !fullSha.test(marker) ||
+    typeof ticketRemote !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(ticketRemote) ||
+    typeof ticketBranch !== 'string' || !ticketBranch.startsWith('refs/heads/') ||
+    gitResult(ticketRepository, ['check-ref-format', ticketBranch]).status !== 0
+  )
+    throw new Error('Use an exact code marker and reviewed ticket Git remote and branch');
+  requireSingleRemote(repo, 'origin');
+  requireSingleRemote(ticketRepository, ticketRemote);
+
+  const codeNames = [publicationRef, mainRef];
+  const code = await inspectedRefs(repo, 'origin', codeNames, signal);
+  const owner = code[publicationRef];
+  const head = code[mainRef];
+  if (!owner || !head) throw new Error('Managed completion requires published code and owner refs');
+  await ensureCommit(repo, 'origin', owner, publicationRef, signal);
+  await ensureCommit(repo, 'origin', head, mainRef, signal);
+  if (!isAncestor(repo, marker, owner)) throw new Error('Completion publication marker is outside current code owner history');
+  const { publication } = readPublicationMarker(repo, marker);
+  const { intent, mapping } = completionPublicationMapping(publication);
+  if (!isAncestor(repo, mapping.shipping_commits[0], head))
+    throw new Error('Completion publication commit is outside current code main');
+
+  const intentRef = `refs/hotsheet/completion-intents/${mapping.operation}`;
+  const ticketNames = [ticketBranch, intentRef];
+  const tickets = await inspectedRefs(ticketRepository, ticketRemote, ticketNames, signal);
+  const ticketHead = tickets[ticketBranch];
+  if (!ticketHead || tickets[intentRef] !== intent)
+    throw new Error('The exact completion intent is missing from the canonical ticket remote');
+  await ensureCommit(ticketRepository, ticketRemote, intent, intentRef, signal);
+  await ensureCommit(ticketRepository, ticketRemote, ticketHead, ticketBranch, signal);
+  const record = JSON.parse(git(ticketRepository, ['show', '-s', '--format=%B', `${intent}^{commit}`]));
+  const metadata = JSON.parse(git(ticketRepository, ['show', `${ticketHead}:hotsheet-store.json`]));
+  const evidence = completionPublicationMapping(publication, undefined, { selected, reviewed, record, metadata });
+  const native = evidence.mapping.ticket.native_id;
+  if (gitResult(ticketRepository, ['cat-file', '-e', `${ticketHead}:tickets/${native.slice(-2)}/${native}.md`]).status !== 0)
+    throw new Error('The exact completion ticket is missing from the canonical ticket branch');
+  const [currentCode, currentTickets] = await Promise.all([
+    inspectedRefs(repo, 'origin', codeNames, signal),
+    inspectedRefs(ticketRepository, ticketRemote, ticketNames, signal),
+  ]);
+  if (!isDeepStrictEqual(currentCode, code) || !isDeepStrictEqual(currentTickets, tickets))
+    throw new Error('Code or ticket refs changed while checking managed completion evidence');
+  return { ...evidence, codeMarker: marker.toLowerCase(), codeMain: head, ticketHead };
+}
+
+/** Prepare the exact reviewed evidence for the native serial transaction. */
+export async function verifySerialCompletionPublication({ repo, marker, selected, reviewed, runId, run, signal }) {
+  if (!managedPublication(repo)) throw new Error('Managed publication is not enabled in the reviewed code clone');
+  const evidence = await inspectCompletionPublication(repo, marker, selected, reviewed, signal);
+  const published = evidence.mapping.shipping_commits[0];
+  const coverage = exactCoveringRun({
+    covers: published,
+    runId,
+    repository: { identity: reviewed.codeRepository, slug: reviewed.codeSlug, checkout: repo },
+    run,
+  });
+  if (coverage.covers !== 'covered' || !isAncestor(repo, coverage.green.headSha, evidence.codeMain))
+    throw new Error('The exact reviewed GitHub run does not cover the publication on current main');
+  return {
+    version: 1,
+    operation: evidence.mapping.operation,
+    ticket: evidence.mapping.ticket.native_id,
+    storeInstance: reviewed.storeInstance,
+    ticketBranch: reviewed.ticketBranch,
+    ticketBase: evidence.ticketHead,
+    codeRepository: coverage.green.repositoryIdentity,
+    codeMarker: evidence.codeMarker,
+    codeHead: published,
+    intent: evidence.intent,
+    gate: { runId: coverage.green.databaseId, attempt: coverage.green.attempt, head: coverage.green.headSha },
+  };
+}
+
+function metadataCommit(repo, metadata, previous) {
   const tree = git(repo, ['mktree'], '');
-  const metadata = { version: 1, owner, generation: randomUUID(), publication };
-  // The marker is an empty-tree commit, separate from the code history and ticket store.
   return git(
     repo,
     [
@@ -605,12 +689,18 @@ function newPublicationMarker(repo, owner, previous, publication = null) {
   );
 }
 
+function newPublicationMarker(repo, owner, previous, publication = null) {
+  // The marker is an empty-tree commit, separate from the code history and ticket store.
+  return metadataCommit(repo, { version: 1, owner, generation: randomUUID(), publication }, previous);
+}
+
 function assertPublicationMarker(repo, previous, next, publication) {
   const value = readPublicationMarker(repo, next);
   if (
     value.owner !== publicationOwner(repo) ||
     (value.publication?.target ?? null) !== (publication?.target ?? null) ||
     (value.publication?.head ?? null) !== (publication?.head ?? null) ||
+    !isDeepStrictEqual(value.publication?.completionIntent, publication?.completionIntent) ||
     git(repo, ['show', '-s', '--format=%P', next]) !== (previous === zero ? '' : previous)
   )
     throw new Error('Outgoing marker does not match the managed publication action');
@@ -758,6 +848,79 @@ async function phaseTicketIds(repo, options, signal) {
   return [ticket.native_id];
 }
 
+async function prepareCompletionIntent(repo, options, head, signal) {
+  const requested = JSON.parse(readFileSync(resolve(repo, options.completionIntent), 'utf8'));
+  const record = completionIntentRecord(requested, head);
+  if (!isDeepStrictEqual(requested, record))
+    throw new Error('Reviewed completion intent must name the exact reserved code HEAD and canonical fields');
+  const [projectId, qualified] = record.ticket.slice(1).split('/');
+  const [connection, native] = qualified.split(':');
+  if (options.gateArgs[options.gateArgs.indexOf('--ticket') + 1] !== qualified)
+    throw new Error('Reviewed completion intent must match the exact gated Git ticket');
+  const store = realpathSync(options.sourceStore);
+  const checkout = JSON.parse(await ticketCli(repo, ['checkout', 'resolve', projectId], signal, true));
+  const linked = checkout?.sources?.find((source) => source.connection_id === connection);
+  if (
+    checkout?.id !== projectId ||
+    typeof checkout.root !== 'string' ||
+    !isAbsolute(checkout.root) ||
+    realpathSync(checkout.root) !== dirname(commonDir(repo)) ||
+    linked?.provider !== 'git' ||
+    typeof linked.locator !== 'string' ||
+    !isAbsolute(linked.locator) ||
+    realpathSync(linked.locator) !== store ||
+    checkout.store_instance_ids?.[connection] !== record.storeInstance ||
+    Object.hasOwn(checkout.unverified_store_sources ?? {}, connection) ||
+    realpathSync(git(store, ['rev-parse', '--show-toplevel'])) !== store ||
+    gitResult(store, ['check-ref-format', record.ticketBranch]).status !== 0
+  )
+    throw new Error('Completion intent does not match the reviewed local Git checkout and store');
+  for (const source of record.source) git(repo, ['cat-file', '-e', `${source}^{commit}`]);
+  requireSingleRemote(store, 'origin');
+  const refs = [record.ticketBranch, `refs/hotsheet/completion-intents/${record.operation}`];
+  const observed = await inspectedRefs(store, 'origin', refs, signal);
+  const ticketHead = observed[record.ticketBranch];
+  if (!ticketHead) throw new Error('The reviewed canonical ticket branch is missing from origin');
+  await ensureCommit(store, 'origin', ticketHead, record.ticketBranch, signal);
+  const metadata = JSON.parse(git(store, ['show', `${ticketHead}:hotsheet-store.json`]));
+  if (metadata?.managedCompletion !== 'cooperativeGit' || metadata.instanceId !== record.storeInstance)
+    throw new Error('The canonical ticket branch does not match the reviewed managed Git store');
+  if (gitResult(store, ['cat-file', '-e', `${ticketHead}:tickets/${native.slice(-2)}/${native}.md`]).status !== 0)
+    throw new Error('The exact completion ticket is missing from the canonical ticket branch');
+  return { record, store, refs, observed };
+}
+
+async function publishCompletionIntent({ record, store, refs, observed }, signal) {
+  const [branch, ref] = refs;
+  const previous = observed[ref];
+  let pushError;
+  if (!previous) {
+    const candidate = metadataCommit(store, record);
+    try {
+      await child(
+        store,
+        'git',
+        ['push', '--atomic', '--no-follow-tags', `--force-with-lease=${ref}:`, 'origin', `${candidate}:${ref}`],
+        { signal, output: true, timeoutMs: 120_000 },
+      );
+    } catch (error) {
+      // Another exact writer or a lost transport acknowledgement can leave the intended ref present.
+      if (signal.aborted) throw error;
+      pushError = error;
+    }
+  }
+  const current = await inspectedRefs(store, 'origin', refs, signal);
+  const intent = current[ref];
+  if (!intent) throw new Error('Cannot confirm immutable ticket completion intent on origin', { cause: pushError });
+  if (current[branch] !== observed[branch] || (previous && intent !== previous))
+    throw new Error('Canonical ticket refs changed while preparing the completion intent');
+  await ensureCommit(store, 'origin', intent, ref, signal);
+  const existing = JSON.parse(git(store, ['show', '-s', '--format=%B', `${intent}^{commit}`]));
+  if (!isDeepStrictEqual(existing, record))
+    throw new Error('The operation already has a different immutable ticket completion intent');
+  return { intent, operation: record.operation, ticket: record.ticket, source: record.source };
+}
+
 async function editPhase(repo, options, ticket, phase, signal) {
   await ticketCli(
     repo,
@@ -804,7 +967,11 @@ export function verifyMainPush(repo, token, remote, target, localSha, remoteSha,
       value.publication.next !== marker.next
     )
       throw new Error('Managed push must include the exact owner marker paired with the reserved code update');
-    assertPublicationMarker(repo, marker.previous, marker.next, { target, head: localSha });
+    assertPublicationMarker(repo, marker.previous, marker.next, {
+      target,
+      head: localSha,
+      completionIntent: value.publication.completionIntent,
+    });
   } else if (marker || value.publication) {
     throw new Error('Managed publication configuration changed during the reservation');
   }
@@ -931,6 +1098,8 @@ export async function pushMain(repo, args) {
   const options = parseMainPushArgs(args);
   options.sourceStore = selectedSourceStore(repo, options.sourceStore);
   const managed = managedPublication(repo);
+  if (options.completionIntent && !managed)
+    throw new Error('--completion-intent requires managed publication in the code checkout');
   if (managed && (options.remote !== 'origin' || ![mainRef, stagingRef].includes(options.target)))
     throw new Error('Managed publication supports only origin main and origin integration');
   if (!acceptedHooksPath(repo, git(repo, ['config', '--get', 'core.hooksPath'])))
@@ -994,6 +1163,14 @@ export async function pushMain(repo, args) {
     authority(repo, window.value);
     const oldTip = await preflight(repo, window.value, control.signal);
     check();
+    let phaseTickets;
+    let preparedIntent;
+    if (options.completionIntent) {
+      if (oldTip === window.value.head)
+        throw new Error('Code HEAD is already on origin main; inspect its existing publication before retrying');
+      phaseTickets = await phaseTicketIds(repo, options, control.signal);
+      preparedIntent = await prepareCompletionIntent(repo, options, window.value.head, control.signal);
+    }
     let marker = null;
     if (publication) {
       const current = await publicationSnapshot(repo, window.value, control.signal);
@@ -1004,16 +1181,25 @@ export async function pushMain(repo, args) {
         throw new Error('Managed publication origin refs changed while gating; inspect the new base before publishing');
       if (oldTip === window.value.head) return window.value.head;
       const previous = current.refs[publicationRef];
+      let completion = {};
+      if (preparedIntent) {
+        check();
+        authority(repo, window.value);
+        assertSnapshot(repo, window.value);
+        completion = { completionIntent: await publishCompletionIntent(preparedIntent, control.signal) };
+      }
       marker = {
         previous,
+        ...completion,
         next: newPublicationMarker(repo, current.owner, previous, {
           target: options.target,
           head: window.value.head,
+          ...completion,
         }),
       };
     }
     check();
-    const phaseTickets = await phaseTicketIds(repo, options, control.signal);
+    phaseTickets ??= await phaseTicketIds(repo, options, control.signal);
     check();
     for (const ticket of phaseTickets) await editPhase(repo, options, ticket, 'integrating', control.signal);
     check();

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { integrationRecordPath, recordIntegration } from './integration-record.mjs';
+import { exactCoveringRun } from './ci-gate.mjs';
+import { completionPublicationMapping, integrationRecordPath, recordIntegration } from './integration-record.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
 const run = (program, args, cwd) =>
@@ -138,6 +139,131 @@ test('HS2-39D5YS records multiple source and shipping commits without duplicate 
         }),
       /qualified/,
     );
+  } finally {
+    f.dispose();
+  }
+});
+
+test('HS2-RZ7DB9 binds a publication marker to one immutable mapping and one exact CI run', () => {
+  const f = fixture();
+  try {
+    git(f.repo, 'switch', '-c', 'worker');
+    const source = commit(f.repo, 'work', 'reviewed worker tree\n');
+    git(f.repo, 'switch', 'main');
+    const head = commit(f.repo, 'work', 'shipping tree\n');
+    git(f.repo, 'push', 'origin', 'main');
+    const binding = {
+      intent: 'a'.repeat(40),
+      operation: '01ARZ3NDEKTSV4RRFFQ69G5FB0',
+      ticket: '@project-a/connection-a:01ARZ3NDEKTSV4RRFFQ69G5FB1',
+      source: [source],
+    };
+    const marker = { target: 'refs/heads/main', head, completionIntent: binding };
+    const { record } = recordIntegration({ project: f.repo, ...binding, shipping: [head] });
+    const { intent, mapping } = completionPublicationMapping(marker, record);
+    assert.equal(intent, binding.intent);
+    assert.deepEqual(mapping.shipping_commits, [head]);
+    assert.deepEqual(mapping.source_commits, [source]);
+    for (const mismatch of [
+      { ...binding, ticket: binding.ticket.replace('connection-a', 'connection-b') },
+      { ...binding, operation: '01ARZ3NDEKTSV4RRFFQ69G5FB2' },
+      { ...binding, source: [f.base] },
+    ])
+      assert.throws(() => completionPublicationMapping({ ...marker, completionIntent: mismatch }, record), /does not match/);
+    assert.throws(() => completionPublicationMapping({ ...marker, head: f.base }, record), /does not match/);
+    for (const malformed of [
+      { ...binding, intent: 'not-an-oid' },
+      { ...binding, ticket: '@project-a/connection-a:123' },
+      { ...binding, source: [source, source] },
+    ])
+      assert.throws(() => completionPublicationMapping({ ...marker, completionIntent: malformed }));
+
+    const covering = commit(f.repo, 'later', 'current CI tree\n');
+    const green = {
+      databaseId: 7,
+      headBranch: 'main',
+      headSha: covering,
+      conclusion: 'success',
+      status: 'completed',
+      workflowName: 'CI',
+      event: 'push',
+      createdAt: '2026-12-01T10:00:00Z',
+    };
+    const proof = (candidate, covers = head) => exactCoveringRun({
+      covers,
+      runId: green.databaseId,
+      run(binary, args) {
+        if (binary === 'git')
+          return spawnSync('git', args, { cwd: f.repo, env: withoutGitRepositoryEnv(process.env), encoding: 'utf8' });
+        assert.deepEqual([binary, ...args.slice(0, 3)], ['gh', 'run', 'view', '7']);
+        return { status: 0, stdout: JSON.stringify(candidate) };
+      },
+    });
+    assert.deepEqual(proof(green), { green, covers: 'covered' });
+    assert.equal(proof(green, source).covers, 'uncovered');
+    assert.equal(proof(green, 'f'.repeat(40)).covers, 'unknown');
+    for (const invalid of [{ conclusion: 'failure' }, { databaseId: 8 }, { headBranch: 'integration' }])
+      assert.deepEqual(proof({ ...green, ...invalid }), { green: null, covers: null });
+  } finally {
+    f.dispose();
+  }
+});
+
+test('HS2-RZ7DB9 checks the exact GitHub run owner before evaluating checked-out ancestry', () => {
+  const f = fixture();
+  try {
+    git(f.repo, 'switch', '-c', 'unrelated');
+    const unrelated = commit(f.repo, 'other', 'unrelated review\n');
+    git(f.repo, 'switch', 'main');
+    const publication = commit(f.repo, 'work', 'reviewed code\n');
+    const covering = commit(f.repo, 'next', 'covering main tree\n');
+    git(f.repo, 'push', 'origin', 'main');
+    const repository = { identity: 'github.com:4912', slug: 'synthetic-owner/synthetic-repo', checkout: f.repo };
+    const providerRun = {
+      id: 747,
+      repository: { id: 4912 },
+      run_attempt: 2,
+      name: 'CI',
+      path: '.github/workflows/ci.yml',
+      event: 'push',
+      head_branch: 'main',
+      head_sha: covering,
+      status: 'completed',
+      conclusion: 'success',
+      created_at: '2026-12-01T10:00:00Z',
+    };
+    const proof = (candidate, covers = publication, override = repository) => exactCoveringRun({
+      covers,
+      runId: providerRun.id,
+      repository: override,
+      run(binary, args, options) {
+        assert.equal(options.cwd, f.repo);
+        if (binary === 'git')
+          return spawnSync('git', args, { ...options, env: withoutGitRepositoryEnv(process.env), encoding: 'utf8' });
+        assert.deepEqual([binary, ...args], [
+          'gh', 'api', '--method', 'GET', '--hostname', 'github.com',
+          'repos/synthetic-owner/synthetic-repo/actions/runs/747',
+        ]);
+        assert.equal(Object.hasOwn(options.env, 'GH_REPO'), false);
+        return { status: 0, stdout: JSON.stringify(candidate) };
+      },
+    });
+    const accepted = proof(providerRun);
+    assert.equal(accepted.covers, 'covered');
+    assert.equal(accepted.green.attempt, 2);
+    assert.equal(accepted.green.databaseId, 747);
+    assert.equal(accepted.green.repositoryIdentity, repository.identity);
+    assert.equal(proof(providerRun, unrelated).covers, 'uncovered');
+    assert.equal(proof(providerRun, 'f'.repeat(40)).covers, 'unknown');
+    assert.throws(() => proof({ ...providerRun, repository: { id: 4913 } }), /different owning repository identity/);
+    assert.throws(() => proof({ ...providerRun, repository: undefined }), /different owning repository identity/);
+    assert.throws(() => proof(providerRun, publication, { ...repository, slug: 'unreviewed-route' }), /reviewed GitHub/);
+    assert.throws(() => proof(providerRun, publication, { ...repository, checkout: '.' }), /reviewed GitHub/);
+    for (const mismatch of [
+      { id: 748 }, { run_attempt: 0 }, { name: 'Platforms' }, { path: '.github/workflows/unrelated.yml' },
+      { event: 'pull_request' }, { head_branch: 'integration' }, { status: 'in_progress' }, { conclusion: 'failure' },
+    ])
+      assert.deepEqual(proof({ ...providerRun, ...mismatch }), { green: null, covers: null });
   } finally {
     f.dispose();
   }

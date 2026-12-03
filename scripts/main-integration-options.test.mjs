@@ -19,6 +19,23 @@ test('HS2-BND42N freezes one named remote and main target', () => {
   assert.deepEqual(parseMainPushArgs(['origin', 'main:refs/heads/main', '--porcelain']).gitFlags, ['--porcelain']);
 });
 
+test('HS2-RZ7DB9 completion intent requires one qualified serial main gate', () => {
+  const intent = ['--completion-intent', 'reviewed.json'];
+  const gate = ['--gate-arg', '--ticket', '--gate-arg', 'local:01M80000000000000000000000'];
+  assert.equal(parseMainPushArgs([]).completionIntent, null);
+  assert.equal(parseMainPushArgs([...intent, ...gate]).completionIntent, 'reviewed.json');
+  for (const args of [
+    intent,
+    [...intent, ...intent, ...gate],
+    [...intent, '--standalone', '--skip-tests'],
+    [...intent, '--gate-arg', '--smoke'],
+    [...intent, '--gate-arg', '--ticket', '--gate-arg', 'HS2-RZ7DB9'],
+    [...intent, ...gate, 'other'],
+    [...intent, ...gate, '--staged', '--integrator-id', 'owner', '--integrator-session', 'generation'],
+  ])
+    assert.throws(() => parseMainPushArgs(args), /--completion-intent/);
+});
+
 test('HS2-BND42N forwards only analyzed gate options and exact pool identity', () => {
   const parsed = parseMainPushArgs([
     '--integrator-id',

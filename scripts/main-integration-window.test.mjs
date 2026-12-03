@@ -21,10 +21,12 @@ import {
   acceptedHooksPath,
   gateDiagnostics,
   heartbeatTolerates,
+  inspectCompletionPublication,
   readWindow,
   selectedSourceStore,
   TransientGitError,
   verifyMainPush,
+  verifySerialCompletionPublication,
 } from './main-integration-window.mjs';
 
 const source = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,6 +75,8 @@ function fixture() {
     'scripts/push.sh',
     'scripts/main-integration-window.mjs',
     'scripts/main-integration-options.mjs',
+    'scripts/integration-record.mjs',
+    'scripts/ci-gate.mjs',
     'clients/web/scripts/repository-env.mjs',
     '.githooks/pre-commit',
     '.githooks/pre-push',
@@ -93,6 +97,8 @@ function fixture() {
       'scripts/push.sh',
       'scripts/main-integration-window.mjs',
       'scripts/main-integration-options.mjs',
+      'scripts/integration-record.mjs',
+      'scripts/ci-gate.mjs',
       'clients/web/scripts/repository-env.mjs',
       '.githooks/pre-commit',
       '.githooks/pre-push',
@@ -1546,6 +1552,297 @@ function independentClone(f) {
   run('git', ['config', 'core.hooksPath', '.githooks'], other, f.env);
   return other;
 }
+
+test('HS2-RZ7DB9 guarded main pairs one immutable intent and reuses it after a rejected code push', async () => {
+  const f = fixture();
+  try {
+    gated(f);
+    const base = remoteRef(f, 'refs/heads/main');
+    const store = resolve(f.root, 'tickets');
+    const ticketRemote = resolve(f.root, 'tickets.git');
+    const native = '01M80000000000000000000000';
+    const storeInstance = '01M80000000000000000000001';
+    const operation = '01M80000000000000000000002';
+    const qualified = `local:${native}`;
+    const ticketBranch = 'refs/heads/tickets';
+    const intentRef = `refs/hotsheet/completion-intents/${operation}`;
+    const claimRef = `refs/hotsheet/claims/${native}`;
+    const readTicketRef = (ref) => run('git', ['for-each-ref', '--format=%(objectname)', ref], ticketRemote, f.env);
+    mkdirSync(store);
+    run('git', ['init', '-b', 'tickets'], store, f.env);
+    run('git', ['config', 'user.name', 'Synthetic Ticket Owner'], store, f.env);
+    run('git', ['config', 'user.email', 'owner@invalid.example'], store, f.env);
+    put(resolve(store, 'hotsheet-store.json'), JSON.stringify({ instanceId: storeInstance, managedCompletion: 'cooperativeGit' }));
+    put(resolve(store, 'tickets/00', `${native}.md`), 'Synthetic ticket\n');
+    run('git', ['add', 'hotsheet-store.json', `tickets/00/${native}.md`], store, f.env);
+    run('git', ['commit', '-m', 'Synthetic ticket and policy'], store, f.env);
+    run('git', ['init', '--bare', '-b', 'tickets', ticketRemote], f.root, f.env);
+    run('git', ['remote', 'add', 'origin', ticketRemote], store, f.env);
+    run('git', ['push', 'origin', ticketBranch], store, f.env);
+    const ticketHead = readTicketRef(ticketBranch);
+    run('git', ['update-ref', claimRef, ticketHead], ticketRemote, f.env);
+
+    commit(f.repo, 'reviewed-code', f.env);
+    const codeHead = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+    const record = {
+      version: 1,
+      operation,
+      ticket: `@project/${qualified}`,
+      storeInstance,
+      ticketBranch,
+      codeRepository: 'github.com:123456',
+      codeHead,
+      source: [codeHead],
+    };
+    const reviewedFile = resolve(f.root, 'reviewed.json');
+    put(reviewedFile, JSON.stringify(record));
+    const provider = { provider: 'git', connection_id: 'local', locator: store };
+    const checkout = {
+      id: 'project',
+      root: f.repo,
+      sources: [provider],
+      store_instance_ids: { local: storeInstance },
+    };
+    const cli = resolve(f.root, 'bin/hotsheet-cli');
+    put(
+      cli,
+      [
+        '#!/bin/sh',
+        '[ "$HOTSHEET_NATIVE_SECRETS" = deny ] || exit 1',
+        'case "$1:$2:$3" in',
+        '  checkout:resolve:project) printf "%s" "$HS2_TEST_CHECKOUT"; exit ;;',
+        '  edit:"$HS2_TEST_NATIVE":-C) [ "$4" = "$HS2_TEST_STORE" ] && [ "$5" = "--started-phase" ]; exit ;;',
+        'esac',
+        '[ "$1" = "-C" ] && [ "$2" = "$HS2_TEST_STORE" ] || exit 1',
+        'case "$3" in',
+        '  providers) printf "%s" "$HS2_TEST_PROVIDER" ;;',
+        '  provider-get) [ "$4" = local ] && [ "$5" = "$HS2_TEST_NATIVE" ] || exit 1; printf "%s" "$HS2_TEST_TICKET" ;;',
+        '  *) exit 1 ;;',
+        'esac',
+        '',
+      ].join('\n'),
+      true,
+    );
+    const env = {
+      ...f.env,
+      HOTSHEET_MAIN_WINDOW_CLI: cli,
+      HS2_TEST_STORE: store,
+      HS2_TEST_NATIVE: native,
+      HS2_TEST_CHECKOUT: JSON.stringify(checkout),
+      HS2_TEST_PROVIDER: JSON.stringify([provider]),
+      HS2_TEST_TICKET: JSON.stringify({ connection_id: 'local', native_id: native, qualified_id: qualified }),
+    };
+    const args = [
+      '--standalone', '--source-store', store, '--completion-intent', reviewedFile,
+      '--gate-arg', '--ticket', '--gate-arg', qualified,
+    ];
+    assert.throws(() => gated(f, args, env), /requires managed publication/);
+    assert.equal(readTicketRef(intentRef), '');
+    managed(f.repo, env);
+    publication(f.repo, env, 'claim', 'unowned');
+    const owner = remoteRef(f, ownerRef);
+    assert.throws(
+      () => gated(f, args, { ...env, HS2_TEST_CHECKOUT: JSON.stringify({ ...checkout, unverified_store_sources: { local: store } }) }),
+      /reviewed local Git checkout and store/,
+    );
+    assert.equal(readTicketRef(intentRef), '');
+
+    const reject = resolve(f.remote, 'hooks/pre-receive');
+    put(reject, '#!/bin/sh\necho synthetic-code-receive-rejected >&2\nexit 1\n', true);
+    assert.throws(() => gated(f, args, env), /synthetic-code-receive-rejected/);
+    const intent = readTicketRef(intentRef);
+    assert.match(intent, /^[0-9a-f]{40}$/);
+    assert.deepEqual(JSON.parse(run('git', ['show', '-s', '--format=%B', intent], ticketRemote, env)), record);
+    assert.equal(readTicketRef(ticketBranch), ticketHead);
+    assert.equal(readTicketRef(claimRef), ticketHead);
+    assert.equal(remoteRef(f, 'refs/heads/main'), base);
+    assert.equal(remoteRef(f, ownerRef), owner);
+
+    rmSync(reject);
+    put(reviewedFile, JSON.stringify({ ...record, source: [base] }));
+    assert.throws(() => gated(f, args, env), /different immutable ticket completion intent/);
+    assert.equal(readTicketRef(intentRef), intent);
+    assert.equal(remoteRef(f, ownerRef), owner);
+
+    put(reviewedFile, JSON.stringify(record));
+    assert.equal(gated(f, args, env), `Confirmed remote main contains ${codeHead}`);
+    assert.equal(readTicketRef(intentRef), intent);
+    assert.equal(readTicketRef(ticketBranch), ticketHead);
+    assert.equal(readTicketRef(claimRef), ticketHead);
+    assert.equal(remoteRef(f, 'refs/heads/main'), codeHead);
+    const marker = remoteRef(f, ownerRef);
+    assert.notEqual(marker, owner);
+    const status = JSON.parse(publication(f.repo, env, 'status'));
+    assert.deepEqual(status.marker.publication.completionIntent, { intent, operation, ticket: record.ticket, source: [codeHead] });
+    const corroborated = await inspectCompletionPublication(f.repo, marker, record.ticket, {
+      ticketRepository: store,
+      ticketRemote: 'origin',
+      ticketBranch,
+      localTicket: record.ticket,
+      storeInstance,
+      codeRepository: record.codeRepository,
+    });
+    assert.equal(corroborated.intent, intent);
+    assert.throws(() => gated(f, args, env), /already on origin main/);
+    assert.equal(remoteRef(f, ownerRef), marker);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('HS2-RZ7DB9 reads an optional exact completion intent from a fetched code marker', () => {
+  const f = fixture();
+  try {
+    gated(f);
+    const other = independentClone(f);
+    for (const repo of [f.repo, other]) managed(repo, f.env);
+    publication(f.repo, f.env, 'claim', 'unowned');
+    const legacy = JSON.parse(publication(other, f.env, 'status'));
+    assert.equal(legacy.marker.publication, null);
+    const original = legacy.refs[ownerRef];
+    const head = remoteRef(f, 'refs/heads/main');
+    const emptyTree = run('git', ['show', '-s', '--format=%T', original], f.repo, f.env);
+    const appendFixtureMarker = (next, previous) => {
+      const marker = run('git', ['commit-tree', emptyTree, '-p', previous, '-m', JSON.stringify(next)], f.repo, f.env);
+      run('git', ['fetch', '--no-tags', f.repo, marker], f.remote, f.env);
+      run('git', ['update-ref', ownerRef, marker, previous], f.remote, f.env);
+      return marker;
+    };
+    const bound = {
+      ...legacy.marker,
+      publication: {
+        target: 'refs/heads/main',
+        head,
+        completionIntent: {
+          intent: 'a'.repeat(40),
+          operation: '01ARZ3NDEKTSV4RRFFQ69G5FB0',
+          ticket: '@project-a/connection-a:01ARZ3NDEKTSV4RRFFQ69G5FB1',
+          source: [head],
+        },
+      },
+    };
+    const actual = appendFixtureMarker(bound, original);
+    const read = JSON.parse(publication(other, f.env, 'status'));
+    assert.equal(read.refs[ownerRef], actual);
+    assert.deepEqual(read.marker, bound);
+    appendFixtureMarker({ ...bound, publication: { ...bound.publication, target: 'refs/heads/integration' } }, actual);
+    assert.throws(() => publication(other, f.env, 'status'), /Invalid managed completion publication intent/);
+    assert.equal(remoteRef(f, 'refs/heads/main'), head);
+  } finally {
+    f.dispose();
+  }
+});
+
+test('HS2-RZ7DB9 recovers the paired intent from two reviewed remotes after code owner handover', async () => {
+  const f = fixture();
+  try {
+    gated(f);
+    managed(f.repo, f.env);
+    publication(f.repo, f.env, 'claim', 'unowned');
+    const previous = JSON.parse(publication(f.repo, f.env, 'status'));
+    const before = previous.refs['refs/heads/main'];
+    const previousOwner = previous.refs[ownerRef];
+    commit(f.repo, 'reviewed-code', f.env);
+    const head = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+
+    const ticketRemote = resolve(f.root, 'ticket.git');
+    const ticketWriter = resolve(f.root, 'ticket-writer');
+    const ticketReader = resolve(f.root, 'ticket-reader');
+    run('git', ['init', '-q', '--bare', '-b', 'tickets', ticketRemote], f.root, f.env);
+    run('git', ['init', '-q', '-b', 'tickets', ticketWriter], f.root, f.env);
+    run('git', ['config', 'user.name', 'Synthetic Ticket Owner'], ticketWriter, f.env);
+    run('git', ['config', 'user.email', 'ticket@invalid.example'], ticketWriter, f.env);
+    run('git', ['remote', 'add', 'origin', ticketRemote], ticketWriter, f.env);
+    const ticketBranch = 'refs/heads/tickets';
+    const storeInstance = '01ARZ3NDEKTSV4RRFFQ69G5FA1';
+    const operation = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
+    const native = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
+    const initiatingTicket = `@first-project/first-connection:${native}`;
+    const selected = `@second-project/second-connection:${native}`;
+    const codeRepository = 'github.com:4912';
+    const ticketPath = `tickets/${native.slice(-2)}/${native}.md`;
+    put(resolve(ticketWriter, 'hotsheet-store.json'), JSON.stringify({ instanceId: storeInstance, managedCompletion: 'cooperativeGit' }));
+    put(resolve(ticketWriter, ticketPath), 'Synthetic ticket\n');
+    run('git', ['add', '--', 'hotsheet-store.json', ticketPath], ticketWriter, f.env);
+    run('git', ['commit', '-qm', 'Synthetic managed ticket branch'], ticketWriter, f.env);
+    const ticketHead = run('git', ['rev-parse', 'HEAD'], ticketWriter, f.env);
+    const emptyTicketTree = run('git', ['mktree'], ticketWriter, f.env, '');
+    const intentRef = `refs/hotsheet/completion-intents/${operation}`;
+    const intentRecord = { version: 1, operation, ticket: initiatingTicket, storeInstance, ticketBranch, codeRepository, codeHead: head, source: [head] };
+    const intent = run('git', ['commit-tree', emptyTicketTree, '-m', JSON.stringify(intentRecord)], ticketWriter, f.env);
+    run('git', ['push', '--atomic', 'origin', `HEAD:${ticketBranch}`, 'HEAD:refs/heads/another', `${intent}:${intentRef}`], ticketWriter, f.env);
+    run('git', ['clone', '-q', '--no-local', ticketRemote, ticketReader], f.root, f.env);
+
+    const markerRecord = {
+      ...previous.marker,
+      publication: {
+        target: 'refs/heads/main',
+        head,
+        completionIntent: { intent, operation, ticket: initiatingTicket, source: [head] },
+      },
+    };
+    const emptyCodeTree = run('git', ['show', '-s', '--format=%T', previousOwner], f.repo, f.env);
+    const marker = run('git', ['commit-tree', emptyCodeTree, '-p', previousOwner, '-m', JSON.stringify(markerRecord)], f.repo, f.env);
+    run('git', ['fetch', '--no-tags', f.repo, head, marker], f.remote, f.env);
+    // Seed the paired main and owner update on the disposable remote in one Git transaction.
+    run('git', ['update-ref', '--stdin'], f.remote, f.env,
+      `start\nupdate refs/heads/main ${head} ${before}\nupdate ${ownerRef} ${marker} ${previousOwner}\nprepare\ncommit\n`);
+
+    const other = independentClone(f);
+    managed(other, f.env);
+    publication(other, f.env, 'claim', marker);
+    const successor = remoteRef(f, ownerRef);
+    assert.notEqual(successor, marker);
+    const reviewed = { ticketRepository: ticketReader, ticketRemote: 'origin', ticketBranch, localTicket: selected, storeInstance, codeRepository };
+    const recovered = await inspectCompletionPublication(other, marker, selected, reviewed);
+    assert.equal(recovered.intent, intent);
+    assert.equal(recovered.codeMarker, marker);
+    assert.equal(recovered.ticketHead, ticketHead);
+    assert.equal(recovered.mapping.ticket.project_id, 'first-project');
+    assert.equal(recovered.mapping.ticket.native_id, native);
+
+    const gateReply = {
+      id: 747, repository: { id: 4912 }, run_attempt: 2, name: 'CI', path: '.github/workflows/ci.yml',
+      event: 'push', head_branch: 'main', head_sha: head, status: 'completed', conclusion: 'success',
+      created_at: '2026-12-01T10:00:00Z',
+    };
+    const verify = (reply) => verifySerialCompletionPublication({
+      repo: other, marker, selected, reviewed: { ...reviewed, codeSlug: 'synthetic-owner/synthetic-repo' }, runId: 747,
+      run(binary, args, options) {
+        if (binary === 'git') return spawnSync(binary, args, { ...options, env: f.env, encoding: 'utf8' });
+        assert.deepEqual([binary, ...args], [
+          'gh', 'api', '--method', 'GET', '--hostname', 'github.com',
+          'repos/synthetic-owner/synthetic-repo/actions/runs/747',
+        ]);
+        return { status: 0, stdout: JSON.stringify(reply) };
+      },
+    });
+    assert.deepEqual(await verify(gateReply), {
+      version: 1, operation, ticket: native, storeInstance, ticketBranch, ticketBase: ticketHead,
+      codeRepository, codeMarker: marker, codeHead: head, intent, gate: { runId: 747, attempt: 2, head },
+    });
+    await assert.rejects(verify({ ...gateReply, conclusion: 'failure' }), /does not cover the publication/);
+    await assert.rejects(verify({ ...gateReply, repository: { id: 4913 } }), /different owning repository identity/);
+    run('git', ['config', '--local', 'hotsheet.managedPublication', 'false'], other, f.env);
+    await assert.rejects(verify(gateReply), /not enabled in the reviewed code clone/);
+    managed(other, f.env);
+
+    await assert.rejects(inspectCompletionPublication(other, marker, initiatingTicket, reviewed), /reviewed local Git binding/);
+    await assert.rejects(inspectCompletionPublication(other, marker, selected, { ...reviewed, storeInstance: operation }), /reviewed local Git binding/);
+    for (const mismatch of [{ codeRepository: 'github.com:9012' }, { ticketBranch: 'refs/heads/another' }])
+      await assert.rejects(inspectCompletionPublication(other, marker, selected, { ...reviewed, ...mismatch }), /intent does not match/);
+    await assert.rejects(inspectCompletionPublication(other, head, selected, reviewed), /outside current code owner history/);
+    run('git', ['update-ref', intentRef, ticketHead, intent], ticketRemote, f.env);
+    await assert.rejects(inspectCompletionPublication(other, marker, selected, reviewed), /exact completion intent is missing/);
+    run('git', ['update-ref', '-d', intentRef, ticketHead], ticketRemote, f.env);
+    await assert.rejects(inspectCompletionPublication(other, marker, selected, reviewed), /exact completion intent is missing/);
+    assert.equal(remoteRef(f, ownerRef), successor);
+    assert.equal(remoteRef(f, 'refs/heads/main'), head);
+    assert.equal(run('git', ['rev-parse', ticketBranch], ticketRemote, f.env), ticketHead);
+  } finally {
+    f.dispose();
+  }
+});
 
 test('HS2-BZ36JS only one independent clone can claim an empty managed owner ref', { timeout: 60_000 }, async () => {
   const f = fixture();

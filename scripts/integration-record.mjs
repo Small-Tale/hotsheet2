@@ -5,11 +5,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
 const sha = /^[0-9a-f]{40}$/i;
 const refPart = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const operationPart = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const ulid = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 function git(project, args) {
   return execFileSync('git', args, { cwd: project, env: withoutGitRepositoryEnv(process.env), encoding: 'utf8', timeout: 120_000 }).trim();
@@ -31,11 +33,94 @@ export function integrationRecordPath(project, ticket, operation) {
 }
 
 function uniqueCommits(values, label) {
-  if (!values?.length || !values.every((value) => sha.test(value)))
+  if (!Array.isArray(values) || !values.length || !values.every((value) => typeof value === 'string' && sha.test(value)))
     throw new Error(`${label} needs one or more full commit SHAs`);
   const commits = [...new Set(values.map((value) => value.toLowerCase()))];
   if (commits.length !== values.length) throw new Error(`${label} contains a duplicate SHA`);
   return commits;
+}
+
+function normalizedMapping({ ticket, operation, remote, branch, source, shipping }) {
+  const identity = qualifiedTicket(ticket);
+  if (!operationPart.test(operation ?? '')) throw new Error('Operation needs a stable id');
+  if (!refPart.test(remote) || !refPart.test(branch)) throw new Error('Use a named remote and branch');
+  return {
+    version: 1,
+    ticket: identity,
+    operation,
+    remote,
+    branch,
+    source_commits: uniqueCommits(source, 'Source'),
+    shipping_commits: uniqueCommits(shipping, 'Shipping'),
+  };
+}
+
+function completionMapping({ ticket, operation, source }, head) {
+  if (typeof operation !== 'string' || !ulid.test(operation))
+    throw new Error('Invalid managed completion publication intent');
+  const mapping = normalizedMapping({ ticket, operation, remote: 'origin', branch: 'main', source, shipping: [head] });
+  if (!ulid.test(mapping.ticket.native_id)) throw new Error('Managed completion requires a canonical Git ticket id');
+  return mapping;
+}
+
+export function completionIntentRecord({ operation, ticket, storeInstance, ticketBranch, codeRepository, source }, head) {
+  const mapping = completionMapping({ operation, ticket, source }, head);
+  if (
+    typeof storeInstance !== 'string' ||
+    !ulid.test(storeInstance) ||
+    typeof ticketBranch !== 'string' ||
+    !ticketBranch.startsWith('refs/heads/') ||
+    typeof codeRepository !== 'string' ||
+    !/^[a-z0-9][a-z0-9.-]{0,62}:[1-9][0-9]{0,19}$/.test(codeRepository)
+  )
+    throw new Error('Invalid managed completion Git binding');
+  return {
+    version: 1,
+    operation,
+    ticket,
+    storeInstance,
+    ticketBranch,
+    codeRepository,
+    codeHead: mapping.shipping_commits[0],
+    source: mapping.source_commits,
+  };
+}
+
+/** Recover the expected mapping from an opt-in main marker. The caller still verifies the
+ * prepared intent on the canonical ticket remote and the marker on the reviewed code remote. */
+export function completionPublicationMapping(publication, integrationRecord, crossHost) {
+  const binding = publication?.completionIntent;
+  if (
+    publication?.target !== 'refs/heads/main' ||
+    !binding ||
+    Object.keys(binding).length !== 4 ||
+    typeof binding.intent !== 'string' ||
+    !sha.test(binding.intent)
+  )
+    throw new Error('Invalid managed completion publication intent');
+  const mapping = completionMapping(binding, publication.head);
+  if (integrationRecord !== undefined) {
+    if (!integrationRecord || typeof integrationRecord !== 'object')
+      throw new Error('Invalid managed completion integration record');
+    const { remote_tip: _tip, recorded_at: _at, ...recordedMapping } = integrationRecord;
+    if (!isDeepStrictEqual(recordedMapping, mapping))
+      throw new Error('Managed completion publication does not match the recorded integration mapping');
+  }
+  if (crossHost) {
+    const { selected, reviewed, record, metadata } = crossHost;
+    const local = qualifiedTicket(selected);
+    if (
+      selected !== reviewed.localTicket ||
+      local.native_id !== mapping.ticket.native_id ||
+      metadata?.instanceId !== reviewed.storeInstance ||
+      metadata?.managedCompletion !== 'cooperativeGit'
+    )
+      throw new Error('Managed completion does not match the reviewed local Git binding');
+    const { storeInstance, ticketBranch, codeRepository } = reviewed;
+    const expected = completionIntentRecord({ ...binding, storeInstance, ticketBranch, codeRepository }, publication.head);
+    if (!isDeepStrictEqual(record, expected)) throw new Error('Managed completion intent does not match its paired publication');
+  }
+  return { intent: binding.intent.toLowerCase(), mapping };
 }
 
 export function recordIntegration({
@@ -48,10 +133,8 @@ export function recordIntegration({
   branch = 'main',
 }) {
   project = resolve(project);
-  const identity = qualifiedTicket(ticket);
-  if (!refPart.test(remote) || !refPart.test(branch)) throw new Error('Use a named remote and branch');
-  const sourceCommits = uniqueCommits(source, 'Source');
-  const shippingCommits = uniqueCommits(shipping, 'Shipping');
+  const stable = normalizedMapping({ ticket, operation, remote, branch, source, shipping });
+  const { source_commits: sourceCommits, shipping_commits: shippingCommits } = stable;
   for (const commit of [...sourceCommits, ...shippingCommits]) git(project, ['cat-file', '-e', `${commit}^{commit}`]);
   const remoteLine = git(project, ['ls-remote', '--exit-code', remote, `refs/heads/${branch}`]);
   const [remoteSha, remoteRef, extra] = remoteLine.split(/\s+/);
@@ -71,15 +154,6 @@ export function recordIntegration({
     }
   }
   const path = integrationRecordPath(project, ticket, operation);
-  const stable = {
-    version: 1,
-    ticket: identity,
-    operation,
-    remote,
-    branch,
-    source_commits: sourceCommits,
-    shipping_commits: shippingCommits,
-  };
   const retainSources = () => {
     // Keep source objects outside refs/heads before cleanup can see the ledger.
     for (const commit of sourceCommits)

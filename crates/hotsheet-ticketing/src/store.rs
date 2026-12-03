@@ -32,7 +32,7 @@ pub const STORE_SCHEMA_VERSION: u32 = 3;
 const GUARDED_STORE_SCHEMA_V2: &str = "hotsheet/v2-guarded-tickets";
 const GUARDED_STORE_SCHEMA_V3: &str = "hotsheet/v3-random-suffix-shards";
 const SHARD_ID_PREFIX_2: &str = "id-prefix-2";
-const SHARD_ID_SUFFIX_2: &str = "id-suffix-2";
+pub(crate) const SHARD_ID_SUFFIX_2: &str = "id-suffix-2";
 const FINDER_METADATA_FILE: &str = ".DS_Store";
 pub(crate) const NOTE_MUTATION_LOCK_FILE: &str = ".hotsheet-note-mutation.lock";
 /// The lasting sibling lock every provider-configuration writer takes beside the store's
@@ -156,6 +156,13 @@ struct MarkupChange {
 /// relies on the CLI default (HS2-WCF6NY). It matches HS1's slugs.
 pub const DEFAULT_TICKET_PREFIX: &str = "HS";
 
+/// A Git ticket store whose compatible writers require canonical serial completion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ManagedCompletionMode {
+    CooperativeGit,
+}
+
 /// Store metadata (`hotsheet-store.json`, `docs/02` §2.3). camelCase on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -173,6 +180,9 @@ pub struct StoreMetadata {
     /// until a linked checkout migrates the store under its registry lock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance_id: Option<String>,
+    /// Explicit store-owned policy. A missing value retains ordinary completion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_completion: Option<ManagedCompletionMode>,
 }
 
 fn serialize_store_schema<S: Serializer>(version: &u32, serializer: S) -> Result<S::Ok, S::Error> {
@@ -227,6 +237,7 @@ impl StoreMetadata {
             id_strategy: "ulid".to_string(),
             shard: SHARD_ID_SUFFIX_2.to_string(),
             instance_id: Some(Ulid::new().to_string()),
+            managed_completion: None,
         }
     }
 
@@ -253,6 +264,10 @@ pub enum StoreError {
     InvalidAnnotations(&'static str),
     #[error("{0}")]
     InvalidFeedbackResponse(&'static str),
+    #[error(
+        "{MANAGED_COMPLETION_REQUIRED}: {slug} requires verified serial completion on its canonical Git store"
+    )]
+    ManagedCompletionRequired { slug: String },
     /// HS2-K6KG1T: a started phase was requested for a ticket that is not Started.
     #[error(
         "{slug} is {status}, not Started, so it has no started phase. Set the status to started in the same edit, or claim it, which starts it."
@@ -333,6 +348,9 @@ pub enum StoreError {
     #[error("feedback_draft is local-only and cannot replace a persisted note kind")]
     InvalidNoteKindEdit,
 }
+
+/// Stable refusal for ordinary writes to a managed store's completion state.
+pub const MANAGED_COMPLETION_REQUIRED: &str = "managed_completion_required";
 
 impl StoreError {
     /// Match an underlying filesystem kind regardless of whether the error has
@@ -459,6 +477,9 @@ impl FsStore {
             existing.validate_instance_id()?;
             if existing.instance_id.is_some() {
                 meta.instance_id = existing.instance_id;
+            }
+            if existing.managed_completion.is_some() {
+                meta.managed_completion = existing.managed_completion;
             }
         }
         meta.instance_id

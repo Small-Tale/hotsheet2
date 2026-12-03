@@ -7,6 +7,395 @@ use hotsheet_model::{StartedPhase, Ticket, Timestamp, to_file_string};
 const BRANCH: &str = "refs/heads/main";
 const EXPIRY: u64 = 20_000;
 
+#[test]
+fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receipt() {
+    use crate::actor::{self, MutationActor};
+    use crate::checkouts::CheckoutRegistry;
+    use crate::claim_gate::{HolderKey, TicketGate, attempt_id};
+    use crate::gitref_cas::millis;
+    use crate::ops::{self, NewTicket, NoteMetadataInput, TicketPatch};
+    use crate::orchestration::OfflinePolicy;
+    use crate::{FsStore, ManagedCompletionMode, STORE_METADATA_FILE, StoreMetadata};
+    use hotsheet_model::{Confidence, NoteKind, ProjectTicketRef};
+
+    let root = tempfile::tempdir().unwrap();
+    let bare = root.path().join("tickets.git");
+    let owner = root.path().join("owner");
+    let code = root.path().join("code");
+    command(
+        root.path(),
+        &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()],
+    );
+    command(
+        root.path(),
+        &["init", "-q", "-b", "main", owner.to_str().unwrap()],
+    );
+    command(root.path(), &["init", "-q", code.to_str().unwrap()]);
+    command(&owner, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    let mut metadata = StoreMetadata::new("HS");
+    metadata.managed_completion = Some(ManagedCompletionMode::CooperativeGit);
+    let store = FsStore::init(&owner, &metadata)
+        .unwrap()
+        .with_deferred_push();
+    command(&owner, &["add", "--", STORE_METADATA_FILE]);
+    commit(&owner, "managed policy");
+
+    let at = Timestamp::new("2026-01-01T00:00:00Z");
+    let expires = at.plus_minutes(30);
+    let finish_at = at.plus_minutes(1);
+    let id = Ulid::new();
+    ops::create(
+        &store,
+        id,
+        "HS",
+        at.clone(),
+        NewTicket {
+            title: "Synthetic result".into(),
+            up_next: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let claimed = ops::claim(&store, &id, &at, expires.clone(), "worker", None).unwrap();
+    let attempt = attempt_id(&claimed, "worker").unwrap();
+    ops::update(
+        &store,
+        &id,
+        at.clone(),
+        TicketPatch {
+            started_phase: Some(Some(StartedPhase::FinalTesting)),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let gate = |repository| TicketGate {
+        configuration: "synthetic".into(),
+        cas: GitRefCas::new(repository, "origin"),
+        offline: OfflinePolicy::FailClosed,
+        holder: HolderKey::Plain,
+    };
+    let a = gate(owner.clone());
+    let claim_ref = GitRefCas::ticket_ref(&id);
+    assert!(matches!(
+        a.cas
+            .acquire(
+                &claim_ref,
+                RefMarker::new(
+                    "worker",
+                    &attempt.to_string(),
+                    millis(&at),
+                    millis(&expires)
+                ),
+                millis(&at)
+            )
+            .unwrap(),
+        Acquired::Won(_)
+    ));
+    command(&owner, &["push", "-q", "-u", "origin", "main"]);
+    let register = |file, store| {
+        CheckoutRegistry::new(root.path().join(file))
+            .register(&code, None, None, vec![store])
+            .unwrap()
+    };
+    let qualified = |checkout: &crate::checkouts::Checkout| ProjectTicketRef {
+        project_id: checkout.id.clone(),
+        connection_id: checkout.sources[0].connection_id.clone(),
+        native_id: id.to_string(),
+    };
+    let original_checkout = register("original.json", owner.clone());
+    let original_ticket = qualified(&original_checkout);
+    let serial = SerialCompletion::bind(&original_checkout, &original_ticket, &a, BRANCH).unwrap();
+    let mut wrong = original_ticket.clone();
+    wrong.project_id.push_str("-other");
+    assert!(matches!(
+        SerialCompletion::bind(&original_checkout, &wrong, &a, BRANCH),
+        Err(SerialCompletionError::Binding)
+    ));
+    let actor = MutationActor::parse("ai", Some("synthetic-integrator".into())).unwrap();
+    assert!(matches!(
+        serial.prepare("worker", &actor, &finish_at),
+        Err(SerialCompletionError::Confidence(_))
+    ));
+    let result_note = Ulid::new();
+    ops::add_note_with_metadata(
+        &store,
+        &id,
+        result_note,
+        at.clone(),
+        NoteKind::Regular,
+        NoteMetadataInput {
+            kind_explicit: true,
+            confidence: Some(Confidence::new(90).unwrap()),
+            actor: actor::note_actor(Some(&actor)),
+            ..Default::default()
+        },
+        "synthetic result".into(),
+    )
+    .unwrap();
+    command(&owner, &["push", "-q", "origin", "main"]);
+
+    let before_head = command(&owner, &["rev-parse", "HEAD"]);
+    let before_index = std::fs::read(owner.join(".git/index")).unwrap();
+    let ticket_path = store.ticket_path(&id);
+    let before_file = std::fs::read(&ticket_path).unwrap();
+    let before_ref = a.cas.read(&claim_ref).unwrap().unwrap().0;
+    assert!(matches!(
+        serial.prepare("another-worker", &actor, &finish_at),
+        Err(SerialCompletionError::Completion(
+            CompletionError::ClaimChanged
+        ))
+    ));
+    let candidate = serial.prepare("worker", &actor, &finish_at).unwrap();
+    assert_eq!(
+        serial.prepare("worker", &actor, &finish_at).unwrap(),
+        candidate
+    );
+    assert_eq!(candidate.branch_base, before_head);
+    assert_eq!(candidate.claim, before_ref);
+    assert_eq!(std::fs::read(&ticket_path).unwrap(), before_file);
+    assert_eq!(
+        std::fs::read(owner.join(".git/index")).unwrap(),
+        before_index
+    );
+    assert_eq!(command(&owner, &["rev-parse", "HEAD"]), before_head);
+    assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
+    let path = ticket_path.strip_prefix(&owner).unwrap().to_str().unwrap();
+    let prepared = parse_file(&command(
+        &owner,
+        &["show", &format!("{}:{path}", candidate.completed_ticket)],
+    ))
+    .unwrap();
+    assert_eq!(prepared.status, Status::Completed);
+    assert_eq!(prepared.completed_at.as_ref(), Some(&finish_at));
+    assert_eq!(
+        ops::latest_confidence(&prepared),
+        Some(Confidence::new(90).unwrap())
+    );
+    assert!(prepared.notes.iter().any(|note| note.id == result_note));
+    assert!(prepared.claimed_by.is_none());
+    assert!(!prepared.up_next);
+    assert_eq!(
+        prepared.claim_history.last().unwrap().kind,
+        hotsheet_model::ClaimEventKind::Release
+    );
+
+    let publication = CompletionStore::new(&a.cas, BRANCH).unwrap();
+    let authority = Ulid::new();
+    let pending = publication.prepare_owner(authority, None).unwrap();
+    publication.activate_owner(authority, &pending).unwrap();
+    let operation = Ulid::new();
+    let code_remote = root.path().join("code.git");
+    command(
+        root.path(),
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            code_remote.to_str().unwrap(),
+        ],
+    );
+    command(
+        &code,
+        &["remote", "add", "origin", code_remote.to_str().unwrap()],
+    );
+    write_fixture(&code, "seed", "Synthetic reviewed code\n");
+    let code_head = commit(&code, "reviewed code");
+    let code_repository = "github.com:4912";
+    let store_instance = metadata.instance_id.unwrap();
+    let intent = publication
+        .marker(
+            &serde_json::json!({
+                "version": 1, "operation": operation, "ticket": original_ticket.qualified(),
+                "storeInstance": store_instance, "ticketBranch": BRANCH,
+                "codeRepository": code_repository, "codeHead": code_head, "source": [&code_head]
+            }),
+            &[],
+        )
+        .unwrap();
+    command(
+        &owner,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{intent}:refs/hotsheet/completion-intents/{operation}"),
+        ],
+    );
+    let code_marker = marker_commit(
+        &code,
+        &serde_json::json!({
+            "version": 1,
+            "owner": "11111111-2222-4333-8444-555555555555",
+            "generation": "66666666-7777-4888-8999-000000000000",
+            "publication": { "target": BRANCH, "head": code_head,
+                "completionIntent": { "intent": intent, "operation": operation,
+                    "ticket": original_ticket.qualified(), "source": [&code_head] } }
+        }),
+        &[],
+    )
+    .unwrap();
+    command(
+        &code,
+        &[
+            "push",
+            "-q",
+            "--atomic",
+            "origin",
+            &format!("{code_head}:{BRANCH}"),
+            &format!("{code_marker}:refs/hotsheet/integration-owner"),
+        ],
+    );
+    let execution = SerialExecution {
+        operation,
+        owner: authority,
+        code_repository,
+        code_marker: &code_marker,
+        run_id: 747,
+        worker: "worker",
+        actor: &actor,
+    };
+    let verified: PublicationEvidence = serde_json::from_value(serde_json::json!({
+        "version": 1, "operation": operation, "ticket": id,
+        "storeInstance": store_instance, "ticketBranch": BRANCH, "ticketBase": before_head,
+        "codeRepository": code_repository, "codeMarker": code_marker, "codeHead": code_head,
+        "intent": intent, "gate": { "runId": 747, "attempt": 2, "head": code_head }
+    }))
+    .unwrap();
+    let clock = || finish_at.clone();
+    assert!(matches!(
+        serial.finalize_verified(&execution, || Err(SerialCompletionError::Evidence), clock),
+        Err(SerialCompletionError::Evidence)
+    ));
+    assert!(matches!(
+        serial.finalize_verified(
+            &execution,
+            || {
+                let mut wrong = verified.clone();
+                wrong.ticket_base = "f".repeat(40);
+                Ok(wrong)
+            },
+            clock
+        ),
+        Err(SerialCompletionError::Evidence)
+    ));
+    assert_eq!(a.cas.read(&claim_ref).unwrap().unwrap().0, before_ref);
+    assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = bare.join("hooks/pre-receive");
+        std::fs::write(&hook, "#!/bin/sh\nwhile read -r old new ref; do\n  [ \"$ref\" != refs/heads/main ] || exit 1\ndone\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(matches!(
+            serial.finalize_verified(&execution, || Ok(verified.clone()), clock),
+            Err(SerialCompletionError::Completion(
+                CompletionError::RemoteUnconfirmed
+            ))
+        ));
+        assert!(
+            publication
+                .reservation(&reservation_ref(operation))
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
+        assert!(matches!(
+            serial.finalize_verified(
+                &execution,
+                || {
+                    let mut changed_attempt = verified.clone();
+                    changed_attempt.gate.attempt += 1;
+                    Ok(changed_attempt)
+                },
+                clock
+            ),
+            Err(SerialCompletionError::Completion(
+                CompletionError::OperationConflict
+            ))
+        ));
+        std::fs::remove_file(hook).unwrap();
+    }
+    let result = serial
+        .finalize_verified(&execution, || Ok(verified.clone()), clock)
+        .unwrap();
+    let ReceiptCycle::Current(receipt) = result.cycle else {
+        panic!("expected current canonical cycle");
+    };
+    assert_eq!(result.publication, verified);
+    assert_eq!(receipt.request.completed_ticket, candidate.completed_ticket);
+    assert_eq!(a.cas.read(&claim_ref).unwrap(), None);
+
+    let successor = root.path().join("successor");
+    command(
+        root.path(),
+        &[
+            "clone",
+            "-q",
+            "--no-local",
+            bare.to_str().unwrap(),
+            "successor",
+        ],
+    );
+    let b = gate(successor.clone());
+    let second_checkout = register("successor.json", successor.clone());
+    let second_ticket = qualified(&second_checkout);
+    let recovered = SerialCompletion::bind(&second_checkout, &second_ticket, &b, BRANCH).unwrap();
+    assert_eq!(
+        recovered
+            .finalize_verified(
+                &execution,
+                || panic!("recovery should read the durable proof"),
+                clock
+            )
+            .unwrap(),
+        VerifiedCompletion {
+            cycle: ReceiptCycle::Current(receipt.clone()),
+            publication: verified.clone()
+        }
+    );
+    let wrong_run = SerialExecution {
+        run_id: 748,
+        ..execution
+    };
+    assert!(matches!(
+        recovered.recover_verified(&wrong_run),
+        Err(SerialCompletionError::Evidence)
+    ));
+    assert_eq!(
+        command(&bare, &["rev-parse", BRANCH]),
+        receipt.request.completed_ticket
+    );
+    let b_store = FsStore::open(&successor).unwrap().with_deferred_push();
+    for (status, current) in [(Status::Verified, true), (Status::Started, false)] {
+        ops::update(
+            &b_store,
+            &id,
+            at.plus_minutes(2),
+            TicketPatch {
+                status: Some(status),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        command(&successor, &["push", "-q", "origin", "main"]);
+        let expected = if current {
+            ReceiptCycle::Current(receipt.clone())
+        } else {
+            ReceiptCycle::Historical(receipt.clone())
+        };
+        assert_eq!(
+            recovered.recover_verified(&execution).unwrap(),
+            Some(VerifiedCompletion {
+                cycle: expected,
+                publication: verified.clone()
+            })
+        );
+    }
+    assert_eq!(publication.receipt(operation).unwrap(), Some(receipt));
+}
+
 struct Fixture {
     _root: tempfile::TempDir,
     remote: PathBuf,

@@ -143,10 +143,10 @@ pub use settings::{
 pub use slash_path::slash_path;
 pub use store::{
     AtomicAttachment, AttachmentNameRepairReport, AttachmentRename, CorruptTicket,
-    DEFAULT_TICKET_PREFIX, FsStore, RefusedAttachmentTicket, RepairedAttachmentTicket,
-    RepairedPayload, STORE_METADATA_FILE, STORE_SCHEMA_VERSION, StoreError, StoreListing,
-    StoreMetadata, flush_background_commits, normalize_ticket_prefix, recover_ticket_identity,
-    take_headless_published_stores,
+    DEFAULT_TICKET_PREFIX, FsStore, MANAGED_COMPLETION_REQUIRED, ManagedCompletionMode,
+    RefusedAttachmentTicket, RepairedAttachmentTicket, RepairedPayload, STORE_METADATA_FILE,
+    STORE_SCHEMA_VERSION, StoreError, StoreListing, StoreMetadata, flush_background_commits,
+    normalize_ticket_prefix, recover_ticket_identity, take_headless_published_stores,
 };
 pub use sync::{SyncReport, sync_once};
 pub use sync_health::{SyncHealth, SyncState};

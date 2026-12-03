@@ -146,6 +146,10 @@ fn unsafe_attachment_filename(e: &StoreError) -> bool {
 
 impl From<StoreError> for ApiError {
     fn from(e: StoreError) -> Self {
+        if matches!(e, StoreError::ManagedCompletionRequired { .. }) {
+            return ApiError::new(StatusCode::CONFLICT, e.to_string())
+                .with_code(hotsheet_ticketing::MANAGED_COMPLETION_REQUIRED);
+        }
         if unsafe_attachment_filename(&e) {
             return ApiError::new(
                 StatusCode::CONFLICT,

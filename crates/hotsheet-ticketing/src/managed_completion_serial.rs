@@ -1,0 +1,429 @@
+//! Ticket-side preparation for managed serial completion. Publication evidence is
+//! resolved by the eventual serial adapter before it can reserve or finalize.
+
+use std::path::Path;
+
+use hotsheet_model::{
+    ProjectTicketRef, StartedPhase, Status, Ticket, Timestamp, Ulid, to_file_string,
+};
+use hotsheet_sync::paths::canonicalize;
+use serde::{Deserialize, Serialize};
+
+use super::{
+    CompletionError, CompletionReceipt, CompletionRequest, CompletionStore, reservation_ref,
+    valid_oid,
+};
+use crate::actor::{self, MutationActor};
+use crate::checkouts::Checkout;
+use crate::claim_gate::{TicketGate, attempt_id};
+use crate::distclaim::git_stdin;
+use crate::gitref_cas::{GitRefCas, millis};
+use crate::store::SHARD_ID_SUFFIX_2;
+use crate::{ManagedCompletionMode, STORE_METADATA_FILE, STORE_SCHEMA_VERSION, StoreMetadata, ops};
+
+#[derive(Debug, thiserror::Error)]
+pub enum SerialCompletionError {
+    #[error(
+        "managed completion requires the exact registered canonical Git store and shared claim gate"
+    )]
+    Binding,
+    #[error(transparent)]
+    Completion(#[from] CompletionError),
+    #[error(transparent)]
+    Confidence(#[from] actor::RuleViolation),
+    #[error(
+        "the verified publication does not match the reviewed operation, source, and canonical ticket branch"
+    )]
+    Evidence,
+}
+
+/// Candidate Git objects only. These values do not prove reviewed code publication or CI.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PreparedTicketCommit {
+    pub ticket: Ulid,
+    pub branch_base: String,
+    pub completed_ticket: String,
+    pub claim: String,
+}
+
+/// A durable receipt can remain valid history after the canonical ticket reopens.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReceiptCycle {
+    Current(CompletionReceipt),
+    Historical(CompletionReceipt),
+}
+
+/// Identifier-only result of the trusted reviewed code and CI verifier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PublicationEvidence {
+    pub version: u8,
+    pub operation: Ulid,
+    pub ticket: Ulid,
+    pub store_instance: String,
+    pub ticket_branch: String,
+    pub ticket_base: String,
+    pub code_repository: String,
+    pub code_marker: String,
+    pub code_head: String,
+    pub intent: String,
+    pub gate: PublicationRun,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PublicationRun {
+    pub run_id: u64,
+    pub attempt: u32,
+    pub head: String,
+}
+
+/// Exact operation the reviewed operator is finalizing. The callback provides the
+/// verified publication; untrusted request fields alone are never evidence.
+pub struct SerialExecution<'a> {
+    pub owner: Ulid,
+    pub operation: Ulid,
+    pub code_repository: &'a str,
+    pub code_marker: &'a str,
+    pub run_id: u64,
+    pub worker: &'a str,
+    pub actor: &'a MutationActor,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct VerifiedCompletion {
+    pub cycle: ReceiptCycle,
+    pub publication: PublicationEvidence,
+}
+
+/// A ticket selected by exact identity from a reviewed checkout registration.
+pub struct SerialCompletion<'a> {
+    store: CompletionStore<'a>,
+    gate: &'a TicketGate,
+    ticket: Ulid,
+    store_identity: &'a str,
+}
+
+impl<'a> SerialCompletion<'a> {
+    pub fn bind(
+        checkout: &'a Checkout,
+        qualified: &ProjectTicketRef,
+        gate: &'a TicketGate,
+        branch: &'a str,
+    ) -> Result<Self, SerialCompletionError> {
+        let binding = || SerialCompletionError::Binding;
+        let source = checkout
+            .source(&qualified.connection_id)
+            .ok_or_else(binding)?;
+        let store_identity = checkout
+            .store_instance_ids
+            .get(&qualified.connection_id)
+            .ok_or_else(binding)?;
+        let ticket = Ulid::from_string(&qualified.native_id).map_err(|_| binding())?;
+        if checkout.id != qualified.project_id
+            || qualified.native_id != ticket.to_string()
+            || source.provider != "git"
+            || checkout
+                .unverified_store_sources
+                .contains_key(&qualified.connection_id)
+            || canonicalize(Path::new(&source.locator)).map_err(|_| binding())?
+                != canonicalize(gate.cas.repository()).map_err(|_| binding())?
+        {
+            return Err(binding());
+        }
+        Ok(Self {
+            store: CompletionStore::new(&gate.cas, branch)?,
+            gate,
+            ticket,
+            store_identity,
+        })
+    }
+
+    /// One controlled serial execution for an already reviewed operation. The caller
+    /// supplies a trusted verifier, never a caller-provided assertion. This seam is not
+    /// an independently callable CLI command.
+    pub fn finalize_verified(
+        &self,
+        operation: &SerialExecution<'_>,
+        verify: impl FnOnce() -> Result<PublicationEvidence, SerialCompletionError>,
+        clock: impl Fn() -> Timestamp,
+    ) -> Result<VerifiedCompletion, SerialCompletionError> {
+        if let Some(recovered) = self.recover_verified(operation)? {
+            return Ok(recovered);
+        }
+        let publication = verify()?;
+        self.check_publication(operation, &publication)?;
+        let reservation = reservation_ref(operation.operation);
+        let request = if let Some((anchor, recorded)) = self.store.reservation(&reservation)? {
+            let request = recorded.request;
+            if request.owner != operation.owner
+                || request.ticket != self.ticket
+                || request.branch_base != publication.ticket_base
+                || self
+                    .store
+                    .ticket_at(&request.branch_base, &self.path())?
+                    .claimed_by
+                    .as_deref()
+                    != Some(operation.worker)
+                || self.retained_publication(&request, &anchor)? != publication
+            {
+                return Err(CompletionError::OperationConflict.into());
+            }
+            request
+        } else {
+            let prepared = self.prepare(operation.worker, operation.actor, &clock())?;
+            if prepared.branch_base != publication.ticket_base {
+                return Err(SerialCompletionError::Evidence);
+            }
+            CompletionRequest {
+                operation: operation.operation,
+                owner: operation.owner,
+                ticket: self.ticket,
+                branch_base: prepared.branch_base,
+                completed_ticket: prepared.completed_ticket,
+                claim: prepared.claim,
+                publication: self.store.marker(&publication, &[])?,
+            }
+        };
+        self.store
+            .reserve_inner(&request, || millis(&clock()), true)?;
+        self.store.finalize(operation.owner, operation.operation)?;
+        self.recover_verified(operation)?
+            .ok_or(CompletionError::RemoteUnconfirmed.into())
+    }
+
+    /// Resolve the retained proof and current ticket cycle through the canonical receipt.
+    /// No local integration ledger or second terminal write is needed after a lost reply.
+    pub fn recover_verified(
+        &self,
+        operation: &SerialExecution<'_>,
+    ) -> Result<Option<VerifiedCompletion>, SerialCompletionError> {
+        let Some(cycle) = self.recover(operation.operation)? else {
+            return Ok(None);
+        };
+        let receipt = match &cycle {
+            ReceiptCycle::Current(receipt) | ReceiptCycle::Historical(receipt) => receipt,
+        };
+        let publication =
+            self.retained_publication(&receipt.request, &receipt.reservation_marker)?;
+        self.check_publication(operation, &publication)?;
+        if publication.ticket_base != receipt.request.branch_base {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(Some(VerifiedCompletion { cycle, publication }))
+    }
+
+    fn check_publication(
+        &self,
+        operation: &SerialExecution<'_>,
+        evidence: &PublicationEvidence,
+    ) -> Result<(), SerialCompletionError> {
+        if evidence.version != 1
+            || evidence.operation != operation.operation
+            || evidence.ticket != self.ticket
+            || evidence.store_instance != self.store_identity
+            || evidence.ticket_branch != self.store.branch
+            || evidence.code_repository != operation.code_repository
+            || evidence.code_repository.is_empty()
+            || evidence.code_marker != operation.code_marker
+            || evidence.gate.run_id != operation.run_id
+            || evidence.gate.run_id == 0
+            || evidence.gate.attempt == 0
+            || [
+                &evidence.ticket_base,
+                &evidence.code_marker,
+                &evidence.code_head,
+                &evidence.intent,
+                &evidence.gate.head,
+            ]
+            .into_iter()
+            .any(|oid| !valid_oid(oid))
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(())
+    }
+
+    fn retained_publication(
+        &self,
+        request: &CompletionRequest,
+        reservation: &str,
+    ) -> Result<PublicationEvidence, SerialCompletionError> {
+        let (ok, parents, _) = self.store.git(&["show", "-s", "--format=%P", reservation]);
+        let parents = parents.split_whitespace().collect::<Vec<_>>();
+        if !ok
+            || !matches!(parents.as_slice(), [candidate, _, proof]
+            if *candidate == request.completed_ticket && *proof == request.publication)
+        {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(self
+            .store
+            .read_marker(&reservation_ref(request.operation), &request.publication)?)
+    }
+
+    /// Prepare a single-ticket candidate from the current canonical branch and claim.
+    /// Existing scored notes are part of the candidate. A new note can be prepared
+    /// through the ordinary note path before selecting this branch snapshot.
+    pub fn prepare(
+        &self,
+        worker: &str,
+        actor: &MutationActor,
+        now: &Timestamp,
+    ) -> Result<PreparedTicketCommit, SerialCompletionError> {
+        let (branch_base, mut ticket) = self.current_ticket()?;
+        if ticket.status != Status::Started
+            || ticket.started_phase != Some(StartedPhase::FinalTesting)
+            || ticket.completed_at.is_some()
+            || ticket.verified_at.is_some()
+            || now.instant().is_none()
+        {
+            return Err(CompletionError::Invalid.into());
+        }
+        let attempt = attempt_id(&ticket, worker).ok_or(CompletionError::ClaimChanged)?;
+        if ticket.claimed_by.as_deref() != Some(worker) {
+            return Err(CompletionError::ClaimChanged.into());
+        }
+        let (claim, _) = self
+            .gate
+            .cas
+            .read(&GitRefCas::ticket_ref(&self.ticket))
+            .map_err(|_| CompletionError::RemoteUnconfirmed)?
+            .filter(|(_, marker)| {
+                marker.claim_id == attempt.to_string()
+                    && self.gate.owns(&marker.worker, worker)
+                    && marker.is_live(millis(now))
+            })
+            .ok_or(CompletionError::ClaimChanged)?;
+        actor::check_completion(
+            Some(actor),
+            &ticket.slug,
+            true,
+            actor::scored_in_current_cycle(&ticket),
+        )?;
+        ops::prepare_completed_status(&mut ticket, now, actor::note_actor(Some(actor)).as_ref());
+        let completed_ticket = self.candidate_commit(&branch_base, &ticket, now)?;
+        Ok(PreparedTicketCommit {
+            ticket: self.ticket,
+            branch_base,
+            completed_ticket,
+            claim,
+        })
+    }
+
+    /// Check the current canonical cycle before a recovered receipt can project Done.
+    pub fn recover(&self, operation: Ulid) -> Result<Option<ReceiptCycle>, SerialCompletionError> {
+        let Some(receipt) = self.store.receipt(operation)? else {
+            return Ok(None);
+        };
+        if receipt.request.ticket != self.ticket {
+            return Err(SerialCompletionError::Binding);
+        }
+        let (branch, current) = self.current_ticket()?;
+        let completed_commit = &receipt.request.completed_ticket;
+        if !self
+            .store
+            .git(&["merge-base", "--is-ancestor", completed_commit, &branch])
+            .0
+        {
+            return Err(CompletionError::Invalid.into());
+        }
+        let completed = self.store.ticket_at(completed_commit, &self.path())?;
+        let original_transition =
+            ops::completion_transition(&completed).ok_or(CompletionError::Invalid)?;
+        let in_cycle = matches!(current.status, Status::Completed | Status::Verified)
+            && current.claimed_by.is_none()
+            && current.completed_at == completed.completed_at
+            && ops::completion_transition(&current) == Some(original_transition);
+        Ok(Some(if in_cycle {
+            ReceiptCycle::Current(receipt)
+        } else {
+            ReceiptCycle::Historical(receipt)
+        }))
+    }
+
+    fn path(&self) -> String {
+        let id = self.ticket.to_string();
+        format!("tickets/{}/{id}.md", &id[24..])
+    }
+
+    fn current_ticket(&self) -> Result<(String, Ticket), SerialCompletionError> {
+        let branch = self
+            .store
+            .refs(&[self.store.branch])?
+            .remove(self.store.branch)
+            .ok_or(CompletionError::BranchChanged)?;
+        self.store.fetch_object(self.store.branch, &branch)?;
+        let (ok, metadata, _) = self
+            .store
+            .git(&["show", &format!("{branch}:{STORE_METADATA_FILE}")]);
+        let metadata: StoreMetadata =
+            serde_json::from_str(&metadata).map_err(|_| SerialCompletionError::Binding)?;
+        if !ok
+            || metadata.managed_completion != Some(ManagedCompletionMode::CooperativeGit)
+            || metadata.schema_version != STORE_SCHEMA_VERSION
+            || metadata.shard != SHARD_ID_SUFFIX_2
+            || metadata.instance_id.as_deref() != Some(self.store_identity)
+        {
+            return Err(SerialCompletionError::Binding);
+        }
+        let ticket = self.store.ticket_at(&branch, &self.path())?;
+        if ticket.id != self.ticket {
+            return Err(SerialCompletionError::Binding);
+        }
+        Ok((branch, ticket))
+    }
+
+    fn candidate_commit(
+        &self,
+        base: &str,
+        ticket: &Ticket,
+        now: &Timestamp,
+    ) -> Result<String, CompletionError> {
+        let temp = tempfile::tempdir().map_err(|_| CompletionError::LocalGit)?;
+        let index = temp.path().join("index");
+        let run = |args: &[&str]| -> Result<String, CompletionError> {
+            let result = crate::git::command_in(self.store.repository)
+                .args(args)
+                .env("GIT_INDEX_FILE", &index)
+                .env("GIT_AUTHOR_DATE", now.as_str())
+                .env("GIT_COMMITTER_DATE", now.as_str())
+                .output()
+                .map_err(|_| CompletionError::LocalGit)?;
+            result
+                .status
+                .success()
+                .then(|| String::from_utf8_lossy(&result.stdout).trim().to_owned())
+                .ok_or(CompletionError::LocalGit)
+        };
+        let (ok, blob, _) = git_stdin(
+            self.store.repository,
+            &["hash-object", "-w", "--stdin"],
+            &to_file_string(ticket),
+        );
+        if !ok || !valid_oid(blob.trim()) {
+            return Err(CompletionError::LocalGit);
+        }
+        run(&["read-tree", base])?;
+        run(&[
+            "update-index",
+            "--cacheinfo",
+            &format!("100644,{},{}", blob.trim(), self.path()),
+        ])?;
+        let tree = run(&["write-tree"])?;
+        run(&[
+            "-c",
+            "user.name=Hot Sheet",
+            "-c",
+            "user.email=hotsheet@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "commit-tree",
+            &tree,
+            "-p",
+            base,
+            "-m",
+            "Hot Sheet: complete managed ticket",
+        ])
+    }
+}

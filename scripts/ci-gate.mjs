@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn, spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
@@ -152,13 +152,70 @@ export function isCovered(commit, greenSha, run = command) {
   throw new Error(ancestry.stderr?.trim() || 'git ancestry check failed');
 }
 
-function exactGreenRun(runId, branch, run) {
+function reviewedGitHubRun(runId, branch, repository, run, env) {
+  const identity = typeof repository?.identity === 'string'
+    ? /^([a-z0-9][a-z0-9.-]{0,62}):([1-9][0-9]{0,19})$/.exec(repository.identity)
+    : null;
+  if (
+    !identity ||
+    typeof repository.slug !== 'string' ||
+    !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/.test(repository.slug) ||
+    typeof repository.checkout !== 'string' ||
+    !isAbsolute(repository.checkout) ||
+    branch !== 'main'
+  )
+    throw new Error('Use a reviewed GitHub host, numeric repository identity, owner/repository route, and main checkout');
+  const [, hostname, repositoryId] = identity;
+  const result = run('gh', ['api', '--method', 'GET', '--hostname', hostname, `repos/${repository.slug}/actions/runs/${runId}`], {
+    cwd: repository.checkout,
+    env,
+  });
+  if (result.status !== 0) throw new Error('Could not read the designated run from the reviewed GitHub repository');
+  const candidate = JSON.parse(result.stdout);
+  const ownerId = candidate?.repository?.id;
+  if (!Number.isSafeInteger(ownerId) || String(ownerId) !== repositoryId)
+    throw new Error('The designated GitHub run has a different owning repository identity');
+  const workflow = '.github/workflows/ci.yml';
+  if (![workflow, `${workflow}@refs/heads/${branch}`].includes(candidate.path) ||
+      !Number.isSafeInteger(candidate.run_attempt) || candidate.run_attempt <= 0)
+    return null;
+  return {
+    databaseId: candidate.id,
+    workflowName: candidate.name,
+    event: candidate.event,
+    status: candidate.status,
+    conclusion: candidate.conclusion,
+    headBranch: candidate.head_branch,
+    headSha: candidate.head_sha,
+    createdAt: candidate.created_at,
+    url: candidate.html_url,
+    attempt: candidate.run_attempt,
+    repositoryIdentity: repository.identity,
+  };
+}
+
+function exactGreenRun(runId, branch, run, repository) {
   const env = withoutGitRepositoryEnv(process.env);
   Reflect.deleteProperty(env, 'GH_REPO');
-  const result = run('gh', ['run', 'view', String(runId), '--json', COVERAGE_RUN_FIELDS], { env });
-  if (result.status !== 0) throw new Error(result.stderr?.trim() || 'gh run view failed');
-  const candidate = JSON.parse(result.stdout);
+  let candidate;
+  if (repository === undefined) {
+    const result = run('gh', ['run', 'view', String(runId), '--json', COVERAGE_RUN_FIELDS], { env });
+    if (result.status !== 0) throw new Error(result.stderr?.trim() || 'gh run view failed');
+    candidate = JSON.parse(result.stdout);
+  } else {
+    candidate = reviewedGitHubRun(runId, branch, repository, run, env);
+  }
   return candidate?.databaseId === runId ? latestGreenRun([candidate], branch) : null;
+}
+
+/** Read the designated run and exact ancestry without opening the ticket store. */
+export function exactCoveringRun({ covers, branch = 'main', runId, repository, run = command }) {
+  if (!BRANCH.test(branch) || branch.includes('..')) throw new Error('Use a plain branch name');
+  if (!Number.isSafeInteger(runId) || runId <= 0 || typeof covers !== 'string' || !SHA.test(covers))
+    throw new Error('An exact CI run requires a positive run id and a full commit SHA');
+  const green = exactGreenRun(runId, branch, run, repository);
+  const ancestry = repository === undefined ? run : (binary, args) => run(binary, args, { cwd: repository.checkout });
+  return { green, covers: green ? isCovered(covers, green.headSha, ancestry) : null };
 }
 
 export async function gateStatus({
@@ -169,12 +226,6 @@ export async function gateStatus({
   readTicket = (slug) => streamWaitingCommit('hotsheet-cli', ['show', slug]),
 } = {}) {
   if (!BRANCH.test(branch) || branch.includes('..')) throw new Error('Use a plain branch name');
-  if (
-    runId !== undefined &&
-    (!Number.isSafeInteger(runId) || runId <= 0 || typeof covers !== 'string' || !SHA.test(covers))
-  ) {
-    throw new Error('An exact CI run requires a positive run id and a full commit SHA');
-  }
   const listGreenRun = (selection = []) => {
     const list = run('gh', [
       'run',
@@ -195,11 +246,12 @@ export async function gateStatus({
     return latestGreenRun(JSON.parse(list.stdout), branch);
   };
   // The success-filtered listing can omit runs already completed in the recent page (HS2-C7WNH7).
+  const exact = runId === undefined ? null : exactCoveringRun({ covers, branch, runId, run });
   const green =
-    runId === undefined ? (listGreenRun() ?? listGreenRun(['--status', 'success'])) : exactGreenRun(runId, branch, run);
+    exact === null ? (listGreenRun() ?? listGreenRun(['--status', 'success'])) : exact.green;
   if (!green) return { green: null, covers: null, waiting: [] };
 
-  const coverage = covers ? isCovered(covers, green.headSha, run) : null;
+  const coverage = exact?.covers ?? (covers ? isCovered(covers, green.headSha, run) : null);
   const tickets = run('hotsheet-cli', ['ls', '--status', 'started']);
   if (tickets.status !== 0) throw new Error(tickets.stderr?.trim() || 'hotsheet-cli ls failed');
   const waiting = [];

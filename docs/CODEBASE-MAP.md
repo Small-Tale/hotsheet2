@@ -299,6 +299,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   scripts/throughput-baseline.mjs # Read-only integrator/worker throughput spans from coordination, claims, notes, Git and main CI (HS2-34PWSK; tests: throughput-baseline.test.mjs; report: docs/27-integrator-throughput-baseline.md)
   scripts/{check,push,install-git-hooks}.sh # Exact-input local gate, reserved main push wrapper, and hook setup (HS2-CD3D2T, HS2-BND42N, HS2-Q390N2)
   scripts/main-integration-{options,window}.mjs # Strict main target parser and Git-ref compare-and-swap reservation across preflight, gate or explicit skip-tests override, push and confirmation; linked store default and transient ref-read retry (HS2-822EVF), atomic snapshot read (HS2-W110HQ), coordinator authority check (HS2-BND42N), opt-in atomic code and publication-owner ref update (HS2-BZ36JS; tests: main-integration-{options,authority,window}.test.mjs)
+  # HS2-RZ7DB9: the guarded serial writer can pair a reviewed immutable Git ticket intent with its managed code marker.
   .githooks/{pre-commit,pre-push} # Staged whitespace/format check and main reservation plus exact-receipt or explicit override enforcement; a registry-only commit or fast-forward takes a narrow path (HS2-CD3D2T, HS2-BND42N, HS2-Q390N2, HS2-9EGWC4)
   package.json, gitgist.config.json # Root repository tooling: pinned gitgist and Rulesync 38.0.0; commit:msg / commit:msg:offline drafting; provider, fallback, and generated-file exclusions (HS2-VA97HW; tests: scripts/gitgist-tooling.test.mjs)
   scripts/check-rulesync-generation.mjs # AGENTS.md must equal the pinned Rulesync regeneration of guidance/rulesync/project-selection.json + the local rule; CI runs --fetch (HS2-VA97HW; tests: check-rulesync-generation.test.mjs)
@@ -1574,8 +1575,10 @@ on a pool id mismatch (`identityRepairHint`, HS2-67N8SJ).
 ticket-remote owner, live-claim reservation and receipt transaction
 (HS2-7J9J01). It shares claim commit encoding with `gitref_cas.rs`.
 `distclaim.rs` preserves an admitted reservation during passive lease expiry
-cleanup. The serial integration entry point and code-publication proof binding
-are tracked in HS2-RZ7DB9.
+cleanup. `managed_completion_serial.rs` binds the registered Git ticket source,
+prepares an isolated terminal Git object and checks whether a historical receipt
+still covers the current completion cycle. The runnable serial integration entry
+point and code-publication proof binding are tracked in HS2-RZ7DB9.
 HS2-NBDXPW exposes that route in Project Settings through
 `clients/web/src/components/development-strategy-settings.tsx` and its interaction
 module. `clients/web/src/app/runtime.tsx` keeps project-scoped drafts, previews and

@@ -1,5 +1,6 @@
 // HS2-BND42N: keep the main writer's target and gate selection explicit.
 const fullSha = /^[0-9a-f]{40}$/i;
+const canonicalGitTicket = /^[A-Za-z0-9][A-Za-z0-9._-]*:[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const allowedGitFlags = new Set(['--quiet', '-q', '--verbose', '-v', '--porcelain', '--atomic']);
 const valuedGateFlags = new Set(['--ticket', '--t2-stage', '--base', '--budget', '--tier']);
 
@@ -26,6 +27,7 @@ export function parseMainPushArgs(args) {
     gitFlags: [],
     gateArgs: [],
     sourceStore: null,
+    completionIntent: null,
     identity: null,
     assignment: null,
     // HS2-9G0M3V: a batch push names every integrating member and the tickets it moves.
@@ -54,6 +56,10 @@ export function parseMainPushArgs(args) {
       result.source = next(index++, value);
       explicitSource = true;
     } else if (value === '--source-store') result.sourceStore = next(index++, value);
+    else if (value === '--completion-intent') {
+      if (result.completionIntent !== null) throw new Error('Duplicate --completion-intent');
+      result.completionIntent = next(index++, value);
+    }
     else if (value === '--integrator-id') identity.id = next(index++, value);
     else if (value === '--integrator-session') identity.session = next(index++, value);
     else if (value === '--assignment') result.assignments.push(next(index++, value));
@@ -142,5 +148,18 @@ export function parseMainPushArgs(args) {
     throw new Error('--smoke cannot be combined with --full, --ticket, --tier, --t2-stage or --budget');
   if (result.assignments.length > 1 && !seenGateFlags.has('--smoke'))
     throw new Error('A batch push of several assignments runs the --smoke gate');
+  if (result.completionIntent !== null) {
+    const ticketIndex = result.gateArgs.indexOf('--ticket');
+    if (
+      result.mode !== 'main' ||
+      result.remote !== 'origin' ||
+      result.skipTests ||
+      result.phaseTickets.length ||
+      seenGateFlags.has('--smoke') ||
+      ticketIndex < 0 ||
+      !canonicalGitTicket.test(result.gateArgs[ticketIndex + 1])
+    )
+      throw new Error('--completion-intent requires a guarded origin main push for one exact qualified Git ticket');
+  }
   return result;
 }

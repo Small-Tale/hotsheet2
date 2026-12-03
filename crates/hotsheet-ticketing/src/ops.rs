@@ -16,7 +16,7 @@ use hotsheet_model::{
 };
 
 use crate::claim_gate;
-use crate::store::{FsStore, StoreError};
+use crate::store::{FsStore, ManagedCompletionMode, StoreError};
 
 /// An error from a ticket operation (store I/O or a coordination-policy violation).
 #[derive(Debug, thiserror::Error)]
@@ -948,8 +948,10 @@ pub fn update_if<E: From<StoreError>>(
     store.with_ticket_transaction(|| {
         let mut t = store.read_ticket(id)?;
         precondition(&t)?;
+        if matches!(patch.status, Some(Status::Completed | Status::Verified)) {
+            guard_ordinary_completion(store, &t)?;
+        }
         let before = t.clone();
-        let previous_status = t.status;
         let previous_phase = t.started_phase;
         if let Some(v) = group {
             t.group = v;
@@ -990,47 +992,14 @@ pub fn update_if<E: From<StoreError>>(
                 (!normalized.is_empty()).then(|| normalized.to_string())
             });
         }
-        if let Some(s) = patch.status {
-            t.status = s;
-            if s != Status::Started {
-                t.started_phase = None;
-            } else if previous_status != Status::Started && patch.started_phase.is_none() {
-                t.started_phase = Some(StartedPhase::Analyzing);
-            }
-            if s.is_active() {
-                // An explicit active status begins (or repairs) the current work cycle.
-                // Clear terminal-only timestamps even when the ticket is already active so
-                // repeating `edit --status started|not_started` safely normalizes legacy
-                // tickets that were reopened before this invariant was enforced.
-                t.completed_at = None;
-                t.verified_at = None;
-            }
-            match s {
-                Status::Completed if t.completed_at.is_none() => t.completed_at = Some(now.clone()),
-                Status::Verified if t.verified_at.is_none() => t.verified_at = Some(now.clone()),
-                _ => {}
-            }
-            if s != previous_status {
-                append_status_transition(&mut t, previous_status, s, &now);
-                stamp_last_note_actor(&mut t, patch.actor.as_ref());
-            }
-            // Leaving the active set (not_started/started) drops it off Up Next — applied after
-            // any up_next in this same patch, so a move out of active always wins (HS2-55610S).
-            if !s.is_active() {
-                t.up_next = false;
-                end_claim(&mut t, &now);
-            } else if t.close_reason.is_some() {
-                // Reopening — moving back to an active status — clears the close annotation
-                // (close_reason/closed_at/duplicate_of), per HS2-61.
-                t.close_reason = None;
-                t.closed_at = None;
-                t.duplicate_of = None;
-            }
-            // Reopening a closed ticket ends any stale claim. Backlog is still open work, so
-            // starting it keeps its holder's claim (HS2-K6KG1T).
-            if s.is_active() && !previous_status.is_active() && previous_status != Status::Backlog {
-                end_claim(&mut t, &now);
-            }
+        if let Some(status) = patch.status {
+            apply_status(
+                &mut t,
+                status,
+                &now,
+                patch.started_phase.is_none(),
+                patch.actor.as_ref(),
+            );
         }
         if let Some(phase) = patch.started_phase {
             if t.status == Status::Started {
@@ -1066,6 +1035,80 @@ pub fn update_if<E: From<StoreError>>(
         store.write_ticket_committing(&t)?;
         Ok(t)
     })
+}
+
+fn apply_status(
+    t: &mut Ticket,
+    s: Status,
+    now: &Timestamp,
+    phase_is_implicit: bool,
+    actor: Option<&hotsheet_model::NoteActor>,
+) {
+    let previous_status = t.status;
+    t.status = s;
+    if s != Status::Started {
+        t.started_phase = None;
+    } else if previous_status != Status::Started && phase_is_implicit {
+        t.started_phase = Some(StartedPhase::Analyzing);
+    }
+    if s.is_active() {
+        // An explicit active status begins (or repairs) the current work cycle.
+        // Clear terminal-only timestamps even when the ticket is already active so
+        // repeating `edit --status started|not_started` safely normalizes legacy
+        // tickets that were reopened before this invariant was enforced.
+        t.completed_at = None;
+        t.verified_at = None;
+    }
+    match s {
+        Status::Completed if t.completed_at.is_none() => t.completed_at = Some(now.clone()),
+        Status::Verified if t.verified_at.is_none() => t.verified_at = Some(now.clone()),
+        _ => {}
+    }
+    if s != previous_status {
+        append_status_transition(t, previous_status, s, now);
+        stamp_last_note_actor(t, actor);
+    }
+    // Leaving the active set (not_started/started) drops it off Up Next — applied after
+    // any up_next in this same patch, so a move out of active always wins (HS2-55610S).
+    if !s.is_active() {
+        t.up_next = false;
+        end_claim(t, now);
+    } else if t.close_reason.is_some() {
+        // Reopening — moving back to an active status — clears the close annotation
+        // (close_reason/closed_at/duplicate_of), per HS2-61.
+        t.close_reason = None;
+        t.closed_at = None;
+        t.duplicate_of = None;
+    }
+    // Reopening a closed ticket ends any stale claim. Backlog is still open work, so
+    // starting it keeps its holder's claim (HS2-K6KG1T).
+    if s.is_active() && !previous_status.is_active() && previous_status != Status::Backlog {
+        end_claim(t, now);
+    }
+}
+
+/// Apply the same terminal status mutation to an isolated Git candidate.
+pub(crate) fn prepare_completed_status(
+    ticket: &mut Ticket,
+    now: &Timestamp,
+    actor: Option<&hotsheet_model::NoteActor>,
+) {
+    apply_status(ticket, Status::Completed, now, true, actor);
+    ticket.updated_at = now.clone();
+}
+
+/// Read policy under the caller's ticket transaction, before changing the ticket or its claim.
+fn guard_ordinary_completion(store: &FsStore, ticket: &Ticket) -> Result<(), StoreError> {
+    if matches!(
+        ticket.status,
+        Status::NotStarted | Status::Started | Status::Backlog
+    ) && store.metadata()?.managed_completion == Some(ManagedCompletionMode::CooperativeGit)
+    {
+        return Err(StoreError::ManagedCompletionRequired {
+            slug: ticket.slug.clone(),
+        });
+    }
+    Ok(())
 }
 
 /// Append a newly created follow-up to its source without losing concurrent links.
@@ -1448,6 +1491,30 @@ fn status_from_label(label: &str) -> Option<Status> {
     ]
     .into_iter()
     .find(|status| status_label(*status) == label)
+}
+
+/// A canonical completion receipt projects only through its own terminal cycle.
+pub(crate) fn completion_transition(ticket: &Ticket) -> Option<Ulid> {
+    for note in ticket
+        .notes
+        .iter()
+        .rev()
+        .filter(|note| note.kind == NoteKind::Activity)
+    {
+        let Some((_, label)) = note
+            .text
+            .strip_prefix("Status changed from ")
+            .and_then(|transition| transition.split_once(" to "))
+        else {
+            continue;
+        };
+        match status_from_label(label) {
+            Some(Status::Completed) => return Some(note.id),
+            Some(Status::Verified) | None => {}
+            Some(_) => return None,
+        }
+    }
+    None
 }
 
 /// The most recent recorded move into Trash: when it happened and the status it left.
@@ -2664,6 +2731,7 @@ pub fn close_as(
             return Err(OpError::DuplicateNeedsTarget);
         }
         let mut t = store.read_ticket(id)?;
+        guard_ordinary_completion(store, &t)?;
         t.close_reason = Some(reason);
         t.closed_at = Some(now.clone());
         t.duplicate_of = duplicate_of;

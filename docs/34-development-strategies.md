@@ -59,9 +59,24 @@ branch. After an interrupted acknowledgement, inspect the receipt against the
 canonical branch before retrying or updating any local integration records.
 Repositories without atomic push support leave shared completion unavailable.
 
-This is the ticket-store protocol. Activating it in the serial integrator still
-requires the reviewed code/store binding, validation of exact publication and
-covering CI, and routing or guarding normal completion entry points (HS2-RZ7DB9).
+The serial managed writer can prepare publication evidence with
+`scripts/push.sh --completion-intent <reviewed-file>` and the normal exact
+`--gate-arg --ticket --gate-arg <connection>:<native-id>` selection (HS2-RZ7DB9).
+The reviewed JSON uses `version: 1`, a stable ULID `operation`, exact
+`@project/connection:native-id` `ticket`, `storeInstance`, full `ticketBranch`,
+stable provider `codeRepository` identity, exact `codeHead`, and the reviewed
+`source` commit SHAs. The registered checkout must confirm the Git store
+instance, and the canonical branch on the store's `origin` must opt into
+`cooperativeGit`. The usual managed code owner, local reservation and selected
+gate apply. The wrapper creates the immutable ticket intent first and includes
+its exact Git object ID in the atomic code and publication-owner push.
+
+If that code push is rejected, the intent is available for an identical retry.
+A different binding or code head cannot reuse the operation. If code main
+already contains the reserved HEAD, inspect its existing publication before
+retrying. The intent alone grants no permission to finish a ticket. Activation
+still requires the trusted serial finalizer, verification of covering CI, and
+the current ticket-side claim.
 Staged and batch projection recovery is tracked in HS2-Q0SN8S. Offline local
 editing, verification, and handoff preparation remain available.
 

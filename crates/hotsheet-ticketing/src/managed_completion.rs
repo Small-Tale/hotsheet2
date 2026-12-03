@@ -172,6 +172,15 @@ impl<'a> CompletionStore<'a> {
         request: &CompletionRequest,
         now_ms: impl FnOnce() -> u64,
     ) -> Result<CompletionReservation, CompletionError> {
+        self.reserve_inner(request, now_ms, false)
+    }
+
+    fn reserve_inner(
+        &self,
+        request: &CompletionRequest,
+        now_ms: impl FnOnce() -> u64,
+        retain_publication: bool,
+    ) -> Result<CompletionReservation, CompletionError> {
         Self::validate_request(request)?;
         let reservation_ref = reservation_ref(request.operation);
         if let Some((_, reservation)) = self.reservation(&reservation_ref)? {
@@ -220,10 +229,14 @@ impl<'a> CompletionStore<'a> {
             admitted_claim,
             owner_marker,
         };
-        let reservation_marker = self.marker(
-            &reservation,
-            &[&request.completed_ticket, &reservation.admitted_claim],
-        )?;
+        let mut parents = vec![
+            request.completed_ticket.as_str(),
+            reservation.admitted_claim.as_str(),
+        ];
+        if retain_publication {
+            parents.push(&request.publication);
+        }
+        let reservation_marker = self.marker(&reservation, &parents)?;
         if !claim.is_live(now_ms()) {
             return Err(CompletionError::ClaimChanged);
         }
@@ -672,6 +685,13 @@ fn valid_oid(oid: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
         && oid.bytes().any(|byte| byte != b'0')
 }
+
+#[path = "managed_completion_serial.rs"]
+mod serial;
+pub use serial::{
+    PreparedTicketCommit, PublicationEvidence, PublicationRun, ReceiptCycle, SerialCompletion,
+    SerialCompletionError, SerialExecution, VerifiedCompletion,
+};
 
 #[cfg(test)]
 #[path = "managed_completion_tests.rs"]

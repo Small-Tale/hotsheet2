@@ -7,7 +7,9 @@ use std::sync::{Arc, Barrier};
 
 use crate::claim_backends::{BackendConfiguration, BackendKind, Scope, git_store_sources};
 use crate::ops::{self, NewTicket, OpError};
-use crate::{FsStore, StoreError, StoreMetadata};
+use crate::{FsStore, ManagedCompletionMode, STORE_METADATA_FILE, StoreError, StoreMetadata};
+
+use hotsheet_model::{CloseReason, Status};
 
 use super::*;
 
@@ -180,6 +182,117 @@ fn hs2_wjf0d8_both_clones_resolve_the_shared_binding() {
         assert_eq!(gate.configuration, "shared");
         assert_eq!(gate.offline, OfflinePolicy::FailClosed);
     }
+}
+
+#[test]
+fn hs2_rz7db9_ordinary_completion_preserves_the_shared_claim_and_ticket() {
+    let f = fleet(4, OfflinePolicy::FailClosed);
+    let [started, not_started, backlog, unmanaged] = f.tickets.as_slice() else {
+        panic!("expected four synthetic tickets");
+    };
+    let terminal_patch = |status| ops::TicketPatch {
+        status: Some(status),
+        title: Some("should only change in unmanaged mode".into()),
+        ..Default::default()
+    };
+    let ordinary = ops::update(&f.a, unmanaged, now(), terminal_patch(Status::Completed)).unwrap();
+    assert_eq!(ordinary.status, Status::Completed);
+
+    let mut metadata = f.a.metadata().unwrap();
+    metadata.managed_completion = Some(ManagedCompletionMode::CooperativeGit);
+    FsStore::init(f.a.root(), &metadata).unwrap();
+    FsStore::init(f.a.root(), &StoreMetadata::new("CL")).unwrap();
+    assert_eq!(f.a.metadata().unwrap(), metadata, "re-init retains policy");
+    assert!(
+        f.a.autocommit_paths(
+            "Record synthetic policy",
+            &[f.a.root().join(STORE_METADATA_FILE)]
+        )
+        .unwrap()
+    );
+    git(f.a.root(), &["push", "-q", "origin", "main"]);
+    git(f.b.root(), &["pull", "-q", "--ff-only"]);
+    assert_eq!(f.b.metadata().unwrap(), metadata);
+
+    claim(&f.a, started, "worker-a").unwrap();
+    ops::update(
+        &f.b,
+        backlog,
+        now(),
+        ops::TicketPatch {
+            status: Some(Status::Backlog),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let shared_claim_ref = GitRefCas::ticket_ref(started);
+    let before_claim = git(&f.bare, &["rev-parse", &shared_claim_ref]);
+    let before_remote = git(&f.bare, &["rev-parse", "refs/heads/main"]);
+    for (store, id, status) in [
+        (&f.a, started, Status::Started),
+        (&f.b, not_started, Status::NotStarted),
+        (&f.b, backlog, Status::Backlog),
+    ] {
+        let before = store.read_ticket(id).unwrap();
+        assert_eq!(before.status, status);
+        let path = store.ticket_path(id);
+        let bytes = std::fs::read(&path).unwrap();
+        let head = git(store.root(), &["rev-parse", "HEAD"]);
+        for next in [Status::Completed, Status::Verified] {
+            let result = ops::update(store, id, now(), terminal_patch(next));
+            assert!(
+                matches!(result, Err(StoreError::ManagedCompletionRequired { slug }) if slug == before.slug)
+            );
+        }
+        for reason in [
+            CloseReason::Completed,
+            CloseReason::NotPlanned,
+            CloseReason::Duplicate,
+            CloseReason::Obsolete,
+            CloseReason::WorksAsDesigned,
+        ] {
+            let duplicate_of = (reason == CloseReason::Duplicate).then(|| unmanaged.to_string());
+            let result = ops::close(store, id, now(), reason, duplicate_of);
+            assert!(
+                matches!(result, Err(OpError::Store(StoreError::ManagedCompletionRequired { slug })) if slug == before.slug)
+            );
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(store.read_ticket(id).unwrap(), before);
+        assert_eq!(git(store.root(), &["rev-parse", "HEAD"]), head);
+    }
+    assert_eq!(
+        git(&f.bare, &["rev-parse", &shared_claim_ref]),
+        before_claim
+    );
+    assert_eq!(
+        git(&f.bare, &["rev-parse", "refs/heads/main"]),
+        before_remote
+    );
+
+    go_offline(&f.a);
+    let terminal = ops::update(&f.a, started, now(), terminal_patch(Status::Verified));
+    assert!(matches!(
+        terminal,
+        Err(StoreError::ManagedCompletionRequired { .. })
+    ));
+    let prepared = ops::update(
+        &f.a,
+        started,
+        now(),
+        ops::TicketPatch {
+            title: Some("offline preparation".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(prepared.title, "offline preparation");
+    assert_eq!(prepared.claimed_by.as_deref(), Some("worker-a"));
+    assert_eq!(
+        git(&f.bare, &["rev-parse", &shared_claim_ref]),
+        before_claim
+    );
 }
 
 #[test]
