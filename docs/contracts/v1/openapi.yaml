@@ -5681,6 +5681,58 @@ paths:
           in: query
           schema:
             type: string
+  /checkouts/{reference}/ticket-copies:
+    parameters:
+      - $ref: '#/components/parameters/CheckoutReference'
+    post:
+      operationId: checkout_ticket_copy_route
+      description: >-
+        Copy a hosted ticket into the checkout's default ticket source (HS2-3AJS22). Paste and drag use it. Note
+        authorship, activity notes, attachments, the creator and source provenance travel. The copy takes the caller's
+        de-duplicated title and the source's Up Next, and drops dependencies when asked (named in dropped_fields).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutTicketCopyRequest'
+      responses:
+        '201':
+          description: Server-owned response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferOutcome'
+        '400':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /checkouts/{reference}/follow-up-links:
     parameters:
       - $ref: '#/components/parameters/CheckoutReference'
@@ -38683,6 +38735,38 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SetupNotice'
+      additionalProperties: false
+    CheckoutTicketCopyRequest:
+      type: object
+      required:
+        - source
+        - operation_id
+      properties:
+        source:
+          type: object
+          required:
+            - connection_id
+            - native_id
+          properties:
+            connection_id:
+              type: string
+            native_id:
+              type: string
+          additionalProperties: false
+        source_checkout:
+          type: string
+          description: The checkout the source ticket was read through; its store is hosted before the copy.
+        operation_id:
+          type: string
+        title:
+          type: string
+          description: The copy's title, already de-duplicated against the destination.
+        keep_up_next:
+          type: boolean
+          description: Keep the source's Up Next flag on the not-started copy.
+        drop_dependencies:
+          type: boolean
+          description: Drop blocked_by instead of refusing the copy.
       additionalProperties: false
     ProviderTransferRequest:
       type: object

@@ -186,16 +186,17 @@ use routes::project_tools::{
     synthesize_speech, ticket_flow_summary, usage_metrics_summary,
 };
 use routes::providers::{
-    assign_provider_current_user, assign_provider_ticket, close_provider_ticket,
-    copy_provider_attachment, create_checkout_provider_connection, create_provider_connection,
-    create_provider_ticket, delete_provider_connection, delete_provider_ticket_note,
-    get_provider_endpoint_review, get_provider_ticket, list_checkout_provider_connections,
-    list_checkout_providers, list_provider_ai_feedback, list_provider_connections,
-    list_provider_tickets, list_providers, provider_copy_route, provider_for, provider_move_route,
-    provider_transfer_error, recover_github_connection, report_provider_ticket_not_working,
-    report_provider_ticket_not_working_json, restore_provider_ticket,
-    set_checkout_provider_connection_disabled, set_provider_connection_disabled,
-    update_checkout_provider_connection, update_provider_connection, update_provider_ticket,
+    assign_provider_current_user, assign_provider_ticket, checkout_ticket_copy_route,
+    close_provider_ticket, copy_provider_attachment, create_checkout_provider_connection,
+    create_provider_connection, create_provider_ticket, delete_provider_connection,
+    delete_provider_ticket_note, get_provider_endpoint_review, get_provider_ticket,
+    list_checkout_provider_connections, list_checkout_providers, list_provider_ai_feedback,
+    list_provider_connections, list_provider_tickets, list_providers, provider_copy_route,
+    provider_for, provider_move_route, provider_transfer_error, recover_github_connection,
+    report_provider_ticket_not_working, report_provider_ticket_not_working_json,
+    restore_provider_ticket, set_checkout_provider_connection_disabled,
+    set_provider_connection_disabled, update_checkout_provider_connection,
+    update_provider_connection, update_provider_ticket,
 };
 use routes::store_scoped::{
     UnhostSweep, assign_store_ticket, close_checkout_session, close_store_ticket,
@@ -2154,6 +2155,10 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/checkouts/{reference}/tickets",
             get(list_checkout_tickets).post(create_checkout_ticket),
+        )
+        .route(
+            "/checkouts/{reference}/ticket-copies",
+            post(checkout_ticket_copy_route),
         )
         .route(
             "/checkouts/{reference}/follow-up-links",

@@ -21,7 +21,7 @@ use axum::response::{IntoResponse, Response};
 use hotsheet_model::{CloseReason, NoteKind, ReviewRequest, Status, Ticket, Ulid};
 use hotsheet_ticketing::{
     ApiTicket, MutationContext, NewTicket, NotWorkingReport, ProviderDraft, ProviderEvidence,
-    ProviderMutationTiming, ProviderPatch, copy_between, move_between, ops,
+    ProviderMutationTiming, ProviderPatch, copy_between, copy_between_with, move_between, ops,
 };
 use serde::Deserialize;
 use std::time::{Duration, Instant};
@@ -1034,6 +1034,70 @@ pub(crate) async fn provider_copy_route(
         &body.destination_connection,
         &body.operation_id,
         now(),
+    )
+    .map_err(provider_transfer_error)?;
+    Ok((StatusCode::CREATED, Json(outcome)))
+}
+
+/// Body for a paste or drag copy into a checkout (HS2-3AJS22).
+#[derive(Debug, Deserialize)]
+pub(crate) struct CheckoutCopyBody {
+    source: hotsheet_ticketing::TicketRef,
+    /// The checkout the source ticket was read through, so its store is hosted first.
+    #[serde(default)]
+    source_checkout: Option<String>,
+    operation_id: String,
+    #[serde(default, flatten)]
+    copy: hotsheet_ticketing::CopyOptions,
+}
+
+/// Host a checkout source's store if it is not hosted yet (a no-op for external providers,
+/// which the provider configuration already registers).
+fn host_checkout_source(
+    state: &AppState,
+    reference: &str,
+    connection_id: &str,
+) -> Result<(), ApiError> {
+    let checkout = state
+        .checkout_registry
+        .resolve(reference)
+        .map_err(crate::routes::checkouts::checkout_lookup_error)?;
+    if let Some(source) = checkout
+        .sources
+        .iter()
+        .find(|source| source.connection_id == connection_id)
+    {
+        state.hosted_source(source);
+    }
+    Ok(())
+}
+
+/// `POST /checkouts/{reference}/ticket-copies`: copy a hosted ticket into the checkout's
+/// default ticket source (HS2-3AJS22). Paste and drag both use it: the transfer keeps
+/// note authorship, activity notes, attachments, the creator and source provenance, with
+/// the caller's de-duplicated title, the source's Up Next, and dependencies dropped.
+pub(crate) async fn checkout_ticket_copy_route(
+    State(state): State<AppState>,
+    Path(reference): Path<String>,
+    Json(body): Json<CheckoutCopyBody>,
+) -> Result<(StatusCode, Json<hotsheet_ticketing::TransferOutcome>), ApiError> {
+    let destination =
+        crate::routes::checkout_tickets::checkout_source_for_create(&state, &reference, None)?;
+    state.hosted_source(&destination);
+    if let Some(source_checkout) = body.source_checkout.as_deref() {
+        host_checkout_source(&state, source_checkout, &body.source.connection_id)?;
+    }
+    let outcome = copy_between_with(
+        &hosted_provider_registry(
+            &state,
+            &body.source.connection_id,
+            &destination.connection_id,
+        )?,
+        body.source,
+        &destination.connection_id,
+        &body.operation_id,
+        now(),
+        &body.copy,
     )
     .map_err(provider_transfer_error)?;
     Ok((StatusCode::CREATED, Json(outcome)))

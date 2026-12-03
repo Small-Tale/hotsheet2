@@ -92,6 +92,7 @@ import {
   ticketCloseReasonLabel,
   validateTicketClose,
 } from '../ticket-close';
+import { type CopiedTicket, copyTicketsInto, type TicketCopyRequest } from '../ticket-copy';
 import { createTicketDetailCache, sameTicketRevision } from '../ticket-detail-cache';
 import {
   captureTicketDraft,
@@ -120,13 +121,7 @@ import { ticketGroupCollapsed } from '../ticket-group-state';
 import { withoutCollapsedGroupMembers } from '../ticket-groups';
 import { bestTicketCopies, type TicketLinkMatch, ticketLinkMatchKey } from '../ticket-link-resolution';
 import { projectTicketPatch, reportMutationTiming, ticketRowFromFull } from '../ticket-mutation';
-import {
-  type ClipboardTicket,
-  deduplicateTitle,
-  TicketHistory,
-  type TicketPatch,
-  type TicketSnapshot,
-} from '../ticket-operations';
+import { type ClipboardTicket, TicketHistory, type TicketPatch, type TicketSnapshot } from '../ticket-operations';
 import {
   adoptCommittedReaderDrafts,
   linkedReaderPatchAllowed,
@@ -140,7 +135,7 @@ import {
 import { searchTicketReferences } from '../ticket-reference-search';
 import { ticketTimelineEntries, timelineShares } from '../ticket-timeline-data';
 import type { TicketTitleEditSurface } from '../ticket-title-editing';
-import { copiedTicketPlacement, ticketClipboardText } from '../ticket-transfer';
+import { ticketClipboardText } from '../ticket-transfer';
 import { timelineUsageLabels } from '../ticket-usage-timeline';
 import {
   createdTicketVisibleInView,
@@ -1877,39 +1872,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     if (!current || !snapshot?.tickets.length) return;
     const destinationApi = api(),
       sourceApi = new Api(snapshot.source.apiPath),
-      titles = tickets.value.map((ticket) => ticket.title),
-      created: Array<{ id: string; slug: string; status: string }> = [];
+      created: CopiedTicket[] = [];
     try {
-      for (const source of snapshot.tickets) {
-        const title = deduplicateTitle(source.title, titles);
-        titles.push(title);
-        let ticket = await destinationApi.createCheckoutTicket(current.id, {
-          title,
-          details: source.details,
-          category: source.category,
-          priority: source.priority,
-          ...copiedTicketPlacement(source),
-          tags: source.tags,
-        });
-        created.push({ id: ticket.qualified_id, slug: ticket.slug, status: ticket.status ?? 'not_started' });
-        for (const note of source.notes)
-          ticket = (
-            await destinationApi.updateCheckoutTicket(current.id, ticket.qualified_id, {
-              note: note.text,
-              note_kind: note.kind,
-              note_summary: note.summary,
-              note_confidence: note.confidence,
-              // A pasted note keeps its author; `null` keeps unknown authorship unattributed
-              // rather than claiming the paster wrote it (HS2-XF81CJ).
-              actor: note.actor ?? null,
-            })
-          ).ticket;
-        for (const attachment of source.attachments)
-          ticket = await destinationApi.copyAttachment(
-            { connection_id: source.connection_id, native_id: source.native_id, attachment_id: attachment.id },
-            { connection_id: ticket.connection_id, native_id: ticket.native_id },
-          );
-      }
+      await copyTicketsInto(destinationApi, snapshot.tickets, copyRequest(snapshot.source, current), created);
       if (snapshot.cut) {
         for (const source of snapshot.tickets)
           await sourceApi.updateCheckoutTicket(snapshot.source.id, `${source.connection_id}:${source.native_id}`, {
@@ -1958,53 +1923,30 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       await refreshProject();
     }
   }
+  /** One copy request between two projects (HS2-3AJS22): same host when both name one machine. */
+  function copyRequest(source: Project, destination: Project): TicketCopyRequest {
+    return {
+      destination: destination.id,
+      sourceCheckout: source.id,
+      sameHost: (source.remoteHost ?? '') === (destination.remoteHost ?? ''),
+      operationId: browserRandomId,
+    };
+  }
   async function copyDraggedTickets(destination: Project, drag: { slugs: string[]; source: Project }) {
     const sourceRows = tickets.value.filter((ticket) => drag.slugs.includes(ticket.slug));
     if (project()?.id !== drag.source.id || sourceRows.length === 0) return;
     const sourceApi = new Api(drag.source.apiPath),
       destinationApi = new Api(destination.apiPath),
-      created: Array<{ id: string; slug: string; status: string }> = [];
+      created: CopiedTicket[] = [];
     try {
-      const [sources, destinationRows] = await Promise.all([
-          Promise.all(
-            sourceRows.map((ticket) =>
-              sourceApi.checkoutTicket(drag.source.id, ticket.qualified_id).then((result) => result.ticket),
-            ),
-          ),
-          // De-duplicate against every destination title, not just loaded rows, via
-          // bounded pages instead of one whole-checkout response (HS2-CYXS0N).
-          destinationApi.checkoutTicketRowsPaged(destination.id, { fields: 'title' }),
-        ]),
-        titles = destinationRows.items.map((ticket) => ticket.title);
-      if (destinationRows.sourceErrors.length)
-        throw new Error(
-          `Cannot check destination titles while a ticket source is unavailable: ${destinationRows.sourceErrors.join(' · ')}`,
-        );
-      for (const source of sources) {
-        const title = deduplicateTitle(source.title, titles);
-        titles.push(title);
-        let ticket = await destinationApi.createCheckoutTicket(destination.id, {
-          title,
-          details: source.details,
-          category: source.category ?? 'issue',
-          priority: source.priority,
-          ...copiedTicketPlacement(source),
-          tags: source.tags,
-        });
-        created.push({ id: ticket.qualified_id, slug: ticket.slug, status: ticket.status ?? 'not_started' });
-        for (const note of source.notes.filter((note) => note.kind !== 'activity'))
-          ticket = (
-            await destinationApi.updateCheckoutTicket(destination.id, ticket.qualified_id, {
-              note: note.text,
-              note_kind: note.kind,
-            })
-          ).ticket;
-        for (const attachment of source.attachments)
-          ticket = await destinationApi.copyAttachment(
-            { connection_id: source.connection_id, native_id: source.native_id, attachment_id: attachment.id },
-            { connection_id: ticket.connection_id, native_id: ticket.native_id },
-          );
-      }
+      const sources = await Promise.all(
+        sourceRows.map((ticket) =>
+          sourceApi
+            .checkoutTicket(drag.source.id, ticket.qualified_id)
+            .then((result) => clipboardTicket(result.ticket)),
+        ),
+      );
+      await copyTicketsInto(destinationApi, sources, copyRequest(drag.source, destination), created);
       const refreshDestination = async () => {
         if (project()?.id === destination.id) await refreshProject();
         return true;

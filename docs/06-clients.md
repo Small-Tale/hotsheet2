@@ -46,6 +46,15 @@ attachment copying all succeed. A paste is one history transaction: undo archive
 created copy and restores cut originals, while redo reapplies the complete transfer.
 Failed transfers archive partial destination tickets and leave cut originals intact.
 
+Paste and a drop on another project or the duplicate target share one copy workflow
+(HS2-3AJS22). Titles are de-duplicated against every destination title through bounded
+pages. On one host, each ticket goes through `POST /checkouts/{reference}/ticket-copies`
+into the destination's default source with an operation id. The server keeps every note
+with its authorship, summary and confidence, plus activity notes, attachments, the
+creator and source provenance. It drops dependencies, which would point into the source's
+store. Between hosts, the client re-creates each ticket and copies every note with the same
+metadata, then its attachments. A missing category becomes `issue`.
+
 The local Open project dialog derives its folder value from the selected checkout. Before
 any project is selected it uses the portable current-directory value (`.`), never a
 developer-specific clone path. Local and remote project variants retain 16 px

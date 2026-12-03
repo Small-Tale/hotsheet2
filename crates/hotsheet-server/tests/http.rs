@@ -25280,6 +25280,133 @@ async fn cross_store_copy_and_move_between_hosted_stores() {
     );
 }
 
+/// HS2-3AJS22: a paste or drag copy into a checkout lands in its default source with the
+/// caller's title, the source's Up Next, dropped dependencies, kept note authorship and
+/// activity notes, and transfer provenance; a retry of the operation is idempotent.
+#[tokio::test]
+async fn hs2_3ajs22_checkout_ticket_copy_keeps_notes_and_applies_copy_options() {
+    let (_d, st) = state();
+    let app = app(st);
+    let post = |path: String, body: serde_json::Value| {
+        let app = app.clone();
+        async move {
+            app.oneshot(authed("POST", &path, Some(&body.to_string())))
+                .await
+                .unwrap()
+        }
+    };
+    let blocker = body_json(
+        post(
+            "/tickets".into(),
+            serde_json::json!({ "title": "synthetic blocker" }),
+        )
+        .await,
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let source = body_json(
+        post(
+            "/tickets".into(),
+            serde_json::json!({ "title": "synthetic login bug", "category": "bug",
+                "status": "started", "up_next": true, "blocked_by": [blocker] }),
+        )
+        .await,
+    )
+    .await;
+    let source_id = source["id"].as_str().unwrap().to_string();
+    let noted = app
+        .clone()
+        .oneshot(authed(
+            "PATCH",
+            &format!("/tickets/{source_id}"),
+            Some(
+                &serde_json::json!({ "note": "agent progress", "note_kind": "activity",
+                    "note_summary": "Progress", "actor": { "role": "ai", "id": "fixture-ai" } })
+                .to_string(),
+            ),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(noted.status(), StatusCode::OK);
+    let providers = app
+        .clone()
+        .oneshot(authed("GET", "/providers", None))
+        .await
+        .unwrap();
+    let source_connection = body_json(providers).await[0]["connection_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let dir2 = tempfile::tempdir().unwrap();
+    let store2 = dir2.path().join("destination.hs2");
+    FsStore::init_git(&store2, &StoreMetadata::new("DS")).unwrap();
+    let code = dir2.path().join("code");
+    std::fs::create_dir_all(&code).unwrap();
+    let checkout = body_json(
+        post(
+            "/checkouts".into(),
+            serde_json::json!({ "root": code, "stores": [store2] }),
+        )
+        .await,
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let copy = serde_json::json!({
+        "source": { "connection_id": source_connection, "native_id": source_id },
+        "operation_id": "paste-op-1",
+        "title": "synthetic login bug (Copy)",
+        "keep_up_next": true,
+        "drop_dependencies": true,
+    });
+    let first = post(format!("/checkouts/{checkout}/ticket-copies"), copy.clone()).await;
+    let status = first.status();
+    let outcome = body_json(first).await;
+    assert_eq!(status, StatusCode::CREATED, "{outcome}");
+    assert_eq!(outcome["dropped_fields"], serde_json::json!(["blocked_by"]));
+    assert_eq!(outcome["operation_id"], "paste-op-1");
+    let retry = body_json(post(format!("/checkouts/{checkout}/ticket-copies"), copy).await).await;
+    assert_eq!(retry["destination"], outcome["destination"]);
+
+    let copied = FsStore::open(&store2).unwrap().list_tickets().unwrap();
+    assert_eq!(copied.len(), 1, "a retried operation copies once");
+    let copied = &copied[0];
+    assert_eq!(copied.title, "synthetic login bug (Copy)");
+    assert_eq!(copied.category, "bug");
+    assert_eq!(copied.status, hotsheet_model::Status::NotStarted);
+    assert!(copied.up_next);
+    assert!(copied.blocked_by.is_empty());
+    let activity = copied
+        .notes
+        .iter()
+        .find(|note| note.text == "agent progress")
+        .expect("activity note travels");
+    assert_eq!(activity.kind, hotsheet_model::NoteKind::Activity);
+    assert_eq!(activity.summary.as_deref(), Some("Progress"));
+    assert_eq!(
+        activity
+            .actor
+            .as_ref()
+            .and_then(|actor| actor.id.as_deref()),
+        Some("fixture-ai")
+    );
+
+    // Without the copy options the dependency refuses the copy, as a faithful transfer does.
+    let refused = post(
+        format!("/checkouts/{checkout}/ticket-copies"),
+        serde_json::json!({
+            "source": { "connection_id": source_connection, "native_id": source_id },
+            "operation_id": "paste-op-2",
+        }),
+    )
+    .await;
+    assert!(refused.status().is_client_error(), "{}", refused.status());
+}
+
 #[tokio::test]
 async fn provider_transfer_is_idempotent_and_move_closes_source_after_copy() {
     let (_d, st) = state();

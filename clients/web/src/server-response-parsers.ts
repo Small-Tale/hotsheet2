@@ -106,6 +106,7 @@ import type {
   TimeZoneSettings,
   ToolConnection,
   ToolSession,
+  TransferOutcome,
   TrashEmptyResult,
   TrashPurgePreview,
   TrashSettings,
@@ -777,6 +778,17 @@ export const parseProviderDescriptor = shape<ProviderDescriptor>(
   'provider',
   { connection_id: isString, provider: isString, display_name: isString, locator: isString, capabilities: isObject },
   { default: isBoolean, color: isString, ticket_prefix: isString },
+);
+
+const ticketRef = shape<{ connection_id: string; native_id: string }>('ticket reference', {
+  connection_id: isString,
+  native_id: isString,
+});
+/** `POST /provider-transfers/copy` (HS2-3AJS22): the new ticket and any fields the copy dropped. */
+export const parseTransferOutcome = shape<TransferOutcome>(
+  'transfer outcome',
+  { operation_id: isString, source: ticketRef.check, destination: ticketRef.check, moved: isBoolean },
+  { dropped_fields: listOf(isString) },
 );
 
 /** `GET /tts/voices` (HS2-CEZVSE). */

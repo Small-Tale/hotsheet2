@@ -2678,12 +2678,54 @@ pub fn copy_between(
     operation_id: &str,
     now: Timestamp,
 ) -> Result<TransferOutcome, TransferError> {
+    copy_between_with(
+        registry,
+        source,
+        destination_connection,
+        operation_id,
+        now,
+        &CopyOptions::default(),
+    )
+}
+
+/// How a user-initiated ticket copy (paste or drag, HS2-3AJS22) differs from a faithful
+/// transfer. The defaults are [`copy_between`]'s behavior.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct CopyOptions {
+    /// The copy's title, when the caller de-duplicated it against the destination.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Keep the source's Up Next flag on the not-started copy.
+    #[serde(default)]
+    pub keep_up_next: bool,
+    /// Drop `blocked_by` (named in `dropped_fields`) instead of refusing: the copy's
+    /// blockers would point into the source's store.
+    #[serde(default)]
+    pub drop_dependencies: bool,
+}
+
+/// [`copy_between`] with [`CopyOptions`].
+pub fn copy_between_with(
+    registry: &ProviderRegistry,
+    source: TicketRef,
+    destination_connection: &str,
+    operation_id: &str,
+    now: Timestamp,
+    options: &CopyOptions,
+) -> Result<TransferOutcome, TransferError> {
     if operation_id.trim().is_empty() {
         return Err(TransferError::EmptyOperationId);
     }
     let transfer_lock = registry.transfer_lock(operation_id)?;
     let _guard = transfer_lock.lock_or_recover();
-    copy_locked(registry, source, destination_connection, operation_id, now)
+    copy_locked(
+        registry,
+        source,
+        destination_connection,
+        operation_id,
+        now,
+        options,
+    )
 }
 
 /// The copy itself; the caller holds the operation's transfer lock.
@@ -2693,6 +2735,7 @@ fn copy_locked(
     destination_connection: &str,
     operation_id: &str,
     now: Timestamp,
+    options: &CopyOptions,
 ) -> Result<TransferOutcome, TransferError> {
     let source_provider = registry.get(&source.connection_id)?;
     let destination = registry.get(destination_connection)?;
@@ -2708,7 +2751,7 @@ fn copy_locked(
             field: "attachment crop",
         });
     }
-    if !ticket.blocked_by.is_empty() {
+    if !ticket.blocked_by.is_empty() && !options.drop_dependencies {
         return Err(TransferError::DependenciesNeedMapping);
     }
     for (present, supported, field) in [
@@ -2797,13 +2840,18 @@ fn copy_locked(
         ordered_notes.push(pending_notes.remove(next));
     }
     let draft = ProviderDraft {
-        title: ticket.title,
+        title: options
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .map_or(ticket.title, str::to_owned),
         category: ticket.category,
         priority: ticket.priority,
         status: Status::NotStarted,
         details: ticket.details,
         tags: ticket.tags,
-        up_next: false,
+        up_next: options.keep_up_next && ticket.up_next,
         blocked_by: vec![],
         transfer: Some(TransferProvenance {
             operation_id: operation_id.into(),
@@ -2828,6 +2876,7 @@ fn copy_locked(
             ticket.milestone.is_some() && !capabilities.milestones,
         ),
         ("due_on", ticket.due_on.is_some() && !capabilities.due_dates),
+        ("blocked_by", !ticket.blocked_by.is_empty()),
     ]
     .into_iter()
     .filter(|(_, dropped)| *dropped)
@@ -2969,6 +3018,7 @@ pub fn move_between(
         destination_connection,
         operation_id,
         now.clone(),
+        &CopyOptions::default(),
     )?;
     removal
         .apply(source_provider.as_ref(), &source.native_id, now)
@@ -5540,6 +5590,88 @@ mod tests {
             .get(&outcome.destination.native_id)
             .unwrap();
         assert_eq!(copied.created_by, Some(creator));
+    }
+
+    /// HS2-3AJS22: paste and drag copies de-duplicate the title, keep Up Next on the
+    /// not-started copy, and drop dependencies instead of refusing; the defaults stay
+    /// faithful.
+    #[test]
+    fn hs2_3ajs22_copy_options_retitle_keep_up_next_and_drop_dependencies() {
+        let (_source_dir, source) = git_provider();
+        let (_dest_dir, dest) = git_provider();
+        let dest = GitProvider::new("destination", dest.store.clone());
+        let draft = |title: &str, up_next: bool, blocked_by: Vec<String>| ProviderDraft {
+            group: None,
+            title: title.into(),
+            category: "bug".into(),
+            priority: Priority::Default,
+            status: Status::Started,
+            details: String::new(),
+            tags: vec![],
+            up_next,
+            blocked_by,
+            transfer: None,
+            created_by: None,
+            due_on: None,
+            milestone: None,
+        };
+        let blocker = Ulid::new();
+        source
+            .create(
+                ctx(blocker, "2026-12-04T00:00:00Z"),
+                draft("blocker", false, vec![]),
+            )
+            .unwrap();
+        let source_id = Ulid::new();
+        source
+            .create(
+                ctx(source_id, "2026-12-04T00:00:01Z"),
+                draft("Login bug", true, vec![blocker.to_string()]),
+            )
+            .unwrap();
+        let registry = ProviderRegistry::default();
+        registry.register(Arc::new(source)).unwrap();
+        registry.register(Arc::new(dest)).unwrap();
+        let source_ref = || TicketRef {
+            connection_id: "local".into(),
+            native_id: source_id.to_string(),
+        };
+        let at = Timestamp::new("2026-12-04T00:01:00Z");
+        assert!(matches!(
+            copy_between(
+                &registry,
+                source_ref(),
+                "destination",
+                "faithful",
+                at.clone()
+            ),
+            Err(TransferError::DependenciesNeedMapping)
+        ));
+        let outcome = copy_between_with(
+            &registry,
+            source_ref(),
+            "destination",
+            "paste-1",
+            at,
+            &CopyOptions {
+                title: Some("  Login bug (copy)  ".into()),
+                keep_up_next: true,
+                drop_dependencies: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(outcome.dropped_fields, ["blocked_by"]);
+        assert_eq!(outcome.operation_id, "paste-1");
+        let copied = registry
+            .get("destination")
+            .unwrap()
+            .get(&outcome.destination.native_id)
+            .unwrap();
+        assert_eq!(copied.title, "Login bug (copy)");
+        assert!(copied.up_next);
+        assert_eq!(copied.status, Status::NotStarted);
+        assert!(copied.blocked_by.is_empty());
+        assert_eq!(copied.category, "bug");
     }
 
     #[test]

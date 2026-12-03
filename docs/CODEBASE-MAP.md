@@ -607,6 +607,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/ticket-blocking.ts   #   Collection-aware unresolved dependency projection matching core Completed/Verified semantics
     src/ticket-detail-cache.ts # Bounded LRU cache of recently viewed full ticket details for skeleton-free reopen (HS2-4Q04Z9)
     src/ticket-operations.ts #   Checkout-scoped field/external undo/redo and structured attachment-aware ticket clipboard operations
+    src/ticket-copy.ts       #   One paste/drag ticket copy: server ticket-copies route on one host, client re-creation across hosts (HS2-3AJS22)
     src/new-ticket-attachments.ts # Post-create staged attachment upload with partial-failure accounting
     src/attachment-owner.ts # Which ticket an attachment action acts on: a linked reader frame (its project and attachment capabilities) or the workspace selection; a closed frame resolves to none (HS2-W8VEMP, HS2-KKB9VF)
     src/attachment-label-editing.ts # Per-surface open attachment batch label editor state (begin/restore/end) and its autosave controller (controlled draft, recovery copy, one merged write on blur/page hide), shared by the app and the UX demo (HS2-SG0AZY, HS2-0QQHSZ)

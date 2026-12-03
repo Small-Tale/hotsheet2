@@ -147,6 +147,7 @@ import {
   parseTimeZoneSettings,
   parseToolConnection,
   parseToolSession,
+  parseTransferOutcome,
   parseTrashPurge,
   parseTrashPurgePreview,
   parseTrashSettings,
@@ -415,6 +416,14 @@ export interface TtsVoice {
   name: string;
   /** A BCP 47 language tag such as `en-US`. */
   lang: string;
+}
+/** The result of a provider transfer (`TransferOutcome` in the contract, HS2-3AJS22). */
+export interface TransferOutcome {
+  operation_id: string;
+  source: { connection_id: string; native_id: string };
+  destination: { connection_id: string; native_id: string };
+  moved: boolean;
+  dropped_fields?: string[];
 }
 export interface ProviderDescriptor {
   connection_id: string;
@@ -2429,6 +2438,26 @@ export class Api {
         operation_id: browserRandomId(),
         confirm: kind === 'move',
       }),
+    });
+  /**
+   * HS2-3AJS22: copy a ticket on the same host into a checkout's default source with paste/drag
+   * adjustments: the de-duplicated title, the source's Up Next, and dependencies dropped.
+   * The server keeps note authorship, activity notes, attachments and source provenance.
+   */
+  copyTicketInto = (
+    checkout: string,
+    source: { connection_id: string; native_id: string },
+    options: {
+      source_checkout: string;
+      operation_id: string;
+      title: string;
+      keep_up_next: boolean;
+      drop_dependencies: boolean;
+    },
+  ) =>
+    this.parsed(parseTransferOutcome, `/checkouts/${encodeURIComponent(checkout)}/ticket-copies`, {
+      method: 'POST',
+      body: JSON.stringify({ source, ...options }),
     });
   copyAttachment = (
     source: { connection_id: string; native_id: string; attachment_id: string },

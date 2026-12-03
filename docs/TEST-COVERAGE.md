@@ -721,6 +721,13 @@ promise, types a path, and releases the list. It then checks that the input node
 focus, and caret survive a wide-to-narrow-to-wide pass, and that Connect provider posts the
 typed locator.
 
+HS2-3AJS22 unifies paste and drag ticket copies:
+
+- `provider.rs # hs2_3ajs22_copy_options_retitle_keep_up_next_and_drop_dependencies` covers the copy options against a faithful copy's refusal.
+- `crates/hotsheet-server/tests/http.rs # hs2_3ajs22_checkout_ticket_copy_keeps_notes_and_applies_copy_options` copies through the checkout route on a real router: title, category, Up Next, dropped dependencies, activity-note authorship, an idempotent retry, and refusal without options.
+- `clients/web/src/ticket-copy.test.ts` covers the same-host route, the cross-host re-creation with every note's metadata, title de-duplication, refusal while titles are unreadable, and rollback bookkeeping.
+- `tests/providers.spec.ts` exercises paste, cut-paste, the duplicate target and a drop on another project tab through the shipped shell.
+
 HS2-9PX4Z5 upgrades the four pinned Kerf web packages to beta.146. The installed interaction conventions are unchanged from beta.145. The only release change is KF-2E7BPX: an expanded SearchField now honors `disabled` changes. The app disables its ticket search fields while no project is open, and a disabled retained editor no longer accepts edits. The lockstep policy test, catalog check and doctor carry the upgrade, and the search-field Playwright cases exercise the shipped fields.
 
 HS2-XA0PBH upgrades the four pinned Kerf web packages to beta.144. The

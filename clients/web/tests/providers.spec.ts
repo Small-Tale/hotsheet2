@@ -3613,6 +3613,35 @@ async function mockProject(
         json: { ...created, details: body.details ?? '', notes: [], attachments: [] },
       });
     }
+    // Mirrors POST /checkouts/{reference}/ticket-copies (HS2-3AJS22): a not-started copy with the
+    // requested title and the source's Up Next; the server carries notes and attachments.
+    if (path.endsWith('/ticket-copies') && request.method() === 'POST') {
+      const body = request.postDataJSON(),
+        source = rows.find((item) => item.native_id === body.source.native_id) ?? row,
+        nativeId = `copy-${rows.length + 1}`,
+        created = {
+          ...source,
+          id: nativeId,
+          native_id: nativeId,
+          qualified_id: `git-local:${nativeId}`,
+          slug: `HS2-CPY${String(rows.length + 1).padStart(3, '0')}`,
+          title: body.title,
+          status: 'not_started',
+          up_next: Boolean(body.keep_up_next && source.up_next),
+          created_at: '2026-08-30T02:00:00Z',
+          updated_at: '2026-08-30T02:00:00Z',
+        };
+      rows = [created, ...rows];
+      return route.fulfill({
+        status: 201,
+        json: {
+          operation_id: body.operation_id,
+          source: body.source,
+          destination: { connection_id: 'git-local', native_id: nativeId },
+          moved: false,
+        },
+      });
+    }
     if (path.endsWith('/provider-attachments/copy') && request.method() === 'POST') {
       const destination = rows.find((item) => item.native_id === request.postDataJSON().destination.native_id)!;
       return route.fulfill({
@@ -3680,7 +3709,7 @@ async function mockProject(
     if (path.includes('/tickets/') && request.method() === 'GET') {
       if (ticketLoadDelay) await new Promise((resolve) => setTimeout(resolve, ticketLoadDelay));
       const id = path.split('/').pop(),
-        ticket = rows.find((item) => item.id === id);
+        ticket = rows.find((item) => item.id === id || item.qualified_id === decodeURIComponent(id ?? ''));
       if (ticket)
         return route.fulfill({
           json: {
@@ -35916,10 +35945,10 @@ test('dismisses ticket context menus on every true outside pointerdown', async (
 
 test('undoes, redoes, copies, pastes, and drags ticket mutations through the real shell', async ({ page }) => {
   const shortcut = process.platform === 'darwin' ? 'Meta' : 'Control';
-  const creates: Record<string, unknown>[] = [];
+  const copies: Record<string, unknown>[] = [];
   page.on('request', (request) => {
-    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/tickets'))
-      creates.push(request.postDataJSON());
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/ticket-copies'))
+      copies.push(request.postDataJSON());
   });
   const patches = await mockProject(page);
   await page.goto('/');
@@ -35961,7 +35990,13 @@ test('undoes, redoes, copies, pastes, and drags ticket mutations through the rea
   // Paste selects the pasted ticket, so its title also appears in the inspector; scope to the row.
   const copied = page.locator('[data-component="summary-row"]', { hasText: 'Use real project tickets (Copy)' });
   await expect(copied).toBeVisible();
-  await expect.poll(() => creates.at(-1)?.status).toBe('not_started');
+  // HS2-3AJS22: a same-host paste is one server copy with the de-duplicated title.
+  await expect.poll(() => copies.at(-1)?.title).toBe('Use real project tickets (Copy)');
+  expect(copies.at(-1)).toMatchObject({
+    keep_up_next: true,
+    drop_dependencies: true,
+    source_checkout: 'demo-checkout',
+  });
   await expect(copied).toHaveAttribute('data-status', 'not_started');
   await page.screenshot({ path: 'target/visual-captures/hs2-skp8cw-pasted-completed-ticket.png', fullPage: true });
   await ticket.evaluate((node) => {
@@ -36026,9 +36061,10 @@ test('drags single and selected tickets across columns, views, and the duplicate
     duplicateSecond = page.locator('[data-component="summary-row"][data-ticket-slug="HS2-NEXT01"]');
   await duplicateFirst.click();
   await duplicateSecond.click({ modifiers: ['Meta'] });
-  const createsBefore = mutations.filter((value) => value.endsWith('/tickets')).length;
+  const copiesBefore = mutations.filter((value) => value.endsWith('/ticket-copies')).length;
   await dragTo(duplicateFirst, '[data-ticket-drop-action="duplicate"]');
-  await expect.poll(() => mutations.filter((value) => value.endsWith('/tickets')).length).toBe(createsBefore + 2);
+  // HS2-3AJS22: drag copies through the same server route as paste.
+  await expect.poll(() => mutations.filter((value) => value.endsWith('/ticket-copies')).length).toBe(copiesBefore + 2);
   await expect(page.locator('.app-toast')).toContainText('2 tickets copied to demo.');
   await page.screenshot({ path: 'target/visual-captures/hs2-w2743r-ticket-drag-targets.png', fullPage: true });
 });
@@ -36246,7 +36282,8 @@ test('drops selected tickets on another project tab to copy them there', async (
   page.on('request', (request) => {
     const url = new URL(request.url()),
       path = url.pathname;
-    if (request.method() === 'POST' && path.includes('/checkouts/other-checkout/tickets'))
+    // HS2-3AJS22: two local projects share a host, so each ticket is one server copy.
+    if (request.method() === 'POST' && path.endsWith('/checkouts/other-checkout/ticket-copies'))
       creates.push(request.postDataJSON());
     if (request.method() === 'GET' && path.endsWith('/checkouts/other-checkout/tickets')) destinationReads.push(url);
   });
@@ -36286,7 +36323,8 @@ test('drops selected tickets on another project tab to copy them there', async (
   // The walk ignores counts, so it opts out of the per-page summary read (HS2-VPEAM4).
   expect(dedupeReads.every((url) => url.searchParams.get('counts') === 'false')).toBe(true);
   expect(destinationReads.every((url) => url.searchParams.has('page_size') || url.searchParams.has('text'))).toBe(true);
-  expect(creates.map((create) => create.status)).toEqual(['not_started', 'not_started']);
+  expect(creates.map((create) => create.source_checkout)).toEqual(['demo-checkout', 'demo-checkout']);
+  expect(creates.every((create) => create.keep_up_next === true && create.drop_dependencies === true)).toBe(true);
   await expect(page.locator('.app-toast')).toContainText('2 tickets copied to other.');
   await expect(page.getByRole('tab', { name: 'demo' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'other' }).click();
@@ -37041,7 +37079,9 @@ test('scopes ticket clipboard shortcuts to the focused work area and preserves n
   const creates: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
-    if (request.method() === 'POST' && path.endsWith('/tickets')) creates.push(path);
+    // Paste creates a ticket through the server copy route on one host (HS2-3AJS22).
+    if (request.method() === 'POST' && (path.endsWith('/tickets') || path.endsWith('/ticket-copies')))
+      creates.push(path);
   });
   await mockProject(page);
   await page.goto('/');
@@ -37116,8 +37156,7 @@ test('preserves attachments and atomically undoes and redoes cut-paste', async (
   const shortcut = process.platform === 'darwin' ? 'Meta' : 'Control';
   const copyRequests: unknown[] = [];
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname.endsWith('/provider-attachments/copy'))
-      copyRequests.push(request.postDataJSON());
+    if (new URL(request.url()).pathname.endsWith('/ticket-copies')) copyRequests.push(request.postDataJSON());
   });
   await mockProject(page);
   await page.goto('/');
@@ -37134,10 +37173,14 @@ test('preserves attachments and atomically undoes and redoes cut-paste', async (
   // assert on the list row only.
   const pasted = page.locator('[data-component="summary-row"]').filter({ hasText: 'Use real project tickets (Copy)' });
   await expect(pasted).toBeVisible();
+  // HS2-3AJS22: one server copy carries the ticket with its attachments and provenance.
   await expect.poll(() => copyRequests.length).toBe(1);
-  expect(copyRequests[0]).toEqual({
-    source: { connection_id: 'git-local', native_id: '01', attachment_id: 'A1' },
-    destination: { connection_id: 'git-local', native_id: '02' },
+  expect(copyRequests[0]).toMatchObject({
+    source: { connection_id: 'git-local', native_id: '01' },
+    source_checkout: 'demo-checkout',
+    title: 'Use real project tickets (Copy)',
+    keep_up_next: true,
+    drop_dependencies: true,
   });
   await expect(source).toHaveCount(0);
   await page.keyboard.press(`${shortcut}+z`);
