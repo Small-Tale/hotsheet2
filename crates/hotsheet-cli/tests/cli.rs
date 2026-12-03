@@ -685,6 +685,103 @@ fn rendered_skill(raw: &str) -> String {
 }
 
 #[test]
+fn hs2_vv9b85_a_selected_newer_workflow_survives_codex_setup_and_refresh() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    let project = root.path().join("project");
+    let store = root.path().join("store");
+    let home = root.path().join("home");
+    for path in [&source, &project, &store, &home] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    hotsheet_ticketing::FsStore::init(&store, &hotsheet_ticketing::StoreMetadata::new("HS"))
+        .unwrap();
+    let git = |dir: &Path, args: &[&str]| {
+        let output = hotsheet_ticketing::git::command_in(dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    git(&project, &["init", "-q"]);
+    std::fs::write(project.join("AGENTS.md"), "# Local\n\nKeep this prose.\n").unwrap();
+    git(&source, &["init", "-q"]);
+    let newer = rendered_instruction_version() + 10;
+    let body = format!(
+        "<!-- hotsheet-instructions-version: {newer} -->\n\n## Hot Sheet workflow\n\nSelected newer workflow.\n"
+    );
+    std::fs::create_dir(source.join("rules")).unwrap();
+    std::fs::write(
+        source.join("rules/hotsheet-workflow.md"),
+        format!("---\nroot: true\ntargets: [\"*\"]\ndescription: \"Workflow\"\n---\n\n{body}"),
+    )
+    .unwrap();
+    std::fs::write(source.join("rules-manifest.json"), serde_json::json!({
+        "schema_version": 1, "rules": [{"name": "hotsheet-workflow", "path": "rules/hotsheet-workflow.md",
+            "version": newer, "sha256": format!("{:x}", Sha256::digest(body.as_bytes())),
+            "owner": "hotsheet", "tags": ["workflow"]}]
+    }).to_string()).unwrap();
+    git(&source, &["add", "."]);
+    git(&source, &["commit", "-qm", "fixture"]);
+    let commit = git(&source, &["rev-parse", "HEAD"]);
+    let run = |args: &[&str]| {
+        hs(&store)
+            .env("HOTSHEET_HOME", &home)
+            .args(args)
+            .arg("--project")
+            .arg(&project)
+            .assert()
+            .success();
+    };
+    let guidance = |args: &[&str]| {
+        hs(&project)
+            .env("HOTSHEET_HOME", &home)
+            .args(["guidance", "--project"])
+            .arg(&project)
+            .args(args)
+            .assert()
+            .success();
+    };
+    guidance(&[
+        "register",
+        "--repository",
+        source.to_str().unwrap(),
+        "--ref",
+        &commit,
+    ]);
+    guidance(&[
+        "select",
+        "--source",
+        "ai-playbook",
+        "--rule",
+        "hotsheet-workflow",
+    ]);
+    guidance(&["apply"]);
+    let selected = |stage: &str| {
+        let agents = std::fs::read_to_string(project.join("AGENTS.md")).unwrap();
+        assert_eq!(
+            agents.matches("Selected newer workflow.").count(),
+            1,
+            "{stage}:\n{agents}"
+        );
+        assert!(agents.contains("Keep this prose."), "{stage}:\n{agents}");
+    };
+    selected("after apply");
+    run(&["setup", "codex"]);
+    selected("after setup codex");
+    for round in ["first refresh", "second refresh"] {
+        run(&["setup", "--refresh"]);
+        selected(round);
+    }
+}
+
+#[test]
 fn guidance_cli_pins_lists_selects_and_applies_a_source() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("source");

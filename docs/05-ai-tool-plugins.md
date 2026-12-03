@@ -391,7 +391,11 @@ removed. With Rulesync ownership, `apply` materializes the selected pinned rules
 Rulesync to generate `AGENTS.md`. Detected tools with a skill directory receive
 selected source skills. The five bundled Hot Sheet rules remain the offline default
 until an explicit source selection; installed tool workflow instructions remain
-managed by tool setup.
+managed by tool setup. A selected source workflow replaces the bundled one, including the copy setup
+rendered with the project's push policy, even when both carry the same version number.
+Tool setup and refresh then keep it: a tool whose shared section holds a newer or
+customized workflow is preserved rather than rewritten, and the section still serves it, so
+a refresh never retires it as member-less (HS2-VV9B85).
 
 **Project guidance recommendations (HS2-EECHKV design).** A project may ask Hot Sheet
 to suggest which available rules and skills fit its codebase, both during first

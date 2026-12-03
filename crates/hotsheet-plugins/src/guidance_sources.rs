@@ -1694,6 +1694,109 @@ mod tests {
         assert!(!per_tool.contains("<!-- BEGIN hotsheet:agents-md -->"));
     }
 
+    /// HS2-VV9B85 route 1: a selected newer workflow survives `setup codex` and refreshes.
+    #[test]
+    fn hs2_vv9b85_a_selected_newer_workflow_survives_setup_and_refresh() {
+        let source = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        git(source.path(), &["init", "-q"]).unwrap();
+        git(project.path(), &["init", "-q"]).unwrap();
+        fs::write(
+            project.path().join("AGENTS.md"),
+            "# Local\n\nKeep this prose.\n",
+        )
+        .unwrap();
+        let body = write_workflow_rule(source.path(), 999);
+        let pinned = commit(source.path());
+        register(
+            project.path(),
+            "test",
+            source.path().to_str().unwrap(),
+            &pinned,
+        )
+        .unwrap();
+        select(project.path(), "test", &["hotsheet-workflow".into()], &[]).unwrap();
+        crate::setup::apply_selected_guidance_in(project.path()).unwrap();
+        let count = |text: &str| text.matches("Version 999.").count();
+        let read = || fs::read_to_string(project.path().join("AGENTS.md")).unwrap();
+        assert_eq!(count(&read()), 1, "after apply:\n{}", read());
+        crate::setup::run_setup_in(
+            store.path(),
+            project.path(),
+            Some("codex"),
+            false,
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(count(&read()), 1, "after setup codex:\n{}", read());
+        for round in 0..2 {
+            crate::setup::refresh_setup_in(store.path(), project.path(), None, &[]).unwrap();
+            let agents = read();
+            assert_eq!(count(&agents), 1, "after refresh {round}:\n{agents}");
+            assert!(agents.contains("Keep this prose."));
+        }
+        assert!(read().contains(body.trim()));
+    }
+
+    /// HS2-VV9B85 route 2: selecting a newer pin after default setup replaces the rendered
+    /// default workflow, even when both carry the same version number.
+    #[test]
+    fn hs2_vv9b85_a_newer_pin_selected_after_default_setup_replaces_the_rendered_workflow() {
+        let source = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        git(source.path(), &["init", "-q"]).unwrap();
+        git(project.path(), &["init", "-q"]).unwrap();
+        fs::write(
+            project.path().join("AGENTS.md"),
+            "# Local\n\nKeep this prose.\n",
+        )
+        .unwrap();
+        crate::setup::run_setup_in(
+            store.path(),
+            project.path(),
+            Some("codex"),
+            false,
+            None,
+            &[],
+        )
+        .unwrap();
+        let read = || fs::read_to_string(project.path().join("AGENTS.md")).unwrap();
+        let rendered_version = crate::setup::tests_support::installed_workflow_version(&read())
+            .expect("default setup renders a versioned workflow");
+        // The pinned source carries the same version number as the rendered default, with a
+        // different body.
+        let body = write_workflow_rule(source.path(), rendered_version);
+        let pinned = commit(source.path());
+        register(
+            project.path(),
+            "test",
+            source.path().to_str().unwrap(),
+            &pinned,
+        )
+        .unwrap();
+        select(project.path(), "test", &["hotsheet-workflow".into()], &[]).unwrap();
+        crate::setup::apply_selected_guidance_in(project.path()).unwrap();
+        let agents = read();
+        assert_eq!(
+            agents
+                .matches(&format!("Version {rendered_version}."))
+                .count(),
+            1,
+            "after apply:\n{agents}"
+        );
+        assert!(agents.contains(body.trim()));
+        assert!(
+            !agents.contains("## Hot Sheet — ticket workflow"),
+            "{agents}"
+        );
+        assert!(agents.contains("Keep this prose."));
+        crate::setup::refresh_setup_in(store.path(), project.path(), None, &[]).unwrap();
+        assert!(read().contains(body.trim()), "after refresh:\n{}", read());
+    }
+
     #[test]
     fn hs2_83s1ea_registers_changed_workflow_and_keeps_valid_prior_body() {
         let source = tempfile::tempdir().unwrap();

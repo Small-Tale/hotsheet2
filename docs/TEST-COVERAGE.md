@@ -3745,6 +3745,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Behavior: the Guidance Source Updates dialog stays modal through the re-render after Refresh Reviewed Pin, so Escape closes it in WebKit as in Chromium. It renders after the main settings list, so conditional sections never move it.
 - End to end: `clients/web/tests/guidance.spec.ts # Project guidance reviews a changed source revision before refreshing its pin` presses Escape after the refresh; it passes 2 of 2 in WebKit and Chromium and failed in WebKit before the fix. KF-NTGERK asks Kerf's `openDialog` to restore a moved dialog's modality.
 
+### Selected source workflow across setup and refresh (HS2-VV9B85)
+
+- Behavior: a selected newer source workflow survives `setup codex` and repeated `setup --refresh`, and a source workflow selected after default setup replaces the push-policy-rendered default, even at the same version number. Local prose is preserved.
+- Unit: `crates/hotsheet-plugins/src/guidance_sources.rs # hs2_vv9b85_a_selected_newer_workflow_survives_setup_and_refresh`, `# hs2_vv9b85_a_newer_pin_selected_after_default_setup_replaces_the_rendered_workflow`.
+- End to end: `crates/hotsheet-cli/tests/cli.rs # hs2_vv9b85_a_selected_newer_workflow_survives_codex_setup_and_refresh` drives `guidance register/select/apply`, `setup codex` and two refreshes through the real CLI; it failed at the first refresh before the fix.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

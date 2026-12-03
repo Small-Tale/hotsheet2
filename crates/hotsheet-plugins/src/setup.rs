@@ -797,8 +797,13 @@ pub fn preview_guidance_rule_in(
             }
         };
         let current = extract(&existing);
-        let rendered =
-            render_selected_guidance(&render_guidance_sections(&existing, true), &config, true);
+        let policy = read_push_policy(&PlanFs::default(), project)?;
+        let rendered = render_selected_guidance(
+            &render_guidance_sections(&existing, true),
+            &config,
+            true,
+            &policy,
+        );
         let after = extract(&rendered);
         (current, after)
     };
@@ -1090,7 +1095,7 @@ fn plan_refresh_setup_holding(
         // Nothing to set up, but a shared section whose sharers were all disabled is removed.
         let run_ids = held.clone();
         for target in reconcile_targets.iter().filter(|_| !external_guidance) {
-            write_instruction_target(&mut fs, project_dir, target, &[], Some(&run_ids))?;
+            write_instruction_target(&mut fs, project_dir, target, &[], Some(&run_ids), &[])?;
             write_guidance_target(&mut fs, project_dir, target, false)?;
         }
         Vec::new()
@@ -2098,7 +2103,7 @@ fn setup_plugins_with_fs(
                 .filter(|(p, preserve)| !**preserve && p.manifest.instructions.target == *target)
                 .map(|(p, _)| p)
                 .collect();
-            write_instruction_target(fs, project_dir, target, &writers, membership)?;
+            write_instruction_target(fs, project_dir, target, &writers, membership, &[])?;
         }
         // These independently versioned, project-neutral sections are shared by opted-in
         // tools that read an instruction target. They are not copies of this
@@ -2113,7 +2118,21 @@ fn setup_plugins_with_fs(
         }
         for target in refresh_targets.unwrap_or_default() {
             if !targets.contains(&target.as_str()) {
-                write_instruction_target(fs, project_dir, target, &[], membership)?;
+                // A tool preserved for this file is still served by its shared section (HS2-VV9B85).
+                let preserved_here: Vec<&str> = plugins
+                    .iter()
+                    .zip(&preserved)
+                    .filter(|(p, preserve)| **preserve && p.manifest.instructions.target == *target)
+                    .map(|(p, _)| p.id())
+                    .collect();
+                write_instruction_target(
+                    fs,
+                    project_dir,
+                    target,
+                    &[],
+                    membership,
+                    &preserved_here,
+                )?;
             }
             if !guidance_targets.contains(target.as_str()) {
                 write_guidance_target(fs, project_dir, target, false)?;
@@ -2441,6 +2460,7 @@ fn render_selected_guidance(
     existing: &str,
     config: &crate::guidance_sources::GuidanceConfig,
     active: bool,
+    policy: &PushPolicy,
 ) -> String {
     if !config.explicit_selection {
         return existing.to_owned();
@@ -2472,6 +2492,22 @@ fn render_selected_guidance(
         }) {
             let chosen = crate::guidance_sources::chosen_rule(source, workflow);
             let plugins = all_plugins(&default_dirs());
+            // HS2-VV9B85: setup installs the bundled workflow rendered with the project's push
+            // policy (a version bump and the policy span), so that rendering is a known body too.
+            let rendered_plugins = plugins
+                .iter()
+                .map(|plugin| {
+                    plugin
+                        .clone()
+                        .with_push_policy(&policy.skill_wording(), policy.wording())
+                })
+                .collect::<Vec<_>>();
+            let bundled_body = |body: &str| {
+                plugins
+                    .iter()
+                    .chain(&rendered_plugins)
+                    .any(|plugin| body == plugin.instructions_body().trim())
+            };
             if let Some(shared) = parse_shared_section(&rendered, "agents-md") {
                 let bundled = plugins.iter().any(|plugin| {
                     (plugin.manifest.instructions.target == "AGENTS.md"
@@ -2481,7 +2517,7 @@ fn render_selected_guidance(
                             .canonical
                             .as_ref()
                             .is_some_and(|canonical| canonical.target == "AGENTS.md"))
-                        && shared.body.trim() == plugin.instructions_body().trim()
+                        && bundled_body(shared.body.trim())
                 });
                 let known = bundled
                     || shared.body.trim() == chosen.body.trim()
@@ -2520,7 +2556,7 @@ fn render_selected_guidance(
                     };
                     served = true;
                     let body = rendered[start + begin.len()..finish - end.len()].trim();
-                    let known = body == plugin.instructions_body().trim()
+                    let known = bundled_body(body)
                         || body == chosen.body.trim()
                         || workflow.known_bodies.iter().any(|old| body == old.trim());
                     let installed = marked_version(body, INSTRUCTIONS_VERSION_PREFIX).unwrap_or(0);
@@ -2638,7 +2674,8 @@ fn write_guidance_target(
     let mut rendered = render_guidance_sections(&existing, active);
     if rel == "AGENTS.md" {
         let config = crate::guidance_sources::load(project)?;
-        rendered = render_selected_guidance(&rendered, &config, true);
+        let policy = read_push_policy(fs, project)?;
+        rendered = render_selected_guidance(&rendered, &config, true, &policy);
     }
     if rendered == existing {
         return Ok(());
@@ -2949,6 +2986,7 @@ fn write_instruction_target(
     rel: &str,
     writers: &[&Plugin],
     refresh_members: Option<&HashSet<String>>,
+    preserved: &[&str],
 ) -> Result<(), SetupError> {
     let target = project.join(rel);
     let existing = read_existing_text(fs, project, &target)?;
@@ -2960,7 +2998,7 @@ fn write_instruction_target(
         .iter()
         .map(|p| (p.id(), p.instructions_body()))
         .collect();
-    let rendered = render_instruction_target(&existing, rel, &tools, refresh_members);
+    let rendered = render_instruction_target(&existing, rel, &tools, refresh_members, preserved);
     if rendered == existing {
         return Ok(());
     }
@@ -2980,6 +3018,9 @@ fn write_instruction_target(
 /// * `refresh_members` — `Some(run ids)` on the refresh path: a shared section's served list
 ///   keeps only tools in the run (dropping disabled/unknown ones). `None` (explicit setup)
 ///   never drops an existing member.
+/// * `preserved` — tools in this run that target the file but did not write it because its
+///   installed section is newer or customized (HS2-VV9B85). Such a tool is still served by
+///   the shared section, so the section is not retired as member-less while one is present.
 ///
 /// When every writer carries a byte-identical body and there are at least two writers (or
 /// the file already has a shared section), the writers are served by **one shared section**
@@ -2992,6 +3033,7 @@ fn render_instruction_target(
     target: &str,
     tools: &[(&str, &str)],
     refresh_members: Option<&HashSet<String>>,
+    preserved: &[&str],
 ) -> String {
     let key = shared_section_key(target);
     let shared = parse_shared_section(existing, &key);
@@ -3044,7 +3086,7 @@ fn render_instruction_target(
         members.remove(*id);
     }
     if let Some(shared) = parse_shared_section(&out, &key) {
-        if members.is_empty() {
+        if members.is_empty() && preserved.is_empty() {
             out = remove_range(&out, (shared.start, shared.end));
         } else if !tools.is_empty() {
             // Only rewrite membership when this run touched the file; a no-writer refresh
@@ -4125,6 +4167,15 @@ fn write_file(project: &Path, path: &Path, contents: &str) -> Result<(), SetupEr
         path: path.display().to_string(),
         source,
     })
+}
+
+/// Helpers other modules' tests use to read setup's rendered output.
+#[cfg(test)]
+pub(crate) mod tests_support {
+    /// The workflow version marker an instruction file carries.
+    pub(crate) fn installed_workflow_version(contents: &str) -> Option<u64> {
+        super::marked_version(contents, super::INSTRUCTIONS_VERSION_PREFIX)
+    }
 }
 
 #[cfg(test)]
@@ -5518,13 +5569,13 @@ args = ["--path", "{{store}}"]
             ("beta", "shared body\n"),
             ("gamma", "shared body\n"),
         ];
-        let rendered = render_instruction_target(&existing, "AGENTS.md", &tools, None);
+        let rendered = render_instruction_target(&existing, "AGENTS.md", &tools, None, &[]);
         assert_eq!(
             rendered,
             "# Project\n\nUser rules.\n\n<!-- BEGIN hotsheet:agents-md -->\n<!-- hotsheet-shared-section: alpha, beta, gamma -->\nshared body\n<!-- END hotsheet:agents-md -->\n\nMiddle user text.\n\nTrailing user text.\n"
         );
         assert_eq!(
-            render_instruction_target(&rendered, "AGENTS.md", &tools, None),
+            render_instruction_target(&rendered, "AGENTS.md", &tools, None, &[]),
             rendered,
             "a second render is a byte-level no-op"
         );
@@ -5538,6 +5589,7 @@ args = ["--path", "{{store}}"]
             "AGENTS.md",
             &[("alpha", "alpha body\n"), ("beta", "beta body\n")],
             None,
+            &[],
         );
         assert_eq!(
             rendered,
@@ -5555,6 +5607,7 @@ args = ["--path", "{{store}}"]
             "AGENTS.md",
             &[("alpha", "alpha body\n"), ("beta", "beta body\n")],
             None,
+            &[],
         );
         assert!(rendered.contains(&shared("gamma")));
         assert!(rendered.contains(&per_tool("alpha", "alpha body")));
@@ -5562,7 +5615,8 @@ args = ["--path", "{{store}}"]
 
     #[test]
     fn a_single_tool_in_a_clean_file_keeps_its_per_tool_section() {
-        let rendered = render_instruction_target("", "CLAUDE.md", &[("claude", "body\n")], None);
+        let rendered =
+            render_instruction_target("", "CLAUDE.md", &[("claude", "body\n")], None, &[]);
         assert_eq!(rendered, format!("{}\n", per_tool("claude", "body")));
     }
 
