@@ -590,3 +590,43 @@ test('offers tag completion, the date helper, and syntax help inside the saved-v
   await expect(page.getByRole('button', { name: 'Recent docs', exact: true })).toHaveAttribute('aria-current', 'page');
   expect(views()).toEqual([{ id: 'recent-docs', name: 'Recent docs', query: 'tag:docs updated-after:2026-09-01' }]);
 });
+
+test('shows loading, not an empty view, while a custom view’s tickets are still arriving (HS2-79CFD9)', async ({
+  page,
+}) => {
+  const views = await mockSavedViews(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Add view' }).click();
+  const dialog = page.locator('[data-dialog-component="saved-view-dialog"]');
+  await dialog.getByRole('textbox', { name: 'View Name' }).fill('Needs docs');
+  await dialog.getByRole('searchbox', { name: 'Search query' }).fill('tag:docs ');
+  await dialog.getByRole('button', { name: 'Create View' }).click();
+  await expect.poll(views).toEqual([{ id: 'needs-docs', name: 'Needs docs', query: 'tag:docs' }]);
+  await page.getByRole('button', { name: /Queue/ }).click();
+  await expect(page.locator('[data-ticket-slug="HS2-CODE"]')).toBeVisible();
+
+  // Hold the view's query until the loading state has been checked.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/tickets(?:\?.*)?$/, async (route) => {
+    if (new URL(route.request().url()).searchParams.get('tags')) await held;
+    await route.fallback();
+  });
+  const view = page.getByRole('button', { name: 'Needs docs', exact: true });
+  const loading = page.locator('[data-component="empty-state"].ticket-empty-state--view-loading');
+  for (const mode of ['List', 'Columns'] as const) {
+    await page.getByRole('button', { name: new RegExp(`${mode} View`) }).click();
+    await page.getByRole('button', { name: /Queue/ }).click();
+    await view.click();
+    await expect(loading.first()).toContainText('Loading Needs docs');
+    await expect(page.getByText('No tickets in Needs docs')).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath(`hs2-79cfd9-${mode.toLowerCase()}-loading.png`) });
+  }
+  release();
+  await expect(page.locator('[data-ticket-slug="HS2-DOCS"]')).toBeVisible();
+  await expect(loading).toHaveCount(0);
+});

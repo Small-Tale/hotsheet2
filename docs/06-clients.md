@@ -2246,7 +2246,9 @@ checkout name>`, where the host is the machine name the peer last reported on th
   Empty ticket collections use the shared `TicketEmptyState` adapter in both list
   and board modes. A project with no tickets invites its first ticket, a populated
   project's empty view names that view, an in-flight search reports that it is still
-  searching, and a settled empty search repeats the query and suggests changing it.
+  searching, and a settled empty search repeats the query and suggests changing it. A custom
+  view whose own query has not answered yet shows that view's loading state, never its empty
+  "No tickets in …" copy (HS2-79CFD9).
   When every board column is empty, the board renders one board-wide message beneath
   the retained column headings. Individual empty columns remain blank rather than
   repeating per-column placeholders. While the initial ticket collection is unresolved,

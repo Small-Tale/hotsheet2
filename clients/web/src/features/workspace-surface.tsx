@@ -18,7 +18,7 @@ import type { PermissionHistoryItem, PermissionItem } from '../permission-notifi
 import { BOARD_COLUMN_PAGE_SIZE } from '../project-ticket-refresh';
 import { ticketBoardGroups, ticketBoardGroupTotal } from '../ticket-board-layout';
 import { columnTicketDropKey, isTicketDropTarget } from '../ticket-drop-target';
-import { type TicketScope, type TicketView } from '../ticket-views';
+import { customTicketViewKey, type TicketScope, type TicketView } from '../ticket-views';
 import type { WorkerCoverageSource, WorkerSourceError, WorkerTicketDetails, WorkerView } from '../worker-view-model';
 import type { TicketGroupsController } from './ticket-groups';
 
@@ -128,6 +128,10 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
     if (loading.value) return { kind: 'loading' };
     const query = orderedSearchText(searchQuery.value, searchTokens.value, () => true);
     if (query) return { kind: searchMatchKeys.value === undefined ? 'searching' : 'search', query };
+    // HS2-79CFD9: a custom view's tickets arrive through its own query, whose matches are unknown
+    // until that search answers; until then it is loading, not empty.
+    if (customTicketViewKey(selectedView.value) && searchMatchKeys.value === undefined)
+      return { kind: 'view-loading', viewLabel: ticketViewTitle(selectedView.value) };
     const collection = ticketCollectionState.value;
     if (collection?.projectId === selectedProjectId.value && collection.view === selectedView.value)
       return {

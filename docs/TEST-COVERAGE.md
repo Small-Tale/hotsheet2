@@ -3751,6 +3751,11 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `crates/hotsheet-plugins/src/guidance_sources.rs # hs2_vv9b85_a_selected_newer_workflow_survives_setup_and_refresh`, `# hs2_vv9b85_a_newer_pin_selected_after_default_setup_replaces_the_rendered_workflow`.
 - End to end: `crates/hotsheet-cli/tests/cli.rs # hs2_vv9b85_a_selected_newer_workflow_survives_codex_setup_and_refresh` drives `guidance register/select/apply`, `setup codex` and two refreshes through the real CLI; it failed at the first refresh before the fix.
 
+### Custom view loading state (HS2-79CFD9)
+
+- Behavior: while a custom view's query is unanswered, list and board show "Loading <view>" instead of "No tickets in <view>"; the tickets replace it when the query answers.
+- End to end: `clients/web/tests/saved-views.spec.ts # shows loading, not an empty view, while a custom view’s tickets are still arriving (HS2-79CFD9)` holds the view's query in list and board modes (Chromium and WebKit); it fails without the fix.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.
