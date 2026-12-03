@@ -327,7 +327,10 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
       await owner.refresh();
       return true;
     } catch (reason) {
-      attachmentMessage.value = `Update failed: ${reason instanceof Error ? reason.message : String(reason)}`;
+      // HS2-M4P3QM: the refusal is announced; the tab keeps its line.
+      const message = reason instanceof Error ? reason.message : String(reason);
+      attachmentMessage.value = `Update failed: ${message}`;
+      showToast(`Could not update the attachment group. ${message}`);
       return false;
     }
   }
@@ -1521,7 +1524,9 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
       showToast('Attachment removed.');
       await owner.refresh();
     } catch (reason) {
-      attachmentMessage.value = `Remove failed: ${reason instanceof Error ? reason.message : String(reason)}`;
+      const message = reason instanceof Error ? reason.message : String(reason);
+      attachmentMessage.value = `Remove failed: ${message}`;
+      showToast(`Could not remove the attachment. ${message}`);
     }
   }
   return () => {

@@ -31644,11 +31644,32 @@ test('renders attachment identity from a selected real ticket', async ({ page })
     transfer.items.add(new PromisedFile(['pending'], 'floating-capture.png', { type: 'image/png' }));
     node.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }));
   });
-  await expect(page.getByRole('alert')).toContainText('floating-capture.png');
-  await expect(page.getByRole('alert')).toContainText('Wait for it to appear on the desktop');
+  // HS2-M4P3QM: an attachment outcome is a toast, not the app-wide error banner; the tab keeps its line.
+  const unreadable = page.locator('.app-toast').filter({ hasText: 'floating-capture.png' });
+  await expect(unreadable).toContainText('Wait for it to appear on the desktop');
+  await expect(page.locator('[data-component="app-error"]')).toHaveCount(0);
+  await expect(page.locator('[data-attachments-status]')).toContainText('floating-capture.png');
   await expect(
     surface.locator('[data-component="ticket-attachment-item"]', { hasText: 'floating-capture.png' }),
   ).toHaveCount(0);
+  const refusal = 'The attachment store is busy.';
+  let refuseRemove = true;
+  await page.route(/\/attachments\/A3(?:\?.*)?$/u, async (route) => {
+    if (route.request().method() === 'DELETE' && refuseRemove) {
+      refuseRemove = false;
+      await route.fulfill({ status: 409, json: { error: refusal } });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.getByRole('button', { name: 'More Actions for new-proof.txt' }).click();
+  await page.locator('[data-context-menu="attachment"]').getByRole('menuitem', { name: 'Remove' }).click();
+  await expect(
+    page.locator('.app-toast').filter({ hasText: `Could not remove the attachment. ${refusal}` }),
+  ).toHaveCount(1);
+  await expect(page.locator('[data-attachments-status]')).toContainText(`Remove failed: ${refusal}`);
+  await expect(page.locator('[data-component="app-error"]')).toHaveCount(0);
+  await expect(page.locator('[data-attachment-id="A3"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'More Actions for new-proof.txt' }).click();
   await page.locator('[data-context-menu="attachment"]').getByRole('menuitem', { name: 'Remove' }).click();
   await expect(page.locator('[data-attachment-id="A3"]')).toHaveCount(0);

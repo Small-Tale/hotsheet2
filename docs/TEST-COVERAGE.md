@@ -3729,6 +3729,11 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `crates/hotsheet-aitools/src/codex.rs # hs2_6zbz9v_reads_the_conversation_context_and_keeps_absent_counters_absent`; `crates/hotsheet-server/src/routes/drive_provider_usage.rs # hs2_6zbz9v_a_context_reading_reports_only_what_codex_measured`.
 - End to end: `crates/hotsheet-server/tests/http.rs # client_drive_prepares_the_requested_code_checkout_not_the_ticket_store` reads the real route before and after a turn, refuses an unknown connection, and finds the reading gone after close.
 
+### Attachment outcome toasts (HS2-M4P3QM)
+
+- Behavior: attachment add failures, unreadable files, refused group updates and removals, and a new ticket's unattached files are announced in one toast instead of the app-wide error banner, and the Attachments tab keeps its status line.
+- End to end: `clients/web/tests/providers.spec.ts # renders attachment identity from a selected real ticket` checks the unreadable-file toast with no banner, then refuses one removal and checks its toast, status line and kept row before the retry removes it (Chromium and WebKit).
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

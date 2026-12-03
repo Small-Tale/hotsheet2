@@ -2240,13 +2240,14 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       if (screened.readable.length) await refreshProject();
       const warning = describeUnreadableAttachments(screened.unreadable);
       attachmentMessage.value = warning;
-      error.value = warning;
+      // HS2-M4P3QM: attachment outcomes are toasts, not the app-wide error banner.
+      if (warning) showToast(warning);
       if (screened.readable.length)
         showToast(`${screened.readable.length} attachment${screened.readable.length === 1 ? '' : 's'} added.`);
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
       attachmentMessage.value = `Attachment failed: ${message}`;
-      error.value = message;
+      showToast(`Could not add the attachment. ${message}`);
     } finally {
       loading.value = false;
     }
@@ -2270,13 +2271,14 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         replaceLinkedReaderFrame(frame.id, (current) => reconcileTicketReaderFrame(current, result));
       const warning = describeUnreadableAttachments(screened.unreadable);
       attachmentMessage.value = warning;
-      error.value = warning;
+      // HS2-M4P3QM: attachment outcomes are toasts, not the app-wide error banner.
+      if (warning) showToast(warning);
       if (screened.readable.length)
         showToast(`${screened.readable.length} attachment${screened.readable.length === 1 ? '' : 's'} added.`);
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
       attachmentMessage.value = `Attachment failed: ${message}`;
-      error.value = message;
+      showToast(`Could not add the attachment. ${message}`);
     }
   }
   function selectionOrder(target: Element) {
@@ -3086,7 +3088,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       if (failure) {
         inspectorTab.value = 'attachments';
         attachmentMessage.value = failure;
-        error.value = failure;
+        showToast(failure);
       }
     } catch (reason) {
       if (!active()) return;

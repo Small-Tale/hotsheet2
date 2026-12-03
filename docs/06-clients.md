@@ -3178,6 +3178,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   References already inside Markdown links, inline/fenced code, or attachment controls
   remain unchanged.
 
+  A failed or partly unreadable attachment add, a refused attachment group update or removal,
+  and files a new ticket could not attach are announced in one toast, never the app-wide error
+  banner, and the Attachments tab keeps the reason in its status line (HS2-M4P3QM).
   The Attachments tab keeps the complete file list and adds a responsive, wrapping
   grid of 160px square contained previews for browser-compatible image and video
   formats, including SVG, MP4, MOV, M4V, OGV, and WebM. Grid videos do not preload
