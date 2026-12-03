@@ -2255,6 +2255,14 @@ explicit review requests, and resolved feedback. Index tests check marker and re
 request filtering before a bounded page; the real-server checkout HTTP test checks
 note, description, and explicit request sources and feedback-resolution transitions.
 
+HS2-Q5RDD1 covers `type:` search:
+
+- `saved_views.rs # hs2_q5rdd1_type_terms_match_the_normalized_category` checks the alias, normalization and Boolean forms.
+- `inline-search.test.ts` checks chip parsing, the `category=` pushdown and last-chip-wins.
+- `advanced-search.test.ts` checks the Boolean evaluator.
+- `ticket-search-field.test.ts` and `providers.spec.ts` count the new help chips.
+- `tests/ticket-type-search.spec.ts` runs a real checkout: `type:bug`, `type:bug is:started` in one indexed request, the `category:` alias, and `OR`. It captures wide, medium, phone and returned-wide states.
+
 HS2-VGPV7R covers indexed `is:` search states:
 
 - `lifecycle.rs` unit tests check parsing, the 400 path for client-only states, and each state's definition.

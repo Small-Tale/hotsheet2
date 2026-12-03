@@ -583,6 +583,12 @@ query(filter, sort, text?, paging) -> TicketRow[]
   `group:"name with spaces"` match by the same key with the quoting and `\"` escaping of
   `tag:`, `has:group` matches any grouped ticket, and `NOT has:group` finds ungrouped
   tickets. Every list row carries `group` when set.
+  **Ticket type (HS2-Q5RDD1):** `type:bug` (alias `category:bug`) matches a category id.
+  The value is lowercased, and each run of spaces or hyphens becomes one underscore, so
+  `type:requirement-change` and `type:"Requirement change"` both name `requirement_change`.
+  The web search sends it as the indexed `category=` filter (the last `type:` chip wins,
+  like `group:`). Boolean expressions and the saved-view and notification language
+  compare the same normalized id. `is:` stays reserved for lifecycle states.
   **Milestones and due dates (HS2-A820C1, [38](38-milestones.md) §38.3, §38.6):**
   `milestone=<id or title>` matches one milestone's tickets (a checkout resolves a title
   through its registry into `TicketQuery::milestone_ids`; an unknown title matches

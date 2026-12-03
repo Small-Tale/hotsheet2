@@ -6114,6 +6114,11 @@ paths:
           in: query
           schema:
             type: boolean
+        - name: is
+          in: query
+          description: Comma-separated store-evaluable search states, all of which must hold (HS2-VGPV7R).
+          schema:
+            type: string
         - name: claimed
           in: query
           schema:
@@ -11379,6 +11384,11 @@ paths:
           in: query
           schema:
             type: boolean
+        - name: is
+          in: query
+          description: Comma-separated store-evaluable search states, all of which must hold (HS2-VGPV7R).
+          schema:
+            type: string
         - name: claimed
           in: query
           schema:

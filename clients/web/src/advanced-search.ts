@@ -5,6 +5,7 @@ import {
   SEARCH_LIFECYCLE_PATTERN,
   type SearchLifecycle,
   STORE_SEARCH_LIFECYCLES,
+  ticketTypeKey,
   tokenFromRaw,
 } from './inline-search';
 import { ticketGroupMatchesSearch } from './ticket-group-state';
@@ -197,6 +198,9 @@ function matchesTerm(ticket: TicketRow, value: string, now: number) {
     return ticketGroupMatchesSearch(ticketGroupValue(ticket), name);
   }
   if (/^has:group$/i.test(value)) return ticketGroupValue(ticket) !== undefined;
+  // HS2-Q5RDD1: `type:` (alias `category:`) compares the row's category id.
+  const type = tokenFromRaw(value);
+  if (type?.kind === 'type') return ticketTypeKey(ticket.category ?? '') === type.value;
   if (!/^is:./i.test(value)) return ticketContains(ticket, value);
   const state = lifecyclePattern.exec(value)?.[1].toLowerCase() as SearchLifecycle | undefined;
   return state ? lifecyclePredicates[state](ticket, now) : false;

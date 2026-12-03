@@ -931,6 +931,8 @@ export interface CheckoutTicketQuery {
   ai_created?: boolean;
   /** Comma-separated store-evaluable `is:` states, all of which must hold (HS2-VGPV7R). */
   is?: string;
+  /** A category id, from a `type:` search term (HS2-Q5RDD1). */
+  category?: string;
   blocked?: boolean;
   close_reason?: TicketCloseReason;
   compact?: boolean;

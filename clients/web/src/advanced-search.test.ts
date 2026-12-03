@@ -210,6 +210,14 @@ describe('store-evaluated is: terms (HS2-VGPV7R)', () => {
       expect(needsLocalSearchEvaluation(query), query).toBe(true);
     }
   });
+  it('HS2-Q5RDD1 matches type: and category: terms by category id, alone and in Boolean expressions', () => {
+    const bug = row('HS2-BUG', 'started', { category: 'bug' }),
+      change = row('HS2-CHG', 'started', { category: 'requirement_change' });
+    expect(matchesSearchExpression(bug, 'type:bug')).toBe(true);
+    expect(matchesSearchExpression(change, 'type:bug')).toBe(false);
+    expect(matchesSearchExpression(change, 'category:requirement-change OR type:bug')).toBe(true);
+    expect(matchesSearchExpression(bug, 'NOT type:bug')).toBe(false);
+  });
   it('lists the same store-evaluable states as the server lifecycle filter', () => {
     const rust = readFileSync(new URL('../../../crates/hotsheet-ticketing/src/lifecycle.rs', import.meta.url), 'utf8'),
       list = /pub const ALL: [^=]+= &\[([\s\S]*?)\];/.exec(rust)?.[1] ?? '';

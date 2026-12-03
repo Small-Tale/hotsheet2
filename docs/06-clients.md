@@ -6149,6 +6149,9 @@ alongside `tag:`, `group:` and the other qualifiers. The search then reads one b
 page and pages on demand like plain text, and the remaining words keep the server text
 filter (HS2-VGPV7R). Boolean expressions, and searches with `is:active` or
 `is:waiting-on-you`, are evaluated over all candidate pages.
+`type:bug` (alias `category:`) filters by ticket category. It completes the built-in
+categories plus any custom category on a loaded ticket, and composes with `is:` states
+in the same indexed request (HS2-Q5RDD1).
 Use `is:waiting-on-you` for the Live sidebar's narrower set of Started tickets
 with unanswered feedback in the project's hosted Git stores (HS2-15TCAN).
 Combined searches use that same source membership for the term.

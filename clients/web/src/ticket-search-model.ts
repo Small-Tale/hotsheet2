@@ -6,6 +6,7 @@ import {
   type SearchFieldState,
 } from '@kerfjs/ui/search-field-model';
 
+import { DEFAULT_TICKET_CATEGORIES } from './components/category-presentation';
 import {
   consumeSearchTokens,
   type InlineSearchToken,
@@ -13,6 +14,7 @@ import {
   type SearchDateDirection,
   type SearchDateField,
   searchDateLabel,
+  ticketTypeKey,
   tokenFromRaw,
   toTokenSearchToken,
 } from './inline-search';
@@ -37,6 +39,7 @@ const DATE_DIRECTIONS: readonly SearchDateDirection[] = ['before', 'after'];
 /** The most suggestions a `tag:` prefix offers at once. */
 export const TICKET_SEARCH_TAG_SUGGESTION_LIMIT = 8;
 
+const defaultSearchTypes = () => DEFAULT_TICKET_CATEGORIES.map((category) => category.value);
 const quoteTag = (tag: string) => (/\s/.test(tag) ? `"${tag}"` : tag);
 const parseAs = (kind: InlineSearchToken['kind'], name: string) => (input: string) => {
   const token = tokenFromRaw(`${name}:${quoteTag(input)}`);
@@ -48,6 +51,8 @@ export interface TicketSearchModelOptions {
   readonly tags: () => readonly string[];
   /** Every group the project's loaded tickets name, read lazily when a `group:` prefix is typed. */
   readonly groups?: () => readonly string[];
+  /** Category ids a `type:` prefix completes; the built-in categories when omitted (HS2-Q5RDD1). */
+  readonly types?: () => readonly string[];
   readonly initial?: SearchFieldValue;
   /** Runs after Kerf's managed clear, for app state that belongs to the field (open help, errors). */
   readonly onClear?: () => void;
@@ -57,6 +62,7 @@ export interface TicketSearchModelOptions {
 export function ticketSearchRules(
   tags: () => readonly string[],
   groups: () => readonly string[] = () => [],
+  types: () => readonly string[] = defaultSearchTypes,
 ): SearchFieldRule[] {
   return [
     {
@@ -91,6 +97,20 @@ export function ticketSearchRules(
           .map((group) => ({ value: group, label: `group:${quoteTag(group)}` }));
       },
     },
+    // HS2-Q5RDD1: `type:` completes category ids; `category:` is the same filter.
+    {
+      name: 'type',
+      parse: parseAs('type', 'type'),
+      label: (value) => `type:${value}`,
+      suggest: (input) => {
+        const prefix = ticketTypeKey(input.replace(/^"/, ''));
+        return types()
+          .filter((type) => type.startsWith(prefix))
+          .slice(0, TICKET_SEARCH_TAG_SUGGESTION_LIMIT)
+          .map((type) => ({ value: type, label: `type:${type}` }));
+      },
+    },
+    { name: 'category', parse: parseAs('type', 'category'), label: (value) => `type:${value}` },
     { name: 'is', parse: parseAs('is', 'is') },
     {
       name: 'has',
@@ -115,10 +135,11 @@ export function ticketSearchRules(
 export function createTicketSearchModel({
   tags,
   groups,
+  types,
   initial,
   onClear,
 }: TicketSearchModelOptions): SearchFieldModel {
-  const model = createSearchFieldModel({ rules: ticketSearchRules(tags, groups), initial });
+  const model = createSearchFieldModel({ rules: ticketSearchRules(tags, groups, types), initial });
   const normalized = (value: SearchFieldValue): SearchFieldValue => ({
     ...value,
     query: quoteRelativeDates(value.query),

@@ -7,6 +7,7 @@ import {
   quoteRelativeDates,
   replaceTicketSearch,
   TICKET_SEARCH_TAG_SUGGESTION_LIMIT,
+  ticketSearchRules,
 } from './ticket-search-model';
 
 const tags = ['client', 'Docs', 'needs design', 'server', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9'];
@@ -136,5 +137,28 @@ describe('ticket search model (HS2-5JXBQY)', () => {
     plain.edit({ query: 'group:missing ', tokens: [] });
     expect(inlineSearchTokens(plain.state.value).map((token) => token.raw)).toEqual(['group:missing']);
     expect(plain.suggestions.value).toEqual([]);
+  });
+});
+
+describe('type: search rules (HS2-Q5RDD1)', () => {
+  const rule = (name: string, types?: () => readonly string[]) =>
+    ticketSearchRules(
+      () => [],
+      () => [],
+      types,
+    ).find((item) => item.name === name)!;
+  const state = { query: '', tokens: [] } as unknown as Parameters<NonNullable<ReturnType<typeof rule>['suggest']>>[1];
+  it('completes built-in categories by normalized prefix', () => {
+    expect(rule('type').suggest!('Requirement-', state)).toEqual([
+      { value: 'requirement_change', label: 'type:requirement_change' },
+    ]);
+    expect(rule('type').suggest!('b', state)).toEqual([{ value: 'bug', label: 'type:bug' }]);
+  });
+  it('completes the categories a project supplies and parses the category alias to the same id', () => {
+    expect(rule('type', () => ['chore', 'bug']).suggest!('c', state)).toEqual([
+      { value: 'chore', label: 'type:chore' },
+    ]);
+    expect(rule('type').parse!('Bug')).toBe('bug');
+    expect(rule('category').parse!('requirement change')).toBe('requirement_change');
   });
 });

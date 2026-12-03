@@ -43,6 +43,8 @@ type InlineSearchTokenValue =
   | { kind: 'tag'; value: string; raw: string; label: string }
   /** `group:name` (HS2-44W3TP): the ticket's group, compared like the server's group key. */
   | { kind: 'group'; value: string; raw: string; label: string }
+  /** `type:bug` (alias `category:`, HS2-Q5RDD1): the ticket's category id. */
+  | { kind: 'type'; value: string; raw: string; label: string }
   | { kind: 'has'; value: SearchPresence; raw: string; label: string }
   | { kind: 'attachment'; value: string; raw: string; label: string }
   | { kind: 'is'; value: SearchLifecycle; raw: string; label: string }
@@ -67,7 +69,7 @@ export function toTokenSearchToken(token: InlineSearchToken): TokenSearchTokenLi
     value: token.raw,
     label: token.label,
     offset: token.offset,
-    accessibleLabel: token.label.replace(/^(tag|group):/, '$1 '),
+    accessibleLabel: token.label.replace(/^(tag|group|type):/, '$1 '),
   };
 }
 
@@ -233,6 +235,17 @@ export function dateTokenFromInput(
   };
 }
 
+/**
+ * A category id as stored on tickets (HS2-Q5RDD1): lower case, with spaces and hyphens as
+ * underscores, so `type:requirement-change` and `type:"Requirement change"` name `requirement_change`.
+ */
+export function ticketTypeKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/gu, '_');
+}
+
 export function tokenFromRaw(raw: string): InlineSearchToken | undefined {
   const source = raw.trim();
   const lifecycle = source.match(new RegExp(`^is:(${SEARCH_LIFECYCLE_PATTERN})$`, 'i'));
@@ -254,6 +267,12 @@ export function tokenFromRaw(raw: string): InlineSearchToken | undefined {
   if (group) {
     const value = unquote(group[1]).trim().replace(/\s+/gu, ' ');
     return value ? { kind: 'group', value, raw: `group:${quoteIfNeeded(value)}`, label: `group:${value}` } : undefined;
+  }
+  // HS2-Q5RDD1: `type:` names a category id; `category:` is the same filter.
+  const type = source.match(/^(?:type|category):("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
+  if (type) {
+    const value = ticketTypeKey(unquote(type[1]));
+    return value ? { kind: 'type', value, raw: `type:${value}`, label: `type:${value}` } : undefined;
   }
   const attachment = source.match(/^attachment:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (attachment) {
@@ -288,7 +307,7 @@ export function consumeSearchToken(input: string, force = false): { text: string
   const trimmed = input.trimEnd();
   const starts = [
     ...trimmed.matchAll(
-      /(?:^|\s)(is:|tag:|group:|has:|attachment:|(?:created|completed|started|verified|archived|updated)-(?:before|after):)/gi,
+      /(?:^|\s)(is:|tag:|group:|type:|category:|has:|attachment:|(?:created|completed|started|verified|archived|updated)-(?:before|after):)/gi,
     ),
   ];
   const start = starts.at(-1)?.index;
@@ -305,7 +324,7 @@ export function consumeSearchTokens(
   force = false,
 ): { text: string; tokens: InlineSearchToken[]; removed: ReadonlyArray<{ start: number; end: number }> } {
   const pattern =
-      /(?:^|[\s(])((?:is|tag|group|has|attachment):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*)|(?:created|completed|started|verified|archived|updated)-(?:before|after):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*(?:\s+ago)?))(?=$|[\s)])/gi,
+      /(?:^|[\s(])((?:is|tag|group|type|category|has|attachment):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*)|(?:created|completed|started|verified|archived|updated)-(?:before|after):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*(?:\s+ago)?))(?=$|[\s)])/gi,
     result: InlineSearchToken[] = [],
     removed: Array<{ start: number; end: number }> = [];
   let text = '',
@@ -405,6 +424,11 @@ export function tokenQuery(tokens: readonly InlineSearchToken[]) {
     .reverse()
     .find((token): token is Extract<InlineSearchToken, { kind: 'group' }> => token.kind === 'group');
   if (group) query.group = group.value;
+  // HS2-Q5RDD1: one category filter applies at a time, like `group:`; the last chip wins.
+  const type = [...tokens]
+    .reverse()
+    .find((token): token is Extract<InlineSearchToken, { kind: 'type' }> => token.kind === 'type');
+  if (type) query.category = type.value;
   const attachment = [...tokens]
     .reverse()
     .find((token): token is Extract<InlineSearchToken, { kind: 'attachment' }> => token.kind === 'attachment');

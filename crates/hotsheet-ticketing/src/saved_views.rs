@@ -276,6 +276,8 @@ enum Term {
     /// `group:name`, holding the normalized comparison key (HS2-44W3TP).
     Group(String),
     HasGroup,
+    /// `type:bug` / `category:bug` (HS2-Q5RDD1), holding the normalized category id.
+    Type(String),
     /// `milestone:<id or title>` (HS2-A820C1), holding the unquoted value.
     Milestone(String),
     HasMilestone,
@@ -358,6 +360,14 @@ fn classify(raw: &str, now: OffsetDateTime) -> Term {
         .and_then(|name| hotsheet_model::group_key_of_input(&name))
     {
         return Term::Group(key);
+    }
+    if let Some(key) = strip_prefix_ci(raw, "type:")
+        .or_else(|| strip_prefix_ci(raw, "category:"))
+        .map(unquote)
+        .map(|value| category_key(&value))
+        .filter(|key| !key.is_empty())
+    {
+        return Term::Type(key);
     }
     if let Some(value) = strip_prefix_ci(raw, "milestone:")
         .map(unquote)
@@ -706,6 +716,7 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
             .as_deref()
             .is_some_and(|value| group_term_matches(value, &key, at.group_names)),
         Term::HasGroup => t.group.is_some(),
+        Term::Type(key) => category_key(&t.category) == key,
         Term::Milestone(value) => t.milestone.as_deref().is_some_and(|id| {
             id == value
                 || at.milestone(id).is_some_and(|milestone| {
@@ -755,6 +766,25 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
             !needle.is_empty() && crate::ops::matches_text(t, &needle)
         }
     }
+}
+
+/// A category id as the web `ticketTypeKey` writes it (HS2-Q5RDD1): lower case, with each
+/// run of whitespace or hyphens as one underscore.
+fn category_key(value: &str) -> String {
+    let mut key = String::new();
+    let mut gap = false;
+    for ch in value.trim().chars() {
+        if ch.is_whitespace() || ch == '-' {
+            if !gap {
+                key.push('_');
+            }
+            gap = true;
+        } else {
+            gap = false;
+            key.extend(ch.to_lowercase());
+        }
+    }
+    key
 }
 
 fn is_state(state: &str, t: &Ticket, now: OffsetDateTime) -> bool {
@@ -877,6 +907,20 @@ mod tests {
         assert!(matches("IS:AI-CREATED", &t));
         assert!(matches("is:ai-created AND tag:docs", &t));
         assert!(!matches("NOT is:ai-created", &t));
+    }
+
+    #[test]
+    fn hs2_q5rdd1_type_terms_match_the_normalized_category() {
+        let mut t = ticket();
+        t.category = "requirement_change".into();
+        assert!(matches("type:requirement_change", &t));
+        assert!(matches("TYPE:Requirement-Change", &t));
+        assert!(matches("category:\"requirement change\"", &t));
+        assert!(!matches("type:bug", &t));
+        assert!(matches("NOT type:bug", &t));
+        assert!(matches("type:bug OR type:requirement_change", &t));
+        assert_eq!(category_key("  Two  -- Words "), "two_words");
+        assert_eq!(category_key("-x-"), "_x_");
     }
 
     #[test]

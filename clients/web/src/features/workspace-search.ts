@@ -12,10 +12,12 @@ import {
   usesBooleanSearchExpression,
 } from '../advanced-search';
 import { Api, type CheckoutTicketQuery, type CustomView, type TicketRow as WireTicketRow } from '../api';
+import { DEFAULT_TICKET_CATEGORIES } from '../components/category-presentation';
 import {
   effectiveSearch,
   type InlineSearchToken,
   sameInlineSearchState,
+  ticketTypeKey,
   tokenQuery,
   WAITING_ON_YOU_SEARCH,
 } from '../inline-search';
@@ -159,6 +161,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
   const workspaceSearchModel = createTicketSearchModel({
     tags: () => availableSearchTags(),
     groups: () => availableSearchGroups(),
+    types: () => availableSearchTypes(),
     onClear: () => {
       searchHelpOpen.value = false;
     },
@@ -226,10 +229,12 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     if (boolean) return matched;
     // HS2-44W3TP: group filters also apply locally, so a provider that ignores them cannot widen the result.
     const group = [...effective.tokens].reverse().find((token) => token.kind === 'group')?.value,
-      grouped = effective.tokens.some((token) => token.kind === 'has' && token.value === 'group');
+      grouped = effective.tokens.some((token) => token.kind === 'has' && token.value === 'group'),
+      type = [...effective.tokens].reverse().find((token) => token.kind === 'type')?.value;
     return matched.filter((ticket) => {
       const name = ticketGroupValue(ticket);
       return (
+        (type === undefined || ticketTypeKey(ticket.category ?? '') === type) &&
         tags.every((tag) => ticket.tags.some((value) => value.toLowerCase() === tag)) &&
         (group === undefined || ticketGroupMatchesSearch(name, group)) &&
         (!grouped || name !== undefined)
@@ -525,6 +530,12 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       availableSearchGroupsValue = ticketGroupSearchNames(tickets.value);
     }
     return availableSearchGroupsValue;
+  }
+  /** `type:` completion: the built-in categories plus any custom category on a loaded ticket (HS2-Q5RDD1). */
+  function availableSearchTypes() {
+    const types = new Set(DEFAULT_TICKET_CATEGORIES.map((category) => category.value));
+    for (const ticket of tickets.value) if (ticket.category) types.add(ticketTypeKey(ticket.category));
+    return [...types].sort();
   }
   function focusWorkspaceSearch(offset?: number) {
     restoreInlineSearchCaret(document, '[data-search-field-editor="workspace-search"]', offset);

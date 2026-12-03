@@ -185,6 +185,19 @@ describe('inline advanced-search tokens', () => {
         ].map((raw) => tokenFromRaw(raw)!),
       ),
     ).toEqual({ is: 'started,needs-review', group: 'orchestration', tags: 'x' });
+    // HS2-Q5RDD1: `type:` (alias `category:`) names a category id and pushes down as `category=`.
+    expect(tokenFromRaw('TYPE:Bug')).toMatchObject({ kind: 'type', value: 'bug', raw: 'type:bug', label: 'type:bug' });
+    expect(tokenFromRaw('category:"Requirement change"')).toMatchObject({ kind: 'type', value: 'requirement_change' });
+    expect(tokenFromRaw('type:requirement-change')?.value).toBe('requirement_change');
+    expect(tokenFromRaw('type:""')).toBeUndefined();
+    expect(consumeSearchToken('login type:feature ')).toMatchObject({
+      text: 'login',
+      token: { kind: 'type', value: 'feature' },
+    });
+    expect(tokenQuery(['type:bug', 'is:started', 'category:feature'].map((raw) => tokenFromRaw(raw)!))).toEqual({
+      is: 'started',
+      category: 'feature',
+    });
   });
 
   it('adapts inline tokens to kerf SearchFieldToken keyed on raw', () => {
