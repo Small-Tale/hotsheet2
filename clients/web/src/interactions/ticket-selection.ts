@@ -8,7 +8,6 @@ import { PENDING_ATTACHMENT_PICKER } from '../components/pending-attachment-pick
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
 import {
   collectionSelectAll,
-  groupContainerOrder,
   groupMemberSlugs,
   wireTicketCollection,
 } from '../components/ticket-collection-interactions';
@@ -53,6 +52,8 @@ export interface TicketSelectionInteractionsDependencies {
     qualifiedId?: string,
   ) => Promise<FullTicket | null> | Promise<(FullTicket & { store: string }) | undefined>;
   readonly selectionOrder: (target: Element) => string[];
+  /** The order a Shift range runs over, collapsed groups' members included (HS2-XX6HHA). */
+  readonly rangeOrder: (target: Element) => string[];
   readonly selectedTicketSlugs: Signal<string[]>;
   readonly terminalRailScreen: Signal<'root' | 'ticket'>;
   readonly selectedTicket: Signal<FullTicket | null>;
@@ -122,6 +123,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     revealInspectorOverlay,
     selectTickets,
     selectionOrder,
+    rangeOrder,
     selectedTicketSlugs,
     terminalRailScreen,
     selectedTicket,
@@ -200,7 +202,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     const members = groupMemberSlugs(frame);
     if (members.length === 0) return;
     const next = updateGroupSelection(
-        groupContainerOrder(frame),
+        rangeOrder(frame),
         { anchor: dependencies.ticketSelectionAnchor, selected: new Set(selectedTicketSlugs.value) },
         members,
         intent,
@@ -227,6 +229,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     wireTicketCollection(document.body, {
       selectedSlugs: () => selectedTicketSlugs.value,
       selectionOrder,
+      rangeOrder,
       select: (slug, intent, ordered, row, event) => {
         const pointer = event.type === 'click' ? (event as MouseEvent) : undefined,
           rail = Boolean(pointer && row.closest('[data-component="terminal-ticket-rail-list"]'));

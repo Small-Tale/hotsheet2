@@ -932,6 +932,70 @@ test('HS2-3GHMPB selects a group from its frame, with Cmd/Ctrl toggle and Shift 
   }, page);
 });
 
+test('HS2-XX6HHA a Shift range across a collapsed group takes its hidden members, in the list and a column', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await withServer(async (server, tickets) => {
+    await open(page, server);
+    const view = list(page),
+      inspector = page.locator('#app-right-rail'),
+      searchGroup = group(view, SEARCH),
+      toggleSearch = searchGroup.locator('[data-action="toggle-ticket-group"]');
+    const searchMembers = await slugsIn(searchGroup);
+    expect(searchMembers).toHaveLength(2);
+    // The list draws Onboarding, then the Search group, then Group headers and Terminal drawer.
+    await toggleSearch.click();
+    await expect(searchGroup.locator('[data-ticket-slug]')).toHaveCount(0);
+    const from = tickets['Onboarding checklist copy review'].slug,
+      to = tickets['Terminal drawer remembers last tab'].slug;
+    await rowOf(view, from).click();
+    await rowOf(view, to).click({ modifiers: ['Shift'] });
+    // Three drawn rows plus the two hidden members.
+    await expect(inspector).toContainText('5 items selected');
+    await capture(page, 'hs2-xx6hha-range-collapsed-list-light-1440');
+    await toggleSearch.click();
+    const selected = await view
+      .locator('[data-row-selected="true"] [data-ticket-slug]')
+      .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.ticketSlug));
+    expect(selected).toEqual(expect.arrayContaining([from, ...searchMembers, to]));
+    expect(selected).toHaveLength(5);
+
+    // The keyboard range does the same: Shift+Down from the row above the collapsed group.
+    await toggleSearch.click();
+    await rowOf(view, from).click();
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(inspector).toContainText('4 items selected');
+
+    // A board column: a range across the collapsed group's share of that column.
+    await showView(page, 'Columns View');
+    const columns = board(page),
+      notStarted = columns.locator('[data-column-id="not-started"]');
+    await expect(group(columns, SEARCH, 'not-started').locator('[data-ticket-slug]')).toHaveCount(0);
+    const expected = await notStarted.evaluate((column) => {
+      const entries = [
+        ...column.querySelectorAll('[data-action="select-ticket-row"], [data-ticket-group-hidden-slugs]'),
+      ];
+      const order = entries.flatMap((entry) =>
+        entry.matches('[data-action="select-ticket-row"]')
+          ? [(entry as HTMLElement).dataset.ticketSlug!]
+          : (JSON.parse(entry.getAttribute('data-ticket-group-hidden-slugs') ?? '[]') as string[]),
+      );
+      const rows = [...column.querySelectorAll<HTMLElement>('[data-action="select-ticket-row"]')].map(
+        (row) => row.dataset.ticketSlug!,
+      );
+      const first = rows[0],
+        last = rows.at(-1)!;
+      return { first, last, count: order.indexOf(last) - order.indexOf(first) + 1, hidden: order.length - rows.length };
+    });
+    expect(expected.hidden).toBeGreaterThan(0);
+    await rowOf(notStarted, expected.first).click();
+    await rowOf(notStarted, expected.last).click({ modifiers: ['Shift'] });
+    await expect(inspector).toContainText(`${expected.count} items selected`);
+    await capture(page, 'hs2-xx6hha-range-collapsed-column-light-1440');
+  }, page);
+});
+
 test('HS2-3SJ5G8 a column header’s Select All and ⌘A include tickets in collapsed groups', async ({ page }) => {
   test.setTimeout(180_000);
   await withServer(async (server, tickets) => {

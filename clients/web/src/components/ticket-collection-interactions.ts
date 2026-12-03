@@ -30,8 +30,13 @@ export type TicketContextField = 'category' | 'priority' | 'status';
 export interface TicketCollectionBindings {
   /** The currently selected ticket slugs. */
   readonly selectedSlugs: () => readonly string[];
-  /** The slug order a row's selection range and arrow keys walk. */
+  /** The slug order arrow keys, plain and toggle selection, and the reader walk: visible rows. */
   readonly selectionOrder: (row: HTMLElement) => string[];
+  /**
+   * The order a Shift range runs over, with collapsed groups' hidden members where they sit
+   * (HS2-XX6HHA); defaults to `selectionOrder`.
+   */
+  readonly rangeOrder?: (row: HTMLElement) => string[];
   readonly select: (
     slug: string,
     intent: TicketSelectionIntent,
@@ -97,21 +102,10 @@ export function groupMemberSlugs(group: Element): string[] {
   return [...group.querySelectorAll(rowSelector)].map(slugOf);
 }
 
-/**
- * The drawn order a group frame's range runs over (HS2-3GHMPB): its board column or list, with each
- * collapsed group's members where the group sits.
- */
-export function groupContainerOrder(group: Element): string[] {
-  const container =
-    group.closest('[data-component="ticket-board-column"]') ??
-    group.closest('[data-component="ticket-list"]') ??
-    group.parentElement;
-  return container ? collectionSelectAll(container).slugs : groupMemberSlugs(group);
-}
-
 /** Wire ticket row selection, keyboard navigation, column selection, reader, and context menu under `root`. */
 export function wireTicketCollection(root: HTMLElement, bindings: TicketCollectionBindings): () => void {
   const lifetime = createScope();
+  const rangeOrder = (row: HTMLElement) => (bindings.rangeOrder ?? bindings.selectionOrder)(row);
   const menuTargets = (menu: TicketCollectionMenu) => {
     const selected = bindings.selectedSlugs();
     return selected.length ? [...selected] : [menu.ticketSlug];
@@ -126,7 +120,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       bindings.select(
         slugOf(row),
         { range: pointer.shiftKey, toggle: pointer.metaKey || pointer.ctrlKey },
-        bindings.selectionOrder(row),
+        pointer.shiftKey ? rangeOrder(row) : bindings.selectionOrder(row),
         row,
         pointer,
       );
@@ -218,7 +212,13 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
         if (!next) return;
         const nextRow = root.querySelector<HTMLElement>(`${rowSelector}[data-ticket-slug="${CSS.escape(next)}"]`);
         nextRow?.focus();
-        bindings.select(next, { range: keyboard.shiftKey }, ordered, nextRow ?? row, keyboard);
+        bindings.select(
+          next,
+          { range: keyboard.shiftKey },
+          keyboard.shiftKey ? rangeOrder(nextRow ?? row) : ordered,
+          nextRow ?? row,
+          keyboard,
+        );
         return;
       }
       if (keyboard.key === 'Enter' || keyboard.key === ' ') {
@@ -226,7 +226,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
         bindings.select(
           slug,
           { range: keyboard.shiftKey, toggle: keyboard.metaKey || keyboard.ctrlKey },
-          bindings.selectionOrder(row),
+          keyboard.shiftKey ? rangeOrder(row) : bindings.selectionOrder(row),
           row,
           keyboard,
         );

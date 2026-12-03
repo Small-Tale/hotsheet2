@@ -28,6 +28,7 @@ import {
   strandedNewTicketAttachments,
 } from '../components/quick-ticket-composer';
 import type { TicketCloseDialogState } from '../components/ticket-close-dialog';
+import { collectionSelectAll } from '../components/ticket-collection-interactions';
 import type { InspectorTab } from '../components/ticket-inspector';
 import type { TicketLinkChoice } from '../components/ticket-link-choice-dialog';
 import { isPlainTicketReselection, updateTicketSelection } from '../components/ticket-selection';
@@ -2289,6 +2290,16 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         )
       : navigableTickets().map((ticket) => ticket.slug);
   }
+  /**
+   * The order a Shift range runs over (HS2-XX6HHA): like `selectionOrder`, but each collapsed group's
+   * hidden members stay where the group sits, so a range across a collapsed group takes them. A board
+   * column reads them from the slugs the group publishes (HS2-3SJ5G8); the list from its tickets as
+   * drawn (clustered by group). Arrow keys and the reader keep walking visible rows.
+   */
+  function rangeOrder(target: Element) {
+    const column = target.closest('[data-component="ticket-board-column"]');
+    return column ? collectionSelectAll(column).slugs : visibleTickets().map((ticket) => ticket.slug);
+  }
   /** Visible tickets a person can reach: a collapsed group hides its members (HS2-WZ3JGZ). */
   function navigableTickets() {
     const current = project();
@@ -3245,6 +3256,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     uploadAttachmentWithPoster,
     addAttachments,
     selectionOrder,
+    rangeOrder,
     presentTicket,
     reconcileWorkerSelection,
     cancelTicketDrafts,

@@ -103,6 +103,31 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
     expect(state.select).toHaveBeenCalledOnce();
   });
 
+  it('ranges over the collapsed-inclusive order but steps arrows over visible rows (HS2-XX6HHA)', () => {
+    // B and C are drawn; a collapsed group's hidden G1 and G2 sit between them.
+    const state = { ...bindings(), selectionOrder: () => ['B', 'C'], rangeOrder: () => ['B', 'G1', 'G2', 'C'] };
+    wireTicketCollection(root, state);
+    const keydown = handler('keydown', rowSelector),
+      click = handler('click', rowSelector);
+    row('C');
+    keydown(event('keydown', { key: 'ArrowDown', shiftKey: true }), row('B'));
+    // The arrow lands on the next drawn row, never a hidden member.
+    expect(focused).toEqual(['C']);
+    expect(state.select).toHaveBeenLastCalledWith(
+      'C',
+      { range: true },
+      ['B', 'G1', 'G2', 'C'],
+      rows.get('C'),
+      expect.anything(),
+    );
+    keydown(event('keydown', { key: 'ArrowUp' }), rows.get('C')!);
+    expect(state.select).toHaveBeenLastCalledWith('B', { range: false }, ['B', 'C'], rows.get('B'), expect.anything());
+    click(event('click', { shiftKey: true }), rows.get('C')!);
+    expect(state.select.mock.lastCall?.[2]).toEqual(['B', 'G1', 'G2', 'C']);
+    click(event('click', { metaKey: true }), rows.get('C')!);
+    expect(state.select.mock.lastCall?.[2]).toEqual(['B', 'C']);
+  });
+
   it('walks arrows to the adjacent row, select-all, and Enter toggle', () => {
     const state = bindings();
     wireTicketCollection(root, state);

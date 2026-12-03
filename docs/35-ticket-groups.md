@@ -126,8 +126,10 @@ once more when loaded tickets name an id it has no name for; it never polls.
   stored in the browser under `hotsheet.ticket-groups.collapsed` and keyed by group
   id; it is never sent to the server. In the column view a collapsed group is collapsed in every column.
 - **Selection and keyboard.** Arrow keys, range selection, copy, and the reader's
-  previous and next follow the rows as drawn, across group boundaries. Tickets
-  hidden in a collapsed group are skipped by arrow keys and range selection. A
+  previous and next follow the rows as drawn, across group boundaries. Arrow keys
+  and the reader skip tickets hidden in a collapsed group. A Shift range, by click
+  or by Shift+arrow, that spans a collapsed group takes the group's hidden members
+  where the group sits, in the list and in each column (HS2-XX6HHA). A
   column header's Select All and ⌘A select them along with every other ticket in
   the column, board, or list (HS2-3SJ5G8): a collapsed group carries its members'
   slugs for that, the selection count and batch actions include them, and the range

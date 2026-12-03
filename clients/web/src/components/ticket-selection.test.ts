@@ -4,6 +4,7 @@ import {
   adjacentTicketSlug,
   collectionTicketSlugs,
   decodeHiddenTicketSlugs,
+  type DrawnTicketEntry,
   encodeHiddenTicketSlugs,
   isPlainTicketReselection,
   selectAllTickets,
@@ -163,5 +164,33 @@ describe('HS2-3GHMPB selecting a group from its frame', () => {
     expect(selected(updateGroupSelection(order, state('gone', ['a']), members, { range: true }))).toEqual(['b', 'c']);
     const unchanged = state('a', ['a']);
     expect(updateGroupSelection(order, unchanged, [], { toggle: true })).toBe(unchanged);
+  });
+});
+
+describe('HS2-XX6HHA a range across a collapsed group takes its hidden members', () => {
+  // A collection drawn as rows and collapsed groups: the order a range runs over keeps each
+  // collapsed group's members where the group sits (the column reads them from the DOM, the list
+  // from its group-clustered tickets).
+  const order = (entries: DrawnTicketEntry[]) => collectionTicketSlugs(entries);
+  const range = (ordered: string[], anchor: string, slug: string) => [
+    ...updateTicketSelection(ordered, { anchor, selected: new Set([anchor]) }, slug, { range: true }).selected,
+  ];
+
+  it('includes a collapsed group at the start, middle and end of the range', () => {
+    const middle = order([{ slug: 'a' }, { hiddenSlugs: ['g1', 'g2'] }, { slug: 'b' }]);
+    expect(range(middle, 'a', 'b')).toEqual(['a', 'g1', 'g2', 'b']);
+    const start = order([{ hiddenSlugs: ['g1', 'g2'] }, { slug: 'a' }, { slug: 'b' }]);
+    // From a visible row back to the first visible row before it takes nothing hidden past it.
+    expect(range(start, 'b', 'a')).toEqual(['a', 'b']);
+    expect(range(start, 'g1', 'b')).toEqual(['g1', 'g2', 'a', 'b']);
+    const end = order([{ slug: 'a' }, { slug: 'b' }, { hiddenSlugs: ['g1', 'g2'] }]);
+    expect(range(end, 'a', 'b')).toEqual(['a', 'b']);
+    expect(range(end, 'b', 'g2')).toEqual(['b', 'g1', 'g2']);
+  });
+
+  it('keeps an anchor that a later collapse hid, ranging from where it sits', () => {
+    const ordered = order([{ slug: 'a' }, { hiddenSlugs: ['g1', 'g2'] }, { slug: 'b' }, { slug: 'c' }]);
+    expect(range(ordered, 'g2', 'c')).toEqual(['g2', 'b', 'c']);
+    expect(range(ordered, 'g1', 'a')).toEqual(['a', 'g1']);
   });
 });
