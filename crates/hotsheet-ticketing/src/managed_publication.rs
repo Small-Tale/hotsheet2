@@ -220,14 +220,50 @@ impl GithubCodeOrigin {
         &self,
         binding: &PairedOwnerBinding,
     ) -> Result<ReadyCodeOwner, SerialCompletionError> {
+        self.require_paired_origin(binding)?;
+        if self.local_owner()? != binding.object.owner {
+            return Err(SerialCompletionError::Evidence);
+        }
+        let current = self.observe_paired_history(binding)?;
+        if self.local_owner()? != binding.object.owner {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(current)
+    }
+
+    pub(super) fn require_paired_predecessor(
+        &self,
+        predecessor: &PairedOwnerBinding,
+        successor: &PairedOwnerBinding,
+    ) -> Result<(), SerialCompletionError> {
+        if predecessor.repository_id != successor.repository_id
+            || !predecessor.slug.eq_ignore_ascii_case(&successor.slug)
+            || predecessor.code_branch != successor.code_branch
+        {
+            return Err(SerialCompletionError::Binding);
+        }
+        self.require_paired_origin(predecessor)?;
+        let current = self.observe_paired_history(predecessor)?;
+        if successor.object.predecessor.as_deref() != Some(&current.marker) {
+            return Err(SerialCompletionError::Evidence);
+        }
+        Ok(())
+    }
+
+    fn require_paired_origin(
+        &self,
+        binding: &PairedOwnerBinding,
+    ) -> Result<(), SerialCompletionError> {
         if !binding.slug.eq_ignore_ascii_case(&self.slug) {
             return Err(SerialCompletionError::Binding);
         }
-        self.require_managed_origin()?;
-        let local_owner = self.local_owner()?;
-        if local_owner != binding.object.owner {
-            return Err(SerialCompletionError::Evidence);
-        }
+        self.require_managed_origin()
+    }
+
+    fn observe_paired_history(
+        &self,
+        binding: &PairedOwnerBinding,
+    ) -> Result<ReadyCodeOwner, SerialCompletionError> {
         let names = [CODE_OWNER, MAIN];
         let refs = authority_refs(&self.root, ORIGIN, &names)?;
         let marker = refs
@@ -239,8 +275,7 @@ impl GithubCodeOrigin {
             fetch_authority_commit(&self.root, ORIGIN, MAIN, head)?;
         }
         self.require_ready_acquisition(binding, marker, head)?;
-        if authority_refs(&self.root, ORIGIN, &names)? != refs || self.local_owner()? != local_owner
-        {
+        if authority_refs(&self.root, ORIGIN, &names)? != refs {
             return Err(SerialCompletionError::Evidence);
         }
         self.require_managed_origin()?;

@@ -1644,6 +1644,11 @@ recovery, refusal of a moved ticket origin or a superseded code owner, stale
 proof refusal after Ready, and no legacy terminal reservation for that owner.
 The Ready fixture checks a later same-owner publication, reacquisition by the
 same clone, missing local owner, nonlinear history and a long history refusal.
+The paired successor fixture uses two code and ticket clones. It checks an
+exact Ready-to-Pending transfer after a later code publication, stale
+predecessor and wrong repository refusal, retry of the same Pending operation,
+and recovery after the guarded code transfer. The paired reservation fixture
+refuses a successor while the admitted operation remains Reserved.
 HS2-ZGW4XK exercises legacy marker adoption, the exact guarded code CAS after
 more than 64 pointer-bearing markers, same-clone reacquisition and refusal of a
 stale or malformed pointer. The native Ready fixture covers continuity through

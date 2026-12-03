@@ -149,6 +149,15 @@ previous owner marker in the paired ref update. A new acquisition, including
 reacquisition by the same clone, has a new OID and invalidates the previous
 pairing. A changed observation requires a new read.
 
+A prepared successor to a paired Ready epoch must use the exact current code
+marker as its predecessor, including any later code publication. The ticket
+authority checks the recorded acquisition against canonical code history and
+compares the same reviewed repository identity and branch before replacing
+the exact Ready marker with Pending. A Reserved epoch must settle its admitted
+operation or deliberately abandon it before another owner can prepare a
+successor. The new clone can prepare locally while offline. The compiled ticket
+transition and code transfer still require the two remotes.
+
 The native paired continuation (HS2-6S70BY) keeps the version 2 code association
 through Ready, Reserved and Ready again. Admission checks the locally held
 acquisition and verified publication before reserving the live claim. A

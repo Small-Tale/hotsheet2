@@ -239,7 +239,7 @@ fn check_paired_operation(abandon: bool) {
     assert!(
         foreign
             .finalize_paired_verified(
-                &GithubCodeOrigin::fixture(unowned),
+                &GithubCodeOrigin::fixture(unowned.clone()),
                 &execution,
                 never_read_ci,
                 || admitted_at.clone(),
@@ -275,6 +275,24 @@ fn check_paired_operation(abandon: bool) {
     let admitted = ticket_gate.cas.read(&claim_ref).unwrap().unwrap();
     assert!(!admitted.1.is_live(millis(&retry_at)));
     let reserved_refs = fixture.snapshot();
+    command(&unowned, &["fetch", "--quiet", "origin", CODE_OWNER_REF]);
+    let successor_op = Ulid::new();
+    prepare_script(&unowned, successor_op, Some(&marker));
+    let successor_code = GithubCodeOrigin::fixture(unowned);
+    let successor = successor_code.prepared_acquisition(successor_op).unwrap();
+    let successor_store = fixture.store();
+    assert!(matches!(
+        successor_store.prepare_paired_owner(
+            &successor_code,
+            REPOSITORY_ID,
+            &successor,
+            Some(&reservation.owner_marker),
+        ),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OwnerBusy
+        ))
+    ));
+    assert_eq!(fixture.snapshot(), reserved_refs);
     for refusal in [
         store
             .reserve(&reservation.request, || millis(&retry_at))

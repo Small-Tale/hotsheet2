@@ -12,7 +12,7 @@ use crate::managed_completion::{
     OwnerState, SerialCompletionError,
 };
 use hotsheet_model::Ulid;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const CODE_OWNER_REF: &str = "refs/hotsheet/integration-owner";
 
@@ -243,6 +243,133 @@ fn hs2_p0g8xn_guarded_code_retry_preserves_pending_until_native_confirmation() {
         )
         .is_empty()
     );
+}
+
+#[test]
+fn hs2_p0g8xn_paired_successor_fences_ready_before_guarded_code_transfer() {
+    let fixture = Fixture::new();
+    let root = fixture._root.path();
+    let remote = root.join("successor-code.git");
+    let previous_code = root.join("previous-code");
+    let next_code = root.join("next-code");
+    command(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            remote.to_str().unwrap(),
+        ],
+    );
+    configure_code(&previous_code, &remote);
+    configure_code(&next_code, &remote);
+    let first = GithubCodeOrigin::fixture(previous_code.clone());
+    let next = GithubCodeOrigin::fixture(next_code.clone());
+    let before = fixture.store();
+    let after = CompletionStore::new(&fixture.successor, BRANCH).unwrap();
+    let repository_id = 4912;
+    let initial_op = Ulid::new();
+    let initial_prepared = prepare_script(&previous_code, initial_op, None);
+    let initial = first.prepared_acquisition(initial_op).unwrap();
+    let legacy = before.refs(&[OWNER_REF]).unwrap()[OWNER_REF].clone();
+    let pending = before
+        .prepare_paired_owner(&first, repository_id, &initial, Some(&legacy))
+        .unwrap();
+    let sent = guarded_code_update(&previous_code, &initial);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    let ready = before
+        .recover_paired_owner(&pending, initial_op, &first, repository_id)
+        .unwrap()
+        .activate()
+        .unwrap();
+
+    // Code main may have advanced since the acquisition. An incoming owner
+    // must use the current code marker as predecessor.
+    let head =
+        crate::gitref_cas::marker_commit(&remote, &json!({"fixture": "code main"}), &[]).unwrap();
+    let published = crate::gitref_cas::marker_commit(
+        &remote,
+        &json!({
+            "version": 1, "owner": initial_prepared["owner"],
+            "generation": "11111111-2222-4333-8444-555555555555",
+            "publication": { "target": BRANCH, "head": head, "acquisition": initial.oid() }
+        }),
+        &[initial.oid()],
+    )
+    .unwrap();
+    command(&remote, &["update-ref", BRANCH, &head]);
+    command(
+        &remote,
+        &["update-ref", CODE_OWNER_REF, &published, initial.oid()],
+    );
+    let active = before.inspect_paired_ready_owner(&first).unwrap();
+    assert_eq!(active.code_marker(), published);
+    command(&next_code, &["fetch", "--quiet", "origin", CODE_OWNER_REF]);
+    let stale_op = Ulid::new();
+    prepare_script(&next_code, stale_op, Some(initial.oid()));
+    let stale = next.prepared_acquisition(stale_op).unwrap();
+    let successor_op = Ulid::new();
+    prepare_script(&next_code, successor_op, Some(&published));
+    let successor = next.prepared_acquisition(successor_op).unwrap();
+    let ready_refs = fixture.snapshot();
+    assert!(matches!(
+        after.prepare_paired_owner(&next, repository_id, &stale, Some(&ready)),
+        Err(SerialCompletionError::Evidence)
+    ));
+    assert!(matches!(
+        after.prepare_paired_owner(&next, repository_id + 1, &successor, Some(&ready)),
+        Err(SerialCompletionError::Binding)
+    ));
+    assert!(matches!(
+        after.prepare_paired_owner(&next, repository_id, &successor, Some(&pending)),
+        Err(SerialCompletionError::Completion(
+            CompletionError::OwnerChanged
+        ))
+    ));
+    assert_eq!(fixture.snapshot(), ready_refs);
+    assert_eq!(command(&remote, &["rev-parse", CODE_OWNER_REF]), published);
+
+    let pending_successor = after
+        .prepare_paired_owner(&next, repository_id, &successor, Some(&ready))
+        .unwrap();
+    assert_eq!(
+        before
+            .prepare_paired_owner(&next, repository_id, &successor, Some(&ready))
+            .unwrap(),
+        pending_successor
+    );
+    assert!(active.recheck().is_err());
+    assert!(after.inspect_paired_ready_owner(&next).is_err());
+    assert!(
+        after
+            .recover_paired_owner(&pending_successor, successor_op, &next, repository_id)
+            .is_err()
+    );
+    assert_eq!(command(&remote, &["rev-parse", CODE_OWNER_REF]), published);
+
+    let acknowledgement = guarded_code_update(&next_code, &successor);
+    assert!(
+        acknowledgement.status.success(),
+        "{}",
+        String::from_utf8_lossy(&acknowledgement.stderr)
+    );
+    let ready_successor = before
+        .recover_paired_owner(&pending_successor, successor_op, &next, repository_id)
+        .unwrap()
+        .activate()
+        .unwrap();
+    assert!(before.inspect_paired_ready_owner(&first).is_err());
+    let authority = after.inspect_paired_ready_owner(&next).unwrap();
+    assert_eq!(authority.ticket_marker(), ready_successor);
+    assert_eq!(authority.acquisition(), successor.oid());
+    assert_eq!(authority.code_head(), Some(head.as_str()));
+    fixture.assert_pending(&fixture.request.claim);
 }
 
 #[test]

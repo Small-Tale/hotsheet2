@@ -173,9 +173,7 @@ impl RecoveredPendingOwner<'_, '_> {
     }
 
     fn require_ticket_origin(&self) -> Result<(), SerialCompletionError> {
-        if publication::matching_remote(self.store.repository, self.store.remote)?
-            != self.ticket_origin
-        {
+        if self.store.paired_ticket_origin()? != self.ticket_origin {
             return Err(SerialCompletionError::Binding);
         }
         Ok(())
@@ -299,8 +297,8 @@ impl<'a> CompletionStore<'a> {
         Ok(next)
     }
 
-    /// Retain the checked acquisition with Pending. The repository ID is the
-    /// prior reviewed identity. This method does not activate the ticket epoch.
+    /// Fence the exact reviewed predecessor with the prepared acquisition.
+    /// A paired successor retains the same reviewed repository and branch.
     pub fn prepare_paired_owner(
         &self,
         code: &GithubCodeOrigin,
@@ -308,27 +306,44 @@ impl<'a> CompletionStore<'a> {
         acquisition: &CodeOwnerAcquisition,
         expected: Option<&str>,
     ) -> Result<String, SerialCompletionError> {
+        let ticket_origin = self.paired_ticket_origin()?;
         let paired = code.pair_prepared(reviewed_repository_id, acquisition)?;
         let refs = self.refs(&[OWNER_REF])?;
         let current = refs.get(OWNER_REF).map(String::as_str);
-        if let Some(current) = current {
+        let predecessor = if let Some(current) = current {
             let owner = self.read_owner(current)?;
-            if let Some(recorded) = owner.paired {
+            if owner.state == OwnerState::Pending && owner.paired.is_some() {
                 let (ok, parents, _) = self.git(&["show", "-s", "--format=%P", current]);
-                if owner.state == OwnerState::Pending
-                    && recorded == paired
+                if owner.paired.as_ref() == Some(&paired)
                     && ok
                     && parents.trim() == expected.unwrap_or_default()
+                    && self.paired_ticket_origin()? == ticket_origin
                 {
+                    self.require_owner_marker(current)?;
                     return Ok(current.to_owned());
                 }
                 return Err(CompletionError::OperationConflict.into());
             }
-        }
+            if matches!(owner.state, OwnerState::Reserved(_)) {
+                return Err(CompletionError::OwnerBusy.into());
+            }
+            if owner.paired.is_some() && owner.identity == acquisition.epoch() {
+                return Err(CompletionError::OperationConflict.into());
+            }
+            owner.paired
+        } else {
+            None
+        };
         if current != expected {
             return Err(CompletionError::OwnerChanged.into());
         }
-        code.require_predecessor(acquisition)?;
+        match predecessor {
+            Some(binding) => code.require_paired_predecessor(&binding, &paired)?,
+            None => code.require_predecessor(acquisition)?,
+        }
+        if self.paired_ticket_origin()? != ticket_origin {
+            return Err(SerialCompletionError::Binding);
+        }
         let owner = Owner {
             version: PAIRED_OWNER_VERSION,
             paired: Some(paired),
@@ -346,7 +361,7 @@ impl<'a> CompletionStore<'a> {
         code: &'proof GithubCodeOrigin,
         reviewed_repository_id: u64,
     ) -> Result<RecoveredPendingOwner<'proof, 'a>, SerialCompletionError> {
-        let ticket_origin = publication::matching_remote(self.repository, self.remote)?;
+        let ticket_origin = self.paired_ticket_origin()?;
         let owner = self.read_paired_pending(expected_pending)?;
         let paired = owner.paired.ok_or(CompletionError::OwnerChanged)?;
         if paired.operation != operation {
