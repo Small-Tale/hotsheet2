@@ -187,6 +187,16 @@ export function isCovered(commit, greenSha, run = command) {
   throw new Error(ancestry.stderr?.trim() || 'git ancestry check failed');
 }
 
+function readReviewedGitHubRun(path, hostname, repository, run, env, limits) {
+  const result = run('gh', ['api', '--method', 'GET', '--hostname', hostname, `repos/${repository.slug}/actions/runs/${path}`], {
+    cwd: repository.checkout,
+    env,
+    ...limits,
+  });
+  if (result.status !== 0) throw new Error('Could not read the designated run from the reviewed GitHub repository');
+  return JSON.parse(result.stdout);
+}
+
 function reviewedGitHubRun(runId, branch, repository, run, env) {
   const identity = typeof repository?.identity === 'string'
     ? /^([a-z0-9][a-z0-9.-]{0,62}):([1-9][0-9]{0,19})$/.exec(repository.identity)
@@ -201,12 +211,7 @@ function reviewedGitHubRun(runId, branch, repository, run, env) {
   )
     throw new Error('Use a reviewed GitHub host, numeric repository identity, owner/repository route, and main checkout');
   const [, hostname, repositoryId] = identity;
-  const result = run('gh', ['api', '--method', 'GET', '--hostname', hostname, `repos/${repository.slug}/actions/runs/${runId}`], {
-    cwd: repository.checkout,
-    env,
-  });
-  if (result.status !== 0) throw new Error('Could not read the designated run from the reviewed GitHub repository');
-  const candidate = JSON.parse(result.stdout);
+  const candidate = readReviewedGitHubRun(runId, hostname, repository, run, env);
   const ownerId = candidate?.repository?.id;
   if (!Number.isSafeInteger(ownerId) || String(ownerId) !== repositoryId)
     throw new Error('The designated GitHub run has a different owning repository identity');
@@ -256,6 +261,84 @@ export function exactCoveringRun({ covers, branch = 'main', runId, repository, r
   if (!green) return { green, covers: null };
   const check = () => isCovered(covers, green.headSha, ancestry);
   return { green, covers: repository === undefined ? check() : readCompleteManagedHistory(repository.checkout, check) };
+}
+
+/** HS2-ZACTSP: read one historical staged CI attempt independently of the promotion gate. */
+export function verifyReviewedStagedAttempt({ repository, branch, head, runId, attempt, run = command }) {
+  const identity = typeof repository?.identity === 'string'
+    ? /^github\.com:([1-9][0-9]{0,19})$/.exec(repository.identity)
+    : null;
+  const slug = repository?.slug;
+  if (
+    !identity ||
+    !Number.isSafeInteger(Number(identity[1])) ||
+    typeof slug !== 'string' ||
+    !/^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(slug) ||
+    typeof repository.checkout !== 'string' ||
+    !isAbsolute(repository.checkout) ||
+    typeof branch !== 'string' ||
+    !BRANCH.test(branch) ||
+    branch === 'main' ||
+    branch === 'HEAD' ||
+    branch.startsWith('refs/') ||
+    branch.length > 255 ||
+    typeof head !== 'string' ||
+    !SHA.test(head) ||
+    !Number.isSafeInteger(runId) ||
+    runId <= 0 ||
+    !Number.isInteger(attempt) ||
+    attempt <= 0 ||
+    attempt > 0xffffffff
+  )
+    throw new Error('Use a reviewed GitHub.com repository, staging branch, full commit, run id and attempt');
+
+  const env = withoutGitRepositoryEnv(process.env);
+  Reflect.deleteProperty(env, 'GH_REPO');
+  const normalizedHead = head.toLowerCase();
+  return readCompleteManagedHistory(repository.checkout, () => {
+    const git = (...args) => run('git', ['--no-replace-objects', ...args], {
+      cwd: repository.checkout,
+      env: { ...env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
+      timeout: 10_000,
+    });
+    if (git('check-ref-format', `refs/heads/${branch}`).status !== 0)
+      throw new Error('The reviewed staging branch is not a canonical Git branch name');
+    const object = git('cat-file', '-t', normalizedHead);
+    if (object.status !== 0 || object.stdout?.trim() !== 'commit')
+      throw new Error('The exact reviewed staged commit is unavailable locally');
+
+    let candidate;
+    try {
+      candidate = readReviewedGitHubRun(`${runId}/attempts/${attempt}`, 'github.com', repository, run, env, {
+        timeout: 30_000,
+        maxBuffer: 1024 * 1024,
+        killSignal: 'SIGKILL',
+      });
+    } catch {
+      throw new Error('Could not read the exact reviewed staged CI attempt');
+    }
+    const matchesRepository = (value) =>
+      Number.isSafeInteger(value?.id) &&
+      String(value.id) === identity[1] &&
+      typeof value.full_name === 'string' &&
+      value.full_name.toLowerCase() === slug.toLowerCase();
+    const workflow = '.github/workflows/ci.yml';
+    if (
+      !matchesRepository(candidate?.repository) ||
+      !matchesRepository(candidate.head_repository) ||
+      candidate.id !== runId ||
+      candidate.run_attempt !== attempt ||
+      candidate.head_branch !== branch ||
+      candidate.head_sha !== normalizedHead ||
+      candidate.name !== 'CI' ||
+      ![workflow, `${workflow}@${branch}`, `${workflow}@refs/heads/${branch}`].includes(candidate.path) ||
+      candidate.event !== 'push' ||
+      candidate.status !== 'completed' ||
+      candidate.conclusion !== 'success'
+    )
+      throw new Error('The response does not prove a successful direct CI push for the exact reviewed staged attempt');
+    return { codeRepository: repository.identity, workflow: 'CI', branch, head: normalizedHead, runId, attempt };
+  });
 }
 
 export async function gateStatus({

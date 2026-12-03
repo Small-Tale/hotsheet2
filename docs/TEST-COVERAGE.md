@@ -2422,6 +2422,11 @@ HS2-GX570J verifies a run returned by GitHub's direct lookup when the listings
 omit it. Tests reject a mismatched ID, branch, event, workflow or result and
 require Git ancestry for the exact run to cover the requested commit. The exact
 lookup also discards inherited `GH_REPO` and Git repository overrides.
+HS2-ZACTSP uses disposable Git and an injected provider command to verify one
+historical staged attempt after the branch advances. It checks the exact
+attempt endpoint and rejects mismatched repository, branch, head, workflow,
+event, verdict or attempt, plus missing local objects and unavailable provider
+responses. The fixture verifies refs stay intact.
 
 HS2-5WXA6W covers the terminal rail's shared All Tickets search scope. The rail
 component unit test checks view and All Tickets states; `clients/web/tests/search-scope.spec.ts`

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { devNull, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import {
   ciReportArgs,
+  command,
   gateStatus,
   isCovered,
   latestGreenRun,
@@ -12,12 +16,162 @@ import {
   reportLatestRun,
   startedSlugs,
   streamWaitingCommit,
+  verifyReviewedStagedAttempt,
   waitingCommit,
 } from './ci-gate.mjs';
 
 const oldSha = 'a'.repeat(40);
 const greenSha = 'b'.repeat(40);
 const futureSha = 'c'.repeat(40);
+
+function stagedAttemptFixture(t) {
+  const checkout = mkdtempSync(join(tmpdir(), 'hs2-staged-attempt-'));
+  t.after(() => rmSync(checkout, { recursive: true, force: true }));
+  const env = {
+    ...withoutGitRepositoryEnv(process.env),
+    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  const git = (...args) => execFileSync('git', args, { cwd: checkout, env, encoding: 'utf8' }).trim();
+  const commit = (subject) =>
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-q', '--allow-empty', '-m', subject);
+  git('init', '-q', '-b', 'main');
+  commit('base');
+  const branch = 'integration/reviewed';
+  git('switch', '-qc', branch);
+  commit('reviewed stage');
+  const head = git('rev-parse', 'HEAD');
+  commit('stage advanced');
+  const laterHead = git('rev-parse', 'HEAD');
+  const refs = git('for-each-ref', '--format=%(refname) %(objectname)');
+  const repository = { identity: 'github.com:417', slug: 'example/repo', checkout };
+  const selected = { repository, branch, head, runId: 912, attempt: 2 };
+  const githubRepository = { id: 417, full_name: 'Example/Repo' };
+  const candidate = {
+    id: 912,
+    run_attempt: 2,
+    repository: githubRepository,
+    head_repository: githubRepository,
+    head_branch: branch,
+    head_sha: head,
+    name: 'CI',
+    path: '.github/workflows/ci.yml',
+    event: 'push',
+    status: 'completed',
+    conclusion: 'success',
+  };
+  let providerCalls = 0;
+  const withResponse = (response) => (binary, args, options) => {
+    if (binary === 'git') {
+      assert.equal(args[0], '--no-replace-objects');
+      assert.equal(options.env.GIT_NO_LAZY_FETCH, '1');
+      assert.equal(options.env.GIT_ALLOW_PROTOCOL, '');
+      return command(binary, args, {
+        ...options,
+        env: { ...options.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' },
+      });
+    }
+    providerCalls++;
+    assert.equal(binary, 'gh');
+    assert.deepEqual(args, [
+      'api', '--method', 'GET', '--hostname', 'github.com',
+      'repos/example/repo/actions/runs/912/attempts/2',
+    ]);
+    assert.equal(options.cwd, checkout);
+    assert.equal(Object.hasOwn(options.env, 'GH_REPO'), false);
+    assert.equal(options.timeout, 30_000);
+    assert.equal(options.maxBuffer, 1024 * 1024);
+    assert.equal(options.killSignal, 'SIGKILL');
+    if (response instanceof Error) throw response;
+    return response;
+  };
+  return {
+    selected, candidate, laterHead, withResponse,
+    assertProviderCalls: (count) => assert.equal(providerCalls, count),
+    assertRefsIntact: () => assert.equal(git('for-each-ref', '--format=%(refname) %(objectname)'), refs),
+  };
+}
+
+test('HS2-ZACTSP verifies the exact historical staged attempt after the branch advances', (t) => {
+  const { selected, candidate, withResponse, assertRefsIntact, assertProviderCalls } = stagedAttemptFixture(t);
+  for (const suffix of ['', `@${selected.branch}`, `@refs/heads/${selected.branch}`]) {
+    const response = { ...candidate, path: candidate.path + suffix };
+    const result = verifyReviewedStagedAttempt({
+      ...selected,
+      run: withResponse({ status: 0, stdout: JSON.stringify(response) }),
+    });
+    assert.deepEqual(result, {
+      codeRepository: 'github.com:417', workflow: 'CI', branch: selected.branch,
+      head: selected.head, runId: 912, attempt: 2,
+    });
+  }
+  assertProviderCalls(3);
+  assertRefsIntact();
+});
+
+test('HS2-ZACTSP rejects mismatched, indirect and unsuitable GitHub attempt evidence', (t) => {
+  const { selected, candidate, laterHead, withResponse, assertProviderCalls, assertRefsIntact } = stagedAttemptFixture(t);
+  const unsuitable = [
+    { id: 913 },
+    { run_attempt: 3 },
+    { run_attempt: undefined },
+    { repository: { ...candidate.repository, id: 418 } },
+    { repository: { ...candidate.repository, full_name: 'elsewhere/repo' } },
+    { head_repository: { ...candidate.head_repository, id: 418 } },
+    { head_repository: undefined },
+    { head_branch: 'main' },
+    { head_sha: laterHead },
+    { name: 'Platforms' },
+    { path: '.github/workflows/platforms.yml' },
+    { path: '.github/workflows/ci.yml@refs/heads/main' },
+    { event: 'workflow_dispatch' },
+    { event: 'pull_request' },
+    { status: 'in_progress' },
+    { conclusion: 'failure' },
+  ];
+  for (const mismatch of unsuitable) {
+    const run = withResponse({ status: 0, stdout: JSON.stringify({ ...candidate, ...mismatch }) });
+    assert.throws(() => verifyReviewedStagedAttempt({ ...selected, run }), /exact reviewed staged attempt/);
+  }
+  const unavailable = [
+    { status: 1, stderr: 'synthetic transport detail' },
+    { status: 0, stdout: '<synthetic malformed response>' },
+    new Error('synthetic timeout or output-buffer detail'),
+  ];
+  for (const response of unavailable) {
+    assert.throws(
+      () => verifyReviewedStagedAttempt({ ...selected, run: withResponse(response) }),
+      (error) => error.message === 'Could not read the exact reviewed staged CI attempt' && error.cause === undefined,
+    );
+  }
+  assertProviderCalls(unsuitable.length + unavailable.length);
+  assertRefsIntact();
+});
+
+test('HS2-ZACTSP rejects noncanonical selectors and absent Git evidence before reading the provider', (t) => {
+  const { selected, withResponse, assertProviderCalls, assertRefsIntact } = stagedAttemptFixture(t);
+  const run = withResponse({ status: 0, stdout: '{}' });
+  const invalid = [
+    { repository: { ...selected.repository, identity: 'git.example.test:417' } },
+    { repository: { ...selected.repository, identity: 'github.com:9007199254740992' } },
+    { repository: { ...selected.repository, slug: 'example/..' } },
+    { branch: 'main' },
+    { branch: 'HEAD' },
+    { branch: 'refs/heads/integration/reviewed' },
+    { branch: 'integration//reviewed' },
+    { head: 'abcd' },
+    { runId: 0 },
+    { attempt: undefined },
+    { attempt: 0 },
+    { attempt: 0x100000000 },
+  ];
+  for (const selector of invalid)
+    assert.throws(() => verifyReviewedStagedAttempt({ ...selected, ...selector, run }), /reviewed|canonical/);
+  assert.throws(() => verifyReviewedStagedAttempt({ ...selected, head: oldSha, run }), /unavailable locally/);
+  assertProviderCalls(0);
+  assertRefsIntact();
+});
+
 const recordedRuns = [
   {
     conclusion: 'success',
