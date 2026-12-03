@@ -713,9 +713,6 @@ impl OrchestrationRuntime {
             connection_id: ticket.connection_id.clone(),
             native_id: ticket.native_id.clone(),
         };
-        let Ok((store, id, _)) = self.orchestration_store(owner_id, &orchestration) else {
-            return;
-        };
         let text = format!(
             "FEEDBACK NEEDED: provisional work of plan step `{step}` (operation `{operation}`) \
              was reopened, and its run `{run}` on target `{target}` is still active.\n\n\
@@ -732,13 +729,13 @@ impl OrchestrationRuntime {
             run = run.run_id,
             target = run.target.target_id,
         );
-        let _ = ops::add_note(
-            &store,
-            &id,
-            hotsheet_ticketing::mint_ulid(tx.clock, tx.rng),
-            timestamp(tx),
+        self.record_best_effort_ticket_note(
+            owner_id,
+            &orchestration,
+            "provisional_reopened",
             NoteKind::Regular,
             text,
+            tx,
         );
     }
 

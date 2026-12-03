@@ -537,22 +537,17 @@ impl OrchestrationRuntime {
             connection_id: run.ticket.connection_id.clone(),
             native_id: run.ticket.native_id.clone(),
         };
-        if let Ok((store, id, _)) = self.orchestration_store(owner_id, &ticket) {
-            let _ = ops::add_note(
-                &store,
-                &id,
-                hotsheet_ticketing::mint_ulid(tx.clock, tx.rng),
-                timestamp(tx),
-                NoteKind::Activity,
-                format!(
-                    "Orchestration run `{}` {event}: target `{}`, ticket `{}:{}`.",
-                    run.run_id,
-                    run.target.target_id,
-                    run.target.connection_id,
-                    run.target.native_id
-                ),
-            );
-        }
+        self.record_best_effort_ticket_note(
+            owner_id,
+            &ticket,
+            "run_activity",
+            NoteKind::Activity,
+            format!(
+                "Orchestration run `{}` {event}: target `{}`, ticket `{}:{}`.",
+                run.run_id, run.target.target_id, run.target.connection_id, run.target.native_id
+            ),
+            tx,
+        );
     }
 
     /// Dispatch work on one exact target ticket. Repeating the request with the same

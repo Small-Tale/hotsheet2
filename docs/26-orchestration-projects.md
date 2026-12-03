@@ -785,6 +785,13 @@ decision or typed refusal and reports the append operation, identifiers, stable
 error code and process-local failure count through tracing. The CLI writes these
 warnings to stderr.
 
+A run activity note, final validation note or reopened provisional step
+decision note is best effort (HS2-RHBXEZ). If the runtime cannot resolve
+or append the ticket note, it logs the originating operation, qualified ticket
+identifiers, failure stage, stable code and process-local failure count. The
+run, validation or reopening result still stands. The diagnostic omits the
+note body, filesystem details and malformed identifiers from stored plans.
+
 The machine that hosts a checkout keeps a separate journal of the sessions
 orchestrators start and stop there, in the same format (§26.16, HS2-CRBR8X).
 

@@ -2,7 +2,7 @@
 //! external source and a remote destination. Synthetic stores and identities only.
 use std::sync::atomic::AtomicBool;
 
-use hotsheet_model::{OrchestrationLink, OrchestrationRelation as Relation, Ticket};
+use hotsheet_model::{NoteKind, OrchestrationLink, OrchestrationRelation as Relation, Ticket};
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
     AuditOutcome, DenialReason, PermissionAnswer, TargetAction, TargetOpError,
@@ -368,6 +368,145 @@ pub(super) fn op(result: Result<impl Sized, OrchestrationError>) -> TargetOpErro
         Err(other) => panic!("expected a target operation error, got {other}"),
         Ok(_) => panic!("expected a target operation error"),
     }
+}
+
+#[test]
+fn hs2_rhbxez_existing_git_note_path_reports_failure_and_recovers() {
+    let m = machine(71, false, unsupported);
+    let mut rng = Rng(71);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let ticket = m.orchestration_ticket("synthetic private ticket title");
+    let qualified = OrchestrationTicket {
+        connection_id: m.owner_connection(),
+        native_id: ticket.id.to_string(),
+    };
+    let missing = OrchestrationTicket {
+        connection_id: qualified.connection_id.clone(),
+        native_id: id(72),
+    };
+    let malformed = OrchestrationTicket {
+        connection_id: qualified.connection_id.clone(),
+        native_id: "/synthetic/local path/private reference".into(),
+    };
+    let malformed_route = OrchestrationTicket {
+        connection_id: "/synthetic/private-connection".into(),
+        native_id: missing.native_id.clone(),
+    };
+    let lock = m.owner_store.root().join(".hotsheet-note-mutation.lock");
+    if lock.exists() {
+        std::fs::remove_file(&lock).unwrap();
+    }
+    std::fs::create_dir(&lock).unwrap();
+
+    let trace = tempfile::NamedTempFile::new().unwrap();
+    let writer = trace.reopen().unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || writer.try_clone().unwrap())
+        .finish();
+
+    tracing::subscriber::with_default(subscriber, || {
+        m.runtime.record_best_effort_ticket_note(
+            &m.owner.id,
+            &missing,
+            "run_activity",
+            NoteKind::Activity,
+            "synthetic private note text".into(),
+            &mut tx,
+        );
+        m.runtime.record_best_effort_ticket_note(
+            &m.owner.id,
+            &qualified,
+            "provisional_reopened",
+            NoteKind::Regular,
+            "synthetic private note text".into(),
+            &mut tx,
+        );
+        m.runtime.record_best_effort_ticket_note(
+            &m.owner.id,
+            &malformed,
+            "provisional_reopened",
+            NoteKind::Regular,
+            "synthetic private note text".into(),
+            &mut tx,
+        );
+        m.runtime.record_best_effort_ticket_note(
+            "/synthetic/private-owner",
+            &malformed_route,
+            "run_activity",
+            NoteKind::Activity,
+            "synthetic private note text".into(),
+            &mut tx,
+        );
+        assert!(
+            m.owner_store
+                .read_ticket(&ticket.id)
+                .unwrap()
+                .notes
+                .is_empty()
+        );
+
+        std::fs::remove_dir(&lock).unwrap();
+        m.runtime.record_best_effort_ticket_note(
+            &m.owner.id,
+            &qualified,
+            "validation_result",
+            NoteKind::Activity,
+            "synthetic private note text".into(),
+            &mut tx,
+        );
+    });
+
+    let saved = m.owner_store.read_ticket(&ticket.id).unwrap();
+    assert_eq!(saved.notes.len(), 1);
+    assert_eq!(saved.notes[0].kind, NoteKind::Activity);
+    assert_eq!(saved.notes[0].text, "synthetic private note text");
+    let trace = std::fs::read_to_string(trace.path()).unwrap();
+    let warnings: Vec<_> = trace
+        .lines()
+        .filter(|line| line.contains("orchestration ticket note not written"))
+        .collect();
+    assert_eq!(warnings.len(), 4);
+    for (warning, ticket) in warnings.iter().zip([&missing, &qualified]) {
+        assert!(warning.contains(&m.owner.id));
+        assert!(warning.contains(&ticket.connection_id));
+        assert!(warning.contains(&ticket.native_id));
+        assert!(warning.contains("failures="));
+    }
+    let failure_count = |warning: &str| {
+        warning
+            .split_once("failures=")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+    };
+    assert!(
+        warnings
+            .windows(2)
+            .all(|pair| failure_count(pair[0]) < failure_count(pair[1]))
+    );
+    let missing_code = OrchestrationError::TargetOperation(TargetOpError::NotFound).code();
+    assert!(warnings[0].contains("run_activity"));
+    assert!(warnings[0].contains("stage=\"resolve\""));
+    assert!(warnings[0].contains(missing_code));
+    assert!(warnings[1].contains("provisional_reopened"));
+    assert!(warnings[1].contains("stage=\"append\""));
+    assert!(warnings[1].contains("note_append_failed"));
+    assert!(warnings[2].contains("stage=\"resolve\""));
+    assert!(warnings[2].contains("ticket_native_id=\"\""));
+    assert!(warnings[3].contains("owner_checkout_id=\"\""));
+    assert!(warnings[3].contains("ticket_connection_id=\"\""));
+    assert!(!trace.contains("/synthetic/"));
+    assert!(!trace.contains("synthetic private"));
+    assert!(!trace.contains(m.owner_store.root().to_str().unwrap()));
 }
 
 #[test]

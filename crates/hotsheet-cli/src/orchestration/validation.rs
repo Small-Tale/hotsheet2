@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 
 use hotsheet_model::NoteKind;
 use hotsheet_ticketing::actor::MutationActor;
-use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
     AuditOutcome, AuditRecord, ExecutionEnd, ExecutionOutcome, HostedValidationKnown,
     HostedValidationRegistry, MAX_STEP_TIMEOUT_SECONDS, NewResult, ProfileCheck, ResultUpdate,
@@ -30,7 +29,7 @@ use hotsheet_ticketing::orchestration::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::tickets::{encode, identifier, timestamp};
+use super::tickets::{encode, identifier};
 use super::*;
 
 /// The longest one request waits for an execution; a caller repeats the request.
@@ -1402,21 +1401,19 @@ impl OrchestrationRuntime {
             connection_id: ticket.connection_id.clone(),
             native_id: ticket.native_id.clone(),
         };
-        if let Ok((store, id, _)) = self.orchestration_store(owner_id, &ticket) {
-            let _ = ops::add_note(
-                &store,
-                &id,
-                hotsheet_ticketing::mint_ulid(tx.clock, tx.rng),
-                timestamp(tx),
-                NoteKind::Activity,
-                format!(
-                    "Validation step `{step_id}` attempt {} {}: result `{}`, target `{target_id}`.",
-                    result.attempt,
-                    result.state.code(),
-                    result.result_id,
-                ),
-            );
-        }
+        self.record_best_effort_ticket_note(
+            owner_id,
+            &ticket,
+            "validation_result",
+            NoteKind::Activity,
+            format!(
+                "Validation step `{step_id}` attempt {} {}: result `{}`, target `{target_id}`.",
+                result.attempt,
+                result.state.code(),
+                result.result_id,
+            ),
+            tx,
+        );
     }
 
     /// Run a step in its target, or continue the request an operation id names.

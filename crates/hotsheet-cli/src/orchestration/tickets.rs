@@ -7,8 +7,11 @@
 //! structured link on the orchestration ticket. The target's source stays
 //! authoritative: an unsupported operation is reported, never rerouted.
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use hotsheet_model::{OrchestrationLink, OrchestrationRelation, Priority, Status, Timestamp, Ulid};
+use hotsheet_model::{
+    NoteKind, OrchestrationLink, OrchestrationRelation, Priority, Status, Timestamp, Ulid,
+};
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
     DenialReason, TargetAction, TargetDestination, TargetOpError,
@@ -21,6 +24,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::*;
+
+static TICKET_NOTE_WRITE_FAILURES: AtomicU64 = AtomicU64::new(0);
 
 /// Opens a live provider for one external connection. Injected so tests never reach an
 /// account; the production implementation reads the machine's stored credential.
@@ -759,6 +764,79 @@ impl OrchestrationRuntime {
             .ok_or(OrchestrationError::TargetOperation(TargetOpError::NotFound))?
             .id;
         Ok((store, id, connection_id))
+    }
+
+    /// HS2-RHBXEZ: a failed note is observable and never decides the operation that produced it.
+    pub(super) fn record_best_effort_ticket_note(
+        &self,
+        owner_id: &str,
+        ticket: &OrchestrationTicket,
+        operation: &'static str,
+        kind: NoteKind,
+        body: String,
+        tx: &mut Transaction<'_>,
+    ) {
+        let (stage, error, reported_id, resolved_connection) =
+            match self.orchestration_store(owner_id, ticket) {
+                Ok((store, id, connection_id)) => {
+                    if ops::add_note(
+                        &store,
+                        &id,
+                        hotsheet_ticketing::mint_ulid(tx.clock, tx.rng),
+                        timestamp(tx),
+                        kind,
+                        body,
+                    )
+                    .is_ok()
+                    {
+                        return;
+                    }
+                    (
+                        "append",
+                        "note_append_failed",
+                        Some(id),
+                        Some(connection_id),
+                    )
+                }
+                // A stored plan can carry a free-form native ID. Only a Git ULID is
+                // suitable for a warning when the ticket could not be resolved.
+                Err(error) => (
+                    "resolve",
+                    error.code(),
+                    ticket.native_id.parse::<Ulid>().ok(),
+                    None,
+                ),
+            };
+        let connection_id = resolved_connection
+            .as_deref()
+            .unwrap_or(&ticket.connection_id);
+        let valid_trace_id =
+            |value: &str| identifier(value, "bounded trace identifier required").is_ok();
+        let reported_id = reported_id.map(|id| id.to_string()).unwrap_or_default();
+        let failures = TICKET_NOTE_WRITE_FAILURES
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                Some(value.saturating_add(1))
+            })
+            .unwrap_or_else(std::convert::identity)
+            .saturating_add(1);
+        tracing::warn!(
+            operation,
+            owner_checkout_id = if valid_trace_id(owner_id) {
+                owner_id
+            } else {
+                ""
+            },
+            ticket_connection_id = if valid_trace_id(connection_id) {
+                connection_id
+            } else {
+                ""
+            },
+            ticket_native_id = reported_id,
+            stage,
+            error,
+            failures,
+            "orchestration ticket note not written"
+        );
     }
 
     pub(super) fn target_ref(

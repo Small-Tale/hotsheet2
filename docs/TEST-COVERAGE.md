@@ -4493,6 +4493,11 @@ production persistence defect.
 - Runtime flow: `crates/hotsheet-cli/src/orchestration/tests/hosted_gates.rs # hs2_jgat4h_obstructed_audit_writes_report_codes_without_changing_decisions` exercises both actual call sites and real isolated journal storage. It checks refusing the unrelated repository without starting a watch, saving healthy scheduler evidence, and emitting content-free warnings when storage rejects an append.
 - CLI output: `crates/hotsheet-cli/tests/orchestration_diagnostics.rs # hs2_a7qxh9` covers the CLI stderr tracing path and structured stdout.
 
+### Dropped orchestration ticket notes (HS2-RHBXEZ)
+
+- Behavior: run activity, final validation and reopened provisional decisions use the same best-effort note writer. A failed lookup or append yields a warning with the operation, identifiers, failure stage, stable code and process-local count.
+- Runtime flow: `crates/hotsheet-cli/src/orchestration/tests/tickets.rs # hs2_rhbxez_existing_git_note_path_reports_failure_and_recovers` drives an isolated Git store through a missing ticket, obstructed append, malformed identifiers and successful recovery. It verifies the note kind and body and excludes fixture text, unvalidated IDs and local paths from warnings.
+
 ### Project Type and Orchestration settings (HS2-W27N1D)
 
 - `project_type_tests.rs` (core) reads the setting (absent and null as Software, unknown
