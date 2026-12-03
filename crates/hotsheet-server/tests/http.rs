@@ -18205,6 +18205,8 @@ async fn watcher_reindexes_an_external_write() {
         if changed {
             assert!(polled["cursor"].as_u64().unwrap() > cursor);
             cursor = polled["cursor"].as_u64().unwrap();
+            // HS2-25MKXG: a late invalidation from the create phase names the same ticket,
+            // so the edit is indexed only once its own text is queryable.
             let rows = body_json(
                 app.clone()
                     .oneshot(authed("GET", "/tickets?text=externally%20edited", None))
@@ -18212,6 +18214,10 @@ async fn watcher_reindexes_an_external_write() {
                     .unwrap(),
             )
             .await;
+            if rows.as_array().unwrap().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                continue;
+            }
             assert_eq!(rows.as_array().unwrap().len(), 1);
             assert_eq!(rows[0]["id"], ticket_id.as_str());
             saw_edit = true;
