@@ -113,3 +113,11 @@ hotsheet-resource-claims = { path = "crates/hotsheet-resource-claims" }
 hotsheet-jobs = { path = "crates/hotsheet-jobs" }
 hotsheet-http = { path = "crates/hotsheet-http" }
 hotsheet-remotes = { path = "crates/hotsheet-remotes" }
+
+# HS2-2X49JK: debug builds hash installed provider packages (a staged plugin executable is about
+# 50 MB) and the workspace source tree with SHA-256. Unoptimized, one 51.8 MB package digest took
+# 2.44 s (median of five) and dominated an installed attachment-copy request; with only sha2
+# optimized it took 0.16 s and produced the same digest. Optimize just that crate in dev and test
+# builds; everything else keeps the fast-compiling debug profile.
+[profile.dev.package.sha2]
+opt-level = 3

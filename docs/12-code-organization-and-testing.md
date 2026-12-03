@@ -363,6 +363,12 @@ insufficient and no development build is running, inspect and run `cargo clean
 update the cold-build growth estimate. Do not use broad `git clean` or delete an
 unscoped `target/`: ignored captures and other evidence may live there.
 
+The dev and test profiles compile `sha2` at `opt-level = 3` (root `Cargo.toml`,
+HS2-2X49JK). Debug binaries hash installed provider packages of about 50 MB and the
+workspace source tree. Unoptimized, one 51.8 MB digest took 2.44 s and dominated an
+installed attachment-copy request; optimized, it takes 0.16 s with the same result.
+Every other crate keeps the fast-compiling debug profile.
+
 ---
 
 ### 12.6.3 Web interaction ownership
