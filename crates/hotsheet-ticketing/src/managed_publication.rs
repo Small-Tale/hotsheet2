@@ -8,7 +8,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{
     CompletionError, CompletionStore, PublicationEvidence, PublicationRun, SerialCompletionError,
-    authority_git, authority_marker, authority_refs, fetch_authority_commit, valid_oid,
+    authority_git, authority_graph_git, authority_marker, authority_refs, fetch_authority_commit,
+    valid_oid,
 };
 use crate::checkouts::Checkout;
 
@@ -56,6 +57,7 @@ impl GithubCodeOrigin {
     }
 
     fn require_managed_origin(&self) -> Result<(), SerialCompletionError> {
+        super::require_authority_history(&self.root)?;
         let (enabled, value, _) = authority_git(
             &self.root,
             &[
@@ -118,7 +120,7 @@ impl GithubCodeOrigin {
     }
 
     fn owner_predecessor(&self, oid: &str) -> Result<Option<String>, SerialCompletionError> {
-        let (ok, parents, _) = authority_git(&self.root, &["show", "-s", "--format=%P", oid]);
+        let (ok, parents, _) = authority_graph_git(&self.root, &["show", "-s", "--format=%P", oid]);
         let parent = parents.trim();
         if !ok || (!parent.is_empty() && !valid_oid(parent)) {
             return Err(SerialCompletionError::Evidence);
@@ -227,6 +229,7 @@ impl GithubCodeOrigin {
         );
         let update = format!("{}:{CODE_OWNER}", acquisition.oid());
         let authorization = format!("{}:{}", previous.unwrap_or(&zero), acquisition.oid());
+        super::require_authority_history(&self.root)?;
         let result = crate::git::command_in(&self.root)
             .args([
                 "--no-replace-objects",
@@ -727,7 +730,7 @@ pub(super) fn matching_remote(
 }
 
 fn ancestor(repository: &Path, older: &str, newer: &str) -> bool {
-    authority_git(repository, &["merge-base", "--is-ancestor", older, newer]).0
+    authority_graph_git(repository, &["merge-base", "--is-ancestor", older, newer]).0
 }
 
 fn marker_id(value: &str) -> bool {

@@ -35,6 +35,10 @@ pub enum CompletionError {
     RemoteUnconfirmed,
     #[error("cannot read or prepare local Git objects for managed completion")]
     LocalGit,
+    #[error(
+        "managed completion requires accessible Git history without local grafts or shallow boundaries"
+    )]
+    IncompleteHistory,
 }
 
 /// One operation which an integration caller has prepared and verified.
@@ -257,6 +261,7 @@ impl<'a> CompletionStore<'a> {
         {
             return Err(CompletionError::Invalid);
         }
+        require_authority_history(result.repository)?;
         Ok(result)
     }
 
@@ -313,7 +318,7 @@ impl<'a> CompletionStore<'a> {
         let predecessor = if let Some(current) = current {
             let owner = self.read_owner(current)?;
             if owner.state == OwnerState::Pending && owner.paired.is_some() {
-                let (ok, parents, _) = self.git(&["show", "-s", "--format=%P", current]);
+                let (ok, parents, _) = self.graph_git(&["show", "-s", "--format=%P", current]);
                 if owner.paired.as_ref() == Some(&paired)
                     && ok
                     && parents.trim() == expected.unwrap_or_default()
@@ -373,7 +378,7 @@ impl<'a> CompletionStore<'a> {
             return Err(CompletionError::OperationConflict.into());
         }
         if owner.state == OwnerState::Ready {
-            let (ok, parents, _) = self.git(&["show", "-s", "--format=%P", &current]);
+            let (ok, parents, _) = self.graph_git(&["show", "-s", "--format=%P", &current]);
             if !ok || parents.trim() != pending {
                 return Err(CompletionError::OwnerChanged.into());
             }
@@ -759,7 +764,7 @@ impl<'a> CompletionStore<'a> {
         self.verify_ticket_commit(&receipt.request)?;
         self.fetch_object(self.branch, branch_oid)?;
         if !self
-            .git(&[
+            .graph_git(&[
                 "merge-base",
                 "--is-ancestor",
                 &receipt.request.completed_ticket,
@@ -773,6 +778,7 @@ impl<'a> CompletionStore<'a> {
     }
 
     fn paired_ticket_origin(&self) -> Result<String, SerialCompletionError> {
+        require_authority_history(self.repository)?;
         let remote = publication::matching_remote(self.repository, self.remote)?;
         if remote != publication::matching_remote(self.repository, "origin")? {
             return Err(SerialCompletionError::Binding);
@@ -874,7 +880,8 @@ impl<'a> CompletionStore<'a> {
         let Some(paired) = paired else {
             return owner.require_authority(&reservation.owner_marker, None);
         };
-        let (ok, parents, _) = self.git(&["show", "-s", "--format=%P", &reservation.owner_marker]);
+        let (ok, parents, _) =
+            self.graph_git(&["show", "-s", "--format=%P", &reservation.owner_marker]);
         if !ok {
             return Err(CompletionError::OwnerChanged);
         }
@@ -915,7 +922,8 @@ impl<'a> CompletionStore<'a> {
     }
 
     fn verify_ticket_commit(&self, request: &CompletionRequest) -> Result<(), CompletionError> {
-        let (ok, parents, _) = self.git(&["show", "-s", "--format=%P", &request.completed_ticket]);
+        let (ok, parents, _) =
+            self.graph_git(&["show", "-s", "--format=%P", &request.completed_ticket]);
         if !ok || parents.trim() != request.branch_base {
             return Err(CompletionError::Invalid);
         }
@@ -980,6 +988,10 @@ impl<'a> CompletionStore<'a> {
         authority_git(self.repository, args)
     }
 
+    fn graph_git(&self, args: &[&str]) -> (bool, String, String) {
+        authority_graph_git(self.repository, args)
+    }
+
     fn refs(&self, names: &[&str]) -> Result<BTreeMap<String, String>, CompletionError> {
         authority_refs(self.repository, self.remote, names)
     }
@@ -998,10 +1010,12 @@ impl<'a> CompletionStore<'a> {
     }
 
     fn marker(&self, value: &impl Serialize, parents: &[&str]) -> Result<String, CompletionError> {
+        require_authority_history(self.repository)?;
         marker_commit(self.repository, value, parents).map_err(|_| CompletionError::LocalGit)
     }
 
     fn push(&self, updates: &[RefUpdate<'_>]) -> Result<(), CompletionError> {
+        let history = require_authority_history(self.repository)?;
         let (fetch_ok, fetch_urls, _) = self.git(&["remote", "get-url", "--all", self.remote]);
         let (push_ok, push_urls, _) =
             self.git(&["remote", "get-url", "--push", "--all", self.remote]);
@@ -1027,6 +1041,9 @@ impl<'a> CompletionStore<'a> {
                 .map(|update| format!("{}:{}", update.next.unwrap_or(""), update.name)),
         );
         let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        if !crate::git::has_complete_managed_history(&history) {
+            return Err(CompletionError::IncompleteHistory);
+        }
         if self.git(&args).0 {
             Ok(())
         } else {
@@ -1035,10 +1052,32 @@ impl<'a> CompletionStore<'a> {
     }
 }
 
+fn require_authority_history(repository: &Path) -> Result<std::path::PathBuf, CompletionError> {
+    crate::git::managed_history_directory(repository).ok_or(CompletionError::IncompleteHistory)
+}
+
 fn authority_git(repository: &Path, args: &[&str]) -> (bool, String, String) {
     let mut command = vec!["--no-replace-objects"];
     command.extend_from_slice(args);
     git(repository, &command)
+}
+
+fn authority_graph_git(repository: &Path, args: &[&str]) -> (bool, String, String) {
+    let refused = || {
+        (
+            false,
+            String::new(),
+            CompletionError::IncompleteHistory.to_string(),
+        )
+    };
+    let Ok(history) = require_authority_history(repository) else {
+        return refused();
+    };
+    let result = authority_git(repository, args);
+    if !crate::git::has_complete_managed_history(&history) {
+        return refused();
+    }
+    result
 }
 
 fn authority_refs(

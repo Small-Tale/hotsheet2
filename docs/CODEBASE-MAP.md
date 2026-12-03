@@ -1589,6 +1589,10 @@ remote publication to that sync path.
 `managed_publication.rs` independently reads the reviewed code origin, immutable
 ticket intent, exact CI run and prepared owner acquisition. The cross-language
 handover fixture is in `managed_handover_tests.rs` (HS2-YDF0P6, HS2-P0G8XN).
+Managed history checks in `hotsheet-ticketing/src/git.rs` and `scripts/ci-gate.mjs`
+reject graft and shallow metadata in the common Git directory before relying on
+local ancestry (HS2-556ABR). Managed sync uses the native check before replay
+and push preparation.
 `hotsheet-cli/src/dispatch/managed_completion.rs` routes `managed-complete`
 through the registered Git source, paired owner and reviewed GitHub.com
 credential. `publication_ci.rs` owns the bounded exact-run request.

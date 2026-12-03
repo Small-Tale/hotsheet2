@@ -117,6 +117,80 @@ pub(super) fn guarded_code_update(repo: &Path, acquired: &CodeOwnerAcquisition) 
 }
 
 #[test]
+fn hs2_556abr_managed_ticket_authority_refuses_common_history_overrides() {
+    use crate::gitref_cas::GitRefCas;
+
+    let fixture = Fixture::new();
+    let linked = fixture._root.path().join("linked-ticket-history");
+    command(
+        fixture.owner.repository(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            linked.to_str().unwrap(),
+            "HEAD",
+        ],
+    );
+    let claims = GitRefCas::new(linked.clone(), "origin");
+    let store = CompletionStore::new(&claims, BRANCH).unwrap();
+    let (owner, _) = store.owner(fixture.request.owner).unwrap();
+    let common = crate::git::managed_history_directory(fixture.owner.repository()).unwrap();
+    assert_eq!(
+        crate::git::managed_history_directory(&linked),
+        Some(common.clone())
+    );
+    let before = fixture.snapshot();
+
+    for metadata in ["info/grafts", "shallow"] {
+        // A harmless empty file exercises the policy without modifying commit relationships.
+        let path = common.join(metadata);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "").unwrap();
+        assert!(matches!(
+            CompletionStore::new(&claims, BRANCH),
+            Err(CompletionError::IncompleteHistory)
+        ));
+        assert!(matches!(
+            store.prepare_owner(Ulid::new(), Some(&owner)),
+            Err(CompletionError::IncompleteHistory)
+        ));
+        assert_eq!(fixture.snapshot(), before);
+        std::fs::remove_file(path).unwrap();
+    }
+    assert!(CompletionStore::new(&claims, BRANCH).is_ok());
+}
+
+#[test]
+fn hs2_556abr_native_code_owner_refuses_unsupported_history() {
+    let root = tempfile::tempdir().unwrap();
+    let remote = root.path().join("code.git");
+    let checkout = root.path().join("code");
+    command(
+        root.path(),
+        &["init", "--quiet", "--bare", remote.to_str().unwrap()],
+    );
+    configure_code(&checkout, &remote);
+    let operation = Ulid::new();
+    prepare_script(&checkout, operation, None);
+    let code = GithubCodeOrigin::fixture(checkout.clone());
+    assert!(code.prepared_acquisition(operation).is_ok());
+
+    let common = crate::git::managed_history_directory(&checkout).unwrap();
+    let grafts = common.join("info/grafts");
+    std::fs::create_dir_all(grafts.parent().unwrap()).unwrap();
+    std::fs::write(grafts, "").unwrap();
+    assert!(matches!(
+        code.prepared_acquisition(operation),
+        Err(SerialCompletionError::Completion(
+            CompletionError::IncompleteHistory
+        ))
+    ));
+    assert!(command(&remote, &["for-each-ref", "--format=%(refname)"]).is_empty());
+}
+
+#[test]
 fn hs2_p0g8xn_guarded_code_retry_preserves_pending_until_native_confirmation() {
     let fixture = Fixture::new();
     let root = fixture._root.path();

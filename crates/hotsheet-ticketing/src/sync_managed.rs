@@ -14,7 +14,9 @@ use crate::{ManagedCompletionMode, STORE_METADATA_FILE};
 pub(crate) enum ManagedSyncError {
     #[error("could not verify the exact managed Git store branch and its outgoing changes")]
     Evidence,
-    #[error("managed Git sync requires complete history with no local grafts")]
+    #[error(
+        "managed Git sync requires accessible Git history without local grafts or shallow boundaries"
+    )]
     Graph,
     #[error("ordinary publication cannot change the active managed Git store identity or policy")]
     Policy,
@@ -110,39 +112,10 @@ fn managed_branch_ids(store: &Path) -> Result<Option<(String, String)>, ManagedS
     if !branches.managed {
         return Ok(None);
     }
-    require_complete_graph(store)?;
+    crate::git::managed_history_directory(store).ok_or(ManagedSyncError::Graph)?;
     let head = branches.head.ok_or(ManagedSyncError::Evidence)?;
     let upstream = branches.upstream.ok_or(ManagedSyncError::Evidence)?;
     Ok(Some((head, upstream)))
-}
-
-fn require_complete_graph(store: &Path) -> Result<(), ManagedSyncError> {
-    // Disabling replacement objects does not disable Git's shallow boundaries or grafts.
-    let result = crate::git::command_in(store)
-        .args([
-            "rev-parse",
-            "--is-shallow-repository",
-            "--path-format=absolute",
-            "--git-path",
-            "info/grafts",
-        ])
-        .output()
-        .map_err(|_| ManagedSyncError::Graph)?;
-    if !result.status.success() {
-        return Err(ManagedSyncError::Graph);
-    }
-    let (shallow, grafts) = std::str::from_utf8(&result.stdout)
-        .ok()
-        .and_then(|output| output.split_once('\n'))
-        .ok_or(ManagedSyncError::Graph)?;
-    let grafts = Path::new(grafts.trim_end_matches(['\r', '\n']));
-    if shallow.trim_end_matches('\r') != "false" || !grafts.is_absolute() {
-        return Err(ManagedSyncError::Graph);
-    }
-    match std::fs::symlink_metadata(grafts) {
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        _ => Err(ManagedSyncError::Graph),
-    }
 }
 
 /// Check the exact outgoing commits before replay. A pull-only clone needs no

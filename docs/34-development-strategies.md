@@ -39,6 +39,8 @@ Edits, commits, verification, and local handoff preparation are available offlin
 
 This fence is cooperative. Keep all participating clones on compatible hooks, and use server-side branch protection where available for unmanaged writers. A Git transaction cannot also write an independent coordination ledger or ticket store. After a lost connection or owner transfer, reconcile current refs, exact covering CI and prior ticket updates before recording a batch or completing tickets. HS2-7J9J01 tracks cross-store completion fencing.
 
+Managed publication, supervised handover and serial completion require a full Git history without local graft metadata (HS2-556ABR). Linked worktrees share this requirement through their common Git directory. Use a complete reviewed checkout for these operations if the existing checkout has a shallow boundary or graft file. Ordinary unmanaged Git operations retain their existing repository rules.
+
 ### Ticket-store completion reservation (HS2-7J9J01)
 
 The Git ticket-store authority separates admission from the terminal write. It
@@ -59,7 +61,9 @@ creates a fresh open ticket with source provenance (HS2-MRCXPX).
 
 Managed headless edits commit locally and leave publication to sync. Sync
 reviews every outgoing commit before replaying diverged work and again
-before pushing. Review requires complete Git history with no local grafts.
+before pushing. Review uses the same complete-history check as managed
+publication and refuses graft or shallow metadata in the common Git directory,
+including an existing entry that Git cannot resolve.
 It refuses unauthorized terminal transitions, hard removals
 and changes to the established managed store identity or policy. It keeps
 refused local commits available for recovery. A clean clone can pull the

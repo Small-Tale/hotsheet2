@@ -34,7 +34,7 @@
 //! --quiet` it ran with `.status()` hung and the store's sync never finished a cycle.
 
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Environment variables removed from every git subprocess.
@@ -271,6 +271,33 @@ pub fn command_in(dir: impl AsRef<Path>) -> Command {
     let mut cmd = command();
     cmd.current_dir(dir).arg("-C").arg(dir);
     cmd
+}
+
+/// HS2-556ABR: resolve the shared directory for managed ancestry checks. Git's
+/// replacement-object flag leaves on-disk grafts and shallow boundaries in effect.
+pub(crate) fn managed_history_directory(repository: &Path) -> Option<PathBuf> {
+    let output = command_in(repository)
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let path = std::str::from_utf8(&output.stdout)
+        .ok()?
+        .strip_suffix('\n')?;
+    #[cfg(windows)]
+    let path = path.strip_suffix('\r').unwrap_or(path);
+    let directory = hotsheet_sync::paths::from_git(path);
+    (directory.is_absolute() && has_complete_managed_history(&directory)).then_some(directory)
+}
+
+pub(crate) fn has_complete_managed_history(directory: &Path) -> bool {
+    directory.is_dir()
+        && ["info/grafts", "shallow"].iter().all(|entry| {
+            matches!(std::fs::symlink_metadata(directory.join(entry)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+        })
 }
 
 #[cfg(test)]

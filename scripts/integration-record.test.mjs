@@ -255,6 +255,14 @@ test('HS2-RZ7DB9 checks the exact GitHub run owner before evaluating checked-out
     assert.equal(accepted.green.repositoryIdentity, repository.identity);
     assert.equal(proof(providerRun, unrelated).covers, 'uncovered');
     assert.equal(proof(providerRun, 'f'.repeat(40)).covers, 'unknown');
+    // HS2-556ABR: reviewed CI evidence still needs complete local history.
+    for (const metadata of ['info/grafts', 'shallow']) {
+      const path = git(f.repo, 'rev-parse', '--path-format=absolute', '--git-path', metadata);
+      writeFileSync(path, '');
+      assert.throws(() => proof(providerRun), /requires accessible history/);
+      rmSync(path);
+    }
+    assert.equal(proof(providerRun).covers, 'covered');
     assert.throws(() => proof({ ...providerRun, repository: { id: 4913 } }), /different owning repository identity/);
     assert.throws(() => proof({ ...providerRun, repository: undefined }), /different owning repository identity/);
     assert.throws(() => proof(providerRun, publication, { ...repository, slug: 'unreviewed-route' }), /reviewed GitHub/);

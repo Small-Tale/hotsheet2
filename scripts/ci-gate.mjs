@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import { spawn, spawnSync } from 'node:child_process';
-import { isAbsolute, resolve } from 'node:path';
+import { lstatSync, statSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
@@ -140,6 +141,40 @@ export function command(binary, args, options = {}) {
   return result;
 }
 
+const historyRefusal = 'Managed Git authority requires accessible history without local grafts or shallow boundaries';
+
+function checkHistoryDirectory(directory) {
+  try {
+    if (
+      statSync(directory, { throwIfNoEntry: false })?.isDirectory() &&
+      ['info/grafts', 'shallow'].every((entry) => !lstatSync(join(directory, entry), { throwIfNoEntry: false }))
+    )
+      return;
+  } catch {
+    // Unknown graph metadata cannot prove authority.
+  }
+  throw new Error(historyRefusal);
+}
+
+/** HS2-556ABR: Git shares the graph overrides across linked worktrees. */
+export function requireCompleteManagedHistory(repository) {
+  const result = command('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+    cwd: repository,
+    timeout: 10_000,
+  });
+  const directory = result.stdout?.replace(process.platform === 'win32' ? /\r?\n$/u : /\n$/u, '');
+  if (result.status !== 0 || !result.stdout?.endsWith('\n') || !isAbsolute(directory)) throw new Error(historyRefusal);
+  checkHistoryDirectory(directory);
+  return directory;
+}
+
+export function readCompleteManagedHistory(repository, read) {
+  const directory = requireCompleteManagedHistory(repository);
+  const result = read();
+  checkHistoryDirectory(directory);
+  return result;
+}
+
 export function isCovered(commit, greenSha, run = command) {
   if (!SHA.test(commit) || !SHA.test(greenSha)) throw new Error('coverage requires full commit SHAs');
   for (const sha of [commit, greenSha]) {
@@ -218,7 +253,9 @@ export function exactCoveringRun({ covers, branch = 'main', runId, repository, r
     repository === undefined
       ? run
       : (binary, args) => run(binary, ['--no-replace-objects', ...args], { cwd: repository.checkout });
-  return { green, covers: green ? isCovered(covers, green.headSha, ancestry) : null };
+  if (!green) return { green, covers: null };
+  const check = () => isCovered(covers, green.headSha, ancestry);
+  return { green, covers: repository === undefined ? check() : readCompleteManagedHistory(repository.checkout, check) };
 }
 
 export async function gateStatus({

@@ -1680,6 +1680,38 @@ test('HS2-P0G8XN retains the exact prepared acquisition for the existing guard w
   }
 });
 
+test('HS2-556ABR refuses managed acquisition and hook proofs with common Git history metadata', () => {
+  const f = fixture();
+  try {
+    managed(f.repo, f.env);
+    const git = (args, cwd = f.repo) => run('git', args, cwd, f.env);
+    const first = '01M80000000000000000000000';
+    const next = '01M80000000000000000000001';
+    const zero = '0'.repeat(40);
+    const prepared = prepareCompletionEpochCandidate(f.repo, first, null);
+    const linked = resolve(f.root, 'linked-owner');
+    git(['worktree', 'add', '-q', '--detach', linked, 'HEAD']);
+    const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], linked);
+    const refs = () => git(['for-each-ref', '--format=%(refname) %(objectname)']);
+    const before = refs();
+    const hook = () => run('node', [
+      'scripts/main-integration-window.mjs', 'verify-publication-claim', 'origin', zero, prepared.acquisition,
+    ], f.repo, { ...f.env, HOTSHEET_PUBLICATION_CLAIM: `${zero}:${prepared.acquisition}` });
+    assert.equal(hook(), '');
+    for (const metadata of ['info/grafts', 'shallow']) {
+      const path = resolve(common, metadata);
+      put(path, '');
+      assert.throws(() => prepareCompletionEpochCandidate(linked, next, prepared.acquisition), /requires accessible history/);
+      assert.throws(hook, /requires accessible history/);
+      assert.equal(refs(), before);
+      rmSync(path);
+    }
+    assert.equal(hook(), '');
+  } finally {
+    f.dispose();
+  }
+});
+
 test('HS2-RZ7DB9 guarded main pairs one immutable intent and reuses it after a rejected code push', async () => {
   const f = fixture();
   try {

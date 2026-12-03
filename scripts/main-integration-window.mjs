@@ -8,7 +8,7 @@ import { loadavg } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { exactCoveringRun } from './ci-gate.mjs';
+import { exactCoveringRun, readCompleteManagedHistory, requireCompleteManagedHistory } from './ci-gate.mjs';
 import { completionIntentRecord, completionPublicationMapping } from './integration-record.mjs';
 import { parseMainPushArgs, validStagingBranch } from './main-integration-options.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
@@ -516,8 +516,11 @@ async function ensureCommit(repo, remote, tip, ref, signal, objectOptions = []) 
     });
 }
 
-const isAncestor = (repo, ancestor, descendant, objectOptions = []) =>
-  gitResult(repo, [...objectOptions, 'merge-base', '--is-ancestor', ancestor, descendant]).status === 0;
+function isAncestor(repo, ancestor, descendant, objectOptions = []) {
+  const check = () =>
+    gitResult(repo, [...objectOptions, 'merge-base', '--is-ancestor', ancestor, descendant]).status === 0;
+  return objectOptions.includes('--no-replace-objects') ? readCompleteManagedHistory(repo, check) : check();
+}
 
 function requireSingleRemote(repo, remote) {
   const fetchUrls = git(repo, ['remote', 'get-url', '--all', remote]).split('\n');
@@ -608,7 +611,9 @@ function readPublicationMarker(repo, oid) {
 }
 
 function publicationPredecessor(repo, marker) {
-  const parent = git(repo, ['--no-replace-objects', 'show', '-s', '--format=%P', marker]);
+  const parent = readCompleteManagedHistory(repo, () =>
+    git(repo, [...immutableObjects, 'show', '-s', '--format=%P', marker]),
+  );
   if (parent && !fullSha.test(parent)) throw new Error('A managed owner marker must name zero or one predecessor');
   return parent || null;
 }
@@ -640,7 +645,7 @@ function publicationAcquisition(repo, marker, owner) {
         if (
           acquired.owner !== owner ||
           acquired.publication !== null ||
-          gitResult(repo, ['--no-replace-objects', 'merge-base', '--is-ancestor', candidate, parent]).status !== 0
+          !isAncestor(repo, candidate, parent, immutableObjects)
         )
           throw new Error('Managed publication acquisition is outside its owner history');
         publicationPredecessor(repo, candidate);
@@ -786,6 +791,7 @@ export function prepareCompletionEpochCandidate(repo, operation, predecessor) {
     throw new Error('Use an exact completion operation ULID');
   if (predecessor !== null && (typeof predecessor !== 'string' || !fullSha.test(predecessor)))
     throw new Error('Use an inspected code predecessor SHA or null');
+  requireCompleteManagedHistory(repo);
   const previous = predecessor?.toLowerCase() ?? null;
   const anchor = `${completionAcquisitionRefs}/${operation}`;
   let retained = localAcquisition(repo, anchor);
@@ -864,6 +870,7 @@ async function publicationCommand(repo, args) {
     console.log(JSON.stringify({ refs, marker, localOwner: publicationOwner(repo) }));
     return;
   }
+  requireCompleteManagedHistory(repo);
   // Manual transfer and owner-loss recovery use the exact previously inspected snapshot.
   // Never infer that an offline owner has failed from wall-clock time.
   if ((previous ?? 'unowned') !== expected) throw new Error('Managed publication marker changed; inspect origin again');
@@ -890,13 +897,14 @@ function verifyPublicationClaim(repo, remote, previous, next) {
   assertPublicationMarker(repo, previous, next, null);
 }
 
-async function preflight(repo, value, signal) {
+async function preflight(repo, value, signal, managed) {
   assertSnapshot(repo, value);
   requireSingleRemote(repo, value.remote);
+  const objectOptions = managed ? immutableObjects : [];
   const tip = await remoteTip(repo, value.remote, signal);
   if (tip) {
-    await ensureCommit(repo, value.remote, tip, 'main', signal);
-    if (!isAncestor(repo, tip, value.head)) {
+    await ensureCommit(repo, value.remote, tip, 'main', signal, objectOptions);
+    if (!isAncestor(repo, tip, value.head, objectOptions)) {
       // HS2-GT57BQ: main is never merged or rewritten into a promotion; the batch re-stages.
       if (value.mode === 'promote')
         throw new Error(
@@ -911,9 +919,9 @@ async function preflight(repo, value, signal) {
   // HS2-GT57BQ: the integration branch is integrator-owned scratch. It moves forward, or is
   // rebuilt over a tip that main does not contain; never over a SHA main already holds.
   const staged = await remoteTip(repo, value.remote, signal, value.target);
-  if (staged && !isAncestor(repo, staged, value.head)) {
-    await ensureCommit(repo, value.remote, staged, value.target, signal);
-    if (!isAncestor(repo, staged, value.head) && tip && isAncestor(repo, staged, tip))
+  if (staged && !isAncestor(repo, staged, value.head, objectOptions)) {
+    await ensureCommit(repo, value.remote, staged, value.target, signal, objectOptions);
+    if (!isAncestor(repo, staged, value.head, objectOptions) && tip && isAncestor(repo, staged, tip, objectOptions))
       throw new Error(
         `Remote ${value.target} is ${staged}, which main contains; the staged commit must descend from it`,
       );
@@ -1220,6 +1228,7 @@ export async function pushMain(repo, args) {
     throw new Error('--completion-intent requires managed publication in the code checkout');
   if (managed && (options.remote !== 'origin' || ![mainRef, stagingRef].includes(options.target)))
     throw new Error('Managed publication supports only origin main and origin integration');
+  if (managed) requireCompleteManagedHistory(repo);
   if (!acceptedHooksPath(repo, git(repo, ['config', '--get', 'core.hooksPath'])))
     throw new Error('Run scripts/install-git-hooks.sh before main push');
   options.ciFirst = await ciFirstPush(repo, options);
@@ -1264,7 +1273,7 @@ export async function pushMain(repo, args) {
   };
   try {
     authority(repo, window.value);
-    const before = await preflight(repo, window.value, control.signal);
+    const before = await preflight(repo, window.value, control.signal, managed);
     const publication = managed ? await publicationSnapshot(repo, window.value, control.signal) : null;
     check();
     // HS2-GT57BQ: a promotion's gate is the green CI run on the exact SHA, not a local receipt.
@@ -1279,7 +1288,7 @@ export async function pushMain(repo, args) {
       check();
     }
     authority(repo, window.value);
-    const oldTip = await preflight(repo, window.value, control.signal);
+    const oldTip = await preflight(repo, window.value, control.signal, managed);
     check();
     let phaseTickets;
     let preparedIntent;

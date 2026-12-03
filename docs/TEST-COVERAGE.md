@@ -1640,6 +1640,12 @@ write, and receipt recovery before and after reopening with no provider
 read or second write.
 The native serial fixture refuses a fresh proof from another checkout and
 refuses a previously verified proof after either code or ticket main changes.
+HS2-556ABR uses harmless synthetic history marker files to check managed native
+ticket and code owner refusals, JavaScript acquisition and hook refusals from a
+linked worktree, and refusal of a reviewed CI ancestry check. Removing the
+fixture markers restores the ordinary managed success path. The managed sync
+fixture leaves both branch tips and the outgoing file intact when the common
+Git directory contains a dangling shallow metadata entry.
 HS2-P0G8XN uses a local Git repository to verify deterministic acquisition
 encoding, a new epoch on same-clone reacquisition, and refusal of ordinary
 publication, another owner and ambiguous predecessors.

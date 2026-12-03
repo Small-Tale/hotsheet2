@@ -444,7 +444,7 @@ impl<'a> SerialCompletion<'a> {
         anchor: &str,
     ) -> Result<PublicationEvidence, SerialCompletionError> {
         let request = &reservation.request;
-        let (ok, parents, _) = self.store.git(&["show", "-s", "--format=%P", anchor]);
+        let (ok, parents, _) = self.store.graph_git(&["show", "-s", "--format=%P", anchor]);
         let expected = [
             request.completed_ticket.as_str(),
             reservation.admitted_claim.as_str(),
@@ -452,7 +452,7 @@ impl<'a> SerialCompletion<'a> {
         ];
         let (has_claim_parent, claim_parent, _) =
             self.store
-                .git(&["show", "-s", "--format=%P", &reservation.admitted_claim]);
+                .graph_git(&["show", "-s", "--format=%P", &reservation.admitted_claim]);
         if !ok
             || !parents.split_whitespace().eq(expected)
             || !has_claim_parent
@@ -536,7 +536,7 @@ impl<'a> SerialCompletion<'a> {
         let completed_commit = &receipt.request.completed_ticket;
         if !self
             .store
-            .git(&["merge-base", "--is-ancestor", completed_commit, &branch])
+            .graph_git(&["merge-base", "--is-ancestor", completed_commit, &branch])
             .0
         {
             return Err(CompletionError::Invalid.into());
