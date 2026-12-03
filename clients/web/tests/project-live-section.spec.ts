@@ -5,7 +5,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { isMobileViewport } from '../src/mobile-layout';
 import { remoteProjectId } from '../src/remote-projects/identity';
-import { demoHostHealth, demoLiveState } from '../src/ux-demo/live-section-fixtures';
+import { demoHostHealth, demoLiveCiRuns, demoLiveState } from '../src/ux-demo/live-section-fixtures';
 import { fakeGithubActions } from './fake-github-actions';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { showProjectSidebarAt } from './project-sidebar-layout';
@@ -391,6 +391,83 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
     await capture('failed-1280');
   } finally {
     await fixture.stop(page);
+  }
+});
+
+test('HS2-JR5ADM leaves the branch row fixed when the CI clock changes format @ci-webkit', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  const reportedAt = Date.now(),
+    startedAt = reportedAt - 65_000,
+    runUrl = 'https://github.com/acme/widgets/actions/runs/43';
+  const state = {
+    ...demoLiveState('attention'),
+    store: server.store,
+    checkouts: [server.checkoutId],
+    claims: [],
+    ci_runs: demoLiveCiRuns('running').flatMap((run) => {
+      const report = { ...run, checkout: server.checkoutId, started_at_ms: startedAt, reported_at_ms: reportedAt };
+      return [report, { ...report, workflow: 'Platforms', run_url: runUrl }];
+    }),
+  };
+  try {
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.clock.setFixedTime(startedAt + 65_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openProject(page, server, async () => {
+      await page.route('**/live-state', (route) =>
+        route.fulfill({ json: { epoch_ms: state.epoch_ms, stores: [state] } }),
+      );
+      await page.route('**/repository/status', (route) =>
+        route.fulfill({ json: { initialized: true, branch: 'main' } }),
+      );
+    });
+    const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first(),
+      live = sidebar.locator('[data-component="project-live-section"]'),
+      chip = live.locator('[data-live-chip="ci"]').filter({ hasText: /^CI · /u }),
+      linkedChip = live.getByRole('button', { name: /^Platforms · /u }),
+      waiting = live.locator('[data-live-chip="waiting"]'),
+      branch = sidebar.locator('[data-component="repository-summary"]');
+    await expect(branch).toContainText('main');
+    await expect(waiting).toBeVisible();
+    await expect(chip).toHaveText('CI · 1:05');
+    await expect(linkedChip).toHaveAttribute('data-run-url', runUrl);
+    await expect(live.locator('[data-live-ci-line]')).toHaveCount(2);
+    const dialTop = (await live.locator('svg.glance-gauge').first().boundingBox())!.y;
+    expect(Math.abs((await waiting.boundingBox())!.y - dialTop)).toBeLessThan(10);
+    const branchTop = (await branch.boundingBox())!.y;
+    for (const [seconds, face] of [
+      [71, '1:11'],
+      [599, '9:59'],
+      [600, '10:00'],
+      [3599, '59:59'],
+      [3600, '1:00:00'],
+    ] as const) {
+      await page.clock.setFixedTime(startedAt + seconds * 1_000);
+      await expect(chip).toHaveText(`CI · ${face}`);
+      await expect(linkedChip).toHaveText(`Platforms · ${face}`);
+      expect((await branch.boundingBox())!.y).toBeCloseTo(branchTop, 1);
+      if (seconds >= 599)
+        await sidebar.screenshot({ path: `target/visual-captures/hs2-jr5adm-${browserName}-${seconds}.png` });
+    }
+    for (const [index, width] of [1024, 390, 1280].entries()) {
+      await showProjectSidebarAt(page, width);
+      await expect(live).toHaveAttribute('data-mode', 'compact');
+      const rail = (await sidebar.boundingBox())!;
+      for (const badge of [chip, linkedChip]) {
+        await expect(badge).toBeVisible();
+        const bounds = (await badge.boundingBox())!;
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(rail.x + rail.width);
+      }
+      await sidebar.screenshot({ path: `target/visual-captures/hs2-jr5adm-${browserName}-${index}-${width}.png` });
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await sidebar.screenshot({ path: `target/visual-captures/hs2-jr5adm-${browserName}-dark.png` });
+  } finally {
+    await server.stop(page);
   }
 });
 

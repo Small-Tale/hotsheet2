@@ -234,7 +234,8 @@ the default) and `m1-project-sidebar-live-{light,dark}` (expanded).
   each second from a second render-only display clock that runs only while the page and the project
   sidebar show, the section is compact, and one of its chips is running with a known
   start; it writes the same render clock and never issues a request. Queued and failed chips carry no
-  clock.
+  clock. In compact mode each visible CI run occupies its own line below the gauges (HS2-JR5ADM).
+  A change in the width of the clock or its label keeps the branch row and views in place.
 - **Several CI runs (HS2-D3JJ49).** When several runs are in flight (several workflows, or several
   checkouts or branches), each gets its own chip, the same Kerf `Badge`, and its own expanded row; nothing
   is aggregated. A chip's face names what tells the runs apart: the workflow when their workflows differ

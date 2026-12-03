@@ -2,12 +2,14 @@ import './project-live-section.css';
 
 import { Badge } from '@kerfjs/ui/badge';
 import { Chip } from '@kerfjs/ui/chip';
+import { pct } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { Spacer } from '@kerfjs/ui/spacer';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
+import type { SafeHtml } from 'kerfjs';
 import { BatteryWarning, Cpu, HardDrive, type IconNode, MemoryStick, Thermometer, Timer, WifiOff } from 'lucide';
 
 import {
@@ -17,6 +19,7 @@ import {
   ciClearTarget,
   ciRow,
   ciRunLabel,
+  type CiRunNaming,
   ciRunNaming,
 } from '../ci-presentation';
 import type { HostGaugeReadings } from '../host-gauges';
@@ -123,8 +126,8 @@ function detailRow(
 
 /**
  * The project sidebar's Live section (HS2-F788GW, docs/34-glance-surfaces.md §34.6). Compact (the
- * default) is one line of two bare gauges and glyph chips that appear only when they have something
- * to say; expanded shows the `m1` detail rows. Explanations live only in titles and accessible names
+ * default) keeps the gauges and activity chips on the first row and gives each CI run its own line
+ * (HS2-JR5ADM). Expanded shows the `m1` detail rows. Explanations live in titles and accessible names
  * (§34.4), except that the CI chip names itself and its elapsed time (`CI · 1:05`, HS2-505PHC); host
  * conditions past a threshold keep a full-width callout in both modes (§34.1).
  */
@@ -135,12 +138,6 @@ export function ProjectLiveSection({
   hostIsRemote = false,
   expanded = false,
 }: ProjectLiveSectionProps) {
-  const chips = summary ? liveChips(summary) : [];
-  // HS2-15TCAN, HS2-P46CQ5: the Needs-you chip and each CI chip whose run has a page act on their own, so
-  // in compact mode they are sibling actions beside the toggle rather than part of it (a button cannot
-  // hold another control). The rest stay inside the toggle.
-  const actionChips = expanded ? [] : chips.filter(actsOnItsOwn),
-    toggleChips = actionChips.length ? chips.filter((chip) => !actsOnItsOwn(chip)) : chips;
   return (
     <section
       class="project-live-section"
@@ -150,13 +147,7 @@ export function ProjectLiveSection({
     >
       {/* 16px between the gauges and badges and the host callouts (HS2-0EQMZZ); callouts stay 8px apart. */}
       <List gap="m">
-        {summary && actionChips.length === 0 && liveToggle(summary, expanded, chips)}
-        {summary && actionChips.length > 0 && (
-          <Row gap="xs" vAlign="middle" wrap textInsets="rl" rootAttributes={{ 'data-live-compact-row': '' }}>
-            {liveToggle(summary, expanded, toggleChips, false)}
-            {actionChips.map((chip) => actionChip(chip, summary, chips))}
-          </Row>
-        )}
+        {summary && (expanded ? liveToggle(summary, true, expandedContent(summary)) : compactContent(summary))}
         {callouts.length > 0 && (
           <List gap="xs" rootAttributes={{ 'data-host-callouts': '' }}>
             {callouts.map((callout) => (
@@ -187,45 +178,40 @@ export function ProjectLiveSection({
   );
 }
 
-/** Whether a compact chip is its own action (HS2-15TCAN, HS2-P46CQ5): Needs you, or a CI run with a page. */
-function actsOnItsOwn(chip: LiveChip): boolean {
-  return chip.kind === 'waiting' || (chip.kind === 'ci' && chip.ci?.runUrl !== undefined);
-}
-
-/**
- * A compact chip that acts on its own, beside the toggle: Needs you searches for the tickets it counts
- * (HS2-15TCAN), and a CI chip opens its run's page (HS2-P46CQ5) while keeping its Clear CI Status target.
- * Kerf `Chip` takes no `title` yet (KF-AYF812), so an app wrapper that adds no box carries the hover hint.
- */
-function actionChip(chip: LiveChip, summary: ProjectLiveSummary, chips: readonly LiveChip[]) {
+/** Kerf Chip does not take a title (KF-AYF812). The existing wrapper carries the hover hint without a box. */
+function actionChipHint(chip: LiveChip, control: SafeHtml) {
   return (
     <span class="project-live-section__hint" title={chip.title} data-live-chip-hint={chip.kind}>
-      {actionChipControl(chip, summary, chips)}
+      {control}
     </span>
   );
 }
 
-function actionChipControl(chip: LiveChip, summary: ProjectLiveSummary, chips: readonly LiveChip[]) {
-  const icon = chipIcon(chip, summary),
-    glyph = <LucideIcon icon={icon.icon} name={icon.name} />;
-  if (chip.kind === 'waiting')
-    return (
-      <Chip
-        action={SEARCH_AND_COMPOSER_ACTIONS.showNeedsYouTickets.value}
-        actionLabel={`Show tickets waiting on you (${chip.text})`}
-        tone={chip.tone}
-        appearance="quiet"
-        shape="pill"
-        icon={glyph}
-        rootAttributes={{ 'data-live-chip': 'waiting' }}
-      >
-        {chip.text}
-      </Chip>
-    );
-  const ci = chip.ci!,
-    naming = ciRunNaming(chips.flatMap((each) => each.ci ?? [])),
-    clear = ciClearTarget(ci, naming);
-  return (
+function waitingChip(chip: LiveChip, summary: ProjectLiveSummary) {
+  const icon = chipIcon(chip, summary);
+  return actionChipHint(
+    chip,
+    <Chip
+      action={SEARCH_AND_COMPOSER_ACTIONS.showNeedsYouTickets.value}
+      actionLabel={`Show tickets waiting on you (${chip.text})`}
+      tone={chip.tone}
+      appearance="quiet"
+      shape="pill"
+      icon={<LucideIcon icon={icon.icon} name={icon.name} />}
+      rootAttributes={{ 'data-live-chip': 'waiting' }}
+    >
+      {chip.text}
+    </Chip>,
+  );
+}
+
+function linkedCiChip(chip: LiveChip, ci: ProjectLiveSummary['ci'], naming: CiRunNaming) {
+  const icon = CI_PRESENTATION[ci.status],
+    glyph = <LucideIcon icon={icon.icon} name={icon.name} />,
+    clear = ciClearTarget(ci, naming),
+    label = chip.text ? { children: chip.text, truncate: true as const } : { children: glyph };
+  return actionChipHint(
+    chip,
     <Chip
       action={COMMANDS_AND_AI_ACTIONS.openLiveCiRun.value}
       actionLabel={`${chip.text || chip.title}: open the ${ciRunLabel(ci, naming)} run`}
@@ -235,71 +221,102 @@ function actionChipControl(chip: LiveChip, summary: ProjectLiveSummary, chips: r
       {...(chip.text ? { icon: glyph } : {})}
       rootAttributes={{
         'data-live-chip': 'ci',
-        'data-key': `ci:${ci.branch}:${ci.workflow ?? ''}`,
         'data-run-url': ci.runUrl,
         ...(clear ? ciClearAttributes(clear) : {}),
       }}
-    >
-      {chip.text || glyph}
-    </Chip>
+      {...label}
+    />,
   );
 }
 
-/** The compact/detail toggle: the gauges and every chip that does not act on its own (HS2-9J6PPR). */
-function liveToggle(
-  summary: ProjectLiveSummary,
-  expanded: boolean,
-  chips: readonly LiveChip[],
-  // Beside action chips the outer row owns the text insets, so a wrapped chip aligns with the gauges and
-  // no inset is counted twice (HS2-P46CQ5).
-  insets = true,
-) {
+/** The one compact/detail disclosure. Independent actions are always outside this button. */
+function liveToggle(summary: ProjectLiveSummary, expanded: boolean, content: SafeHtml) {
+  const action = expanded ? 'Show compact live summary' : 'Show live details';
   return (
     <button
       type="button"
       class="project-live-section__toggle"
       {...COMMANDS_AND_AI_ACTIONS.toggleLiveSection.attrs}
       aria-expanded={String(expanded)}
-      aria-label={`${liveToggleLabel(expanded)}. ${liveStateDescription(summary)}, ${lastProgressDescription(summary)}`}
+      aria-label={`${action}. ${liveStateDescription(summary)}, ${lastProgressDescription(summary)}`}
     >
-      {expanded ? expandedContent(summary) : compactContent(summary, chips, insets)}
+      {content}
     </button>
   );
 }
 
-/** The toggle's action, naming the mode a press switches to (HS2-9J6PPR). */
-function liveToggleLabel(expanded: boolean): string {
-  return expanded ? 'Show compact live summary' : 'Show live details';
+function compactBadge(chip: LiveChip, summary: ProjectLiveSummary, naming: CiRunNaming) {
+  const icon = chipIcon(chip, summary),
+    glyph = <LucideIcon icon={icon.icon} name={icon.name} />,
+    clear = chip.ci ? ciClearTarget(chip.ci, naming) : undefined;
+  return (
+    <Badge
+      tone={chip.tone}
+      appearance="quiet"
+      shape="pill"
+      title={chip.title}
+      label={chip.title}
+      rootAttributes={{ 'data-live-chip': chip.kind, ...(clear ? ciClearAttributes(clear) : {}) }}
+      {...(chip.kind === 'ci' ? { maxWidth: pct(100) } : {})}
+      {...(chip.text ? { icon: glyph } : {})}
+    >
+      {chip.text || glyph}
+    </Badge>
+  );
 }
 
-/** Compact (`r3`): one line of two bare gauges and the chips that have something to say. */
-function compactContent(summary: ProjectLiveSummary, chips: readonly LiveChip[], insets: boolean) {
+function compactCiLine(ci: ProjectLiveSummary['ci'], content: SafeHtml, insets: boolean) {
   return (
-    <Row gap="xs" vAlign="middle" wrap {...(insets ? { textInsets: 'rl' as const } : {})}>
-      {gauges(summary, false)}
-      {chips.map((chip) => {
-        const icon = chipIcon(chip, summary),
-          // HS2-7PSBHQ, HS2-D3JJ49: each CI chip names its run for Clear CI Status in the context menu.
-          clear = chip.ci ? ciClearTarget(chip.ci, ciRunNaming(chips.flatMap((each) => each.ci ?? []))) : undefined;
-        return (
-          <Badge
-            tone={chip.tone}
-            appearance="quiet"
-            shape="pill"
-            title={chip.title}
-            label={chip.title}
-            rootAttributes={{
-              'data-live-chip': chip.kind,
-              ...(chip.ci ? { 'data-key': `ci:${chip.ci.branch}:${chip.ci.workflow ?? ''}` } : {}),
-              ...(clear ? ciClearAttributes(clear) : {}),
-            }}
-            {...(chip.text ? { icon: <LucideIcon icon={icon.icon} name={icon.name} /> } : {})}
-          >
-            {chip.text || <LucideIcon icon={icon.icon} name={icon.name} />}
-          </Badge>
-        );
-      })}
+    <Row
+      vAlign="middle"
+      {...(insets ? { textInsets: 'rl' as const } : {})}
+      rootAttributes={{ 'data-key': `ci:${ci.branch}:${ci.workflow ?? ''}`, 'data-live-ci-line': '' }}
+    >
+      {content}
     </Row>
+  );
+}
+
+/** HS2-JR5ADM gives both passive and linked CI runs individual rows. */
+function compactContent(summary: ProjectLiveSummary) {
+  const chips = liveChips(summary),
+    waiting = chips.find((chip) => chip.kind === 'waiting'),
+    runs = chips.flatMap((chip) => (chip.ci ? [{ chip, ci: chip.ci }] : [])),
+    naming = ciRunNaming(runs.map(({ ci }) => ci)),
+    passiveRuns = runs.filter(({ ci }) => ci.runUrl === undefined),
+    linkedRuns = runs.filter(({ ci }) => ci.runUrl !== undefined);
+  // One inset owner per row. When Needs you is alongside the disclosure, the outer row owns the
+  // insets and top-aligns the action with the first line even if there are passive CI rows below it.
+  const toggle = liveToggle(
+    summary,
+    false,
+    <List gap="2xs">
+      <Row gap="xs" vAlign="middle" wrap {...(waiting ? {} : { textInsets: 'rl' as const })}>
+        {gauges(summary, false)}
+        {chips
+          .filter((chip) => chip.kind !== 'waiting' && chip.kind !== 'ci')
+          .map((chip) => compactBadge(chip, summary, naming))}
+      </Row>
+      {passiveRuns.map(({ chip, ci }) => compactCiLine(ci, compactBadge(chip, summary, naming), !waiting))}
+    </List>,
+  );
+  return (
+    <List gap="2xs">
+      {waiting ? (
+        <Row
+          gap="xs"
+          vAlign={passiveRuns.length ? 'top' : 'middle'}
+          textInsets="rl"
+          rootAttributes={{ 'data-live-compact-row': '' }}
+        >
+          {toggle}
+          {waitingChip(waiting, summary)}
+        </Row>
+      ) : (
+        toggle
+      )}
+      {linkedRuns.map(({ chip, ci }) => compactCiLine(ci, linkedCiChip(chip, ci, naming), true))}
+    </List>
   );
 }
 

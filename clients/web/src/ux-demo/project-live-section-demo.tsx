@@ -101,12 +101,17 @@ function liveState(scenario: string, ci: string, cleared: readonly string[] = []
   return ci === 'none' ? state : { ...state, ...(runs[0] ? { ci: runs[0] } : {}), ci_runs: runs };
 }
 
-function section(scenario: string, host: string, ci: string, expanded: boolean, cleared: readonly string[] = []) {
+function section(
+  scenario: string,
+  host: string,
+  ci: string,
+  expanded: boolean,
+  cleared: readonly string[] = [],
+  nowMs = DEMO_LIVE_NOW_MS,
+) {
   return (
     <ProjectLiveSection
-      summary={
-        scenario === 'none' ? undefined : projectLiveSummary([liveState(scenario, ci, cleared)], DEMO_LIVE_NOW_MS)
-      }
+      summary={scenario === 'none' ? undefined : projectLiveSummary([liveState(scenario, ci, cleared)], nowMs)}
       callouts={hostCallouts(demoHostHealth(host as DemoHostScenario))}
       host={hostGaugeDemoReadings}
       expanded={expanded}
@@ -143,11 +148,16 @@ export function ProjectLiveSectionDemo() {
 
       <CatalogExample
         label="Main CI Chip"
-        note="The compact CI chip names itself (HS2-505PHC): its elapsed time while it runs, which the app re-renders each second while the section shows, then Running before a start is reported, Queued, and Failed. A run whose provider is unreachable for now keeps its last face. Several runs in flight each get a chip named by their workflow (HS2-D3JJ49). A passing run, or one that cannot be verified, shows no chip."
+        note="Each compact CI chip has a dedicated line below the gauges, including when a timer changes format. Several runs in flight each get a chip named by their workflow. A passing run, or one that cannot be verified, shows no chip."
       >
         {CI_CHIP_STATES.map((state) => (
           <div class="demo-sidebar-width" data-demo-ci={state}>
             {section('quiet', 'normal', state, false)}
+          </div>
+        ))}
+        {[599, 600, 3599, 3600].map((seconds) => (
+          <div class="demo-sidebar-width" data-demo-ci-clock={seconds}>
+            {section('attention', 'normal', 'running', false, [], DEMO_LIVE_NOW_MS + (seconds - 65) * 1_000)}
           </div>
         ))}
       </CatalogExample>

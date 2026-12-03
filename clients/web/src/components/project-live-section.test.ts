@@ -276,6 +276,8 @@ describe('ProjectLiveSection main CI (HS2-57BYEA)', () => {
     );
     const compact = String(ProjectLiveSection({ summary: several }));
     expect(compact.match(/data-live-chip="ci"/gu)).toHaveLength(2);
+    expect(count(compact, /data-live-ci-line=""/)).toBe(2);
+    expect(compact.indexOf('data-live-ci-line')).toBeGreaterThan(compact.lastIndexOf('data-component="glance-gauge"'));
     expect(compact).toContain('CI · 1:05');
     expect(compact).toContain('Platforms · 3:10');
     expect(compact).toContain('title="main Platforms running for 3:10 · 9f8e7d6"');
