@@ -721,6 +721,8 @@ promise, types a path, and releases the list. It then checks that the input node
 focus, and caret survive a wide-to-narrow-to-wide pass, and that Connect provider posts the
 typed locator.
 
+HS2-9PX4Z5 upgrades the four pinned Kerf web packages to beta.146. The installed interaction conventions are unchanged from beta.145. The only release change is KF-2E7BPX: an expanded SearchField now honors `disabled` changes. The app disables its ticket search fields while no project is open, and a disabled retained editor no longer accepts edits. The lockstep policy test, catalog check and doctor carry the upgrade, and the search-field Playwright cases exercise the shipped fields.
+
 HS2-XA0PBH upgrades the four pinned Kerf web packages to beta.144. The
 installed interaction conventions are unchanged from beta.142. The lockstep
 policy test, catalog check and doctor carry the upgrade. The Workbench rail
