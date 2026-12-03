@@ -19,6 +19,7 @@ use hotsheet_jobs::watch::{BackgroundWatcher, Delivery, RecursiveMode, rescan_ev
 use hotsheet_sync::LockExt;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -28,6 +29,7 @@ use std::time::Duration;
 static WATCHERS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 /// The fingerprint each watched owner's settings had when last announced or read.
 static SEEN: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+static FAILURES: AtomicU64 = AtomicU64::new(0);
 
 /// HS2-2EKDSM: changes this server is making to an owner's settings right now. The
 /// watcher compares only while none is in flight, so the server's own change, which it
@@ -52,6 +54,21 @@ const QUIET: Duration = Duration::from_millis(150);
 /// HS2-WD475E: how long an idle watcher waits for an event before it compares the
 /// settings anyway (local files only), and checks whether the server is stopping.
 const SAFETY_RECHECK: Duration = Duration::from_secs(1);
+
+/// HS2-S2TB62: count unexpected watcher exits without exposing the internal loop key.
+fn record_failure(state: &AppState, owner: &str, operation: &'static str, code: &'static str) {
+    if state.is_stopping() {
+        return;
+    }
+    let failure_count = FAILURES.fetch_add(1, Ordering::Relaxed) + 1;
+    tracing::warn!(
+        checkout_id = %owner,
+        operation = %operation,
+        code = %code,
+        failure_count,
+        "orchestration settings watcher failed"
+    );
+}
 
 /// The owner whose orchestration settings a request reads, so its files are watched.
 pub(super) fn settings_owner(method: &axum::http::Method, path: &str) -> Option<String> {
@@ -86,6 +103,7 @@ pub(super) fn note_seen(state: &AppState, runtime: &OrchestrationRuntime, owner:
 /// inside the runtime, off the async executor.
 pub(super) fn ensure_settings_watcher(state: &AppState, owner: &str) {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        record_failure(state, owner, "runtime", "runtime_handle_unavailable");
         return;
     };
     let key = super::orchestration::loop_key(state, owner);
@@ -96,13 +114,21 @@ pub(super) fn ensure_settings_watcher(state: &AppState, owner: &str) {
     {
         return;
     }
-    let started = super::orchestration::runtime(state, handle).and_then(|runtime| {
-        let paths = runtime.orchestration_watch_paths(owner)?;
-        Ok((runtime, paths))
-    });
-    let Ok((runtime, paths)) = started else {
-        forget(&key);
-        return;
+    let started = super::orchestration::runtime(state, handle)
+        .map_err(|error| ("runtime", error))
+        .and_then(|runtime| {
+            let paths = runtime
+                .orchestration_watch_paths(owner)
+                .map_err(|error| ("watch_paths", error))?;
+            Ok((runtime, paths))
+        });
+    let (runtime, paths) = match started {
+        Ok(started) => started,
+        Err((operation, error)) => {
+            forget(&key);
+            record_failure(state, owner, operation, error.code());
+            return;
+        }
     };
     // HS2-F6F42W: the shared background watcher starts the stream on its own thread, so
     // the reader's answer never waits for it. The settings are read now, compared at each
@@ -128,11 +154,11 @@ pub(super) fn ensure_settings_watcher(state: &AppState, owner: &str) {
     );
     watched.extend(initial.iter().map(|(target, _)| target.to_path_buf()));
     note_seen(state, &runtime, owner);
-    let (state, owner) = (state.clone(), owner.to_owned());
     // HS2-H1CSSN: kept by this server's orchestration tasks and joined at shutdown; it
     // sees the stop within one safety re-check.
     let tasks = state.orchestration_tasks().threads().clone();
     let spawned = tasks.spawn(&format!("hotsheet-orchestration-settings-{owner}"), {
+        let (state, owner) = (state.clone(), owner.to_owned());
         let key = key.clone();
         move || {
             follow(
@@ -149,6 +175,7 @@ pub(super) fn ensure_settings_watcher(state: &AppState, owner: &str) {
     });
     if spawned.is_err() {
         forget(&key);
+        record_failure(state, owner, "spawn", "watcher_thread_spawn_failed");
     }
 }
 
@@ -292,7 +319,10 @@ fn follow(
             // HS2-WD475E: no event for a while: compare anyway, unless the server is
             // making a change itself, which it records and announces.
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                record_failure(state, owner, "follow", "watcher_channel_disconnected");
+                return;
+            }
         };
         if evented {
             // Let the rest of this write arrive, then read once. HS2-2EKDSM: while the
@@ -323,6 +353,46 @@ fn follow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_s2tb62_settings_watcher_setup_failure_is_counted_and_shutdown_is_quiet() {
+        let root = tempfile::tempdir().unwrap();
+        let store = hotsheet_ticketing::FsStore::init(
+            root.path().join("synthetic-store"),
+            &hotsheet_ticketing::StoreMetadata::new("HS"),
+        )
+        .unwrap();
+        let home = root.path().join("synthetic-home");
+        let state = AppState::new(store, "synthetic-token".into())
+            .unwrap()
+            .with_machine_home(&home);
+        let captured = tempfile::NamedTempFile::new_in(root.path()).unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(captured.reopen().unwrap())
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            ensure_settings_watcher(&state, "synthetic-checkout-012345");
+            state.begin_stopping();
+            ensure_settings_watcher(&state, "stopped-checkout-012345");
+        });
+
+        let log = std::fs::read_to_string(captured.path()).unwrap();
+        let warnings: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("orchestration settings watcher failed"))
+            .collect();
+        assert_eq!(warnings.len(), 1, "{log}");
+        assert!(warnings[0].contains("checkout_id=synthetic-checkout-012345"));
+        assert!(warnings[0].contains("operation=runtime"));
+        assert!(warnings[0].contains("code=runtime_handle_unavailable"));
+        assert!(warnings[0].contains("failure_count="));
+        assert!(!log.contains(&*home.to_string_lossy()));
+        assert!(!log.contains("synthetic-token"));
+        assert!(!log.contains("stopped-checkout-012345"));
+    }
 
     /// HS2-N8VRFC: a change of the server's own that begins between the watcher's quiet
     /// check and its read keeps the watcher from recording or announcing what it read;
