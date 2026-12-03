@@ -13,6 +13,7 @@ use hotsheet_aitools::session_push::{
     basic_auth_header,
 };
 use serde_json::Value;
+use tokio::net::TcpSocket;
 
 const PASSWORD: &str = "fixture-password";
 
@@ -212,15 +213,16 @@ fn a_wrong_password_is_rejected_with_401() {
 
 #[test]
 fn a_session_api_that_is_not_listening_is_unreachable() {
-    let port = TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let error = adapter(port, PASSWORD, None)
-        .message(&PushMessage::Command {
-            command: "agent_cycle".into(),
-        })
-        .unwrap_err();
+    // Keep an ephemeral address reserved while it has no listener. Other tests can otherwise
+    // bind the released port before this request and answer it with their own fixture.
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind(([127, 0, 0, 1], 0).into()).unwrap();
+    let address = socket.local_addr().unwrap();
+    assert!(TcpListener::bind(address).is_err());
+    let result = adapter(address.port(), PASSWORD, None).message(&PushMessage::Command {
+        command: "agent_cycle".into(),
+    });
+    drop(socket);
+    let error = result.unwrap_err();
     assert!(matches!(error, PushError::Unreachable(_)), "{error:?}");
 }
