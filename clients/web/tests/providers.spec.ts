@@ -19,7 +19,7 @@ import { projectScopedServerPath } from '../src/project-bridge';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
 import { appRequests } from './app-requests';
-import { readClipboardText } from './clipboard-text';
+import { grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
@@ -4966,7 +4966,6 @@ test('links the first GitHub installation and refreshes granted repositories (HS
       route.fulfill({ contentType: 'text/html', body: '<title>Synthetic GitHub App installation</title>' }),
     );
   await page.goto('/');
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
   await openMockedProject(page);
   const setup = page.locator('[data-ticket-source-setup-dialog]');
   await setup.getByRole('button', { name: 'Connect GitHub Issues' }).click();
@@ -5036,9 +5035,6 @@ for (const width of [1280, 390])
         creates.push(request.postDataJSON());
     });
     await page.goto('/');
-    await page
-      .context()
-      .grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
     await openMockedProject(page);
     const setup = page.locator('[data-ticket-source-setup-dialog]'),
       form = setup.locator('[data-action="save-provider-connection"]');
@@ -5091,7 +5087,10 @@ for (const width of [1280, 390])
     await expect(page.locator('.app-error')).toHaveCount(0);
   });
 
-test('uses one provider dialog for onboarding, repeated connection creation, and editing', async ({ page }) => {
+test('uses one provider dialog for onboarding, repeated connection creation, and editing', async ({
+  page,
+  browserName,
+}) => {
   await page.setViewportSize({ width: 1100, height: 760 });
   await mockProject(page, true, false, 0, 0, 0, true);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
@@ -5211,18 +5210,33 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await page.setViewportSize({ width: 390, height: 760 });
   await page.screenshot({ path: 'target/visual-captures/hs2-1jt25r-sign-in-first-narrow.png', fullPage: true });
   await page.setViewportSize({ width: 1100, height: 760 });
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+  await grantClipboardAccess(page, new URL(page.url()).origin);
   await page
     .context()
     .route('https://github.test/**', (route) =>
       route.fulfill({ contentType: 'text/html', body: '<title>Device activation</title>' }),
     );
-  // One click opens a small GitHub window and copies the one-time code.
+  let approveSignIn!: () => void;
+  const signInApproval = new Promise<void>((resolve) => (approveSignIn = resolve));
+  await page.route(
+    '**/github-auth/device/auth-1',
+    async (route) => {
+      await signInApproval;
+      await route.fulfill({ json: { state: 'authorized', credential_reference: 'github-app-auth-1' } });
+    },
+    { times: 1 },
+  );
+  // The click opens a small GitHub window. Chromium also proves automatic copying.
   const popupOpened = page.waitForEvent('popup');
   await providerForm.getByRole('button', { name: 'Sign in with GitHub' }).click();
   const githubWindow = await popupOpened;
   await expect.poll(() => githubWindow.url()).toBe('https://github.test/login/device');
   await expect(providerForm.getByLabel('One-time GitHub code')).toHaveText('ABCD-EFGH');
+  if (browserName === 'webkit') {
+    // HS2-8ECJ8W tracks automatic copying with the popup present in WebKit.
+    await page.bringToFront();
+    await providerForm.getByRole('button', { name: /^Copy (?:code|again)$/i }).click();
+  }
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('ABCD-EFGH');
   await expect(providerForm).toContainText('it is already on your clipboard');
   // The short waiting screen is never scrolled into the hidden source list's space.
@@ -5233,6 +5247,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await page.screenshot({ path: 'target/visual-captures/hs2-1jt25r-waiting-for-github-narrow.png', fullPage: true });
   await page.setViewportSize({ width: 1100, height: 760 });
   // GitHub's approval closes that window and reveals the connection settings.
+  approveSignIn();
   await expect(providerForm.getByText('Signed in to GitHub.')).toBeVisible();
   await expect.poll(() => githubWindow.isClosed()).toBe(true);
   await expect(setup.getByRole('button', { name: 'Connect provider' })).toHaveJSProperty('disabled', false);
@@ -9555,17 +9570,14 @@ async function captureSettledDrawerChat(page: Page, surface: Locator, path: stri
   await page.screenshot({ path, clip: box! });
 }
 
-test('selects and copies chat messages before saving that range without choosing it again', async ({
-  page,
-  context,
-}) => {
+test('selects and copies chat messages before saving that range without choosing it again', async ({ page }) => {
   // Eight visual captures across a full save and reopen flow; under a shared gate host the cold
   // load alone took 10-21 s and the flow up to 55 s, so it gets this file's long-flow budget (HS2-ATRDQ4).
   test.setTimeout(120_000);
   let savedPayload: ConversationExportPayload | undefined,
     openCount = 0;
   const resumedConnections: Array<Record<string, unknown>> = [];
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await grantClipboardAccess(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockProject(page);
   page.on('request', (request) => {
@@ -10013,9 +10025,8 @@ async function exerciseConversationSelection(
 
 test('selects single and non-contiguous messages with modifier keys in the drawer chat (HS2-WV88W3)', async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await grantClipboardAccess(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockProject(page);
   await page.goto('/');
@@ -10189,9 +10200,8 @@ for (const width of [1280, 390]) {
 
 test('selects single and non-contiguous messages with modifier keys in the main chat dialog (HS2-WV88W3)', async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await grantClipboardAccess(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockProject(page);
   await page.goto('/');
@@ -10226,11 +10236,8 @@ test('selects single and non-contiguous messages with modifier keys in the main 
   await expect(exportDialog).toContainText('2 messages selected in the chat.');
 });
 
-test('copies and downloads AI chat messages from a scoped context menu (HS2-YR405B)', async ({
-  page,
-  context,
-}, testInfo) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('copies and downloads AI chat messages from a scoped context menu (HS2-YR405B)', async ({ page }, testInfo) => {
+  await grantClipboardAccess(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockProject(page);
   await page.goto('/');
@@ -14450,8 +14457,8 @@ test('shows ETA progress on actively claimed tickets in list and column views an
   await page.screenshot({ path: test.info().outputPath('claim-eta-list-narrow.png') });
 });
 
-test('copies the ticket number when the browser refuses the Clipboard API (HS2-1A2BQR)', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('copies the ticket number when the browser refuses the Clipboard API (HS2-1A2BQR)', async ({ page }) => {
+  await grantClipboardAccess(page);
   // Safari intermittently rejects writeText with NotAllowedError inside a click; refuse every
   // asynchronous write so only the in-gesture selection copy can succeed.
   await page.addInitScript(() => {
@@ -14470,8 +14477,8 @@ test('copies the ticket number when the browser refuses the Clipboard API (HS2-1
   await expect(page.getByText(/Copy failed/)).toHaveCount(0);
 });
 
-test('keeps the visible inspector region mounted while a selected ticket loads', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('keeps the visible inspector region mounted while a selected ticket loads', async ({ page }) => {
+  await grantClipboardAccess(page);
   await mockProject(page, true, false, 300);
   await page.goto('/');
   await openMockedProject(page);
@@ -36099,11 +36106,8 @@ test('applies selected-ticket toolbar actions and clears tickets moved outside t
   await page.screenshot({ path: 'target/visual-captures/hs2-czmm6x-hidden-selection-cleared.png', fullPage: true });
 });
 
-test('copies one or every selected ticket ID from row and More actions menus (HS2-F0XZAX)', async ({
-  page,
-  context,
-}) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('copies one or every selected ticket ID from row and More actions menus (HS2-F0XZAX)', async ({ page }) => {
+  await grantClipboardAccess(page);
   await mockProject(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
@@ -37605,10 +37609,9 @@ test('copies selected ticket ids to the local pasteboard without the async Clipb
 
 test('scopes ticket clipboard shortcuts to the focused work area and preserves native text copy and paste', async ({
   page,
-  context,
 }) => {
   const shortcut = process.platform === 'darwin' ? 'Meta' : 'Control';
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await grantClipboardAccess(page);
   const creates: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
@@ -37659,15 +37662,19 @@ test('scopes ticket clipboard shortcuts to the focused work area and preserves n
   expect(creates).toHaveLength(0);
   await page.getByRole('button', { name: 'Search tickets' }).click();
   const search = page.getByRole('searchbox', { name: 'Search tickets' });
-  await search.focus();
+  await search.fill('QQRY00');
+  await search.selectText();
   await expect(search).toBeFocused();
-  await page.evaluate(() => navigator.clipboard.writeText('QQRY00'));
+  await page.keyboard.press(`${shortcut}+c`);
+  await expect.poll(() => readClipboardText(page)).toBe('QQRY00');
+  await search.fill('');
   await page.keyboard.press(`${shortcut}+v`);
   await expect
     .poll(() =>
       page.evaluate(() => (window as typeof window & { shortcutDefaults: boolean[] }).shortcutDefaults.at(-1)),
     )
     .toBe(false);
+  await expect(search).toHaveText('QQRY00');
   expect(creates).toHaveLength(0);
   await page.getByRole('button', { name: 'Clear search' }).click();
   await page.evaluate(() => getSelection()?.removeAllRanges());
