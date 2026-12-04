@@ -7457,7 +7457,9 @@ test('keeps workspace spacing and the new-ticket action in the project tab bar',
 test('composes and operates the complete ProjectSidebar demo', async ({ page }) => {
   await page.goto('/ux-demo?component=project-sidebar');
   const sidebar = page.locator('.project-sidebar');
+  const projectPanel = sidebar.getByRole('tabpanel', { name: 'Page 1 of 2: Project' });
   await expect(sidebar).toBeVisible();
+  await expect(projectPanel).toBeVisible();
   await expect(sidebar.locator('[data-work-summary]')).toHaveText('17 open, 4 up next, 2 active');
   for (const component of [
     'project-summary',
@@ -7467,13 +7469,13 @@ test('composes and operates the complete ProjectSidebar demo', async ({ page }) 
     'drive-control',
   ])
     await expect(sidebar.locator(`[data-component="${component}"]`)).toHaveCount(1);
-  const menuHeaderLefts = await sidebar
+  const menuHeaderLefts = await projectPanel
     .locator('[data-component="list-header"]')
     .evaluateAll((headers) => headers.map((header) => header.getBoundingClientRect().left));
   expect(menuHeaderLefts).toHaveLength(4);
   for (const left of menuHeaderLefts.slice(1)) expect(Math.abs(left - menuHeaderLefts[0])).toBeLessThan(1);
   // Beta.123 aligns ListHeader actions with the shared trailing edge (KF-78N7HE, HS2-T8SPNP).
-  const viewActionAlignment = await sidebar.evaluate((node) => {
+  const viewActionAlignment = await projectPanel.evaluate((node) => {
     const action = node
       .querySelector<HTMLElement>('.view-navigation [data-component="list-header"] button')!
       .getBoundingClientRect();
@@ -7481,7 +7483,7 @@ test('composes and operates the complete ProjectSidebar demo', async ({ page }) 
     return { actionRight: action.right, rowRight: row.right };
   });
   expect(Math.abs(viewActionAlignment.actionRight - viewActionAlignment.rowRight)).toBeLessThanOrEqual(1);
-  const alignedRows = await sidebar.evaluate((node) =>
+  const alignedRows = await projectPanel.evaluate((node) =>
     ['.repository-summary .kui-list-item', '.view-navigation .kui-list-item', '.command-navigation .kui-list-item']
       .map((selector) => node.querySelector(selector)!)
       .map((item) => {
@@ -7605,18 +7607,12 @@ test('composes and operates the complete ProjectSidebar demo', async ({ page }) 
   await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y - 230, { steps: 5 });
   await page.mouse.up();
   await expect(handle).toHaveAttribute('aria-valuenow', '400');
-  const scrollState = await sidebar.evaluate((node) => {
-    const content = node.querySelector('.kui-pane__content')!;
-    const drive = node.querySelector('[data-component="drive-control"]')!;
-    return {
-      contentClientHeight: content.clientHeight,
-      contentScrollHeight: content.scrollHeight,
-      sidebarBottom: node.getBoundingClientRect().bottom,
-      driveBottom: drive.getBoundingClientRect().bottom,
-    };
-  });
-  expect(scrollState.contentScrollHeight).toBeGreaterThan(scrollState.contentClientHeight);
-  expect(scrollState.sidebarBottom - scrollState.driveBottom).toBeLessThan(16);
+  const { scrollHeight, clientHeight } = await projectPanel.evaluate((node) => ({
+    scrollHeight: node.scrollHeight,
+    clientHeight: node.clientHeight,
+  }));
+  expect(scrollHeight).toBeGreaterThan(clientHeight);
+  await assertDrivePinned();
   await handle.focus();
   // Kerf's separator keyboard step is 16px (HS2-TH52Y3).
   await page.keyboard.press('ArrowDown');

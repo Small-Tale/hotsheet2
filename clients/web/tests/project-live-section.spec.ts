@@ -99,17 +99,23 @@ test('HS2-Z9DAYD keeps a full battery quiet and shows a below-50% warning in Liv
       void route.close();
     });
     const highCharge = demoHostHealth('normal');
+    highCharge.sampled_at = new Date().toISOString();
     highCharge.signals.power.on_battery = true;
+    highCharge.signals.memory.available_bytes = 8 * 1024 ** 3;
+    highCharge.signals.memory.total_bytes = 16 * 1024 ** 3;
     let lowCharge = false;
     await page.setViewportSize({ width: 1280, height: 900 });
     await openProject(page, server, () =>
       page.route('**/host-health', (route) =>
-        route.fulfill({ json: lowCharge ? demoHostHealth('battery') : highCharge }),
+        route.fulfill({
+          json: lowCharge ? { ...demoHostHealth('battery'), sampled_at: highCharge.sampled_at } : highCharge,
+        }),
       ),
     );
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const live = sidebar.locator('[data-component="project-live-section"]');
-    await expect(live).toBeVisible({ timeout: 30_000 });
+    const resources = sidebar.locator('[data-host-resource-summary="compact"]');
+    await expect(resources.getByRole('region', { name: 'RAM: 50%' })).toBeVisible({ timeout: 30_000 });
     await expect(live.locator('[data-host-callout="power"]')).toHaveCount(0);
     await sidebar.screenshot({ path: 'target/visual-captures/hs2-z9dayd-battery-100-sidebar-1280.png' });
     lowCharge = true;
@@ -738,13 +744,18 @@ test('keeps 16px between the Live gauges and a host callout in both modes (HS2-0
       void route.close();
     });
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openProject(page, server, () =>
-      page.route('**/host-health', (route) => route.fulfill({ json: demoHostHealth('disk-critical') })),
-    );
+    const state = { ...demoLiveState('stalled'), store: server.store, checkouts: [server.checkoutId], claims: [] };
+    await openProject(page, server, async () => {
+      await page.route('**/host-health', (route) => route.fulfill({ json: demoHostHealth('disk-critical') }));
+      await page.route('**/live-state', (route) =>
+        route.fulfill({ json: { epoch_ms: state.epoch_ms, stores: [state] } }),
+      );
+    });
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const live = sidebar.locator('[data-component="project-live-section"]');
     const callout = live.locator('[data-host-callout="disk"]');
     await expect(callout).toBeVisible({ timeout: 30_000 });
+    await expect(live.locator('[data-live-chip="state"]')).toBeVisible();
     const gap = () =>
       live.evaluate((section) => {
         const toggle = section.querySelector('.project-live-section__toggle')!.getBoundingClientRect(),
@@ -839,16 +850,20 @@ test('a remote project tab shows its own server host warnings, not the local mac
     await page.getByRole('button', { name: 'Local Project' }).click();
     await expect(projectTab(page, 'Build host · API')).toBeVisible({ timeout: 30_000 });
 
-    const live = page
-      .locator('section[aria-label="Project sidebar"]')
-      .first()
-      .locator('[data-component="project-live-section"]');
+    const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
+    const live = sidebar.locator('[data-component="project-live-section"]');
+    const tabs = sidebar.getByRole('tablist', { name: 'Project sidebar pages' });
+    const projectPageTab = tabs.getByRole('tab', { name: 'Page 1 of 2: Project' });
+    const hostTab = tabs.getByRole('tab', { name: 'Page 2 of 2: Host Stats' });
+    const hostStats = sidebar.locator('[data-host-stats-page]');
     // The remote tab is selected: its server's battery warning shows and this machine's disk warning does not.
     await expect(live.locator('[data-host-callout="power"]')).toBeVisible({ timeout: 30_000 });
     await expect(live.locator('[data-host-callout="disk"]')).toHaveCount(0);
-    const remoteHost = live.getByRole('region', { name: 'Server Host: Build host' });
-    await expect(remoteHost.getByText('Build host', { exact: true })).toBeVisible();
-    await expect(remoteHost.getByRole('meter', { name: 'Memory' })).toHaveAttribute('aria-valuenow', '75');
+    await hostTab.click();
+    const remoteHost = hostStats.getByText('Build host · updated just now');
+    await expect(remoteHost).toBeInViewport();
+    await expect(hostStats.getByRole('region', { name: 'RAM: 75%' })).toBeInViewport();
+    await projectPageTab.click();
     for (const width of [1280, 1120, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(live.locator('[data-host-callout="power"]')).toBeVisible({ timeout: 10_000 });
@@ -858,8 +873,9 @@ test('a remote project tab shows its own server host warnings, not the local mac
     await projectTab(page, 'Launch').click();
     await expect(live.locator('[data-host-callout="disk"]')).toBeVisible({ timeout: 30_000 });
     await expect(live.locator('[data-host-callout="power"]')).toHaveCount(0);
-    const localHost = live.getByRole('region', { name: 'Server Host: Local studio' });
-    await expect(localHost.getByRole('meter', { name: 'Memory' })).toHaveAttribute('aria-valuenow', '50');
+    await hostTab.click();
+    await expect(hostStats.getByText('Local studio · updated just now')).toBeInViewport();
+    await expect(hostStats.getByRole('region', { name: 'RAM: 50%' })).toBeInViewport();
     await expect(remoteHost).toHaveCount(0);
   } finally {
     await server.stop(page);

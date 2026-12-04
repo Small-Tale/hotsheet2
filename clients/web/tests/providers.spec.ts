@@ -17820,12 +17820,16 @@ test('aligns project sidebar highlights, content, and icon hit targets to shared
   expect(chatBox.width).toBeCloseTo(44, 0);
   expect(hideBox.width).toBeCloseTo(44, 0);
   expect(viewActionBox.width).toBeCloseTo(36, 0);
-  await expect(command).toBeInViewport();
+  await command.scrollIntoViewIfNeeded();
+  await expect(command).toBeInViewport({ ratio: 1 });
+  await command.click({ trial: true });
   await sidebar.screenshot({ path: 'target/visual-captures/hs2-2p8n8d-sidebar-rails-wide.png' });
   await page.setViewportSize({ width: 1024, height: 651 });
   const driveBefore = await drive.boundingBox();
   expect(driveBefore).not.toBeNull();
-  await expect(sidebar.getByRole('region', { name: 'Server Host: This Computer' })).toBeInViewport();
+  const summary = sidebar.locator('[data-component="project-summary"]');
+  await summary.scrollIntoViewIfNeeded();
+  await expect(summary).toBeInViewport({ ratio: 1 });
   await sidebar.screenshot({ path: testInfo.outputPath('hs2-eqfkm2-sidebar-rails-narrow-top.png') });
   // HS2-EQFKM2: the short rail scrolls its content while the Drive footer stays anchored.
   await command.scrollIntoViewIfNeeded();
@@ -29044,18 +29048,30 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/');
   await openMockedProject(page);
-  const host = page.getByRole('region', { name: 'Server Host: studio' });
-  await expect(host.getByText('studio', { exact: true })).toHaveCount(0);
-  await expect(host.getByRole('meter', { name: 'CPU' })).toHaveAttribute('aria-valuenow', '56');
-  const memory = host.getByRole('meter', { name: 'Memory' });
-  await expect(memory).toHaveAttribute('aria-valuenow', '50');
-  await expect(memory).toHaveAttribute('aria-valuetext', '50%, 16 GB of 32 GB used');
+  const pager = page.locator('#project-sidebar-pages');
+  const tabs = pager.getByRole('tablist', { name: 'Project sidebar pages' });
+  const projectPageTab = tabs.getByRole('tab', { name: 'Page 1 of 2: Project' });
+  const hostTab = tabs.getByRole('tab', { name: 'Page 2 of 2: Host Stats' });
+  const compact = pager.locator('[data-host-resource-summary="compact"]');
+  await expect(projectPageTab).toHaveAttribute('aria-selected', 'true');
+  await expect(compact.getByRole('meter', { name: 'CPU utilization' })).toHaveAttribute('aria-valuenow', '56');
+  await expect(compact.getByRole('region', { name: 'RAM: 50%' })).toBeVisible();
+
+  await hostTab.click();
+  await expect(hostTab).toHaveAttribute('aria-selected', 'true');
+  const host = pager.locator('[data-host-stats-page]');
+  const resources = host.locator('[data-host-resource-summary="page"]');
+  await expect(host.getByText('studio · updated just now')).toBeVisible();
+  await expect(resources.getByRole('meter', { name: 'CPU utilization' })).toHaveAttribute('aria-valuenow', '56');
+  const initialRam = resources.getByRole('region', { name: 'RAM: 50%' });
+  await expect(initialRam).toBeInViewport();
   const baseline = reads;
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const [step, width] of [1280, 760, 390, 1280].entries()) {
       await showProjectSidebarAt(page, width);
-      await expect(memory).toBeVisible();
+      await expect(hostTab).toHaveAttribute('aria-selected', 'true');
+      await expect(initialRam).toBeInViewport();
       expect(await host.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
       await host.screenshot({ path: testInfo.outputPath(`hs2-eqfkm2-${scheme}-${step}-${width}.png`) });
     }
@@ -29078,23 +29094,28 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
   };
   snapshot.signals.memory.available_bytes = 0;
   publish(101);
-  await expect(memory).toHaveAttribute('aria-valuenow', '100');
+  await expect(resources.getByRole('region', { name: 'RAM: 100%' })).toBeVisible();
   await showProjectSidebarAt(page, 390);
-  const [cpuTop, memoryTop] = await host
-    .locator('[data-host-reading]')
-    .evaluateAll((readings) => readings.map((reading) => reading.getBoundingClientRect().top));
-  expect(Math.abs(cpuTop - memoryTop)).toBeLessThanOrEqual(1);
+  await projectPageTab.click();
+  await expect(projectPageTab).toHaveAttribute('aria-selected', 'true');
+  const compactCpu = compact.getByRole('region', { name: /^CPU:/u });
+  const compactRam = compact.getByRole('region', { name: 'RAM: 100%' });
+  await expect(compactRam).toBeInViewport();
+  expect(Math.abs((await compactCpu.boundingBox())!.y - (await compactRam.boundingBox())!.y)).toBeLessThanOrEqual(1);
   await showProjectSidebarAt(page, 1280);
+  await hostTab.click();
+  await expect(hostTab).toHaveAttribute('aria-selected', 'true');
   snapshot.valid_until_ms = now - 1;
   publish(102);
-  await expect(host.locator('[data-host-reading="Memory"]')).toContainText('Stale');
-  await expect(memory).toHaveCount(0);
+  const unavailableRam = resources.getByRole('region', { name: 'RAM: Unavailable' });
+  await expect(unavailableRam).toBeVisible();
+  await expect(resources.getByRole('region', { name: 'RAM: 100%' })).toHaveCount(0);
   snapshot.valid_until_ms = Date.now() + 60_000;
   snapshot.signals.memory.available_bytes = null;
   snapshot.signals.memory.total_bytes = null;
   publish(103);
-  await expect(host.locator('[data-host-reading="Memory"]')).toContainText('Unavailable');
-  expect(reads).toBe(baseline + 3);
+  await expect.poll(() => reads).toBe(baseline + 3);
+  await expect(unavailableRam).toBeVisible();
 });
 
 test('Stats This Mac CPU card follows its feed only while Stats shows with the sidebar closed (HS2-CPFBWP)', async ({
