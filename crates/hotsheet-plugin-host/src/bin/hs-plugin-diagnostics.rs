@@ -6,6 +6,7 @@
 //! * `--transports json,protobuf` — the transports it speaks (default: both)
 //! * `--capability <name>` — report this capability instead of `diagnostics` (repeatable)
 //! * `--exit-before-hello` — exit at once, before reading the handshake
+//! * `--exit-after-hello` — read the flushed handshake and exit without answering
 //! * `--hang-at-hello` — read the handshake and never answer
 //! * `--stderr <text>` — write a line to stderr first
 //! * `--ticket-source-probe` — answer configured ticket-source test calls
@@ -36,6 +37,14 @@ fn main() {
             }
             "--capability" => capabilities.push(args.next().unwrap_or_default()),
             "--exit-before-hello" => std::process::exit(3),
+            "--exit-after-hello" => {
+                let mut line = String::new();
+                std::io::stdin()
+                    .read_line(&mut line)
+                    .expect("read test hello");
+                assert!(line.ends_with('\n'), "expected a complete test hello");
+                std::process::exit(3);
+            }
             "--hang-at-hello" => {
                 let mut line = String::new();
                 // Read the hello so the host is not blocked writing it, then hang.
