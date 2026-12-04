@@ -43,18 +43,94 @@ fn hs2_fvrrq4_gate_reader_advances_past_other_events_and_keeps_repeated_verdicts
         .record(event(1, 400, RunEventKind::Observed, None))
         .unwrap();
 
-    let first = journal.gate_changes(0, 1).unwrap();
+    let first = journal.milestone_risk_changes(0, 1).unwrap();
     assert!(first.more);
     assert_eq!(first.cursor, 2);
     assert_eq!(first.entries[0].record.gate_state, Some(GateState::Failed));
-    let second = journal.gate_changes(first.cursor, 2).unwrap();
+    let second = journal.milestone_risk_changes(first.cursor, 2).unwrap();
     assert!(!second.more);
     assert_eq!(second.cursor, 4);
     assert_eq!(second.entries.len(), 1);
     assert_eq!(second.entries[0].record.gate_state, Some(GateState::Passed));
     assert!(
         journal
-            .gate_changes(second.cursor, 2)
+            .milestone_risk_changes(second.cursor, 2)
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+}
+
+#[test]
+fn hs2_tkqxyq_the_risk_reader_keeps_admissions_and_skips_refusals_and_leases() {
+    let home = tempfile::tempdir().unwrap();
+    let journal = RunEventJournal::new(home.path(), OWNER).unwrap();
+    let report = |run, kind, state, reason: &str| RunEvent {
+        state: Some(state),
+        reason: Some(reason.into()),
+        source: RunEventSource::Orchestrator,
+        ..event(run, 100, kind, Some(reason))
+    };
+    journal
+        .record(report(1, RunEventKind::State, RunState::Failed, "conflict"))
+        .unwrap();
+    journal
+        .record(report(
+            2,
+            RunEventKind::Corrected,
+            RunState::Dispatched,
+            "claimed",
+        ))
+        .unwrap();
+    let queued = report(
+        3,
+        RunEventKind::State,
+        RunState::Queued,
+        "queued_for_dispatcher",
+    );
+    journal.record(queued.clone()).unwrap();
+    assert!(!journal.record(queued).unwrap().1);
+    journal
+        .record(report(
+            4,
+            RunEventKind::State,
+            RunState::Dispatched,
+            "claimed",
+        ))
+        .unwrap();
+    journal
+        .record(event(4, 101, RunEventKind::Lease, None))
+        .unwrap();
+
+    for (run, reason) in [(5, "claim_confirmed"), (6, "assigned_by_dispatcher")] {
+        journal
+            .record(RunEvent {
+                source: RunEventSource::Target,
+                ..report(run, RunEventKind::State, RunState::Dispatched, reason)
+            })
+            .unwrap();
+    }
+    journal
+        .record(report(
+            7,
+            RunEventKind::State,
+            RunState::Dispatched,
+            "claim_confirmed",
+        ))
+        .unwrap();
+
+    let page = journal.milestone_risk_changes(0, 10).unwrap();
+    assert_eq!(page.cursor, 8);
+    assert_eq!(
+        page.entries
+            .into_iter()
+            .map(|entry| entry.record.run_id.unwrap())
+            .collect::<Vec<_>>(),
+        [id(3), id(4), id(5), id(6)]
+    );
+    assert!(
+        journal
+            .milestone_risk_changes(page.cursor, 10)
             .unwrap()
             .entries
             .is_empty()

@@ -863,6 +863,163 @@ async fn hs2_fvrrq4_only_the_bound_checkout_replays_direct_run_gate_changes() {
     assert!(shutdown.is_complete(), "{shutdown:?}");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_tkqxyq_refusal_keeps_red_and_acknowledged_queueing_replays_the_clear() {
+    let world = World::new(&["work_start"]).await;
+    let unrelated = world._root.path().join("unrelated-admission");
+    std::fs::create_dir(&unrelated).unwrap();
+    let unrelated = CheckoutRegistry::new(world.home.join("checkouts.json"))
+        .register(&unrelated, None, None, vec![world.store_path.clone()])
+        .unwrap();
+    let checkout = format!("/checkouts/{}", world.owner);
+    let list_path = format!("{checkout}/milestones");
+    let milestone = world
+        .ok("POST", &list_path, json!({"title":"Synthetic release"}))
+        .await;
+    let id = milestone["milestone"]["id"].as_str().unwrap();
+    let summary_path = format!("{list_path}/{id}");
+    let goal = world.ticket("Coordinate the release").await;
+    let member = world.ticket("Ship the installer").await;
+    world.patch(&member, json!({"milestone":id})).await;
+    let member_path = format!(
+        "{checkout}/tickets/{}",
+        member["qualified_id"].as_str().unwrap()
+    );
+    let base = format!("{checkout}/orchestration/runs");
+    let actor = json!({"role":"ai","id":"scheduler-1"});
+    let dispatch = |operation, mode, worker: Option<&str>| {
+        json!({"actor":actor,"ticket":{"native_id":goal["slug"]},"target_id":TARGET,
+            "connection_id":world.connection,"native_id":member["slug"],
+            "operation_id":operation,"mode":mode,"worker_id":worker})
+    };
+    let old = world
+        .ok(
+            "POST",
+            &base,
+            dispatch("older", "direct", Some("run-worker")),
+        )
+        .await;
+    assert_eq!(old["state"], "dispatched");
+    let run = old["run_id"].as_str().unwrap();
+    let review = format!("{base}/{run}/reviews");
+    let cursor = || async {
+        world
+            .ok("GET", "/ws/poll?since=0&timeout_ms=0", Value::Null)
+            .await["cursor"]
+            .as_u64()
+            .unwrap()
+    };
+    let before_gate = cursor().await;
+    world.host.spawn_milestone_gate_follower();
+    world
+        .ok(
+            "POST",
+            &review,
+            json!({"actor":actor,"review":"requested","commit":"a".repeat(40)}),
+        )
+        .await;
+    let pending_cursor = expect_risk_wake(&world, before_gate, &unrelated.id).await;
+    world
+        .ok(
+            "POST",
+            &review,
+            json!({"actor":actor,"review":"changes_requested"}),
+        )
+        .await;
+    expect_risk_wake(&world, pending_cursor, &unrelated.id).await;
+    world
+        .ok(
+            "POST",
+            &format!("{base}/{run}/cancel"),
+            json!({"actor":actor}),
+        )
+        .await;
+
+    let assert_risk = |expected| {
+        let world = &world;
+        let member = &member;
+        let summary_path = &summary_path;
+        let list_path = &list_path;
+        async move {
+            let shown = world.ok("GET", summary_path, Value::Null).await;
+            let listed = world.ok("GET", list_path, Value::Null).await;
+            let listed = listed["milestones"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|listed| listed["id"] == id)
+                .unwrap();
+            assert_eq!(has_red_gate(&shown, member), expected, "{shown}");
+            assert_eq!(has_red_gate(listed, member), expected, "{listed}");
+        }
+    };
+    let worker = json!({"worker":"other-worker"});
+    world
+        .ok("POST", &format!("{member_path}/claim"), worker.clone())
+        .await;
+    let before_refusal = world.ok("GET", &member_path, Value::Null).await;
+    assert_risk(true).await;
+    let refused_cursor = cursor().await;
+    let (status, refused) = api(
+        world.router.clone(),
+        "POST",
+        &base,
+        dispatch("refused", "direct", Some("rejected-worker")),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(
+        world.ok("GET", &member_path, Value::Null).await,
+        before_refusal
+    );
+    assert_risk(true).await;
+    expect_no_risk_wake(&world, refused_cursor).await;
+
+    world
+        .ok("POST", &format!("{member_path}/release"), worker)
+        .await;
+    world.patch(&member, json!({"up_next":true})).await;
+    let before_admission = world.ok("GET", &member_path, Value::Null).await;
+    let admission_cursor = cursor().await;
+    let queue = dispatch("admitted", "dispatcher", None);
+    let admitted = world.ok("POST", &base, queue.clone()).await;
+    assert_eq!(admitted["state"], "queued");
+    assert_eq!(
+        world.ok("GET", &member_path, Value::Null).await,
+        before_admission
+    );
+    assert_risk(false).await;
+    let cleared_cursor = expect_risk_wake(&world, admission_cursor, &unrelated.id).await;
+
+    let repeated = world.ok("POST", &base, queue).await;
+    assert_eq!(admitted["run_id"], repeated["run_id"]);
+    expect_no_risk_wake(&world, cleared_cursor).await;
+    let shutdown = world
+        .host
+        .shutdown_orchestration(std::time::Duration::from_secs(5))
+        .await;
+    assert!(shutdown.is_complete(), "{shutdown:?}");
+}
+
+async fn expect_no_risk_wake(world: &World, since: u64) {
+    let page = world
+        .ok(
+            "GET",
+            &format!("/ws/poll?since={since}&timeout_ms=1500"),
+            Value::Null,
+        )
+        .await;
+    assert!(
+        !page["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["kind"] == "milestone_risk_changed"),
+        "{page}"
+    );
+}
+
 async fn expect_risk_wake(world: &World, since: u64, unrelated: &str) -> u64 {
     use std::time::Duration;
 

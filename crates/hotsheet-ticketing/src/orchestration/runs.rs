@@ -61,6 +61,24 @@ impl RunState {
         matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
     }
 
+    pub(super) fn placement_acknowledgement(
+        self,
+        reason: Option<&str>,
+    ) -> Option<(DispatchMode, PlacementEvidence)> {
+        use DispatchMode::{Direct, Dispatcher};
+        use PlacementEvidence::{DispatchReply, RecoveredClaim};
+
+        match (self, reason) {
+            (Self::Dispatched, Some("claimed")) => Some((Direct, DispatchReply)),
+            (Self::Queued, Some("queued_for_dispatcher")) => Some((Dispatcher, DispatchReply)),
+            (Self::Dispatched, Some("claim_confirmed")) => Some((Direct, RecoveredClaim)),
+            (Self::Dispatched, Some("assigned_by_dispatcher")) => {
+                Some((Dispatcher, RecoveredClaim))
+            }
+            _ => None,
+        }
+    }
+
     /// The only edges a run may take. `Dispatched -> Dispatched` (a renewed lease) is
     /// an update, not a transition.
     pub fn may_become(self, next: Self) -> bool {
@@ -202,6 +220,25 @@ pub struct Run {
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
     pub history: Vec<RunTransition>,
+}
+
+pub(super) enum PlacementEvidence {
+    DispatchReply,
+    RecoveredClaim,
+}
+
+impl Run {
+    /// The first target acknowledgement remains evidence after a run ends.
+    pub(super) fn confirmed_admission(&self) -> Option<&RunTransition> {
+        self.history.iter().find(|entry| {
+            entry.from == Some(RunState::Requested)
+                && entry.control.is_none()
+                && entry
+                    .to
+                    .placement_acknowledgement(entry.reason.as_deref())
+                    .is_some_and(|(mode, _)| mode == self.mode)
+        })
+    }
 }
 
 /// The target ticket's state as of one successful read. Codes and identifiers only.
@@ -724,9 +761,15 @@ impl RunRegistry {
         }
         if let Some(entry) = entry {
             run.history.push(entry);
-            // Keep the first entry (how the run began) and the most recent ones.
+            // Preserve the request and its first acknowledged placement through retention.
             if run.history.len() > MAX_RUN_HISTORY {
-                run.history.remove(1);
+                let first_admitted = run.confirmed_admission();
+                let drop_index = if first_admitted == run.history.get(1) {
+                    2
+                } else {
+                    1
+                };
+                run.history.remove(drop_index);
             }
         }
         if *run == before {

@@ -14,6 +14,7 @@ use super::{
     OrchestrationError, ProjectSites, RunRegistry, TargetDestination, TargetRef,
 };
 
+#[derive(Clone)]
 struct Verdict {
     created_at_ms: u64,
     run_id: String,
@@ -121,12 +122,100 @@ pub fn milestone_gate_checkouts(
         .collect())
 }
 
+/// Only an acknowledged placement that clears standing red risk wakes its checkout.
+pub fn milestone_admission_checkouts(
+    home: &Path,
+    checkouts: &CheckoutRegistry,
+    owner: &str,
+    admissions: &BTreeSet<(String, u64)>,
+    now_ms: u64,
+) -> Result<BTreeSet<String>, OrchestrationError> {
+    let run_ids = admissions
+        .iter()
+        .map(|(run_id, _)| run_id.clone())
+        .collect();
+    Ok(
+        milestone_gate_checkouts(home, checkouts, owner, &run_ids, false)?
+            .into_iter()
+            .filter(|checkout| {
+                let (current, replay) = milestone_verdicts(
+                    home,
+                    checkouts,
+                    checkout,
+                    now_ms,
+                    Some((owner, admissions)),
+                );
+                replay.is_some_and(|tickets| {
+                    tickets.into_iter().any(|(ticket, evidence)| {
+                        evidence.had_red()
+                            && !current.get(&ticket).is_some_and(|verdict| verdict.failed)
+                    })
+                })
+            })
+            .collect(),
+    )
+}
+
 pub(crate) fn milestone_red_gates(
     home: &Path,
     checkouts: &CheckoutRegistry,
     checkout_id: &str,
     now_ms: u64,
 ) -> HashSet<String> {
+    milestone_verdicts(home, checkouts, checkout_id, now_ms, None)
+        .0
+        .into_iter()
+        .filter_map(|(id, verdict)| verdict.failed.then_some(id))
+        .collect()
+}
+
+type Verdicts = HashMap<String, Verdict>;
+type AdmissionKey = (String, u64);
+type JournalAdmissions<'a> = (&'a str, &'a BTreeSet<AdmissionKey>);
+
+#[derive(Default)]
+struct AdmissionReplay {
+    before: Option<(u64, String)>,
+    verdicts: Vec<(Verdict, Option<u64>)>,
+}
+
+impl AdmissionReplay {
+    fn record(&mut self, verdict: &Verdict, admitted_at_ms: Option<u64>, follows_admission: bool) {
+        if follows_admission && let Some(at_ms) = admitted_at_ms {
+            let key = (at_ms, verdict.run_id.clone());
+            if self.before.as_ref().is_none_or(|first| key < *first) {
+                self.before = Some(key);
+            }
+        }
+        self.verdicts.push((verdict.clone(), admitted_at_ms));
+    }
+
+    fn had_red(self) -> bool {
+        let Some((before_ms, before_id)) = self.before else {
+            return false;
+        };
+        // Include only admissions already eligible immediately before the journal
+        // acknowledgement. Newer acknowledgements may already be durable on the
+        // next page or in another owner's journal.
+        self.verdicts
+            .into_iter()
+            .filter(|(verdict, admitted)| {
+                admitted.is_none_or(|at_ms| {
+                    (at_ms, verdict.run_id.as_str()) < (before_ms, before_id.as_str())
+                })
+            })
+            .map(|(verdict, _)| verdict)
+            .max_by(|a, b| (a.created_at_ms, &a.run_id).cmp(&(b.created_at_ms, &b.run_id)))
+            .is_some_and(|verdict| verdict.failed)
+    }
+}
+fn milestone_verdicts(
+    home: &Path,
+    checkouts: &CheckoutRegistry,
+    checkout_id: &str,
+    now_ms: u64,
+    admissions: Option<JournalAdmissions<'_>>,
+) -> (Verdicts, Option<HashMap<String, AdmissionReplay>>) {
     let bindings = BindingRegistry::new(home);
     let runs = RunRegistry::new(home);
     let gates = GateRegistry::new(home);
@@ -139,20 +228,46 @@ pub(crate) fn milestone_red_gates(
     }
 
     let mut latest = HashMap::new();
+    let mut replay = admissions.map(|_| HashMap::<String, AdmissionReplay>::new());
+    let mut record = |ticket: String, verdict: Verdict, admitted_at_ms, follows_admission| {
+        if let Some(replay) = &mut replay {
+            replay.entry(ticket.clone()).or_default().record(
+                &verdict,
+                admitted_at_ms,
+                follows_admission,
+            );
+        }
+        keep_latest(&mut latest, ticket, verdict);
+    };
     for (owner, targets) in targets_by_owner {
         let owner_runs = runs.list(&owner, false).unwrap_or_default();
         if owner_runs.is_empty() {
             continue;
         }
         let sites = owner_sites(checkouts, &bindings, &owner);
-        let failed_runs: HashSet<_> = gates
+        let mut gate_evidence = HashMap::new();
+        for gate in gates
             .list(&owner, &GateFilter::default())
             .unwrap_or_default()
-            .into_iter()
-            .filter(|gate| gate.state == GateState::Failed)
-            .map(|gate| gate.run_id)
-            .collect();
+        {
+            *gate_evidence.entry(gate.run_id).or_insert(false) |= gate.state == GateState::Failed;
+        }
         for run in owner_runs {
+            let failed = gate_evidence.get(&run.run_id).copied();
+            let admitted_at_ms = if failed.is_none() {
+                let Some(admission) = run.confirmed_admission() else {
+                    continue;
+                };
+                Some(admission.at_ms)
+            } else {
+                // An explicit gate qualifies the run independently of admission.
+                None
+            };
+            let follows_admission = admissions.is_some_and(|(admitted_owner, events)| {
+                admitted_owner == owner
+                    && admitted_at_ms
+                        .is_some_and(|at_ms| events.contains(&(run.run_id.clone(), at_ms)))
+            });
             let from = &run.target.target_id;
             let Some(to) = targets.iter().find(|target| *target == from).or_else(|| {
                 targets
@@ -162,14 +277,15 @@ pub(crate) fn milestone_red_gates(
                 continue;
             };
             let connection = sites.connection_on(from, &run.target.connection_id, to);
-            keep_latest(
-                &mut latest,
+            record(
                 format!("{connection}:{}", run.target.native_id),
                 Verdict {
                     created_at_ms: run.created_at_ms,
-                    failed: failed_runs.contains(&run.run_id),
+                    failed: failed.unwrap_or(false),
                     run_id: run.run_id,
                 },
+                admitted_at_ms,
+                follows_admission,
             );
         }
     }
@@ -177,8 +293,7 @@ pub(crate) fn milestone_red_gates(
         for line in observation.lines {
             let Some(run) = line.item.run else { continue };
             let target = line.item.target;
-            keep_latest(
-                &mut latest,
+            record(
                 format!("{}:{}", target.connection_id, target.native_id),
                 Verdict {
                     created_at_ms: run.created_at_ms,
@@ -186,18 +301,45 @@ pub(crate) fn milestone_red_gates(
                         .contains(&Some(GateState::Failed)),
                     run_id: run.run_id,
                 },
+                None,
+                false,
             );
         }
     }
-    latest
-        .into_iter()
-        .filter_map(|(id, verdict)| verdict.failed.then_some(id))
-        .collect()
+    (latest, replay)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_tkqxyq_admissions_on_separate_pages_cannot_hide_the_first_red_clear() {
+        let red = Verdict {
+            created_at_ms: 1,
+            run_id: "old-gated".into(),
+            failed: true,
+        };
+        let first = Verdict {
+            created_at_ms: 10,
+            run_id: "first".into(),
+            failed: false,
+        };
+        let second = Verdict {
+            created_at_ms: 20,
+            run_id: "second".into(),
+            failed: false,
+        };
+        // Same millisecond, distinct ordered run ids. The second acknowledgement
+        // already exists when the first event is followed.
+        for first_event in [false, true] {
+            let mut replay = AdmissionReplay::default();
+            replay.record(&second, Some(40), !first_event);
+            replay.record(&red, None, false);
+            replay.record(&first, Some(40), first_event);
+            assert_eq!(replay.had_red(), first_event);
+        }
+    }
 
     #[test]
     fn hs2_dxzrha_latest_verdict_is_independent_of_order_and_qualified_by_source() {

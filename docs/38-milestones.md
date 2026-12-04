@@ -490,6 +490,14 @@ once. HS2-FVRRQ4 follows typed local run gate changes, including direct runs, an
 The event carries only the checkout id and the change cursor. An open Milestones list or
 inspector refreshes over the existing change stream without a client polling timer.
 
+A local run becomes eligible to supersede the standing gate verdict when the target
+acknowledges a direct claim or accepts dispatcher placement (HS2-TKQXYQ). A target
+claim confirmed after an interrupted dispatch also qualifies. The first acknowledgement
+survives bounded run history. Legacy runs with explicit gate evidence also qualify.
+Only newly acknowledged placement that clears standing red risk emits an
+admission-triggered checkout replay. Refusals, retries of the same operation, ordinary
+lease updates and unrelated checkouts stay quiet.
+
 ## 38.7 Client
 
 The Milestones view follows the Design v3 references attached to HS2-NSVKGE in the existing project shell.

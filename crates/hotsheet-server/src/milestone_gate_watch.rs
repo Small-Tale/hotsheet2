@@ -1,4 +1,4 @@
-//! HS2-FVRRQ4: follow typed local gate transitions and replay checkout invalidations.
+//! HS2-FVRRQ4 and HS2-TKQXYQ: replay local gate and admission invalidations.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -7,7 +7,9 @@ use std::time::{Duration, SystemTime};
 
 use hotsheet_jobs::ChangeWaiter;
 use hotsheet_ticketing::checkouts::CheckoutRegistry;
-use hotsheet_ticketing::orchestration::{RunEventJournal, milestone_gate_checkouts};
+use hotsheet_ticketing::orchestration::{
+    RunEventJournal, RunEventKind, milestone_admission_checkouts, milestone_gate_checkouts,
+};
 
 use crate::{AppState, ChangeEvent};
 
@@ -66,23 +68,41 @@ impl GateFollower {
             let Ok(journal) = RunEventJournal::new(home, owner) else {
                 continue;
             };
-            let Ok(page) = journal.gate_changes(cursor.sequence, PAGE_SIZE) else {
+            let Ok(page) = journal.milestone_risk_changes(cursor.sequence, PAGE_SIZE) else {
                 continue;
             };
             let gap = page.gap && cursor.sequence != 0;
-            let changed_runs: BTreeSet<_> = page
-                .entries
-                .into_iter()
-                .filter_map(|entry| entry.record.run_id)
-                .collect();
-            if gap || !changed_runs.is_empty() {
-                let Ok(destinations) =
-                    milestone_gate_checkouts(home, checkouts, owner, &changed_runs, gap)
+            let mut changed_gates = BTreeSet::new();
+            let mut admissions = BTreeSet::new();
+            for entry in page.entries {
+                let event = entry.record;
+                if let Some(run_id) = event.run_id {
+                    if event.kind == RunEventKind::Gate {
+                        changed_gates.insert(run_id);
+                    } else {
+                        admissions.insert((run_id, event.at_ms));
+                    }
+                }
+            }
+            let mut destinations = BTreeSet::new();
+            if gap || !changed_gates.is_empty() {
+                let Ok(checkouts) =
+                    milestone_gate_checkouts(home, checkouts, owner, &changed_gates, gap)
                 else {
                     continue;
                 };
-                affected.extend(destinations);
+                destinations.extend(checkouts);
             }
+            if !gap && !admissions.is_empty() {
+                let now_ms = jiff::Timestamp::now().as_millisecond().max(0) as u64;
+                let Ok(checkouts) =
+                    milestone_admission_checkouts(home, checkouts, owner, &admissions, now_ms)
+                else {
+                    continue;
+                };
+                destinations.extend(checkouts);
+            }
+            affected.extend(destinations);
             cursor.sequence = page.cursor;
             more |= page.more;
             // Stamped before reading so a racing append is found on the next pass.
@@ -93,7 +113,7 @@ impl GateFollower {
 }
 
 impl AppState {
-    /// Keep milestone risk current even when a CLI process writes a gate. Idle
+    /// Keep milestone risk current when a CLI process writes a gate or admits work. Idle
     /// checks use directory metadata. Shutdown cancels the thread's file wait.
     pub fn spawn_milestone_gate_follower(&self) {
         let state = self.clone();

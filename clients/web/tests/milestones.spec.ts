@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import type { FullTicket, MilestoneListing, MilestoneWrite } from '../src/api';
+import type { FullTicket, MilestoneListing, MilestoneSummary, MilestoneWrite } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
 import { orchestrateSelf, scheduler, TARGET } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
@@ -245,6 +245,103 @@ test('refreshes an open milestone when a direct run gate becomes red and clears 
     await expect(heading).toBeVisible();
     await expect(risk).toHaveCount(0);
     await expect(card).not.toContainText('at risk');
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('keeps an open milestone red on a refused dispatch and clears it on admission (HS2-TKQXYQ)', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  const runs = `${checkout}/orchestration/runs`;
+  try {
+    await orchestrateSelf(server);
+    const { milestone } = await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', {
+      title: 'Release Readiness',
+    });
+    const goal = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', { title: 'Coordinate the release' });
+    const member = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Publish the installer',
+      milestone: milestone.id,
+    });
+    const memberPath = `${checkout}/tickets/${member.connection_id}:${member.id}`;
+    const dispatch = (operation: string, worker?: string) =>
+      server.request<{ run_id: string; state: string }>(runs, 'POST', {
+        ticket: { native_id: goal.id },
+        target_id: TARGET,
+        connection_id: member.connection_id,
+        native_id: member.id,
+        operation_id: operation,
+        mode: worker ? 'direct' : 'dispatcher',
+        worker_id: worker,
+        actor: scheduler,
+      });
+    const old = await dispatch('older-red-run', 'original-worker');
+    expect(old.state).toBe('dispatched');
+    const review = (state: string, commit?: string) =>
+      server.request(`${runs}/${old.run_id}/reviews`, 'POST', { actor: scheduler, review: state, commit });
+    await review('requested', 'a'.repeat(40));
+    await review('changes_requested');
+    await server.request(`${runs}/${old.run_id}/cancel`, 'POST', { actor: scheduler });
+    const competing = { worker: 'other-worker' };
+    await server.request(`${memberPath}/claim`, 'POST', competing);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectProject(page, browserName, server);
+    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
+    const card = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    const heading = page.getByRole('heading', { name: milestone.title, exact: true });
+    const risk = page.getByText("Its latest orchestration run's gates failed", { exact: true });
+    await card.click();
+    await expect(risk).toBeVisible();
+
+    const assertFreshRisk = async (expected: boolean) => {
+      const shown = await server.request<MilestoneSummary>(`${checkout}/milestones/${milestone.id}`);
+      const listed = await server.request<MilestoneListing>(`${checkout}/milestones`);
+      const row = listed.milestones.find(({ id }) => id === milestone.id);
+      if (!row) throw new Error('The active milestone is missing from its listing');
+      for (const summary of [shown, row]) {
+        expect(summary.rollup.risk.some(({ code }) => code === 'red_gate')).toBe(expected);
+      }
+    };
+    const refusalSnapshot = await server.request<FullTicket>(memberPath);
+    await expect(dispatch('blocked-by-other-worker', 'refused-worker')).rejects.toThrow(/: 409 /);
+    expect(await server.request<FullTicket>(memberPath)).toEqual(refusalSnapshot);
+    await assertFreshRisk(true);
+    await expect(heading).toBeVisible();
+    await expect(card).toContainText('1 at risk');
+    await expect(risk).toBeVisible();
+    for (const [label, width, height] of [
+      ['wide', 1440, 900],
+      ['medium', 1100, 820],
+      ['narrow', 390, 844],
+      ['wide-return', 1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      if (width === 390) await card.click();
+      await expect(async () => {
+        await expect(risk).toBeVisible({ timeout: 1_000 });
+        await risk.scrollIntoViewIfNeeded({ timeout: 1_000 });
+        await expect(risk).toBeInViewport({ ratio: 1, timeout: 1_000 });
+      }).toPass({ timeout: 5_000 });
+      await page.screenshot({ path: testInfo.outputPath(`milestone-refusal-${label}.png`), animations: 'disabled' });
+    }
+
+    await server.request(`${memberPath}/release`, 'POST', competing);
+    await server.request(memberPath, 'PATCH', { up_next: true });
+    await expect(risk).toBeVisible();
+    const admissionSnapshot = await server.request<FullTicket>(memberPath);
+    const admitted = await dispatch('acknowledged-placement');
+    expect(admitted.state).toBe('queued');
+    expect(await server.request<FullTicket>(memberPath)).toEqual(admissionSnapshot);
+    await assertFreshRisk(false);
+    await expect(heading).toBeVisible();
+    await expect(risk).toHaveCount(0);
+    await expect(card).not.toContainText('at risk');
+    await page.screenshot({ path: testInfo.outputPath('milestone-admitted-clear.png'), animations: 'disabled' });
   } finally {
     await server.stop(page);
   }

@@ -44,6 +44,144 @@ fn to(state: RunState, reason: &str) -> RunUpdate {
 }
 
 #[test]
+fn hs2_tkqxyq_only_confirmed_placements_remain_eligible_when_the_run_ends() {
+    use RunState::{Cancelled, Dispatched, Failed, Queued};
+
+    let home = tempfile::tempdir().unwrap();
+    let runs = RunRegistry::new(home.path());
+    let clock = Clock(100.into());
+    let mut rng = Rng(1);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    let (refused, _) = runs
+        .begin(
+            OWNER,
+            new("refused", "member", DispatchMode::Direct, Some("worker")),
+            None,
+            &mut tx,
+        )
+        .unwrap();
+    let refused = runs
+        .update(OWNER, &refused.run_id, to(Failed, "conflict"), &mut tx)
+        .unwrap();
+    assert!(refused.confirmed_admission().is_none());
+
+    let (corrected, _) = runs
+        .begin(
+            OWNER,
+            new("corrected", "member", DispatchMode::Direct, Some("worker")),
+            None,
+            &mut tx,
+        )
+        .unwrap();
+    let corrected = runs
+        .update(
+            OWNER,
+            &corrected.run_id,
+            RunUpdate {
+                control: Some(RunControl::Correct),
+                ..to(Dispatched, "claimed")
+            },
+            &mut tx,
+        )
+        .unwrap();
+    assert!(corrected.confirmed_admission().is_none());
+    runs.update(
+        OWNER,
+        &corrected.run_id,
+        to(Cancelled, "cancelled"),
+        &mut tx,
+    )
+    .unwrap();
+
+    let (queued, _) = runs
+        .begin(
+            OWNER,
+            new("accepted", "member", DispatchMode::Dispatcher, None),
+            None,
+            &mut tx,
+        )
+        .unwrap();
+    runs.update(
+        OWNER,
+        &queued.run_id,
+        to(Queued, "queued_for_dispatcher"),
+        &mut tx,
+    )
+    .unwrap();
+    let ended = runs
+        .update(OWNER, &queued.run_id, to(Cancelled, "cancelled"), &mut tx)
+        .unwrap();
+    assert_eq!(ended.confirmed_admission().unwrap().to, Queued);
+}
+
+#[test]
+fn hs2_tkqxyq_recovery_retains_the_first_confirmed_target_claim() {
+    let home = tempfile::tempdir().unwrap();
+    let runs = RunRegistry::new(home.path());
+    let clock = Clock(100.into());
+    let mut rng = Rng(1);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+
+    for (mode, worker, member, reason) in [
+        (
+            DispatchMode::Direct,
+            Some("worker"),
+            "direct",
+            "claim_confirmed",
+        ),
+        (
+            DispatchMode::Dispatcher,
+            None,
+            "dispatcher",
+            "assigned_by_dispatcher",
+        ),
+    ] {
+        let (run, _) = runs
+            .begin(OWNER, new(member, member, mode, worker), None, &mut tx)
+            .unwrap();
+        assert!(run.confirmed_admission().is_none());
+        let aligned = align(
+            &run,
+            &TargetFacts {
+                exists: true,
+                status: "started".into(),
+                claimed_by: Some("worker".into()),
+                lease_expires_at_ms: Some(200),
+                claim_count: Some(1),
+            },
+            100,
+        );
+        assert_eq!(aligned.to, Some(RunState::Dispatched));
+        assert_eq!(aligned.reason, Some(reason));
+        let recovered = runs
+            .update(
+                OWNER,
+                &run.run_id,
+                RunUpdate {
+                    to: aligned.to,
+                    reason: aligned.reason.map(Into::into),
+                    worker_id: aligned.worker_id,
+                    lease_expires_at_ms: aligned.lease_expires_at_ms,
+                    from_target: true,
+                    ..RunUpdate::default()
+                },
+                &mut tx,
+            )
+            .unwrap();
+        let admitted = recovered.confirmed_admission().unwrap();
+        assert_eq!(admitted.from, Some(RunState::Requested));
+        assert_eq!(admitted.to, RunState::Dispatched);
+        assert_eq!(admitted.reason.as_deref(), Some(reason));
+    }
+}
+
+#[test]
 fn hs2_ebhdsb_every_state_edge_is_allowed_or_refused_exactly() {
     use RunState::{Cancelled, Completed, Dispatched, Failed, Intervened, Queued, Requested};
     let allowed = [
@@ -602,6 +740,11 @@ fn hs2_ebhdsb_history_keeps_repeated_and_reversed_transitions() {
     assert_eq!(long.history.len(), MAX_RUN_HISTORY);
     assert_eq!(long.history[0].to, Requested);
     assert_eq!(long.history[0].actor_id.as_deref(), Some("first-actor"));
+    // HS2-TKQXYQ: the placement acknowledgement survives eviction of older controls.
+    assert_eq!(
+        long.confirmed_admission().unwrap().reason.as_deref(),
+        Some("claimed")
+    );
     // Free text is refused; reasons are codes.
     assert!(matches!(
         registry.update(

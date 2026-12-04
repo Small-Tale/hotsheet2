@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::audit::{Journal, JournalEntry, JournalPage, JournalRecord};
 use super::contract::{valid_identifier, valid_token};
+use super::runs::PlacementEvidence;
 use super::{GateState, OrchestrationError, RunState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +143,22 @@ impl From<StoredRunEvent> for RunEvent {
 }
 
 impl RunEvent {
+    pub fn acknowledges_dispatch(&self) -> bool {
+        self.kind == RunEventKind::State
+            && self
+                .state
+                .and_then(|state| state.placement_acknowledgement(self.reason.as_deref()))
+                .is_some_and(|(_, evidence)| {
+                    matches!(
+                        (self.source, evidence),
+                        (
+                            RunEventSource::Orchestrator,
+                            PlacementEvidence::DispatchReply
+                        ) | (RunEventSource::Target, PlacementEvidence::RecoveredClaim)
+                    )
+                })
+    }
+
     /// The run or plan step the event is about.
     pub fn subject(&self) -> Option<&str> {
         self.run_id.as_deref().or(self.step_id.as_deref())
@@ -241,14 +258,15 @@ impl RunEventJournal {
         })
     }
 
-    /// HS2-FVRRQ4: read typed gate transitions while advancing past other run events.
-    pub fn gate_changes(
+    /// Follow typed gate changes and acknowledged placements in the same journal.
+    pub fn milestone_risk_changes(
         &self,
         after: u64,
         limit: usize,
     ) -> Result<RunEventPage, OrchestrationError> {
         self.0.read_matching(after, limit, |event| {
-            event.kind == RunEventKind::Gate && event.gate_state.is_some()
+            (event.kind == RunEventKind::Gate && event.gate_state.is_some())
+                || event.acknowledges_dispatch()
         })
     }
 
