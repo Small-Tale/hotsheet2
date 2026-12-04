@@ -23,28 +23,18 @@ the first push never depends on a later ticket mutation creating `HEAD`.
 
 ## Without the app
 
-The same backup works from a terminal (HS2-3TAPT9).
+Run `hotsheet-cli -C <ticket-store> backup-remote <url>` for any Git ticket store
+(HS2-FRDG6E). It saves the URL as `origin` under the rules above, commits Hot Sheet's
+store ignore rules, checks that the store is fully committed, and pushes with
+`-u origin HEAD`. Rerunning with the same URL is safe.
+If the store has no commits yet, the command commits only its schema metadata, merge
+attributes, and ignore rules. Any other pending changes still block the push.
 
-- **A store imported from Hot Sheet 1.** Run
-  `hotsheet-migrate -C <ticket-store> --backup-remote <url>`. It saves the URL as
-  `origin` under the rules above, commits Hot Sheet's store ignore rules, checks that the
-  store is fully committed, pushes with `-u origin HEAD`, and records the verified backup
-  that unlocks old-source cleanup. Rerunning it with the same URL is safe.
-  `hotsheet-migrate -C <ticket-store> --prepare-backup` runs only the ignore-rule commit
-  and readiness check, for when you push by hand. See
-  [the migration guide](07-migration.md).
-- **Any other store.** The app runs three Git commands, and you can run the same ones:
-
-  ```sh
-  git -C <ticket-store> remote add origin <url>
-  git -C <ticket-store> config hotsheet.backupOrigin <url>
-  git -C <ticket-store> push -u origin HEAD
-  ```
-
-  Recording `hotsheet.backupOrigin` lets the app later replace that origin with a
-  corrected URL. Without it, the app treats the origin as yours and never replaces it.
-  `hotsheet-migrate --backup-remote` requires a completed Hot Sheet 1 import, so do not
-  use it here.
+For a completed Hot Sheet 1 import, the command also records the verified backup that
+unlocks old-source cleanup. The migration command still supports
+`hotsheet-migrate -C <ticket-store> --backup-remote <url>` for a completed import.
+`hotsheet-migrate -C <ticket-store> --prepare-backup` runs the ignore-rule commit and
+readiness check before a manual push. See [the migration guide](07-migration.md).
 
 Jira is an issue provider rather than a Git host. Connect Jira from **Settings → Ticket sources** when Jira itself should own the tickets; use a Git remote only for Hot Sheet Git ticket repositories.
 

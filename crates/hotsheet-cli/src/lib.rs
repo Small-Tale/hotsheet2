@@ -29,7 +29,7 @@ pub mod notify_watch;
 pub mod orchestration;
 pub mod process_liveness;
 pub use import_completion::{
-    back_up as back_up_hs1_import, prepare_backup as prepare_hs1_backup,
+    back_up as back_up_hs1_import, back_up_store, prepare_backup as prepare_hs1_backup,
     verify_backup as verify_hs1_backup,
 };
 // Launch-safety machinery lives in the shared `hotsheet-aitools` crate (so the server can

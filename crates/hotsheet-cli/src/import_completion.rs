@@ -35,7 +35,8 @@ pub fn verify_backup(store: &Path) -> Result<String> {
     let store = hotsheet_sync::paths::canonicalize(store)?;
     let completion_bytes = std::fs::read(proof_path(&store, COMPLETION)?)
         .context("retry HS1 migration before verifying its backup")?;
-    let completion: serde_json::Value = serde_json::from_slice(&completion_bytes)?;
+    let completion: serde_json::Value = serde_json::from_slice(&completion_bytes)
+        .context("invalid HS1 completed-import proof; retry migration")?;
     let receipt: serde_json::Value =
         serde_json::from_slice(&std::fs::read(store.join(crate::HS1_IMPORT_RECEIPT))?)?;
     let revision = completion["revision"]
@@ -150,9 +151,32 @@ fn save_backup_origin(store: &Path, url: &str) -> Result<()> {
 /// fresh verification.
 pub fn back_up(store: &Path, url: &str) -> Result<String> {
     let store = hotsheet_sync::paths::canonicalize(store)?;
-    save_backup_origin(&store, url)?;
-    prepare_backup(&store)?;
-    let path = proof_path(&store, BACKUP)?;
+    push_backup(&store, url)?;
+    verify_backup(&store)
+}
+
+/// HS2-FRDG6E: Back up a Git ticket store and verify an HS1 import when its
+/// completion proof is present.
+pub fn back_up_store(store: &Path, url: &str) -> Result<Option<String>> {
+    let store = hotsheet_sync::paths::canonicalize(store)?;
+    let ticket_store = FsStore::open_without_maintenance(&store)?;
+    if !ticket_store.git_owner().is_supported() {
+        bail!("backup requires a Git-backed Hot Sheet ticket store");
+    }
+
+    push_backup(&store, url)?;
+    let completion = proof_path(&store, COMPLETION)?;
+    match std::fs::symlink_metadata(completion) {
+        Ok(_) => verify_backup(&store).map(Some),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).context("checking for a completed HS1 import"),
+    }
+}
+
+fn push_backup(store: &Path, url: &str) -> Result<()> {
+    save_backup_origin(store, url)?;
+    prepare_backup(store)?;
+    let path = proof_path(store, BACKUP)?;
     match std::fs::remove_file(&path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -160,7 +184,7 @@ pub fn back_up(store: &Path, url: &str) -> Result<String> {
     }
     let output = hotsheet_ticketing::git::command()
         .arg("-C")
-        .arg(&store)
+        .arg(store)
         .args(["push", "-u", "origin", "HEAD"])
         .output()?;
     // Git's own diagnostics stay on stderr so machine stdout stays parseable.
@@ -168,11 +192,11 @@ pub fn back_up(store: &Path, url: &str) -> Result<String> {
     eprint!("{}", String::from_utf8_lossy(&output.stderr));
     if !output.status.success() {
         bail!(
-            "pushing the imported ticket store failed; origin is saved as {}. Fix access to the remote and rerun the backup",
+            "pushing the ticket store failed; origin is saved as {}. Fix access to the remote and rerun the backup",
             url.trim()
         );
     }
-    verify_backup(&store)
+    Ok(())
 }
 
 /// The step before a backup push (HS2-HSHT2G): commit Hot Sheet's own store
@@ -247,7 +271,7 @@ fn require_clean(store: &Path) -> Result<()> {
             named.push_str(&format!(" and {} more", paths.len() - SHOWN));
         }
         bail!(
-            "HS1 import is not fully committed ({named}); commit these ticket-store changes and retry before backup or cleanup"
+            "ticket store is not fully committed ({named}); commit these ticket-store changes and retry before backup or cleanup"
         );
     }
     let pending = store.join("hotsheet-hs1-import-pending");

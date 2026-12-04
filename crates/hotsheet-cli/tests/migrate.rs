@@ -7,6 +7,7 @@ mod workspace_bin;
 
 use assert_cmd::Command;
 use predicates::prelude::*;
+use std::path::Path;
 
 fn fake_exporter(dir: &std::path::Path) -> std::path::PathBuf {
     let path = dir.join("export.mjs");
@@ -389,6 +390,195 @@ fn hs2_8sewhj_headless_backup_remote_is_saved_pushed_and_verified() {
         .failure()
         .stderr(predicate::str::contains("refusing to replace"));
     assert_eq!(origin(), remote.to_str().unwrap());
+}
+
+fn ticket_store_command(root: &Path, store: &Path) -> Command {
+    let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
+    command
+        .current_dir(root)
+        .env("HOTSHEET_HOME", root.join("home"))
+        .env_remove("HOTSHEET_STORE")
+        .env("GIT_AUTHOR_NAME", "Hot Sheet test")
+        .env("GIT_AUTHOR_EMAIL", "hotsheet@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Hot Sheet test")
+        .env("GIT_COMMITTER_EMAIL", "hotsheet@example.invalid")
+        .arg("-C")
+        .arg(store);
+    command
+}
+
+#[test]
+fn hs2_frdg6e_backs_up_a_new_store_and_preserves_origin_ownership() {
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("tickets.hs2");
+    let first = root.path().join("first.git");
+    let missing = root.path().join("missing.git");
+    let remote = root.path().join("backup.git");
+    let cli = || ticket_store_command(root.path(), &store);
+    cli()
+        .arg("--help")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("backup-remote"));
+    cli().arg("init").assert().success();
+    for path in [&first, &remote] {
+        git_in(
+            root.path(),
+            &["init", "--quiet", "--bare", path.to_str().unwrap()],
+        );
+    }
+    let origin = || git_in(&store, &["remote", "get-url", "origin"]);
+    let saved = || git_in(&store, &["config", "--get", "hotsheet.backupOrigin"]);
+
+    let ignore = store.join(".gitignore");
+    let original = std::fs::read_to_string(&ignore).unwrap();
+    let legacy = original.replace("metrics/local/\n", "");
+    assert_ne!(legacy, original);
+    std::fs::write(&ignore, legacy).unwrap();
+    let dirty = store.join("uncommitted-example");
+    std::fs::write(&dirty, "Synthetic uncommitted content").unwrap();
+    let staged = store.join("staged-example");
+    std::fs::write(&staged, "Synthetic staged content").unwrap();
+    git_in(&store, &["add", "--", "staged-example"]);
+    cli()
+        .arg("backup-remote")
+        .arg(&first)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("uncommitted-example"))
+        .stderr(predicate::str::contains("staged-example"));
+    assert_eq!(origin().trim(), first.to_str().unwrap());
+    assert_eq!(saved().trim(), first.to_str().unwrap());
+    let restored = std::fs::read_to_string(ignore).unwrap();
+    assert_eq!(
+        restored
+            .lines()
+            .filter(|line| *line == "metrics/local/")
+            .count(),
+        1
+    );
+    assert_eq!(git_in(&store, &["show", "HEAD:.gitignore"]), restored);
+    let status = git_in(&store, &["status", "--porcelain"]);
+    assert!(status.contains("A  staged-example"));
+    assert!(status.contains("?? uncommitted-example"));
+    assert_eq!(
+        git_in(&store, &["show", ":staged-example"]),
+        "Synthetic staged content"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&staged).unwrap(),
+        "Synthetic staged content"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&dirty).unwrap(),
+        "Synthetic uncommitted content"
+    );
+    assert!(git_in(&first, &["for-each-ref", "refs/heads"]).is_empty());
+    std::fs::remove_file(dirty).unwrap();
+    git_in(&store, &["restore", "--staged", "--", "staged-example"]);
+    std::fs::remove_file(staged).unwrap();
+
+    let head = git_in(&store, &["rev-parse", "HEAD"]);
+    for _ in 0..2 {
+        cli()
+            .arg("backup-remote")
+            .arg(&remote)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(
+                "Backed up the ticket store to origin.",
+            ))
+            .stdout(predicate::str::contains("Verified Hot Sheet 1 backup").not());
+        assert_eq!(git_in(&store, &["rev-parse", "HEAD"]), head);
+    }
+    let branch = git_in(&store, &["symbolic-ref", "HEAD"]);
+    assert_eq!(
+        git_in(&store, &["rev-parse", "HEAD"]),
+        git_in(&remote, &["rev-parse", branch.trim()])
+    );
+    assert_eq!(origin().trim(), remote.to_str().unwrap());
+    assert_eq!(saved().trim(), remote.to_str().unwrap());
+    assert!(!store.join(".git/hotsheet-hs1-backup.json").exists());
+    assert!(git_in(&store, &["status", "--porcelain"]).is_empty());
+
+    git_in(&store, &["config", "--unset", "hotsheet.backupOrigin"]);
+    cli()
+        .arg("backup-remote")
+        .arg(&missing)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("refusing to replace"));
+    assert_eq!(origin().trim(), remote.to_str().unwrap());
+}
+
+#[test]
+fn hs2_frdg6e_backs_up_a_clean_initialized_store_before_any_ticket() {
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("tickets.hs2");
+    let remote = root.path().join("backup.git");
+    let cli = || ticket_store_command(root.path(), &store);
+    cli().arg("init").assert().success();
+    git_in(
+        root.path(),
+        &["init", "--quiet", "--bare", remote.to_str().unwrap()],
+    );
+    cli().arg("backup-remote").arg(&remote).assert().success();
+
+    let branch = git_in(&store, &["symbolic-ref", "HEAD"]);
+    let files = git_in(&remote, &["ls-tree", "--name-only", branch.trim()]);
+    assert_eq!(
+        files.lines().collect::<Vec<_>>(),
+        [".gitattributes", ".gitignore", "hotsheet-store.json"]
+    );
+    assert!(git_in(&store, &["status", "--porcelain"]).is_empty());
+}
+
+#[test]
+fn hs2_frdg6e_verifies_a_completed_import_and_refuses_malformed_proof() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("project/.hotsheet");
+    let store = root.path().join("tickets.hs2");
+    let remote = root.path().join("backup.git");
+    std::fs::create_dir_all(&source).unwrap();
+    let exporter = fake_exporter(root.path());
+    migration_command(&source, &store, &exporter)
+        .env("HOTSHEET_HOME", root.path().join("home"))
+        .assert()
+        .success();
+    git_in(
+        root.path(),
+        &["init", "--quiet", "--bare", remote.to_str().unwrap()],
+    );
+    let backup = || {
+        let mut command = ticket_store_command(root.path(), &store);
+        command.arg("backup-remote").arg(&remote);
+        command
+    };
+    backup()
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Verified Hot Sheet 1 backup"));
+    let path = store.join(".git/hotsheet-hs1-backup.json");
+    let proof: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let revision = git_in(&store, &["rev-parse", "HEAD"]);
+    let branch = git_in(&store, &["symbolic-ref", "HEAD"]);
+    assert_eq!(proof["revision"], revision.trim());
+    assert_eq!(proof["remote"], remote.to_str().unwrap());
+    assert_eq!(proof["ref"], branch.trim());
+    assert_eq!(
+        proof["remoteRevision"],
+        git_in(&remote, &["rev-parse", branch.trim()]).trim()
+    );
+
+    std::fs::write(
+        store.join(".git/hotsheet-hs1-import-completed.json"),
+        "{bad json",
+    )
+    .unwrap();
+    backup().assert().failure().stderr(predicate::str::contains(
+        "invalid HS1 completed-import proof",
+    ));
+    assert!(!path.exists());
 }
 
 #[cfg(unix)]

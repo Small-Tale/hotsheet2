@@ -609,9 +609,18 @@ impl FsStore {
     /// commit was made.
     pub fn commit_ignore_rules(&self) -> Result<bool, StoreError> {
         self.ensure_managed_gitignore()?;
-        self.clone().with_deferred_push().autocommit_paths(
+        let ignore = self.root.join(".gitignore");
+        // HS2-FRDG6E: backup preparation may be the first commit after CLI init.
+        // Keep unrelated working-tree and index changes for the readiness check.
+        let initial_paths = [
+            ignore.clone(),
+            self.root.join(".gitattributes"),
+            self.root.join(STORE_METADATA_FILE),
+        ];
+        self.clone().with_deferred_push().autocommit_impl(
             "Update Hot Sheet store ignore rules",
-            &[self.root.join(".gitignore")],
+            Some(std::slice::from_ref(&ignore)),
+            Some(&initial_paths),
         )
     }
 
@@ -1003,13 +1012,13 @@ impl FsStore {
     /// commit was actually made. Falls back to a bot identity when the repo has none
     /// configured, so a fresh/CI checkout still commits.
     pub fn autocommit(&self, message: &str) -> Result<bool, StoreError> {
-        self.autocommit_impl(message, None)
+        self.autocommit_impl(message, None, None)
     }
 
     /// Commit only the paths touched by one bounded mutation. Unrelated working-tree
     /// changes remain unstaged and do not force Git to inspect every ticket file.
     pub fn autocommit_paths(&self, message: &str, paths: &[PathBuf]) -> Result<bool, StoreError> {
-        self.autocommit_impl(message, Some(paths))
+        self.autocommit_impl(message, Some(paths), None)
     }
 
     /// Queue one path-scoped Git commit without waiting for Git on the caller's thread.
@@ -1030,6 +1039,7 @@ impl FsStore {
         &self,
         message: &str,
         paths: Option<&[PathBuf]>,
+        initial_paths: Option<&[PathBuf]>,
     ) -> Result<bool, StoreError> {
         if std::env::var_os("HOTSHEET_NO_AUTOCOMMIT").is_some() {
             return Ok(false);
@@ -1053,7 +1063,7 @@ impl FsStore {
                 // second Hot Sheet writer can otherwise replace the shared index
                 // after `git add`, making `diff --cached` report a false no-op.
                 let _lock = self.lock_autocommit()?;
-                self.autocommit_attempt(message, paths, designated)
+                self.autocommit_attempt(message, paths, initial_paths, designated)
             },
             std::thread::sleep,
             20,
@@ -1071,6 +1081,7 @@ impl FsStore {
         &self,
         message: &str,
         paths: Option<&[PathBuf]>,
+        initial_paths: Option<&[PathBuf]>,
         designated: bool,
     ) -> Result<bool, StoreError> {
         // Queued jobs may have waited behind a history rewrite (HS2-RFJ1GN).
@@ -1086,23 +1097,19 @@ impl FsStore {
             return Ok(false);
         }
         self.ensure_managed_gitignore()?;
-        // An unborn repository has no baseline tree: its first mutation must also commit
-        // the store metadata/attributes. Once HEAD exists, path-scoped commits are safe.
+        // An unborn repository needs a baseline tree with the store metadata and
+        // attributes. A caller can name those paths explicitly for its first commit.
         let born = self.head_commit().is_some();
-        let mut bounded_paths = if designated {
+        let paths = if born { paths } else { initial_paths };
+        let mut bounded_paths = if designated && paths.is_none() {
             // HS2-V6JEBR: a designated root never stages or commits outside its own
             // directory, even for the enclosing repository's first commit; other paths
             // the user staged stay staged and uncommitted (`commit --only`).
-            Some(match paths {
-                Some(paths) if born => paths.to_vec(),
-                _ => vec![PathBuf::from(".")],
-            })
-        } else if born {
-            paths.map(<[PathBuf]>::to_vec)
+            Some(vec![PathBuf::from(".")])
         } else {
-            None
+            paths.map(<[PathBuf]>::to_vec)
         };
-        if bounded_paths.is_some() && !designated {
+        if born && bounded_paths.is_some() && !designated {
             let mut tracked_query = vec![
                 "ls-files",
                 "--",

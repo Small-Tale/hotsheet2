@@ -77,6 +77,14 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             cmd,
             &hotsheet_cli::resolve_store_path(path.clone(), &ctx.cwd),
         ),
+        Cmd::BackupRemote { url } => {
+            let revision = hotsheet_cli::back_up_store(path, &url)?;
+            println!("Backed up the ticket store to origin.");
+            if let Some(revision) = revision {
+                println!("Verified Hot Sheet 1 backup for import {revision}.");
+            }
+            Ok(())
+        }
         Cmd::Sync {
             status,
             json,

@@ -1355,10 +1355,12 @@ MCP Job tool definitions, routing and serverless parity live in
   (`import_completion::prepare_backup`) commits Hot Sheet's own store `.gitignore`
   (`FsStore::commit_ignore_rules`) and names any other uncommitted file; the bridge's
   backup job runs it before its readiness check (HS2-HSHT2G). `--backup-remote <url>`
-  (`import_completion::back_up`) is the headless backup: it saves the origin, prepares,
-  pushes and verifies. Both it and `connectGitTicketStoreRemote` save the entered URL
-  first and record it as `hotsheet.backupOrigin`, the only origin they may replace
-  (HS2-8SEWHJ).
+  (`import_completion::back_up`) backs up and verifies an HS1 import.
+  `hotsheet-cli -C <store> backup-remote <url>` uses `import_completion::back_up_store`
+  to back up any Git ticket store, verifying HS1 proof when present (HS2-FRDG6E).
+  Both commands share preparation and push. Like `connectGitTicketStoreRemote`, they
+  save the entered URL first and record it as `hotsheet.backupOrigin`, the only origin
+  they may replace (HS2-8SEWHJ).
 
 ## Build / test
 

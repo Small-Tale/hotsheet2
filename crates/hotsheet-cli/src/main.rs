@@ -762,6 +762,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: dispatch::milestones::MilestoneCmd,
     },
+    /// Back up a Git ticket store to a remote and verify a completed HS1 import.
+    BackupRemote { url: String },
     /// Sync the store with its git remote now: fetch, integrate incoming changes through
     /// the semantic merge driver (rebase), and push local commits. Normally automatic — this
     /// is the explicit "sync now" (docs/02 §2.12). Every cycle records the store's durable

@@ -101,6 +101,7 @@ impl Cmd {
             | Compatibility { .. }
             | Import { .. }
             | Checkout { .. }
+            | BackupRemote { .. }
             | Sync { .. }
             | Doctor { .. }
             | Reindex { .. }
@@ -260,6 +261,7 @@ impl Cmd {
                 | Cmd::Bootstrap { .. }
                 | Cmd::Link { .. }
                 | Cmd::Checkout { .. }
+                | Cmd::BackupRemote { .. }
                 | Cmd::Commands { .. }
                 | Cmd::Terminal { .. }
                 | Cmd::Lifecycle { .. }
