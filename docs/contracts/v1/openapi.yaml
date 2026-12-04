@@ -7176,6 +7176,114 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AddStore'
+  /plugins:
+    get:
+      operationId: listCodePlugins
+      description:
+        Lists local code-bearing packages, digest-bound consent disclosures, trust and live supervisor status. Requires
+        host access.
+      responses:
+        '200':
+          description: The machine's code-bearing plugin packages.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plugins]
+                properties:
+                  plugins:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CodePluginSummary'
+        '403':
+          description: The caller lacks host access.
+  /plugins/{id}/trust:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: trustCodePlugin
+      description: Records explicit approval of the digest from the current disclosure. Requires host access.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [digest]
+              properties:
+                digest:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+      responses:
+        '204':
+          description: Approval recorded.
+        '400':
+          description: Invalid package digest.
+        '403':
+          description: The caller lacks host access.
+        '404':
+          description: The code-bearing package is unavailable.
+        '409':
+          description: The package changed since disclosure. Fetch and review the current disclosure.
+  /plugins/{id}/verify:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: verifyCodePlugin
+      description:
+        Verifies the package's current approved bytes on both supported transports through disposable credential-free
+        probes. Requires host access.
+      responses:
+        '200':
+          description: The verification result, including any issues that prevented a transport or conformance check.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [issues, notes]
+                properties:
+                  issues:
+                    type: array
+                    items:
+                      type: string
+                  notes:
+                    type: array
+                    items:
+                      type: string
+        '403':
+          description: Host access or explicit package approval is required.
+        '404':
+          description: The code-bearing package is unavailable.
+        '409':
+          description: The package changed since it was approved.
+  /plugins/{id}/reset-circuit:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: resetCodePluginCircuit
+      description:
+        Clears crash backoff and the open circuit. Launching again still requires approved package bytes and a new
+        request.
+      responses:
+        '204':
+          description: The circuit and backoff are clear.
+        '403':
+          description: The caller lacks host access.
+        '404':
+          description: The code-bearing package is unavailable.
   /providers:
     get:
       operationId: list_providers
@@ -21545,6 +21653,61 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
   schemas:
+    CodePluginSummary:
+      type: object
+      required: [id, name, version, capabilities, packaged, digest, disclosure, trust, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+        packaged:
+          type: boolean
+        digest:
+          type: [string, 'null']
+        disclosure:
+          type: string
+        trust:
+          type: string
+          enum: [trusted, unapproved, changed, unavailable]
+        status:
+          oneOf:
+            - type: object
+              required: [state]
+              properties:
+                state:
+                  const: stopped
+            - type: object
+              required: [state, pid, transport, version]
+              properties:
+                state:
+                  const: running
+                pid:
+                  type: integer
+                transport:
+                  type: string
+                  enum: [json, protobuf]
+                version:
+                  type: string
+            - type: object
+              required: [state, retry_after_ms]
+              properties:
+                state:
+                  const: backing_off
+                retry_after_ms:
+                  type: integer
+                  minimum: 0
+            - type: object
+              required: [state]
+              properties:
+                state:
+                  const: circuit_open
     RemoteDeviceRole:
       type: string
       enum:

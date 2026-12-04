@@ -39,6 +39,8 @@ mod jira_create;
 mod jira_overlay;
 #[path = "installed_ticket_source/note_append.rs"]
 mod note_append;
+#[path = "installed_ticket_source/plugin_lifecycle.rs"]
+mod plugin_lifecycle;
 #[path = "installed_ticket_source/purge.rs"]
 mod purge;
 #[path = "installed_ticket_source/restore.rs"]
@@ -193,6 +195,23 @@ fn hs2_5p32mr_installed_server_reads_jira_details_after_exact_approval_and_resta
     fixture_http.join().expect("synthetic Jira HTTP exchanges");
 }
 
+fn plugin_pid(agent: &ureq::Agent, url: &str, id: &str) -> u64 {
+    let reply = agent
+        .get(&format!("{url}/plugins"))
+        .header("x-hotsheet-secret", SECRET)
+        .call()
+        .unwrap();
+    let data: Value = serde_json::from_reader(reply.into_body().into_reader()).unwrap();
+    data["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|plugin| plugin["id"] == id)
+        .unwrap()["status"]["pid"]
+        .as_u64()
+        .unwrap()
+}
+
 fn stage_server(root: &Path) -> (PathBuf, PathBuf) {
     let prefix = root.join("prefix");
     let bin = prefix.join("bin");
@@ -281,9 +300,26 @@ fn start_server_with_outbox(
     root: &Path,
     jira_outbox: bool,
 ) -> (Server, String) {
+    start_server_in_layout(binary, store, home, root, jira_outbox, None)
+}
+
+fn start_server_in_layout(
+    binary: &Path,
+    store: &Path,
+    home: &Path,
+    root: &Path,
+    jira_outbox: bool,
+    desktop: Option<&Path>,
+) -> (Server, String) {
     let log = root.join("server.stderr");
+    let mut command = Command::new(binary);
+    if let Some(resources) = desktop {
+        command.env("HOTSHEET_DESKTOP_TICKET_SOURCES", resources);
+    } else {
+        command.env_remove("HOTSHEET_DESKTOP_TICKET_SOURCES");
+    }
     let mut server = Server(
-        Command::new(binary)
+        command
             .arg("-C")
             .arg(store)
             .args([
@@ -298,10 +334,13 @@ fn start_server_with_outbox(
             .env("HOTSHEET_CACHE_DIR", root.join("cache"))
             .env("HOTSHEET_NATIVE_SECRETS", "deny")
             .env("HOTSHEET_API_KEY_SYNTHETIC_SERVER_KEY", TOKEN)
+            .env(
+                "HOTSHEET_API_KEY_SYNTHETIC_ROTATED_KEY",
+                plugin_lifecycle::ROTATED_TOKEN,
+            )
             .env_remove("HOTSHEET_API_KEY_SYNTHETIC_GITHUB_APP")
             .env_remove("HOTSHEET_SERVER")
             .env_remove("HOTSHEET_SECRET")
-            .env_remove("HOTSHEET_DESKTOP_TICKET_SOURCES")
             .env(
                 "HOTSHEET_JIRA_WRITE_BEHIND",
                 if jira_outbox { "1" } else { "" },

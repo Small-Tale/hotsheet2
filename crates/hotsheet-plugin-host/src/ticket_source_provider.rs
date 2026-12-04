@@ -51,6 +51,7 @@ pub struct RuntimeTicketProvider {
     host: Arc<PluginHost>,
     plugin_id: String,
     configuration: Arc<v1::TicketSourceConfigureRequest>,
+    pinned: Option<TicketSourceSession>,
     descriptor: ProviderDescriptor,
     streams_query: bool,
     pages_by_keyset: bool,
@@ -76,10 +77,31 @@ impl RuntimeTicketProvider {
         configuration: Arc<v1::TicketSourceConfigureRequest>,
         descriptor: ProviderDescriptor,
     ) -> Result<Self, ProviderError> {
+        Self::open_with_session(host, plugin_id, configuration, descriptor, false)
+    }
+
+    /// Open a server-lifetime provider without rebinding an admitted operation.
+    pub fn open_shared(
+        host: Arc<PluginHost>,
+        plugin_id: String,
+        configuration: Arc<v1::TicketSourceConfigureRequest>,
+        descriptor: ProviderDescriptor,
+    ) -> Result<Self, ProviderError> {
+        Self::open_with_session(host, plugin_id, configuration, descriptor, true)
+    }
+
+    fn open_with_session(
+        host: Arc<PluginHost>,
+        plugin_id: String,
+        configuration: Arc<v1::TicketSourceConfigureRequest>,
+        descriptor: ProviderDescriptor,
+        shared: bool,
+    ) -> Result<Self, ProviderError> {
         let mut provider = Self {
             host,
             plugin_id,
             configuration,
+            pinned: None,
             descriptor,
             streams_query: false,
             pages_by_keyset: false,
@@ -104,6 +126,17 @@ impl RuntimeTicketProvider {
                     "ticket source configuration and registry scope differ",
                 ),
             ));
+        }
+        if shared {
+            provider.pinned = Some(
+                provider
+                    .host
+                    .configure_shared_ticket_source(
+                        &provider.plugin_id,
+                        provider.configuration.clone(),
+                    )
+                    .map_err(|error| provider.error("", "configure", error))?,
+            );
         }
         let reply = provider.call(
             &method::DESCRIBE,
@@ -258,6 +291,9 @@ impl RuntimeTicketProvider {
     }
 
     fn session(&self) -> Result<TicketSourceSession, ProviderError> {
+        if let Some(session) = &self.pinned {
+            return Ok(session.clone());
+        }
         self.host
             .configure_ticket_source(&self.plugin_id, self.configuration.clone())
             .map_err(|error| self.error("", "configure", error))

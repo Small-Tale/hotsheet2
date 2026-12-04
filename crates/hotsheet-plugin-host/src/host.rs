@@ -7,6 +7,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -126,11 +127,14 @@ struct Slot {
     expected_digest: Option<String>,
     state: Mutex<SlotState>,
     changed: Condvar,
+    configuration: Mutex<()>,
 }
 
 struct SlotState {
     conn: Option<Arc<Connection>>,
     starting: bool,
+    generation: u64,
+    retired: bool,
     crashes: VecDeque<Instant>,
     backoff_until: Option<Instant>,
     next_backoff: Duration,
@@ -143,15 +147,40 @@ pub struct PluginHost {
     config: HostConfig,
     trust: TrustStore,
     slots: Mutex<HashMap<String, Arc<Slot>>>,
+    stopping: AtomicBool,
+    on_status_change: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl PluginHost {
     pub fn new(config: HostConfig) -> Arc<Self> {
+        Self::build(config, None)
+    }
+
+    /// Report supervisor changes without including package data in the notification.
+    pub fn with_status_changes(
+        config: HostConfig,
+        on_status_change: impl Fn() + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Self::build(config, Some(Arc::new(on_status_change)))
+    }
+
+    fn build(
+        config: HostConfig,
+        on_status_change: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Arc<Self> {
         Arc::new(PluginHost {
             trust: TrustStore::new(&config.home),
             config,
             slots: Mutex::default(),
+            stopping: AtomicBool::new(false),
+            on_status_change,
         })
+    }
+
+    fn status_changed(&self) {
+        if let Some(notify) = &self.on_status_change {
+            notify();
+        }
     }
 
     /// Admit a runnable first-party source beside the running executable only after its
@@ -191,8 +220,8 @@ impl PluginHost {
         &self.trust
     }
 
-    /// Loads `dir/manifest.toml` and registers the plugin, replacing (and stopping) an
-    /// earlier registration of the same id. Returns the id.
+    /// Registers `dir/manifest.toml`. An unchanged registration keeps its process
+    /// and circuit. A replacement stops the previous registration.
     pub fn register(&self, dir: &Path) -> Result<String, String> {
         self.register_package(dir, None)
     }
@@ -222,6 +251,8 @@ impl PluginHost {
             state: Mutex::new(SlotState {
                 conn: None,
                 starting: false,
+                generation: 0,
+                retired: false,
                 crashes: VecDeque::new(),
                 backoff_until: None,
                 next_backoff: self.config.backoff_initial,
@@ -229,11 +260,26 @@ impl PluginHost {
                 circuit: None,
             }),
             changed: Condvar::new(),
+            configuration: Mutex::new(()),
         });
-        let previous = lock(&self.slots).insert(id.clone(), slot);
+        let previous = {
+            let mut slots = lock(&self.slots);
+            if self.stopping.load(Ordering::Acquire) {
+                return Err("plugin host is shutting down".to_owned());
+            }
+            if slots.get(&id).is_some_and(|existing| {
+                existing.dir == slot.dir
+                    && existing.manifest == slot.manifest
+                    && existing.expected_digest == slot.expected_digest
+            }) {
+                return Ok(id);
+            }
+            slots.insert(id.clone(), slot)
+        };
         if let Some(previous) = previous {
-            self.stop_slot(&previous);
+            self.stop_slot(&previous, true);
         }
+        self.status_changed();
         Ok(id)
     }
 
@@ -327,30 +373,43 @@ impl PluginHost {
         state.crashes.clear();
         state.next_backoff = self.config.backoff_initial;
         slot.changed.notify_all();
+        drop(state);
+        self.status_changed();
         true
     }
 
     /// Stops `id`'s process, if running. The next call starts a new one.
     pub fn stop(&self, id: &str) {
-        if let Some(slot) = lock(&self.slots).get(id).cloned() {
-            self.stop_slot(&slot);
+        let slot = lock(&self.slots).get(id).cloned();
+        if let Some(slot) = slot {
+            self.stop_slot(&slot, false);
         }
     }
 
-    /// Stops every plugin process.
+    /// Stops every plugin process and closes new admission.
     pub fn shutdown_all(&self) {
+        self.stopping.store(true, Ordering::Release);
         let slots: Vec<Arc<Slot>> = lock(&self.slots).values().cloned().collect();
         for slot in slots {
-            self.stop_slot(&slot);
+            self.stop_slot(&slot, true);
         }
     }
 
-    fn stop_slot(&self, slot: &Arc<Slot>) {
-        let conn = lock(&slot.state).conn.take();
+    fn stop_slot(&self, slot: &Arc<Slot>, retire: bool) {
+        let conn = {
+            let mut state = lock(&slot.state);
+            state.generation += 1;
+            state.retired |= retire;
+            if retire {
+                state.backoff_until = None;
+            }
+            state.conn.take()
+        };
+        slot.changed.notify_all();
         if let Some(conn) = conn {
             conn.shutdown(self.config.shutdown_grace);
+            self.status_changed();
         }
-        slot.changed.notify_all();
     }
 
     fn slot(&self, id: &str) -> Result<Arc<Slot>, PluginError> {
@@ -420,6 +479,25 @@ impl PluginHost {
         id: &str,
         configuration: Arc<v1::TicketSourceConfigureRequest>,
     ) -> Result<TicketSourceSession, PluginError> {
+        self.configure_source(id, configuration, false)
+    }
+
+    /// Pin an admitted first-party request to one process. A changed binding
+    /// retires the old generation before any operation can use the new one.
+    pub fn configure_shared_ticket_source(
+        self: &Arc<Self>,
+        id: &str,
+        configuration: Arc<v1::TicketSourceConfigureRequest>,
+    ) -> Result<TicketSourceSession, PluginError> {
+        self.configure_source(id, configuration, true)
+    }
+
+    fn configure_source(
+        self: &Arc<Self>,
+        id: &str,
+        configuration: Arc<v1::TicketSourceConfigureRequest>,
+        replace: bool,
+    ) -> Result<TicketSourceSession, PluginError> {
         if configuration.connection_id.is_empty() {
             return Err(PluginError::invalid_argument(
                 "ticket-source connection id is empty",
@@ -434,15 +512,23 @@ impl PluginHost {
         {
             return Err(PluginError::unsupported(ticket_source::CAPABILITY));
         }
-        let connection = self.connection(&slot)?;
-        let mut bindings = lock(&connection.ticket_source_configuration);
-        match bindings.get(&configuration.connection_id) {
-            Some(current) if current.as_ref() != configuration.as_ref() => {
+        let _configuration = lock(&slot.configuration);
+        let mut connection = self.connection(&slot)?;
+        let changed = lock(&connection.ticket_source_configuration)
+            .get(&configuration.connection_id)
+            .is_some_and(|current| current.as_ref() != configuration.as_ref());
+        if changed {
+            if !replace {
                 return Err(PluginError::new(
                     hotsheet_plugin_protocol::code::CONFLICT,
                     "restart the plugin before replacing its ticket-source connection configuration",
                 ));
             }
+            self.stop_slot(&slot, false);
+            connection = self.connection(&slot)?;
+        }
+        let mut bindings = lock(&connection.ticket_source_configuration);
+        match bindings.get(&configuration.connection_id) {
             Some(_) => {}
             None => {
                 let method = ticket_source::method::CONFIGURE;
@@ -574,7 +660,10 @@ impl PluginHost {
 
     fn connection(self: &Arc<Self>, slot: &Arc<Slot>) -> Result<Arc<Connection>, PluginError> {
         let mut state = lock(&slot.state);
-        loop {
+        let generation = loop {
+            if state.retired || self.stopping.load(Ordering::Acquire) {
+                return Err(PluginError::unavailable("plugin is no longer admitted"));
+            }
             if let Some(reason) = &state.circuit {
                 return Err(PluginError::unavailable(format!(
                     "plugin {} is disabled after repeated crashes ({reason}); reset it to try again",
@@ -585,7 +674,7 @@ impl PluginHost {
                 if conn.is_open() {
                     return Ok(conn.clone());
                 }
-                state.conn = None;
+                return Err(PluginError::unavailable("plugin process is closing"));
             }
             if state.starting {
                 state = slot
@@ -607,13 +696,32 @@ impl PluginHost {
                 state.backoff_until = None;
             }
             state.starting = true;
-            break;
-        }
+            break state.generation;
+        };
         drop(state);
         let launched = self.launch(slot);
         let mut state = lock(&slot.state);
         state.starting = false;
+        if state.generation != generation || self.stopping.load(Ordering::Acquire) {
+            drop(state);
+            slot.changed.notify_all();
+            if let Ok(conn) = launched {
+                conn.shutdown(self.config.shutdown_grace);
+            }
+            return Err(PluginError::unavailable(
+                "plugin admission changed during launch",
+            ));
+        }
         let result = match launched {
+            Ok(conn) if !conn.is_open() => {
+                let reason = conn
+                    .close_reason()
+                    .unwrap_or_else(|| "it stopped".to_owned());
+                self.record_crash(slot, &mut state, reason, Duration::ZERO);
+                Err(PluginError::unavailable(
+                    "plugin stopped immediately after its handshake",
+                ))
+            }
             Ok(conn) => {
                 state.conn = Some(conn.clone());
                 self.watch_idle(slot, &conn);
@@ -621,11 +729,13 @@ impl PluginHost {
             }
             Err(Launch::Untrusted(error)) => Err(PluginError::unavailable(error.to_string())),
             Err(Launch::Failed(error)) => {
-                self.record_crash(&mut state, error.message.clone(), Duration::ZERO);
+                self.record_crash(slot, &mut state, error.message.clone(), Duration::ZERO);
                 Err(error)
             }
         };
+        drop(state);
         slot.changed.notify_all();
+        self.status_changed();
         result
     }
 
@@ -691,22 +801,34 @@ impl PluginHost {
     }
 
     /// Called on the reader thread once `conn` has closed.
-    fn closed(&self, slot: &Slot, conn: &Arc<Connection>) {
+    fn closed(&self, slot: &Arc<Slot>, conn: &Arc<Connection>) {
         let mut state = lock(&slot.state);
-        if state.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, conn)) {
+        let current = state.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, conn));
+        if current {
             state.conn = None;
         }
-        if !conn.shutdown_requested() {
+        let crashed = current && !conn.shutdown_requested();
+        if crashed {
             let reason = conn
                 .close_reason()
                 .unwrap_or_else(|| "it stopped".to_string());
             tracing::warn!(plugin = %slot.id, "plugin stopped unexpectedly: {reason}");
-            self.record_crash(&mut state, reason, conn.started_at.elapsed());
+            self.record_crash(slot, &mut state, reason, conn.started_at.elapsed());
         }
+        drop(state);
         slot.changed.notify_all();
+        if current {
+            self.status_changed();
+        }
     }
 
-    fn record_crash(&self, state: &mut SlotState, reason: String, lived: Duration) {
+    fn record_crash(
+        &self,
+        slot: &Arc<Slot>,
+        state: &mut SlotState,
+        reason: String,
+        lived: Duration,
+    ) {
         // A process that ran longer than the longest backoff was healthy; start over.
         if lived >= self.config.backoff_max {
             state.next_backoff = self.config.backoff_initial;
@@ -725,9 +847,34 @@ impl PluginHost {
             state.circuit = Some(reason);
             state.backoff_until = None;
         } else {
-            state.backoff_until = Some(now + state.next_backoff);
+            let until = now + state.next_backoff;
+            state.backoff_until = Some(until);
             state.next_backoff = (state.next_backoff * 2).min(self.config.backoff_max);
+            self.watch_backoff(slot, until);
         }
+    }
+
+    fn watch_backoff(&self, slot: &Arc<Slot>, until: Instant) {
+        let Some(notify) = self.on_status_change.clone() else {
+            return;
+        };
+        let slot = Arc::downgrade(slot);
+        let _ = std::thread::Builder::new()
+            .name("plugin-backoff".to_owned())
+            .spawn(move || {
+                let Some(slot) = slot.upgrade() else { return };
+                let wait = until.saturating_duration_since(Instant::now());
+                let (state, result) = slot
+                    .changed
+                    .wait_timeout_while(lock(&slot.state), wait, |state| {
+                        state.backoff_until == Some(until)
+                    })
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if result.timed_out() && state.backoff_until == Some(until) {
+                    drop(state);
+                    notify();
+                }
+            });
     }
 
     /// Stops `conn` once it has had no call in flight for `idle_timeout`. The thread
@@ -736,6 +883,7 @@ impl PluginHost {
     fn watch_idle(&self, slot: &Arc<Slot>, conn: &Arc<Connection>) {
         let idle = self.config.idle_timeout;
         let grace = self.config.shutdown_grace;
+        let notify = self.on_status_change.clone();
         let slot = Arc::downgrade(slot);
         let conn = Arc::downgrade(conn);
         // Without the watcher the plugin simply stays up until the host exits.
@@ -752,19 +900,23 @@ impl PluginHost {
                     let wait = match current.idle_for() {
                         Some(quiet) if quiet >= idle => {
                             let Some(slot) = slot.upgrade() else { return };
-                            {
+                            let removed = {
                                 let mut state = lock(&slot.state);
-                                if state
-                                    .conn
-                                    .as_ref()
-                                    .is_some_and(|c| Arc::ptr_eq(c, &current))
-                                {
+                                if state.conn.as_ref().is_some_and(|c| Arc::ptr_eq(c, &current)) {
                                     state.conn = None;
+                                    true
+                                } else {
+                                    false
+                                }
+                            };
+                            if removed {
+                                tracing::debug!(plugin = %current.plugin_id, "stopping idle plugin");
+                                current.shutdown(grace);
+                                slot.changed.notify_all();
+                                if let Some(notify) = &notify {
+                                    notify();
                                 }
                             }
-                            tracing::debug!(plugin = %current.plugin_id, "stopping idle plugin");
-                            current.shutdown(grace);
-                            slot.changed.notify_all();
                             return;
                         }
                         Some(quiet) => idle - quiet,

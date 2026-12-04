@@ -17,6 +17,7 @@ pub mod ci_follow;
 pub mod ci_status;
 pub mod claim_conflict_push;
 pub mod client_drive;
+mod code_plugins;
 mod code_ref_watch;
 pub mod code_review;
 pub mod command_cleanup;
@@ -286,7 +287,7 @@ pub struct AppState {
     /// Wakes the checkout-local command recurrence loop after schedule edits.
     pub(crate) command_schedule_kick: Arc<tokio::sync::Notify>,
     remote_runtime: Option<Arc<hotsheet_remotes::RemoteRuntime>>,
-    bundled_ticket_sources: Option<Arc<hotsheet_plugin_host::PluginHost>>,
+    code_plugins: Arc<code_plugins::ServerPluginHost>,
     orchestration_runtime: Option<Arc<hotsheet_cli::orchestration::OrchestrationRuntime>>,
     /// HS2-H1CSSN: this server's orchestration loops and threads, stopped and joined at
     /// shutdown. Every runtime the server builds starts its threads under it.
@@ -698,12 +699,17 @@ impl AppState {
                     },
                 );
             }));
+        let code_plugins = Arc::new(code_plugins::ServerPluginHost::new(
+            &machine_home,
+            event_log.clone(),
+            events.clone(),
+        ));
         Self {
             command_schedule_kick: Arc::new(tokio::sync::Notify::new()),
             job_watch: Arc::default(),
             store,
             remote_runtime: None,
-            bundled_ticket_sources: None,
+            code_plugins,
             orchestration_runtime: None,
             orchestration_tasks: Arc::default(),
             primary_instance_id,
@@ -989,6 +995,11 @@ impl AppState {
         self.checkout_registry =
             hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"));
         self.plugin_dirs = Arc::new(vec![home.join("plugins")]);
+        self.code_plugins = Arc::new(code_plugins::ServerPluginHost::new(
+            &home,
+            self.event_log.clone(),
+            self.events.clone(),
+        ));
         self.machine_home = Arc::new(home);
         self.managed_secrets = ManagedSecretCache::default();
         self.remote_runtime = None;
@@ -1051,17 +1062,14 @@ impl AppState {
         self
     }
 
-    /// Keep the bundled manifest registry available for the server's lifetime.
-    pub fn with_bundled_ticket_sources(
-        mut self,
-        host: Arc<hotsheet_plugin_host::PluginHost>,
-    ) -> Self {
-        self.bundled_ticket_sources = Some(host);
-        self
+    /// Register the validated desktop or standalone resource tree on the shared supervisor.
+    pub fn register_bundled_ticket_sources(&self, root: &std::path::Path) -> Result<(), String> {
+        self.code_plugins.register_bundle(root)
     }
 
-    pub fn bundled_ticket_sources(&self) -> Option<&Arc<hotsheet_plugin_host::PluginHost>> {
-        self.bundled_ticket_sources.as_ref()
+    /// Stop supervised code-bearing processes and refuse any new launches.
+    pub fn stop_code_plugins(&self) {
+        self.code_plugins.host().shutdown_all();
     }
 
     /// A direct remote listener accepts the machine bearer only from an accepted loopback peer.
@@ -1982,6 +1990,13 @@ pub fn app(state: AppState) -> Router {
         // (path-prefix scheme, maintainer's pick), sharing the default routes' logic.
         .route("/stores", get(list_stores).post(add_store))
         .route("/providers", get(list_providers))
+        .route("/plugins", get(routes::code_plugins::list))
+        .route("/plugins/{id}/trust", post(routes::code_plugins::trust))
+        .route("/plugins/{id}/verify", post(routes::code_plugins::verify))
+        .route(
+            "/plugins/{id}/reset-circuit",
+            post(routes::code_plugins::reset_circuit),
+        )
         .route(
             "/providers/{connection_id}/webhook",
             get(github_webhooks::setup_instructions).put(github_webhooks::configure),

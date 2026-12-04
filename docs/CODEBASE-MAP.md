@@ -186,6 +186,10 @@ The numbered requirements docs (source of truth for behavior; status in
 - [03-indexing-and-query.md](03-indexing-and-query.md) — Indexing & Query
 - [04-core-server-cli.md](04-core-server-cli.md) — Core, Server & CLI
 - [05-ai-tool-plugins.md](05-ai-tool-plugins.md) — AI-Tool Plugin Interface
+  - `crates/hotsheet-server/src/code_plugins.rs` owns the shared first-party host.
+    `routes/code_plugins.rs` serves local status, trust, verify and circuit reset.
+    `hotsheet-plugin-host/src/host.rs` reports lifecycle changes through the
+    server’s existing change cursor (HS2-2RZVFF).
   - `hotsheet-cli ai-tools --compatibility --json` inventories bundled capabilities and local CLI release evidence in `crates/hotsheet-cli/src/dispatch/ai_tool_compatibility.rs` (HS2-PMWY37).
 - [06-clients.md](06-clients.md) — Clients
 - [07-migration.md](07-migration.md) — Migration — PGLite → Git Repos
