@@ -380,6 +380,7 @@ export const demoCatalog: DemoCategory[] = [
       cataloged('hs1-migration-dialog', ['value-table']),
       cataloged('hs1-migration-banner', ['shell-banner']),
       cataloged('codex-hooks-notice-banner', ['shell-banner']),
+      cataloged('codex-instruction-budget-banner', ['shell-banner']),
       cataloged('shell-banner', ['list', 'state-banner']),
       cataloged('project-setup-warning-banner', ['shell-banner']),
       cataloged('remote-approval-reminder-banner', ['shell-banner']),

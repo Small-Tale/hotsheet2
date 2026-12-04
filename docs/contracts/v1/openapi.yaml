@@ -38839,6 +38839,23 @@ components:
           required:
             - kind
             - path
+            - value
+            - needed
+          properties:
+            kind:
+              const: codex_instruction_budget_low
+            path:
+              type: string
+            value:
+              type: integer
+            needed:
+              type: integer
+              minimum: 0
+          additionalProperties: false
+        - type: object
+          required:
+            - kind
+            - path
             - section
             - installed_version
             - bundled_version

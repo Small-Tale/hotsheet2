@@ -44,6 +44,7 @@ import {
   projectScopedServerPath,
   projectServerPlan,
   projectSessionRegistry,
+  type ProjectSetupRefreshResult,
   proxyProjectRequest,
   reconcileHs1Registrations,
   reconcileSelectedServerBuild,
@@ -366,6 +367,37 @@ describe('project setup compatibility', () => {
         Promise.reject(new Error('plain failure')),
       ),
     ).toEqual({ warning: 'plain failure' });
+  });
+  it('carries a low Codex instruction budget and ignores malformed ones (HS2-XQPB6Q)', () => {
+    const low = { kind: 'codex_instruction_budget_low', path: '.codex/config.toml', value: 40000, needed: 59768 };
+    expect(setupRefreshNotices({ set_up: [{ tool: 'Codex', notices: [low] }], removed: [] })).toEqual({
+      codexInstructionBudgetLow: { path: '.codex/config.toml', value: 40000, needed: 59768 },
+    });
+    expect(
+      setupRefreshNotices({
+        set_up: [
+          {
+            notices: [
+              { ...low, path: ' ' },
+              { ...low, value: '40000' },
+              { ...low, needed: 1.5 },
+              { kind: 'codex_instruction_budget_low', path: '.codex/config.toml', value: 40000 },
+            ],
+          },
+        ],
+      }),
+    ).toEqual({});
+  });
+  it('keeps a low Codex instruction budget for delivery after a failed open (HS2-XQPB6Q)', async () => {
+    const pending = new Map<string, ProjectSetupRefreshResult>();
+    const notice = { codexInstructionBudgetLow: { path: '.codex/config.toml', value: 40000, needed: 59768 } };
+    await expect(
+      deliverProjectSetupNotice('/work/code', notice, () => Promise.reject(new Error('open failed')), pending),
+    ).rejects.toThrow('open failed');
+    expect(pending.get('/work/code')).toEqual(notice);
+    const opened = await deliverProjectSetupNotice('/work/code', {}, (result) => Promise.resolve(result), pending);
+    expect(opened).toEqual(notice);
+    expect(pending.has('/work/code')).toBe(false);
   });
   it('carries changed-hook notices separately from failures and ignores no-op or unrelated notices (HS2-4AR09Z)', async () => {
     const changed = {

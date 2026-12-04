@@ -35,6 +35,8 @@ export interface Project {
   bundledGuidanceBlocked?: { path: string; section: string; installedVersion: number; bundledVersion: number }[];
   /** Changed Codex hooks require a new trust review (HS2-4AR09Z). */
   codexHooksChanged?: string;
+  /** The user's own Codex instruction budget truncates this project's instructions (HS2-XQPB6Q). */
+  codexInstructionBudgetLow?: { path: string; value: number; needed: number };
   /** The shared machine server differs from this host's selected build; dismissible info (HS2-46BKH7). */
   serverBuildNotice?: string;
   /** The user dismissed that notice for this open; the next open re-evaluates it (HS2-46BKH7). */

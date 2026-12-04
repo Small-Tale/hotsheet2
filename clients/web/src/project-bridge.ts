@@ -87,6 +87,11 @@ export interface ProjectSession {
   /** Codex hook bytes changed; the user must review them in this checkout (HS2-4AR09Z). */
   codexHooksChanged?: string;
   /**
+   * The user's own Codex instruction budget is below what this project's instructions need, so Codex
+   * cuts off their end (HS2-TJQFNS, HS2-XQPB6Q).
+   */
+  codexInstructionBudgetLow?: { path: string; value: number; needed: number };
+  /**
    * The running machine server is not the build this pinned host selected and could not be
    * restarted yet (HS2-46BKH7). The project is fully usable through the running server.
    */
@@ -506,6 +511,7 @@ function sessionForRoot(root: string): SessionTarget | undefined {
 export interface ProjectSetupRefreshResult {
   warning?: string;
   codexHooksChanged?: string;
+  codexInstructionBudgetLow?: { path: string; value: number; needed: number };
   bundledGuidanceBlocked?: { path: string; section: string; installedVersion: number; bundledVersion: number }[];
 }
 
@@ -526,6 +532,22 @@ export function setupRefreshNotices(report: unknown): ProjectSetupRefreshResult 
         notice.path.trim()
       )
         result.codexHooksChanged = notice.path;
+      if (
+        notice &&
+        typeof notice === 'object' &&
+        'kind' in notice &&
+        notice.kind === 'codex_instruction_budget_low' &&
+        'path' in notice &&
+        typeof notice.path === 'string' &&
+        notice.path.trim() &&
+        'value' in notice &&
+        typeof notice.value === 'number' &&
+        Number.isSafeInteger(notice.value) &&
+        'needed' in notice &&
+        typeof notice.needed === 'number' &&
+        Number.isSafeInteger(notice.needed)
+      )
+        result.codexInstructionBudgetLow = { path: notice.path, value: notice.value, needed: notice.needed };
       if (
         notice &&
         typeof notice === 'object' &&
@@ -561,7 +583,12 @@ export async function deliverProjectSetupNotice<T>(
   pending: Map<string, ProjectSetupRefreshResult> = ((process as ProjectBridgeProcess).__hotsheetPendingHookNotices ??=
     new Map<string, ProjectSetupRefreshResult>()),
 ): Promise<T> {
-  if (result.codexHooksChanged || result.warning || result.bundledGuidanceBlocked?.length)
+  if (
+    result.codexHooksChanged ||
+    result.codexInstructionBudgetLow ||
+    result.warning ||
+    result.bundledGuidanceBlocked?.length
+  )
     pending.set(root, { ...pending.get(root), ...result });
   const notice = pending.get(root);
   const opened = await open({ ...notice, ...result });
@@ -1905,6 +1932,9 @@ async function openPreparedLocalProject(
       ? { bundledGuidanceBlocked: setupResult.bundledGuidanceBlocked }
       : {}),
     ...(setupResult.codexHooksChanged ? { codexHooksChanged: setupResult.codexHooksChanged } : {}),
+    ...(setupResult.codexInstructionBudgetLow
+      ? { codexInstructionBudgetLow: setupResult.codexInstructionBudgetLow }
+      : {}),
     ...(serverBuildNotice ? { serverBuildNotice } : {}),
     needsTicketSetup: opened.checkout.sources.length === 0,
     needsHs1Migration: hs1DataPresent && !imported,

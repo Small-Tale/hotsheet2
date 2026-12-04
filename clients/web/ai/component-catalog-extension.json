@@ -501,6 +501,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "codex-instruction-budget-banner",
+      "name": "CodexInstructionBudgetBanner",
+      "kind": "component",
+      "purpose": "The user's own Codex instruction budget is below what this project's instructions need; raise or remove it, or dismiss the notice.",
+      "useWhen": [
+        "Hot Sheet needs to tell the user that their own Codex instruction budget cuts off this project's instructions."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific CodexInstructionBudgetBanner behavior."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/codex-instruction-budget-banner.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "command-group-dialog",
       "name": "CommandGroupDialog",
       "kind": "component",

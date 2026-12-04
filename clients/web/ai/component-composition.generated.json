@@ -1506,6 +1506,70 @@
       }
     },
     {
+      "key": "hotsheet-web:codex-instruction-budget-banner",
+      "package": "hotsheet-web",
+      "id": "codex-instruction-budget-banner",
+      "name": "CodexInstructionBudgetBanner",
+      "kind": "component",
+      "purpose": "The user's own Codex instruction budget is below what this project's instructions need; raise or remove it, or dismiss the notice.",
+      "publicExports": [
+        {
+          "name": "CodexInstructionBudgetBanner"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/codex-instruction-budget-banner.tsx"
+      ],
+      "source": "src/components/codex-instruction-budget-banner.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/codex-instruction-budget-banner.tsx",
+        "composition": "src/components/codex-instruction-budget-banner.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:command-group-dialog",
       "package": "hotsheet-web",
       "id": "command-group-dialog",

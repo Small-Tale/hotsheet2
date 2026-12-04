@@ -52,10 +52,16 @@ test('insets every application banner consistently (HS2-YCB15Z)', async ({ page 
     openExtras: {
       setupWarning: 'Synthetic setup warning for the banner layout test.',
       codexHooksChanged: '.codex/hooks.json',
+      codexInstructionBudgetLow: { path: '.codex/config.toml', value: 40000, needed: 59768 },
       compatibility: sourceStale,
     },
   });
-  for (const component of ['project-setup-warning-banner', 'codex-hooks-notice-banner', 'source-stale-notice-banner'])
+  for (const component of [
+    'project-setup-warning-banner',
+    'codex-hooks-notice-banner',
+    'codex-instruction-budget-banner',
+    'source-stale-notice-banner',
+  ])
     await expect(page.locator(`[data-component="${component}"]`)).toBeVisible();
   for (const [label, width] of [
     ['wide', 1280],
@@ -69,7 +75,12 @@ test('insets every application banner consistently (HS2-YCB15Z)', async ({ page 
     expect(
       banners.map((banner) => banner.component),
       label,
-    ).toEqual(['project-setup-warning-banner', 'codex-hooks-notice-banner', 'source-stale-notice-banner']);
+    ).toEqual([
+      'project-setup-warning-banner',
+      'codex-hooks-notice-banner',
+      'codex-instruction-budget-banner',
+      'source-stale-notice-banner',
+    ]);
     for (const banner of banners) {
       // 8px from the slot's sides and top, 8px between (HS2-GXJTSE).
       expect(banner.left, `${label} ${banner.component} left inset`).toBe(8);

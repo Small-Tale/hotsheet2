@@ -17,6 +17,7 @@ import {
 import { AppError } from '../components/app-error';
 import { ClientUpdateNoticeBanner } from '../components/client-update-notice-banner';
 import { CodexHooksNoticeBanner } from '../components/codex-hooks-notice-banner';
+import { CodexInstructionBudgetBanner } from '../components/codex-instruction-budget-banner';
 import { ProjectSetupWarningBanner } from '../components/project-setup-warning-banner';
 import { RemoteApprovalReminderBanner } from '../components/remote-approval-reminder-banner';
 import { RemoteProjectPlaceholder } from '../components/remote-project-placeholder';
@@ -91,6 +92,15 @@ export function CodexHooksNoticeBannerDemo() {
   return (
     <CatalogExample label="Default">
       <CodexHooksNoticeBanner path=".codex/hooks.json" />
+    </CatalogExample>
+  );
+}
+
+/** A user's own Codex instruction budget below what the project's instructions need (HS2-XQPB6Q). */
+export function CodexInstructionBudgetBannerDemo() {
+  return (
+    <CatalogExample label="Budget Below Instructions">
+      <CodexInstructionBudgetBanner notice={{ path: '.codex/config.toml', value: 40000, needed: 59768 }} />
     </CatalogExample>
   );
 }
@@ -309,6 +319,7 @@ export const demoModule: DemoModule = {
     'floating-toolbar': { catalogExamples: true, Demo: FloatingToolbarDemo },
     'tab-bar-item': { catalogExamples: true, Demo: AppTabDemo },
     'codex-hooks-notice-banner': { catalogExamples: true, Demo: CodexHooksNoticeBannerDemo },
+    'codex-instruction-budget-banner': { catalogExamples: true, Demo: CodexInstructionBudgetBannerDemo },
     'shell-banner': { catalogExamples: true, Demo: ShellBannerDemo },
     'project-setup-warning-banner': { catalogExamples: true, Demo: ProjectSetupWarningBannerDemo },
     'remote-project-placeholder': { catalogExamples: true, Demo: RemoteProjectPlaceholderDemo },

@@ -4389,6 +4389,46 @@ test('explains changed Codex hooks without a setup-failure warning and dismisses
   await expect(page.locator('[data-component="codex-hooks-notice-banner"]')).toHaveCount(0);
 });
 
+test('explains a too-small Codex instruction budget and dismisses it per project (HS2-XQPB6Q)', async ({ page }) => {
+  await mockProject(page);
+  let low = true;
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        ...project,
+        ...(low ? { codexInstructionBudgetLow: { path: '.codex/config.toml', value: 40000, needed: 59768 } } : {}),
+      },
+    }),
+  );
+  for (const width of [1280, 900, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    // The medium width also checks the dark scheme.
+    await page.emulateMedia({ colorScheme: width === 900 ? 'dark' : 'light' });
+    await page.goto('/');
+    if (width === 1280) await openMockedProject(page);
+    const banner = page.locator('[data-component="codex-instruction-budget-banner"]');
+    await expect(banner).toContainText('Codex Cuts Off Project Instructions');
+    await expect(banner).toContainText('at most 40,000 bytes');
+    await expect(banner).toContainText('project_doc_max_bytes in .codex/config.toml');
+    await expect(banner).toContainText('need 59,768 bytes');
+    await expect(page.locator('[data-component="project-setup-warning-banner"]')).toHaveCount(0);
+    await expect(page.getByText('Use real project tickets').first()).toBeVisible();
+    const bounds = await banner.boundingBox();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: test.info().outputPath(`codex-instruction-budget-${width}.png`) });
+    await banner.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(page.getByText('Use real project tickets').first()).toBeVisible();
+  }
+  low = false;
+  await page.reload();
+  await expect(page.getByText('Use real project tickets').first()).toBeVisible();
+  await expect(page.locator('[data-component="codex-instruction-budget-banner"]')).toHaveCount(0);
+});
+
 test('clears a failed project-open error when retrying successfully', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockProject(page);

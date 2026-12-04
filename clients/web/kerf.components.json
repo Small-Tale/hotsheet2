@@ -8251,6 +8251,73 @@
       }
     },
     {
+      "id": "codex-instruction-budget-banner",
+      "name": "CodexInstructionBudgetBanner",
+      "kind": "component",
+      "purpose": "The user's own Codex instruction budget is below what this project's instructions need; raise or remove it, or dismiss the notice.",
+      "source": "src/components/codex-instruction-budget-banner.tsx",
+      "publicExports": [
+        {
+          "name": "CodexInstructionBudgetBanner"
+        }
+      ],
+      "sourceLinks": ["src/components/codex-instruction-budget-banner.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/codex-instruction-budget-banner.tsx",
+        "composition": "src/components/codex-instruction-budget-banner.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "Hot Sheet needs to tell the user that their own Codex instruction budget cuts off this project's instructions."
+        ],
+        "avoidWhen": [
+          "The interaction does not need Hot Sheet's domain-specific CodexInstructionBudgetBanner behavior."
+        ],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "shell-banner",
       "name": "ShellBanner",
       "kind": "component",

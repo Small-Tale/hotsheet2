@@ -26,6 +26,7 @@ import {
 import { type AppShellMobileView, type AppShellProps } from '../components/app-shell';
 import { ClientUpdateNoticeBanner } from '../components/client-update-notice-banner';
 import { CodexHooksNoticeBanner } from '../components/codex-hooks-notice-banner';
+import { CodexInstructionBudgetBanner } from '../components/codex-instruction-budget-banner';
 import type { CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
 import { corruptTicketKey } from '../components/corrupt-ticket-row';
 import { GroupRegistrySyncBanner } from '../components/group-registry-sync-banner';
@@ -950,6 +951,9 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             )}
             {current.setupWarning && <ProjectSetupWarningBanner detail={current.setupWarning} />}
             {current.codexHooksChanged && <CodexHooksNoticeBanner path={current.codexHooksChanged} />}
+            {current.codexInstructionBudgetLow && (
+              <CodexInstructionBudgetBanner notice={current.codexInstructionBudgetLow} />
+            )}
             {showsStaleSourceNotice(current.compatibility) && <SourceStaleNoticeBanner />}
             {showsClientUpdateNotice() && <ClientUpdateNoticeBanner />}
             {(() => {

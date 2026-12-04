@@ -6533,6 +6533,21 @@ review instructions if a partial setup changed hooks. Failed opens retain that w
 until it can be delivered. See
 [05](05-ai-tool-plugins.md) §5.7 for the shared CLI/server report and trust boundary.
 
+### Codex instruction budget notice (HS2-XQPB6Q)
+
+When the user's own `project_doc_max_bytes` in Codex's config is below the instruction bytes this
+project needs ([05](05-ai-tool-plugins.md), HS2-TJQFNS), setup reports
+`codex_instruction_budget_low`. The project-open bridge carries it as `codexInstructionBudgetLow`
+(`path`, `value`, `needed`); a malformed notice is ignored.
+
+- **Banner.** `CodexInstructionBudgetBanner` is a warning shell banner titled **Codex Cuts Off Project
+  Instructions**. It names the value, its file and the bytes needed, and says to raise the value or
+  remove it so Hot Sheet manages it. It sits after the Codex hooks banner and has no application CSS.
+- **Dismiss.** Dismiss clears that project's notice for this open. The next open shows it again while the
+  value is still too small, and not once it is large enough or removed.
+- **Delivery.** Like the hooks notice, a failed server/open step keeps the undelivered notice for the
+  retry.
+
 ## 6.12 Feature areas: App Settings › Features (HS2-3GJZGG)
 
 **Status: shipped.** A person can turn each non-core part of Hot Sheet on or off.
