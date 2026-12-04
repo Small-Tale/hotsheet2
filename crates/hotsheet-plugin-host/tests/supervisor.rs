@@ -287,12 +287,21 @@ fn hs2_xy0vtn_the_plugin_sees_only_allowlisted_environment() {
         env.names
             .contains(&"HOTSHEET_PROVIDER_RATE_LIMIT_HOME".to_string())
     );
+    // HS2-FT4M8G: exercise the real child's environment in both host builds.
+    let profile_destination = "LLVM_PROFILE_FILE";
+    let expects_profile_destination =
+        cfg!(coverage) && std::env::var_os(profile_destination).is_some();
+    assert_eq!(
+        env.names.iter().any(|name| name == profile_destination),
+        expects_profile_destination
+    );
     for name in &env.names {
         assert!(
             ALLOWED_ENV.contains(&name.as_str())
                 || name.starts_with("LC_")
                 || name.starts_with("HOTSHEET_PLUGIN_")
                 || name == "HOTSHEET_PROVIDER_RATE_LIMIT_HOME"
+                || (expects_profile_destination && name == profile_destination)
                 // HS2-2Y677N: a coverage-instrumented plugin's own profiler runtime sets
                 // this at startup; the host never passes it.
                 || name == "__LLVM_PROFILE_RT_INIT_ONCE",
@@ -306,6 +315,7 @@ fn hs2_xy0vtn_the_plugin_sees_only_allowlisted_environment() {
         f.home.join("plugin-data").join(ID).is_dir(),
         "data dir created"
     );
+    host.shutdown_all();
 }
 
 #[test]

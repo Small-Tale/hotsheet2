@@ -8,6 +8,9 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)"] }
+
 # A test and verification plugin that answers the `diagnostics` capability over both
 # transports, with fault injection for the supervisor's lifecycle tests (HS2-XY0VTN).
 [[bin]]

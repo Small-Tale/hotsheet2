@@ -638,8 +638,13 @@ impl PluginHost {
         let data_dir = self.config.home.join(PLUGIN_DATA_DIR).join(&slot.id);
         let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
             .filter(|(name, _)| {
-                name.to_str()
-                    .is_some_and(|name| ALLOWED_ENV.contains(&name) || name.starts_with("LC_"))
+                name.to_str().is_some_and(|name| {
+                    ALLOWED_ENV.contains(&name)
+                        || name.starts_with("LC_")
+                        // HS2-FT4M8G: coverage children must write to the collection
+                        // directory instead of leaving a profile in their data directory.
+                        || (cfg!(coverage) && name == "LLVM_PROFILE_FILE")
+                })
             })
             .collect();
         env.push(("HOTSHEET_PLUGIN_ID".into(), slot.id.clone().into()));

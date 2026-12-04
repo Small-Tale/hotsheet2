@@ -201,6 +201,8 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
     `HOTSHEET_PLUGIN_DATA_DIR` variable, plus the host-owned
     `HOTSHEET_PROVIDER_RATE_LIMIT_HOME` path used only by first-party GitHub cooldowns
     (HS2-4EHXXD);
+  - a coverage-instrumented host also preserves `LLVM_PROFILE_FILE` when set, so
+    instrumented child profiles reach the test collector (HS2-FT4M8G);
   - on Windows the process is placed in a Job Object, and on Unix in its own
     process group.
 - **One process per plugin per host process.** The CLI and server each run their own
