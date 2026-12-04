@@ -1126,6 +1126,7 @@ async fn try_command_providers(
         let delivered = permissions::send_scheduled_drive_turn(
             state,
             permissions::ScheduledDriveTurn {
+                retire_created: target.occurrence_date.is_some(),
                 checkout: target.reference.to_owned(),
                 project: target.project.to_owned(),
                 source: source.clone(),
@@ -1856,6 +1857,8 @@ mod tests {
 
     #[derive(Default, Clone)]
     struct ScheduledFakeDrive {
+        temporary_root: Option<std::path::PathBuf>,
+        temporary_paths: Arc<Mutex<Vec<std::path::PathBuf>>>,
         preparations: Arc<Mutex<Vec<PreparationRecord>>>,
         turns: Arc<Mutex<Vec<String>>>,
         before_prepare: Option<fn(&FsStore, &str)>,
@@ -1867,6 +1870,7 @@ mod tests {
     }
 
     struct ScheduledPreparedDrive {
+        _temporary: Option<tempfile::TempDir>,
         tool: String,
         turns: Arc<Mutex<Vec<String>>>,
         fail_turn_once: Arc<AtomicBool>,
@@ -1896,7 +1900,17 @@ mod tests {
             {
                 return Err("synthetic provider unavailable".into());
             }
+            let temporary = self.temporary_root.as_ref().map(|root| {
+                let guard = tempfile::tempdir_in(root).unwrap();
+                std::fs::write(guard.path().join("synthetic-shim"), "synthetic").unwrap();
+                self.temporary_paths
+                    .lock()
+                    .unwrap()
+                    .push(guard.path().to_path_buf());
+                guard
+            });
             Ok(Arc::new(ScheduledPreparedDrive {
+                _temporary: temporary,
                 tool: request.tool,
                 turns: self.turns.clone(),
                 fail_turn_once: self.fail_turn_once.clone(),
@@ -1947,6 +1961,144 @@ mod tests {
                 session_cost_usd: None,
             })
         }
+    }
+
+    #[tokio::test]
+    async fn hs2_n7g94f_completed_scheduled_connections_drop_launch_guards() {
+        for outcome in ["success", "failed", "transport"] {
+            let (root, state, checkout, settings, store) = fixture();
+            let backend = ScheduledFakeDrive {
+                temporary_root: Some(root.path().to_path_buf()),
+                ..Default::default()
+            };
+            backend
+                .fail_turn_once
+                .store(outcome == "failed", Ordering::SeqCst);
+            backend
+                .lose_turn_once
+                .store(outcome == "transport", Ordering::SeqCst);
+            let state = with_scheduled_backend(state, backend.clone());
+            let mut changes = state.events.subscribe();
+            due_ticket(&state, &checkout, &settings, ScheduleAction::NewAiSession);
+            deliver_pending(&state, &checkout).await.unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                loop {
+                    let item = records(&settings).unwrap().remove(0).history.remove(0);
+                    if item.turn_completed == Some(true)
+                        || matches!(
+                            item.outcome,
+                            OccurrenceOutcome::DeliveryFailed
+                                | OccurrenceOutcome::DeliveryUncertain
+                        )
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            assert!(
+                state.client_drives.list().is_empty(),
+                "{outcome}: connection retained"
+            );
+            assert!(
+                ops::query(&store, &TicketQuery::default()).unwrap()[0]
+                    .claimed_by
+                    .is_none()
+            );
+            let paths = backend.temporary_paths.lock().unwrap();
+            assert_eq!(paths.len(), 1);
+            assert!(!paths[0].exists(), "{outcome}: launch guard retained");
+            let mut drive_updates = 0;
+            while let Ok(event) = changes.try_recv() {
+                if event.kind == "drive_updated" {
+                    drive_updates += 1;
+                }
+            }
+            assert_eq!(
+                drive_updates, 3,
+                "create, turn start and removal invalidations"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn hs2_n7g94f_rejected_new_launch_drops_guards_without_retiring_reused_connections() {
+        let (root, state, checkout, _settings, store) = fixture();
+        let backend = ScheduledFakeDrive {
+            temporary_root: Some(root.path().to_path_buf()),
+            ..Default::default()
+        };
+        let state = with_scheduled_backend(state, backend.clone());
+        let request = |id: &str, retire_created, content: &str| permissions::ScheduledDriveTurn {
+            retire_created,
+            checkout: checkout.clone(),
+            project: state.checkout_registry.resolve(&checkout).unwrap().root,
+            source: multistore::store_url_id(&store),
+            connection_id: id.into(),
+            session_id: None,
+            tool: "codex".into(),
+            model: None,
+            effort: None,
+            permission_mode: None,
+            content: content.into(),
+        };
+        assert!(
+            permissions::send_scheduled_drive_turn(&state, request("rejected", true, ""))
+                .await
+                .is_err()
+        );
+        assert!(state.client_drives.list().is_empty());
+        assert!(!backend.temporary_paths.lock().unwrap()[0].exists());
+        permissions::send_scheduled_drive_turn(&state, request("user-session", false, "synthetic"))
+            .await
+            .unwrap()
+            .await
+            .unwrap();
+        assert!(
+            permissions::send_scheduled_drive_turn(&state, request("user-session", true, ""))
+                .await
+                .is_err()
+        );
+        assert!(state.client_drives.get("user-session").is_ok());
+        assert!(backend.temporary_paths.lock().unwrap()[1].exists());
+    }
+
+    #[tokio::test]
+    async fn hs2_n7g94f_store_loss_before_turn_spawn_releases_prepared_resources() {
+        let (root, state, checkout, _settings, store) = fixture();
+        let backend = ScheduledFakeDrive {
+            temporary_root: Some(root.path().to_path_buf()),
+            before_prepare: Some(|store, _| {
+                std::fs::rename(store.root(), store.root().with_extension("unavailable")).unwrap();
+            }),
+            ..Default::default()
+        };
+        let state = with_scheduled_backend(state, backend.clone());
+        let result = permissions::send_scheduled_drive_turn(
+            &state,
+            permissions::ScheduledDriveTurn {
+                retire_created: true,
+                checkout: checkout.clone(),
+                project: state.checkout_registry.resolve(&checkout).unwrap().root,
+                source: multistore::store_url_id(&store),
+                connection_id: "synthetic-lost-store".into(),
+                session_id: None,
+                tool: "codex".into(),
+                model: None,
+                effort: None,
+                permission_mode: None,
+                content: "synthetic".into(),
+            },
+        )
+        .await;
+        assert!(result.is_err());
+        assert!(state.client_drives.list().is_empty());
+        assert!(backend.turns.lock().unwrap().is_empty());
+        let paths = backend.temporary_paths.lock().unwrap();
+        assert_eq!(paths.len(), 1);
+        assert!(!paths[0].exists());
     }
 
     fn with_scheduled_backend(state: AppState, backend: ScheduledFakeDrive) -> AppState {
@@ -2082,13 +2234,25 @@ mod tests {
                 ticket.id.to_string().to_ascii_lowercase()
             ),
         );
-        assert_eq!(ticket.claimed_by.as_deref(), Some(expected_worker.as_str()));
         {
             let preparations = backend.preparations.lock().unwrap();
             assert_eq!(preparations.len(), 1);
             assert_eq!(preparations[0].0, "codex");
             assert_eq!(preparations[0].3.as_deref(), Some(expected_worker.as_str()));
         }
+        // HS2-N7G94F: the exact launch claim is recorded above; completion releases it.
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while records(&settings).unwrap()[0].history[0].turn_completed != Some(true) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            ops::query(&store, &TicketQuery::default()).unwrap()[0]
+                .claimed_by
+                .is_none()
+        );
         deliver_pending(&state, &checkout).await.unwrap();
         assert_eq!(backend.preparations.lock().unwrap().len(), 1);
         assert_eq!(
@@ -2143,14 +2307,18 @@ mod tests {
 
     #[tokio::test]
     async fn hs2_mb3bqe_reuse_waits_for_claim_then_uses_compatible_idle_session() {
-        let (_root, state, checkout, settings, store) = fixture();
-        let backend = ScheduledFakeDrive::default();
+        let (root, state, checkout, settings, store) = fixture();
+        let backend = ScheduledFakeDrive {
+            temporary_root: Some(root.path().to_path_buf()),
+            ..Default::default()
+        };
         let state = with_scheduled_backend(state, backend.clone());
         let source = multistore::store_url_id(&store);
         std::mem::drop(
             permissions::send_scheduled_drive_turn(
                 &state,
                 permissions::ScheduledDriveTurn {
+                    retire_created: false,
                     checkout: checkout.clone(),
                     project: state.checkout_registry.resolve(&checkout).unwrap().root,
                     source: source.clone(),
@@ -2236,6 +2404,23 @@ mod tests {
         assert_eq!(
             ticket.claimed_by.as_deref(),
             Some(hotsheet_aitools::session_worker_id("codex", "existing-session").as_str())
+        );
+        // HS2-N7G94F: a reused user connection still owns its reusable launch resources.
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while state.client_drives.get("existing-session").unwrap().busy {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(state.client_drives.list().len(), 1);
+        assert!(
+            backend
+                .temporary_paths
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|path| path.exists())
         );
     }
 
@@ -2511,7 +2696,7 @@ mod tests {
         assert_safe_limit_note(&store, limit);
     }
 
-    fn assert_backup_claim(store: &FsStore, backend: &ScheduledFakeDrive) {
+    fn assert_backup_claim(store: &FsStore, backend: &ScheduledFakeDrive, scheduled: bool) {
         let tickets = ops::query(store, &TicketQuery::default()).unwrap();
         assert_eq!(tickets.len(), 1);
         let ticket = &tickets[0];
@@ -2521,9 +2706,18 @@ mod tests {
         assert_eq!(backup.1.as_deref(), Some("backup-model"));
         assert_eq!(backup.2.as_deref(), Some("medium"));
         assert_eq!(backup.4.as_deref(), Some("ask"));
-        assert_eq!(backup.3, ticket.claimed_by);
+        let kind = if scheduled { "scheduled" } else { "command" };
+        let connection = format!(
+            "hotsheet-{kind}-{}-claude",
+            ticket.id.to_string().to_ascii_lowercase()
+        );
+        let expected = hotsheet_aitools::session_worker_id("claude", &connection);
+        assert_eq!(backup.3.as_deref(), Some(expected.as_str()));
+        if !scheduled || ticket.claimed_by.is_some() {
+            assert_eq!(backup.3, ticket.claimed_by);
+        }
         if preparations.len() == 2 {
-            assert_ne!(preparations[0].3, ticket.claimed_by);
+            assert_ne!(preparations[0].3, backup.3);
         }
         assert!(
             backend
@@ -2770,7 +2964,7 @@ mod tests {
             })
             .await
             .expect(scenario);
-            assert_backup_claim(&store, &backend);
+            assert_backup_claim(&store, &backend, true);
             assert_eq!(
                 backend.turns.lock().unwrap().len(),
                 if scenario == "refusal" { 2 } else { 1 }
@@ -2834,7 +3028,7 @@ mod tests {
             .await
             .unwrap();
             wait_for_turns(&backend, if refused { 2 } else { 1 }).await;
-            assert_backup_claim(&store, &backend);
+            assert_backup_claim(&store, &backend, false);
         }
     }
 
@@ -2910,7 +3104,7 @@ mod tests {
         let item = &records(&settings).unwrap()[0].history[0];
         assert_eq!(item.outcome, OccurrenceOutcome::Delivered);
         assert_eq!(item.delivery_tool.as_deref(), Some("claude"));
-        assert_backup_claim(&store, &backend);
+        assert_backup_claim(&store, &backend, true);
         state
             .client_drives
             .finish_turn(&busy, &Err("synthetic reservation ended".into()));

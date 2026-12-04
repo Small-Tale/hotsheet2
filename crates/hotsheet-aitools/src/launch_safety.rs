@@ -89,9 +89,7 @@ pub struct ShimDir {
 impl ShimDir {
     /// Create the shim dir with an executable `hotsheet` that execs `hotsheet_cli`.
     pub fn create(hotsheet_cli: &Path) -> Result<Self> {
-        let dir = tempfile::Builder::new()
-            .prefix("hs2-shim-")
-            .tempdir()
+        let dir = crate::temporary::directory("hs2-shim-")
             .context("creating the launch-safety shim dir")?;
         write_shim(dir.path(), hotsheet_cli)?;
         Ok(Self { dir })
@@ -144,17 +142,18 @@ const UNOWNED_MCP_CONFIG_AGE: std::time::Duration =
     std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
 #[cfg(unix)]
-fn process_alive(pid: u32) -> bool {
+pub(crate) fn process_alive(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
-        return false;
+        return true;
     };
     // SAFETY: signal 0 only checks that the process exists; no signal is delivered.
     let signalled = unsafe { libc::kill(pid, 0) == 0 };
-    signalled || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    // Only ESRCH proves absence; permission and unexpected probe failures keep resources.
+    signalled || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
 #[cfg(not(unix))]
-fn process_alive(_pid: u32) -> bool {
+pub(crate) fn process_alive(_pid: u32) -> bool {
     // Without a cheap liveness probe, keep every owned config.
     true
 }

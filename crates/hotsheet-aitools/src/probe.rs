@@ -332,9 +332,7 @@ pub fn in_flight_probes() -> usize {
 /// directory is removed when the returned guard drops, taking anything a probe wrote
 /// with it, and no other user can have prepared it.
 pub fn probe_workspace() -> std::io::Result<tempfile::TempDir> {
-    tempfile::Builder::new()
-        .prefix("hotsheet-ai-probe-")
-        .tempdir()
+    crate::temporary::directory("hotsheet-ai-probe-")
 }
 
 /// Run `command` to completion within [`probe_timeout`], capturing stdout and stderr.

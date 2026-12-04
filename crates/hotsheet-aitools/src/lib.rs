@@ -53,6 +53,7 @@ pub mod session_push;
 pub mod spawn;
 pub mod structured_failure;
 pub mod system;
+mod temporary;
 pub mod tool_progress;
 pub mod usage_resets;
 #[cfg(target_os = "macos")]

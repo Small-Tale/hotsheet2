@@ -416,10 +416,21 @@ impl ClientDriveManager {
 
     pub fn create_or_attach(
         &self,
-        mut request: PrepareDrive,
+        request: PrepareDrive,
         requested_id: Option<String>,
         session_id: Option<String>,
     ) -> Result<ClientConnectionInfo, ClientDriveError> {
+        self.create_or_attach_with_disposition(request, requested_id, session_id)
+            .map(|(info, _)| info)
+    }
+
+    /// Whether this call actually created the resource owner, rather than attaching to one.
+    pub(crate) fn create_or_attach_with_disposition(
+        &self,
+        mut request: PrepareDrive,
+        requested_id: Option<String>,
+        session_id: Option<String>,
+    ) -> Result<(ClientConnectionInfo, bool), ClientDriveError> {
         let id = requested_id.unwrap_or_else(|| {
             format!("ai-{}", ulid::Ulid::new().to_string().to_ascii_lowercase())
         });
@@ -447,7 +458,7 @@ impl ClientDriveManager {
                     "connection '{id}' belongs to another project, source, or tool"
                 )));
             }
-            return Ok(connection_info(&existing));
+            return Ok((connection_info(&existing), false));
         }
 
         // The drive's session worker id: its claims are released when the drive closes.
@@ -493,9 +504,21 @@ impl ClientDriveManager {
                 permission_mode,
             }),
         });
-        self.connections
-            .lock_or_recover()
-            .insert(id, connection.clone());
+        {
+            let mut connections = self.connections.lock_or_recover();
+            if let Some(existing) = connections.get(&id) {
+                if existing.tool != connection.tool
+                    || existing.project != connection.project
+                    || existing.source != connection.source
+                {
+                    return Err(ClientDriveError::Conflict(format!(
+                        "connection '{id}' belongs to another project, source, or tool"
+                    )));
+                }
+                return Ok((connection_info(existing), false));
+            }
+            connections.insert(id, connection.clone());
+        }
         // Best effort: without the ledger entry a restart falls back to lease expiry.
         if let Err(error) = self.update_catalog(|catalog| {
             catalog
@@ -518,7 +541,7 @@ impl ClientDriveManager {
                 return Err(error);
             }
         }
-        Ok(connection_info(&connection))
+        Ok((connection_info(&connection), true))
     }
 
     pub fn begin_turn(
@@ -664,9 +687,29 @@ impl ClientDriveManager {
         job: &ClientTurnJob,
         result: &Result<TurnDone, String>,
     ) -> Option<String> {
+        self.finish_turn_inner(job, result, false)
+    }
+
+    /// HS2-N7G94F: retire a scheduler-created connection while preserving its resumable
+    /// session. Fence new turns before dropping the registry's launch-resource owner.
+    pub(crate) fn finish_transient_turn(
+        &self,
+        job: &ClientTurnJob,
+        result: &Result<TurnDone, String>,
+    ) -> Option<String> {
+        self.finish_turn_inner(job, result, true)
+    }
+
+    fn finish_turn_inner(
+        &self,
+        job: &ClientTurnJob,
+        result: &Result<TurnDone, String>,
+        retire: bool,
+    ) -> Option<String> {
         let connection = &job.connection;
         let mut active_sessions = self.active_sessions.lock_or_recover();
         let mut state = connection.state.lock_or_recover();
+        state.closing |= retire;
         let ended = state.closing.then(|| connection.worker_id.clone());
         if let Some(worker) = &ended {
             self.forget_live_drive(worker);
@@ -695,6 +738,16 @@ impl ClientDriveManager {
                 connection.state.lock_or_recover().last_error = Some(error.to_string());
             }
         }
+        if retire {
+            // Never remove a replacement connection with the same caller-chosen id.
+            let mut connections = self.connections.lock_or_recover();
+            if connections
+                .get(&connection.id)
+                .is_some_and(|current| Arc::ptr_eq(current, connection))
+            {
+                connections.remove(&connection.id);
+            }
+        }
         ended
     }
 
@@ -702,6 +755,24 @@ impl ClientDriveManager {
     /// checkout. A busy drive is removed only after its interrupt signal is accepted; the
     /// running job retains its `Arc` so `finish_turn` can still release session ownership.
     pub fn close(&self, project: &str, id: &str) -> Result<DriveClosed, ClientDriveError> {
+        self.close_inner(project, id, true)
+    }
+
+    /// Refuse a concurrent turn rather than interrupting it during failed-launch cleanup.
+    pub(crate) fn close_idle(
+        &self,
+        project: &str,
+        id: &str,
+    ) -> Result<DriveClosed, ClientDriveError> {
+        self.close_inner(project, id, false)
+    }
+
+    fn close_inner(
+        &self,
+        project: &str,
+        id: &str,
+        interrupt_busy: bool,
+    ) -> Result<DriveClosed, ClientDriveError> {
         let mut connections = self.connections.lock_or_recover();
         let Some(connection) = connections.get(id).cloned() else {
             return Ok(DriveClosed::NotFound);
@@ -711,6 +782,11 @@ impl ClientDriveManager {
         }
         let mut state = connection.state.lock_or_recover();
         if state.busy {
+            if !interrupt_busy {
+                return Err(ClientDriveError::Conflict(format!(
+                    "connection '{id}' has a running turn"
+                )));
+            }
             if !connection.drive.supports_interrupt() {
                 return Err(ClientDriveError::Unsupported(format!(
                     "connection '{id}' cannot be closed while its turn is running"
@@ -1042,6 +1118,84 @@ pub enum ClientDriveError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_n7g94f_concurrent_preparations_report_only_one_created_owner() {
+        struct ConcurrentBackend(std::sync::Barrier);
+        impl ClientDriveBackend for ConcurrentBackend {
+            fn prepare(
+                &self,
+                request: PrepareDrive,
+            ) -> Result<Arc<dyn PreparedClientDrive>, String> {
+                self.0.wait();
+                Ok(Arc::new(StubDrive {
+                    tool: request.tool,
+                    supports_interrupt: true,
+                }))
+            }
+        }
+        let manager =
+            ClientDriveManager::new(Arc::new(ConcurrentBackend(std::sync::Barrier::new(2))));
+        let created = std::thread::scope(|scope| {
+            let run = || {
+                manager
+                    .create_or_attach_with_disposition(
+                        prepare("/project"),
+                        Some("same".into()),
+                        None,
+                    )
+                    .unwrap()
+                    .1
+            };
+            let first = scope.spawn(run);
+            let second = scope.spawn(run);
+            usize::from(first.join().unwrap()) + usize::from(second.join().unwrap())
+        });
+        assert_eq!(created, 1);
+        assert_eq!(manager.list().len(), 1);
+    }
+
+    #[test]
+    fn hs2_n7g94f_transient_finish_fences_the_connection_and_keeps_resume_metadata() {
+        let manager = manager(true);
+        let (_, created) = manager
+            .create_or_attach_with_disposition(prepare("/project"), Some("scheduled".into()), None)
+            .unwrap();
+        assert!(created);
+        let (_, attached) = manager
+            .create_or_attach_with_disposition(prepare("/project"), Some("scheduled".into()), None)
+            .unwrap();
+        assert!(!attached);
+        let job = manager.begin_turn("scheduled", None, None, None).unwrap();
+        assert!(matches!(
+            manager.close_idle("/project", "scheduled"),
+            Err(ClientDriveError::Conflict(_))
+        ));
+        let result = Ok(TurnDone {
+            reason: hotsheet_aitools::DoneReason::Completed,
+            session_id: Some("synthetic-session".into()),
+            session_cost_usd: Some(1.0),
+        });
+        assert_eq!(
+            manager.finish_transient_turn(&job, &result),
+            Some("fake-scheduled".into())
+        );
+        assert!(manager.get("scheduled").is_err());
+        assert!(manager.begin_turn("scheduled", None, None, None).is_err());
+        assert_eq!(manager.sessions("/project").len(), 1);
+        manager
+            .create_or_attach(
+                prepare("/project"),
+                Some("resumed".into()),
+                Some("synthetic-session".into()),
+            )
+            .unwrap();
+        let resumed = manager.begin_turn("resumed", None, None, None).unwrap();
+        assert_eq!(resumed.resume.as_deref(), Some("synthetic-session"));
+        assert_eq!(resumed.session_cost_baseline_usd, Some(1.0));
+        assert_eq!(manager.finish_turn(&resumed, &result), None);
+        assert!(manager.get("resumed").is_ok());
+    }
 
     struct StubBackend {
         supports_interrupt: bool,

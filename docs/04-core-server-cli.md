@@ -2065,6 +2065,16 @@ owner-less copies from older builds once they are a week old, so a host that exi
 dropping its launch cannot leave them behind indefinitely (HS2-3FCV2C). The safety primitives live in
 `crates/hotsheet-aitools/src/launch_safety.rs`.
 
+Launch shims and private probe workspaces similarly use owner-qualified names,
+`hs2-shim-<pid>-*` and `hotsheet-ai-probe-<pid>-*` (HS2-N7G94F). Their guards
+remove the directories on normal drop. Creating either kind sweeps recognized
+directories whose owner is known to have exited. Live/current owners, legacy or
+malformed names, and symlinks are kept. If process liveness cannot be established
+(including the non-Unix fallback), cleanup keeps the directory. This sweep does
+not infer ownership of old ownerless directories from their age. Scheduled
+occurrences release their newly created connection guards when the turn ends;
+reused user connections remain open (see §6 scheduled command delivery).
+
 **Project settings (core-owned; shared + local scopes — §4.9):**
 
 ```
