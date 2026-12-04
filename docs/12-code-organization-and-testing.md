@@ -32,63 +32,64 @@ help, invalid arguments and coordination setup/status with a 1 MiB entry-stack c
 on Unix and the native default entry stack on Windows. Native Windows verification
 requires an actual Windows target run of the daily `Platforms` workflow (HS2-WSE3FJ).
 
-A single Cargo workspace at the repo root, everything in one repo so a wire-type
-change regenerates client types and updates every client in one PR (no cross-repo
-drift).
+The primary Cargo workspace is at the repository root. The Tauri shell has
+its own workspace at `clients/web/src-tauri`. The clients share the versioned API
+contract at `docs/contracts/v1/openapi.yaml`. Wire changes update the contract
+and affected clients in the same change.
 
 ```
 hotsheet2/
-  Cargo.toml                      # workspace
+  Cargo.toml                      # Core Cargo workspace
   crates/
-    hotsheet-model/               # PURE: types, ULID+slug, md+yaml file format
-                                  #   parse/serialize, and the semantic 3-way MERGE. No I/O.
-    hotsheet-ticketing/           # store(git) + index(sqlite/fts5) + watch + query + coord.
-                                  #   Defines adapter traits; composes model.  ← the ONLY
-                                  #   domain crate the CLI links (+ model).
-    hotsheet-aitools/             # AI-tool plugin host: drive / instructions / skills / command /
-                                  #   permissions / mcp / metrics / activity + permission bridge.
-                                  #   Deps: ticketing + terminals.
-    hotsheet-providers/           # External authoritative ticket providers
-                                  #   (GitHub/GitLab/Jira). Deps: ticketing + HTTP;
-                                  #   NO terminals. (docs/16)
-    hotsheet-terminals/           # PTY manager + broker client + busy inference. Nearly standalone
-                                  #   (needs project cwd/config, not the ticket index).
-    hotsheet-types/               # wire/API types (serde) + client codegen (ts-rs → Kerf/TS; later Swift)
-    hotsheet-remotes/             # remote transport and read-only local host discovery
-    hotsheet-server/  (bin)       # axum/tokio — HTTP/WS/MCP + watcher + terminal host
-    hotsheet-cli/     (bin)       # clap — ticket ops + init/serve/reindex/doctor + merge-driver
-    hotsheet-ptybroker/ (bin)     # the detached PTY broker
+    hotsheet-model/               # Ticket types, Markdown/YAML and semantic merge
+    hotsheet-ticketing/           # Synchronous ticket store, query and coordination
+    hotsheet-sync/                # Shared filesystem, lock and synchronization primitives
+    hotsheet-index/               # SQLite/FTS index
+    hotsheet-plugins/             # Plugin discovery, installation and setup
+    hotsheet-plugin-protocol/     # Shared messages and stdio transports
+    hotsheet-plugin-host/         # Plugin supervision, trust and capability adapters
+    hotsheet-ticket-source-sdk/   # Ticket-source author SDK and example
+    hotsheet-aitools/             # AI-tool setup, drive and permission integration
+    hotsheet-extsync/             # External provider adapters and first-party binaries
+    hotsheet-notify/              # Notification routing and delivery
+    hotsheet-terminals/           # PTY manager, hotsheet-terminal-broker and hs-fake-agent
+    hotsheet-process-journal/     # Process identity, liveness and journals
+    hotsheet-resource-claims/     # Resource claim backends
+    hotsheet-jobs/                # Background job execution
+    hotsheet-http/                # Outbound HTTP baseline
+    hotsheet-tls/                 # Host identity, TLS and trust
+    hotsheet-remotes/             # Remote transport and read-only local host discovery
+    hotsheet-server/              # HTTP, WebSocket and terminal host
+    hotsheet-mcp/                 # MCP server and adapters
+    hotsheet-cli/                 # Headless application and migration binaries
+    test-support/                 # Shared test sources included by individual crates
   clients/
-    web/                          # Kerf (kerfjs) SPA (the Tauri webview UI and the browser build)
-    tauri/                        # Rust shell: launches/supervises the server, mTLS proxy
-    apple/                        # SwiftUI macOS/iOS (stages 2–3)
-    android/                      # Kotlin/Compose (stage 4)
-  migrator/                       # standalone Node PGLite→git migrator (disposable)
-  docs/  spikes/                  # design docs + spikes
+    web/                          # Kerf SPA for desktop and browser
+      src-tauri/                  # hotsheet-desktop package, Tauri shell
+    macos-screensaver/            # Standby screen saver bundle
+  migrator/                       # Standalone Node PGlite migrator
+  docs/  spikes/                  # Requirements, contracts and experiments
 ```
 
 ### 12.2.1 Dependency rules (what may depend on what)
 
 - **`hotsheet-model`** depends on nothing Hot-Sheet-specific and does **no I/O** — so
   it links into the migrator's conformance test and any surface cheaply.
-- **`hotsheet-ticketing`** = the CLI's entire domain surface. It must **not** depend
-  on the plugin crates or `terminals` — that keeps `hotsheet-cli` a tiny binary
-  (maintainer's requirement: ticketing is separable from terminals/AI-hosting because
-  the CLI needs none of the latter).
-- **One crate per plugin _type_** (maintainer, 2026-08-19), named `hotsheet-<type>`,
-  each a registry of that type's plugins with its **own conformance suite** — they do
-  not share a mega-crate, so each pulls only its own deps:
-  - **`hotsheet-aitools`** (AI-tool plugins) depends on `ticketing` **+ `terminals`**
-    (it drives agents in PTYs). Holds the drive/metrics/activity/permission/mcp/… host.
-  - **`hotsheet-providers`** (external authoritative ticket providers) depends on
-    `ticketing` **+ HTTP clients**, **not** `terminals`. The provider-neutral contract
-    and default git adapter remain in `hotsheet-ticketing`; network providers live
-    here so the server/CLI can opt into them without terminal/agent machinery.
-  - Future plugin types get their own `hotsheet-<type>` crate the same way.
-  - The **pattern** is shared across all of them (declarative identity + behavioral
-    half, injected adapters for testability §12.7, a conformance gate) even though the
-    _interfaces_ differ; extract a shared `hotsheet-plugin-core` only if a third type
-    reveals real common machinery — don't pre-abstract.
+- **`hotsheet-ticketing`** owns the provider-neutral ticketing contract and built-in
+  Markdown/Git store. Its workspace dependencies are `hotsheet-model` and
+  `hotsheet-sync`. The Cargo metadata policy keeps its dependency chain free of
+  plugin, AI-tool and terminal crates (HS2-FR0PAE).
+- **`hotsheet-cli`** is the headless application. It composes ticketing, provider
+  and plugin hosting, AI-tool setup, remote operations, jobs and terminal
+  services as needed for parity (HS2-FR0PAE).
+- **Plugin hosts** provide shared loading, trust, supervision and capability
+  handling. Tool- and provider-specific behavior belongs in executables loaded
+  at runtime over the shared protocol ([38](38-plugin-protocol.md)). First-party
+  ticket-source packages are built from `hotsheet-extsync` and discovered through
+  the runtime loader. Formal acceptance of the provider migration is tracked by
+  HS2-5P32MR. The AI-tool drive and notifier extractions and the host policy gate
+  are tracked by HS2-8Q4K4S, HS2-MSZSQ8 and HS2-WXBD02. Capability-specific
+  conformance suites exercise the common loader and host contracts.
 - **`hotsheet-remotes`** depends directly on ticketing, HTTP, sync, TLS, and the
   process journal within the workspace (HS2-NSA1V8, HS2-87W8D6). It owns the live
   remote adapter and the read-only local host finder. The latter uses the existing

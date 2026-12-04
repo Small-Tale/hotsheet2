@@ -1,7 +1,6 @@
 //! Hot Sheet 2 ticketing engine — git store + index + watch + query + coordination.
 //!
-//! This is the only domain crate the CLI links (besides `hotsheet-model`); it must
-//! **not** depend on the plugin crates or `hotsheet-terminals`
+//! The ticketing engine is independent of plugin, AI-tool and terminal crates
 //! (`docs/12-code-organization-and-testing.md` §12.2.1). Its public API is
 //! **synchronous** (docs/09 §9.12), and it reaches the outside world only through
 //! the injected [`ports`].

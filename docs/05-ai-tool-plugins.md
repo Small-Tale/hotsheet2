@@ -4026,9 +4026,11 @@ Full testing design: [12-code-organization-and-testing.md](12-code-organization-
 > the machine search dir is `${HOTSHEET_HOME:-~/.hotsheet2}/plugins/<id>/` (kept **off**
 > HS1's `~/.hotsheet`). `hotsheet-cli plugin list|install|remove` manages them, and
 > `hotsheet-cli setup <third-party-id>` works with no recompile. A first-party id wins a
-> collision (a third party can't shadow a built-in). Still to build: the behavioral
-> subprocess boundary + the trust gate, specified in [38](38-plugin-protocol.md) and
-> built by HS2-XY0VTN.
+> collision (a third party can't shadow a built-in). The behavioral subprocess
+> host and trust gate are implemented through the shared protocol
+> ([38](38-plugin-protocol.md), HS2-XY0VTN). The source tree builds and loads the
+> first-party GitHub, GitLab and Jira executables through that host. Provider
+> migration acceptance remains tracked by HS2-5P32MR.
 
 Rust has no stable ABI, so "loadable plugin" cannot mean "load a `.dylib`." The
 **declarative/behavioral split (§5.3) is the escape hatch**: most of a plugin is
@@ -4113,11 +4115,11 @@ approval, `list`/`info` show its trust state, `verify` starts it over both trans
 > inside the project** (no `..`/absolute escape, enforced in the setup writer too, so a
 > plugin can't be tricked into writing outside the project). `plugin info` / `install`
 > **disclose what a plugin writes + launches** (plus provenance: first-party vs
-> unsigned third-party) and `install` requires confirmation (`--yes` to skip). **Still
-> to build:** the behavioral **subprocess boundary** ([38](38-plugin-protocol.md),
-> HS2-XY0VTN) and the **`hs-fake-agent` conformance** half of `verify` (HS2-64). Code-bearing
-> behavior does exist today, but it is compiled into the host (the Claude and Codex
-> drives in `hotsheet-aitools`); HS2-8Q4K4S moves it into plugins.
+> unsigned third-party) and `install` requires confirmation (`--yes` to skip). The
+> subprocess trust gate also checks approved code-bearing packages before spawn
+> ([38](38-plugin-protocol.md), HS2-XY0VTN). Claude and Codex drives still live in
+> `hotsheet-aitools` pending HS2-8Q4K4S. The `hs-fake-agent` conformance half of
+> `verify` for AI tools is tracked by HS2-64.
 
 ### Local CLI compatibility inventory
 
