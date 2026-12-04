@@ -1118,8 +1118,9 @@ they need live credentials:
 In the web dialog a new GitHub connection starts from sign-in (HS2-1JT25R): its other settings
 stay hidden and **Connect** stays disabled until GitHub authorizes. **Sign in with GitHub**
 opens a small GitHub window and copies the one-time code to the clipboard within the same
-click (the popup and a promise-backed clipboard write start before any network wait, so
-Safari still treats them as user-initiated); the dialog shows the code with **Copy code**,
+click. It starts the promise-backed clipboard write before opening the popup, which consumes
+WebKit's transient activation (HS2-8ECJ8W). Both start before waiting for the device code.
+The dialog shows the code with **Copy code**,
 **Reopen GitHub**, and **Cancel**, and closes the GitHub window itself once authorization
 succeeds. GitHub Enterprise has an explicit **Use GitHub Enterprise…** path that asks for the
 server address before sign-in and stores `{origin}/api/v3` as the connection's API base; the

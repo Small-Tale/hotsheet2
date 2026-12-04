@@ -1003,13 +1003,14 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     }
     const webBase = enterprise?.origin ?? 'https://github.com',
       enterpriseUrl = webBase === 'https://github.com' ? undefined : webBase;
-    githubPopup = openExternal('', GITHUB_POPUP, GITHUB_POPUP_FEATURES);
     let provideCode!: (code: string) => void, withholdCode!: (reason: unknown) => void;
     const code = new Promise<string>((resolve, reject) => {
       provideCode = resolve;
       withholdCode = reject;
     });
+    // HS2-8ECJ8W: opening the popup consumes transient activation in WebKit.
     const copied = copyWhenReady(code);
+    githubPopup = openExternal('', GITHUB_POPUP, GITHUB_POPUP_FEATURES);
     try {
       const client = new Api(target.apiPath),
         started = await client.startGitHubAuth(webBase);

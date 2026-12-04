@@ -5044,10 +5044,7 @@ for (const width of [1280, 390])
     await expect(page.locator('.app-error')).toHaveCount(0);
   });
 
-test('uses one provider dialog for onboarding, repeated connection creation, and editing', async ({
-  page,
-  browserName,
-}) => {
+test('uses one provider dialog for onboarding, repeated connection creation, and editing', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 760 });
   await mockProject(page, true, false, 0, 0, 0, true);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
@@ -5183,25 +5180,28 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
     },
     { times: 1 },
   );
-  // The click opens a small GitHub window. Chromium also proves automatic copying.
+  // HS2-8ECJ8W: the same click opens the popup and copies the code in Chromium and WebKit.
   const popupOpened = page.waitForEvent('popup');
   await providerForm.getByRole('button', { name: 'Sign in with GitHub' }).click();
   const githubWindow = await popupOpened;
   await expect.poll(() => githubWindow.url()).toBe('https://github.test/login/device');
   await expect(providerForm.getByLabel('One-time GitHub code')).toHaveText('ABCD-EFGH');
-  if (browserName === 'webkit') {
-    // HS2-8ECJ8W tracks automatic copying with the popup present in WebKit.
-    await page.bringToFront();
-    await providerForm.getByRole('button', { name: /^Copy (?:code|again)$/i }).click();
-  }
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('ABCD-EFGH');
   await expect(providerForm).toContainText('it is already on your clipboard');
+  await page.bringToFront();
+  await expect.poll(() => readClipboardText(page)).toBe('ABCD-EFGH');
   // The short waiting screen is never scrolled into the hidden source list's space.
   await expect(transition).toHaveJSProperty('scrollTop', 0);
   await expect(providerForm.getByRole('button', { name: 'Ticket source types' })).toBeInViewport();
   await page.screenshot({ path: 'target/visual-captures/hs2-1jt25r-waiting-for-github-wide.png', fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(providerForm.getByRole('button', { name: 'Copy again' })).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath('device-copy-wide.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 760 });
+  await expect(providerForm.getByRole('button', { name: 'Copy again' })).toBeInViewport();
   await page.screenshot({ path: 'target/visual-captures/hs2-1jt25r-waiting-for-github-narrow.png', fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(providerForm.getByRole('button', { name: 'Copy again' })).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath('device-copy-wide-after-narrow.png'), fullPage: true });
   await page.setViewportSize({ width: 1100, height: 760 });
   // GitHub's approval closes that window and reveals the connection settings.
   approveSignIn();
@@ -5654,6 +5654,60 @@ for (const width of [1280, 390])
     await page.screenshot({ path: test.info().outputPath(`accounts-${width}.png`) });
     await expect(page.locator('.app-error')).toHaveCount(0);
   });
+
+test('keeps the GitHub code visible and retries a refused automatic copy (HS2-8ECJ8W)', async ({ page }) => {
+  await page.addInitScript(() => {
+    let refuse = true;
+    const write = navigator.clipboard.write.bind(navigator.clipboard);
+    navigator.clipboard.write = (items) => {
+      if (!refuse) return write(items);
+      refuse = false;
+      return Promise.reject(new DOMException('The clipboard write was refused.', 'NotAllowedError'));
+    };
+  });
+  await mockProject(page, true, false, 0, 0, 0, true);
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({
+      status: 201,
+      json: { ...project, root: '/work/best-in-manila', stores: [], needsTicketSetup: true },
+    }),
+  );
+  await page.route('**/github-auth/device/auth-1', (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { state: 'pending' } }) : route.fallback(),
+  );
+  await page
+    .context()
+    .route('https://github.test/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>Device activation</title>' }),
+    );
+  await page.goto('/');
+  await openMockedProject(page);
+  const setup = page.locator('[data-ticket-source-setup-dialog]');
+  await setup.getByRole('button', { name: 'Connect GitHub Issues' }).click();
+  const form = setup.locator('[data-action="save-provider-connection"]');
+  const popupOpened = page.waitForEvent('popup');
+  await form.getByRole('button', { name: 'Sign in with GitHub', exact: true }).click();
+  const popup = await popupOpened;
+  await expect.poll(() => popup.url()).toBe('https://github.test/login/device');
+  await expect(form.getByLabel('One-time GitHub code')).toHaveText('ABCD-EFGH');
+  await expect(form).not.toContainText('it is already on your clipboard');
+  await expect(setup.getByRole('button', { name: 'Connect provider' })).toBeDisabled();
+
+  await page.bringToFront();
+  await grantClipboardAccess(page, new URL(page.url()).origin);
+  await form.getByRole('button', { name: 'Copy code', exact: true }).click();
+  await expect(form).toContainText('it is already on your clipboard');
+  await expect.poll(() => readClipboardText(page)).toBe('ABCD-EFGH');
+
+  const cancelled = page.waitForRequest(
+    (request) => request.method() === 'DELETE' && request.url().endsWith('/github-auth/device/auth-1'),
+  );
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await cancelled;
+  await expect.poll(() => popup.isClosed()).toBe(true);
+  await expect(form.getByRole('button', { name: 'Sign in with GitHub', exact: true })).toBeVisible();
+  await expect(form.getByLabel('One-time GitHub code')).toHaveCount(0);
+});
 
 test('removes an orphaned account source while keeping its sign-in (HS2-G0E8ZS)', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 760 });
