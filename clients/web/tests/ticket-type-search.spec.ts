@@ -142,3 +142,110 @@ test('searches ticket types and active claims through a real checkout index (HS2
     await server.stop();
   }
 });
+
+test('HS2-APWTGW combines lifecycle, group and tag chips in one indexed real-checkout page', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const checkout = `/checkouts/${server.checkoutId}`;
+    // Each decoy fails exactly one predicate of `is:needs-review is:started group:orchestration tag:synthetic-search`.
+    const seed = async (
+      title: string,
+      { started = true, feedback = true, group = 'orchestration', tag = 'synthetic-search' } = {},
+    ) => {
+      // A checkout route resolves the group name through the registry, creating its entry (HS2-9KZSD4).
+      const created = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+        title,
+        tags: tag ? [tag] : [],
+        group,
+      });
+      if (started) await server.request(`${checkout}/tickets/${created.id}`, 'PATCH', { status: 'started' });
+      if (feedback)
+        await server.request(`${checkout}/tickets/${created.id}`, 'PATCH', {
+          note: 'FEEDBACK NEEDED: choose a synthetic option.',
+        });
+      return created;
+    };
+    const match = await seed('Synthetic combined match');
+    const decoys = [
+      await seed('Synthetic decoy not started', { started: false }),
+      await seed('Synthetic decoy without feedback', { feedback: false }),
+      await seed('Synthetic decoy in another group', { group: 'other-work' }),
+      await seed('Synthetic decoy without the tag', { tag: '' }),
+    ];
+    const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+    const pages: Array<{ query: URLSearchParams; slugs: string[]; nextCursor?: string }> = [];
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: { id: server.checkoutId, root: server.root, name: 'synthetic', stores: [server.store], apiPath },
+      }),
+    );
+    await page.route(`**${apiPath}/**`, async (route) => {
+      const incoming = new URL(route.request().url());
+      try {
+        const response = await proxyFetch(route, {
+          url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+          timeout: 60_000,
+        });
+        if (incoming.pathname.endsWith('/tickets') && response.ok()) {
+          const body = (await response.json()) as { items?: Array<{ slug: string }>; next_cursor?: string };
+          pages.push({
+            query: incoming.searchParams,
+            slugs: (body.items ?? []).map((item) => item.slug),
+            nextCursor: body.next_cursor,
+          });
+        }
+        await route.fulfill({ response });
+      } catch {
+        await route.abort().catch(() => undefined);
+      }
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    const rows = page.locator('[data-component="ticket-list"] [data-ticket-slug]');
+    await expect(page.locator(`[data-component="ticket-list"] [data-ticket-slug="${match.slug}"]`)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Search tickets' }).click();
+    const search = page.getByRole('searchbox', { name: 'Search tickets' });
+    pages.length = 0;
+    await search.fill('is:needs-review is:started group:orchestration tag:synthetic-search');
+    await search.press('Enter');
+
+    // The whole conjunction reaches the index as structured filters in one bounded page.
+    const isCombined = ({ query }: { query: URLSearchParams }) =>
+      (query.get('is') ?? '').split(',').sort().join(',') === 'needs-review,started' &&
+      query.get('group') === 'orchestration' &&
+      query.get('tags') === 'synthetic-search';
+    // The Backlog and Archive sidebar counts send the same filters scoped to their views
+    // (`status=backlog`, `collection=archive`); the primary list page is the Queue's.
+    const isSidebarCount = ({ query }: { query: URLSearchParams }) =>
+      query.get('status') === 'backlog' || ['backlog', 'archive'].includes(query.get('collection') ?? '');
+    const primaries = () => pages.filter((answered) => isCombined(answered) && !isSidebarCount(answered));
+    await expect.poll(() => primaries().length).toBeGreaterThan(0);
+    // Every primary answer is the whole result in one page: no next cursor and no follow-up page.
+    for (const primary of primaries()) {
+      expect(primary.nextCursor).toBeFalsy();
+      expect(primary.slugs, primary.query.toString()).toEqual([match.slug]);
+    }
+    for (const counted of pages.filter((answered) => isCombined(answered) && isSidebarCount(answered)))
+      expect(counted.slugs, counted.query.toString()).toEqual([]);
+    expect(pages.some(({ query }) => query.has('cursor'))).toBe(false);
+
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toHaveAttribute('data-ticket-slug', match.slug);
+    for (const decoy of decoys)
+      await expect(page.locator(`[data-component="ticket-list"] [data-ticket-slug="${decoy.slug}"]`)).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('hs2-apwtgw-combined-wide.png'), animations: 'disabled' });
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await server.stop();
+  }
+});
