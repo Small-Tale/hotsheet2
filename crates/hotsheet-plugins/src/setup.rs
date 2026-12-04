@@ -152,6 +152,14 @@ pub enum SetupNotice {
         local_path: String,
         reason: String,
     },
+    /// HS2-TJQFNS: the user's own `project_doc_max_bytes` in `path` is below the
+    /// instruction bytes a Codex session in this project loads, so Codex truncates them.
+    /// Setup keeps the user's value and reports it.
+    CodexInstructionBudgetLow {
+        path: String,
+        value: i64,
+        needed: u64,
+    },
 }
 
 impl SetupNotice {
@@ -178,6 +186,13 @@ impl SetupNotice {
                 reason,
             } => format!(
                 "{path} is shared with other MCP servers, so its Hot Sheet entry runs the portable `hotsheet-mcp --project .`. Setup did not add the absolute {tool} local override to {local_path} because {reason}. An app opened from the Dock or Finder may not find hotsheet-mcp or this checkout."
+            ),
+            Self::CodexInstructionBudgetLow {
+                path,
+                value,
+                needed,
+            } => format!(
+                "Codex reads at most project_doc_max_bytes = {value} of project instructions, set in {path}, but this project's instructions need {needed} bytes, so Codex cuts off their end. Raise the value or remove it so Hot Sheet can manage it."
             ),
         }
     }
@@ -1660,6 +1675,8 @@ fn remove_mcp_entry(
             else {
                 return Ok(None);
             };
+            // Hot Sheet's instruction budget goes with its server; a user's stays (HS2-TJQFNS).
+            let rest = without_owned_codex_budget(&rest);
             // Delete the file only when nothing of the user's (not even a comment) is left.
             if rest.trim().is_empty() {
                 None
@@ -3239,6 +3256,7 @@ fn write_mcp(
     let name = &p.manifest.mcp.server_name;
     let (command, args, locally_owned) = mcp_entry(fs, project, store_abs, p);
     let (absolute_command, absolute_args) = absolute_mcp_launch(project, store_abs, p);
+    let mut budget_notice = None;
 
     let config = ConfigFile {
         tool: p.id(),
@@ -3247,7 +3265,10 @@ fn write_mcp(
     };
     match p.manifest.mcp.format.as_str() {
         "claude-json" => write_mcp_json(fs, &config, name, &command, &args)?,
-        "codex-toml" => write_mcp_toml(fs, &config, name, &command, &args)?,
+        "codex-toml" => {
+            let needed = codex_instruction_bytes(fs, project, &p.manifest.instructions.target);
+            budget_notice = write_mcp_toml(fs, &config, name, &command, &args, needed)?;
+        }
         "opencode-json" => write_mcp_opencode_json(fs, &config, name, &command, &args)?,
         other => {
             return Err(SetupError::UnknownMcpFormat {
@@ -3259,7 +3280,7 @@ fn write_mcp(
     if locally_owned {
         ensure_local_git_exclude(fs, project, rel)?;
     }
-    let notices = write_mcp_local_layer(
+    let mut notices = write_mcp_local_layer(
         fs,
         project,
         p,
@@ -3267,6 +3288,7 @@ fn write_mcp(
         &absolute_command,
         &absolute_args,
     );
+    notices.extend(budget_notice);
     Ok((rel.clone(), notices))
 }
 
@@ -3436,7 +3458,8 @@ fn is_hotsheet_only_mcp_config(fs: &PlanFs, target: &Path, format: &str, name: &
                 )
             })
             .unwrap_or(false),
-        "codex-toml" => toml::from_str::<toml::Table>(&contents)
+        // Hot Sheet's own instruction budget does not make the file the user's (HS2-TJQFNS).
+        "codex-toml" => toml::from_str::<toml::Table>(&without_owned_codex_budget(&contents))
             .ok()
             .and_then(|root| {
                 let servers = root.get("mcp_servers")?.as_table()?;
@@ -4023,40 +4046,153 @@ fn write_mcp_opencode_json(
     Ok(())
 }
 
-/// Codex-style TOML: `[mcp_servers.<name>]` with `command`, `args`, and `env`.
+/// Codex-style TOML: `[mcp_servers.<name>]` with `command`, `args`, and `env`, plus the
+/// Hot Sheet-owned instruction budget Codex needs to read the whole of this project's
+/// instructions (HS2-TJQFNS). Returns a notice when the user's own budget is too small.
 fn write_mcp_toml(
     fs: &mut PlanFs,
     config: &ConfigFile,
     name: &str,
     command: &str,
     args: &[String],
-) -> Result<(), SetupError> {
+    instruction_bytes: u64,
+) -> Result<Option<SetupNotice>, SetupError> {
     let entry = codex_mcp_entry(command, args);
-    let Some(existing) = config.read(fs)? else {
-        let mut servers = toml::Table::new();
-        servers.insert(name.to_string(), toml::Value::Table(entry));
-        let mut root = toml::Table::new();
-        root.insert("mcp_servers".into(), toml::Value::Table(servers));
-        fs.write(
-            config.path,
-            toml::to_string_pretty(&root).unwrap().as_bytes(),
-        );
-        return Ok(());
+    let existing = config.read(fs)?;
+    let text = match &existing {
+        None => {
+            let mut servers = toml::Table::new();
+            servers.insert(name.to_string(), toml::Value::Table(entry));
+            let mut root = toml::Table::new();
+            root.insert("mcp_servers".into(), toml::Value::Table(servers));
+            toml::to_string_pretty(&root).unwrap()
+        }
+        Some(existing) => {
+            let root = config.parse_toml(existing)?;
+            let current = root
+                .get("mcp_servers")
+                .and_then(|servers| servers.get(name))
+                .and_then(toml::Value::as_table);
+            if current == Some(&entry) {
+                existing.clone()
+            } else {
+                // Only Hot Sheet's table changes; the user's comments, order and spacing
+                // stay (HS2-3MH5FH).
+                crate::toml_config::set_table(existing, "mcp_servers", name, &entry).map_err(
+                    |reason| config.unreadable(format!("Hot Sheet could not edit it ({reason})")),
+                )?
+            }
+        }
     };
-    let root = config.parse_toml(&existing)?;
-    let current = root
-        .get("mcp_servers")
-        .and_then(|servers| servers.get(name))
-        .and_then(toml::Value::as_table);
-    if current == Some(&entry) {
-        return Ok(());
-    }
-    // Only Hot Sheet's table changes; the user's comments, order and spacing stay
-    // (HS2-3MH5FH).
-    let edited = crate::toml_config::set_table(&existing, "mcp_servers", name, &entry)
+    let (text, notice) = apply_codex_instruction_budget(&text, instruction_bytes, config.rel)
         .map_err(|reason| config.unreadable(format!("Hot Sheet could not edit it ({reason})")))?;
-    fs.write(config.path, edited.as_bytes());
-    Ok(())
+    if existing.as_deref() != Some(text.as_str()) {
+        fs.write(config.path, text.as_bytes());
+    }
+    Ok(notice)
+}
+
+/// HS2-TJQFNS: Codex's `project_doc_max_bytes`, its default, and the trailing comment that
+/// marks a value as Hot Sheet's own, so a user's value is never changed or removed.
+const CODEX_DOC_KEY: &str = "project_doc_max_bytes";
+const CODEX_DOC_DEFAULT: u64 = 32 * 1024;
+const CODEX_DOC_MARK: &str = "managed by Hot Sheet (HS2-TJQFNS)";
+
+/// The budget Hot Sheet sets for `needed` instruction bytes: none within Codex's default,
+/// else half again as much, rounded up to 16 KiB and at least 64 KiB, so ordinary guidance
+/// growth does not need a new value each refresh.
+fn codex_instruction_budget(needed: u64) -> Option<i64> {
+    (needed > CODEX_DOC_DEFAULT).then(|| {
+        let padded = (needed + needed / 2).div_ceil(16 * 1024) * 16 * 1024;
+        i64::try_from(padded.max(64 * 1024)).unwrap_or(i64::MAX)
+    })
+}
+
+/// Set, keep, update or remove the Hot Sheet-owned budget in a Codex config. A user's own
+/// value is kept; when it is below `needed` the returned notice says so.
+fn apply_codex_instruction_budget(
+    text: &str,
+    needed: u64,
+    rel: &str,
+) -> Result<(String, Option<SetupNotice>), String> {
+    // A value setup cannot read as an integer is the user's; leave it alone.
+    let Ok(current) = crate::toml_config::root_integer(text, CODEX_DOC_KEY, CODEX_DOC_MARK) else {
+        return Ok((text.to_string(), None));
+    };
+    Ok(match (codex_instruction_budget(needed), current) {
+        (None, Some((_, true))) => (
+            crate::toml_config::remove_root_key(text, CODEX_DOC_KEY)?
+                .unwrap_or_else(|| text.to_string()),
+            None,
+        ),
+        (Some(want), None) => (
+            crate::toml_config::set_root_integer(text, CODEX_DOC_KEY, want, CODEX_DOC_MARK)?,
+            None,
+        ),
+        (Some(want), Some((value, true))) if value != want => (
+            crate::toml_config::set_root_integer(text, CODEX_DOC_KEY, want, CODEX_DOC_MARK)?,
+            None,
+        ),
+        (_, Some((value, false))) if u64::try_from(value).unwrap_or(0) < needed => (
+            text.to_string(),
+            Some(SetupNotice::CodexInstructionBudgetLow {
+                path: rel.to_string(),
+                value,
+                needed,
+            }),
+        ),
+        _ => (text.to_string(), None),
+    })
+}
+
+/// `text` without Hot Sheet's own instruction budget, for ownership checks and removal.
+fn without_owned_codex_budget(text: &str) -> String {
+    match crate::toml_config::root_integer(text, CODEX_DOC_KEY, CODEX_DOC_MARK) {
+        Ok(Some((_, true))) => crate::toml_config::remove_root_key(text, CODEX_DOC_KEY)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| text.to_string()),
+        _ => text.to_string(),
+    }
+}
+
+/// The most instruction bytes one Codex session in `project` loads: the root instruction
+/// file plus every `AGENTS.md` on the way down to a nested directory, which Codex joins
+/// into one document. The walk skips hidden, dependency and build directories and is
+/// bounded, so a huge tree cannot stall setup.
+fn codex_instruction_bytes(fs: &PlanFs, project: &Path, root_target: &str) -> u64 {
+    const SKIP: [&str; 4] = ["node_modules", "target", "dist", "build"];
+    const MAX_DIRS: usize = 4000;
+    const MAX_DEPTH: usize = 8;
+    let size = |path: &Path| fs.read(path).map_or(0, |bytes| bytes.len() as u64);
+    let root = size(&project.join(root_target));
+    let mut most = root;
+    let mut queue = std::collections::VecDeque::from([(project.to_path_buf(), root, 0usize)]);
+    let mut visited = 0usize;
+    while let Some((dir, above, depth)) = queue.pop_front() {
+        visited += 1;
+        if visited > MAX_DIRS {
+            break;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || SKIP.contains(&name.as_ref()) || depth >= MAX_DEPTH {
+                continue;
+            }
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                continue;
+            }
+            let path = entry.path();
+            let chain = above + size(&path.join("AGENTS.md"));
+            most = most.max(chain);
+            queue.push_back((path, chain, depth + 1));
+        }
+    }
+    most
 }
 
 /// Hot Sheet's Codex MCP server table.
@@ -7366,6 +7502,99 @@ args = ["--path", "{store}"]
         // Re-enabling puts the same entry back in the same place.
         fixture.setup("toby");
         assert_eq!(fixture.read(".toby/config.toml").unwrap(), first);
+    }
+
+    #[test]
+    fn hs2_tjqfns_codex_instruction_budget_follows_instruction_size_and_ownership() {
+        let fixture = Sharing::new();
+        config_writer_tools(&fixture);
+        const CONFIG: &str = ".toby/config.toml";
+        let config = || fixture.read(CONFIG).unwrap();
+        let budget =
+            || crate::toml_config::root_integer(&config(), CODEX_DOC_KEY, CODEX_DOC_MARK).unwrap();
+        let low_notice = |reports: &[SetupReport]| {
+            reports
+                .iter()
+                .flat_map(|report| &report.notices)
+                .find_map(|notice| match notice {
+                    SetupNotice::CodexInstructionBudgetLow { value, needed, .. } => {
+                        Some((*value, *needed))
+                    }
+                    _ => None,
+                })
+        };
+
+        // Instructions within Codex's default need no budget.
+        fixture.setup("toby");
+        assert_eq!(budget(), None);
+        let small_config = config();
+        let small_agents = fixture.agents();
+
+        // Past the default, Hot Sheet sets and marks a padded budget; the file stays
+        // Hot Sheet's own, so its MCP entry keeps the machine-local launch.
+        fixture.write_agents(&format!("{small_agents}\n{}\n", "x".repeat(40_000)));
+        let reports = fixture.setup("toby");
+        assert_eq!(low_notice(&reports), None);
+        let needed = fixture.agents().len() as u64;
+        let (value, owned) = budget().unwrap();
+        assert!(owned, "{}", config());
+        assert_eq!(value % (16 * 1024), 0);
+        assert!(value as u64 >= needed + needed / 2, "{value} for {needed}");
+        let owned_config = config();
+        let mcp = |text: &str| toml::from_str::<toml::Table>(text).unwrap()["mcp_servers"].clone();
+        assert_eq!(mcp(&owned_config), mcp(&small_config));
+        // Setup and refresh again change nothing.
+        fixture.setup("toby");
+        fixture.refresh(&["toby"]);
+        assert_eq!(config(), owned_config);
+
+        // A nested AGENTS.md joins the root's in a session below it, so it raises the budget.
+        fixture.write("deep/AGENTS.md", &"y".repeat(60_000));
+        fixture.setup("toby");
+        let (deeper, _) = budget().unwrap();
+        assert!(deeper as u64 >= (needed + 60_000) * 3 / 2, "{deeper}");
+        std::fs::remove_file(fixture.path("deep/AGENTS.md")).unwrap();
+        fixture.setup("toby");
+        assert_eq!(config(), owned_config);
+
+        // Back within the default, Hot Sheet removes its own key.
+        fixture.write_agents(&small_agents);
+        fixture.setup("toby");
+        assert_eq!(config(), small_config);
+
+        // A user's own larger value is kept as written, with no notice.
+        fixture.write_agents(&format!("{small_agents}\n{}\n", "x".repeat(40_000)));
+        let generous = format!("project_doc_max_bytes = 500000\n{small_config}");
+        fixture.write(CONFIG, &generous);
+        // (The user's key makes the file shared, so its entry is the portable one.)
+        let reports = fixture.setup("toby");
+        assert_eq!(budget(), Some((500_000, false)));
+        assert_eq!(low_notice(&reports), None);
+        let kept = config();
+        fixture.setup("toby");
+        assert_eq!(config(), kept);
+        // A user's smaller value is kept and reported, never overwritten.
+        let tight = format!("project_doc_max_bytes = 40000\n{small_config}");
+        fixture.write(CONFIG, &tight);
+        let reports = fixture.setup("toby");
+        assert_eq!(budget(), Some((40_000, false)));
+        assert_eq!(low_notice(&reports), Some((40_000, needed)));
+        assert!(
+            reports
+                .iter()
+                .flat_map(|report| &report.notices)
+                .any(|notice| notice.message().contains("project_doc_max_bytes = 40000"))
+        );
+
+        // Disabling Codex removes Hot Sheet's key with its server; a user's key stays.
+        fixture.refresh(&[]);
+        assert_eq!(config(), "project_doc_max_bytes = 40000\n");
+        fixture.write(CONFIG, &owned_config);
+        fixture.refresh(&[]);
+        assert_eq!(fixture.read(CONFIG), None);
+        // Re-enabling puts the same owned budget back.
+        fixture.setup("toby");
+        assert_eq!(config(), owned_config);
     }
 
     #[test]

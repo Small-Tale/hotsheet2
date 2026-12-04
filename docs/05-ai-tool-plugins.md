@@ -86,6 +86,15 @@ so a file setup merged into is restored byte for byte (HS2-DWS3NS). The result m
 re-parse to exactly the intended value or the file is left untouched, and the file
 is deleted only when nothing but `$schema` remains and no user comment survives.
 
+**Codex instruction budget (HS2-TJQFNS).** Codex reads at most `project_doc_max_bytes` of project instructions, 32,768 bytes by default, and silently drops the rest. A session joins the root `AGENTS.md` with every `AGENTS.md` on the way down to its directory.
+
+- **Sizing.** Codex setup and refresh measure the largest such chain, walking the project but skipping hidden, `node_modules`, `target`, `dist` and `build` directories, with a bounded depth and directory count. Above the default, setup writes `project_doc_max_bytes` to `.codex/config.toml` at half again the measured size, rounded up to 16 KiB and at least 64 KiB, so ordinary growth does not change it every refresh.
+- **Ownership.** The line carries the trailing comment `# managed by Hot Sheet (HS2-TJQFNS)`, which is how setup knows the value is its own. Setup updates it when the instructions change, removes it when they fit the default again, and removes it with the `[mcp_servers.hotsheet]` table when Codex is disabled. A value without the comment is the user's and is never changed or removed. When it is below the measured size, setup reports a notice that says how many bytes the instructions need. The web client does not show that notice yet (HS2-XQPB6Q).
+- **Local ownership.** Hot Sheet's own key does not make the file the user's, so a file holding only Hot Sheet's server and budget keeps its machine-local launch and Git exclusion.
+- **Paths.** The CLI setup path and the app's setup refresh run the same code.
+- **Trust.** Codex applies a project's `.codex/config.toml` only once the project is trusted (`codex --trust`, or its first-run prompt), as it does for the MCP entry.
+- **Live check (2026-12-05).** On a synthetic 59,768-byte `AGENTS.md`, `codex exec` at the default read a codeword near the top but not one at about byte 44,000. With setup's value of 98,304 it read both.
+
 **Removal keeps the user's comments next to Hot Sheet's entry (HS2-SYBMFV).** A
 comment on another line is the user's; a comment on Hot Sheet's own lines or inside its
 entry is Hot Sheet content and goes with it. In Codex TOML, the comment lines directly

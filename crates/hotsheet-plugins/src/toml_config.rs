@@ -109,6 +109,70 @@ pub(crate) fn remove_table(text: &str, parent: &str, name: &str) -> Result<Optio
     verified(doc.to_string(), &expected).map(Some)
 }
 
+/// A top-level integer `key`, and whether its line carries `marker` in a trailing comment
+/// (Hot Sheet's ownership mark, HS2-TJQFNS). `Ok(None)` when the key is absent; an error
+/// when it is present but not an integer, so a value setup does not understand is left
+/// alone.
+pub(crate) fn root_integer(
+    text: &str,
+    key: &str,
+    marker: &str,
+) -> Result<Option<(i64, bool)>, String> {
+    let doc = parse_document(text)?;
+    let Some(item) = doc.as_table().get(key) else {
+        return Ok(None);
+    };
+    let value = item
+        .as_value()
+        .filter(|value| value.is_integer())
+        .ok_or_else(|| format!("`{key}` is not an integer"))?;
+    let owned = value
+        .decor()
+        .suffix()
+        .and_then(|suffix| suffix.as_str())
+        .is_some_and(|suffix| suffix.contains(marker));
+    Ok(Some((value.as_integer().unwrap_or_default(), owned)))
+}
+
+/// Set a top-level `key = value  # marker`, replacing the key's value in place or adding
+/// it before the first table. The rest of the file keeps every byte.
+pub(crate) fn set_root_integer(
+    text: &str,
+    key: &str,
+    value: i64,
+    marker: &str,
+) -> Result<String, String> {
+    let mut expected = parse_table(text)?;
+    expected.insert(key.to_string(), toml::Value::Integer(value));
+    let mut doc = parse_document(text)?;
+    let mut rendered = Value::from(value);
+    rendered.decor_mut().set_suffix(format!("  # {marker}"));
+    let root = doc.as_table_mut();
+    match root.get_mut(key) {
+        Some(Item::Value(old)) => {
+            if let Some(prefix) = old.decor().prefix().cloned() {
+                rendered.decor_mut().set_prefix(prefix);
+            }
+            *old = rendered;
+        }
+        _ => {
+            root.insert(key, Item::Value(rendered));
+        }
+    }
+    verified(doc.to_string(), &expected)
+}
+
+/// Remove a top-level `key`. `Ok(None)` when it is absent.
+pub(crate) fn remove_root_key(text: &str, key: &str) -> Result<Option<String>, String> {
+    let mut expected = parse_table(text)?;
+    if expected.remove(key).is_none() {
+        return Ok(None);
+    }
+    let mut doc = parse_document(text)?;
+    doc.as_table_mut().remove(key);
+    verified(doc.to_string(), &expected).map(Some)
+}
+
 /// The document position and prefix of a removed table header whose prefix holds a
 /// comment. A prefix of blank lines only, an implicit table (no header), or a dotted or
 /// inline table yields nothing.
@@ -221,6 +285,59 @@ mod tests {
     }
 
     const USER: &str = "# Codex settings\nmodel = \"synthetic-model\"   # keep inline\n\n# Their server\n[mcp_servers.other]\ncommand = \"other-mcp\"\n\n[profiles.fast]\nmodel = \"small\"\n";
+
+    const MARK: &str = "managed by Hot Sheet";
+
+    #[test]
+    fn hs2_tjqfns_root_integer_set_read_and_remove_keep_the_rest_of_the_file() {
+        // Added before the first table; everything else unchanged.
+        let added = set_root_integer(USER, "project_doc_max_bytes", 65536, MARK).unwrap();
+        assert!(
+            added.contains("project_doc_max_bytes = 65536  # managed by Hot Sheet\n"),
+            "{added}"
+        );
+        assert!(
+            added.find("project_doc_max_bytes").unwrap()
+                < added.find("[mcp_servers.other]").unwrap(),
+            "{added}"
+        );
+        assert_eq!(
+            root_integer(&added, "project_doc_max_bytes", MARK).unwrap(),
+            Some((65536, true))
+        );
+        // Replaced in place.
+        let grown = set_root_integer(&added, "project_doc_max_bytes", 81920, MARK).unwrap();
+        assert_eq!(grown, added.replace("65536", "81920"));
+        // Removing it restores the user's file byte for byte.
+        assert_eq!(
+            remove_root_key(&added, "project_doc_max_bytes")
+                .unwrap()
+                .as_deref(),
+            Some(USER)
+        );
+        assert_eq!(
+            remove_root_key(USER, "project_doc_max_bytes").unwrap(),
+            None
+        );
+        // A user's own value carries no mark; a non-integer is refused, not read.
+        let user = format!("project_doc_max_bytes = 100000\n{USER}");
+        assert_eq!(
+            root_integer(&user, "project_doc_max_bytes", MARK).unwrap(),
+            Some((100000, false))
+        );
+        assert_eq!(
+            root_integer(USER, "project_doc_max_bytes", MARK).unwrap(),
+            None
+        );
+        assert!(
+            root_integer(
+                "project_doc_max_bytes = \"big\"\n",
+                "project_doc_max_bytes",
+                MARK
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn hs2_3mh5fh_inserts_after_sibling_servers_keeping_every_other_byte() {
