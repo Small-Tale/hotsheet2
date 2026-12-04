@@ -60,6 +60,8 @@ export async function setLeftRail(
   const wanted = toggle(open ? 'Hide' : 'Show'),
     action = toggle(open ? 'Show' : 'Hide');
   await expect(async () => {
+    // Sub-budget action cap (HS2-4DCFMG): each attempt is short so toPass can re-read the rail when a
+    // late layout restore hides the toggle or reverses the click; toPass bounds the whole wait.
     if (!(await wanted.isVisible())) await action.click({ timeout: 2_000 });
     await expect(wanted).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 15_000 });
