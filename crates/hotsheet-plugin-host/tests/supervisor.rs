@@ -292,7 +292,10 @@ fn hs2_xy0vtn_the_plugin_sees_only_allowlisted_environment() {
             ALLOWED_ENV.contains(&name.as_str())
                 || name.starts_with("LC_")
                 || name.starts_with("HOTSHEET_PLUGIN_")
-                || name == "HOTSHEET_PROVIDER_RATE_LIMIT_HOME",
+                || name == "HOTSHEET_PROVIDER_RATE_LIMIT_HOME"
+                // HS2-2Y677N: a coverage-instrumented plugin's own profiler runtime sets
+                // this at startup; the host never passes it.
+                || name == "__LLVM_PROFILE_RT_INIT_ONCE",
             "{name} leaked into the plugin"
         );
     }
@@ -336,12 +339,21 @@ fn hs2_xy0vtn_a_crash_fails_the_call_backs_off_and_restarts() {
 #[test]
 fn hs2_xy0vtn_repeated_crashes_open_the_circuit_until_reset() {
     let f = fixture();
-    let host = host_with(&f, config(&f), &[]);
+    // HS2-2Y677N: a closed connection stops reporting Running a moment before the
+    // supervisor records its crash, so wait for the recorded outcome itself. A backoff
+    // long enough that a slow (coverage) waiter cannot miss it keeps that observable.
+    let mut config = config(&f);
+    config.backoff_initial = Duration::from_secs(1);
+    config.backoff_max = Duration::from_secs(1);
+    let host = host_with(&f, config, &[]);
     for _ in 0..3 {
         wait_stopped(&host);
         echo(&host, "up").expect("start");
         exit(&host);
-        assert!(host.wait_for_status(ID, WAIT, |s| !matches!(s, PluginStatus::Running { .. })));
+        assert!(host.wait_for_status(ID, WAIT, |s| matches!(
+            s,
+            PluginStatus::BackingOff { .. } | PluginStatus::CircuitOpen { .. }
+        )));
     }
     assert!(matches!(
         host.status(ID),
