@@ -45,16 +45,31 @@ async fn start_broker(dead_bootstrap: bool) -> (tempfile::TempDir, BrokerChild, 
         null_bootstrap_for_child(&mut command);
     }
     let mut broker = BrokerChild(command.spawn().unwrap());
+    // HS2-W2SRH9: the socket's pathname exists from `bind`, but a connection is refused until the
+    // broker calls `listen`, so wait for an accepted connection rather than the pathname.
     let deadline = Instant::now() + Duration::from_secs(15);
-    while !socket.exists() {
-        assert!(
-            broker.0.try_wait().unwrap().is_none(),
-            "broker exited before binding"
-        );
-        assert!(Instant::now() < deadline, "broker did not bind");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let client = BrokerClient::connect(&socket).await.unwrap();
+    let client = loop {
+        match BrokerClient::connect(&socket).await {
+            Ok(client) => break client,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                assert!(
+                    broker.0.try_wait().unwrap().is_none(),
+                    "broker exited before accepting a connection: {error}"
+                );
+                assert!(
+                    Instant::now() < deadline,
+                    "broker did not accept a connection: {error}"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(error) => panic!("connecting to the broker failed: {error}"),
+        }
+    };
     (home, broker, client)
 }
 
