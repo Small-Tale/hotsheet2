@@ -1379,7 +1379,9 @@ test('a Live CI chip opens its run page without toggling Live (HS2-P46CQ5)', asy
   }
 });
 
-test('HS2-H6CKF2 expands the selected remote CPU graph and keeps the aggregate reading', async ({ page }, testInfo) => {
+test('HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps the aggregate reading', async ({
+  page,
+}, testInfo) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
   let endLiveFrame = () => {};
@@ -1436,22 +1438,22 @@ test('HS2-H6CKF2 expands the selected remote CPU graph and keeps the aggregate r
       remoteId,
     );
 
-    const live = page
-      .locator('section[aria-label="Project sidebar"]')
-      .first()
-      .locator('[data-component="project-live-section"]');
-    const host = live.getByRole('region', { name: 'Server Host: Remote build host' });
-    const cpu = host.getByRole('meter', { name: 'CPU' });
-    const memory = host.getByRole('meter', { name: 'Memory' });
+    const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first();
+    const compact = sidebar.locator('[data-host-resource-summary="compact"]');
+    const host = sidebar.locator('[data-host-resource-summary="page"]');
+    const aggregateCpu = (scope: typeof host) => scope.getByRole('meter', { name: /^CPU utilization/ });
+    const cpu = aggregateCpu(host);
+    const memory = host.getByRole('region', { name: 'RAM: 50%' });
     const coreMeter = host.getByRole('img', { name: /^32 cores: core 1 0%, core 2 100%/ });
     const trend = host.getByRole('img', { name: 'Recent CPU usage, percent' });
-    await expect(cpu).toHaveAttribute('aria-valuenow', '44');
-    await expect(memory).toHaveAttribute('aria-valuenow', '50');
-    await expect(coreMeter).toHaveCount(0);
-    await expect(trend).toHaveCount(0);
-    await host.screenshot({ path: testInfo.outputPath('hs2-h6ckf2-compact.png') });
+    await expect(aggregateCpu(compact)).toHaveAttribute('aria-valuenow', '44');
+    await expect(compact.getByRole('region', { name: 'RAM: 50%' })).toBeVisible();
+    await expect(compact.locator('[data-component="cpu-core-meter"]')).toHaveCount(0);
+    await expect(compact.getByRole('img', { name: 'Recent CPU usage, percent' })).toHaveCount(0);
+    await compact.screenshot({ path: testInfo.outputPath('hs2-h6ckf2-compact.png') });
 
-    await live.getByRole('button', { name: /^Show live details\. / }).click();
+    await sidebar.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+    await expect(host).toBeVisible();
     await expect(coreMeter).toBeVisible();
     await expect(trend).toHaveCount(0);
     for (const scheme of ['light', 'dark'] as const) {
@@ -1460,7 +1462,7 @@ test('HS2-H6CKF2 expands the selected remote CPU graph and keeps the aggregate r
         await showProjectSidebarAt(page, width);
         await expect(coreMeter).toBeVisible();
         await expect(cpu).toHaveAttribute('aria-valuenow', '44');
-        await expect(memory).toHaveAttribute('aria-valuenow', '50');
+        await expect(memory).toBeVisible();
         expect(await host.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
         await host.screenshot({ path: testInfo.outputPath(`hs2-h6ckf2-cores-${scheme}-${step}-${width}.png`) });
       }
@@ -1471,9 +1473,9 @@ test('HS2-H6CKF2 expands the selected remote CPU graph and keeps the aggregate r
     await expect(trend).toBeVisible();
     await expect(cpu).toHaveAttribute('aria-valuenow', '18');
     await host.screenshot({ path: testInfo.outputPath('hs2-h6ckf2-aggregate-fallback.png') });
-    await live.getByRole('button', { name: /^Show compact live summary\. / }).click();
-    await expect(trend).toHaveCount(0);
-    await expect(cpu).toHaveAttribute('aria-valuenow', '18');
+    await sidebar.getByRole('tab', { name: 'Page 1 of 2: Project' }).click();
+    await expect(compact.getByRole('img', { name: 'Recent CPU usage, percent' })).toHaveCount(0);
+    await expect(aggregateCpu(compact)).toHaveAttribute('aria-valuenow', '18');
   } finally {
     endLiveFrame();
     await server.stop(page);

@@ -4,11 +4,13 @@ import { ContentItem } from '@kerfjs/ui/content-item';
 import { px } from '@kerfjs/ui/css-values';
 import { Gauge } from '@kerfjs/ui/gauge';
 import { Grid } from '@kerfjs/ui/grid';
+import { List } from '@kerfjs/ui/list';
 import { Text } from '@kerfjs/ui/text';
 
 import type { HostGaugeReading, HostGaugeReadings } from '../host-gauges';
 import type { ProjectLiveSummary } from '../project-live-summary';
-import { glanceSparklinePoints } from './glance-sparkline';
+import { CpuCoreMeter } from './cpu-core-meter';
+import { GlanceSparkline, glanceSparklinePoints } from './glance-sparkline';
 
 function livePercent(reading: HostGaugeReading | undefined): number | undefined {
   return reading?.status === 'live' ? reading.percent : undefined;
@@ -101,18 +103,33 @@ export function HostResourceSummary({
   summary?: ProjectLiveSummary;
   layout?: 'compact' | 'page';
 }) {
+  const compact = layout === 'compact';
+  const metrics = (
+    <Grid columns={compact ? 4 : 2} gap={compact ? '2xs' : 'm'}>
+      <Dial label="CPU" percent={livePercent(readings.cpu)} />
+      <Dial label="GPU" percent={gpuPercent(readings)} />
+      <Memory percent={livePercent(readings.memory)} />
+      <AiUsage summary={summary} />
+    </Grid>
+  );
   return (
     <ContentItem
       frame="framed"
       ariaLabel="Current host resources"
       rootAttributes={{ 'data-host-resource-summary': layout }}
     >
-      <Grid columns={layout === 'compact' ? 4 : 2} gap={layout === 'compact' ? '2xs' : 'm'}>
-        <Dial label="CPU" percent={livePercent(readings.cpu)} />
-        <Dial label="GPU" percent={gpuPercent(readings)} />
-        <Memory percent={livePercent(readings.memory)} />
-        <AiUsage summary={summary} />
-      </Grid>
+      {compact ? (
+        metrics
+      ) : (
+        <List gap="m">
+          {metrics}
+          {readings.cpuCores?.length ? (
+            <CpuCoreMeter cores={readings.cpuCores} />
+          ) : readings.cpuTrend.length > 1 ? (
+            <GlanceSparkline values={readings.cpuTrend} max={100} tone="brand" label="Recent CPU usage, percent" />
+          ) : null}
+        </List>
+      )}
     </ContentItem>
   );
 }

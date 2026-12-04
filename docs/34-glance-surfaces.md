@@ -339,10 +339,10 @@ The Gauges page also shows the same CPU and memory row for the server hosting th
 (HS2-EQFKM2). It identifies that host above the project activity groups, which continue to show
 per-project and All Projects work metrics.
 
-The expanded Project Live and Grid Gauges CPU graphs show per-core busy percentages when the
-selected host supplies a fresh frame (HS2-H6CKF2). Both keep the aggregate CPU reading visible and
-use its recent history graph when per-core values are unavailable. Compact Project Live keeps its
-aggregate CPU glance.
+The Project sidebar's Host Stats Resources card and the expanded Grid Gauges CPU graph show per-core
+busy percentages when the selected host supplies a fresh frame (HS2-H6CKF2, HS2-4X4GH8). Both keep the
+aggregate CPU reading visible and use recent history when per-core values are unavailable. The
+Project page keeps its compact aggregate CPU glance.
 
 The same selected host supplies disk read and write throughput, network RX and TX throughput, and
 GPU activity when its platform exposes those measurements (HS2-YQBEC0, HS2-Y85WKB, HS2-TZBFQN).

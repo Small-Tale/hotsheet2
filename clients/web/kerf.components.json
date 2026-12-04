@@ -688,7 +688,7 @@
         "responsive": {
           "owner": "component",
           "behaviors": [
-            "The compact layout keeps all four metrics in one row on the Project sidebar page; the page layout uses two columns on Host Stats."
+            "The compact Project page keeps four aggregate metrics in one row. Host Stats puts the per-core CPU graph or recent history below its two-column Resources grid (HS2-4X4GH8)."
           ]
         },
         "layout": {
