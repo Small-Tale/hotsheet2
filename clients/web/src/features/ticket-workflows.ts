@@ -1682,7 +1682,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     bulkTicketDialog.value = undefined;
     state.bulkTicketSlugs = [];
     if (!requestedProject) return Promise.resolve(false);
-    return bulkTicketMutationSequencer.enqueue(requestedProject.id, async () => {
+    const projectHistory = history(requestedProject.id);
+    const operation = bulkTicketMutationSequencer.enqueue(requestedProject.id, async () => {
       const requestedSet = new Set(requestedSlugs);
       const selected = projectTabTicketRows(requestedProject.id).filter((ticket) => requestedSet.has(ticket.slug));
       if (!canBulkUpdate(selected, capabilitiesFor)) {
@@ -1729,12 +1730,13 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         succeededOperations = operations.filter((operation) => result.succeeded.has(operation.slug)),
         succeededInverse = inverse.filter((operation) => result.succeeded.has(operation.slug));
       if (succeededOperations.length)
-        history(requestedProject.id).recordExternal(
+        projectHistory.recordExternal(
           async () => (await applyBulkOperations(requestedProject, succeededInverse)).complete,
           async () => (await applyBulkOperations(requestedProject, succeededOperations)).complete,
         );
       return result.complete;
     });
+    return projectHistory.trackMutation(operation);
   }
   function openEmptyTrash() {
     const current = project();

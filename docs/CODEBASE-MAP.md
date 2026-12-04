@@ -1840,7 +1840,9 @@ Ticket groups (HS2-3XNTSD, HS2-9KZSD4, [35-ticket-groups.md](35-ticket-groups.md
 create|rename|ungroup|merge|migrate` and finds the registry from the working directory;
   the MCP tool is `hotsheet_groups`.
   `ProviderCapabilities.groups` is true for Markdown/Git only. The web client's real-app
-  coverage is `clients/web/tests/ticket-groups.spec.ts`.
+  coverage is `clients/web/tests/ticket-groups.spec.ts`. Bulk board moves register the
+  per-project sequencer's pending promise with `src/ticket-operations.ts` before Undo can
+  read history (HS2-T2NN73).
 
 Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the client is HS2-NSVKGE and HS2-Y9V4NB):
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   deduplicateTitle,
@@ -154,6 +154,52 @@ describe('ticket operation history', () => {
     expect(await history.undo()).toBe(true);
     expect(await history.redo()).toBe(true);
     expect(calls).toEqual(['undo', 'redo']);
+  });
+  it('waits for external changes and retains successful work from a partial batch (HS2-T2NN73)', async () => {
+    const history = new TicketHistory(
+      () => undefined,
+      async () => false,
+    );
+    let resolveReply!: () => void;
+    const reply = new Promise<void>((resolve) => {
+      resolveReply = resolve;
+    });
+    const undoSuccessful = vi.fn(async () => true);
+    const redoSuccessful = vi.fn(async () => true);
+    const mutation = history.trackMutation(
+      reply.then(() => {
+        history.recordExternal(undoSuccessful, redoSuccessful);
+        return false;
+      }),
+    );
+    const undo = history.undo();
+    resolveReply();
+    await expect(mutation).resolves.toBe(false);
+    await expect(undo).resolves.toBe(true);
+    await expect(history.redo()).resolves.toBe(true);
+    expect(undoSuccessful).toHaveBeenCalledOnce();
+    expect(redoSuccessful).toHaveBeenCalledOnce();
+  });
+  it('settles queued Undo after a rejected external mutation and admits subsequent work (HS2-T2NN73)', async () => {
+    const history = new TicketHistory(
+      () => undefined,
+      async () => false,
+    );
+    let rejectReply!: (reason: Error) => void;
+    const reply = new Promise<boolean>((_resolve, reject) => {
+      rejectReply = reject;
+    });
+    const mutation = history.trackMutation(reply);
+    const undo = history.undo();
+    rejectReply(new Error('Batch failed'));
+    await expect(mutation).rejects.toThrow('Batch failed');
+    await expect(undo).resolves.toBe(false);
+    await expect(history.redo()).resolves.toBe(false);
+    history.recordExternal(
+      async () => true,
+      async () => true,
+    );
+    await expect(history.undo()).resolves.toBe(true);
   });
   it('keeps a failed external transaction available to retry', async () => {
     let attempts = 0;

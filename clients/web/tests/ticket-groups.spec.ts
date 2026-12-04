@@ -82,7 +82,10 @@ async function settle(page: Page): Promise<void> {
 async function open(
   page: Page,
   server: Server,
-  { rewrite }: { rewrite?: (path: string, body: string) => string | undefined } = {},
+  {
+    rewrite,
+    beforeFirstBatchReply,
+  }: { rewrite?: (path: string, body: string) => string | undefined; beforeFirstBatchReply?: () => Promise<void> } = {},
 ) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
   await page.routeWebSocket(/.*/, (route) => {
@@ -104,6 +107,16 @@ async function open(
       });
       const path = incoming.pathname.slice(apiPath.length),
         body = rewrite && response.ok() ? rewrite(path, await response.text()) : undefined;
+      if (
+        beforeFirstBatchReply &&
+        path === `/checkouts/${encodeURIComponent(server.checkoutId)}/batch` &&
+        route.request().method() === 'POST' &&
+        response.ok()
+      ) {
+        const beforeReply = beforeFirstBatchReply;
+        beforeFirstBatchReply = undefined;
+        await beforeReply();
+      }
       await route.fulfill(body === undefined ? { response } : { response, body });
     } catch {
       await route.abort().catch(() => undefined);
@@ -478,7 +491,17 @@ test('HS2-4AYKJK drags a board group to another column, collapsed members includ
 }) => {
   test.setTimeout(180_000);
   await withServer(async (server, tickets) => {
-    await open(page, server);
+    let batchCommitted = false;
+    let releaseBatchReply!: () => void;
+    const batchReply = new Promise<void>((resolve) => {
+      releaseBatchReply = resolve;
+    });
+    await open(page, server, {
+      beforeFirstBatchReply() {
+        batchCommitted = true;
+        return batchReply;
+      },
+    });
     await showView(page, 'Columns View');
     const columns = board(page),
       completed = columns.locator('[data-column-id="completed"]'),
@@ -491,23 +514,40 @@ test('HS2-4AYKJK drags a board group to another column, collapsed members includ
     await expect(started.locator('[data-ticket-slug]')).toHaveCount(2);
     await expect(started).toHaveAttribute('draggable', 'true');
 
-    // Dragging the group by its header moves both members to Completed, still grouped.
-    await drag(page, started.locator('[data-component="list-header"]'), completed, async () => {
-      await expect(completed).toHaveAttribute('data-dragging-ticket', 'true');
-      await capture(page, 'hs2-4aykjk-drag-group-over-column-light-1440');
-    });
+    try {
+      // The drop is visible and persisted before the server reply reaches the browser.
+      await drag(page, started.locator('[data-component="list-header"]'), completed, async () => {
+        await expect(completed).toHaveAttribute('data-dragging-ticket', 'true');
+        await capture(page, 'hs2-4aykjk-drag-group-over-column-light-1440');
+      });
+      await expect.poll(() => batchCommitted).toBe(true);
+      await expect.poll(() => statusAndGroupOf(server, persist.id)).toEqual(['completed', BOARD]);
+      await expect.poll(() => statusAndGroupOf(server, flicker.id)).toEqual(['completed', BOARD]);
+      await expect(group(columns, BOARD, 'completed').locator('[data-ticket-slug]')).toHaveCount(2);
+      await expect.poll(() => statusAndGroupOf(server, drag_.id)).toEqual(['not_started', BOARD]);
+      await capture(page, 'hs2-4aykjk-group-moved-light-1440');
+
+      // HS2-T2NN73: one Undo restores both members even while the drop's reply is held.
+      const moved = rowOf(completed, persist.slug);
+      await moved.focus();
+      await expect(moved).toBeFocused();
+      await page.keyboard.press('ControlOrMeta+z');
+    } finally {
+      releaseBatchReply();
+    }
+    await expect.poll(() => statusAndGroupOf(server, persist.id)).toEqual(['started', BOARD]);
+    await expect.poll(() => statusAndGroupOf(server, flicker.id)).toEqual(['started', BOARD]);
+    await expect(started.locator('[data-ticket-slug]')).toHaveCount(2);
+
+    await rowOf(started, persist.slug).focus();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
     await expect.poll(() => statusAndGroupOf(server, persist.id)).toEqual(['completed', BOARD]);
     await expect.poll(() => statusAndGroupOf(server, flicker.id)).toEqual(['completed', BOARD]);
     await expect(group(columns, BOARD, 'completed').locator('[data-ticket-slug]')).toHaveCount(2);
-    // The Not Started member did not move.
-    await expect.poll(() => statusAndGroupOf(server, drag_.id)).toEqual(['not_started', BOARD]);
-    await capture(page, 'hs2-4aykjk-group-moved-light-1440');
 
-    // One undo restores the whole move.
     await rowOf(completed, persist.slug).focus();
     await page.keyboard.press('ControlOrMeta+z');
-    await expect.poll(() => statusAndGroupOf(server, persist.id)).toEqual(['started', BOARD]);
-    await expect.poll(() => statusAndGroupOf(server, flicker.id)).toEqual(['started', BOARD]);
+    await expect(started.locator('[data-ticket-slug]')).toHaveCount(2);
 
     // A collapsed group drags as a whole: its hidden member moves too.
     const searchNotStarted = group(columns, SEARCH, 'not-started'),
