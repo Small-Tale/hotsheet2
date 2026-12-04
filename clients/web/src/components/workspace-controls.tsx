@@ -38,6 +38,7 @@ import {
 
 import { viewModeShown } from '../feature-areas';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-groups';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { type WorkersLive, workersLiveTitle } from '../project-live-summary';
@@ -46,7 +47,8 @@ import { QuickTicketLauncher } from './quick-ticket-composer';
 import { pairingRequestsLabel } from './settings-navigation';
 import { TicketSearchField } from './ticket-search-field';
 
-export type WorkspaceViewMode = 'list' | 'board' | 'workers' | 'orchestration' | 'notifications' | 'settings';
+export type WorkspaceViewMode =
+  'list' | 'board' | 'workers' | 'orchestration' | 'notifications' | 'settings' | 'milestones';
 export type WorkspaceControlsPresentation = 'toolbar' | 'rail';
 export type WorkspaceSort = 'updated' | 'priority' | 'title' | 'status';
 export type WorkspaceSortDirection = 'ascending' | 'descending';
@@ -190,6 +192,7 @@ export type TicketViewActionSpec =
   | { kind: 'add-data-source' }
   /** Settings → Ticket groups: name a new, empty group (HS2-GXKX1Q). */
   | { kind: 'new-group' }
+  | { kind: 'new-milestone'; size?: 'default' | 'compact' }
   /** Settings → Commands: add a command group, then add a command (HS2-YKB7HS). `compact` (the
    * narrow page header) uses small pills with shorter "Group…" and "Command…" labels. `ready: false`
    * disables both until the project's command settings have loaded (HS2-A6K8D5). */
@@ -235,6 +238,18 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
           icon={<LucideIcon size="s" icon={Plus} name="plus" />}
         >
           Data Source…
+        </Button>
+      );
+    case 'new-milestone':
+      return (
+        <Button
+          tone="brand"
+          shape="pill"
+          size={action.size}
+          action={MILESTONE_ACTIONS.create.value}
+          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+        >
+          {action.size === 'compact' ? 'Milestone…' : 'New Milestone…'}
         </Button>
       );
     case 'new-group':
@@ -575,7 +590,12 @@ export function WorkspaceControls({
 }: Omit<WorkspaceHeaderProps, 'projectName' | 'controlsVisible'>) {
   const unavailable = Boolean(unavailableReason);
   const projectActionsDisabled =
-    unavailable || mode === 'settings' || mode === 'notifications' || mode === 'workers' || mode === 'orchestration';
+    unavailable ||
+    mode === 'settings' ||
+    mode === 'notifications' ||
+    mode === 'workers' ||
+    mode === 'orchestration' ||
+    mode === 'milestones';
   const searchDisabled =
     unavailable || (projectActionsDisabled && !guidanceSearch) || mode === 'workers' || mode === 'orchestration';
   const visibleSearchOpen = searchOpen && !searchDisabled;
@@ -650,6 +670,15 @@ export function WorkspaceControls({
         </button>
       </>
     );
+  // Milestones keeps the navigation controls. The ticket-only search, sorting
+  // and selection controls have no target in this workspace.
+  if (mode === 'milestones')
+    return (
+      <ToolbarControlGroup className="view-mode-switcher" shape="pill">
+        {viewSwitcher}
+      </ToolbarControlGroup>
+    );
+
   // Both toolbars give search and More one app-owned flex slot; other groups yield as needed.
   const searchField = (
     <TicketSearchField

@@ -42481,6 +42481,8 @@ components:
             - started
             - awaiting_ci
             - finished
+            - completed
+            - verified
             - dropped
             - unavailable
           properties:
@@ -42496,6 +42498,12 @@ components:
               description: The started tickets in final_testing.
             finished:
               type: integer
+            completed:
+              type: integer
+              description: Finished tickets in Completed or Archive.
+            verified:
+              type: integer
+              description: Finished tickets in Verified.
             dropped:
               type: integer
               description: In Trash, or closed as not_planned, duplicate, obsolete or works_as_designed.

@@ -132,6 +132,7 @@ fn hs2_a820c1_each_status_and_close_reason_lands_in_one_bucket() {
         ),
         (2, 2, 1, 4, 5)
     );
+    assert_eq!((p.completed, p.verified), (3, 1));
     assert_eq!(p.members, 8, "dropped and moved tombstones are not members");
     assert_eq!(p.percent, Some(50));
 }

@@ -5,6 +5,7 @@ import { type CheckoutTicketCounts, type CorruptTicket, type TicketRow as WireTi
 import { boardColumnHasMore, type BoardColumnPage, boardColumnStatus, isPerColumnBoardView } from '../board-pagination';
 import type { createClientNotifications } from '../client-notifications';
 import type { CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
+import type { MilestoneListProps } from '../components/milestone-list';
 import { type NotificationView, notificationViewTitle } from '../components/notification-navigation';
 import type { OrchestrationTimelineViewProps } from '../components/orchestration-timeline-view';
 import type { ProviderQueuePreviewProps } from '../components/provider-queue-preview';
@@ -74,6 +75,7 @@ export interface WorkspaceSurfaceDependencies {
   searchScope: () => TicketScope;
   /** HS2-J89JC7: the Orchestration view's timeline, selection and planner availability. */
   orchestrationView: () => OrchestrationTimelineViewProps;
+  milestoneView?: (projectId: string) => MilestoneListProps;
 }
 
 /**
@@ -199,6 +201,11 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
             layout: viewportMobile.value ? 'paged' : 'grid',
             providerQueue: providerQueue?.(),
           },
+        };
+      case 'milestones':
+        return {
+          kind: 'milestones',
+          milestones: dependencies.milestoneView?.(selectedProjectId.value) ?? { closedExpanded: false },
         };
       case 'orchestration':
         return { kind: 'orchestration', orchestration: orchestrationView() };

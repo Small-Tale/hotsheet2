@@ -89,7 +89,9 @@ import {
   parseLiveStoreState,
   parseLiveTokenTotal,
   parseMessageConnectionReceipt,
+  parseMilestoneListing,
   parseMilestoneSearchListing,
+  parseMilestoneWrite,
   parseNoteDoctorReport,
   parseNotificationChannel,
   parseNotificationChannelRemoval,
@@ -1801,6 +1803,71 @@ export interface MilestoneSearchListing {
   registry: boolean;
   time_zone: string;
   milestones: MilestoneSearchSummary[];
+}
+export interface MilestoneMember {
+  connection_id: string;
+  id: string;
+  slug: string;
+  title: string;
+}
+
+export interface MilestoneSignal {
+  ticket: MilestoneMember;
+  code: string;
+  detail: string;
+}
+
+export interface MilestoneProgress {
+  members: number;
+  not_started: number;
+  started: number;
+  awaiting_ci: number;
+  finished: number;
+  completed?: number;
+  verified?: number;
+  dropped: number;
+  unavailable: string[];
+  percent?: number;
+}
+
+export type MilestoneHealth = 'done' | 'dropped' | 'off_track' | 'at_risk' | 'unclear' | 'on_track';
+export type MilestoneCloseReason = 'completed' | 'not_planned';
+
+export interface MilestoneSummary extends MilestoneSearchSummary {
+  description?: string;
+  duplicate: boolean;
+  closed_reason?: MilestoneCloseReason;
+  conflict?: { file: string; detail: string };
+  rollup: {
+    progress: MilestoneProgress;
+    risk: MilestoneSignal[];
+    clarity: MilestoneSignal[];
+    health: MilestoneHealth;
+    due_at_ms?: number;
+    overdue: boolean;
+    open_members: MilestoneMember[];
+  };
+}
+
+export interface MilestoneListing extends MilestoneSearchListing {
+  milestones: MilestoneSummary[];
+}
+
+export interface MilestoneWrite {
+  milestone: MilestoneSummary;
+  changed: boolean;
+  open_members: MilestoneMember[];
+}
+
+export interface MilestoneDraft {
+  title: string;
+  description: string | null;
+  due_on: string | null;
+}
+
+function checkoutMilestonesPath(checkoutId: string, milestoneId?: string): string {
+  const base = `/checkouts/${encodeURIComponent(checkoutId)}/milestones`;
+  return milestoneId ? `${base}/${encodeURIComponent(milestoneId)}` : base;
 }
 /** A core settings layer (HS2-Y3D3SW): every project on this machine, committed with the project, or this checkout only. */
 export type SettingScope = 'global' | 'shared' | 'local';
@@ -3773,6 +3840,32 @@ export class Api {
   /** The checkout's milestones, closed ones included, for `milestone:` and `due:` search (HS2-SV5CM3). */
   milestoneSearchListing = (checkoutId: string) =>
     this.parsed(parseMilestoneSearchListing, `/checkouts/${encodeURIComponent(checkoutId)}/milestones?all=true`);
+  checkoutMilestones = (checkoutId: string) =>
+    this.parsed(parseMilestoneListing, `${checkoutMilestonesPath(checkoutId)}?all=true`, {}, false);
+  createMilestone = (checkoutId: string, value: MilestoneDraft) =>
+    this.parsed(parseMilestoneWrite, checkoutMilestonesPath(checkoutId), {
+      method: 'POST',
+      body: JSON.stringify(value),
+    });
+  editMilestone = (checkoutId: string, milestoneId: string, value: Partial<MilestoneDraft>) =>
+    this.parsed(parseMilestoneWrite, checkoutMilestonesPath(checkoutId, milestoneId), {
+      method: 'PATCH',
+      body: JSON.stringify(value),
+    });
+  closeMilestone = (checkoutId: string, milestoneId: string, reason: MilestoneCloseReason) =>
+    this.parsed(parseMilestoneWrite, `${checkoutMilestonesPath(checkoutId, milestoneId)}/close`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  reopenMilestone = (checkoutId: string, milestoneId: string) =>
+    this.parsed(parseMilestoneWrite, `${checkoutMilestonesPath(checkoutId, milestoneId)}/reopen`, { method: 'POST' });
+  moveOpenMilestoneTickets = (checkoutId: string, milestoneId: string, to: string) =>
+    this.parsed(ignoreBody, `${checkoutMilestonesPath(checkoutId, milestoneId)}/move-open`, {
+      method: 'POST',
+      body: JSON.stringify({ to }),
+    });
+  deleteMilestone = (checkoutId: string, milestoneId: string) =>
+    this.parsed(ignoreBody, checkoutMilestonesPath(checkoutId, milestoneId), { method: 'DELETE' });
   timeZoneSettings = (checkoutId: string) =>
     this.parsed(parseTimeZoneSettings, `/checkouts/${encodeURIComponent(checkoutId)}/time-zone-settings`);
   saveTimeZoneSettings = (checkoutId: string, timeZone: string) =>

@@ -41,8 +41,11 @@ import type {
   LiveStoreState,
   LiveTokenTotal,
   MessageConnectionReceipt,
+  MilestoneListing,
   MilestoneSearchListing,
   MilestoneSearchSummary,
+  MilestoneSummary,
+  MilestoneWrite,
   NoteActor,
   NoteDoctorReport,
   NotificationChannel,
@@ -1800,6 +1803,73 @@ export const parseMilestoneSearchListing = shape<MilestoneSearchListing>(
   { registry: isBoolean, time_zone: isString, milestones: listOf(milestoneSearchSummary.check) },
   {},
 );
+const milestoneMember = shape('milestone member', {
+  connection_id: isString,
+  id: isString,
+  slug: isString,
+  title: isString,
+});
+const milestoneSignal = shape('milestone signal', {
+  ticket: milestoneMember.check,
+  code: isString,
+  detail: isString,
+});
+const milestoneProgress = shape(
+  'milestone progress',
+  {
+    members: isNumber,
+    not_started: isNumber,
+    started: isNumber,
+    awaiting_ci: isNumber,
+    finished: isNumber,
+    dropped: isNumber,
+    unavailable: isStringArray,
+  },
+  {},
+  { completed: isNumber, verified: isNumber, percent: isNumber },
+);
+const milestoneRollup = shape(
+  'milestone roll-up',
+  {
+    progress: milestoneProgress.check,
+    risk: listOf(milestoneSignal.check),
+    clarity: listOf(milestoneSignal.check),
+    health: (value) =>
+      ['done', 'dropped', 'off_track', 'at_risk', 'unclear', 'on_track'].some((state) => state === value),
+    overdue: isBoolean,
+    open_members: listOf(milestoneMember.check),
+  },
+  {},
+  { due_at_ms: isNumber },
+);
+const milestoneSummary = shape<MilestoneSummary>(
+  'milestone',
+  {
+    id: isString,
+    title: isString,
+    state: (value) => value === 'open' || value === 'closed' || value === 'conflicted' || value === 'unknown',
+    named: isBoolean,
+    duplicate: isBoolean,
+    rollup: milestoneRollup.check,
+  },
+  {},
+  {
+    due_on: isString,
+    description: isString,
+    closed_reason: (value) => value === 'completed' || value === 'not_planned',
+    conflict: shape('milestone conflict', { file: isString, detail: isString }).check,
+  },
+);
+export const parseMilestoneListing = shape<MilestoneListing>('milestone listing', {
+  registry: isBoolean,
+  time_zone: isString,
+  milestones: listOf(milestoneSummary.check),
+});
+export const parseMilestoneWrite = shape<MilestoneWrite>('milestone write', {
+  milestone: milestoneSummary.check,
+  changed: isBoolean,
+  open_members: listOf(milestoneMember.check),
+});
 export const parseTimeZoneSettings: ResponseParser<TimeZoneSettings> = (value) => {
   const what = 'time zone settings',
     body = record(value, what);

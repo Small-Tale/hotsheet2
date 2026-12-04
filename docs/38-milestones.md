@@ -427,22 +427,21 @@ once. Nothing polls.
 
 ## 38.7 Client
 
-Placement as in the Design v1 captures on HS2-8T71YW (maintainer answer), in the existing
-project shell.
+The Milestones view follows the Design v3 references attached to HS2-NSVKGE in the existing project shell.
 
-- **Milestones view** (HS2-NSVKGE). The project sidebar gains a built-in **Milestones** view
-  after the ticket views, with a Lucide `flag` icon. The workspace lists open milestones in
-  due-date order (undated last), each a framed row: title, due date, a `ProgressBar` with
-  "12 of 20 finished", a health `Badge`, and risk and clarity counts. A conflicted or
-  unknown milestone shows its badge in the same row. Closed milestones collapse into a
-  **Closed Milestones** disclosure at the end. **New Milestone…** opens a dialog with Title,
-  Due Date and Description.
-- **Milestone inspector** (HS2-NSVKGE). Selecting a milestone shows, in the right rail, a
-  `ValueTable` (Due, Health, Progress, Started including awaiting CI, Not started, Dropped),
-  then three `ListHeader` + `ListActionRow` sections: **Blocked**, **At Risk**, **Needs
-  Answers**. Each row opens its ticket. Header actions: **Show Tickets** (the ticket list
-  filtered `milestone:`), **Edit…**, **Close Milestone…** (or **Reopen Milestone** when
-  closed), and **Delete Milestone…** in the overflow.
+- **Milestones view** (HS2-NSVKGE). The project sidebar's branch area is followed by a **Milestones**
+  entry with a Lucide flag icon. The workspace lists open milestones by due date, with undated
+  milestones last. Each framed row shows its title, date, progress, health, and risk and clarity
+  counts. Conflicted and unknown records are labeled. **Closed Milestones** expands the closed rows.
+  The workspace header's **New Milestone…** action opens a dialog with Title, Due Date, and Description.
+- **Milestone inspector** (HS2-NSVKGE). Selecting a milestone shows its editable due date, read-only
+  status counts, and **Blocked**, **At Risk**, and **Needs Answers** sections. Each signal opens its
+  ticket. The footer shows health and progress. **Show Tickets** and double-clicking the milestone
+  both open the ticket list with a `milestone:` filter. **Edit Milestone…** opens the editor with
+  **Close Milestone…** at the start of its footer. Edit and close or reopen also appear in the row's
+  context menu. The inspector's menu offers Delete, and a close with open members offers Move Open
+  Tickets to another milestone. The view and inspector follow replayable registry and member
+  changes through the checkout's existing event stream.
 - **Ticket Info tab** (HS2-Y9V4NB). A **Milestone** section above Blocked By, built like it:
   a `ListHeader` with **Set Milestone…** (or Change Milestone…) and one `ListActionRow`
   naming the milestone, its due date and progress, with a trailing clear button; a **Due**
@@ -576,11 +575,12 @@ Filed after sign-off; each ticket is a follow-up of HS2-8T71YW and names the app
 | 1   | HS2-9PYNCN | Registry storage and sync: `.hotsheet2/milestones/` format, lock, conflicted state, `.gitignore` line, commit and publish through the group registry machinery, `milestones_changed` (shipped, with the registry's create/list/show/edit/close/reopen surfaces) | —                      |
 | 2   | HS2-SZF152 | Project time zone: shared `time_zone` key, validation, deadline-instant helper, Project Settings → General select                                                                                                                                               | —                      |
 | 3   | HS2-A820C1 | Git model, index, roll-up and surfaces: ticket `milestone` and `due_on`, capabilities, index columns, `milestone_rollup`, CLI, MCP and HTTP per §38.6 (shipped)                                                                                                 | HS2-9PYNCN, HS2-SZF152 |
-| 4   | HS2-NSVKGE | Milestones view and inspector, New/Edit/Close/Reopen/Delete dialogs, Move Open Tickets to…, /ux-demo states                                                                                                                                                     | HS2-A820C1             |
+| 4   | HS2-NSVKGE | Milestones view and inspector, New/Edit/Close/Reopen/Delete dialogs, Move Open Tickets to…, /ux-demo states (shipped)                                                                                                                                           | HS2-A820C1             |
 | 5   | HS2-Y9V4NB | Ticket Info tab Milestone section and Due row, composer, bulk edit, context-menu Set Milestone…                                                                                                                                                                 | HS2-A820C1             |
 | 6   | HS2-2CR7H3 | Milestone prerequisite with both rules                                                                                                                                                                                                                          | HS2-A820C1, HS2-9PYNCN |
 | 7   | HS2-QY5YRN | Due dates into scheduler work                                                                                                                                                                                                                                   | HS2-A820C1, HS2-SZF152 |
 | 8   | HS2-6BKPP6 | `hs-milestone:<id>` labels and ticket due dates on GitHub, GitLab and Jira, with live tests; shares label plumbing with HS2-PQ4A2C                                                                                                                              | HS2-A820C1             |
 
 HS2-PX50E8, the earlier single client ticket, is superseded by HS2-NSVKGE and HS2-Y9V4NB.
+HS2-VNQ4AS tracks personal milestone pins and shared ordering, and HS2-HC6CVE applies those pins to ticket views.
 HS2-6E0H3X keeps branch association; a milestone may later name an integration branch.

@@ -85,6 +85,7 @@ export interface ProjectChangeStreamsDependencies {
   loadRepositorySize: (target: Project) => Promise<unknown>;
   /** Reload a project's ticket-store sync health after a `ticket_store_sync` event (HS2-ADHFKZ). */
   loadTicketStoreSync?: (target: Project) => Promise<unknown>;
+  refreshMilestoneRegistry?: (target: Project) => void;
   /** Reread a project's group list and registry status after a `group_registry_sync` event (HS2-1CWD0H). */
   reloadTicketGroups?: (target: Project) => Promise<unknown>;
   /** Reread visible milestone or deadline state on checkout invalidation or stream resync (HS2-S39PG2). */
@@ -438,6 +439,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           // The transport delivers individual WebSocket events. Scheduling without waiting
           // lets a dense sequence share one collection read per project (HS2-B5SJMJ).
           ticketRefresh.schedule(current);
+          dependencies.refreshMilestoneRegistry?.(current);
           await refreshProviderOutbox(current);
           // Ticket changes can complete, reopen, or verify: keep an open calibration current.
           if (shellMode.peek() === 'stats' && statsProjectId.peek() === current.id) await loadConfidenceReport(current);

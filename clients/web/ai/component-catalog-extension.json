@@ -1320,6 +1320,71 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "milestone-dialog",
+      "name": "MilestoneDialog",
+      "kind": "component",
+      "purpose": "Create, edit, close, move open tickets from, or delete a milestone.",
+      "useWhen": [
+        "Create, edit, close, move open tickets from, or delete a milestone."
+      ],
+      "avoidWhen": [
+        "The surface does not need Hot Sheet's milestone registry."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/milestone-dialog.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
+      "id": "milestone-inspector",
+      "name": "milestoneInspectorPanel",
+      "kind": "component",
+      "purpose": "Inspect a milestone and open its ticket signals or management actions.",
+      "useWhen": [
+        "Inspect a milestone and open its ticket signals or management actions."
+      ],
+      "avoidWhen": [
+        "The surface does not need Hot Sheet's milestone registry."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/milestone-inspector.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
+      "id": "milestone-list",
+      "name": "MilestoneList",
+      "kind": "component",
+      "purpose": "Display open and closed milestones with dates, progress, and risk and clarity signals.",
+      "useWhen": [
+        "Display open and closed milestones with dates, progress, and risk and clarity signals."
+      ],
+      "avoidWhen": [
+        "The surface does not need Hot Sheet's milestone registry."
+      ],
+      "publicClasses": [
+        "milestone-list"
+      ],
+      "publicTokens": [],
+      "source": "src/components/milestone-list.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "minimized-tickets-control",
       "name": "MinimizedTicketsControl",
       "kind": "component",

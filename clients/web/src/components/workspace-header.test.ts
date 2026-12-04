@@ -124,7 +124,7 @@ describe('WorkspaceHeader', () => {
         expect(button).toContain('tabindex="0"');
         expect(button).toContain(`aria-pressed="${String(value === mode)}"`);
         expect(button).toContain(`data-selected="${String(value === mode)}"`);
-        expect(button).toContain(`data-lucide="${icons[value as WorkspaceViewMode]}"`);
+        expect(button).toContain(`data-lucide="${icons[value as keyof typeof icons]}"`);
       }
     }
   });

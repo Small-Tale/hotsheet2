@@ -134,6 +134,7 @@ export interface HotSheetAppDependencies {
   commandDialogSurface: () => SafeHtml;
   /** HS2-77SRHC: the Orchestration view's Show All Decisions… dialog. */
   orchestrationDecisionsDialog: () => SafeHtml;
+  milestoneDialog?: () => SafeHtml;
   composerAttachmentError: Signal<boolean>;
   composerAttachmentMessage: Signal<string>;
   composerAttachments: Signal<PendingEvidence[]>;
@@ -625,6 +626,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         <TerminalVisibilityNameDialog prompt={terminalVisibilityNamePrompt.value} />
         {commandDialogSurface()}
         {orchestrationDecisionsDialog()}
+        {dependencies.milestoneDialog?.()}
         <ConnectionDetailsSurface
           assessment={project()?.compatibility}
           clientBundle={{ loaded: loadedClientBuildId(), served: hostClientBuild.value }}

@@ -678,6 +678,7 @@ export function AppShellDemo() {
       case 'orchestration':
         return <OrchestrationTimelineView timeline={demoTimeline('running')} clock={demoClock} />;
       case 'notifications':
+      case 'milestones':
       case 'list':
         return <TicketList tickets={filteredWorkspaceTickets()} label="All project tickets" />;
       default:

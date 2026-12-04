@@ -1830,6 +1830,11 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   `groups/git_sync.rs`, whose `RegistryKind` (groups, milestones) names each registry's
   directory, status file (`.hotsheet2/milestones-sync.json`) and wording; only groups keep
   a remote overlay, and status listeners fire for groups only (HS2-BXKWB4).
+- Milestones workspace (HS2-NSVKGE): `clients/web/src/features/milestone-registry.ts` refreshes
+  checkout-scoped roll-ups, `features/milestone-workspace.ts` owns selection and management writes,
+  and `components/milestone-{list,inspector,dialog}.tsx` render the shipped Workbench. The
+  change stream refreshes registry and member changes. `tests/milestones.spec.ts` exercises the
+  workspace with a private Git store and real server.
 - Ticket links (HS2-A820C1): `hotsheet-model/src/milestone_link.rs` (the `milestone` and
   `due_on` frontmatter keys on `Ticket`, id and date validation, tolerant reads);
   `merge.rs` resolves both as last-writer-wins; `ops.rs` (`TicketPatch`/`NewTicket` fields,

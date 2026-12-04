@@ -105,6 +105,8 @@ function workspaceHeadingTitle(mode: WorkspaceViewMode): string {
       return 'Notifications';
     case 'workers':
       return 'Workers';
+    case 'milestones':
+      return 'Milestones';
     case 'orchestration':
       return 'Orchestration';
     case 'board':
@@ -284,6 +286,7 @@ export function TerminalTicketRailDemo() {
         return 'board';
       case 'settings':
       case 'workers':
+      case 'milestones':
       case 'orchestration':
       case 'list':
         return 'list';

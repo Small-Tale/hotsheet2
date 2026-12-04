@@ -88,6 +88,8 @@ import {
 import { LiveCiContextMenu, type LiveCiMenuState } from '../components/live-ci-context-menu';
 import { wireLiveCiMenu } from '../components/live-ci-menu-interactions';
 import type { MarkdownEditorMode } from '../components/markdown-editor';
+import { MilestoneDialog } from '../components/milestone-dialog';
+import { milestoneInspectorPanel } from '../components/milestone-inspector';
 import { NoteDeliveryPopup } from '../components/note-delivery-popup';
 import {
   NO_RESPONSE_LINK,
@@ -177,6 +179,8 @@ import { createHotSheetApp } from '../features/hot-sheet-app';
 import { createHotSheetShell, PENDING_PROJECT_TAB_PREFIX } from '../features/hot-sheet-shell';
 import { createInspectorSurface } from '../features/inspector-surface';
 import { createLinkedReaderSubjects } from '../features/linked-reader-subject';
+import { createMilestoneRegistry } from '../features/milestone-registry';
+import { createMilestoneWorkspace } from '../features/milestone-workspace';
 import { createMinimizedComposer } from '../features/minimized-composer';
 import { createMinimizedDialogs } from '../features/minimized-dialogs';
 import { createMinimizedReaders } from '../features/minimized-readers';
@@ -259,6 +263,7 @@ import { hostHardwareRows } from '../host-hardware-readings';
 import { createHostHealthResource } from '../host-health-resource';
 import { effectiveSearch, type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { beginInteractionTiming } from '../interaction-performance';
+import { wireMilestones } from '../interactions/milestones';
 import type { DetailsFinishTask, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
 import { stringArray, tryParseJson } from '../json-value';
 import { isAppleShortcutPlatform, loadShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts';
@@ -2440,6 +2445,26 @@ export async function startHotSheetWebClient() {
     );
   });
   const api = () => new Api(project()?.apiPath ?? '');
+  const milestoneClient = (target: Project) => new Api(target.apiPath);
+  const milestoneRegistry = createMilestoneRegistry(milestoneClient);
+  const milestoneWorkspace = createMilestoneWorkspace({
+    project,
+    client: milestoneClient,
+    listing: milestoneRegistry.listing,
+    refresh: milestoneRegistry.refresh,
+  });
+  const refreshMilestoneRegistry = (target: Project) => {
+    if (selectedProjectId.peek() === target.id && viewMode.peek() === 'milestones')
+      void milestoneRegistry.refresh(target);
+  };
+  let activeMilestonesProject: string | undefined;
+  const disposeMilestoneActivation = effect(() => {
+    const current = viewMode.value === 'milestones' ? project() : undefined;
+    if (activeMilestonesProject === current?.id) return;
+    activeMilestonesProject = current?.id;
+    milestoneWorkspace.reset();
+    if (current) void milestoneRegistry.refresh(current);
+  });
   const advisoryClaimResource = createAdvisoryClaimResource(api);
   // Created on first advisory use, never at startup: a page whose random source fails must
   // still boot and show its other surfaces (HS2-2MZWZT broke HS2-3ZBQDG by minting it eagerly).
@@ -4028,6 +4053,8 @@ export async function startHotSheetWebClient() {
     const current = project();
     if (!current) return false;
     switch (viewMode.value) {
+      case 'milestones':
+        return milestoneWorkspace.selectedMilestone(current.id) !== undefined;
       case 'orchestration': {
         const timeline = orchestrationView.timeline.value;
         return timeline !== undefined && timeline.phase !== 'no_projects';
@@ -4683,6 +4710,7 @@ export async function startHotSheetWebClient() {
       if (phoneEntries.peek().length > 0 && !(await popPhoneNavigation(0))) return;
       inspectorCollapsed.value = true;
     }
+    if (viewMode.peek() === 'milestones') switchWorkspaceView(ticketViewMode.peek());
     searchOpen.value = true;
     focusWorkspaceSearch();
   }
@@ -5479,11 +5507,13 @@ export async function startHotSheetWebClient() {
     claimTurnEvent: (envelope) => automaticTicketGrouping.claimTurnEvent(envelope),
     loadRepositorySize,
     loadTicketStoreSync: ticketStoreSync.load,
+    refreshMilestoneRegistry,
     orchestrationChanged: (target) => {
       orchestrationSurfaceRef.current?.changed(target);
       orchestrationView.sessionsChanged(target.id);
     },
     milestonesChanged: (target) => {
+      refreshMilestoneRegistry(target);
       if (project()?.id === target.id && viewMode.value === 'settings' && settingsCategory() === 'project-general') {
         void projectTimeZoneSettings.reconcile(target.id);
         void settingScopes.refresh(target.id, [TIME_ZONE_KEY], true);
@@ -7215,6 +7245,14 @@ export async function startHotSheetWebClient() {
       return { sources, selection, state: selection ? providerQueueState.value : { kind: 'idle' } };
     },
     selectedTicketQualifiedId: () => selectedTicket.value?.qualified_id,
+    milestoneView: (projectId) => ({
+      listing: milestoneRegistry.listing(projectId),
+      error: milestoneRegistry.error(projectId),
+      operationError: milestoneWorkspace.operationError.value,
+      selectedId: milestoneWorkspace.selectedMilestone(projectId)?.id,
+      closedExpanded: milestoneWorkspace.closedExpanded.value,
+      contextMenu: milestoneWorkspace.contextMenu.value,
+    }),
     orchestrationView: () => ({
       timeline: orchestrationView.timeline.value,
       loading: orchestrationView.loading.value,
@@ -7307,6 +7345,7 @@ export async function startHotSheetWebClient() {
       permissionCount(projectId) + clientNotifications.pending(projectId ?? selectedProjectId.value).length,
     workersLive: (projectId: string) =>
       workersLive(projectLiveSummary(sidebarLiveStates.forProject(projectId), liveClock.value)),
+    milestoneInspector: (projectId) => milestoneInspectorPanel(milestoneWorkspace.selectedMilestone(projectId)),
     orchestration: {
       available: (projectId: string) => orchestrationView.isOrchestrationProject(projectId),
       pageHeader: () => {
@@ -7484,6 +7523,13 @@ export async function startHotSheetWebClient() {
     canStageNewTicketAttachments,
     changeEvidenceSurface,
     commandDialogSurface,
+    milestoneDialog: () => (
+      <MilestoneDialog
+        state={milestoneWorkspace.dialog.value}
+        milestones={milestoneRegistry.listing(selectedProjectId.value)?.milestones ?? []}
+        compact={viewportMobile.value}
+      />
+    ),
     orchestrationDecisionsDialog: () => (
       <>
         <OrchestrationDecisionsDialog
@@ -7747,6 +7793,31 @@ export async function startHotSheetWebClient() {
       void ticketGroupSettings.submitMerge();
     },
     cancelMerge: ticketGroupSettings.cancelMerge,
+  });
+  const disposeMilestones = wireMilestones(document.body, {
+    workspace: milestoneWorkspace,
+    enter: () => {
+      switchWorkspaceView('milestones');
+      if (viewportMobile.peek()) setSidebarVisible(false);
+    },
+    inspect: (id) => {
+      milestoneWorkspace.select(id);
+      setInspectorVisible(true);
+    },
+    showTickets: (id) => {
+      if (viewportMobile.peek()) setInspectorVisible(false);
+      switchWorkspaceView(ticketViewMode.peek());
+      replaceTicketSearch(workspaceSearchModel, `milestone:"${id.replaceAll('"', '')}" `);
+      searchOpen.value = true;
+      setAllTicketsSearch(true);
+    },
+    openTicket: (slug, trigger) => {
+      void openTicketReader(slug, undefined, trigger);
+    },
+    refresh: () => {
+      const current = project();
+      if (current) void milestoneRegistry.refresh(current);
+    },
   });
   const disposeRailToolbarVisibility = wireTicketRailToolbarVisibility(appRoot);
   const projectTabFit = projectTabActionFit((fit) => {
@@ -8146,7 +8217,13 @@ export async function startHotSheetWebClient() {
       setShellMode('systems');
     },
     selectTerminalRailProject,
-    selectTicketView,
+    selectTicketView: (next, options) => {
+      if (viewMode.peek() === 'milestones') {
+        viewMode.value = ticketViewMode.peek();
+        persistWorkspacePreferences();
+      }
+      selectTicketView(next, options);
+    },
     terminalRailScreen,
     selectProjectTab,
     retryProjectRestore,
@@ -9005,6 +9082,8 @@ export async function startHotSheetWebClient() {
       remoteStreamDownTimers.clear();
       disposeToolbarVisibility();
       disposeTicketGroupSettings();
+      disposeMilestones();
+      disposeMilestoneActivation();
       disposeProjectTabFitReset();
       disposeTerminalSearchCountFit();
       disposeRailToolbarVisibility();

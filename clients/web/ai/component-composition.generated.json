@@ -4024,6 +4024,201 @@
       }
     },
     {
+      "key": "hotsheet-web:milestone-dialog",
+      "package": "hotsheet-web",
+      "id": "milestone-dialog",
+      "name": "MilestoneDialog",
+      "kind": "component",
+      "purpose": "Create, edit, close, move open tickets from, or delete a milestone.",
+      "publicExports": [
+        {
+          "name": "MilestoneDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/milestone-dialog.tsx"
+      ],
+      "source": "src/components/milestone-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "structure"
+        ],
+        "geometry": {
+          "margin": "parent",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/milestone-dialog.tsx",
+        "composition": "src/components/milestone-dialog.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:milestone-inspector",
+      "package": "hotsheet-web",
+      "id": "milestone-inspector",
+      "name": "milestoneInspectorPanel",
+      "kind": "component",
+      "purpose": "Inspect a milestone and open its ticket signals or management actions.",
+      "publicExports": [
+        {
+          "name": "milestoneInspectorPanel"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/milestone-inspector.tsx"
+      ],
+      "source": "src/components/milestone-inspector.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "structure"
+        ],
+        "geometry": {
+          "margin": "parent",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/milestone-inspector.tsx",
+        "composition": "src/components/milestone-inspector.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:milestone-list",
+      "package": "hotsheet-web",
+      "id": "milestone-list",
+      "name": "MilestoneList",
+      "kind": "component",
+      "purpose": "Display open and closed milestones with dates, progress, and risk and clarity signals.",
+      "publicExports": [
+        {
+          "name": "MilestoneList"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/milestone-list.tsx",
+        "src/components/milestone-list.css"
+      ],
+      "source": "src/components/milestone-list.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "structure"
+        ],
+        "geometry": {
+          "margin": "parent",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": "milestone-list",
+        "publicClasses": [
+          "milestone-list"
+        ],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/milestone-list.tsx",
+        "composition": "src/components/milestone-list.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:minimized-tickets-control",
       "package": "hotsheet-web",
       "id": "minimized-tickets-control",

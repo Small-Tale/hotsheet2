@@ -65,6 +65,8 @@ pub struct Progress {
     pub started: usize,
     pub awaiting_ci: usize,
     pub finished: usize,
+    pub completed: usize,
+    pub verified: usize,
     pub dropped: usize,
     /// Sources that could not be read; their members are not counted (named, never
     /// silently dropped).
@@ -257,7 +259,14 @@ pub fn milestone_rollup(
                 progress.started += 1;
                 progress.awaiting_ci += usize::from(awaiting_ci);
             }
-            Bucket::Finished => progress.finished += 1,
+            Bucket::Finished => {
+                progress.finished += 1;
+                if row.status.as_deref() == Some("verified") {
+                    progress.verified += 1;
+                } else {
+                    progress.completed += 1;
+                }
+            }
         }
         let member = MemberRef::of(row);
         let flag = |list: &mut Vec<Signal>, code: &'static str, detail: String| {
