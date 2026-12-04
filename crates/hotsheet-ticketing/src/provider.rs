@@ -20,7 +20,7 @@ pub use source_observation::ProviderConfigurationProof;
 use hotsheet_sync::LockExt;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 pub use hotsheet_model::ProjectTicketRef;
@@ -47,6 +47,15 @@ impl TicketRef {
     pub fn qualified(&self) -> String {
         format!("{}:{}", self.connection_id, self.native_id)
     }
+}
+
+/// Check identity when a provider accepts more than one spelling of a native id.
+pub fn canonical_native_id_matches(provider: &str, requested: &str, returned: &str) -> bool {
+    // For numeric providers the issue number defines identity in its repository.
+    !matches!(provider, "github" | "gitlab")
+        || requested
+            .parse::<u64>()
+            .is_ok_and(|id| returned.parse::<u64>().ok() == Some(id))
 }
 
 /// Stable connection id for a git store, shared by CLI/MCP/server surfaces.
@@ -448,7 +457,7 @@ fn validate_connections(connections: &[ProviderConnection]) -> Result<(), Provid
 }
 
 /// Structured feature discovery. A client must not infer support from provider id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderCapabilities {
     pub create: bool,
     pub update: bool,
@@ -1250,6 +1259,10 @@ pub const TICKET_CHANGED_SINCE_READ: &str = "ticket changed since it was read";
 /// The same expected-token mismatch, worded for a remote provider's issue (HS2-9S8CV1).
 pub const ISSUE_CHANGED_SINCE_READ: &str = "issue changed since it was read";
 
+/// Safe provider diagnostic for a note response linked to the wrong feedback request.
+pub const INVALID_NOTE_RESPONSE_TARGET: &str =
+    "response_to must name a feedback request on this ticket";
+
 /// Refuse a git-provider write whose `expected_token` no longer matches `current`.
 /// Call it on the ticket read inside the ticket transaction (HS2-W3JD5K).
 fn expect_token(
@@ -1404,6 +1417,32 @@ pub trait TicketProvider: Send + Sync {
     fn check_source_retirement(&self, _native_id: &str) -> Result<(), ProviderError> {
         Ok(())
     }
+
+    /// Read detail through an input spelling accepted by the provider.
+    fn get_detail(&self, native_id: &str) -> Result<ApiTicket, ProviderError> {
+        self.get(native_id)
+    }
+
+    /// Return the source detail and the id to use for subsequent transfer operations.
+    fn get_transfer_source(&self, native_id: &str) -> Result<(ApiTicket, String), ProviderError> {
+        self.get(native_id).map(|ticket| (ticket, native_id.into()))
+    }
+
+    /// Resolve an input spelling through the provider before storing a qualified reference.
+    fn resolve_native_id(&self, native_id: &str) -> Result<String, ProviderError> {
+        let ticket = self.get(native_id)?;
+        if ticket.connection_id != self.descriptor().connection_id
+            || ticket.native_id.trim().is_empty()
+        {
+            return Err(ProviderError::Conflict {
+                ticket: native_id.into(),
+                message: "provider returned an unrelated ticket while resolving its native id"
+                    .into(),
+            });
+        }
+        Ok(ticket.native_id)
+    }
+
     fn create(
         &self,
         ctx: MutationContext,
@@ -2576,7 +2615,7 @@ impl TicketProvider for GitProvider {
 #[derive(Clone, Default)]
 pub struct ProviderRegistry {
     providers: Arc<Mutex<HashMap<String, Arc<dyn TicketProvider>>>>,
-    transfer_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
+    transfer_locks: Arc<Mutex<HashMap<String, Weak<Mutex<()>>>>>,
 }
 
 impl ProviderRegistry {
@@ -2618,12 +2657,29 @@ impl ProviderRegistry {
             .collect()
     }
 
-    fn transfer_lock(&self, operation_id: &str) -> Result<Arc<Mutex<()>>, ProviderError> {
+    /// Serialize a transfer, including any admission that must happen after waiting.
+    /// Hosted callers building a fresh request registry use that registry for the
+    /// subsequent copy or move.
+    pub fn with_transfer_operation<T>(
+        &self,
+        operation_id: &str,
+        transfer: impl FnOnce() -> T,
+    ) -> T {
+        let lock = self.transfer_lock(operation_id);
+        let _guard = lock.lock_or_recover();
+        transfer()
+    }
+
+    fn transfer_lock(&self, operation_id: &str) -> Arc<Mutex<()>> {
         let mut locks = self.transfer_locks.lock_or_recover();
-        Ok(locks
-            .entry(operation_id.into())
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone())
+        // Active transfers and waiters own strong references. Retire finished IDs.
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        if let Some(lock) = locks.get(operation_id).and_then(Weak::upgrade) {
+            return lock;
+        }
+        let lock = Arc::new(Mutex::new(()));
+        locks.insert(operation_id.into(), Arc::downgrade(&lock));
+        lock
     }
 }
 
@@ -2779,16 +2835,17 @@ pub fn copy_between_with(
     if operation_id.trim().is_empty() {
         return Err(TransferError::EmptyOperationId);
     }
-    let transfer_lock = registry.transfer_lock(operation_id)?;
-    let _guard = transfer_lock.lock_or_recover();
-    copy_locked(
-        registry,
-        source,
-        destination_connection,
-        operation_id,
-        now,
-        options,
-    )
+    registry.with_transfer_operation(operation_id, || {
+        copy_locked(
+            registry,
+            source,
+            destination_connection,
+            operation_id,
+            now,
+            options,
+        )
+        .map(|(outcome, _)| outcome)
+    })
 }
 
 /// The copy itself; the caller holds the operation's transfer lock.
@@ -2799,11 +2856,12 @@ fn copy_locked(
     operation_id: &str,
     now: Timestamp,
     options: &CopyOptions,
-) -> Result<TransferOutcome, TransferError> {
+) -> Result<(TransferOutcome, String), TransferError> {
     let source_provider = registry.get(&source.connection_id)?;
     let destination = registry.get(destination_connection)?;
-    let ticket = source_provider.get(&source.native_id)?;
-    let capabilities = destination.descriptor().capabilities;
+    let (ticket, source_native_id) = source_provider.get_transfer_source(&source.native_id)?;
+    let destination_descriptor = destination.descriptor();
+    let capabilities = destination_descriptor.capabilities;
     let attachments = ticket.attachments.clone();
     if attachments
         .iter()
@@ -3027,8 +3085,17 @@ fn copy_locked(
             )?;
         }
     }
-    for attachment in attachments {
-        let bytes = source_provider.attachment_bytes(&source.native_id, &attachment.id)?;
+    for mut attachment in attachments {
+        let bytes = source_provider.attachment_bytes(&source_native_id, &attachment.id)?;
+        // Git can replay an existing ULID, but providers such as Jira expose
+        // numeric attachment IDs. Keep the source lookup under its original ID.
+        if destination_descriptor.provider == "git" && Ulid::from_string(&attachment.id).is_err() {
+            attachment.id = transfer_ulid(
+                operation_id,
+                &format!("attachment:{destination_connection}:{}", attachment.id),
+            )
+            .to_string();
+        }
         destination.add_attachment(&created.native_id, attachment, bytes)?;
     }
     if !ticket.assignees.is_empty() || !ticket.review_requests.is_empty() {
@@ -3039,16 +3106,19 @@ fn copy_locked(
             ticket.review_requests,
         )?;
     }
-    Ok(TransferOutcome {
-        operation_id: operation_id.into(),
-        source,
-        destination: TicketRef {
-            connection_id: destination_connection.into(),
-            native_id: created.native_id,
+    Ok((
+        TransferOutcome {
+            operation_id: operation_id.into(),
+            source,
+            destination: TicketRef {
+                connection_id: destination_connection.into(),
+                native_id: created.native_id,
+            },
+            moved: false,
+            dropped_fields,
         },
-        moved: false,
-        dropped_fields,
-    })
+        source_native_id,
+    ))
 }
 
 pub fn move_between(
@@ -3072,25 +3142,25 @@ pub fn move_between(
     })?;
     // One lock spans the copy and the source step, so a concurrent retry of the same
     // operation waits for the first attempt instead of interleaving with it.
-    let transfer_lock = registry.transfer_lock(operation_id)?;
-    let _guard = transfer_lock.lock_or_recover();
-    source_provider.check_source_retirement(&source.native_id)?;
-    let mut outcome = copy_locked(
-        registry,
-        source.clone(),
-        destination_connection,
-        operation_id,
-        now.clone(),
-        &CopyOptions::default(),
-    )?;
-    removal
-        .apply(source_provider.as_ref(), &source.native_id, now)
-        .map_err(|error| TransferError::SourceCloseFailed {
-            destination: outcome.destination.qualified(),
-            message: error.to_string(),
-        })?;
-    outcome.moved = true;
-    Ok(outcome)
+    registry.with_transfer_operation(operation_id, || {
+        source_provider.check_source_retirement(&source.native_id)?;
+        let (mut outcome, source_native_id) = copy_locked(
+            registry,
+            source,
+            destination_connection,
+            operation_id,
+            now.clone(),
+            &CopyOptions::default(),
+        )?;
+        removal
+            .apply(source_provider.as_ref(), &source_native_id, now)
+            .map_err(|error| TransferError::SourceCloseFailed {
+                destination: outcome.destination.qualified(),
+                message: error.to_string(),
+            })?;
+        outcome.moved = true;
+        Ok(outcome)
+    })
 }
 
 #[cfg(test)]
@@ -3120,6 +3190,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
         (dir, GitProvider::new("local", store).with_default(true))
+    }
+
+    #[test]
+    fn hs2_a9yr51_server_registry_holds_only_live_transfer_operations() {
+        let server = ProviderRegistry::default();
+        let retry = server.clone();
+        let other_server = ProviderRegistry::default();
+        server.with_transfer_operation("shared-operation", || {
+            let same_operation = retry.transfer_lock("shared-operation");
+            assert!(same_operation.try_lock().is_err());
+            assert!(retry.transfer_lock("other-operation").try_lock().is_ok());
+            assert!(
+                other_server
+                    .transfer_lock("shared-operation")
+                    .try_lock()
+                    .is_ok()
+            );
+        });
+        retry.with_transfer_operation("next-operation", || {
+            let locks = server.transfer_locks.lock().unwrap();
+            assert_eq!(locks.len(), 1);
+            assert!(locks["next-operation"].upgrade().is_some());
+        });
     }
 
     /// HS2-SY15VS: a synced ticket whose attachment filename escapes the attachment

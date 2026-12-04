@@ -1,0 +1,607 @@
+# 38. Out-of-process plugin protocol
+
+Status: **Decided (design)** — HS2-XE0ZVB, 2026-11-27. Implementation is tracked by the
+`plugin-runtime` tickets listed in §38.14.
+
+## 38.1 Why
+
+Hot Sheet's plugins must be real plugins: loaded at runtime, with no recompile, and
+written by people outside this repository (maintainer, 2026-11-27, HS2-FR0PAE).
+
+- **What loads at runtime today:** manifest-only AI-tool plugins, which are data
+  ([05](05-ai-tool-plugins.md) §5.11).
+- **What is compiled into the host:**
+  - tool-specific drives (Claude channel, Codex app-server) in `hotsheet-aitools`;
+  - the GitHub, GitLab and Jira ticket sources in `hotsheet-extsync`;
+  - the built-in notifiers in `hotsheet-notify`.
+- **Existing subprocess plugins:** external notifiers and external claim backends.
+  They use a one-shot protocol: one process per call, one JSON envelope on stdin,
+  and the last JSON line on stdout. There is no handshake.
+- **Deadline:** third-party ticket sources are expected around 2026-12-27.
+
+This document defines one protocol for every code-bearing plugin. Rust has no stable
+ABI, so a "loadable plugin" is a **separate executable** that the host starts and
+speaks to over this protocol, never a `.dylib`.
+
+## 38.2 Decisions at a glance
+
+| Topic              | Decision                                                                                                                                                                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contract language  | Protobuf (`crates/hotsheet-plugin-protocol/proto/hotsheet/plugin/v1/`) is the single source of truth. Generated Rust is checked in and byte-checked; `protoc` is vendored, never assumed.                                                         |
+| Transports         | JSON-RPC 2.0 as newline-delimited JSON over stdio (always supported) and length-prefixed protobuf frames over stdio (negotiated, high-performance). Benchmark: [plugin-transport-benchmark-2026-11-27](plugin-transport-benchmark-2026-11-27.md). |
+| gRPC               | Not a host transport. Revisit only for networked or remote plugins.                                                                                                                                                                               |
+| Process model      | One long-lived process per plugin per host process, multiplexing connections. Requests may be in flight concurrently.                                                                                                                             |
+| Capabilities       | `ticket_source` first; `ai_drive` and `notifier` next. Claim backends, remote-change and file viewers adopt it later.                                                                                                                             |
+| Trust              | Directory digest, stored approval, and a re-check before every spawn, unified across all plugin kinds. No OS sandbox in v1.                                                                                                                       |
+| WASM               | Dropped from scope; there is no pure-compute plugin need. Reopen with a concrete use.                                                                                                                                                             |
+| Markdown/Git store | Stays in core (§38.12).                                                                                                                                                                                                                           |
+
+## 38.3 Package layout and manifest
+
+A plugin is a directory `${HOTSHEET_HOME:-~/.hotsheet2}/plugins/<id>/`. The id rule is
+the existing one: `[a-z0-9][a-z0-9-]{0,63}`. First-party plugins ship in the
+Hot Sheet install under `<install>/plugins/<id>/` and are loaded by the same loader.
+Built-in ids win collisions, as they do today.
+
+```toml
+# manifest.toml
+id = "github"
+display_name = "GitHub Issues"
+version = "1.0.0"
+protocol = { min = 1, max = 1 }          # plugin protocol versions it speaks
+capabilities = ["ticket_source"]
+
+[executable]
+program = "bin/hs-plugin-github"         # relative to the plugin directory
+args = []
+# Optional per-platform overrides, keyed by `<os>-<arch>` as Rust names them
+# (std::env::consts: macos-aarch64, linux-x86_64, windows-x86_64):
+[executable.targets]
+"windows-x86_64" = "bin/hs-plugin-github.exe"
+
+[[settings]]                              # typed, as in notifier/claim-backend manifests
+key = "api_base"
+label = "API base URL"
+type = "string"
+required = false
+
+[[settings]]
+key = "token"
+label = "Access token"
+type = "secret"                           # stored in the OS keychain; sent only in-protocol
+required = true
+```
+
+- **Program resolution.** A relative `program` must exist inside the plugin directory
+  and is never looked up on `PATH`. The executable bit is preserved on install.
+- **Manifest-only AI-tool plugins are unchanged.** A manifest without
+  `[executable]` stays a data plugin; `[executable]` plus `capabilities` makes it
+  code-bearing.
+- **Loader fix.** The loader must copy subdirectories and binary files on install;
+  today `from_fs_dir` drops them.
+- **Compatibility.** The legacy `notifiers/` and `claim-backends/` directories keep
+  loading through their one-shot protocol for one release. Each load prints a
+  deprecation warning that names this document.
+
+## 38.4 Contract
+
+- **Location.** The protobuf files live in
+  `crates/hotsheet-plugin-protocol/proto/hotsheet/plugin/v1/`. Generated Rust (prost types
+  plus pbjson canonical-JSON impls) is checked in under `src/gen/`; regenerate with
+  `cargo run -p hotsheet-plugin-protocol --features regen --bin hotsheet-plugin-protocol-regen`,
+  and `tests/regen.rs` fails when it is stale (HS2-XY0VTN). The files are:
+  - `envelope.proto`: frames, handshake, errors, cancellation, logs;
+  - `diagnostics.proto`: the `diagnostics` transport-check capability (§38.11);
+  - `ticket_source.proto`;
+  - `ai_drive.proto`;
+  - `notifier.proto`;
+  - `host.proto`: calls a plugin makes into the host.
+- **Methods.** Each capability is a protobuf `service`, and each RPC is a method named
+  `<capability>.<Method>`, for example `ticket_source.Get`. Streaming responses are
+  server-streaming RPCs. Client-streaming RPCs are not used; uploads are chunked
+  unary calls (§38.8).
+- **Versioning.**
+  - The protocol major version (`v1`) changes only for breaking changes.
+  - Fields are added compatibly, following proto3 rules.
+  - Optional methods are guarded by capability features declared in the handshake.
+  - Unknown fields are ignored.
+  - An unknown method returns `unsupported`.
+
+## 38.5 Transports and framing
+
+Both transports run over the plugin's **stdin/stdout**. These rules apply to both:
+
+- stdout carries protocol data only.
+- stderr is the plugin's log. The host captures it, rate-limits it, redacts secrets
+  from it, and records it in `tracing` under the plugin id.
+
+### JSON-RPC 2.0 (always supported)
+
+- **Framing.** One JSON object per line (`\n`), UTF-8, with no `Content-Length` headers.
+  This matches the existing ACP, Codex and MCP code in the workspace.
+- **Payloads.** `params` and `result` are the **canonical proto3 JSON mapping** of the
+  request and response messages. `bytes` fields are base64, and 64-bit integers are
+  strings.
+- **Streams.** A streaming response is a sequence of notifications
+  `{"method":"$/stream","params":{"id":<request id>,"item":{...}}}`, followed by
+  the ordinary response that ends the stream.
+
+### Protobuf frames (negotiated)
+
+- **Framing.** Each frame is a 4-byte little-endian length followed by an encoded
+  `Frame` message.
+- **The `Frame` message.** It is a `oneof` of `Request{id, method, payload}`,
+  `Response{id, payload | error}`, `StreamItem{id, payload}`, `Cancel{id}` and
+  `Log{level, message}`. The payload is the encoded request or response message.
+- **Size limits.** A frame may be at most 64 MiB. Larger data is chunked (§38.8).
+
+### Handshake
+
+The handshake is always JSON:
+
+1. The host writes
+   `{"jsonrpc":"2.0","id":0,"method":"$/hello","params":{"protocol_versions":[1],"transports":["protobuf","json"],"host":{"name":"hotsheet","version":"…"},"plugin_id":"github","data_dir":"…"}}`.
+2. The plugin answers with
+   `{"protocol_version":1,"transport":"protobuf","plugin":{"version":"1.0.0"},"capabilities":[{"name":"ticket_source","features":["notes","attachments","watch", …]}]}`.
+3. If it chose `protobuf`, both sides switch to frames immediately after that line.
+   A plugin that only speaks JSON simply picks `json`.
+
+The host refuses the plugin, and reports the reason, if:
+
+- there is no common protocol version;
+- the declared capabilities differ from the manifest's;
+- the handshake doesn't arrive within 10 seconds.
+
+### Calls in both directions
+
+- Either side may send requests. Plugin-to-host methods are defined in `host.proto`:
+  - `host.StoreCredential`, used when a refreshed OAuth or app token must be written back;
+  - `host.EmitChange`, used to push changes when a remote reports them;
+  - `host.Progress`, for long operations.
+- The generated callback contract exists. Host dispatch and connection-scoped credential
+  storage remain part of HS2-5P32MR.
+- Request ids are per-direction integers.
+- Responses may arrive out of order, and the host keeps several requests in flight.
+
+### Cancellation and deadlines
+
+- Every request carries `deadline_ms` in its envelope metadata. The defaults are
+  30 seconds for unary calls and none for streams.
+- `$/cancel` (JSON) or `Cancel` (protobuf) asks the plugin to stop. The host stops
+  waiting at the deadline either way.
+
+### Errors
+
+Errors carry one structured `PluginError{code, message, retry_after_seconds?, stale, capability}`.
+The codes map onto the host's error types; for ticket sources, that is `ProviderError`:
+
+| Code                | Meaning                                                                             | Host mapping                                |
+| ------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------- |
+| `not_found`         | object does not exist                                                               | `NotFound`                                  |
+| `unsupported`       | capability or method not implemented                                                | `Unsupported{capability}`                   |
+| `authentication`    | credential missing, expired or refused                                              | `Authentication`                            |
+| `conflict`          | stale concurrency token or competing write; `stale=true` replaces the magic strings | `Conflict`                                  |
+| `not_in_trash`      | the source ticket is outside Trash, with its canonical status in `message`          | `Operation(NotInTrash(status))`             |
+| `rate_limited`      | remote throttled; `retry_after_seconds` set                                         | `RateLimited`                               |
+| `invalid_argument`  | bad input, including an unparseable native id                                       | `InvalidNativeId`/`Operation`               |
+| `invalid_native_id` | recognized DeleteAttachment input field, with the value omitted                     | `InvalidNativeId` from the original request |
+| `unavailable`       | remote or plugin temporarily unreachable (retryable)                                | transport-unavailable error (HS2-2YAM7F)    |
+| `internal`          | plugin bug                                                                          | `Operation`                                 |
+
+On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
+`-32000`, and `data` holds the `PluginError`.
+
+## 38.6 Process lifecycle
+
+- **Spawn.** The host spawns a plugin lazily, on first use, from the resolved
+  executable:
+  - the working directory is the plugin's data directory;
+  - the environment is cleared except for an allowlist: `PATH`, `HOME`, `USER`,
+    `LANG`/`LC_*`, `TMPDIR`, proxy variables, `SSL_CERT_*`, and the
+    `HOTSHEET_PLUGIN_DATA_DIR` variable;
+  - on Windows the process is placed in a Job Object, and on Unix in its own
+    process group.
+- **One process per plugin per host process.** The CLI and server each run their own
+  copy.
+  - Every ticket-source call names its `connection_id`.
+  - Connection settings and credentials are sent by `ticket_source.Configure` before
+    first use, and again after a change or credential rotation.
+  - Plugins keep state only in `HOTSHEET_PLUGIN_DATA_DIR`
+    (`${HOTSHEET_HOME}/plugin-data/<id>/`) and must tolerate concurrent instances
+    there, using file locks.
+- **Idle exit.** A plugin with no in-flight work and no open stream for 10 minutes is
+  shut down. The host checks idleness on events, not on a polling timer.
+- **Shutdown.** Shutdown is ordered:
+  1. the host sends `$/shutdown` (2-second grace);
+  2. it closes stdin;
+  3. it sends TERM;
+  4. it sends KILL.
+     This reuses `procio::stop_process`.
+- **Crash isolation.**
+  - When the process exits or the stream breaks, every in-flight call fails with
+    `unavailable` and open streams end.
+  - The next call respawns the plugin, with exponential backoff (1 s doubling to 60 s).
+  - Five crashes within 10 minutes open a circuit: affected connections report
+    `disabled` with the plugin's last stderr lines, until the user re-enables them or
+    the plugin's digest changes.
+- **Built (HS2-XY0VTN).** `hotsheet-plugin-host` implements this section and §38.7:
+  `PluginHost::call`/`stream`, status and `wait_for_status`, `reset`, `stop`. Its tests
+  drive the `hs-plugin-diagnostics` test plugin through every transition above.
+- **One supervisor.** The `hotsheet-plugin-host` crate owns the supervisor (spawn,
+  handshake, multiplexing, backoff and shutdown) for every capability. It replaces the
+  duplicated notifier and claim-backend runners and the two near-identical JSON-RPC
+  engines in `hotsheet-aitools`.
+
+## 38.7 Trust, consent and secrets
+
+- **Digest gate for every plugin kind.**
+  - Approval stores `plugin_digest` (SHA-256 of the whole directory, from
+    `hotsheet-ticketing/src/plugin_digest.rs`) in
+    `${HOTSHEET_HOME}/plugins/approvals.json`.
+  - The digest is re-checked before every spawn; a mismatch refuses to start.
+  - Re-trust is explicit: `hotsheet-cli plugin trust <id>` or the REST equivalent.
+  - The host resolves the approved executable to an absolute path before
+    changing the child's working directory and applying its environment
+    (HS2-KCYTG1).
+  - This extends to AI-tool plugins, which have no gate today.
+- **Consent.** Before approval, consent shows:
+  - the executable path and digest;
+  - the capabilities;
+  - the declared settings and secrets;
+  - the provenance: first-party, or third-party (unsigned).
+- **First-party plugins.** Their digests are pinned at build time and need no prompt.
+- **Signing.** Code signing for third-party plugins is a follow-up.
+- **Secrets.** Secrets stay in the OS keychain (`KeyRegistry`/`SecretStore`).
+  - They are sent only inside protocol messages: `Configure`, or a per-call credential
+    field. Never in argv or the environment.
+  - Plugins must not persist secrets. A plugin that refreshes a token returns it
+    through `host.StoreCredential`.
+  - Debug and log output redact secret fields.
+- **No OS sandbox in v1.** A plugin runs with the user's privileges, like any program
+  the user installs. The consent text says so. OS sandboxing (macOS sandbox profiles,
+  Linux landlock/seccomp, Windows AppContainer) is a follow-up.
+
+## 38.8 Capability: `ticket_source`
+
+The IDL in
+`crates/hotsheet-plugin-protocol/proto/hotsheet/plugin/v1/ticket_source.proto`
+generates the same types and method descriptors for JSON-RPC and framed protobuf.
+Rust hosts use `PluginHost::call_ticket_source` and `stream_ticket_source` with
+those descriptors. For configured operations, `configure_ticket_source` returns a
+`TicketSourceSession` tied to the process that acknowledged the connection's
+configuration and rejects requests scoped to any other connection. A closed
+process returns an unavailable error from that session.
+The caller can configure a new process and resume a read or watch from its saved
+cursor. The session does not replay writes. Replacing a connection's settings
+or credentials requires retiring its process before creating the new session.
+The host's `RuntimeTicketProvider` implements core provider reads and mutations
+against that session, including note edits, advisory claims and chunked attachment
+transfers. It resolves connection scope before returning provider data and translates
+stale writes and unsupported operations into the existing provider errors. The
+registry still uses its legacy provider constructors pending HS2-5P32MR integration.
+Group batching and atomic Not Working reports remain unavailable through this adapter.
+
+The [ticket-source plugin kit](../crates/hotsheet-ticket-source-sdk/README.md)
+provides typed Rust dispatch, a synthetic example and the reserved account-free
+fixture for installed `plugin verify` (HS2-0M14YS). The same generated contract
+is available to plugins using either stdio transport.
+
+A plugin returns provider-owned ticket fields. The host derives qualified ids,
+pending local writes, standing project guidance and other project-local overlay
+data. Patch fields with set and clear states use a typed change object: omission
+keeps the field, `set` stores its value (including an empty string where valid)
+and `clear` removes it. Watch and page cursors and concurrency tokens are opaque.
+The webhook request preserves the exact body and repeated header values for
+provider verification. Decode errors for these typed payloads omit input values.
+
+Configuration replaces in-memory settings and resolved credentials for one
+connection. For a watch, send the last applied event's opaque cursor after a
+disconnect. Attachment chunks carry their byte offsets. Both streams end with
+an empty reply on success or a structured error on failure.
+
+Providers advertising `query_stream` in `Describe` can answer `QueryStream`.
+It applies the same filters and limit as `Query`, emits one `TicketSourceTicket`
+per frame in result order, and finishes with `Empty`. `Query` remains available
+for callers and plugins using the unary contract. The standalone HTTP list uses
+the native provider when the approved package lacks streamed query support.
+
+Providers advertising `query_after` can serve bounded checkout pages through
+`QueryAfter`. The host passes the shared ordering key, opaque provider resume
+value, and row limit. It rejects an oversized reply, then merges accepted rows
+with the other checkout sources. Packages without this feature keep the native
+checkout read path. With a Jira outbox the host supplies the pending projection
+on top of a package that declares write-behind. Packages without that capability
+use the native provider for the underlying read.
+
+The standalone GitHub, GitLab and Jira Create route selects an approved
+package when its description advertises `create`. The host prepares the
+validated draft and mutation context. Older packages use the native create
+path. The route returns a dispatched runtime error directly, including a
+Jira detail readback error after Jira accepted the creation.
+
+The standalone and checkout Close routes select an approved package that
+advertises `close`. The host resolves duplicate references and applies the
+normal AI completion rules before the mutation. A package without Close uses
+the native route. Errors from a dispatched close return to the caller directly.
+
+Qualified duplicate targets use `ResolveNativeId` on an approved package
+advertising `resolve_native_id` (HS2-42343N). The provider reads the supplied
+spelling and returns the canonical reference in that connection. The host
+checks the connection and requires GitHub or GitLab issue numbers to match
+after parsing, so `0042` can resolve to `42` in the same repository. Jira can
+return its canonical issue key for a provider-recognized alias. Without the
+feature, the host selects the native read before dispatch. Missing, invalid
+and unrelated targets are refused before the duplicate write. Ordinary
+`Get` and mutation replies retain exact identity validation.
+
+Standalone and checkout ticket details use `GetResolved` on approved packages
+advertising `get_resolved` (HS2-9MMH5N). It returns the full ticket under its
+canonical native ID in the requested connection. The host applies the same
+numeric identity checks as duplicate-target resolution and accepts canonical
+Jira keys supplied by the configured provider. Checkout probing retains the
+typed invalid-ID and missing-ticket behavior. Older packages use the native
+detail path. The host applies queued Jira edits to the canonical issue returned
+by a successful read. When the provider is unavailable, a pending issue can
+still be read by its canonical key using the durable base snapshot.
+
+Packages advertising `update_timing` in `Describe` can accept the same request
+through `UpdateTimed`. A successful response includes the qualified ticket and
+the provider's read, token check, write, acknowledgement, and queue durations in
+nanoseconds. The host converts them to the existing HTTP `Server-Timing` phases
+and measures total time itself. `Update` keeps its original reply. Older packages
+use native routing for normal HTTP field edits when timing is unavailable.
+For a compound field update and note append, the host requires
+`compound_note_append` alongside `update_timing` and `notes`. It dispatches `UpdateTimed` followed by
+`AddNote`. Both calls use the same qualified provider and preserve native
+mutation order. The fixed invalid-feedback-target diagnostic is safe to
+return to the HTTP caller. Other provider conflict details remain redacted.
+
+The provider-scoped assignment route selects an approved package advertising
+`assignment` and dispatches `Assign`. The native fallback applies when a
+package lacks the capability. Unsupported provider operations surface directly.
+An approved package can advertise `assign_current_user` in `Describe` for the
+separate `AssignCurrentUser` method. The feature can be present even when
+arbitrary `Assign` is unavailable. Older packages use native routing.
+
+An approved package advertising `restore` in `Describe` receives the
+provider-scoped and checkout-scoped Restore requests. The host keeps the
+checkout qualification and decodes the typed wrong-state refusal. Older
+packages use the native route.
+
+An approved first-party package advertising `purge_trashed` and `query_stream`
+receives manual checkout Empty Trash work. The host lists Deleted tickets
+through its qualified provider and calls `PurgeTrashed` for each match. The
+provider verifies Trash membership before any deletion. The host preserves
+the retained reason and stops that source after a rate limit. It selects
+native fallback before issuing any deletion to a package missing either
+feature. The startup and periodic retention sweeps use the same selection.
+The host considers linked, enabled sources and applies the longest retention
+period from their registered checkouts.
+
+A first-party package can advertise `attachment_read` with its attachment
+capability. Checkout downloads read metadata and use `GetAttachment` against
+the same qualified source for a visible attachment. The original selector
+distinguishes original bytes from the provider's current rendition. The host
+validates contiguous chunks up to one MiB and serves the existing HTTP Range
+response. Packages without the feature use the native route before any
+attachment bytes are requested.
+
+A separate `attachment_upload` feature selects the staged checkout write.
+The host validates filename and evidence metadata before opening the qualified
+provider. `BeginAttachmentUpload`, contiguous one-MiB-or-smaller chunks and
+`CommitAttachmentUpload` run through one configured session. The provider
+uploads only a complete stage. The checkout route selects the native fallback
+before starting an upload when an older package lacks the feature. Errors
+after dispatch return through the selected route.
+
+The standalone attachment copy route selects each connection independently
+(HS2-ZGKCGK). The source package needs `get_resolved` and `attachment_read`.
+The destination package needs `resolve_native_id` and `attachment_upload`.
+The host uses the verified canonical references on the same configured providers
+for reading and staging. It refuses cropped input before streaming bytes or
+staging a write and creates the copied file without the source batch, actor,
+or evidence purpose. Each older package can fall back to its native provider
+before dispatch.
+
+Hosted ticket copy and move choose an approved source and destination while the
+operation lock is held (HS2-W5ZBNH). The source package provides resolved detail
+and attachment reads where the connection supports attachments. A move also uses
+the connection's existing retirement operation, including Jira's label-only
+Trash. The destination package provides create and staged attachment uploads
+where applicable. The host uses the canonical source ID for these provider
+operations and preserves the source spelling supplied in the original transfer
+provenance. An older package without the required capabilities falls back to the
+native route before dispatch. A failed retirement returns the destination so the
+caller can retry with the same operation ID.
+
+Packages with `attachment_delete` can advertise `attachment_delete_ids` for
+checkout deletion. `DeleteAttachment` reports `invalid_native_id` with only
+the affected `native_id` or `attachment_id` field when validation fails. The
+host constructs the public error from the original caller input. The native
+provider remains the fallback before deletion for packages without that
+feature. Missing or hidden attachments keep the existing not-found response.
+
+Packages with `attachment_crop` can advertise `attachment_markup` for
+checkout markup writes. `SetAttachmentMarkup` sends the expected attachment
+revision, the replacement annotation batch, and the optional crop. The
+provider checks the current revision and returns the qualified ticket with
+the resulting attachment revision. Fixed revision and validation diagnostics
+cross the process boundary. The native provider handles older packages
+before any write. A conflict or failure after dispatch returns to the caller.
+
+A machine-installed third-party connection records the approved package digest
+and uses a linked checkout for read admission (HS2-WTHN4K). The host validates the
+package and settings before resolving credential references. It confirms the link
+and enabled record around the read. See
+[Machine-installed ticket sources](16-external-sync-interface.md#machine-installed-ticket-sources-hs2-wthn4k)
+for the headless lifecycle.
+
+For the first-party sources, the host projects only the provider's endpoint and
+identity settings and supported GitHub attachment settings into `Configure`.
+Setting values are JSON-encoded strings. The resolved token uses the `credential`
+secret field. Saved key references and webhook settings stay in the host.
+
+This mirrors `TicketProvider` (`crates/hotsheet-ticketing/src/provider.rs`), so the
+host-side adapter is a thin `TicketProvider` implementation that forwards each call.
+Provider-neutral machinery stays in the host:
+
+- routing by `(connection_id, native_id)`;
+- the registry and copy/move with provenance;
+- the outbox and write-behind;
+- the overlay and change events;
+- credentials.
+
+| Method                                                                                                                                                                                                     | Mirrors                            | Notes                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `Configure{connection, settings, credential}`                                                                                                                                                              | `live_provider(connection, token)` | Idempotent; re-sent on change                                                                      |
+| `Describe{connection_id}` → descriptor                                                                                                                                                                     | `descriptor()`                     | Capabilities and `query_fields`; replaces per-kind host matches                                    |
+| `ParseNativeId{connection_id, input}`                                                                                                                                                                      | `extsync::native_id`               | Accepts URLs and short forms                                                                       |
+| `Query`, `QueryPage{cursor, limit}`, `QueryAfter{after, resume, limit}`, `Summary`                                                                                                                         | same                               | `QueryAfter` keeps the shared checkout order                                                       |
+| `Get`, `Create{ctx, draft}`, `Update{native_id, now, patch}`, `Close`, `Assign`                                                                                                                            | same                               | `ctx.generated_id` is the idempotency key; `patch.expected_token` drives `conflict`                |
+| `AddNote`, `EditNote`, `DeleteNote` (with metadata)                                                                                                                                                        | same                               | Note-trailer encoding stays a shared helper in the SDK                                             |
+| `ClaimNext`, `Release`, `Renew`, `AdvisoryClaims`, `AppendAdvisoryClaimEvent`                                                                                                                              | same                               | Feature-gated                                                                                      |
+| `GetAttachment{native_id, attachment_id, original}` → stream of `Chunk{offset, bytes}` (1 MiB)                                                                                                             | `attachment_bytes`                 | Streaming download                                                                                 |
+| `BeginAttachmentUpload` → `upload_id`; `UploadChunk`; `CommitAttachmentUpload`                                                                                                                             | `add_attachment`                   | Chunked upload; 100 MiB cap preserved                                                              |
+| `SetAttachmentMarkup`, `DeleteAttachment`, `Restore`, `PurgeTrashed`, `GroupDirectory`, `SetGroupOfMembers`, `AiFeedbackRecords`, `RateAiContent`, `ReportNotWorking`, `FindTransfer`, `AssignCurrentUser` | same                               | Feature-gated; default `unsupported`                                                               |
+| `Watch{connection_id, cursor}` → stream of `ChangeEvent{native_id, kind, cursor}`                                                                                                                          | new (`watch` capability)           | Host resumes with the last cursor; replaces fixed host polling                                     |
+| `HandleWebhook{connection_id, headers, body}` → changed ids                                                                                                                                                | `github_webhooks.rs` logic         | Host owns the HTTP endpoint `/webhooks/plugins/{connection_id}`; the plugin verifies the signature |
+| `Connect` / `BeginAuth` / `CompleteAuth`                                                                                                                                                                   | connect and device flows           | Interactive and device sign-in steps return prompts the host renders, headless or in the client    |
+
+- **Provider-kind branching moves into these methods.** Today the host has matches on
+  the provider name outside `extsync`; HS2-5P32MR removes them by moving each behind a
+  method above. The affected places are:
+  - the GitHub endpoint registry;
+  - webhook setup;
+  - the connect commands;
+  - `accounts.rs` host keys;
+  - `native_id.rs`;
+  - display names.
+- **The client contract does not change.** The web client already reads
+  `ProviderDescriptor` capabilities. HS2-Y8GQEW removes its remaining provider-name
+  comparisons.
+
+## 38.9 Capability: `ai_drive`
+
+This mirrors `Drive`/`TurnHandle` (`crates/hotsheet-aitools/src/drive.rs`):
+
+| Method                                                                  | Notes                                                          |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `Info`, `ModelCatalog`                                                  |                                                                |
+| `Run{target, content, cwd, model, effort, env}` → stream of `TurnEvent` | `Output`, `PermissionAsked`, `Usage`, `NativeActivity`, `Done` |
+| `AnswerPermission{turn_id, request_id, decision}`                       | The host keeps the shared permission bridge and vault          |
+| `Interrupt{turn_id}`                                                    |                                                                |
+
+- **The host keeps:** PTYs and terminals, the permission bridge, metrics storage,
+  sessions and jobs.
+- **The plugin owns** the tool-specific client: the Claude stream-json channel, the
+  Codex app-server protocol, and transcript or rollout watchers.
+- **ACP and the generic spawn drive** are standard protocol shapes and may stay as host
+  transports that manifest-only plugins select. HS2-8Q4K4S decides each case and
+  records the reasoning in [05](05-ai-tool-plugins.md).
+
+## 38.10 Capability: `notifier`
+
+- **Method.** `Deliver{channel_id, settings, message}` → `{id?, retryable}`, with
+  `PluginError` on failure.
+- **Capabilities.** The capabilities ([32](32-notifier-plugins.md)) are returned in the
+  handshake rather than in the manifest.
+- **Migration.** HS2-MSZSQ8 moves external notifiers to this protocol and decides
+  whether the built-ins move.
+
+## 38.11 Conformance and SDK
+
+- **Conformance suite.**
+  - Each capability has a suite in a `hotsheet-plugin-conformance` crate, modelled on
+    `hotsheet-resource-claims`'s `conformance::run`.
+  - It runs against any installed plugin over **both** transports, so a plugin
+    declaring protobuf must also pass on JSON when asked.
+  - `hotsheet-cli plugin verify <id>` runs it, along with the structural checks.
+  - The first-party GitHub, GitLab and Jira plugins must pass it in CI against fakes.
+- **SDK.**
+  - `hotsheet-plugin-sdk`, a Rust crate, provides the handshake, both transports,
+    dispatch to a typed service trait, the stream helpers and the note-trailer helper.
+  - Authors in other languages generate message types from the `.proto` files; the
+    JSON transport needs no generated code at all.
+  - HS2-0M14YS publishes the author guide and an example plugin.
+
+## 38.12 What stays in core
+
+The **Markdown/Git ticket store** stays in core. It is Hot Sheet's native store, not an
+adapter to someone else's system. Offline and headless operation, merge, claims,
+indexes and the migrator depend on it directly, and a plugin boundary would add a
+process hop to every local read without adding extensibility.
+
+Shared machinery also stays in the host:
+
+- credentials;
+- the outbox;
+- events;
+- the plugin supervisor;
+- terminals and the permission bridge.
+
+## 38.13 Workspace layout
+
+| Crate                                                 | Role                                                                                                                             |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `hotsheet-plugin-protocol`                            | `.proto` files, checked-in generated types, framing and handshake; no async runtime                                              |
+| `hotsheet-plugin-host`                                | code-bearing manifest, trust gate, supervisor and capability client adapters (kept out of the 18k-line loader crate, HS2-XY0VTN) |
+| `hotsheet-plugins`                                    | AI-tool plugin loader (existing); installs code-bearing plugins with their binaries                                              |
+| `hotsheet-plugin-sdk`                                 | plugin-author helpers (used by first-party plugins too)                                                                          |
+| `hotsheet-plugin-conformance`                         | per-capability conformance suites                                                                                                |
+| `plugins/<id>/` crates (e.g. `plugins/github-source`) | first-party plugin executables, built and shipped beside the CLI and server                                                      |
+
+During extraction (HS2-5P32MR), `hotsheet-extsync` builds the three first-party
+ticket-source binaries and holds the matching `bundled/<id>/manifest.toml` files.
+Desktop preparation stages them under the app resource directory at
+`ticket-sources/<id>/manifest.toml` and `ticket-sources/<id>/bin/`. The executable
+is resolved relative to its manifest, with `.exe` overrides for both Windows
+architectures. The macOS app's bridge matches its own installed module and bundled
+Node paths before handing the resource path to the snapshotted server. The server
+registers the three known manifests and retains digest approval for each executable.
+
+To assemble the standalone artifact from a matching release build, run these from
+the checkout root. The staging directory must be new and its parent must exist.
+
+```sh
+cargo build --release -p hotsheet-cli -p hotsheet-server -p hotsheet-extsync --bins
+node scripts/stage-headless.mjs target/release /path/to/new-install-prefix
+```
+
+The relocatable prefix contains `bin/hotsheet-cli`, `bin/hotsheet-server`, and
+`share/hotsheet2/ticket-sources/<id>/` with each plugin's manifest and executable.
+The server finds that resource tree from the real path to its executable. To verify
+a staged provider explicitly, run `hotsheet-cli plugin install <provider-directory>`
+and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installation
+uses the existing executable disclosure and approval. Configured CLI provider
+commands select the bundled executable only when its digest matches that approval.
+Without a matching approval or runnable package, they use the native provider.
+The standalone server applies the same approval to GitHub, GitLab, and Jira
+ticket-detail and collection reads and owns their plugin process for one request.
+Checkout navigation totals and completion-day counts use the approved package
+when it advertises `summary`. Older packages use the native summary routine.
+Counts are source-wide, independent of the ticket-page filter, and omitted when
+the caller disables them (HS2-5P32MR). Duplicate backlinks scan approved
+provider ticket collections when streamed reads are available. The host
+resolves the target and qualifies the returned links.
+GitHub App renewal and its selected-source rechecks happen in the host before that
+process receives the access token. Jira's configured pending-write outbox and
+authenticated GitHub webhook delivery use their native provider paths.
+General routing requires shared process lifecycle and connection replacement.
+
+`hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,
+or is folded into them. The policy test from HS2-WXBD02 then pins that host crates
+carry no tool- or provider-specific code.
+
+## 38.14 Implementation tickets
+
+- HS2-XY0VTN: protocol crate, supervisor, both transports, trust gate, and the loader fix for binaries and subdirectories.
+- HS2-5P32MR: `ticket_source` capability, with the GitHub, GitLab and Jira plugins moved out.
+- HS2-0M14YS: SDK, author guide, example plugin, and conformance through `plugin verify`.
+- HS2-8Q4K4S: `ai_drive` capability, with tool-specific drives moved out.
+- HS2-MSZSQ8: `notifier` capability and migration of external notifiers.
+- HS2-WXBD02: policy test that host crates carry no tool- or provider-specific code.
+- Follow-ups filed by HS2-XE0ZVB:
+  - code signing for third-party plugins (HS2-A14SKY);
+  - OS sandboxing of plugin processes (HS2-SA5KGZ);
+  - moving claim backends onto this protocol (HS2-DRMG92);
+  - project-scoped plugin directories, `.hotsheet2/plugins/` (HS2-4V38T2).

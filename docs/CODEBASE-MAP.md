@@ -198,6 +198,14 @@ The numbered requirements docs (source of truth for behavior; status in
 - [14-metrics-interface.md](14-metrics-interface.md) — Usage/Cost Metrics Interface
 - [15-activity-narration-interface.md](15-activity-narration-interface.md) — Cross-Tool Activity / Narration Interface
 - [16-external-sync-interface.md](16-external-sync-interface.md) — Pluggable Ticket-Provider Interface
+
+  Hosted transfer selection is in `crates/hotsheet-server/src/routes/providers/mod.rs`.
+  `TicketProvider::get_transfer_source` in `crates/hotsheet-ticketing/src/provider.rs`
+  supplies details and the provider dispatch ID. The runtime implementation in
+  `crates/hotsheet-plugin-host/src/ticket_source_provider.rs` resolves and validates
+  the canonical ID while the transfer retains the entered source in provenance
+  (HS2-W5ZBNH).
+
 - [17-ticket-file-format.md](17-ticket-file-format.md) — Ticket File Format — canonical field schema
 - [19-format-compatibility.md](19-format-compatibility.md) — Format and rollout compatibility
 - [20-monorepo-work-scopes.md](20-monorepo-work-scopes.md) — Monorepo work scopes
@@ -271,6 +279,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   Cargo.toml                 # Rust workspace (edition 2024, resolver 3)
   .gitattributes             # Keep tracked text LF on Windows checkouts while leaving binary files binary (HS2-AHE5SV; tests: scripts/windows-line-endings.test.mjs)
   scripts/check-test-coverage.mjs # CI validator for docs/TEST-COVERAGE.md evidence
+  scripts/stage-headless.mjs # Relocatable CLI/server prefix with bundled ticket-source manifests and executables (HS2-5P32MR)
   scripts/windows-line-endings.test.mjs # Synthetic core.autocrlf=true checkout/control regression for formatted text, migrator shebang, and binary bytes (HS2-AHE5SV)
   scripts/repository-env-isolation.test.mjs # HS2-KKDZF4 policy: every Node git spawn under scripts/, clients/web/{scripts,tests}/, migrator/ passes withoutGitRepositoryEnv; real fixtures under a hook-style GIT_DIR/GIT_INDEX_FILE leave a sentinel repo byte-identical (no commit, no core.bare)
   scripts/test-quiet.mjs     # Quiet per-tier test wrapper: named leak diagnostics, capped failure excerpts, full log path (HS2-CP63FG, HS2-ET5FF1; tests: test-quiet.test.mjs + fixtures/test-quiet/)
@@ -319,6 +328,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   .claude/skills/{ui-ux-review,security-review,feature-health}/ # pinned ai-playbook skills selected via guidance/rulesync (HS2-DKSN1H); write docs/security/ and docs/feature-health.md on first run (Codex mirror: .agents/skills/)
   rust-toolchain.toml        # pinned stable + rustfmt + clippy
   spikes/kerf-webawesome/    # Kerf 5.0.0-beta.117 + Web Awesome Vite/Playwright compatibility proof
+  spikes/plugin-transport/   # HS2-XE0ZVB plugin transport benchmark (standalone crate, not a workspace member)
   clients/web/               # Kerf + Web Awesome API-only web/Tauri UI foundation
     vitest.config.ts          # Node unit/binary projects plus narrow jsdom dom-pilot project (HS2-3FQNGT)
     src/components/dom-pilot.dom.test.ts # Parent-composed search and Workers DOM pilot plus capability probes (HS2-3FQNGT)
@@ -706,6 +716,10 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     test-support/workspace_bin.rs # not a crate: the only way integration tests locate workspace binaries; per-build snapshot of private copies (APFS clones) of the profile's executables, built by exactly one process under test-bin-snapshots/.lock so a concurrent Cargo command's uplift cannot remove them mid-test (HS2-4TCTEW; pinned by hotsheet-cli/tests/workspace_bin_policy.rs)
     test-support/fixture_program.rs # not a crate: the portable fixture program (`hs-fake-agent`) for tests that spawn a real process instead of /bin/sh, /bin/echo or /bin/sleep, so they run on Windows (HS2-6EW369; pinned by hotsheet-cli/tests/unix_program_policy.rs, whose baseline of older Unix-path tests only decreases)
     hotsheet-extsync/          # Direct authoritative external providers (network deps, no terminals)
+      src/installed_source.rs  # Machine-installed package digest and settings, checkout attachment, scoped CLI/HTTP read admission (HS2-WTHN4K)
+      bundled/               # First-party provider manifests; desktop preparation stages each with its release executable (HS2-5P32MR)
+      src/plugin_dispatch.rs # first-party runtime provider bindings, typed scoped reads and mutations, chunked upload staging, and separate GitHub/GitLab/Jira entry points (HS2-PJQ0MQ, HS2-5P32MR)
+      src/runtime_provider.rs # first-party runtime adapter for existing connection records and host-resolved credentials (HS2-5P32MR)
       src/github_credential.rs #   shared account token resolution and HS2-6H8ZY6 owner-bound selected-source read context; read_tests.rs guards selected-source reads
       src/github.rs            #   GitHub Issues mapping, pagination/incremental reads, webhook invalidation, errors/auth/concurrency, 25-alias GraphQL crop-manifest detail batches with REST fallback, Contents-SHA CAS and comment repair, fake + opt-in live tests (HS2-JAXS4Z/HS2-X09EJ1/HS2-5MFV7Q)
       src/github_trash.rs      #   GH-5 GitHub Trash: `status:deleted` / `deleted-from:<status>` / trash-only `closed:` labels, Restore to the prior status and reason, GraphQL `deleteIssue` with retained-on-refusal; stateful fake tests in github_trash_tests.rs, opt-in live test in github_live_tests.rs; tests/github_trash_http.rs in hotsheet-server covers the routes and sweep
@@ -879,6 +893,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       tests/git_env_isolation.rs # real hotsheet-cli under hook-style GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE aimed at a sentinel repo: init/new/edit/sync touch only the store (HS2-RRD417)
       tests/plugin_conformance.rs #  HS2-64 hard gate: every plugin (builtin + on-disk) validated — capabilities + headless-setup E2E; a new tool inherits it by existing
     hotsheet-server/         # `hotsheet-server` binary (axum HTTP + WS)
+      src/bundled_ticket_sources.rs # manifest discovery from staged macOS bridge and relocatable standalone prefix, with normal plugin digest approval (HS2-5P32MR)
       src/routes/providers/admission_tests.rs # HS2-6H8ZY6 owned-Git child HTTP/cache/CLI and selected-transfer admission composition
       src/routes/providers/admission_tests/read_coverage.rs # called account HTTP/counting, managed-secret cache, stale-proof return and registry HTTP normalization/refusal scenarios
       github-app-client-id.txt, github-app-slug.txt # Build-validated public App identity; shared origin configuration in hotsheet-extsync/src/github_app_config.rs also normalizes device/API routing (HS2-K0D3TJ), and source freshness includes both files (HS2-FDTJ98)
@@ -1035,6 +1050,9 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       tests/                 #   transitions.rs (full matrix through the store), adversarial.rs, concurrency.rs (threads and separate processes), monitor.rs (step function, backoff, recovery), github.rs (offline gate sequences with a scripted API), waiter.rs (HS2-N1QDZW: one platform start per waiter, kept waiters, source policy)
     hotsheet-process-journal/ # tree_job.rs is the Windows kill-on-close job object that holds a validation step's or claim plugin's process tree (HS2-2R32SD, HS2-CYDK9Z); Private, bounded machine-local child launch/exit records, atomic updates, crash-unresolved inventory and retention; tracked Command adapter for utility and detached children (HS2-ETMKCW: `detached`/`spawn_detached` and `close_inherited_descriptors` close every inherited descriptor that is not close-on-exec before exec, used by the Job monitor, the broker launch and the launch relay; HS2-Y4VDBK: on macOS `spawn_detached_as` is a libc `posix_spawn` with CLOEXEC_DEFAULT/SETSID/SETPGROUP attributes returning a `DetachedChild`, never a fork, and `replace_environment` states a cleared environment it can read); CLI `processes` reads it (HS2-GDCMXE, HS2-G9TF60)
       src/process_liveness.rs # Shared native PID probe (HS2-5431QQ). The CLI re-exports it, and server lifecycle calls the journal directly.
+    hotsheet-ticket-source-sdk/ # typed authoring helpers over the generated ticket-source IDL, synthetic sample binary and manifest, and real-child protocol coverage (HS2-0M14YS); CLI semantic verifier in hotsheet-cli/src/code_plugin/ticket_source.rs
+    hotsheet-plugin-protocol/ # out-of-process plugin protocol (docs/38, HS2-XY0VTN): proto/hotsheet/plugin/v1/*.proto, checked-in prost+pbjson types in src/gen/ (regen feature + tests/regen.rs byte check), wire.rs (JSON-RPC NDJSON and length-prefixed protobuf framing, MessageReader keeps its buffer across the post-handshake switch), handshake.rs ($/hello), serve.rs (plugin-side loop: thread per call, cancel, shutdown), diagnostics.rs (reference diagnostics capability), ticket_source.proto and ticket_source.rs (HS2-5P32MR typed ticket-source RPCs, scoped identity, cursors, streams and credential-safe decoding)
+    hotsheet-plugin-host/   # out-of-process plugin supervisor (docs/38 §38.3/§38.6/§38.7, HS2-XY0VTN): manifest.rs (code-bearing manifest: [executable] per <os>-<arch>, protocol range, capabilities, typed settings), trust.rs (plugins/approvals.json over plugin_digest, re-checked before every spawn; trusted_roots for first-party), connection.rs (env-cleared spawn in its own process group/job, $/hello under a timeout, reader thread routing responses/stream items, stderr tail, orderly shutdown), host.rs (PluginHost: lazy start, multiplexed call/stream and typed ticket-source variants with deadlines and cancel, process-affine `TicketSourceSession` with configuration deduplication (HS2-5P32MR), crash backoff, circuit, idle exit without polling), tree.rs, ticket_source_mapping.rs (converts core query filters, value-keyset continuations and provider patches), ticket_source_ticket.rs (validates provider response scope and converts ticket, note and attachment metadata), ticket_source_provider.rs (runtime TicketProvider adapter with capability-gated canonical native ID resolution and alias-aware detail reads); bin hs-plugin-diagnostics (fault-injecting test plugin) CLI: crates/hotsheet-cli/src/code_plugin.rs (install with disclosure and approval, list/info trust state, live verify over both transports, trust, remove revokes); hotsheet-plugins discovery skips code-bearing dirs (is_code_bearing_dir)
     hotsheet-terminals/      # PTY manager (nearly standalone; dep portable-pty) — docs/05 §5.4, HS2-10
       src/limits.rs          #   Physical memory (sysconf) and replay bounds behind the terminal limits (HS2-Y5DYC0)
       src/terminal.rs        #   Terminal: spawn a command in a PTY, scrollback ring sized at spawn and resizable on a live PTY (HS2-Y5DYC0/HS2-56G204), drain thread (slave kept until the child exits and output is drained, HS2-BCE5XG), write/resize/kill; env-scrubbed + parent-env-inherited; subscribe() live output fan-out (tokio broadcast) for the WS attach (HS2-XTTTMV)

@@ -23,12 +23,14 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use hotsheet_model::Ulid;
+use hotsheet_plugin_host::{PluginHost, RuntimeTicketProvider};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::MergeKey;
+use hotsheet_ticketing::provider::canonical_native_id_matches;
 use hotsheet_ticketing::wire::ApiAttachment;
 use hotsheet_ticketing::{
     ApiTicket, FsStore, GitProvider, ProviderConnection, ProviderError, ProviderRegistry,
-    TicketQuery, TicketRef, TransferError,
+    TicketProvider, TicketQuery, TicketRef, TransferError,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -944,6 +946,7 @@ pub(crate) fn hosted_provider_registry(
     state: &AppState,
     source: &str,
     destination: &str,
+    retire_source: bool,
 ) -> Result<ProviderRegistry, ApiError> {
     // HS2-6H8ZY6: unrelated source authority cannot veto an explicitly selected transfer.
     let selected = |id: &str| id == source || id == destination;
@@ -981,11 +984,17 @@ pub(crate) fn hosted_provider_registry(
             .map_err(connection_credential_error)?;
         let token = connection_token(&read)?;
         read.check().map_err(connection_credential_error)?;
+        let provider = hosted_transfer_provider(
+            state,
+            &connection,
+            token,
+            connection.id == source,
+            connection.id == destination,
+            retire_source,
+        )?;
+        read.check().map_err(connection_credential_error)?;
         registry
-            .register(
-                hotsheet_extsync::live_provider(&connection, token)
-                    .map_err(provider_transfer_error)?,
-            )
+            .register(provider)
             .map_err(provider_transfer_error)?;
         reads.push(read);
     }
@@ -1019,14 +1028,216 @@ pub(crate) fn hosted_provider_registry(
     Ok(registry)
 }
 
+fn hosted_transfer_provider(
+    state: &AppState,
+    connection: &ProviderConnection,
+    token: String,
+    source: bool,
+    destination: bool,
+    retire_source: bool,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    if let Some(host) = approved_provider_host(state, connection) {
+        let provider = hotsheet_extsync::open_runtime_provider(host, connection, token.clone())
+            .map_err(provider_transfer_error)?;
+        let capabilities = provider.descriptor().capabilities;
+        let native = hotsheet_extsync::descriptor(connection)
+            .map_err(provider_transfer_error)?
+            .capabilities;
+        let can_retire = if native.close {
+            capabilities.close
+        } else {
+            !capabilities.close && native.update && capabilities.update
+        };
+        let supported_source = !source
+            || (provider.supports_resolved_get()
+                && (!native.attachments
+                    || (capabilities.attachments && provider.supports_attachment_read()))
+                && (!retire_source || can_retire));
+        let supported_destination = !destination
+            || (capabilities.create
+                && (!native.attachments
+                    || (capabilities.attachments && provider.supports_attachment_upload())));
+        if supported_source && supported_destination {
+            return Ok(provider);
+        }
+    }
+    hotsheet_extsync::live_provider(connection, token).map_err(provider_transfer_error)
+}
+
 pub(crate) fn provider_for(
     state: &AppState,
     connection_id: &str,
 ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Native)
+}
+
+pub(crate) fn provider_for_detail(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Detail)
+}
+
+pub(crate) fn provider_for_native_id(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::ResolveNativeId)
+}
+
+pub(crate) fn provider_for_collection(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Collection)
+}
+
+pub(crate) fn provider_for_summary(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Summary)
+}
+
+fn provider_for_create(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Create)
+}
+
+fn provider_for_close(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Close)
+}
+
+fn provider_for_timed_update(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::TimedUpdate)
+}
+
+fn provider_for_note_append(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AppendNote)
+}
+
+fn provider_for_assignment(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Assign)
+}
+
+fn provider_for_current_user_assignment(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AssignCurrentUser)
+}
+
+pub(crate) fn provider_for_restore(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Restore)
+}
+
+pub(crate) fn provider_for_purge(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::Purge)
+}
+
+pub(crate) fn provider_for_attachment_read(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AttachmentRead)
+}
+
+pub(crate) fn provider_for_attachment_upload(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AttachmentUpload)
+}
+
+pub(crate) fn provider_for_attachment_delete(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AttachmentDelete)
+}
+
+pub(crate) fn provider_for_attachment_markup(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider(state, connection_id, ProviderRoute::AttachmentMarkup)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProviderRoute {
+    Native,
+    Detail,
+    ResolveNativeId,
+    Collection,
+    Summary,
+    CheckoutKeyset,
+    Create,
+    Close,
+    TimedUpdate,
+    AppendNote,
+    Assign,
+    AssignCurrentUser,
+    Restore,
+    Purge,
+    AttachmentRead,
+    AttachmentUpload,
+    AttachmentCopyRead,
+    AttachmentCopyUpload,
+    AttachmentDelete,
+    AttachmentMarkup,
+}
+
+enum ProviderSelection {
+    Native(Arc<dyn TicketProvider>),
+    Installed(Arc<RuntimeTicketProvider>),
+}
+
+impl ProviderSelection {
+    fn into_provider(self) -> Arc<dyn TicketProvider> {
+        match self {
+            Self::Native(provider) => provider,
+            Self::Installed(provider) => provider,
+        }
+    }
+}
+
+fn resolve_provider(
+    state: &AppState,
+    connection_id: &str,
+    route: ProviderRoute,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider_selection(state, connection_id, route).map(ProviderSelection::into_provider)
+}
+
+fn resolve_provider_selection(
+    state: &AppState,
+    connection_id: &str,
+    route: ProviderRoute,
+) -> Result<ProviderSelection, ApiError> {
     if let Some(entry) = state.host.get(connection_id) {
-        return Ok(Arc::new(
+        return Ok(ProviderSelection::Native(Arc::new(
             GitProvider::new(connection_id, entry.store.clone()).with_resolver(entry.resolver()),
-        ));
+        )));
     }
     // Refuse before building a client, so a disabled source is never contacted (HS2-SF6W34).
     if connection_disabled(state, connection_id)? {
@@ -1052,9 +1263,86 @@ pub(crate) fn provider_for(
         return state
             .injected_providers
             .get(connection_id)
+            .map(ProviderSelection::Native)
             .map_err(|_| ApiError::not_found(connection_id));
     };
-    provider_from_read(state, &read)
+    // Resolve the current credential in the host before launching an installed process.
+    let kind = read.connection().provider.as_str();
+    if route != ProviderRoute::Native
+        && let Some(host) = approved_provider_host(state, read.connection())
+    {
+        let token = connection_token(&read)?;
+        let provider =
+            hotsheet_extsync::open_runtime_provider(host, read.connection(), token.clone())
+                .map_err(provider_transfer_error)?;
+        read.check().map_err(connection_credential_error)?;
+        let supported = match route {
+            ProviderRoute::Native => false,
+            ProviderRoute::Detail => provider.supports_resolved_get(),
+            ProviderRoute::ResolveNativeId => provider.supports_native_id_resolution(),
+            ProviderRoute::Collection => provider.streams_query(),
+            ProviderRoute::Summary => provider.supports_summary(),
+            ProviderRoute::CheckoutKeyset => provider.pages_by_keyset(),
+            ProviderRoute::Create => provider.descriptor().capabilities.create,
+            ProviderRoute::Close => provider.descriptor().capabilities.close,
+            ProviderRoute::TimedUpdate | ProviderRoute::AppendNote => {
+                let capabilities = provider.descriptor().capabilities;
+                provider.reports_update_timing()
+                    && capabilities.update
+                    && (route == ProviderRoute::TimedUpdate
+                        || (capabilities.notes && provider.supports_compound_note_append()))
+            }
+            ProviderRoute::Assign => provider.descriptor().capabilities.assignment,
+            ProviderRoute::AssignCurrentUser => provider.supports_current_user_assignment(),
+            ProviderRoute::Restore => provider.supports_restore(),
+            ProviderRoute::Purge => provider.supports_purge_trashed() && provider.streams_query(),
+            ProviderRoute::AttachmentRead | ProviderRoute::AttachmentCopyRead => {
+                provider.supports_attachment_read()
+                    && provider.descriptor().capabilities.attachments
+                    && (route == ProviderRoute::AttachmentRead || provider.supports_resolved_get())
+            }
+            ProviderRoute::AttachmentUpload | ProviderRoute::AttachmentCopyUpload => {
+                provider.supports_attachment_upload()
+                    && provider.descriptor().capabilities.attachments
+                    && (route == ProviderRoute::AttachmentUpload
+                        || provider.supports_native_id_resolution())
+            }
+            ProviderRoute::AttachmentDelete => {
+                provider.supports_attachment_delete_ids()
+                    && provider.descriptor().capabilities.attachment_delete
+            }
+            ProviderRoute::AttachmentMarkup => {
+                provider.supports_attachment_markup()
+                    && provider.descriptor().capabilities.attachment_crop
+            }
+        };
+        // The host retains the outbox, but its projection needs a Jira source that
+        // declares write-behind. An older package can still use the native projection.
+        let needs_overlay = kind == "jira" && state.jira_outbox.is_some();
+        if supported && (!needs_overlay || provider.descriptor().capabilities.write_behind) {
+            return Ok(ProviderSelection::Installed(provider));
+        }
+        drop(provider);
+        return native_provider_from_read(state, &read, token).map(ProviderSelection::Native);
+    }
+    provider_from_read(state, &read).map(ProviderSelection::Native)
+}
+
+fn approved_provider_host(
+    state: &AppState,
+    connection: &ProviderConnection,
+) -> Option<Arc<PluginHost>> {
+    if !matches!(connection.provider.as_str(), "github" | "gitlab" | "jira")
+        || state.injected_providers.get(&connection.id).is_ok()
+    {
+        return None;
+    }
+    PluginHost::approved_installed_ticket_source(
+        state.machine_home(),
+        "hotsheet-server",
+        env!("CARGO_PKG_VERSION"),
+        &connection.provider,
+    )
 }
 
 /// HS2-6H8ZY6: resolve using the caller's original source proof, including on
@@ -1075,7 +1363,22 @@ pub(crate) fn provider_from_read(
         read.check().map_err(connection_credential_error)?;
         return Ok(provider);
     }
-    let token = connection_token(read)?;
+    if hotsheet_extsync::is_installed_source(&connection.provider) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "installed ticket sources require a checkout",
+        ));
+    }
+    native_provider_from_read(state, read, connection_token(read)?)
+}
+
+fn native_provider_from_read(
+    state: &AppState,
+    read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
+    token: String,
+) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
+    let connection = read.connection();
+    let connection_id = connection.id.as_str();
     use sha2::{Digest, Sha256};
     let mut fingerprint = Sha256::new();
     fingerprint.update(serde_json::to_vec(&connection).map_err(provider_transfer_error)?);
@@ -1118,15 +1421,50 @@ pub(crate) fn provider_read_get(
     connection_id: &str,
     id: &str,
 ) -> Result<ApiTicket, ApiError> {
-    let provider = provider_for(state, connection_id)?;
-    if provider.descriptor().capabilities.write_behind {
-        if let Some(outbox) = &state.jira_outbox {
-            let guard = outbox.lock_or_recover();
-            return provider_overlay::get(provider.as_ref(), &guard, connection_id, id)
-                .map_err(provider_transfer_error);
-        }
+    let provider = provider_for_detail(state, connection_id)?;
+    read_provider_detail(state, provider.as_ref(), connection_id, id)
+        .map_err(provider_transfer_error)
+}
+
+pub(crate) fn read_provider_detail(
+    state: &AppState,
+    provider: &dyn TicketProvider,
+    connection_id: &str,
+    id: &str,
+) -> Result<ApiTicket, provider_overlay::OverlayReadError> {
+    let descriptor = provider.descriptor();
+    let ticket = if descriptor.capabilities.write_behind
+        && let Some(outbox) = &state.jira_outbox
+    {
+        let guard = outbox.lock_or_recover();
+        provider_overlay::get(provider, &guard, connection_id, id)?
+    } else {
+        provider.get_detail(id)?
+    };
+    validate_resolved_detail(connection_id, &descriptor.provider, id, &ticket)?;
+    Ok(ticket)
+}
+
+fn validate_resolved_detail(
+    connection_id: &str,
+    provider: &str,
+    id: &str,
+    ticket: &ApiTicket,
+) -> Result<(), ProviderError> {
+    if ticket.connection_id != connection_id
+        || ticket.native_id.trim().is_empty()
+        || !canonical_native_id_matches(provider, id, &ticket.native_id)
+    {
+        return Err(unrelated_native_id(id));
     }
-    provider.get(id).map_err(provider_transfer_error)
+    Ok(())
+}
+
+fn unrelated_native_id(id: &str) -> ProviderError {
+    ProviderError::Conflict {
+        ticket: id.into(),
+        message: "provider returned an unrelated native id".into(),
+    }
 }
 
 pub(crate) fn provider_read_query(
@@ -1134,7 +1472,7 @@ pub(crate) fn provider_read_query(
     connection_id: &str,
     query: &TicketQuery,
 ) -> Result<Vec<ApiTicket>, ApiError> {
-    let provider = provider_for(state, connection_id)?;
+    let provider = provider_for_collection(state, connection_id)?;
     if provider.descriptor().capabilities.write_behind {
         if let Some(outbox) = &state.jira_outbox {
             let guard = outbox.lock_or_recover();
@@ -1153,7 +1491,7 @@ pub(crate) fn provider_read_query_after(
     resume: Option<&str>,
     limit: usize,
 ) -> Result<hotsheet_ticketing::ProviderKeysetPage, ApiError> {
-    let provider = provider_for(state, connection_id)?;
+    let provider = resolve_provider(state, connection_id, ProviderRoute::CheckoutKeyset)?;
     if provider.descriptor().capabilities.write_behind {
         if let Some(outbox) = &state.jira_outbox {
             let guard = outbox.lock_or_recover();
@@ -1204,11 +1542,17 @@ pub(crate) async fn copy_provider_attachment(
     State(state): State<AppState>,
     Json(req): Json<CopyAttachmentReq>,
 ) -> Result<(StatusCode, Json<ApiTicket>), ApiError> {
-    let source = provider_for(&state, &req.source.connection_id)?;
-    let destination = provider_for(&state, &req.destination.connection_id)?;
-    let source_ticket = source
-        .get(&req.source.native_id)
-        .map_err(provider_transfer_error)?;
+    let source = resolve_provider_selection(
+        &state,
+        &req.source.connection_id,
+        ProviderRoute::AttachmentCopyRead,
+    )?;
+    let destination = resolve_provider_selection(
+        &state,
+        &req.destination.connection_id,
+        ProviderRoute::AttachmentCopyUpload,
+    )?;
+    let (source, source_ticket, source_id) = attachment_copy_source(source, &req.source)?;
     let metadata = source_ticket
         .attachments
         .into_iter()
@@ -1220,12 +1564,29 @@ pub(crate) async fn copy_provider_attachment(
             "cropped attachments cannot be transferred until the destination preserves the crop",
         ));
     }
+    let destination_id = match &destination {
+        ProviderSelection::Native(_) => req.destination.native_id,
+        ProviderSelection::Installed(provider) => {
+            // Resolve before staging any bytes. Upload replies validate the addressed
+            // ID exactly, so sending an alias can report failure after a valid write.
+            let requested = &req.destination.native_id;
+            let canonical = provider
+                .resolve_native_id(requested)
+                .map_err(provider_transfer_error)?;
+            if !canonical_native_id_matches(&provider.descriptor().provider, requested, &canonical)
+            {
+                return Err(provider_transfer_error(unrelated_native_id(requested)));
+            }
+            canonical
+        }
+    };
     let bytes = source
-        .attachment_bytes(&req.source.native_id, &req.source.attachment_id)
+        .attachment_bytes(&source_id, &req.source.attachment_id)
         .map_err(provider_transfer_error)?;
     let copied = destination
+        .into_provider()
         .add_attachment(
-            &req.destination.native_id,
+            &destination_id,
             ApiAttachment {
                 id: Ulid::new().to_string(),
                 filename: metadata.filename,
@@ -1244,6 +1605,17 @@ pub(crate) async fn copy_provider_attachment(
         )
         .map_err(provider_transfer_error)?;
     Ok((StatusCode::CREATED, Json(copied)))
+}
+
+fn attachment_copy_source(
+    source: ProviderSelection,
+    reference: &AttachmentCopyRef,
+) -> Result<(Arc<dyn TicketProvider>, ApiTicket, String), ApiError> {
+    let provider = source.into_provider();
+    let (ticket, canonical) = provider
+        .get_transfer_source(&reference.native_id)
+        .map_err(provider_transfer_error)?;
+    Ok((provider, ticket, canonical))
 }
 
 pub(crate) fn provider_transfer_error(error: impl std::fmt::Display + 'static) -> ApiError {

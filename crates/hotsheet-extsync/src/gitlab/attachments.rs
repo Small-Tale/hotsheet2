@@ -340,7 +340,7 @@ impl GitLabProvider {
             }
             return Err(ProviderError::Conflict {
                 ticket,
-                message: "attachment changed since this gallery session opened".into(),
+                message: attachment_crop::STALE_MARKUP.into(),
             });
         }
         if unchanged {
@@ -381,7 +381,7 @@ impl GitLabProvider {
         if latest.id != note.id || attachment_crop::revision(&latest.body) != current_revision {
             return Err(ProviderError::Conflict {
                 ticket,
-                message: "attachment changed during crop upload".into(),
+                message: attachment_crop::CHANGED_DURING_CROP.into(),
             });
         }
         let body = compose_marked_comment(attachment_id, &marker.filename, &marker.link(), &marker);

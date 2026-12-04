@@ -7,7 +7,10 @@ use crate::routes::auth::HostAccess;
 use crate::routes::checkout_tickets::checkout_ticket_owner;
 use crate::routes::checkouts::repository_browser_api_error;
 use crate::routes::project_tools::checkout_settings;
-use crate::routes::providers::{provider_for, provider_transfer_error};
+use crate::routes::providers::{
+    provider_for_attachment_delete, provider_for_attachment_markup, provider_for_attachment_read,
+    provider_for_attachment_upload, provider_transfer_error,
+};
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
     attachment_filename, attachment_metadata, validate_attachment_metadata,
@@ -38,7 +41,7 @@ pub(crate) async fn add_checkout_ticket_attachment(
         // (GitHub through its assets repository, HS2-HSA64D); otherwise it refuses explicitly.
         let filename = attachment_filename(&headers)?;
         let metadata = attachment_metadata(&headers)?;
-        let ticket = provider_for(&state, &source.connection_id)?
+        let ticket = provider_for_attachment_upload(&state, &source.connection_id)?
             .add_attachment(
                 &native_id,
                 ApiAttachment {
@@ -132,7 +135,7 @@ fn provider_attachment_response(
     if source.provider == "git" {
         return Ok(None);
     }
-    let provider = provider_for(state, &source.connection_id)?;
+    let provider = provider_for_attachment_read(state, &source.connection_id)?;
     let ticket = provider.get(&native_id).map_err(provider_transfer_error)?;
     let attachment = ticket
         .attachments
@@ -498,7 +501,7 @@ pub(crate) async fn delete_checkout_ticket_attachment(
     let (_, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
     if source.provider != "git" {
-        let provider = provider_for(&state, &source.connection_id)?;
+        let provider = provider_for_attachment_delete(&state, &source.connection_id)?;
         // Route a delete to a provider that declares it (Jira, HS2-51ADSG); any other
         // provider keeps the named store-only refusal below.
         if provider.descriptor().capabilities.attachment_delete {
@@ -660,7 +663,7 @@ pub(crate) async fn update_checkout_ticket_attachment_markup(
     let (_, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
     if source.provider != "git" {
-        let provider = provider_for(&state, &source.connection_id)?;
+        let provider = provider_for_attachment_markup(&state, &source.connection_id)?;
         let updated = provider
             .set_attachment_markup(
                 &native_id,

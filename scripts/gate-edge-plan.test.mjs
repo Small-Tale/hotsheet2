@@ -106,6 +106,38 @@ test('HS2-55MWQ9 private Rust body changes name direct tests and all Cargo consu
   assert.ok(plan.suggestedStages.some((item) => consumers.every((name) => item.command.includes(`-p ${name}`))));
 });
 
+test('HS2-DNNM6M resolves the declared workspace and falls back for ambiguous metadata', () => {
+  const cli = { id: 'cli', name: 'hotsheet-cli', dependencies: [] };
+  const unrelated = { id: 'leaf', name: 'hotsheet-leaf', dependencies: [] };
+  const consumer = {
+    id: 'consumer',
+    name: 'hotsheet-consumer',
+    dependencies: [{ name: cli.name, kind: null }],
+  };
+  const metadata = {
+    workspace_members: [cli.id, unrelated.id, consumer.id],
+    packages: [cli, unrelated, consumer],
+  };
+  assert.deepEqual(rustConsumersFromMetadata(metadata, cli.name), [cli.name, consumer.name]);
+  assert.equal(rustConsumersFromMetadata(metadata, 'hotsheet-unknown'), null);
+
+  const ambiguous = [
+    { ...metadata, workspace_members: [...metadata.workspace_members, cli.id] },
+    { ...metadata, packages: [cli, consumer] },
+    { ...metadata, packages: [cli, { ...unrelated, id: cli.id }, consumer] },
+    { ...metadata, packages: [cli, { ...unrelated, name: cli.name }, consumer] },
+    {
+      ...metadata,
+      packages: [
+        cli,
+        unrelated,
+        { ...consumer, dependencies: [{ name: 'hotsheet-undeclared', kind: null }] },
+      ],
+    },
+  ];
+  for (const graph of ambiguous) assert.equal(rustConsumersFromMetadata(graph, cli.name), null);
+});
+
 test('HS2-55MWQ9 public, mixed, missing, and ambiguous Rust changes retain the broad gate', () => {
   const before = readFileSync(join(root, rustPath), 'utf8');
   const consumers = ['hotsheet-cli', 'hotsheet-mcp', 'hotsheet-server'];

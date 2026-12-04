@@ -35,6 +35,7 @@ import { spawnSync } from './child-process';
 import { servedClientBuildId } from './client-build-host';
 import { localClientUrl, publishClientUrl } from './client-discovery';
 import { desktopStorageBridge } from './desktop-storage-bridge';
+import { packagedTicketSources } from './desktop-ticket-sources';
 import { createDevApp } from './dev-server';
 import { signMacOSSnapshotIfConfigured } from './dev-signing';
 import { isUxDemoPath, parseHostFeatures } from './host-features';
@@ -563,6 +564,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     port = Number(argument('port') ?? LOCAL_HOST_DEFAULT_PORT);
   // Validate legacy feature arguments before any snapshot work (HS2-EF4BGZ).
   parseHostFeatures(process.argv.slice(2), process.env);
+  const bundledTicketSources = packagedTicketSources(import.meta.url, process.execPath);
+  if (bundledTicketSources) process.env.HOTSHEET_DESKTOP_TICKET_SOURCES = bundledTicketSources;
+  else delete process.env.HOTSHEET_DESKTOP_TICKET_SOURCES;
   // A packaged desktop host supplies all binaries from its own resources. It has no
   // source checkout or target directory to inspect (HS2-5R706Q).
   // A blank override counts as unset (HS2-GVSJ5Y).

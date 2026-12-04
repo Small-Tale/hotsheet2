@@ -536,6 +536,17 @@ impl<S: SecretStore> KeyRegistry<S> {
         if let Ok(secret) = std::env::var(&env) {
             return Ok(secret);
         }
+        self.get_stored(provider)
+    }
+
+    /// Read an exact stored reference without environment alias normalization.
+    /// Package-bound credentials use this path to keep separate names distinct.
+    pub fn get_exact(&self, provider: &str) -> Result<String, SecretError> {
+        validate(provider)?;
+        self.get_stored(provider)
+    }
+
+    fn get_stored(&self, provider: &str) -> Result<String, SecretError> {
         let unavailable = match self.store.get(provider) {
             Ok(Some(secret)) => return Ok(secret),
             Ok(None) => None,

@@ -1,0 +1,18 @@
+id = "github"
+display_name = "GitHub Issues"
+version = "0.0.0"
+protocol = { min = 1, max = 1 }
+capabilities = ["ticket_source"]
+
+[executable]
+program = "bin/hs-ticket-source-github"
+
+[executable.targets]
+windows-aarch64 = "bin/hs-ticket-source-github.exe"
+windows-x86_64 = "bin/hs-ticket-source-github.exe"
+
+[[settings]]
+key = "credential"
+label = "GitHub Issues credential"
+type = "secret"
+required = true

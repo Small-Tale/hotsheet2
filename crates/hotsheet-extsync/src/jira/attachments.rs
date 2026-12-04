@@ -396,7 +396,7 @@ impl JiraProvider {
             }
             return Err(ProviderError::Conflict {
                 ticket,
-                message: "attachment changed since this gallery session opened".into(),
+                message: attachment_crop::STALE_MARKUP.into(),
             });
         }
         if unchanged {
@@ -430,7 +430,7 @@ impl JiraProvider {
         if record_revision(&file.id, latest.records.get(&file.id)) != current_revision {
             return Err(ProviderError::Conflict {
                 ticket,
-                message: "attachment changed during crop upload".into(),
+                message: attachment_crop::CHANGED_DURING_CROP.into(),
             });
         }
         self.write_record(key, &file.id, &record)?;

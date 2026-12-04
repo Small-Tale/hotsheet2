@@ -23,6 +23,75 @@ No external-provider connection implicitly creates a git ticket store. A project
 repository may connect to multiple ticket systems—for example GitHub Issues for public
 bugs, Jira for company planning, and a local git provider for private scratch work.
 
+The runtime migration (HS2-5P32MR) uses separate GitHub, GitLab and Jira executables.
+Their first-party dispatcher (HS2-PJQ0MQ, HS2-5P32MR) scopes configured provider
+instances by connection ID. It forwards reads, edits, notes, claims, trash, and
+attachment operations to the existing provider APIs. Capabilities and query fields
+reflect the provider calls behind those RPCs. Uploads stage contiguous chunks
+until commit and discard an incomplete stage without calling the provider.
+Desktop preparation stages the three executables and manifests under the app's
+`ticket-sources` resources. The macOS bridge discovers that directory from the
+running app bundle and passes it to the server it launches. The standalone package
+stages the same manifest and executable pairs beside the CLI and server. In either
+layout the server registers the three manifests under the normal digest-approval
+policy. Configured CLI commands in a standalone prefix use the packaged runtime
+when its exact bytes have explicit digest approval. A missing package or approval
+uses the native provider. The standalone server also uses approved GitHub, GitLab,
+and Jira packages for provider ticket details and collections. Each read opens its
+own process so a subsequent request can adopt a changed endpoint or credential.
+The host refreshes GitHub App credentials and rechecks the selected connection
+before starting that process. Collection tickets cross the protocol as individual
+items, preserving the list filter, row bound, and truncation indicator. A package
+without streamed collections uses the native list. Bounded checkout lists use
+installed keyset reads when the package advertises them. The host continues to
+merge sources and owns the outward continuation cursor. The host also owns the
+Jira outbox and pending projection. An approved Jira runtime declaring
+write-behind supplies the underlying reads, with native fallback for older
+packages. Approved GitHub, GitLab and Jira packages advertising Create also
+handle normal ticket creation after the host validates the request and selects
+the connection. GitHub App refresh completes in the host first. Jira creation
+is immediate with the outbox enabled. A dispatched error, including a Jira
+readback error after an accepted write, returns to the caller directly.
+An approved package advertising Close also handles the standalone and checkout
+close routes. The host resolves duplicate references and checks AI completion
+confidence and remote commits before dispatch. Older packages use native close.
+Approved packages reporting update timing handle ordinary field-only PATCH
+requests. Packages advertising compound note appends can also write a note after the field
+update in the same HTTP request. The host keeps the existing `Server-Timing`
+phases, qualified stale-token conflict, and feedback-target validation. A
+stale field update stops before the note write. A failure after dispatch is
+returned to the caller without replaying the mutation through the native path.
+Older packages and existing-note edits use the native update route.
+The provider-scoped assignment route uses an approved package advertising
+assignment. Changing and clearing assignees preserve each provider's roster
+identity and response. Older packages use the native route. Unsupported
+review requests and provider-specific assignment limits remain explicit.
+The credential-user assignment route uses its own advertised support. It can
+dispatch to an approved GitLab package even though arbitrary assignee edits
+are unsupported there. The GitLab source preserves other assignees, avoids a
+write if the credential user is already assigned, and refuses an incomplete
+numeric roster. Earlier packages use the native credential-user route.
+The provider-scoped and checkout-scoped Trash Restore routes use exact
+approved packages that advertise Restore. They preserve native prior status
+and provider tags. An active ticket receives the same typed refusal without
+an upstream mutation. Older packages use native Restore.
+Manual checkout Empty Trash uses an approved first-party package when it
+advertises both streamed queries and permanent Trash deletion. The host
+keeps the same purged, retained and unavailable report and the provider
+rechecks each issue’s status before deletion. Older packages use native
+deletion. The scheduled retention sweep still uses the native route.
+Checkout attachment downloads by ID or filename and original-media reads can
+use an approved first-party package advertising attachment streaming. The
+same qualified source supplies metadata and bytes, with the host retaining
+visibility checks and HTTP Range handling. Earlier packages use the native
+read path.
+Authenticated GitHub webhooks still use their native provider path.
+General server and orchestration routing awaits the shared lifecycle and full
+upgrade verification in HS2-5P32MR.
+The shared first-party adapter projects saved connection metadata into the runtime
+configuration and accepts the token resolved by the host. It keeps key references
+and webhook configuration in the host and preserves the connection's qualified ID.
+
 ## 16.2 Provider identity and ticket references
 
 A configured provider connection has a stable project-scoped id and a discoverable
@@ -420,10 +489,11 @@ an ongoing mirror relationship.
 
 Credentials live in the shipped OS-keychain registry and settings contain only secret
 references. The server owns provider credentials; clients and MCP callers receive no
-tokens. Built-in providers may live in a dedicated `hotsheet-providers` crate (HTTP
-dependencies, no terminal dependency). External provider executables use the existing
-trusted plugin loading model and a versioned IPC contract rather than Rust ABI dynamic
-libraries.
+tokens. Providers other than the native Markdown/Git store are `ticket_source` plugins:
+separate executables speaking the versioned out-of-process protocol in
+[38](38-plugin-protocol.md) §38.8, loaded and trusted like every other plugin. The
+first-party GitHub, GitLab and Jira sources move out of `hotsheet-extsync` into such
+plugins (HS2-5P32MR).
 
 **GitHub device sign-in and attachment copy routes.** These authenticated server routes
 (loopback secret, `X-Hotsheet-Secret`) keep tokens inside the server process:
@@ -549,9 +619,10 @@ Built in the transfer increment: `copy_between`/`move_between` preserve normaliz
 content, notes, assignment, and review requests; reject dependencies that lack an
 explicit mapping and fields unsupported by the destination; and store
 `transfer_operation_id` plus the qualified `transferred_from` reference. Deterministic
-destination and note ids make retries converge, while an operation lock prevents
-same-process collaborators from racing file updates. Move retires its source the
-provider-correct way, chosen before anything is copied (HS2-DAG8P8): a provider that can
+destination and note ids make retries converge. Hosted requests on one server
+share an operation lock for the same operation ID (HS2-A9YR51). Each request
+checks its selected providers and credentials after acquiring the lock. A move chooses
+how to retire its source before copying (HS2-DAG8P8): a provider that can
 close (git, GitHub, GitLab) closes the source as Obsolete; one that cannot (Jira) moves it
 to Trash with a Deleted status update, which for Jira is the label-only Trash of
 HS2-73Z1R8 and never a workflow transition; a provider that can do neither is refused
@@ -561,6 +632,10 @@ the source fails and tells the caller to retry with the same operation id, which
 that destination and repeats only the idempotent close or Trash step.
 Every copied or moved destination starts as Not Started and outside Up Next; workflow
 state belongs to the destination project and is never inherited from the source.
+When the destination is Git, each source attachment ID that is already a valid ULID
+is preserved. For an incompatible ID, such as a Jira numeric ID, the transfer derives
+a stable destination ULID so replay returns the same attachment (HS2-QXAJ94). Reads
+still address the source attachment under its original provider ID.
 The provider-neutral routes are `POST /provider-transfers/copy|move`; CLI and MCP expose
 `provider-copy|move` equivalents. The older git-store copy/move surfaces retain their
 same-ULID/tombstone compatibility semantics.
@@ -1212,6 +1287,32 @@ every checkout that links the connection, in one locked registry write, so no li
 project keeps the old value (HS2-RCBKA3). Git links are path-derived and never change
 through a connection edit. The headless `github-connect` refuses to retarget an existing
 connection to another repository, so the CLI cannot create a stale copy.
+
+### Machine-installed ticket sources (HS2-WTHN4K)
+
+After installing and approving a code plugin with the `ticket_source` capability,
+run `hotsheet-cli provider-attach-plugin <package-id> <locator> --checkout <checkout>`.
+The command pins the approved package digest and creates a disabled provider
+connection linked to that checkout. Repeating the same attachment preserves the
+connection ID and enable state. A failed first link leaves a disabled connection
+that the same command can attach again.
+
+For a package with settings, pass `--settings <file>` with two optional JSON
+objects, `settings` and `credential_refs`. Settings carry string or choice values
+declared by the manifest. Secret fields take a named key reference of the form
+`plugin.<package-id>.<name>`. The host resolves the exact names from the
+credential store and places the values in the plugin Configure request.
+
+Run `hotsheet-cli provider-enable <connection-id>` to include the source in
+checkout reads. The checkout server merges plugins advertising `query_after` and
+uses their summaries for counts. A qualified ticket detail also uses its checkout link. To read a single native ticket headlessly, use
+`hotsheet-cli provider-get <connection-id> <native-id> --checkout <checkout>`.
+A read needs the exact current link, an enabled connection, and the pinned package
+approval. A removed, changed, or revoked package surfaces a source error without
+starting the process. A changed package needs explicit approval and a new
+attachment. Disable or detach with the existing provider and checkout commands.
+Removing the machine package leaves project links recoverable by reinstalling
+and approving the pinned revision.
 
 ### Project-owned sources, machine-wide accounts (HS2-SM9PM8)
 

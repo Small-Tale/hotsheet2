@@ -11,6 +11,7 @@ pub mod announcer_milestones;
 mod api_error;
 pub mod auto_group;
 mod blocking_offload;
+pub mod bundled_ticket_sources;
 mod catch_panic;
 pub mod ci_follow;
 pub mod ci_status;
@@ -283,6 +284,7 @@ pub struct AppState {
     /// Wakes the checkout-local command recurrence loop after schedule edits.
     pub(crate) command_schedule_kick: Arc<tokio::sync::Notify>,
     remote_runtime: Option<Arc<hotsheet_remotes::RemoteRuntime>>,
+    bundled_ticket_sources: Option<Arc<hotsheet_plugin_host::PluginHost>>,
     orchestration_runtime: Option<Arc<hotsheet_cli::orchestration::OrchestrationRuntime>>,
     /// HS2-H1CSSN: this server's orchestration loops and threads, stopped and joined at
     /// shutdown. Every runtime the server builds starts its threads under it.
@@ -697,6 +699,7 @@ impl AppState {
             command_schedule_kick: Arc::new(tokio::sync::Notify::new()),
             store,
             remote_runtime: None,
+            bundled_ticket_sources: None,
             orchestration_runtime: None,
             orchestration_tasks: Arc::default(),
             primary_instance_id,
@@ -1033,6 +1036,19 @@ impl AppState {
         self
     }
 
+    /// Keep the bundled manifest registry available for the server's lifetime.
+    pub fn with_bundled_ticket_sources(
+        mut self,
+        host: Arc<hotsheet_plugin_host::PluginHost>,
+    ) -> Self {
+        self.bundled_ticket_sources = Some(host);
+        self
+    }
+
+    pub fn bundled_ticket_sources(&self) -> Option<&Arc<hotsheet_plugin_host::PluginHost>> {
+        self.bundled_ticket_sources.as_ref()
+    }
+
     /// A direct remote listener accepts the machine bearer only from an accepted loopback peer.
     pub fn with_remote_listener(mut self) -> Self {
         self.remote_listener = true;
@@ -1152,6 +1168,27 @@ impl AppState {
             self.managed_secrets
                 .store(self.machine_home.as_ref().clone(), OsKeychain),
         )
+    }
+
+    fn read_installed_source<T>(
+        &self,
+        checkout_id: &str,
+        connection_id: &str,
+        read: impl FnOnce(
+            &hotsheet_plugin_host::RuntimeTicketProvider,
+        ) -> Result<T, hotsheet_ticketing::ProviderError>,
+    ) -> Result<T, hotsheet_ticketing::ProviderError> {
+        let providers = self.provider_config();
+        let keys = self.key_registry();
+        hotsheet_extsync::InstalledTicketSources::new(
+            self.machine_home(),
+            &providers,
+            &self.checkout_registry,
+            &keys,
+            "hotsheet-server",
+            env!("CARGO_PKG_VERSION"),
+        )
+        .read(checkout_id, connection_id, read)
     }
 
     /// Override checkout-registry storage (primarily for hermetic tests).

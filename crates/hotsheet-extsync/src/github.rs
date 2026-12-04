@@ -1562,7 +1562,7 @@ impl TicketProvider for GitHubProvider {
             {
                 return Err(ProviderError::Conflict {
                     ticket: native_id.into(),
-                    message: "response_to must name a feedback request on this ticket".into(),
+                    message: hotsheet_ticketing::provider::INVALID_NOTE_RESPONSE_TARGET.into(),
                 });
             }
         }
@@ -2028,7 +2028,7 @@ impl GitHubProvider {
             |error| match asset_repository_access_error(error, &assets.repository) {
                 ProviderError::Conflict { .. } => ProviderError::Conflict {
                     ticket: format!("{}:{attachment_id}", self.config.connection_id),
-                    message: "attachment changed during crop upload".into(),
+                    message: crate::attachment_crop::CHANGED_DURING_CROP.into(),
                 },
                 other => other,
             },
@@ -2086,7 +2086,7 @@ impl GitHubProvider {
             }
             return Err(ProviderError::Conflict {
                 ticket: format!("{}:{native_id}", self.config.connection_id),
-                message: "attachment changed since this gallery session opened".into(),
+                message: crate::attachment_crop::STALE_MARKUP.into(),
             });
         }
         if marker.crop == markup.crop && marker.annotations == markup.annotations {
@@ -2144,7 +2144,7 @@ impl GitHubProvider {
         if attachment_comment_revision(&latest.body) != current_revision {
             return Err(ProviderError::Conflict {
                 ticket: format!("{}:{native_id}", self.config.connection_id),
-                message: "attachment changed during crop upload".into(),
+                message: crate::attachment_crop::CHANGED_DURING_CROP.into(),
             });
         }
         let path = marker.rendition_path.as_deref().unwrap_or(&marker.path);

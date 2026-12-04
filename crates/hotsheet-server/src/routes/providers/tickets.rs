@@ -8,7 +8,9 @@ use crate::multistore::StoreEntry;
 use crate::routes::checkout_tickets::resolve_project_ticket_ref;
 use crate::routes::checkouts::TRUNCATED_HEADER;
 use crate::routes::providers::{
-    ProviderTransferBody, hosted_provider_registry, provider_for, provider_read_get,
+    ProviderTransferBody, hosted_provider_registry, provider_for, provider_for_assignment,
+    provider_for_close, provider_for_create, provider_for_current_user_assignment,
+    provider_for_note_append, provider_for_restore, provider_for_timed_update, provider_read_get,
     provider_read_query, provider_transfer_error,
 };
 use crate::routes::ticket_writes::AssignReq;
@@ -87,7 +89,7 @@ pub(crate) async fn restore_provider_ticket(
         // An external provider restores from its own Trash (GitHub Issues GH-5, GitLab
         // HS2-DBKM89, Jira HS2-73Z1R8) or refuses by capability name; unknown connections keep
         // their not-found diagnostics.
-        return provider_for(&state, &connection_id)?
+        return provider_for_restore(&state, &connection_id)?
             .restore(&id, now())
             .map(Json)
             .map_err(provider_transfer_error);
@@ -126,7 +128,7 @@ pub(crate) fn do_provider_create(
     let status = initial_status(req.status.as_deref())?;
     let created_by =
         hotsheet_ticketing::actor::note_actor(parse_actor(req.actor.as_ref())?.as_ref());
-    let provider = provider_for(state, connection_id)?;
+    let provider = provider_for_create(state, connection_id)?;
     // HS2-PDSHNN, HS2-9KZSD4: an invalid name is the caller's error (400) whatever the
     // provider; a connection has no registry, so it takes a group id, not a name. A
     // checkout route has already resolved names to ids.
@@ -352,7 +354,11 @@ pub(crate) fn do_provider_update(
         reindex_hosted_provider_write(state, connection_id, id);
         return Ok((ticket, ProviderMutationTiming::default()));
     }
-    let provider = provider_for(state, connection_id)?;
+    let provider = match (&req.note_id, &req.note) {
+        (None, Some(_)) => provider_for_note_append(state, connection_id)?,
+        (None, None) => provider_for_timed_update(state, connection_id)?,
+        (Some(_), _) => provider_for(state, connection_id)?,
+    };
     if req.note_id.is_some()
         && req.note_kind.is_some()
         && !provider.descriptor().capabilities.note_kind_edit
@@ -881,7 +887,7 @@ pub(crate) fn do_provider_close(
     req: &CloseReq,
     duplicate_of: Option<String>,
 ) -> Result<ApiTicket, ApiError> {
-    let provider = provider_for(state, connection_id)?;
+    let provider = provider_for_close(state, connection_id)?;
     let reason: CloseReason = opt_parse(Some(&req.reason))?.expect("required close reason");
     let actor = parse_actor(req.actor.as_ref())?;
     let remote = if actor
@@ -1004,7 +1010,7 @@ pub(crate) async fn assign_provider_ticket(
             requested_by: None,
         })
         .collect();
-    provider_for(&state, &connection_id)?
+    provider_for_assignment(&state, &connection_id)?
         .assign(&id, at, req.assignees, reviews)
         .map(Json)
         .map_err(provider_transfer_error)
@@ -1014,7 +1020,7 @@ pub(crate) async fn assign_provider_current_user(
     State(state): State<AppState>,
     Path((connection_id, id)): Path<(String, String)>,
 ) -> Result<Json<ApiTicket>, ApiError> {
-    provider_for(&state, &connection_id)?
+    provider_for_current_user_assignment(&state, &connection_id)?
         .assign_current_user(&id)
         .map(Json)
         .map_err(provider_transfer_error)
@@ -1024,18 +1030,25 @@ pub(crate) async fn provider_copy_route(
     State(state): State<AppState>,
     Json(body): Json<ProviderTransferBody>,
 ) -> Result<(StatusCode, Json<hotsheet_ticketing::TransferOutcome>), ApiError> {
-    let outcome = copy_between(
-        &hosted_provider_registry(
-            &state,
-            &body.source.connection_id,
-            &body.destination_connection,
-        )?,
-        body.source,
-        &body.destination_connection,
-        &body.operation_id,
-        now(),
-    )
-    .map_err(provider_transfer_error)?;
+    // The server-wide lock must precede admission. A waiting retry may have a
+    // different current source configuration by the time it can run.
+    let outcome = state
+        .injected_providers
+        .with_transfer_operation(&body.operation_id, || {
+            copy_between(
+                &hosted_provider_registry(
+                    &state,
+                    &body.source.connection_id,
+                    &body.destination_connection,
+                    false,
+                )?,
+                body.source,
+                &body.destination_connection,
+                &body.operation_id,
+                now(),
+            )
+            .map_err(provider_transfer_error)
+        })?;
     Ok((StatusCode::CREATED, Json(outcome)))
 }
 
@@ -1092,6 +1105,7 @@ pub(crate) async fn checkout_ticket_copy_route(
             &state,
             &body.source.connection_id,
             &destination.connection_id,
+            false,
         )?,
         body.source,
         &destination.connection_id,
@@ -1113,17 +1127,22 @@ pub(crate) async fn provider_move_route(
             "provider move requires confirm=true",
         ));
     }
-    let outcome = move_between(
-        &hosted_provider_registry(
-            &state,
-            &body.source.connection_id,
-            &body.destination_connection,
-        )?,
-        body.source,
-        &body.destination_connection,
-        &body.operation_id,
-        now(),
-    )
-    .map_err(provider_transfer_error)?;
+    let outcome = state
+        .injected_providers
+        .with_transfer_operation(&body.operation_id, || {
+            move_between(
+                &hosted_provider_registry(
+                    &state,
+                    &body.source.connection_id,
+                    &body.destination_connection,
+                    true,
+                )?,
+                body.source,
+                &body.destination_connection,
+                &body.operation_id,
+                now(),
+            )
+            .map_err(provider_transfer_error)
+        })?;
     Ok(Json(outcome))
 }

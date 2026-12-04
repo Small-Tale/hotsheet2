@@ -6,7 +6,7 @@ use crate::multistore::StoreEntry;
 use crate::routes::checkouts::{checkout_entries, checkout_lookup_error, code_review_api_error};
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
-    connection_disabled, provider_for, provider_read_query_after, provider_transfer_error,
+    connection_disabled, provider_for_summary, provider_read_query_after, provider_transfer_error,
 };
 use crate::routes::ticket_writes::do_create;
 use crate::routes::tickets::{api_ticket_with_settings, contextualize_api_ticket};
@@ -20,7 +20,7 @@ use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::{AfterKey, MergeKey};
 use hotsheet_ticketing::project_time_zone::{ProjectTimeZone, project_time_zone};
 use hotsheet_ticketing::search_expression::{CheckoutSearchContext, CommitReferences, SearchTerm};
-use hotsheet_ticketing::{auto_context, checkout_page, ops};
+use hotsheet_ticketing::{ProviderError, TicketProvider, auto_context, checkout_page, ops};
 use serde::{Deserialize, Serialize};
 use std::path::Path as FsPath;
 use std::sync::Arc;
@@ -330,11 +330,19 @@ fn merge_checkout_page(
     let mut failed_sources = vec![None; external_sources.len()];
     let mut provider_summaries = vec![None; external_sources.len()];
     for (index, source) in external_sources.iter().enumerate().filter(|_| with_counts) {
-        let result = provider_for(state, &source.connection_id).and_then(|provider| {
-            provider
-                .summary(&now_text, &day_starts)
+        let result = if hotsheet_extsync::is_installed_source(&source.provider) {
+            state
+                .read_installed_source(&checkout.id, &source.connection_id, |provider| {
+                    provider.summary(&now_text, &day_starts)
+                })
                 .map_err(provider_transfer_error)
-        });
+        } else {
+            provider_for_summary(state, &source.connection_id).and_then(|provider| {
+                provider
+                    .summary(&now_text, &day_starts)
+                    .map_err(provider_transfer_error)
+            })
+        };
         match result {
             Ok(summary) => provider_summaries[index] = Some(summary),
             Err(error) => {
@@ -438,14 +446,30 @@ fn merge_checkout_page(
             query
                 .expression_context
                 .clone_from(&merge_query.expression_context);
-            let page = match provider_read_query_after(
-                state,
-                &source.connection_id,
-                &hotsheet_ticketing::unbounded_query(&query),
-                request.after,
-                request.resume,
-                request.want,
-            ) {
+            let query = hotsheet_ticketing::unbounded_query(&query);
+            let page = if hotsheet_extsync::is_installed_source(&source.provider) {
+                state
+                    .read_installed_source(&checkout.id, &source.connection_id, |provider| {
+                        if !provider.pages_by_keyset() {
+                            return Err(ProviderError::Unsupported {
+                                connection_id: source.connection_id.clone(),
+                                capability: "checkout keyset query",
+                            });
+                        }
+                        provider.query_after(&query, request.after, request.resume, request.want)
+                    })
+                    .map_err(provider_transfer_error)
+            } else {
+                provider_read_query_after(
+                    state,
+                    &source.connection_id,
+                    &query,
+                    request.after,
+                    request.resume,
+                    request.want,
+                )
+            };
+            let page = match page {
                 Ok(page) => page,
                 Err(error) => {
                     failed_sources[source_index] = Some(checkout_page::source_error(

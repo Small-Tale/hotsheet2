@@ -280,13 +280,13 @@ fn hs2_6h8zy6_owned_read_admission_child() {
         provider_for(&state, &source.id).is_err(),
         "same token/fingerprint cannot authorize stale site"
     );
-    assert!(hosted_provider_registry(&state, &source.id, &source.id).is_err());
+    assert!(hosted_provider_registry(&state, &source.id, &source.id, false).is_err());
     keys.record_site(ACCOUNT, "https://github.com").unwrap();
     assert!(
         Arc::ptr_eq(&first, &provider_for(&state, &source.id).unwrap()),
         "fresh matching observation can reuse existing cache"
     );
-    assert!(hosted_provider_registry(&state, &source.id, &source.id).is_ok());
+    assert!(hosted_provider_registry(&state, &source.id, &source.id, false).is_ok());
 
     let injected = hotsheet_extsync::GitHubProvider::new(
         hotsheet_extsync::GitHubConfig::from_connection(&source, "synthetic").unwrap(),
@@ -630,7 +630,7 @@ async fn transfer_cases(
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
-        let registry = hosted_provider_registry(&selected_state, &id, destination).unwrap();
+        let registry = hosted_provider_registry(&selected_state, &id, destination, false).unwrap();
         assert_eq!(
             registry.get(&id).unwrap().descriptor().provider,
             "git",
@@ -641,7 +641,7 @@ async fn transfer_cases(
             "do not renormalize injected defaults"
         );
         assert_eq!(registry.descriptors().len(), 2);
-        let selected_only = hosted_provider_registry(&selected_state, &id, &id).unwrap();
+        let selected_only = hosted_provider_registry(&selected_state, &id, &id, false).unwrap();
         assert_eq!(
             selected_only.descriptors().len(),
             1,

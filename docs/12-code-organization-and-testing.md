@@ -1703,6 +1703,12 @@ which uses real captured runner output and spawns real processes; CI runs it in 
   ticket and is tracked in [test-quarantine.md](test-quarantine.md). CI's
   `scripts/check-test-quarantine.mjs` keeps markers and rows one-to-one. Nobody silently
   reruns a known flake, and every quarantined test has an owner.
+- **Debug package hashing (HS2-ST2AT9).** The development and test builds
+  optimize the pinned `sha2` dependency used by exact-package approval. On
+  2026-11-30, the synthetic installed Jira package's median digest time fell
+  from 2.441 seconds to 0.158 seconds with identical digest bytes. The manifest
+  trust suite covers exact-byte approval and revocation. The relocated suite
+  exercises native and approved attachment copies.
 - **Shared compilation cache (HS2-HRE9G7).** Keep `sccache` optional at the machine
   level; do not enable it in the repository or share `CARGO_TARGET_DIR` between
   worktrees. On 2026-10-19, two isolated checkouts at the same commit ran

@@ -1,10 +1,64 @@
-import { readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { expect, it } from 'vitest';
 
 import { TAURI_TARGETS } from '../../../scripts/platform-matrix.mjs';
+import {
+  copyPackageFiles,
+  ticketSourcePackage,
+  verifyPackageSources,
+} from '../../../scripts/ticket-source-package.mjs';
 import { desktopResourcePlan, desktopTarget } from './desktop-node-runtime.mjs';
+
+const ticketSourceManifests = new URL('../../../crates/hotsheet-extsync/bundled/', import.meta.url);
+
+it.each([
+  ['darwin', 'arm64', ''],
+  ['linux', 'x64', ''],
+  ['win32', 'arm64', '.exe'],
+  ['win32', 'x64', '.exe'],
+])('HS2-5P32MR stages the first-party plugin directories for %s/%s', (platform, arch, extension) => {
+  const root = mkdtempSync(resolve(tmpdir(), 'hotsheet-desktop-resources-'));
+  try {
+    const release = resolve(root, 'target/release');
+    const resources = resolve(root, 'resources');
+    const bundled = resolve(root, 'crates/hotsheet-extsync/bundled');
+    const providers = ['github', 'gitlab', 'jira'];
+    mkdirSync(release, { recursive: true });
+    cpSync(ticketSourceManifests, bundled, { recursive: true });
+    for (const provider of providers.slice(0, 2)) {
+      writeFileSync(resolve(release, `hs-ticket-source-${provider}${extension}`), provider);
+    }
+    const files = ticketSourcePackage(
+      root,
+      release,
+      resolve(resources, 'ticket-sources'),
+      desktopTarget(platform, arch).extension,
+    );
+    expect(() => verifyPackageSources(files)).toThrow(/hs-ticket-source-jira/);
+    expect(existsSync(resources)).toBe(false);
+    writeFileSync(resolve(release, `hs-ticket-source-jira${extension}`), 'jira');
+
+    verifyPackageSources(files);
+    copyPackageFiles(files);
+
+    for (const provider of providers) {
+      const program = `hs-ticket-source-${provider}${extension}`;
+      const dir = resolve(resources, 'ticket-sources', provider);
+      const manifest = readFileSync(resolve(dir, 'manifest.toml'), 'utf8');
+      const binary = resolve(dir, 'bin', program);
+      expect(manifest).toBe(readFileSync(new URL(`${provider}/manifest.toml`, ticketSourceManifests), 'utf8'));
+      expect(manifest).toContain(`id = "${provider}"`);
+      expect(manifest).toContain(`"bin/${program}"`);
+      expect(readFileSync(binary, 'utf8')).toBe(provider);
+      if (process.platform !== 'win32') expect(statSync(binary).mode & 0o111).toBe(0o111);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it.each([
   ['darwin', 'arm64', 'aarch64-apple-darwin', ''],

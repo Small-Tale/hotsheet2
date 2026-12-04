@@ -21,8 +21,9 @@ use crate::routes::feedback_session::{self, Delivery};
 use crate::routes::groups;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
-    connection_disabled, do_provider_close, do_provider_create, do_provider_update, provider_for,
-    provider_timing_headers, provider_transfer_error,
+    connection_disabled, do_provider_close, do_provider_create, do_provider_update,
+    provider_for_collection, provider_for_detail, provider_for_native_id, provider_for_purge,
+    provider_for_restore, provider_timing_headers, provider_transfer_error, read_provider_detail,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -36,8 +37,10 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use hotsheet_model::{CloseReason, Ticket, Ulid};
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::provider::canonical_native_id_matches;
 use hotsheet_ticketing::{
-    ApiTicket, FsStore, ProjectTicketRef, STORE_METADATA_FILE, TicketQuery, ops,
+    ApiTicket, FsStore, ProjectTicketRef, ProviderError, STORE_METADATA_FILE, TicketProvider,
+    TicketQuery, ops,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path as FsPath;
@@ -255,10 +258,16 @@ pub(crate) fn resolve_project_ticket_ref(
             .id
             .to_string()
     } else {
-        provider_for(state, &source.connection_id)?
-            .get(&reference.native_id)
-            .map_err(provider_transfer_error)?
-            .native_id
+        let canonical = provider_for_native_id(state, &source.connection_id)?
+            .resolve_native_id(&reference.native_id)
+            .map_err(provider_transfer_error)?;
+        if !canonical_native_id_matches(&source.provider, &reference.native_id, &canonical) {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "provider returned an unrelated native id",
+            ));
+        }
+        canonical
     };
     Ok(ProjectTicketRef {
         project_id: checkout.id,
@@ -445,8 +454,9 @@ pub(crate) fn resolve_checkout_ticket(
             .resolve_source(reference, connection_id)
         {
             Ok((checkout, source)) => {
-                let ticket = read_checkout_ticket_source(state, &source, native_id, true)?
-                    .ok_or_else(|| ApiError::not_found(id))?;
+                let ticket =
+                    read_checkout_ticket_source(state, &checkout.id, &source, native_id, true)?
+                        .ok_or_else(|| ApiError::not_found(id))?;
                 return Ok((checkout, source, ticket));
             }
             Err(hotsheet_ticketing::checkouts::CheckoutError::NotFound(_)) => {}
@@ -458,13 +468,14 @@ pub(crate) fn resolve_checkout_ticket(
     let mut unavailable = None;
     for (source, native_id) in unqualified_candidates(checkout.sources.clone(), id) {
         // A source that could not answer only matters when no other source owns the id.
-        let ticket = match read_checkout_ticket_source(state, &source, &native_id, false) {
-            Ok(ticket) => ticket,
-            Err(error) => {
-                unavailable.get_or_insert(error);
-                None
-            }
-        };
+        let ticket =
+            match read_checkout_ticket_source(state, &checkout.id, &source, &native_id, false) {
+                Ok(ticket) => ticket,
+                Err(error) => {
+                    unavailable.get_or_insert(error);
+                    None
+                }
+            };
         if let Some(ticket) = ticket {
             if found.is_some() {
                 return Err(ApiError::new(
@@ -484,6 +495,7 @@ pub(crate) fn resolve_checkout_ticket(
 
 fn read_checkout_ticket_source(
     state: &AppState,
+    checkout_id: &str,
     source: &hotsheet_ticketing::checkouts::TicketSource,
     id: &str,
     required: bool,
@@ -516,12 +528,21 @@ fn read_checkout_ticket_source(
             },
         ));
     }
-    Ok(
-        probe_provider_source(state, &source.connection_id, id)?.map(|ticket| ResolvedTicket {
-            store: source.connection_id.clone(),
-            ticket,
-        }),
-    )
+    let ticket = if hotsheet_extsync::is_installed_source(&source.provider) {
+        match state.read_installed_source(checkout_id, &source.connection_id, |provider| {
+            provider.get(id)
+        }) {
+            Ok(ticket) => Some(ticket),
+            Err(ProviderError::NotFound { .. } | ProviderError::InvalidNativeId { .. }) => None,
+            Err(error) => return Err(provider_transfer_error(error)),
+        }
+    } else {
+        probe_provider_source(state, &source.connection_id, id)?
+    };
+    Ok(ticket.map(|ticket| ResolvedTicket {
+        store: source.connection_id.clone(),
+        ticket,
+    }))
 }
 
 /// Read `id` from an external provider source. `None` when the source does not hold it,
@@ -536,21 +557,8 @@ fn probe_provider_source(
     if connection_disabled(state, connection_id)? {
         return Ok(None);
     }
-    let provider = provider_for(state, connection_id)?;
-    let result = if provider.descriptor().capabilities.write_behind {
-        if let Some(outbox) = &state.jira_outbox {
-            let guard = outbox.lock_or_recover();
-            provider_overlay::get(provider.as_ref(), &guard, connection_id, id)
-        } else {
-            provider
-                .get(id)
-                .map_err(provider_overlay::OverlayReadError::from)
-        }
-    } else {
-        provider
-            .get(id)
-            .map_err(provider_overlay::OverlayReadError::from)
-    };
+    let provider = provider_for_detail(state, connection_id)?;
+    let result = read_provider_detail(state, provider.as_ref(), connection_id, id);
     match result {
         Ok(ticket) => Ok(Some(ticket)),
         Err(provider_overlay::OverlayReadError::Provider(
@@ -771,11 +779,13 @@ pub(crate) async fn get_checkout_ticket_duplicate_backlinks(
                     // Disabled sources are not read; they are not "inaccessible" (HS2-SF6W34).
                     continue;
                 } else {
-                    match provider_for(&state, &source.connection_id).and_then(|provider| {
-                        provider
-                            .query(&TicketQuery::default())
-                            .map_err(provider_transfer_error)
-                    }) {
+                    match provider_for_collection(&state, &source.connection_id).and_then(
+                        |provider| {
+                            provider
+                                .query(&TicketQuery::default())
+                                .map_err(provider_transfer_error)
+                        },
+                    ) {
                         Ok(tickets) => tickets,
                         Err(_) => {
                             inaccessible = true;
@@ -1036,7 +1046,7 @@ pub(crate) async fn restore_checkout_ticket(
     let (_, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
     if source.provider != "git" {
-        let ticket = provider_for(&state, &source.connection_id)?
+        let ticket = provider_for_restore(&state, &source.connection_id)?
             .restore(&native_id, now())
             .map_err(provider_transfer_error)?;
         return Ok(Json(ResolvedTicket {
@@ -1096,7 +1106,7 @@ pub(crate) async fn empty_checkout_trash(
             continue;
         }
         // One unreachable provider must not hide what the others already removed.
-        let report = provider_for(&state, &source.connection_id).and_then(|provider| {
+        let report = provider_for_purge(&state, &source.connection_id).and_then(|provider| {
             hotsheet_ticketing::purge_provider_trash(provider.as_ref(), &now(), None)
                 .map_err(provider_transfer_error)
         });

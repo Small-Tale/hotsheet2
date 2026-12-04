@@ -1,0 +1,26 @@
+// Plugin-to-host calls (docs/38 §38.5, HS2-5P32MR).
+syntax = "proto3";
+
+package hotsheet.plugin.v1;
+
+import "hotsheet/plugin/v1/envelope.proto";
+import "hotsheet/plugin/v1/ticket_source.proto";
+
+service Host {
+  rpc StoreCredential(HostStoreCredentialRequest) returns (Empty);
+  rpc EmitChange(TicketSourceChange) returns (Empty);
+  rpc Progress(HostProgressRequest) returns (Empty);
+}
+
+message HostStoreCredentialRequest {
+  string connection_id = 1;
+  // Declared secret key; the host resolves the destination in its own vault.
+  string key = 2;
+  string value = 3;
+}
+
+message HostProgressRequest {
+  uint64 request_id = 1; // The in-flight host request being reported.
+  uint64 completed = 2;
+  optional uint64 total = 3;
+}

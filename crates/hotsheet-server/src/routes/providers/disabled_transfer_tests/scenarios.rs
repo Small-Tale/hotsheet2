@@ -10,6 +10,8 @@ use std::sync::{
     mpsc,
 };
 
+mod concurrent_requests;
+
 struct Rendezvous {
     ready: mpsc::Sender<()>,
     release: mpsc::Receiver<()>,
@@ -31,6 +33,7 @@ struct Counted {
     calls: [AtomicUsize; 3],
     descriptors: AtomicUsize,
     rendezvous: Mutex<Option<Rendezvous>>,
+    close_rendezvous: Mutex<Option<Rendezvous>>,
 }
 
 impl Counted {
@@ -41,6 +44,7 @@ impl Counted {
             calls: std::array::from_fn(|_| AtomicUsize::new(0)),
             descriptors: AtomicUsize::new(0),
             rendezvous: Mutex::new(None),
+            close_rendezvous: Mutex::new(None),
         })
     }
     fn counts(&self) -> [usize; 3] {
@@ -103,6 +107,14 @@ impl TicketProvider for Counted {
         duplicate: Option<String>,
     ) -> Result<ApiTicket, ProviderError> {
         self.calls[2].fetch_add(1, Ordering::SeqCst);
+        let rendezvous = self.close_rendezvous.lock().unwrap().take();
+        if let Some(rendezvous) = rendezvous {
+            rendezvous.ready.send(()).unwrap();
+            rendezvous
+                .release
+                .recv_timeout(Duration::from_secs(10))
+                .expect("owned transfer fixture did not release source retirement");
+        }
         self.inner.close(id, at, reason, duplicate)
     }
     fn update(
@@ -255,6 +267,13 @@ pub(super) async fn run(state: &AppState, config: &ProviderConfigRegistry, home:
         )
         .await;
     }
+    concurrent_requests::hs2_a9yr51_hosted_copy_waits_for_move_retirement(
+        &injected,
+        config,
+        &source,
+        &destination,
+    )
+    .await;
 }
 
 async fn hs2_djwtb0_initial_selected_policy(
@@ -411,7 +430,7 @@ async fn hs2_djwtb0_routing_and_missing(
         .with_ticket_provider(source.clone())
         .with_ticket_provider(target.clone());
     let registry =
-        hosted_provider_registry(&injected, "external-source", "external-source").unwrap();
+        hosted_provider_registry(&injected, "external-source", "external-source", false).unwrap();
     let descriptor = registry.get("external-source").unwrap().descriptor();
     assert_eq!(descriptor.provider, "gitlab");
     assert!(descriptor.default);
@@ -435,7 +454,7 @@ async fn hs2_djwtb0_routing_and_missing(
         vec![connection(local, "git", true, MISSING_ACCOUNT)],
     );
     assert_eq!(
-        hosted_provider_registry(state, local, destination)
+        hosted_provider_registry(state, local, destination, false)
             .unwrap()
             .get(local)
             .unwrap()
@@ -455,7 +474,7 @@ async fn hs2_djwtb0_routing_and_missing(
     assert_eq!(collision.counts(), [0; 3]);
     config.set_disabled(local, false).unwrap();
     assert_eq!(
-        hosted_provider_registry(&overridden, local, destination)
+        hosted_provider_registry(&overridden, local, destination, false)
             .unwrap()
             .get(local)
             .unwrap()
@@ -485,7 +504,7 @@ async fn hs2_djwtb0_routing_and_missing(
         config,
         vec![connection(local, "git", true, MISSING_ACCOUNT)],
     );
-    let winner = hosted_provider_registry(&git_state, local, destination)
+    let winner = hosted_provider_registry(&git_state, local, destination, false)
         .unwrap()
         .get(local)
         .unwrap();
@@ -530,7 +549,7 @@ async fn hs2_djwtb0_routing_and_missing(
             config,
             vec![connection(SKIPPED, "git", flag, MISSING_ACCOUNT)],
         );
-        let registry = hosted_provider_registry(&git_state, SKIPPED, destination).unwrap();
+        let registry = hosted_provider_registry(&git_state, SKIPPED, destination, false).unwrap();
         assert!(
             matches!(registry.get(SKIPPED), Err(ProviderError::UnknownConnection(id)) if id == SKIPPED)
         );
