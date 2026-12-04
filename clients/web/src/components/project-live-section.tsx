@@ -49,7 +49,7 @@ export interface ProjectLiveSectionProps {
   hostIsRemote?: boolean;
   /** The expanded detail rows (`m1`) instead of the compact line (`r3`, the default). */
   expanded?: boolean;
-  /** The Project page is a passive summary; paging replaces its former expand/collapse action. */
+  /** Enable the Live disclosure in this composition. */
   interactive?: boolean;
   /** The approved Project page supplies its host-resource visualization separately. */
   showGauges?: boolean;
@@ -292,19 +292,31 @@ function compactCiLine(ci: ProjectLiveSummary['ci'], content: SafeHtml, insets: 
 function compactContent(summary: ProjectLiveSummary, interactive: boolean, showGauges: boolean) {
   const chips = liveChips(summary),
     waiting = chips.find((chip) => chip.kind === 'waiting'),
+    badges = chips.filter((chip) => chip.kind !== 'waiting' && chip.kind !== 'ci'),
     runs = chips.flatMap((chip) => (chip.ci ? [{ chip, ci: chip.ci }] : [])),
     naming = ciRunNaming(runs.map(({ ci }) => ci)),
     passiveRuns = runs.filter(({ ci }) => ci.runUrl === undefined),
     linkedRuns = runs.filter(({ ci }) => ci.runUrl !== undefined);
+  // HS2-6NWFWH: independently clickable chips cannot provide the disclosure's hit area.
+  const needsDisclosureLabel = interactive && !showGauges && badges.length === 0 && passiveRuns.length === 0;
   // One inset owner per row. When Needs you is alongside the disclosure, the outer row owns the
   // insets and top-aligns the action with the first line even if there are passive CI rows below it.
   const content = (
     <List gap="2xs">
-      <Row gap="xs" vAlign="middle" wrap {...(waiting ? {} : { textInsets: 'rl' as const })}>
+      <Row
+        gap="xs"
+        vAlign="middle"
+        wrap
+        controlInsets={needsDisclosureLabel ? 'tb' : undefined}
+        {...(waiting ? {} : { textInsets: 'rl' as const })}
+      >
         {showGauges && gauges(summary, false)}
-        {chips
-          .filter((chip) => chip.kind !== 'waiting' && chip.kind !== 'ci')
-          .map((chip) => compactBadge(chip, summary, naming))}
+        {badges.map((chip) => compactBadge(chip, summary, naming))}
+        {needsDisclosureLabel && (
+          <Text variant="span" size="compact">
+            Show live details
+          </Text>
+        )}
       </Row>
       {passiveRuns.map(({ chip, ci }) => compactCiLine(ci, compactBadge(chip, summary, naming), !waiting))}
     </List>

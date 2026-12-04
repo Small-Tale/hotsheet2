@@ -546,7 +546,9 @@ test('HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit', 
     await fixture.report(2, 'Platforms', 'in_progress', Date.now() - 190_000);
     await expect(chips).toHaveCount(2, { timeout: 30_000 });
     const platforms = chips.filter({ hasText: /^Platforms · \d+:\d\d$/u }),
-      ci = chips.filter({ hasText: /^CI · \d+:\d\d$/u });
+      ci = chips.filter({ hasText: /^CI · \d+:\d\d$/u }),
+      details = live.getByRole('button', { name: /^Show live details\. / });
+    await expect(details).toHaveText('Show live details');
     await expect(platforms).toHaveCount(1);
     await expect(ci).toHaveCount(1);
     // A CI chip whose run has a page is an action; its hover title is on its hint wrapper (KF-AYF812).
@@ -566,6 +568,8 @@ test('HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit', 
     for (const width of [1280, 1024, 390, 1280]) {
       await showProjectSidebarAt(page, width);
       await expect(chips).toHaveCount(2);
+      await expect(details).toBeVisible();
+      await expect(details).toBeInViewport();
       for (const each of await chips.all()) {
         const box = await each.boundingBox();
         expect(box?.height ?? 0).toBeLessThan(32);
@@ -575,7 +579,7 @@ test('HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit', 
     await page.emulateMedia({ colorScheme: 'dark' });
     await capture('chips-dark-1280');
 
-    await live.getByRole('button', { name: /^Show live details\. / }).click();
+    await details.click();
     await expect(live).toHaveAttribute('data-mode', 'expanded');
     const rows = live.locator('[data-live-row="ci"]');
     await expect(rows).toHaveCount(2);

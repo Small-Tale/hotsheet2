@@ -384,7 +384,8 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   detail rows (work state and last-progress age, Needs you, past ETA). There is no
   header bar (HS2-9J6PPR): the content is one app-owned native button carrying the
   `toggle-live-section` action, named for the mode it switches to, and the choice persists in the
-  workspace preferences.
+  workspace preferences. When the Project page has no compact gauges or other content in this button,
+  it shows **Show live details** so the disclosure stays available (HS2-6NWFWH).
   Host conditions past a threshold (HS2-DTAVQA) are full-width Kerf `StateBanner` callouts in both
   modes, 16px below the gauges and badges (HS2-0EQMZZ). Numbers derive in `project-live-summary.ts`; ages re-render from a local render-only clock.
 

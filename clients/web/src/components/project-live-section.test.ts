@@ -78,6 +78,16 @@ describe('ProjectLiveSection (HS2-F788GW)', () => {
     expect(String(ProjectLiveSection({}))).not.toContain('<button');
   });
 
+  it('keeps the compact disclosure visible without ticket gauges or badges (HS2-6NWFWH)', () => {
+    const compact = String(ProjectLiveSection({ summary: quiet, showGauges: false }));
+    expect(compact).toMatch(/data-action="toggle-live-section"[^>]*>.*>Show live details<.*<\/button>/);
+    expect(String(ProjectLiveSection({ summary: quiet }))).not.toContain('>Show live details<');
+    expect(String(ProjectLiveSection({ summary: attention, showGauges: false }))).not.toContain('>Show live details<');
+    expect(String(ProjectLiveSection({ summary: quiet, showGauges: false, interactive: false }))).not.toContain(
+      '>Show live details<',
+    );
+  });
+
   it('centers the gauges horizontally in expanded mode only, through the Row prop (HS2-80SWPT)', () => {
     const expanded = String(ProjectLiveSection({ summary: quiet, expanded: true }));
     expect(expanded).toMatch(/<div data-live-gauges=""[^>]*data-h-align="center"/);

@@ -58,7 +58,18 @@ const MODE_CHOICES: SelectChoice[] = [
   { value: 'expanded', label: 'Expanded Details' },
 ];
 
-const DEFAULTS = { scenario: 'attention', host: 'disk-warning', ci: 'running', mode: 'compact' } as const;
+const GAUGE_CHOICES: SelectChoice[] = [
+  { value: 'shown', label: 'Shown' },
+  { value: 'hidden', label: 'Hidden' },
+];
+
+const DEFAULTS = {
+  scenario: 'attention',
+  host: 'disk-warning',
+  ci: 'running',
+  mode: 'compact',
+  gauges: 'shown',
+} as const;
 
 /** Every CI chip face, side by side in the states example. */
 const CI_CHIP_STATES: readonly DemoCiScenario[] = [
@@ -75,6 +86,7 @@ export const projectLiveSectionSettings = {
   host: signal<string>(DEFAULTS.host),
   ci: signal<string>(DEFAULTS.ci),
   mode: signal<string>(DEFAULTS.mode),
+  gauges: signal<string>(DEFAULTS.gauges),
 };
 
 /** HS2-7PSBHQ: the open Live CI context menu of the interactive example. */
@@ -90,6 +102,7 @@ export function resetProjectLiveSectionDemo(root?: ParentNode): void {
   projectLiveSectionSettings.host.value = DEFAULTS.host;
   projectLiveSectionSettings.ci.value = DEFAULTS.ci;
   projectLiveSectionSettings.mode.value = DEFAULTS.mode;
+  projectLiveSectionSettings.gauges.value = DEFAULTS.gauges;
   projectLiveSectionCiMenu.value = undefined;
   projectLiveSectionClearedRuns.value = [];
   if (root) syncSettingsControls(root, 'project-live-section', { values: { ...DEFAULTS } });
@@ -108,6 +121,7 @@ function section(
   expanded: boolean,
   cleared: readonly string[] = [],
   nowMs = DEMO_LIVE_NOW_MS,
+  showGauges = true,
 ) {
   return (
     <ProjectLiveSection
@@ -115,18 +129,19 @@ function section(
       callouts={hostCallouts(demoHostHealth(host as DemoHostScenario))}
       host={hostGaugeDemoReadings}
       expanded={expanded}
+      showGauges={showGauges}
     />
   );
 }
 
 /** The interactive section; Settings switch the live state, host health, `main` CI, and mode. */
 export function ProjectLiveSectionDemo() {
-  const { scenario, host, ci, mode } = projectLiveSectionSettings;
+  const { scenario, host, ci, mode, gauges } = projectLiveSectionSettings;
   return (
     <CatalogExampleStack>
       <CatalogExample
         label="Interactive"
-        note="The header action switches between the compact line and the detail rows. Hover a gauge or chip for its explanation, which is also its accessible name. Right-click a CI chip or row for Clear CI Status, which forgets that run; right-click elsewhere on the section, or press the context-menu key on it, to list each shown run (HS2-7PSBHQ, HS2-D3JJ49)."
+        note="The Live disclosure switches between the compact line and the detail rows. Hover a gauge or chip for its explanation, which is also its accessible name. Right-click a CI chip or row for Clear CI Status, which forgets that run; right-click elsewhere on the section, or press the context-menu key on it, to list each shown run (HS2-7PSBHQ, HS2-D3JJ49)."
       >
         <div class="demo-sidebar-width">
           {section(
@@ -135,6 +150,8 @@ export function ProjectLiveSectionDemo() {
             ci.value,
             mode.value === 'expanded',
             projectLiveSectionClearedRuns.value,
+            DEMO_LIVE_NOW_MS,
+            gauges.value === 'shown',
           )}
         </div>
         {projectLiveSectionCiMenu.value && <LiveCiContextMenu {...projectLiveSectionCiMenu.value} />}
@@ -166,13 +183,14 @@ export function ProjectLiveSectionDemo() {
 }
 
 export function ProjectLiveSectionSettings() {
-  const { scenario, host, ci, mode } = projectLiveSectionSettings;
+  const { scenario, host, ci, mode, gauges } = projectLiveSectionSettings;
   return (
     <DemoSettingsForm settings="project-live-section">
       <Select name="scenario" label="Live State" value={scenario.value} choices={SCENARIO_CHOICES} />
       <Select name="host" label="Host Health" value={host.value} choices={HOST_CHOICES} />
       <Select name="ci" label="Main CI" value={ci.value} choices={CI_CHOICES} />
       <Select name="mode" label="Mode" value={mode.value} choices={MODE_CHOICES} />
+      <Select name="gauges" label="Compact Ticket Gauges" value={gauges.value} choices={GAUGE_CHOICES} />
       <Button type="button" action={'reset-settings'}>
         Reset
       </Button>
@@ -194,6 +212,7 @@ function wireProjectLiveSectionDemo(root: HTMLElement): () => void {
         projectLiveSectionClearedRuns.value = [];
       }
       if (name === 'mode') projectLiveSectionSettings.mode.value = control.value;
+      if (name === 'gauges') projectLiveSectionSettings.gauges.value = control.value;
     }),
   );
   demoListeners.add(
@@ -208,6 +227,7 @@ function wireProjectLiveSectionDemo(root: HTMLElement): () => void {
           host: projectLiveSectionSettings.host.value,
           ci: projectLiveSectionSettings.ci.value,
           mode: next,
+          gauges: projectLiveSectionSettings.gauges.value,
         },
       });
     }),

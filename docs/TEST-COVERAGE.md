@@ -4131,6 +4131,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/components/project-live-section.test.ts # makes a CI chip whose run has a page its own action beside the toggle (HS2-P46CQ5)`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
 - End to end: `clients/web/tests/project-live-section.spec.ts # a Live CI chip opens its run page without toggling Live (HS2-P46CQ5)` on a real server and monitor: click and Enter each open the reported run URL, the mode is unchanged, and the rest of the row still toggles; the HS2-D3JJ49/HS2-7PSBHQ specs cover the context menu on the action chips.
 
+### Live disclosure survives hidden gauges (HS2-6NWFWH)
+
+- Behavior: the Project page keeps the existing disclosure actionable when hidden gauges and independent CI chips leave it empty. The chip actions stay separate.
+- Unit: `clients/web/src/components/project-live-section.test.ts # keeps the compact disclosure visible without ticket gauges or badges (HS2-6NWFWH)`.
+- End to end: `clients/web/tests/project-live-section.spec.ts # HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit` asserts the visible disclosure through wide, medium, narrow and returned-wide states before opening the existing detail rows.
+
 ### Settings key registry and provenance (HS2-Y3D3SW)
 
 - Behavior: registered keys report their effective value, source layer and layer values; one key is written or reset at one allowed scope; unknown keys and disallowed scopes are refused; feature-route side effects and reads stay consistent; the Global layer is the server's machine home.

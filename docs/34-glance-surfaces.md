@@ -217,7 +217,9 @@ header's left edge.
   in the desktop app, a new tab on the web) and leaves the Live mode unchanged. Its accessible name is
   the chip text followed by "open the <run> run" (for example "CI · 1:05: open the main CI run"). It
   keeps its Clear CI Status target for the section's context menu. A run without a page keeps its
-  chip inside the toggle. Kerf `Chip` takes no `title` yet (KF-AYF812), so each action chip's hover
+  chip inside the toggle. If compact gauges are hidden and no content remains inside the disclosure,
+  the Project page offers a visible **Show live details** button (HS2-6NWFWH). Kerf `Chip` takes no
+  `title` yet (KF-AYF812), so each action chip's hover
   title rides on an app wrapper that adds no box (`display: contents`).
 - **Shipped (HS2-F788GW).** `ProjectLiveSection` renders the compact line and the expanded rows from the
   live state of the project's linked stores and the host health snapshot, both pushed and resynced on the

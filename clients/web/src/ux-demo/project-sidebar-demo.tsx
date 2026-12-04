@@ -58,6 +58,7 @@ export const projectSidebarSettings = {
   /** Unread AI chat messages badged on the chat toggle (HS2-59CXAC). */
   conversationUnread: signal<'0' | '3' | '120'>('0'),
   page: signal<ProjectSidebarPage>('project'),
+  liveExpanded: signal(false),
 };
 export function syncProjectSidebarSettingsControls(root: ParentNode): void {
   syncSettingsControls(root, 'project-sidebar', {
@@ -76,6 +77,7 @@ export function resetProjectSidebarDemo(controlRoot?: ParentNode): void {
   projectSidebarSettings.conversationDisabled.value = false;
   projectSidebarSettings.conversationUnread.value = '0';
   projectSidebarSettings.page.value = 'project';
+  projectSidebarSettings.liveExpanded.value = false;
   if (controlRoot) syncProjectSidebarSettingsControls(controlRoot);
 }
 export function ProjectSidebarSettings() {
@@ -928,7 +930,11 @@ export function ProjectSidebarDemo() {
             conversationDisabled={projectSidebarSettings.conversationDisabled.value}
             conversationUnread={Number(projectSidebarSettings.conversationUnread.value)}
             page={projectSidebarSettings.page.value}
-            live={{ host: hostGaugeDemoReadings, summary: projectSidebarLiveSummary }}
+            live={{
+              host: hostGaugeDemoReadings,
+              summary: projectSidebarLiveSummary,
+              expanded: projectSidebarSettings.liveExpanded.value,
+            }}
           />
         </ResizableRegion>
       </CatalogExample>
@@ -1064,6 +1070,11 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
         projectSidebarSettings.conversationUnread.value = control.value as '0' | '3' | '120';
       else if (control.getAttribute('name') === 'page')
         projectSidebarSettings.page.value = control.value === 'host-stats' ? 'host-stats' : 'project';
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', `.project-sidebar ${COMMANDS_AND_AI_ACTIONS.toggleLiveSection.selector}`, () => {
+      projectSidebarSettings.liveExpanded.value = !projectSidebarSettings.liveExpanded.value;
     }),
   );
   demoListeners.add(
