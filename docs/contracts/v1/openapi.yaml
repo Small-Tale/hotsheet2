@@ -21060,6 +21060,337 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/jobs:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: list_jobs
+      description:
+        List local Jobs for a checkout hosted by this server; reconcile expired producers using available
+        process-journal evidence.
+      responses:
+        '200':
+          description: Job operation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobsPage'
+        '400':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/jobs/{id}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema: &a25
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema: *a25
+    get:
+      operationId: get_job
+      description: Read one hosting-machine Job and its derived values.
+      responses:
+        '200':
+          description: Job operation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobView'
+        '400':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/jobs/{id}/feed:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema: &a26
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema: *a26
+    get:
+      operationId: get_job_feed
+      description: Read the local feed after a cursor. Session role and revocation checks apply.
+      responses:
+        '200':
+          description: Job operation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobFeedPage'
+        '400':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      parameters:
+        - name: after
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+  /checkouts/{reference}/jobs/{id}/cancel:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema: &a27
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema: *a27
+    post:
+      operationId: cancel_job
+      description:
+        Request declared cancellation. Owned producers confirm tree exit; reported producers execute their registered
+        private hook; watch producers use the shared monitor. Requires write authorization and browser CSRF protection.
+      responses:
+        '200':
+          description: Job operation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobView'
+        '400':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/jobs/{id}/dismiss:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema: &a28
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema: *a28
+    post:
+      operationId: dismiss_job
+      description:
+        Dismiss a finished Job from local history. Active Jobs are refused. Requires write authorization and browser
+        CSRF protection.
+      responses:
+        '200':
+          description: Job operation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobDismissed'
+        '400':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Request refused or hosting-machine Job service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -42838,3 +43169,364 @@ components:
         actor:
           $ref: '#/components/schemas/Actor'
       additionalProperties: false
+    JobStep:
+      type: object
+      required:
+        - id
+        - label
+        - status
+        - done
+        - total
+        - unit
+        - weight
+        - children
+      properties:
+        id: &a17
+          type: string
+        label: *a17
+        status:
+          type: string
+          enum:
+            - pending
+            - active
+            - succeeded
+            - failed
+            - cancelled
+            - skipped
+        done:
+          anyOf:
+            - &a18
+              type: integer
+              minimum: 0
+            - type: 'null'
+        total:
+          anyOf:
+            - *a18
+            - type: 'null'
+        unit:
+          anyOf:
+            - *a17
+            - type: 'null'
+        weight:
+          type: integer
+          minimum: 1
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobStep'
+    JobView:
+      type: object
+      required:
+        - version
+        - id
+        - checkout_id
+        - kind
+        - job_key
+        - title
+        - capabilities
+        - ticket
+        - external
+        - retry_of
+        - url
+        - status
+        - created_ms
+        - updated_ms
+        - started_ms
+        - finished_ms
+        - revision
+        - lease
+        - cancel_requested_ms
+        - cancel_failure
+        - stop_watching_requested_ms
+        - producer_eta_ms
+        - history_estimate_ms
+        - outcome
+        - steps
+        - latest
+        - feed
+        - liveness
+        - progress
+        - eta
+      properties:
+        version:
+          type: integer
+          enum:
+            - 1
+        id: &a19
+          type: string
+        checkout_id: *a19
+        kind:
+          type: object
+          required:
+            - family
+            - name
+          properties:
+            family:
+              type: string
+              enum:
+                - owned
+                - reported
+                - watch
+            name: *a19
+        job_key: *a19
+        title: *a19
+        capabilities:
+          type: object
+          required:
+            - cancel
+            - retry
+            - open_url
+          properties:
+            cancel: &a20
+              type: boolean
+            retry: *a20
+            open_url: *a20
+        ticket:
+          anyOf:
+            - type: object
+              required:
+                - connection_id
+                - native_id
+              properties:
+                connection_id: *a19
+                native_id: *a19
+            - type: 'null'
+        external:
+          anyOf:
+            - type: object
+              required:
+                - system
+                - id
+              properties:
+                system: *a19
+                id: *a19
+            - type: 'null'
+        retry_of:
+          anyOf:
+            - *a19
+            - type: 'null'
+        url:
+          anyOf:
+            - *a19
+            - type: 'null'
+        status:
+          type: string
+          enum:
+            - queued
+            - running
+            - waiting
+            - succeeded
+            - failed
+            - cancelled
+            - lost
+        created_ms: &a21
+          type: integer
+          minimum: 0
+        updated_ms: *a21
+        started_ms:
+          anyOf:
+            - *a21
+            - type: 'null'
+        finished_ms:
+          anyOf:
+            - *a21
+            - type: 'null'
+        revision: *a21
+        lease:
+          anyOf:
+            - type: object
+              required:
+                - owner
+                - generation
+                - expires_ms
+                - launch_id
+                - last_report_seq
+              properties:
+                owner: *a19
+                generation: *a21
+                expires_ms: *a21
+                launch_id:
+                  anyOf:
+                    - *a19
+                    - type: 'null'
+                last_report_seq:
+                  anyOf:
+                    - *a21
+                    - type: 'null'
+            - type: 'null'
+        cancel_requested_ms:
+          anyOf:
+            - *a21
+            - type: 'null'
+        cancel_failure:
+          anyOf:
+            - *a19
+            - type: 'null'
+        stop_watching_requested_ms:
+          anyOf:
+            - *a21
+            - type: 'null'
+        producer_eta_ms:
+          anyOf:
+            - *a21
+            - type: 'null'
+        history_estimate_ms:
+          anyOf:
+            - *a21
+            - type: 'null'
+        outcome:
+          anyOf:
+            - type: object
+              required:
+                - summary
+                - refs
+              properties:
+                summary:
+                  anyOf:
+                    - *a19
+                    - type: 'null'
+                refs: &a22
+                  type: object
+                  additionalProperties: *a19
+            - type: 'null'
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobStep'
+        latest: *a22
+        feed:
+          type: object
+          required:
+            - first_seq
+            - next_seq
+          properties:
+            first_seq: *a21
+            next_seq: *a21
+        liveness:
+          type: string
+          enum:
+            - idle
+            - live
+            - stalled
+            - finished
+        progress:
+          anyOf:
+            - type: object
+              required:
+                - fraction
+                - indeterminate
+              properties:
+                fraction:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+                indeterminate: *a20
+            - type: 'null'
+        eta:
+          anyOf:
+            - type: object
+              required:
+                - finish_at_ms
+                - source
+              properties:
+                finish_at_ms: *a21
+                source:
+                  type: string
+                  enum:
+                    - producer
+                    - history
+            - type: 'null'
+      description:
+        Hosting-machine Job snapshot with derived liveness, progress and ETA. Private producer control, hook arguments
+        and working directories are never included.
+    JobsPage:
+      type: object
+      required:
+        - checkout_id
+        - cursor
+        - epoch
+        - jobs
+        - unreadable
+      properties:
+        checkout_id: &a23
+          type: string
+        cursor:
+          type: integer
+          minimum: 0
+        epoch: *a23
+        jobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/JobView'
+        unreadable:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - reason
+            properties:
+              id: *a23
+              reason:
+                type: string
+                enum:
+                  - unsupported_version
+                  - damaged
+      description:
+        The replay cursor is captured before reading Jobs. Reconcile overlapping changes after this cursor; a different
+        epoch or overflow requires a fresh list.
+    JobFeedPage:
+      type: object
+      required:
+        - entries
+        - gap
+        - cursor
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+            required:
+              - seq
+              - at_ms
+              - stream
+              - text
+            properties:
+              seq: &a24
+                type: integer
+                minimum: 0
+              at_ms: *a24
+              stream:
+                type: string
+                enum:
+                  - out
+                  - err
+                  - info
+              text:
+                type: string
+        gap:
+          anyOf:
+            - type: object
+              required:
+                - from_seq
+                - to_seq
+              properties:
+                from_seq: *a24
+                to_seq: *a24
+            - type: 'null'
+        cursor: *a24
+      description:
+        Bounded entries after a sequence, with any retained-history gap. Feed sequences and change-stream cursors are
+        separate.
+    JobDismissed:
+      type: object
+      required:
+        - id
+        - dismissed
+      properties:
+        id:
+          type: string
+        dismissed:
+          type: boolean
+          enum:
+            - true

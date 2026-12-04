@@ -1,19 +1,18 @@
 //! Headless reported producers and inspection (HS2-V4Q2MA).
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use hotsheet_cli::job_control::{ReportedControl, cancel_reported};
 use hotsheet_jobs::{
     Acquire, ActiveStatus, Capabilities, Change, ChangeWaiter, FeedLine, FinalStatus, FlatStep,
-    Job, JobKind, JobStore, JobUpdate, LeaseToken, NewJob, Outcome, ProducerFamily, ProgressReport,
+    JobKind, JobStore, JobUpdate, LeaseToken, NewJob, Outcome, ProducerFamily, ProgressReport,
     Status, TicketLink,
 };
-use serde::{Deserialize, Serialize};
 
 use super::jobs::{job_view, print_json, resolve_checkout_id};
 
@@ -147,17 +146,6 @@ pub(crate) struct TailArgs {
     follow: bool,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Control {
-    version: u32,
-    pid: Option<u32>,
-    hook: Option<Vec<String>>,
-    cwd: PathBuf,
-    timeout_seconds: u64,
-    attempted_request_ms: Option<u64>,
-}
-
 pub(super) fn ticket_link(reference: Option<&str>) -> Result<Option<TicketLink>> {
     reference
         .map(|reference| {
@@ -213,14 +201,6 @@ pub(super) fn start(home: &Path, args: StartArgs) -> Result<()> {
         .map(serde_json::from_str::<Vec<String>>)
         .transpose()
         .context("cancel hook must be a JSON argv array")?;
-    if hook.as_ref().is_some_and(|argv| {
-        argv.is_empty()
-            || argv[0].is_empty()
-            || argv.len() > 128
-            || argv.iter().map(String::len).sum::<usize>() > 32_768
-    }) {
-        bail!("cancel hook must have a program and bounded arguments");
-    }
     let journal = hotsheet_process_journal::ProcessJournal::at(home);
     let launch_id = if let Some(id) = args.launch_id {
         let record = journal
@@ -235,14 +215,12 @@ pub(super) fn start(home: &Path, args: StartArgs) -> Result<()> {
     } else {
         None
     };
-    let control = Control {
-        version: 1,
-        pid: args.pid,
+    let control = ReportedControl::new(
+        args.pid,
         hook,
-        cwd: std::env::current_dir()?,
-        timeout_seconds: args.cancel_timeout_seconds,
-        attempted_request_ms: None,
-    };
+        std::env::current_dir()?,
+        args.cancel_timeout_seconds,
+    )?;
     let store = JobStore::at(home);
     let job = store.create(new_job(
         checkout.clone(),
@@ -250,7 +228,7 @@ pub(super) fn start(home: &Path, args: StartArgs) -> Result<()> {
         args.job_key,
         ticket_link(args.ticket.as_deref())?,
         ProducerFamily::Reported,
-        control.hook.is_some(),
+        control.can_cancel(),
     ))?;
     let (job, token) = store.acquire(
         &checkout,
@@ -262,7 +240,7 @@ pub(super) fn start(home: &Path, args: StartArgs) -> Result<()> {
             external: None,
         },
     )?;
-    if let Err(error) = save_control(&control_path(&store, &checkout, &job.id)?, &control) {
+    if let Err(error) = control.register(&store, &checkout, &job.id) {
         store.finish(
             &checkout,
             &job.id,
@@ -447,98 +425,4 @@ pub(super) fn cancel(home: &Path, args: JobRef) -> Result<()> {
         super::jobs::ensure_default_monitor(home)?;
     }
     print_json(&job_view(&job, store.now_ms())?)
-}
-
-fn control_path(store: &JobStore, checkout: &str, id: &str) -> Result<PathBuf> {
-    // Validate the id through the store before joining it to a path.
-    store.get(checkout, id)?;
-    Ok(store
-        .checkout_dir(checkout)?
-        .join(id)
-        .join("producer-control.json"))
-}
-
-fn save_control(path: &Path, control: &Control) -> Result<()> {
-    let mut temp =
-        tempfile::NamedTempFile::new_in(path.parent().context("control directory missing")?)?;
-    serde_json::to_writer(&mut temp, control)?;
-    temp.flush()?;
-    temp.as_file().sync_all()?;
-    hotsheet_sync::files::persist(temp, path)?;
-    #[cfg(unix)]
-    File::open(path.parent().context("control directory missing")?)?.sync_all()?;
-    Ok(())
-}
-
-fn cancel_reported(store: &JobStore, checkout: &str, id: &str) -> Result<Job> {
-    let path = control_path(store, checkout, id)?;
-    let lock_path = path.with_extension("lock");
-    fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&lock_path)?;
-    let Some(_guard) = hotsheet_ticketing::FileLock::try_acquire(File::open(lock_path)?)? else {
-        return Ok(store.get(checkout, id)?);
-    };
-    let job = store.get(checkout, id)?;
-    if !job.status.is_active() || job.cancel_requested_ms.is_none() {
-        return Ok(job);
-    }
-    let token = job.token().context("reported Job has no producer token")?;
-    let result = (|| -> Result<()> {
-        let mut bytes = Vec::new();
-        File::open(&path)?.take(65_537).read_to_end(&mut bytes)?;
-        if bytes.len() > 65_536 {
-            bail!("producer control exceeds limit");
-        }
-        let mut control: Control = serde_json::from_slice(&bytes)?;
-        if control.version != 1 {
-            bail!("unsupported producer control version");
-        }
-        if control.attempted_request_ms == job.cancel_requested_ms {
-            bail!("prior cancellation attempt has no confirmed result");
-        }
-        let hook = control
-            .hook
-            .as_ref()
-            .context("reported Job has no cancel hook")?
-            .clone();
-        control.attempted_request_ms = job.cancel_requested_ms;
-        save_control(&path, &control)?;
-        super::job_run::run_hook(
-            &hook,
-            &control.cwd,
-            Duration::from_secs(control.timeout_seconds.clamp(1, 300)),
-        )
-    })();
-    // A producer may have finished while its cancellation hook ran.
-    let current = store.get(checkout, id)?;
-    if !current.status.is_active() {
-        return Ok(current);
-    }
-    if result.is_ok() {
-        Ok(store.confirm_cancel(
-            checkout,
-            id,
-            &token,
-            Outcome {
-                summary: Some("Cancellation confirmed by producer hook".into()),
-                refs: BTreeMap::new(),
-            },
-        )?)
-    } else {
-        // Hook errors may contain command arguments or local output. Keep only a fixed summary.
-        Ok(store.update(
-            checkout,
-            id,
-            &token,
-            JobUpdate {
-                cancel_failed: Some(
-                    "Producer cancellation failed or could not be confirmed".into(),
-                ),
-                ..JobUpdate::default()
-            },
-        )?)
-    }
 }

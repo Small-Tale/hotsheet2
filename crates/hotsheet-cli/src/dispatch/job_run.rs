@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use clap::Args;
 use hotsheet_jobs::{
     Acquire, ActiveStatus, ChangeWaiter, FeedLine, FeedStream, FinalStatus, JobStore, JobUpdate,
@@ -281,29 +281,4 @@ fn emit(job: &hotsheet_jobs::Job, store: &JobStore) -> Result<()> {
     );
     std::io::stdout().flush()?;
     Ok(())
-}
-
-pub(super) fn run_hook(command: &[String], cwd: &Path, timeout: Duration) -> Result<()> {
-    let command: Vec<OsString> = command.iter().map(OsString::from).collect();
-    let mut child = GuardedChild::spawn_in(&command, true, Some(cwd))?;
-    let receiver = output(&mut child);
-    let started = Instant::now();
-    let mut ended = 0;
-    let mut capture_failed = false;
-    loop {
-        // Discard hook output; it is not a Job feed or a ticket result.
-        take_lines(&receiver, &mut ended, &mut capture_failed);
-        if let Some(status) = child.try_wait().context("reading cancellation exit")? {
-            child.stop()?;
-            if !status.success() {
-                bail!("cancellation command failed");
-            }
-            return Ok(());
-        }
-        if started.elapsed() >= timeout {
-            child.stop()?;
-            bail!("cancellation command timed out");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }

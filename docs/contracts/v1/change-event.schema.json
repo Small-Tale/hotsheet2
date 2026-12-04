@@ -12,7 +12,10 @@
       "description": "Present on durable, replayable events; omitted on ephemeral socket announcements. Scoped to the running server instance."
     },
     "store": { "type": "string" },
-    "kind": { "type": "string" },
+    "kind": {
+      "type": "string",
+      "description": "jobs_changed (HS2-WPFWS8) invalidates the hosting checkout Job list: store is the checkout id, id and slug are empty, and no feed or private control content is carried."
+    },
     "id": { "type": "string" },
     "slug": { "type": "string" },
     "message": { "type": "string" },

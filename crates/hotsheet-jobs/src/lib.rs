@@ -89,7 +89,8 @@ pub use gitlab::GitlabCiSource;
 pub use jenkins::{JenkinsHistoryMode, JenkinsSource};
 pub use model::{
     ActiveStatus, Capabilities, Eta, EtaSource, ExternalRef, FeedState, FinalStatus, Job, JobKind,
-    Lease, LeaseToken, Liveness, Outcome, ProducerFamily, RECORD_VERSION, Status, TicketLink,
+    JobView, Lease, LeaseToken, Liveness, Outcome, ProducerFamily, RECORD_VERSION, Status,
+    TicketLink,
 };
 pub use monitor::{
     CURRENT_STEP_KEY, CancelReply, Monitor, MonitorConfig, MonitorControl, MonitorExit,

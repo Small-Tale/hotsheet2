@@ -1,0 +1,578 @@
+use super::*;
+use axum::body::Body;
+use axum::http::{HeaderMap, Request};
+use hotsheet_jobs::watch::InProcessStream;
+use hotsheet_jobs::{
+    Acquire, ActiveStatus, Capabilities, FeedLine, FeedStream, FinalStatus, Job, JobKind,
+    JobUpdate, LeaseToken, NewJob, Outcome, StoreConfig,
+};
+use hotsheet_ticketing::{FsStore, StoreMetadata};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tower::ServiceExt;
+
+const SECRET: &str = "synthetic-job-secret";
+const ORIGIN: &str = "http://localhost:4175";
+
+struct Fixture {
+    _root: tempfile::TempDir,
+    home: PathBuf,
+    checkout: String,
+    state: AppState,
+    router: axum::Router,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.state.begin_stopping();
+    }
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let code = root.path().join("code");
+        std::fs::create_dir(&code).unwrap();
+        let tickets =
+            FsStore::init_git(root.path().join("tickets"), &StoreMetadata::new("SYN")).unwrap();
+        let registry =
+            hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"));
+        let checkout = registry
+            .register(
+                &code,
+                Some("synthetic"),
+                None,
+                vec![tickets.root().to_path_buf()],
+            )
+            .unwrap()
+            .id;
+        let state = AppState::new(tickets, SECRET.into())
+            .unwrap()
+            .with_machine_home(&home)
+            .with_checkout_registry(home.join("checkouts.json"))
+            .with_default_codex_home(home.join("no-codex"))
+            .with_remote_auth(home.join("remote-auth.json"))
+            .unwrap();
+        let stream = InProcessStream::default();
+        state
+            .job_watch
+            .ensure_with(
+                &home,
+                &state.event_log,
+                &state.events,
+                stream.start_stream(),
+            )
+            .unwrap();
+        let router = crate::app(state.clone());
+        Self {
+            _root: root,
+            home,
+            checkout,
+            state,
+            router,
+        }
+    }
+    fn store(&self) -> JobStore {
+        JobStore::at(&self.home)
+    }
+    fn route(&self, suffix: &str) -> String {
+        format!("/checkouts/{}/jobs{suffix}", self.checkout)
+    }
+    fn create(&self, cancel: bool) -> Job {
+        self.store()
+            .create(NewJob {
+                checkout_id: self.checkout.clone(),
+                title: "Synthetic server Job".into(),
+                job_key: "synthetic".into(),
+                kind: JobKind {
+                    family: ProducerFamily::Reported,
+                    name: "synthetic".into(),
+                },
+                capabilities: Capabilities {
+                    cancel,
+                    ..Capabilities::default()
+                },
+                ticket: Some(hotsheet_jobs::TicketLink {
+                    connection_id: "synthetic-connection".into(),
+                    native_id: "synthetic-ticket".into(),
+                }),
+                external: None,
+                retry_of: None,
+                url: None,
+            })
+            .unwrap()
+    }
+    fn running(&self, cancel: bool) -> (Job, LeaseToken) {
+        let job = self.create(cancel);
+        self.store()
+            .acquire(
+                &self.checkout,
+                &job.id,
+                Acquire {
+                    owner: "synthetic-producer".into(),
+                    status: ActiveStatus::Running,
+                    launch_id: None,
+                    external: None,
+                },
+            )
+            .unwrap()
+    }
+    async fn request(&self, method: &str, path: &str) -> (StatusCode, Value) {
+        let (status, body, _) = request(
+            &self.router,
+            method,
+            path,
+            &[("x-hotsheet-secret", SECRET)],
+            None,
+        )
+        .await;
+        (status, body)
+    }
+}
+
+async fn request(
+    router: &axum::Router,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<Value>,
+) -> (StatusCode, Value, HeaderMap) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("origin", ORIGIN);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let body = match body {
+        Some(body) => {
+            request = request.header("content-type", "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    let response = router
+        .clone()
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        headers,
+    )
+}
+
+#[tokio::test]
+async fn hs2_wpfws8_rest_reads_cursor_gaps_capabilities_and_terminal_dismissal() {
+    let fx = Fixture::new();
+    let (job, token) = fx.running(false);
+    let bounded = JobStore::with(
+        &fx.home,
+        Arc::new(hotsheet_jobs::SystemClock),
+        Arc::new(hotsheet_jobs::UlidSource),
+        StoreConfig {
+            max_feed_bytes: 16 * 1024,
+            ..StoreConfig::default()
+        },
+    );
+    bounded
+        .update(
+            &fx.checkout,
+            &job.id,
+            &token,
+            JobUpdate {
+                feed: (0..20)
+                    .map(|_| FeedLine {
+                        stream: FeedStream::Info,
+                        text: "s".repeat(2000),
+                    })
+                    .collect(),
+                ..JobUpdate::default()
+            },
+        )
+        .unwrap();
+    let (status, list) = fx.request("GET", &fx.route("")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list["jobs"][0]["id"], job.id);
+    assert_eq!(list["jobs"][0]["liveness"], "live");
+    assert!(list["epoch"].is_string());
+    assert!(list["cursor"].is_u64());
+    assert!(list["jobs"][0].get("hook").is_none());
+    let (status, page) = fx
+        .request(
+            "GET",
+            &fx.route(&format!("/{}/feed?after=0&limit=2", job.id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["entries"].as_array().unwrap().len(), 2);
+    assert!(page["gap"]["to_seq"].as_u64().unwrap() > 0);
+    let (_, next) = fx
+        .request(
+            "GET",
+            &fx.route(&format!(
+                "/{}/feed?after={}&limit=2",
+                job.id, page["cursor"]
+            )),
+        )
+        .await;
+    assert!(next["cursor"].as_u64().unwrap() > page["cursor"].as_u64().unwrap());
+    assert!(next["gap"].is_null());
+    assert_eq!(
+        fx.request("GET", &fx.route(&format!("/{}/feed?limit=0", job.id)))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        fx.request("POST", &fx.route(&format!("/{}/cancel", job.id)))
+            .await
+            .1["code"],
+        "job_unsupported"
+    );
+    assert_eq!(
+        fx.request("POST", &fx.route(&format!("/{}/dismiss", job.id)))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    fx.store()
+        .finish(
+            &fx.checkout,
+            &job.id,
+            &token,
+            FinalStatus::Succeeded,
+            Outcome::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        fx.request("GET", &fx.route(&format!("/{}", job.id)))
+            .await
+            .1["status"],
+        "succeeded"
+    );
+    assert_eq!(
+        fx.request("POST", &fx.route(&format!("/{}/dismiss", job.id)))
+            .await
+            .1["dismissed"],
+        true
+    );
+    assert_eq!(
+        fx.request("GET", &fx.route(&format!("/{}", job.id)))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        fx.request("GET", "/checkouts/missing/jobs").await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        fx.request("GET", &fx.route("/invalid-id")).await.0,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn hs2_wpfws8_server_cancellation_uses_the_registered_private_hook_once() {
+    let fx = Fixture::new();
+    let (job, _) = fx.running(true);
+    hotsheet_cli::job_control::ReportedControl::new(
+        None,
+        Some(vec![
+            "sh".into(),
+            "-c".into(),
+            "printf synthetic >> hook-result".into(),
+        ]),
+        fx._root.path().to_path_buf(),
+        5,
+    )
+    .unwrap()
+    .register(&fx.store(), &fx.checkout, &job.id)
+    .unwrap();
+    for _ in 0..2 {
+        let (status, answer) = fx
+            .request("POST", &fx.route(&format!("/{}/cancel", job.id)))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["status"], "cancelled");
+        assert!(!answer.to_string().contains("hook-result"));
+    }
+    assert_eq!(
+        std::fs::read_to_string(fx._root.path().join("hook-result")).unwrap(),
+        "synthetic"
+    );
+}
+
+async fn browser(fx: &Fixture, role: &str) -> (String, String, String) {
+    let (_, pair, _) = request(
+        &fx.router,
+        "POST",
+        "/remote-auth/pair",
+        &[],
+        Some(json!({"label":"Synthetic Jobs reader"})),
+    )
+    .await;
+    let id = pair["id"].as_str().unwrap().to_owned();
+    let (status, _, _) = request(
+        &fx.router,
+        "POST",
+        "/remote-auth/owner/approve",
+        &[("x-hotsheet-secret", SECRET)],
+        Some(json!({"id":id,"role":role})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, device, headers) = request(
+        &fx.router,
+        "POST",
+        "/remote-auth/redeem",
+        &[],
+        Some(json!({"id":id,"challenge":pair["challenge"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cookies: Vec<_> = headers
+        .get_all("set-cookie")
+        .iter()
+        .map(|value| {
+            value
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    let csrf = cookies[1].split_once('=').unwrap().1.to_owned();
+    (
+        device["id"].as_str().unwrap().to_owned(),
+        cookies[0].clone(),
+        csrf,
+    )
+}
+
+#[tokio::test]
+async fn hs2_wpfws8_read_only_csrf_and_revocation_guard_job_actions_and_feed() {
+    let fx = Fixture::new();
+    let job = fx.create(true);
+    assert_eq!(
+        request(&fx.router, "GET", &fx.route(""), &[], None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (id, cookie, csrf) = browser(&fx, "read_only").await;
+    let headers = [
+        ("cookie", cookie.as_str()),
+        ("x-hotsheet-csrf", csrf.as_str()),
+    ];
+    assert_eq!(
+        request(&fx.router, "GET", &fx.route(""), &headers, None)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    for action in ["cancel", "dismiss"] {
+        assert_eq!(
+            request(
+                &fx.router,
+                "POST",
+                &fx.route(&format!("/{}/{action}", job.id)),
+                &headers,
+                None
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let (status, _, _) = request(
+        &fx.router,
+        "DELETE",
+        &format!("/remote-auth/owner/devices/{id}"),
+        &[("x-hotsheet-secret", SECRET)],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        request(
+            &fx.router,
+            "GET",
+            &fx.route(&format!("/{}/feed", job.id)),
+            &headers,
+            None
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (_, cookie, csrf) = browser(&fx, "read_write").await;
+    let path = fx.route(&format!("/{}/cancel", job.id));
+    assert_eq!(
+        request(
+            &fx.router,
+            "POST",
+            &path,
+            &[("cookie", cookie.as_str())],
+            None
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, answer, _) = request(
+        &fx.router,
+        "POST",
+        &path,
+        &[
+            ("cookie", cookie.as_str()),
+            ("x-hotsheet-csrf", csrf.as_str()),
+        ],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["status"], "cancelled");
+}
+
+struct Serving(tokio::task::JoinHandle<()>);
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+async fn http_get(url: String) -> Value {
+    tokio::task::spawn_blocking(move || {
+        let mut response = hotsheet_http::run(
+            &hotsheet_http::agent(),
+            "GET",
+            &url,
+            &[("x-hotsheet-secret", SECRET)],
+            None,
+        )
+        .unwrap();
+        serde_json::from_str(&response.body_mut().read_to_string().unwrap()).unwrap()
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn hs2_wpfws8_real_socket_native_push_reconnect_idle_and_restart() {
+    use futures_util::{SinkExt, StreamExt};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let fx = Fixture::new();
+    // This composed flow uses the platform service, not the deterministic stream.
+    fx.state.job_watch.stop();
+    fx.state.start_job_watcher().unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let count = requests.clone();
+    let router = fx.router.clone().layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            count.fetch_add(1, Ordering::SeqCst);
+            next.run(request)
+        },
+    ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let _server = Serving(tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    }));
+    let base = format!("http://{address}");
+    let initial = http_get(format!("{base}{}", fx.route(""))).await;
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
+        "ws://{address}/ws/sync?secret={SECRET}&checkout={}",
+        fx.checkout
+    ))
+    .await
+    .unwrap();
+    fx.create(false);
+    let pushed: Value = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let message = socket.next().await.unwrap().unwrap();
+            if let Ok(text) = message.to_text()
+                && let Ok(event) = serde_json::from_str::<Value>(text)
+                && event["kind"] == "jobs_changed"
+            {
+                break event;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(pushed["store"], fx.checkout);
+    assert!(
+        pushed.get("message").is_none(),
+        "events contain no feed content"
+    );
+    socket
+        .send(tokio_tungstenite::tungstenite::Message::Close(None))
+        .await
+        .unwrap();
+    fx.create(false);
+    let replay = http_get(format!(
+        "{base}/ws/poll?since={}&timeout_ms=30000&checkout={}",
+        pushed["cursor"], fx.checkout
+    ))
+    .await;
+    assert!(
+        replay["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["kind"] == "jobs_changed" && event["store"] == fx.checkout)
+    );
+    let current = http_get(format!("{base}{}", fx.route(""))).await;
+    assert_eq!(current["jobs"].as_array().unwrap().len(), 2);
+    let before = requests.load(Ordering::SeqCst);
+    let began = std::time::Instant::now();
+    let idle = http_get(format!(
+        "{base}/ws/poll?since={}&timeout_ms=200",
+        current["cursor"]
+    ))
+    .await;
+    assert!(idle["events"].as_array().unwrap().is_empty());
+    assert!(began.elapsed() >= Duration::from_millis(150));
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        before + 1,
+        "one genuine idle wait"
+    );
+
+    fx.state.begin_stopping();
+    let restarted = AppState::new(fx.state.store.clone(), SECRET.into())
+        .unwrap()
+        .with_machine_home(&fx.home)
+        .with_checkout_registry(fx.home.join("checkouts.json"));
+    let router = crate::app(restarted.clone());
+    let (status, page, _) = request(
+        &router,
+        "GET",
+        &fx.route(""),
+        &[("x-hotsheet-secret", SECRET)],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        page["jobs"].as_array().unwrap().len(),
+        2,
+        "records survive server restart"
+    );
+    assert_ne!(
+        page["epoch"], initial["epoch"],
+        "client can detect a new replay ring"
+    );
+    restarted.begin_stopping();
+}

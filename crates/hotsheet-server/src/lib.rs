@@ -33,6 +33,7 @@ mod health_scan;
 mod host_health;
 mod hosting;
 mod image_crop_cache;
+mod job_watch;
 pub mod lifecycle;
 pub mod live_history;
 pub mod live_record;
@@ -314,6 +315,7 @@ pub struct AppState {
     /// live push over `/ws/sync` is the primary transport; this replays "everything since
     /// cursor N" over plain HTTP.
     event_log: Arc<Mutex<EventLog>>,
+    job_watch: Arc<job_watch::JobWatch>,
     /// Identity of this server's in-memory change ring (HS2-BMBWF9).
     change_epoch: Ulid,
     /// Every store this machine server hosts (HS2-87). The primary `store` is registered
@@ -698,6 +700,7 @@ impl AppState {
             }));
         Self {
             command_schedule_kick: Arc::new(tokio::sync::Notify::new()),
+            job_watch: Arc::default(),
             store,
             remote_runtime: None,
             bundled_ticket_sources: None,
@@ -801,6 +804,16 @@ impl AppState {
         }
     }
 
+    /// Start the hosting machine's native Job change stream (HS2-WPFWS8).
+    /// Idempotent; embedded API users also initialize it on their first Job request.
+    pub fn start_job_watcher(&self) -> std::io::Result<()> {
+        if self.is_stopping() {
+            return Ok(());
+        }
+        self.job_watch
+            .ensure(self.machine_home(), &self.event_log, &self.events)
+    }
+
     /// Resolves when an authenticated client has atomically entered quiescence and asked
     /// this process to restart. The binary races this with SIGTERM/Ctrl-C.
     pub async fn shutdown_requested(&self) {
@@ -815,6 +828,7 @@ impl AppState {
         }
         // HS2-H1CSSN: orchestration threads wait on their own stop token.
         self.orchestration_tasks.stop();
+        self.job_watch.stop();
     }
 
     /// HS2-H1CSSN: this server's orchestration loops and threads.
@@ -1816,6 +1830,23 @@ impl AppState {
 /// (the WS checks the secret via a query param, since browsers can't set WS headers).
 pub fn app(state: AppState) -> Router {
     let protected = Router::new()
+        .route("/checkouts/{reference}/jobs", get(routes::jobs::list_jobs))
+        .route(
+            "/checkouts/{reference}/jobs/{id}",
+            get(routes::jobs::get_job),
+        )
+        .route(
+            "/checkouts/{reference}/jobs/{id}/feed",
+            get(routes::jobs::get_job_feed),
+        )
+        .route(
+            "/checkouts/{reference}/jobs/{id}/cancel",
+            post(routes::jobs::cancel_job),
+        )
+        .route(
+            "/checkouts/{reference}/jobs/{id}/dismiss",
+            post(routes::jobs::dismiss_job),
+        )
         .route("/tickets", get(list_tickets).post(create_ticket))
         .route("/tickets/{id}", get(get_ticket).patch(update_ticket))
         .route("/tickets/{id}/note-doctor", get(get_ticket_note_doctor))

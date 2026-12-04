@@ -293,16 +293,7 @@ pub(crate) fn resolve_checkout_id(home: &Path, reference: &str) -> Result<String
 
 /// The stored Job plus what a reader would otherwise have to derive.
 pub(super) fn job_view(job: &Job, now_ms: u64) -> Result<serde_json::Value> {
-    let mut view = serde_json::to_value(job)?;
-    if let Some(fields) = view.as_object_mut() {
-        fields.insert(
-            "liveness".into(),
-            serde_json::to_value(job.liveness(now_ms))?,
-        );
-        fields.insert("progress".into(), serde_json::to_value(job.progress())?);
-        fields.insert("eta".into(), serde_json::to_value(job.eta())?);
-    }
-    Ok(view)
+    Ok(serde_json::to_value(job.view(now_ms))?)
 }
 
 fn monitor_status(slot: &MonitorSlot) -> Result<serde_json::Value> {

@@ -305,10 +305,10 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         Verdict::Resolved,
     ),
     (
-        "hotsheet-cli/src/dispatch/claim_process.rs",
+        "hotsheet-cli/src/job_process.rs",
         "cwd=2 env_dynamic=1",
         // HS2-V4Q2MA: Unix hook programs resolve against their registration cwd;
-        // Windows starts the absolute current executable with a constant variable.
+        // HS2-WPFWS8: Windows resolves the CLI helper beside the caller with a constant variable.
         Verdict::Resolved,
     ),
     (
