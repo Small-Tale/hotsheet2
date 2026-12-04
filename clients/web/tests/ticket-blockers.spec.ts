@@ -273,6 +273,8 @@ test('adds, refuses a cycle for, and removes blockers in the modal reader and a 
     expect((await server.request<StoredTicket>(`/tickets/${blocked.id}`)).blocked_by).toEqual([blocker.id]);
     for (const [label, width, height] of READER_WIDTHS) {
       await page.setViewportSize({ width, height });
+      // HS2-S9KFTH: wait for the viewport's reader before scrolling its section.
+      await expect(phoneReaderViews(page)).toHaveCount(width < 1024 ? 1 : 0);
       await section.scrollIntoViewIfNeeded();
       await expect(rows).toBeInViewport();
       await page.screenshot({ path: `target/visual-captures/hs2-15pe59-reader-blocked-by-${label}.png` });
