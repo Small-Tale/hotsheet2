@@ -198,7 +198,7 @@ describe('application shell components', () => {
     // The shell publishes the scroll-end inset as a token on its own workspace; the ticket scrollers read it
     // in their own stylesheets rather than the shell reaching into them (HS2-DR549A).
     expect(css).toContainSource(
-      ".app-shell__workspace[data-bottom-edge='true'] { --hotsheet-scroll-end-inset: var(--hotsheet-safe-area-bottom); }",
+      ".app-shell__workspace[data-bottom-edge='true'] { --hotsheet-scroll-end-inset: calc(var(--hotsheet-safe-area-bottom) + var(--app-shell-restore-clearance)); }",
     );
     expect(css).toContainSource(
       ".app-shell__workspace[data-bottom-edge='true']:not([data-presentation='edge-to-edge']) { padding-bottom: calc(var(--app-shell-workspace-padding) + var(--hotsheet-scroll-end-inset)); scroll-padding-bottom: var(--hotsheet-scroll-end-inset); }",
@@ -208,6 +208,16 @@ describe('application shell components', () => {
     const boardColumnCss = readFileSync(new URL('./ticket-board-column.css', import.meta.url), 'utf8');
     expect(boardColumnCss).toMatchSource(
       /\.ticket-board-column__tickets \{[^}]*padding: var\(--kui-space-none\) var\(--kui-space-xs\) calc\(var\(--kui-space-m\) \+ var\(--hotsheet-scroll-end-inset, 0px\)\);[^}]*scroll-padding-bottom: var\(--hotsheet-scroll-end-inset, 0px\);/,
+    );
+  });
+
+  it('HS2-FW9CJT uses measured Workbench restore clearance only in the inset phone workspace', () => {
+    const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8');
+    expect(css).toContainSource(
+      ".app-shell__workspace[data-bottom-edge='true'][data-presentation='inset'] { --app-shell-restore-clearance: var(--kui-scroll-clearance-block-end, 0px); }",
+    );
+    expect(css).toContainSource(
+      ".app-shell__workspace[data-floating-controls='true'][data-bottom-edge='true'] { --hotsheet-scroll-end-inset: calc(var(--hotsheet-safe-area-bottom) + max(remify(72px), var(--app-shell-restore-clearance))); }",
     );
   });
 

@@ -125,8 +125,10 @@
   --app-shell-workspace-padding: remify(16px);
   /* App-wide scroll-end inset token (HS2-4A29RR): ticket scrollers inside the workspace (the list
      workspace itself and each board column) add it to their bottom padding and scroll padding. It is
-     the home-indicator inset while the phone column reaches the screen's bottom edge, else zero. */
+     the home-indicator inset while the phone column reaches the screen's bottom edge, plus any
+     clearance needed for controls that float above the bottom of the work area. */
   --hotsheet-scroll-end-inset: 0px;
+  --app-shell-restore-clearance: 0px;
   min-width: 0;
   min-height: 0;
   padding: var(--app-shell-workspace-padding);
@@ -177,7 +179,12 @@
    the last ticket can be scrolled clear of the unsafe area (HS2-4A29RR). An expanded drawer owns the
    bottom edge instead, so the scrollers then keep their ordinary padding. */
 .app-shell__workspace[data-bottom-edge='true'] {
-  --hotsheet-scroll-end-inset: var(--hotsheet-safe-area-bottom);
+  --hotsheet-scroll-end-inset: calc(var(--hotsheet-safe-area-bottom) + var(--app-shell-restore-clearance));
+}
+/* The inset workspace owns scrolling. Clear Workbench's measured restore corner without adding
+   another scroller. Workbench publishes the overlap beyond the safe-area inset (HS2-FW9CJT). */
+.app-shell__workspace[data-bottom-edge='true'][data-presentation='inset'] {
+  --app-shell-restore-clearance: var(--kui-scroll-clearance-block-end, 0px);
 }
 /* Floating workspace controls (the search scope toolbar, HS2-4J6764) cover the bottom of the work area,
    so ticket scrollers end far enough above them for the last row to scroll clear. */
@@ -185,7 +192,9 @@
   --hotsheet-scroll-end-inset: remify(72px);
 }
 .app-shell__workspace[data-floating-controls='true'][data-bottom-edge='true'] {
-  --hotsheet-scroll-end-inset: calc(var(--hotsheet-safe-area-bottom) + remify(72px));
+  --hotsheet-scroll-end-inset: calc(
+    var(--hotsheet-safe-area-bottom) + max(remify(72px), var(--app-shell-restore-clearance))
+  );
 }
 .app-shell__workspace[data-floating-controls='true']:not([data-presentation='edge-to-edge']) {
   padding-bottom: calc(var(--app-shell-workspace-padding) + var(--hotsheet-scroll-end-inset));

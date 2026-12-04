@@ -588,7 +588,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   pinned header carries the top inset and its scroller the bottom one; the mobile main column's
   top toolbar claims the top and inline edges, and the list workspace and each board column
   scroller carry the bottom inset whenever the terminal drawer is collapsed (an expanded drawer
-  owns that edge). The PWA declares the `black-translucent` status-bar style (HS2-KWBEC7): under
+  owns that edge). The inset phone workspace combines that safe-area padding with
+  Workbench’s measured restore-corner clearance. Its last row and group actions can
+  scroll above the collapsed drawer control, even when the list otherwise just fits.
+  When two floating controls are present, the scroller clears the larger overlap
+  (HS2-FW9CJT, HS2-4J6764). The PWA declares the `black-translucent` status-bar style (HS2-KWBEC7): under
   `default` (tried in HS2-7W39YD), installed iOS 26+ web apps still draw under the status bar but
   report a zero top inset and a viewport one status bar short, which hid the whole top toolbar
   behind the status bar. Every top-edge surface pads by `env(safe-area-inset-top)` through the
