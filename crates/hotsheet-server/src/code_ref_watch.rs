@@ -587,8 +587,9 @@ mod tests {
         follow_live(&watches, &stream, &clone, &log, &events);
         let common = canonical(&clone.join(".git"));
         let pool = common.join(POOL_DIRECTORY);
+        let state = pool.join("state.json");
         std::fs::create_dir_all(&pool).unwrap();
-        std::fs::write(pool.join("state.json"), b"{}").unwrap();
+        std::fs::write(&state, b"{}").unwrap();
         stream.changed(&pool);
         assert_eq!(pool_changes(&log), 1, "the new pool is recorded");
         watches.follow_with("checkout", &clone, &log, &events, stream.start_stream());
@@ -597,23 +598,22 @@ mod tests {
                 .watched()
                 .contains(&(pool.clone(), RecursiveMode::NonRecursive))
         });
-        let write = |text: &[u8]| {
-            let mut temporary = tempfile::NamedTempFile::new_in(&pool).unwrap();
-            std::io::Write::write_all(&mut temporary, text).unwrap();
-            let staged = temporary.path().to_path_buf();
-            hotsheet_sync::files::persist(temporary, pool.join("state.json")).unwrap();
-            staged
-        };
         for revision in 1..=3 {
-            let staged = write(format!("{{\"revision\":{revision}}}").as_bytes());
-            stream.changed(&staged);
+            let mut temporary = tempfile::NamedTempFile::new_in(&pool).unwrap();
+            let text = format!("{{\"revision\":{revision}}}");
+            std::io::Write::write_all(&mut temporary, text.as_bytes()).unwrap();
+            stream.changed(temporary.path());
             stream.changed(&pool.join("state.lock"));
+            // HS2-ED94J6: reconcile while the staged bytes are still unpublished.
+            watches.follow_with("checkout", &clone, &log, &events, stream.start_stream());
             assert_eq!(
                 pool_changes(&log),
                 revision,
                 "a temporary file is no change"
             );
-            stream.changed(&pool.join("state.json"));
+
+            hotsheet_sync::files::persist(temporary, &state).unwrap();
+            stream.changed(&state);
             assert_eq!(pool_changes(&log), revision + 1, "write {revision}");
         }
         assert_eq!(recorded(&log), 0, "a pool write is no push");
