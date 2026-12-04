@@ -224,6 +224,7 @@ describe('UX demo catalog', () => {
       'provider-setup-form',
       'ticket-sources-settings',
       'ticket-group-settings',
+      'milestone-settings',
       'accounts-settings',
       'settings-workspace',
       'development-strategy-settings',

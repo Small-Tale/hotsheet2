@@ -66,6 +66,7 @@ const CORE = {
     'project-general',
     'orchestration',
     'sources',
+    'milestones',
     'ai',
     'guidance',
     'lifecycle',

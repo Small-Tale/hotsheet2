@@ -1823,6 +1823,9 @@ create|rename|ungroup|merge|migrate` and finds the registry from the working dir
 
 Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the client is HS2-NSVKGE and HS2-Y9V4NB):
 
+- `clients/web/src/features/milestone-settings.ts` owns each checkout's saved and pending Settings
+  snapshot. `components/milestone-settings.tsx` and `interactions/milestone-settings.ts` render and
+  wire the separate pin and relative order controls (HS2-VNQ4AS).
 - `crates/hotsheet-ticketing/src/milestones.rs` is the project milestone registry, one
   committed file per milestone under `<checkout>/.hotsheet2/milestones/<id>.json`: the fixed
   key order with unknown keys kept, `milestones.lock`, title normalization and uniqueness

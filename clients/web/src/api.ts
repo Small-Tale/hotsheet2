@@ -92,6 +92,7 @@ import {
   parseMilestoneCommitPage,
   parseMilestoneListing,
   parseMilestoneSearchListing,
+  parseMilestoneSettingsListing,
   parseMilestoneWrite,
   parseNoteDoctorReport,
   parseNotificationChannel,
@@ -1876,6 +1877,18 @@ export interface MilestoneListing extends MilestoneSearchListing {
   registrySync?: RegistrySyncStatus;
 }
 
+/** Shared registry order and the requesting viewer's private pins (HS2-VNQ4AS). */
+export interface MilestoneSettingsListing {
+  milestones: { id: string; title: string }[];
+  pinned_ids: string[];
+}
+
+export interface MilestoneOrderMove {
+  milestone_id: string;
+  target_id: string;
+  placement: 'before' | 'after';
+}
+
 export interface MilestoneWrite {
   milestone: MilestoneSummary;
   changed: boolean;
@@ -1893,6 +1906,9 @@ function checkoutMilestonesPath(checkoutId: string, milestoneId?: string): strin
   const base = `/checkouts/${encodeURIComponent(checkoutId)}/milestones`;
   return milestoneId ? `${base}/${encodeURIComponent(milestoneId)}` : base;
 }
+const checkoutMilestoneSettingsPath = (checkoutId: string) =>
+  `/checkouts/${encodeURIComponent(checkoutId)}/milestone-settings`;
+
 /** A core settings layer (HS2-Y3D3SW): every project on this machine, committed with the project, or this checkout only. */
 export type SettingScope = 'global' | 'shared' | 'local';
 /** Where a registered setting's effective value comes from (HS2-Y3D3SW, `docs/04` §4.7.1). */
@@ -3872,6 +3888,22 @@ export class Api {
     );
   checkoutMilestones = (checkoutId: string) =>
     this.parsed(parseMilestoneListing, `${checkoutMilestonesPath(checkoutId)}?all=true`, {}, false);
+  milestoneSettings = (checkoutId: string) =>
+    this.parsed(parseMilestoneSettingsListing, checkoutMilestoneSettingsPath(checkoutId), {}, false);
+  setMilestonePin = (checkoutId: string, id: string, pinned: boolean) =>
+    this.parsed(
+      parseMilestoneSettingsListing,
+      `${checkoutMilestoneSettingsPath(checkoutId)}/${encodeURIComponent(id)}/pin`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ pinned }),
+      },
+    );
+  moveMilestoneOrder = (checkoutId: string, move: MilestoneOrderMove) =>
+    this.parsed(parseMilestoneSettingsListing, `${checkoutMilestoneSettingsPath(checkoutId)}/order`, {
+      method: 'PATCH',
+      body: JSON.stringify(move),
+    });
   createMilestone = (checkoutId: string, value: MilestoneDraft) =>
     this.parsed(parseMilestoneWrite, checkoutMilestonesPath(checkoutId), {
       method: 'POST',

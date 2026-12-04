@@ -14,6 +14,7 @@ import {
   Bot,
   CircleUserRound,
   Database,
+  Flag,
   FlaskConical,
   FolderKanban,
   Folders,
@@ -36,6 +37,7 @@ export type SettingsCategory =
   | 'project-general'
   | 'orchestration'
   | 'sources'
+  | 'milestones'
   | 'groups'
   | 'ai'
   | 'guidance'
@@ -62,6 +64,7 @@ const projectCategories = [
   { id: 'project-general', label: 'General', icon: SlidersHorizontal, iconName: 'sliders-horizontal' },
   { id: 'orchestration', label: 'Orchestration', icon: Workflow, iconName: 'workflow' },
   { id: 'sources', label: 'Ticket sources', icon: Database, iconName: 'database' },
+  { id: 'milestones', label: 'Milestones', icon: Flag, iconName: 'flag' },
   // Every project group, including empty ones, with rename, merge, and delete (HS2-GXKX1Q).
   { id: 'groups', label: 'Ticket groups', icon: FolderKanban, iconName: 'folder-kanban' },
   { id: 'ai', label: 'AI tools', icon: Bot, iconName: 'bot' },
@@ -126,6 +129,10 @@ export const SETTINGS_STORAGE: Record<SettingsCategory, readonly SettingsStorage
     { control: 'Own, edit, disable, and remove a source', server: '/provider-connections' },
     { control: 'Remove a source from this project', server: '/checkouts/{project}/sources' },
     { control: 'Default source', server: '/checkouts/{project}/default-source' },
+  ],
+  milestones: [
+    { control: 'Shared milestone order', server: '/checkouts/{project}/milestone-settings/order' },
+    { control: 'Personal milestone pins', server: '/checkouts/{project}/milestone-settings/{id}/pin' },
   ],
   groups: [
     { control: 'Ticket groups list', server: '/checkouts/{project}/groups' },
