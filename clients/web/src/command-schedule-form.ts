@@ -164,6 +164,48 @@ export function formatDateListField(items: readonly string[] | undefined): strin
   return (items ?? []).map((item) => item.replace('/', ' - ')).join(', ');
 }
 
+/**
+ * A Day field's days of the month (HS2-GRZ1MD): days and inclusive ranges separated by commas, `1, 3-5`. Returns the
+ * sorted, distinct days, or an error naming the first bad item. The host's `parse_day_list` accepts the same syntax.
+ */
+export function parseDayListField(value: string): { days: number[] } | { error: string } {
+  const days = new Set<number>();
+  for (const raw of value.split(',')) {
+    const item = raw.trim();
+    const parts = item.split('-').map((part) => part.trim());
+    const numbers = parts.map((part) => (/^\d{1,2}$/.test(part) ? Number(part) : NaN));
+    if (parts.length > 2 || numbers.some((day) => !(day >= 1 && day <= 31)))
+      return { error: `'${item}' is not a day of the month (1 through 31).` };
+    const [from = 0, to = from] = numbers;
+    if (to < from) return { error: `The range '${item}' ends before it starts.` };
+    for (let day = from; day <= to; day++) days.add(day);
+  }
+  return { days: [...days].sort((a, b) => a - b) };
+}
+
+/** Days of the month as the Day field shows them: runs of three or more collapse to ranges, `1, 3-5`. */
+export function formatDayListField(days: readonly number[]): string {
+  const sorted = [...new Set(days)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let index = 0; index < sorted.length;) {
+    let end = index;
+    while (end + 1 < sorted.length && sorted[end + 1] === (sorted[end] ?? 0) + 1) end++;
+    const first = sorted[index],
+      last = sorted[end];
+    if (end - index >= 2) parts.push(`${first}-${last}`);
+    else for (let at = index; at <= end; at++) parts.push(String(sorted[at]));
+    index = end + 1;
+  }
+  return parts.join(', ');
+}
+
+/** The Day field's rule: one day keeps the single-day form older hosts read; an invalid field sends no days. */
+function dayOfMonthRule(value: string): DayRule {
+  const parsed = parseDayListField(value);
+  const days = 'days' in parsed ? parsed.days : [];
+  return days.length === 1 ? { kind: 'day_of_month', day: days[0] } : { kind: 'day_of_month', days };
+}
+
 /** How many days a list of dates and ranges covers, counting each day once (HS2-63NPWZ). */
 export function dateListDayCount(items: readonly string[] | undefined): number {
   const days = new Set<number>();
@@ -228,7 +270,7 @@ export function scheduleDraftFromView(view: ScheduleView): ScheduleFormDraft {
     weekdays: recurrence.weekdays ?? draft.weekdays,
     month: String(recurrence.month ?? 1),
     on: on?.kind ?? draft.on,
-    day: String(on?.kind === 'day_of_month' ? on.day : 1),
+    day: on?.kind === 'day_of_month' ? formatDayListField(on.days?.length ? on.days : [on.day ?? 1]) : '1',
     ordinal: String(on?.kind === 'weekday_ordinal' ? on.ordinal : 1),
     weekday: String(on?.kind === 'weekday_ordinal' ? on.weekday : 1),
     selectedDates: formatDateListField(recurrence.dates),
@@ -265,7 +307,7 @@ export function scheduleInputFromDraft(draft: ScheduleFormDraft): ScheduleInput 
         draft.on === 'last_day'
           ? { kind: 'last_day' }
           : draft.on === 'day_of_month'
-            ? { kind: 'day_of_month', day: Number(draft.day) }
+            ? dayOfMonthRule(draft.day)
             : { kind: 'weekday_ordinal', ordinal: Number(draft.ordinal), weekday: Number(draft.weekday) };
       if (draft.repeats === 'yearly') recurrence.month = Number(draft.month);
     }
@@ -317,7 +359,7 @@ export function scheduleCadence(view: ScheduleView): string {
         on?.kind === 'last_day'
           ? 'last day'
           : on?.kind === 'day_of_month'
-            ? `day ${on.day}`
+            ? `${(on.days?.length ?? 0) > 1 ? 'days' : 'day'} ${formatDayListField(on.days?.length ? on.days : [on.day ?? 1])}`
             : on?.kind === 'weekday_ordinal'
               ? `${ORDINAL_NAMES[on.ordinal] ?? on.ordinal} ${WEEKDAY_NAMES[on.weekday - 1] ?? ''}`
               : '';

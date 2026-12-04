@@ -62,7 +62,7 @@ const RECURRENCE_KINDS: readonly RecurrenceKind[] = [
   'selected_dates',
 ];
 export type DayRule =
-  | { kind: 'day_of_month'; day: number }
+  | { kind: 'day_of_month'; day?: number; days?: number[] }
   | { kind: 'last_day' }
   | { kind: 'weekday_ordinal'; ordinal: number; weekday: number };
 

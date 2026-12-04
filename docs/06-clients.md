@@ -1344,6 +1344,16 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   before it starts is refused by name, and one list may cover at most
   7,320 days (twenty years, the occurrence scan's reach). Include dates stay
   single dates.
+  **Several days of the month (HS2-GRZ1MD).** With **On** set to Day of
+  Month, the Monthly and Yearly **Days** field takes days and inclusive
+  ranges separated by commas: `1, 3-5` runs on the 1st, 3rd, 4th and 5th (of
+  the chosen month, for Yearly). A bad item is named under the field, and
+  the preview shows no runs until it is fixed. A listed day a month lacks is
+  skipped, as a single 31 always was. The model stores
+  `{"kind": "day_of_month", "days": [1, 3, 4, 5]}`; one day keeps the
+  older `{"day": 15}` form so earlier hosts still read it. The host's
+  `parse_day_list` gives the CLI the same syntax. Yearly still takes one
+  month.
   **Weekly days (HS2-22PBR7).** A weekly schedule runs on any set of weekdays,
   chosen with seven checkboxes under **Weekdays** in the dialog and in Triggers….
   With none checked the group asks for at least one day, the preview shows no

@@ -5,12 +5,14 @@ import {
   dateListDayCount,
   everyBounds,
   formatDateListField,
+  formatDayListField,
   isSubDay,
   MAX_INTERVAL_HOURS,
   MIN_INTERVAL_MINUTES,
   newScheduleDraft,
   occurrenceLabel,
   parseDateListField,
+  parseDayListField,
   scheduleCadence,
   scheduleDraftFromView,
   scheduleInputFromDraft,
@@ -19,6 +21,7 @@ import {
 } from './command-schedule-form';
 import {
   commandClickActionLabel,
+  type DayRule,
   LEGACY_COMMAND_ACTION_LABEL,
   parseSchedulePreview,
   parseScheduleView,
@@ -416,5 +419,49 @@ describe('HS2-63NPWZ date ranges in date-list fields', () => {
     expect(dateListDayCount(['2028-02-28/2028-03-01'])).toBe(3);
     expect(dateListDayCount(['nonsense'])).toBe(0);
     expect(scheduleCadence(view)).toContain('5 selected dates');
+  });
+});
+
+describe('HS2-GRZ1MD several days of the month', () => {
+  it('parses days and ranges, naming the first bad item', () => {
+    expect(parseDayListField('1,3-5')).toEqual({ days: [1, 3, 4, 5] });
+    expect(parseDayListField(' 31 , 1 - 2, 2 ')).toEqual({ days: [1, 2, 31] });
+    expect(parseDayListField('0')).toEqual({ error: "'0' is not a day of the month (1 through 31)." });
+    expect(parseDayListField('1,,3')).toEqual({ error: "'' is not a day of the month (1 through 31)." });
+    expect(parseDayListField('1-2-3')).toEqual({ error: "'1-2-3' is not a day of the month (1 through 31)." });
+    expect(parseDayListField('5-3')).toEqual({ error: "The range '5-3' ends before it starts." });
+    expect(formatDayListField([5, 1, 3, 4, 4])).toBe('1, 3-5');
+    expect(formatDayListField([1, 2, 10, 11, 12, 31])).toBe('1, 2, 10-12, 31');
+  });
+
+  it('saves one day in the single-day form, several as a list, and reads both back', () => {
+    const monthly = (day: string) =>
+      scheduleInputFromDraft({
+        ...newScheduleDraft(),
+        scheduleType: 'repeating',
+        repeats: 'monthly',
+        on: 'day_of_month',
+        day,
+      }).recurrence.on;
+    expect(monthly('15')).toEqual({ kind: 'day_of_month', day: 15 });
+    expect(monthly('1,3-5')).toEqual({ kind: 'day_of_month', days: [1, 3, 4, 5] });
+    expect(monthly('nope')).toEqual({ kind: 'day_of_month', days: [] });
+    const view = (on: DayRule) =>
+      parseScheduleView({
+        schedule: {
+          command_id: 'cleanup',
+          time_zone: 'UTC',
+          local_time: '08:30',
+          paused: false,
+          recurrence: { kind: 'yearly', start_date: '2027-01-01', every: 1, month: 3, on },
+        },
+        next_runs: [],
+        history: [],
+      });
+    expect(scheduleDraftFromView(view({ kind: 'day_of_month', day: 15 })).day).toBe('15');
+    const several = view({ kind: 'day_of_month', days: [1, 3, 4, 5] });
+    expect(scheduleDraftFromView(several).day).toBe('1, 3-5');
+    expect(scheduleCadence(several)).toContain('Yearly March on days 1, 3-5');
+    expect(scheduleCadence(view({ kind: 'day_of_month', day: 15 }))).toContain('on day 15');
   });
 });

@@ -5,7 +5,19 @@ import { RadioGroup } from '@kerfjs/ui/radio-group';
 import { Select } from '@kerfjs/ui/select';
 import { TextField } from '@kerfjs/ui/text-field';
 
-import { everyBounds, isSubDay, type ScheduleField, type ScheduleFormDraft } from '../command-schedule-form';
+import {
+  everyBounds,
+  isSubDay,
+  parseDayListField,
+  type ScheduleField,
+  type ScheduleFormDraft,
+} from '../command-schedule-form';
+
+/** The Day field names its first bad item (HS2-GRZ1MD). */
+function dayError(value: string): { error?: string } {
+  const parsed = parseDayListField(value);
+  return 'error' in parsed ? { error: parsed.error } : {};
+}
 
 const REPEATS = [
   { value: 'minutely', label: 'Every Few Minutes' },
@@ -134,13 +146,12 @@ export function ScheduleRecurrenceFields({
               />
               {draft.on === 'day_of_month' && (
                 <TextField
-                  label="Day"
+                  label="Days"
                   name={name('day')}
-                  type="number"
-                  min={1}
-                  max={31}
                   required
                   value={draft.day}
+                  hint="Days of the month, or ranges: 1, 3-5."
+                  {...dayError(draft.day)}
                   rootAttributes={root('day')}
                 />
               )}

@@ -18805,6 +18805,117 @@ test('schedules selected date ranges and excludes a date range from a daily sche
   }
 });
 
+test('runs monthly and yearly schedules on several days of the month (HS2-GRZ1MD)', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
+    writeFileSync(
+      `${server.root}/.hotsheet2/settings.json`,
+      JSON.stringify({
+        $hotsheetSchema: 1,
+        commands: [{ id: 'review', kind: 'ai', title: 'Review synthetic plan', prompt: 'Review a synthetic plan.' }],
+      }),
+    );
+    await mockProject(page);
+    await page.route(
+      /\/__hotsheet\/project-api\/demo-checkout\/(commands|checkouts\/demo-checkout\/command-schedules)(\/.*)?$/,
+      async (route) => {
+        const incoming = new URL(route.request().url());
+        const path = incoming.pathname
+          .replace('/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout', `/checkouts/${server.checkoutId}`)
+          .replace('/__hotsheet/project-api/demo-checkout/commands', `/checkouts/${server.checkoutId}/commands`);
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        });
+        await route.fulfill({ response });
+      },
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
+    const openSchedule = async () => {
+      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
+      await row.locator('[data-action="open-command-schedule"]').click();
+    };
+    const saved = async () =>
+      (
+        await server.request<Array<{ schedule: { recurrence: Record<string, unknown> } }>>(
+          `/checkouts/${server.checkoutId}/command-schedules`,
+        )
+      )[0]?.schedule.recurrence;
+    await openSchedule();
+    const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
+    await dialog.getByRole('radio', { name: 'Repeating' }).check();
+    await dialog.getByRole('combobox', { name: 'Repeats' }).click();
+    await page.getByRole('option', { name: 'Monthly', exact: true }).click();
+    await dialog.getByLabel('Starts', { exact: true }).fill('2027-01-01');
+    await dialog.getByLabel('Starts', { exact: true }).blur();
+    const days = dialog.getByLabel('Days', { exact: true });
+    await expect(dialog.getByText('Days of the month, or ranges: 1, 3-5.')).toBeVisible();
+    await days.fill('1,3-5');
+    await days.blur();
+    await expect(dialog.getByText(/^Next Run: Fri, Jan 1, 2027/)).toBeVisible();
+    await expect(dialog.getByText(/^Then Sun, Jan 3, 2027.* and Mon, Jan 4, 2027/)).toBeVisible();
+    // A bad item is named, and nothing runs until it is fixed.
+    await days.fill('1,40');
+    await days.blur();
+    await expect(dialog.getByText("'40' is not a day of the month (1 through 31).")).toBeVisible();
+    await expect(dialog.getByText('No Upcoming Runs')).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath('hs2-grz1md-days-error-wide-light.png'),
+      animations: 'disabled',
+    });
+    await days.fill('1,3-5');
+    await days.blur();
+    // The same days within a yearly schedule's month.
+    await dialog.getByRole('combobox', { name: 'Repeats' }).click();
+    await page.getByRole('option', { name: 'Yearly', exact: true }).click();
+    await dialog.getByRole('combobox', { name: 'Month' }).click();
+    await page.getByRole('option', { name: 'March', exact: true }).click();
+    await expect(dialog.getByLabel('Days', { exact: true })).toHaveValue('1,3-5');
+    await expect(dialog.getByText(/^Next Run: Mon, Mar 1, 2027/)).toBeVisible();
+    await expect(dialog.getByText(/^Then Wed, Mar 3, 2027.* and Thu, Mar 4, 2027/)).toBeVisible();
+    for (const [width, height, name] of [
+      [1440, 900, 'wide'],
+      [390, 844, 'phone'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await dialog.getByLabel('Days', { exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: testInfo.outputPath(`hs2-grz1md-yearly-days-${name}-light.png`),
+        animations: 'disabled',
+      });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await dialog.getByRole('button', { name: 'Create Schedule' }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect
+      .poll(saved)
+      .toMatchObject({ kind: 'yearly', month: 3, on: { kind: 'day_of_month', days: [1, 3, 4, 5] } });
+    await page.reload();
+    await expect(page.getByRole('tab', { name: /demo/ })).toBeVisible();
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    await openSchedule();
+    const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
+    await expect(manage.getByLabel('Days', { exact: true })).toHaveValue('1, 3-5');
+    // One day saves in the single-day form older hosts read.
+    await manage.getByLabel('Days', { exact: true }).fill('15');
+    await manage.getByLabel('Days', { exact: true }).blur();
+    await manage.getByRole('button', { name: 'Save Schedule' }).click();
+    await expect(manage).not.toBeVisible();
+    await expect.poll(saved).toMatchObject({ on: { kind: 'day_of_month', day: 15 } });
+    expect(await saved()).not.toHaveProperty('on.days');
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('keeps the include dates of a schedule saved with them and saves them unchanged (HS2-VM4P2M)', async ({
   page,
 }, testInfo) => {

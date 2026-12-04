@@ -69,9 +69,21 @@ impl RecurrenceKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DayRule {
-    DayOfMonth { day: u8 },
+    /// One day of the month (`day`), or several (`days`, HS2-GRZ1MD). A schedule
+    /// saved before HS2-GRZ1MD has `day`; writers keep `day` for a single day so
+    /// older hosts still read it. A listed day a month lacks is skipped, as a single
+    /// 31 always was.
+    DayOfMonth {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        day: Option<u8>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        days: Vec<u8>,
+    },
     LastDay,
-    WeekdayOrdinal { ordinal: i8, weekday: u8 },
+    WeekdayOrdinal {
+        ordinal: i8,
+        weekday: u8,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,6 +327,34 @@ pub fn parse_date_list(values: &[String]) -> Result<std::collections::BTreeSet<D
     Ok(dates)
 }
 
+/// A day-of-month list (HS2-GRZ1MD), as the CLI and form write it: days and inclusive
+/// ranges separated by commas, `1, 3-5`. Returns the sorted, distinct days. An error
+/// names the bad item.
+pub fn parse_day_list(raw: &str) -> Result<Vec<u8>, String> {
+    let mut days = std::collections::BTreeSet::new();
+    for item in raw.split(',').map(str::trim) {
+        let day = |text: &str| {
+            text.trim()
+                .parse::<u8>()
+                .ok()
+                .filter(|day| (1..=31).contains(day))
+                .ok_or_else(|| format!("'{item}' is not a day of the month (1 through 31)"))
+        };
+        let (from, to) = match item.split_once('-') {
+            Some((from, to)) => (day(from)?, day(to)?),
+            None => {
+                let only = day(item)?;
+                (only, only)
+            }
+        };
+        if to < from {
+            return Err(format!("day range '{item}' ends before it starts"));
+        }
+        days.extend(from..=to);
+    }
+    Ok(days.into_iter().collect())
+}
+
 pub fn parse_local_time(raw: &str) -> Result<(u8, u8), String> {
     let mut parts = raw.split(':');
     let hour = parts.next().and_then(|part| part.parse::<u8>().ok());
@@ -395,8 +435,13 @@ impl Recurrence {
         }
         if let Some(rule) = &self.on {
             match rule {
-                DayRule::DayOfMonth { day } if !(1..=31).contains(day) => {
-                    return Err("day_of_month must be 1 through 31".into());
+                DayRule::DayOfMonth { day, days } => {
+                    if day.is_some() == !days.is_empty() {
+                        return Err("day_of_month needs a day or a list of days".into());
+                    }
+                    if day.iter().chain(days).any(|day| !(1..=31).contains(day)) {
+                        return Err("day_of_month must be 1 through 31".into());
+                    }
                 }
                 DayRule::WeekdayOrdinal { ordinal, weekday }
                     if !((-1..=5).contains(ordinal)
@@ -690,7 +735,7 @@ pub fn dates_through(
 
 fn matches_day_rule(date: Date, rule: &DayRule) -> bool {
     match rule {
-        DayRule::DayOfMonth { day } => date.day() == *day,
+        DayRule::DayOfMonth { day, days } => *day == Some(date.day()) || days.contains(&date.day()),
         DayRule::LastDay => date
             .next_day()
             .is_some_and(|next| next.month() != date.month()),
@@ -1102,7 +1147,10 @@ mod tests {
     #[test]
     fn hs2_g5j2e7_missing_days_bounds_and_exceptions() {
         let mut monthly = recurrence(RecurrenceKind::Monthly, "2026-01-31");
-        monthly.on = Some(DayRule::DayOfMonth { day: 31 });
+        monthly.on = Some(DayRule::DayOfMonth {
+            day: Some(31),
+            days: Vec::new(),
+        });
         monthly.end_date = Some("2026-05-31".into());
         monthly.exclude_dates.push("2026-03-31".into());
         monthly.include_dates.push("2026-04-30".into());
@@ -1246,6 +1294,96 @@ mod tests {
 
     fn rendered(dates: &[Date]) -> Vec<String> {
         dates.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn hs2_grz1md_day_lists_parse_days_and_ranges() {
+        assert_eq!(parse_day_list("1,3-5").unwrap(), [1, 3, 4, 5]);
+        assert_eq!(parse_day_list(" 31 , 1 - 2, 2 ").unwrap(), [1, 2, 31]);
+        assert_eq!(parse_day_list("15").unwrap(), [15]);
+        for (bad, item) in [
+            ("0", "'0'"),
+            ("32", "'32'"),
+            ("1,,3", "''"),
+            ("x", "'x'"),
+            ("3-", "'3-'"),
+            ("1-2-3", "'1-2-3'"),
+        ] {
+            let error = parse_day_list(bad).unwrap_err();
+            assert!(error.contains(item), "{bad}: {error}");
+        }
+        assert!(
+            parse_day_list("5-3")
+                .unwrap_err()
+                .contains("'5-3' ends before it starts")
+        );
+    }
+
+    #[test]
+    fn hs2_grz1md_several_days_of_month_run_monthly_and_yearly() {
+        let mut monthly = recurrence(RecurrenceKind::Monthly, "2027-01-01");
+        monthly.on = Some(DayRule::DayOfMonth {
+            day: None,
+            days: vec![1, 3, 4, 5, 30],
+        });
+        let dates = dates_through(&monthly, day("2026-12-31"), day("2027-04-01"), 12).unwrap();
+        // February has no 30th; it is skipped as a single 30 would be.
+        assert_eq!(
+            rendered(&dates),
+            [
+                "2027-01-01",
+                "2027-01-03",
+                "2027-01-04",
+                "2027-01-05",
+                "2027-01-30",
+                "2027-02-01",
+                "2027-02-03",
+                "2027-02-04",
+                "2027-02-05",
+                "2027-03-01",
+                "2027-03-03",
+                "2027-03-04"
+            ]
+        );
+        let mut yearly = recurrence(RecurrenceKind::Yearly, "2027-01-01");
+        yearly.month = Some(2);
+        yearly.on = Some(DayRule::DayOfMonth {
+            day: None,
+            days: vec![28, 29],
+        });
+        let dates = dates_through(&yearly, day("2026-12-31"), day("2029-01-01"), 4).unwrap();
+        assert_eq!(rendered(&dates), ["2027-02-28", "2028-02-28", "2028-02-29"]);
+        // The single-day form saved before HS2-GRZ1MD still reads, and writes back unchanged.
+        let legacy: DayRule = serde_json::from_str(r#"{"kind":"day_of_month","day":15}"#).unwrap();
+        assert_eq!(
+            legacy,
+            DayRule::DayOfMonth {
+                day: Some(15),
+                days: Vec::new()
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&legacy).unwrap(),
+            r#"{"kind":"day_of_month","day":15}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&DayRule::DayOfMonth {
+                day: None,
+                days: vec![1, 3]
+            })
+            .unwrap(),
+            r#"{"kind":"day_of_month","days":[1,3]}"#
+        );
+        // Neither, both, empty and out-of-range lists are refused.
+        for (day, days) in [
+            (None, vec![]),
+            (Some(1), vec![2]),
+            (None, vec![0]),
+            (None, vec![32]),
+        ] {
+            monthly.on = Some(DayRule::DayOfMonth { day, days });
+            assert!(monthly.validate().is_err());
+        }
     }
 
     #[test]
