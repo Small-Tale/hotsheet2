@@ -1327,6 +1327,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   a restart or delivery retry cannot create a second ticket for it. The local
   schedule API lists the next three instants and recent outcomes; a draft can
   request the same preview without saving.
+  **Weekly days (HS2-22PBR7).** A weekly schedule runs on any set of weekdays,
+  chosen with seven checkboxes under **Weekdays** in the dialog and in Triggers….
+  With none checked the group asks for at least one day, the preview shows no
+  runs, and the server refuses to save ("weekly requires weekdays").
   **Sub-day repeats (HS2-29V4ZG).** `minutely` repeats every 5 to 1440 minutes and
   `hourly` every 1 to 24 hours. Occurrences lie on the local wall-clock grid that
   starts at the start date and time (`local_time`, shown as **First Run**) and

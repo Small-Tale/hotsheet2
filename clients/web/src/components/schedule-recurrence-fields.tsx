@@ -1,3 +1,4 @@
+import { CheckboxGroup } from '@kerfjs/ui/checkbox-group';
 import { px } from '@kerfjs/ui/css-values';
 import { Grid } from '@kerfjs/ui/grid';
 import { RadioGroup } from '@kerfjs/ui/radio-group';
@@ -107,12 +108,16 @@ export function ScheduleRecurrenceFields({
             )}
           </Grid>
           {draft.repeats === 'weekly' && (
-            <Select
+            // Seven visible checkboxes under one label, so several days are one click each (HS2-22PBR7); every
+            // change reads the whole checked set with `scheduleWeekdaysValue`.
+            <CheckboxGroup
               name={name('weekdays')}
               label="Weekdays"
-              multiple
+              orientation="horizontal"
               value={draft.weekdays.map(String)}
               choices={WEEKDAYS}
+              {...(draft.weekdays.length === 0 ? { error: 'Choose at least one weekday.' } : {})}
+              rootAttributes={{ 'data-schedule-weekdays': 'true' }}
             />
           )}
           {calendar && (

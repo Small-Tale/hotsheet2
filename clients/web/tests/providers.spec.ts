@@ -18558,6 +18558,138 @@ test('schedules an AI command through Settings and the real server (HS2-17663F)'
   }
 });
 
+test('schedules a weekly AI command on several weekday checkboxes and reads them back (HS2-22PBR7)', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
+    writeFileSync(
+      `${server.root}/.hotsheet2/settings.json`,
+      JSON.stringify({
+        $hotsheetSchema: 1,
+        commands: [{ id: 'review', kind: 'ai', title: 'Review synthetic plan', prompt: 'Review a synthetic plan.' }],
+      }),
+    );
+    await mockProject(page);
+    await page.route(
+      /\/__hotsheet\/project-api\/demo-checkout\/(commands|checkouts\/demo-checkout\/command-schedules)(\/.*)?$/,
+      async (route) => {
+        const incoming = new URL(route.request().url());
+        const path = incoming.pathname
+          .replace('/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout', `/checkouts/${server.checkoutId}`)
+          .replace('/__hotsheet/project-api/demo-checkout/commands', `/checkouts/${server.checkoutId}/commands`);
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        });
+        await route.fulfill({ response });
+      },
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
+    const openSchedule = async () => {
+      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
+      await row.locator('[data-action="open-command-schedule"]').click();
+    };
+    await openSchedule();
+    const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
+    await dialog.getByRole('radio', { name: 'Repeating' }).check();
+    await dialog.getByRole('combobox', { name: 'Repeats' }).click();
+    await page.getByRole('option', { name: 'Weekly', exact: true }).click();
+    const weekdays = dialog.getByRole('group', { name: 'Weekdays', exact: true });
+    const day = (name: string) => weekdays.getByRole('checkbox', { name, exact: true });
+    await expect(day('Monday')).toBeChecked();
+    // Wednesday by pointer; Friday by keyboard, which keeps focus on the box through the re-render.
+    await day('Wednesday').click();
+    await expect(day('Wednesday')).toBeChecked();
+    await day('Friday').focus();
+    await page.keyboard.press('Space');
+    await expect(day('Friday')).toBeChecked();
+    await expect(day('Friday')).toBeFocused();
+    // The next three runs land once on each chosen day.
+    const preview = dialog.getByText(/^Next Run:/);
+    const following = dialog.getByText(/^Then /);
+    for (const short of ['Mon,', 'Wed,', 'Fri,'])
+      await expect(preview.or(following).filter({ hasText: short })).toHaveCount(1);
+    await expect(preview.or(following).filter({ hasText: /Tue,|Thu,|Sat,|Sun,/ })).toHaveCount(0);
+    for (const [width, height, name] of [
+      [1440, 900, 'wide'],
+      [900, 800, 'medium'],
+      [390, 844, 'phone'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(day('Friday')).toBeVisible();
+      await weekdays.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: testInfo.outputPath(`hs2-22pbr7-weekdays-${name}-light.png`),
+        animations: 'disabled',
+      });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Clearing every day leaves nothing to run on: the group asks for a day, there is no preview, and the
+    // server refuses to save it.
+    for (const name of ['Monday', 'Wednesday', 'Friday']) await day(name).click();
+    await expect(weekdays.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await expect(weekdays.getByText('Choose at least one weekday.')).toBeVisible();
+    await expect(dialog.getByText('No Upcoming Runs')).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath('hs2-22pbr7-weekdays-none-wide-light.png'),
+      animations: 'disabled',
+    });
+    await dialog.getByRole('button', { name: 'Create Schedule' }).click();
+    await expect(dialog.getByText(/requires weekdays/i)).toBeVisible();
+    await expect(dialog).toBeVisible();
+    for (const name of ['Monday', 'Wednesday', 'Friday']) await day(name).click();
+    await expect(preview).toBeVisible();
+    await expect(weekdays.getByText('Choose at least one weekday.')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Create Schedule' }).click();
+    await expect(dialog).not.toBeVisible();
+    const saved = () =>
+      server.request<Array<{ schedule: { recurrence: { kind: string; weekdays?: number[] } } }>>(
+        `/checkouts/${server.checkoutId}/command-schedules`,
+      );
+    await expect
+      .poll(async () => (await saved())[0]?.schedule.recurrence)
+      .toMatchObject({
+        kind: 'weekly',
+        weekdays: [1, 3, 5],
+      });
+    await page.reload();
+    await expect(page.getByRole('tab', { name: /demo/ })).toBeVisible();
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    await openSchedule();
+    const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
+    for (const [name, checked] of [
+      ['Monday', true],
+      ['Tuesday', false],
+      ['Wednesday', true],
+      ['Thursday', false],
+      ['Friday', true],
+      ['Saturday', false],
+      ['Sunday', false],
+    ] as const)
+      await expect(
+        manage.getByRole('group', { name: 'Weekdays', exact: true }).getByRole('checkbox', { name, exact: true }),
+      ).toBeChecked({ checked });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({
+      path: testInfo.outputPath('hs2-22pbr7-weekdays-wide-dark.png'),
+      animations: 'disabled',
+    });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await manage.getByRole('button', { name: 'Cancel' }).click();
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('schedules an hourly AI command, previews it, edits it to minutes, and reloads (HS2-29V4ZG)', async ({
   page,
 }, testInfo) => {

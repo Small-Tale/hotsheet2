@@ -6,6 +6,7 @@ import { TICKET_GROUP_ACTIONS, TICKET_GROUP_TARGETS } from '../interaction-attrs
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import type { SaveGoalForm } from '../orchestration-templates';
 import { stepOfCard } from '../orchestration-timeline-board';
+import { scheduleWeekdaysValue } from './schedule-weekdays-value';
 
 /**
  * Side effects of the Orchestration view (HS2-J89JC7). Its cards are tickets of other projects, so
@@ -105,7 +106,7 @@ function wireTriggerDialog(root: HTMLElement, current: () => OrchestrationTrigge
     const element = target as FieldElement;
     return {
       name: (element.getAttribute('name') ?? '').slice('trigger-'.length),
-      value: fieldValue(element),
+      value: scheduleWeekdaysValue(target) ?? fieldValue(element),
       text: target.localName === 'input' || target.localName === 'textarea',
       kind: element.type,
     };

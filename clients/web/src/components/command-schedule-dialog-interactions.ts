@@ -3,6 +3,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { COMMAND_SCHEDULE_DIALOG_ID } from './command-schedule-dialog';
+import { scheduleWeekdaysValue } from './schedule-weekdays-value';
 
 export interface CommandScheduleDialogBindings {
   ownsCommand: (id: string) => boolean;
@@ -26,7 +27,7 @@ export function wireCommandScheduleDialog(root: HTMLElement, bindings: CommandSc
   scope.add(
     delegate(root, 'change', `#${COMMAND_SCHEDULE_DIALOG_ID} [name]`, (_event, target) => {
       const field = target as HTMLInputElement & { value: string | string[] };
-      if (field.name) bindings.change(field.name, field.value);
+      if (field.name) bindings.change(field.name, scheduleWeekdaysValue(target) ?? field.value);
     }),
   );
   scope.add(

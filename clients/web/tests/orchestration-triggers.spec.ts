@@ -338,16 +338,16 @@ test('HS2-SEEMXR Triggers… schedules with every recurrence field the command s
     await dialog.getByRole('radio', { name: 'Start orchestration' }).check();
     // Weekly on Monday, Wednesday and Friday, ending in March, skipping Christmas, at 06:30 UTC.
     await choose(page, dialog, 'Repeats', 'Weekly');
-    // A multiple select stays open while each pick re-renders the setup and its review answers (HS2-CJYD5A).
-    const weekdays = dialog.getByRole('combobox', { name: 'Weekdays', exact: true });
-    await weekdays.click();
-    for (const day of ['Wednesday', 'Friday']) {
-      await page.getByRole('option', { name: day, exact: true }).click();
-      await expect(weekdays).toContainText(day);
-      await expect(weekdays).toHaveAttribute('aria-expanded', 'true');
-    }
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeVisible();
+    // Weekday checkboxes: each toggles on its own, and every pick re-renders the setup with the whole set (HS2-22PBR7).
+    const weekdays = dialog.getByRole('group', { name: 'Weekdays', exact: true });
+    await weekdays.getByRole('checkbox', { name: 'Wednesday', exact: true }).click();
+    await expect(weekdays.getByRole('checkbox', { name: 'Wednesday', exact: true })).toBeChecked();
+    const friday = weekdays.getByRole('checkbox', { name: 'Friday', exact: true });
+    await friday.focus();
+    await page.keyboard.press('Space');
+    await expect(friday).toBeChecked();
+    await expect(friday).toBeFocused();
+    await expect(weekdays.getByRole('checkbox', { name: 'Monday', exact: true })).toBeChecked();
     await dialog.getByLabel('Ends On', { exact: true }).fill('2027-03-01');
     await dialog.getByLabel('Exclude Dates', { exact: true }).fill('2026-12-25');
     await dialog.getByLabel('Time (24-hour)', { exact: true }).fill('06:30');
@@ -372,7 +372,15 @@ test('HS2-SEEMXR Triggers… schedules with every recurrence field the command s
     // Edit… reads every field back into the shared controls.
     await dialog.getByRole('button', { name: 'Edit…' }).click();
     await expect(dialog.getByRole('combobox', { name: 'Repeats', exact: true })).toContainText('Weekly');
-    await expect(dialog.getByRole('combobox', { name: 'Weekdays', exact: true })).toContainText('Friday');
+    for (const [day, checked] of [
+      ['Monday', true],
+      ['Tuesday', false],
+      ['Wednesday', true],
+      ['Friday', true],
+    ] as const)
+      await expect(
+        dialog.getByRole('group', { name: 'Weekdays', exact: true }).getByRole('checkbox', { name: day, exact: true }),
+      ).toBeChecked({ checked });
     await expect(dialog.getByLabel('Ends On', { exact: true })).toHaveValue('2027-03-01');
     await expect(dialog.getByLabel('Exclude Dates', { exact: true })).toHaveValue('2026-12-25');
     // One time, then saved: nothing of the weekly rule is carried over.
