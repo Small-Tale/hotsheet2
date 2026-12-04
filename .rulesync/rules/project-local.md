@@ -53,10 +53,9 @@ rapid coalescing, focus moves, edits after save, and reload recovery.
 
 Visible changes follow the Visual QA and UI Evaluation rules below;
 `docs/manual-test-plan.md` owns manual UI checks. Use production components in
-`/ux-demo`, and extend each changed component's demo for new states. Exercise
-child actions through the shipped parent in E2E tests. Keep application logic
-in pure modules with sibling tests; no import-time listeners, timers, or
-polling. See `docs/12-code-organization-and-testing.md`.
+`/ux-demo`, and extend each changed component's demo for new states. Keep
+application logic in pure modules with sibling tests; no import-time listeners,
+timers, or polling. See `docs/12-code-organization-and-testing.md`.
 
 ## Ticket verification and push policy
 
@@ -73,11 +72,10 @@ CI gate. The workflow skill and `docs/29-affected-local-verification.md`
 own command details and risk selection.
 
 Tests use isolated homes, data directories, servers, and browser fixtures;
-build artifacts once per suite, wait for events or state rather than fixed
-delays, and keep output quiet. A flaky test needs a ticket and a retries-off
-load reproduction; quarantine markers name that ticket. Rust and TypeScript
-lint and format checks are part of the root gate, with no warnings or silent
-suppressions. See `docs/test-quarantine.md`,
+build artifacts once per suite and wait for events or state rather than fixed
+delays. A flaky test needs a ticket and a retries-off load reproduction.
+Quarantine markers name that ticket. Rust and TypeScript lint and format checks
+are part of the root gate, with no warnings or silent suppressions. See `docs/test-quarantine.md`,
 `docs/12-code-organization-and-testing.md`, and the package lint configs.
 
 Set exactly one `tier:T0`, `tier:T1`, or `tier:T2` ticket tag when declaring
@@ -163,8 +161,7 @@ from generated/imported files; their sources remain included:
 requirements; `docs/TEST-COVERAGE.md` and `docs/manual-test-plan.md` track
 coverage. Rust uses `cargo nextest run`, web tests run in `clients/web`,
 migrator tests in `migrator/`; prefer `node scripts/test-quiet.mjs`.
-Terminal sizing, merge/sync, claims, indexes, auth, migration, and shared
-guidance require T2 transition coverage.
+Terminal sizing and shared guidance require T2 transition coverage.
 
 `AGENTS.md` is generated. Edit this rule or
 `guidance/rulesync/project-selection.json`, then run
