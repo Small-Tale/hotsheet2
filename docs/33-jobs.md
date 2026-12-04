@@ -96,7 +96,7 @@ producer lease and launch identity. An owned Job whose process is gone becomes
 `lost`; a watch Job can reattach to its external operation. A lightweight
 monitor may run without a server and report through the same CLI/store path.
 Finished Jobs remain for a short, bounded recovery window, then disappear.
-Retention also caps count and feed bytes per checkout; dismissal may remove a
+Retention caps the Job count per checkout and feed bytes per Job; dismissal may remove a
 finished Job sooner. The durable trace is only the result summary on its
 spawning ticket, when one exists. Summary writes are idempotent by Job id and
 contain outcome and identifiers, not feed lines.
@@ -205,7 +205,11 @@ reads time and mints ids only through injected `Clock` and `IdSource` values.
 **Files.** `${HOTSHEET_HOME}/jobs/<checkout-id>/` holds a `.lock` file, a `revision`
 counter that grows with every change in the checkout, a `history.json` of recent
 successful durations by job key, and one `<ulid>/` directory for each Job with
-`job.json` and `feed.jsonl`. Directories are created with owner-only permissions.
+`job.json` and `feed.jsonl`. On Unix, creating a checkout directory sets the Jobs
+root and that checkout directory to mode `0700`. Each child Job directory uses
+the platform's normal creation permissions (including the Unix umask), inside
+that private parent; existing checkout directories are not chmodded on each
+access. Windows uses inherited filesystem permissions (HS2-54WH8X).
 `job.json` carries `version: 1`; any other version is rejected and never
 rewritten or removed. Feed text is stored only in `feed.jsonl`.
 
@@ -249,7 +253,7 @@ levels. The history estimate is the median of the last 16 successful durations o
 the job key and needs at least 3 of them.
 
 **Feed.** One update appends at most 256 lines of at most 4096 bytes each. A feed
-is capped at 256 KiB; reaching the cap drops the oldest entries down to half the
+is capped at 256 KiB per Job; reaching the cap drops the oldest entries down to half the
 cap. A reader behind the retained range gets one gap, then the retained entries.
 
 **Retention.** `succeeded` and `cancelled` Jobs are removed 15 minutes after they
@@ -366,7 +370,11 @@ verdict as the finished run ([32](32-notifier-plugins.md) §32.8.5, HS2-CC7TCB).
 
 **Provider access.** The monitor lists the branch's push runs and the jobs of the
 run it follows, both with conditional requests, so an unchanged answer costs no
-rate limit and writes nothing. Whether a newer run's head contains the commit
+rate limit and writes nothing. It reads one page of up to 30 runs, then filters
+for the requested workflow; it does not follow pagination. Run jobs and artifacts
+also use one page, of up to 100 entries each. Older runs and later-page steps or
+artifacts therefore are not observed by that poll (HS2-54WH8X).
+Whether a newer run's head contains the commit
 comes from the provider's compare endpoint; an answer is kept for the life of the
 monitor, and one poll starts at most 5 such lookups. A commit the provider does
 not know yet waits for its run. When the compare endpoint still does not know the
@@ -494,7 +502,13 @@ and the gate is never superseded.
   workflows' jobs (`workflow/:id/job`) are the steps. Every counted workflow succeeding
   is green; any failure is red, and a cancellation is cancelled. Cancel is
   `POST workflow/:id/cancel` for the commit's unfinished counted workflows. The run
-  floor is the pipeline number.
+  floor is the pipeline number. Pipeline, workflow and job lists each read only
+  their first response page; `next_page_token` is not followed. One poll examines
+  at most three covering pipelines and reads job lists for at most four counted
+  workflows of the selected pipeline, then caps the step tree at 512 entries.
+  Pipelines and workflows beyond those bounds may be absent from the verdict or
+  step display; these are per-poll work limits, not a promise to page through the
+  rest on a later poll (HS2-54WH8X).
 - **Outcome.** Refs have GitHub's keys, with `run_attempt` 1 and `run_head_sha` the
   head that was built: the commit itself, or (HS2-56MTYN) a later head containing it.
   No artifact digest is recorded.
