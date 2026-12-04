@@ -715,6 +715,36 @@ fn hs2_5p32mr_runtime_adapter_preserves_provider_errors_and_chunked_bytes() {
             .unwrap();
         assert_eq!(updated.title, "Edited probe title");
         assert_eq!(provider.get("007").unwrap().title, updated.title);
+        // HS2-F8SSG1: the probe advertises neither feature, so these writes are refused
+        // before any request instead of reaching a plugin that might ignore them.
+        assert!(!provider.descriptor().capabilities.milestones);
+        assert!(!provider.descriptor().capabilities.due_dates);
+        for (patch, capability) in [
+            (
+                ProviderPatch {
+                    milestone: Some(Some("7K3M9P2QXA".into())),
+                    ..Default::default()
+                },
+                "milestones",
+            ),
+            (
+                ProviderPatch {
+                    due_on: Some(None),
+                    ..Default::default()
+                },
+                "due_dates",
+            ),
+        ] {
+            match provider.update("007", timestamp.clone(), patch) {
+                Err(ProviderError::Unsupported {
+                    capability: got, ..
+                }) => {
+                    assert_eq!(got, capability);
+                }
+                other => panic!("expected Unsupported({capability}), got {other:?}"),
+            }
+        }
+        assert_eq!(provider.get("007").unwrap().title, updated.title);
         let stale = provider.update("007", timestamp.clone(), edit).unwrap_err();
         assert!(stale.is_changed_since_read());
         assert!(provider.get("wrong-scope").is_err());

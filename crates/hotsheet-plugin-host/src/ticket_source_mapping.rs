@@ -88,6 +88,13 @@ pub fn encode_filters(query: &TicketQuery) -> Result<v1::TicketSourceFilters, Pl
         group: query.group.clone(),
         group_ids: query.group_ids.clone(),
         has_group: query.has_group,
+        milestone_ids: query
+            .milestone_ids
+            .clone()
+            .map(|values| v1::TicketSourceStrings { values }),
+        has_milestone: query.has_milestone,
+        due_before: query.due_before.clone(),
+        due_milestone_ids: query.due_milestone_ids.clone(),
         created_after: query.created_after.clone(),
         created_before: query.created_before.clone(),
         updated_after: query.updated_after.clone(),
@@ -141,6 +148,10 @@ pub fn decode_filters(filter: v1::TicketSourceFilters) -> Result<TicketQuery, Pl
         group: filter.group,
         group_ids: filter.group_ids,
         has_group: filter.has_group,
+        milestone_ids: filter.milestone_ids.map(|list| list.values),
+        has_milestone: filter.has_milestone,
+        due_before: filter.due_before,
+        due_milestone_ids: filter.due_milestone_ids,
         created_after: filter.created_after,
         created_before: filter.created_before,
         updated_after: filter.updated_after,
@@ -218,12 +229,6 @@ pub fn encode_update(
     now: &Timestamp,
     patch: &ProviderPatch,
 ) -> Result<v1::TicketSourceUpdateRequest, PluginError> {
-    // Refuse rather than silently drop fields the protocol cannot carry yet (HS2-F8SSG1).
-    if patch.milestone.is_some() || patch.due_on.is_some() {
-        return Err(PluginError::invalid_argument(
-            "ticket-source updates cannot carry a milestone or due date",
-        ));
-    }
     let started_phase = patch
         .started_phase
         .map(|phase| phase.map(enum_name).transpose())
@@ -250,6 +255,8 @@ pub fn encode_update(
         blocked_reason: encode_string_change(patch.blocked_reason.clone()),
         group: encode_string_change(patch.group.clone()),
         actor: patch.actor.as_ref().map(encode_actor).transpose()?,
+        milestone: encode_string_change(patch.milestone.clone()),
+        due_on: encode_string_change(patch.due_on.clone()),
     })
 }
 
@@ -289,9 +296,8 @@ pub fn decode_update(
             up_next: request.up_next,
             blocked_by: request.blocked_by.map(|list| list.values),
             blocked_reason: decode_string_change("blocked_reason", request.blocked_reason)?,
-            // The plugin protocol does not carry milestones or due dates yet (HS2-F8SSG1).
-            milestone: None,
-            due_on: None,
+            milestone: decode_string_change("milestone", request.milestone)?,
+            due_on: decode_string_change("due_on", request.due_on)?,
             group: decode_string_change("group", request.group)?,
             actor: request.actor.map(decode_actor).transpose()?,
         },
@@ -437,9 +443,8 @@ pub(crate) fn capabilities(description: v1::TicketSourceDescription) -> Provider
         up_next: supports("up_next"),
         close_reasons: supports("close_reasons"),
         claims: supports("claims"),
-        // Not expressible over the plugin protocol yet, so never advertised (HS2-F8SSG1).
-        milestones: false,
-        due_dates: false,
+        milestones: supports("milestones"),
+        due_dates: supports("due_dates"),
         advisory_claims: supports("advisory_claims"),
         atomic_batch: false,
         not_working_report: false,
@@ -511,9 +516,8 @@ pub fn decode_create(
             transfer,
             created_by: request.created_by.map(decode_actor).transpose()?,
             group: request.group,
-            // The plugin protocol does not carry milestones or due dates yet (HS2-F8SSG1).
-            milestone: None,
-            due_on: None,
+            milestone: request.milestone,
+            due_on: request.due_on,
         },
     ))
 }
@@ -594,7 +598,9 @@ pub(crate) fn unsupported_capability(reported: &str, requested: &'static str) ->
         "complete numeric assignee ids",
         "current credential user id",
         "dependencies",
+        "due_dates",
         "groups",
+        "milestones",
         "multiple assignees",
         "note_kind_edit",
         "note_response_link",
@@ -609,4 +615,29 @@ pub(crate) fn unsupported_capability(reported: &str, requested: &'static str) ->
         .copied()
         .find(|capability| *capability == reported)
         .unwrap_or(requested)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// HS2-F8SSG1: milestone and due-date support follow the advertised features.
+    #[test]
+    fn hs2_f8ssg1_milestone_and_due_date_capabilities_follow_features() {
+        let describe = |features: &[&str]| {
+            capabilities(v1::TicketSourceDescription {
+                connection_id: "synthetic".into(),
+                features: features.iter().map(|name| (*name).to_string()).collect(),
+                query_fields: vec![],
+            })
+        };
+        let none = describe(&[]);
+        assert!(!none.milestones && !none.due_dates);
+        let milestones = describe(&["milestones"]);
+        assert!(milestones.milestones && !milestones.due_dates);
+        let both = describe(&["milestones", "due_dates"]);
+        assert!(both.milestones && both.due_dates);
+        assert_eq!(unsupported_capability("milestones", "update"), "milestones");
+        assert_eq!(unsupported_capability("due_dates", "update"), "due_dates");
+    }
 }

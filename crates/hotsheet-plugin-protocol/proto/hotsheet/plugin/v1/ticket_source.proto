@@ -176,6 +176,10 @@ message TicketSourceTicket {
   optional string claim_started_at = 46;
   optional string legacy_number = 47;
   optional uint32 source_schema = 48;
+  // Project milestone id and the ticket's own YYYY-MM-DD due date (HS2-A820C1).
+  // Sent only by sources advertising the milestones and due_dates features.
+  optional string milestone = 49;
+  optional string due_on = 50;
 }
 
 message TicketSourceProjectRef {
@@ -336,6 +340,13 @@ message TicketSourceFilters {
   optional uint32 max_confidence = 33;
   optional string sort = 34;
   bool descending = 35;
+  // Absent leaves milestones unfiltered; a present empty list matches nothing.
+  TicketSourceStrings milestone_ids = 36;
+  optional bool has_milestone = 37;
+  // YYYY-MM-DD: a ticket's own due date is on or before it, or it belongs to
+  // one of due_milestone_ids (the reading project's milestones due by then).
+  optional string due_before = 38;
+  repeated string due_milestone_ids = 39;
 }
 
 message TicketSourceQueryRequest {
@@ -413,6 +424,8 @@ message TicketSourceSummary {
   uint64 verified = 10;
   uint64 completed_today = 11;
   repeated uint64 completion_trend = 12;
+  // Of active, live claims held on another host (HS2-J5HH6J).
+  uint64 remote_active = 13;
 }
 
 message TicketSourceMutation {
@@ -434,6 +447,8 @@ message TicketSourceCreateRequest {
   TicketSourceTransfer transfer = 11;
   TicketSourceActor created_by = 12;
   optional string group = 13;
+  optional string milestone = 14;
+  optional string due_on = 15;
 }
 
 // An absent change leaves the field unchanged. A present change selects set or
@@ -473,6 +488,8 @@ message TicketSourceUpdateRequest {
   TicketSourceStringChange blocked_reason = 13;
   TicketSourceStringChange group = 14;
   TicketSourceActor actor = 15;
+  TicketSourceStringChange milestone = 16;
+  TicketSourceStringChange due_on = 17;
 }
 
 // Advertised as update_timing. An accepted update reports both its returned

@@ -297,6 +297,17 @@ and `clear` removes it. Watch and page cursors and concurrency tokens are opaque
 The webhook request preserves the exact body and repeated header values for
 provider verification. Decode errors for these typed payloads omit input values.
 
+Milestones and due dates (HS2-F8SSG1, [38 Milestones](38-milestones.md)) follow the
+same rules. Tickets, create drafts and update patches carry an optional milestone id
+and a `YYYY-MM-DD` `due_on`. The query filters carry `milestone_ids`, `has_milestone`,
+`due_before` and `due_milestone_ids`; an absent `milestone_ids` leaves milestones
+unfiltered, while a present empty list matches nothing. A source advertises the
+`milestones` and `due_dates` features to accept these writes. The host refuses such a
+write to a package without the feature before any request, because an older package
+would ignore the unknown protobuf fields. The first-party GitHub, GitLab and Jira
+packages advertise neither, matching the built-in providers. `Summary` also reports
+`remote_active`, the active tickets whose live claim is held on another host.
+
 Configuration replaces in-memory settings and resolved credentials for one
 connection. For a watch, send the last applied event's opaque cursor after a
 disconnect. Attachment chunks carry their byte offsets. Both streams end with

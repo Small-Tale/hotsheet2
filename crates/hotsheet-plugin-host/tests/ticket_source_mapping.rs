@@ -53,6 +53,12 @@ fn hs2_5p32mr_core_query_retains_filters_and_cross_source_ordering() {
             group: Some("synthetic".into()),
             group_ids: vec!["synthetic-id".into()],
             has_group: Some(true),
+            milestone_ids: Some(v1::TicketSourceStrings {
+                values: vec!["7K3M9P2QXA".into()],
+            }),
+            has_milestone: Some(false),
+            due_before: Some("2026-06-30".into()),
+            due_milestone_ids: vec!["4N8R2T6VWX".into()],
             created_after: Some("2026-01-01T00:00:00Z".into()),
             created_before: Some("2026-02-01T00:00:00Z".into()),
             updated_after: Some("2026-02-02T00:00:00Z".into()),
@@ -90,6 +96,10 @@ fn hs2_5p32mr_core_query_retains_filters_and_cross_source_ordering() {
         assert_eq!(query.status, Some(Status::Started));
         assert_eq!(query.collection, Some(TicketCollection::Queue));
         assert_eq!(query.sort, SortKey::Confidence);
+        assert_eq!(query.milestone_ids, Some(vec!["7K3M9P2QXA".to_string()]));
+        assert_eq!(query.has_milestone, Some(false));
+        assert_eq!(query.due_before.as_deref(), Some("2026-06-30"));
+        assert_eq!(query.due_milestone_ids, vec!["4N8R2T6VWX".to_string()]);
         let cursor = query.after_key.as_ref().unwrap();
         assert_eq!(cursor.connection_id, "current-connection");
         assert_eq!(cursor.key.qualified_id, "previous-connection:007:beta");
@@ -121,8 +131,8 @@ fn hs2_5p32mr_core_patch_retains_clears_empty_fields_and_attribution() {
         blocked_by: Some(vec!["dependency".into()]),
         blocked_reason: Some(Some(String::new())),
         group: Some(None),
-        milestone: None,
-        due_on: None,
+        milestone: Some(Some("7K3M9P2QXA".into())),
+        due_on: Some(None),
         actor: Some(NoteActor {
             role: AttachmentActorRole::Ai,
             id: Some("synthetic-actor".into()),
@@ -195,6 +205,8 @@ fn hs2_5p32mr_ticket_projection_preserves_external_markers_and_media() {
         transferred_from: Some("historic unqualified provenance".into()),
         claim_started_at: Some("2026-05-01T04:00:01Z".into()),
         source_schema: Some(2),
+        milestone: Some("7K3M9P2QXA".into()),
+        due_on: Some("2026-06-30".into()),
         notes: vec![v1::TicketSourceNote {
             id: "synthetic-note".into(),
             kind: "feedback_needed".into(),
@@ -253,6 +265,8 @@ fn hs2_5p32mr_ticket_projection_preserves_external_markers_and_media() {
             ticket.transferred_from.as_deref(),
             Some("historic unqualified provenance")
         );
+        assert_eq!(ticket.milestone.as_deref(), Some("7K3M9P2QXA"));
+        assert_eq!(ticket.due_on.as_deref(), Some("2026-06-30"));
         assert!(ticket.pending_operation_ids.is_empty());
         assert!(ticket.auto_context.is_empty());
         assert_eq!(encode_ticket(ticket).unwrap(), response);
@@ -288,6 +302,8 @@ fn hs2_5p32mr_provider_mutation_inputs_keep_idempotency_and_note_presence() {
                 native_id: "001".into(),
             }),
         }),
+        milestone: Some("7K3M9P2QXA".into()),
+        due_on: Some("2026-06-30".into()),
         ..Default::default()
     };
     let append = v1::TicketSourceAddNoteRequest {
@@ -325,6 +341,8 @@ fn hs2_5p32mr_provider_mutation_inputs_keep_idempotency_and_note_presence() {
         let provenance = draft.transfer.unwrap();
         assert_eq!(provenance.operation_id, "transfer-007");
         assert_eq!(provenance.source.qualified(), "source-connection:001");
+        assert_eq!(draft.milestone.as_deref(), Some("7K3M9P2QXA"));
+        assert_eq!(draft.due_on.as_deref(), Some("2026-06-30"));
 
         let (context, kind, note, text) = decode_add_note(
             method::ADD_NOTE
@@ -351,5 +369,69 @@ fn hs2_5p32mr_provider_mutation_inputs_keep_idempotency_and_note_presence() {
         assert_eq!(edited.confidence, Some(None));
         assert_eq!(edited.response_to, Some(None));
         assert!(edited.allow_feedback_prompt_edit);
+    }
+}
+
+/// HS2-F8SSG1: milestone filters keep presence across both transports. An absent list
+/// leaves milestones unfiltered, while a present empty list matches nothing; patches
+/// keep set, clear and leave distinct for both fields.
+#[test]
+fn hs2_f8ssg1_milestone_filters_and_changes_keep_presence() {
+    use hotsheet_ticketing::TicketQuery;
+
+    for milestone_ids in [None, Some(vec![]), Some(vec!["7K3M9P2QXA".to_string()])] {
+        let query = TicketQuery {
+            milestone_ids: milestone_ids.clone(),
+            ..Default::default()
+        };
+        let request = encode_query("synthetic-connection", &query).unwrap();
+        for transport in TRANSPORTS {
+            let wire = Payload::encode(transport, &request);
+            let decoded = decode_query(method::QUERY.decode_request(&wire).unwrap()).unwrap();
+            assert_eq!(decoded.milestone_ids, milestone_ids);
+            assert_eq!(decoded.has_milestone, None);
+            assert_eq!(decoded.due_before, None);
+            assert!(decoded.due_milestone_ids.is_empty());
+        }
+    }
+
+    let ticket = v1::TicketSourceRef {
+        connection_id: "synthetic-connection".into(),
+        native_id: "007".into(),
+    };
+    let now = Timestamp::new("2026-04-28T16:00:00Z");
+    for (milestone, due_on) in [
+        (None, None),
+        (Some(None), Some(Some("2026-06-30".to_string()))),
+        (Some(Some("7K3M9P2QXA".to_string())), Some(None)),
+    ] {
+        let patch = ProviderPatch {
+            milestone,
+            due_on,
+            ..Default::default()
+        };
+        let request = encode_update(ticket.clone(), &now, &patch).unwrap();
+        for transport in TRANSPORTS {
+            let wire = Payload::encode(transport, &request);
+            let (_, _, decoded) =
+                decode_update(method::UPDATE.decode_request(&wire).unwrap()).unwrap();
+            assert_eq!(decoded, patch);
+        }
+    }
+}
+
+/// HS2-F8SSG1: a summary carries its remote-host activity count in both transports.
+#[test]
+fn hs2_f8ssg1_summary_carries_remote_activity() {
+    for transport in TRANSPORTS {
+        let summary = v1::TicketSourceSummary {
+            active: 4,
+            remote_active: 3,
+            ..Default::default()
+        };
+        let decoded = Payload::encode(transport, &summary)
+            .decode::<v1::TicketSourceSummary>()
+            .unwrap();
+        assert_eq!((decoded.active, decoded.remote_active), (4, 3));
     }
 }

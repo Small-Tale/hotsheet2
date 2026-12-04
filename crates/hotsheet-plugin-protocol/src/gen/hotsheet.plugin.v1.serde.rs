@@ -6241,6 +6241,12 @@ impl serde::Serialize for TicketSourceCreateRequest {
         if self.group.is_some() {
             len += 1;
         }
+        if self.milestone.is_some() {
+            len += 1;
+        }
+        if self.due_on.is_some() {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceCreateRequest", len)?;
         if !self.connection_id.is_empty() {
             struct_ser.serialize_field("connectionId", &self.connection_id)?;
@@ -6281,6 +6287,12 @@ impl serde::Serialize for TicketSourceCreateRequest {
         if let Some(v) = self.group.as_ref() {
             struct_ser.serialize_field("group", v)?;
         }
+        if let Some(v) = self.milestone.as_ref() {
+            struct_ser.serialize_field("milestone", v)?;
+        }
+        if let Some(v) = self.due_on.as_ref() {
+            struct_ser.serialize_field("dueOn", v)?;
+        }
         struct_ser.end()
     }
 }
@@ -6307,6 +6319,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
             "created_by",
             "createdBy",
             "group",
+            "milestone",
+            "due_on",
+            "dueOn",
         ];
 
         enum GeneratedField {
@@ -6323,6 +6338,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
             Transfer,
             CreatedBy,
             Group,
+            Milestone,
+            DueOn,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -6356,6 +6373,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
                             "transfer" => Ok(GeneratedField::Transfer),
                             "createdBy" | "created_by" => Ok(GeneratedField::CreatedBy),
                             "group" => Ok(GeneratedField::Group),
+                            "milestone" => Ok(GeneratedField::Milestone),
+                            "dueOn" | "due_on" => Ok(GeneratedField::DueOn),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -6388,6 +6407,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
                 let mut transfer__ = None;
                 let mut created_by__ = None;
                 let mut group__ = None;
+                let mut milestone__ = None;
+                let mut due_on__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::ConnectionId => {
@@ -6468,6 +6489,18 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
                             }
                             group__ = map_.next_value()?;
                         }
+                        GeneratedField::Milestone => {
+                            if milestone__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("milestone"));
+                            }
+                            milestone__ = map_.next_value()?;
+                        }
+                        GeneratedField::DueOn => {
+                            if due_on__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("dueOn"));
+                            }
+                            due_on__ = map_.next_value()?;
+                        }
                     }
                 }
                 Ok(TicketSourceCreateRequest {
@@ -6484,6 +6517,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
                     transfer: transfer__,
                     created_by: created_by__,
                     group: group__,
+                    milestone: milestone__,
+                    due_on: due_on__,
                 })
             }
         }
@@ -7699,6 +7734,18 @@ impl serde::Serialize for TicketSourceFilters {
         if self.descending {
             len += 1;
         }
+        if self.milestone_ids.is_some() {
+            len += 1;
+        }
+        if self.has_milestone.is_some() {
+            len += 1;
+        }
+        if self.due_before.is_some() {
+            len += 1;
+        }
+        if !self.due_milestone_ids.is_empty() {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceFilters", len)?;
         if let Some(v) = self.status.as_ref() {
             struct_ser.serialize_field("status", v)?;
@@ -7805,6 +7852,18 @@ impl serde::Serialize for TicketSourceFilters {
         if self.descending {
             struct_ser.serialize_field("descending", &self.descending)?;
         }
+        if let Some(v) = self.milestone_ids.as_ref() {
+            struct_ser.serialize_field("milestoneIds", v)?;
+        }
+        if let Some(v) = self.has_milestone.as_ref() {
+            struct_ser.serialize_field("hasMilestone", v)?;
+        }
+        if let Some(v) = self.due_before.as_ref() {
+            struct_ser.serialize_field("dueBefore", v)?;
+        }
+        if !self.due_milestone_ids.is_empty() {
+            struct_ser.serialize_field("dueMilestoneIds", &self.due_milestone_ids)?;
+        }
         struct_ser.end()
     }
 }
@@ -7871,6 +7930,14 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
             "maxConfidence",
             "sort",
             "descending",
+            "milestone_ids",
+            "milestoneIds",
+            "has_milestone",
+            "hasMilestone",
+            "due_before",
+            "dueBefore",
+            "due_milestone_ids",
+            "dueMilestoneIds",
         ];
 
         enum GeneratedField {
@@ -7909,6 +7976,10 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
             MaxConfidence,
             Sort,
             Descending,
+            MilestoneIds,
+            HasMilestone,
+            DueBefore,
+            DueMilestoneIds,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -7964,6 +8035,10 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
                             "maxConfidence" | "max_confidence" => Ok(GeneratedField::MaxConfidence),
                             "sort" => Ok(GeneratedField::Sort),
                             "descending" => Ok(GeneratedField::Descending),
+                            "milestoneIds" | "milestone_ids" => Ok(GeneratedField::MilestoneIds),
+                            "hasMilestone" | "has_milestone" => Ok(GeneratedField::HasMilestone),
+                            "dueBefore" | "due_before" => Ok(GeneratedField::DueBefore),
+                            "dueMilestoneIds" | "due_milestone_ids" => Ok(GeneratedField::DueMilestoneIds),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -8018,6 +8093,10 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
                 let mut max_confidence__ = None;
                 let mut sort__ = None;
                 let mut descending__ = None;
+                let mut milestone_ids__ = None;
+                let mut has_milestone__ = None;
+                let mut due_before__ = None;
+                let mut due_milestone_ids__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Status => {
@@ -8234,6 +8313,30 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
                             }
                             descending__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::MilestoneIds => {
+                            if milestone_ids__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("milestoneIds"));
+                            }
+                            milestone_ids__ = map_.next_value()?;
+                        }
+                        GeneratedField::HasMilestone => {
+                            if has_milestone__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("hasMilestone"));
+                            }
+                            has_milestone__ = map_.next_value()?;
+                        }
+                        GeneratedField::DueBefore => {
+                            if due_before__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("dueBefore"));
+                            }
+                            due_before__ = map_.next_value()?;
+                        }
+                        GeneratedField::DueMilestoneIds => {
+                            if due_milestone_ids__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("dueMilestoneIds"));
+                            }
+                            due_milestone_ids__ = Some(map_.next_value()?);
+                        }
                     }
                 }
                 Ok(TicketSourceFilters {
@@ -8272,6 +8375,10 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
                     max_confidence: max_confidence__,
                     sort: sort__,
                     descending: descending__.unwrap_or_default(),
+                    milestone_ids: milestone_ids__,
+                    has_milestone: has_milestone__,
+                    due_before: due_before__,
+                    due_milestone_ids: due_milestone_ids__.unwrap_or_default(),
                 })
             }
         }
@@ -12969,6 +13076,9 @@ impl serde::Serialize for TicketSourceSummary {
         if !self.completion_trend.is_empty() {
             len += 1;
         }
+        if self.remote_active != 0 {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceSummary", len)?;
         if self.total != 0 {
             struct_ser.serialize_field("total", ToString::to_string(&self.total).as_str())?;
@@ -13006,6 +13116,9 @@ impl serde::Serialize for TicketSourceSummary {
         if !self.completion_trend.is_empty() {
             struct_ser.serialize_field("completionTrend", &self.completion_trend.iter().map(ToString::to_string).collect::<Vec<_>>())?;
         }
+        if self.remote_active != 0 {
+            struct_ser.serialize_field("remoteActive", ToString::to_string(&self.remote_active).as_str())?;
+        }
         struct_ser.end()
     }
 }
@@ -13030,6 +13143,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
             "completedToday",
             "completion_trend",
             "completionTrend",
+            "remote_active",
+            "remoteActive",
         ];
 
         enum GeneratedField {
@@ -13045,6 +13160,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
             Verified,
             CompletedToday,
             CompletionTrend,
+            RemoteActive,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -13077,6 +13193,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
                             "verified" => Ok(GeneratedField::Verified),
                             "completedToday" | "completed_today" => Ok(GeneratedField::CompletedToday),
                             "completionTrend" | "completion_trend" => Ok(GeneratedField::CompletionTrend),
+                            "remoteActive" | "remote_active" => Ok(GeneratedField::RemoteActive),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -13108,6 +13225,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
                 let mut verified__ = None;
                 let mut completed_today__ = None;
                 let mut completion_trend__ = None;
+                let mut remote_active__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Total => {
@@ -13207,6 +13325,14 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
                                     .into_iter().map(|x| x.0).collect())
                             ;
                         }
+                        GeneratedField::RemoteActive => {
+                            if remote_active__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("remoteActive"));
+                            }
+                            remote_active__ =
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
                     }
                 }
                 Ok(TicketSourceSummary {
@@ -13222,6 +13348,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
                     verified: verified__.unwrap_or_default(),
                     completed_today: completed_today__.unwrap_or_default(),
                     completion_trend: completion_trend__.unwrap_or_default(),
+                    remote_active: remote_active__.unwrap_or_default(),
                 })
             }
         }
@@ -13499,6 +13626,12 @@ impl serde::Serialize for TicketSourceTicket {
         if self.source_schema.is_some() {
             len += 1;
         }
+        if self.milestone.is_some() {
+            len += 1;
+        }
+        if self.due_on.is_some() {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceTicket", len)?;
         if let Some(v) = self.ticket.as_ref() {
             struct_ser.serialize_field("ticket", v)?;
@@ -13641,6 +13774,12 @@ impl serde::Serialize for TicketSourceTicket {
         if let Some(v) = self.source_schema.as_ref() {
             struct_ser.serialize_field("sourceSchema", v)?;
         }
+        if let Some(v) = self.milestone.as_ref() {
+            struct_ser.serialize_field("milestone", v)?;
+        }
+        if let Some(v) = self.due_on.as_ref() {
+            struct_ser.serialize_field("dueOn", v)?;
+        }
         struct_ser.end()
     }
 }
@@ -13730,6 +13869,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
             "legacyNumber",
             "source_schema",
             "sourceSchema",
+            "milestone",
+            "due_on",
+            "dueOn",
         ];
 
         enum GeneratedField {
@@ -13780,6 +13922,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
             ClaimStartedAt,
             LegacyNumber,
             SourceSchema,
+            Milestone,
+            DueOn,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -13847,6 +13991,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                             "claimStartedAt" | "claim_started_at" => Ok(GeneratedField::ClaimStartedAt),
                             "legacyNumber" | "legacy_number" => Ok(GeneratedField::LegacyNumber),
                             "sourceSchema" | "source_schema" => Ok(GeneratedField::SourceSchema),
+                            "milestone" => Ok(GeneratedField::Milestone),
+                            "dueOn" | "due_on" => Ok(GeneratedField::DueOn),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -13913,6 +14059,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                 let mut claim_started_at__ = None;
                 let mut legacy_number__ = None;
                 let mut source_schema__ = None;
+                let mut milestone__ = None;
+                let mut due_on__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Ticket => {
@@ -14205,6 +14353,18 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                                 map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
                             ;
                         }
+                        GeneratedField::Milestone => {
+                            if milestone__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("milestone"));
+                            }
+                            milestone__ = map_.next_value()?;
+                        }
+                        GeneratedField::DueOn => {
+                            if due_on__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("dueOn"));
+                            }
+                            due_on__ = map_.next_value()?;
+                        }
                     }
                 }
                 Ok(TicketSourceTicket {
@@ -14255,6 +14415,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                     claim_started_at: claim_started_at__,
                     legacy_number: legacy_number__,
                     source_schema: source_schema__,
+                    milestone: milestone__,
+                    due_on: due_on__,
                 })
             }
         }
@@ -14609,6 +14771,12 @@ impl serde::Serialize for TicketSourceUpdateRequest {
         if self.actor.is_some() {
             len += 1;
         }
+        if self.milestone.is_some() {
+            len += 1;
+        }
+        if self.due_on.is_some() {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("hotsheet.plugin.v1.TicketSourceUpdateRequest", len)?;
         if let Some(v) = self.ticket.as_ref() {
             struct_ser.serialize_field("ticket", v)?;
@@ -14655,6 +14823,12 @@ impl serde::Serialize for TicketSourceUpdateRequest {
         if let Some(v) = self.actor.as_ref() {
             struct_ser.serialize_field("actor", v)?;
         }
+        if let Some(v) = self.milestone.as_ref() {
+            struct_ser.serialize_field("milestone", v)?;
+        }
+        if let Some(v) = self.due_on.as_ref() {
+            struct_ser.serialize_field("dueOn", v)?;
+        }
         struct_ser.end()
     }
 }
@@ -14684,6 +14858,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
             "blockedReason",
             "group",
             "actor",
+            "milestone",
+            "due_on",
+            "dueOn",
         ];
 
         enum GeneratedField {
@@ -14702,6 +14879,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
             BlockedReason,
             Group,
             Actor,
+            Milestone,
+            DueOn,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -14737,6 +14916,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
                             "blockedReason" | "blocked_reason" => Ok(GeneratedField::BlockedReason),
                             "group" => Ok(GeneratedField::Group),
                             "actor" => Ok(GeneratedField::Actor),
+                            "milestone" => Ok(GeneratedField::Milestone),
+                            "dueOn" | "due_on" => Ok(GeneratedField::DueOn),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -14771,6 +14952,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
                 let mut blocked_reason__ = None;
                 let mut group__ = None;
                 let mut actor__ = None;
+                let mut milestone__ = None;
+                let mut due_on__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Ticket => {
@@ -14863,6 +15046,18 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
                             }
                             actor__ = map_.next_value()?;
                         }
+                        GeneratedField::Milestone => {
+                            if milestone__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("milestone"));
+                            }
+                            milestone__ = map_.next_value()?;
+                        }
+                        GeneratedField::DueOn => {
+                            if due_on__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("dueOn"));
+                            }
+                            due_on__ = map_.next_value()?;
+                        }
                     }
                 }
                 Ok(TicketSourceUpdateRequest {
@@ -14881,6 +15076,8 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
                     blocked_reason: blocked_reason__,
                     group: group__,
                     actor: actor__,
+                    milestone: milestone__,
+                    due_on: due_on__,
                 })
             }
         }

@@ -42,6 +42,7 @@ impl TicketSourceDispatcher {
             verified: result.verified,
             completed_today: result.completed_today,
             completion_trend: result.completion_trend,
+            remote_active: result.remote_active,
         })
     }
 

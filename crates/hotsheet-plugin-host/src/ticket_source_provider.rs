@@ -180,6 +180,23 @@ impl RuntimeTicketProvider {
         Ok(provider)
     }
 
+    /// A plugin built before the milestone fields would ignore them as unknown protobuf
+    /// fields, so a write it has not advertised is refused here, never dropped (HS2-F8SSG1).
+    fn refuse_unadvertised(&self, milestone: bool, due_on: bool) -> Result<(), ProviderError> {
+        let capabilities = &self.descriptor.capabilities;
+        let capability = if milestone && !capabilities.milestones {
+            "milestones"
+        } else if due_on && !capabilities.due_dates {
+            "due_dates"
+        } else {
+            return Ok(());
+        };
+        Err(ProviderError::Unsupported {
+            connection_id: self.connection_id().to_owned(),
+            capability,
+        })
+    }
+
     pub fn streams_query(&self) -> bool {
         self.streams_query
     }
@@ -578,8 +595,7 @@ impl TicketProvider for RuntimeTicketProvider {
             verified: reply.verified,
             completed_today: reply.completed_today,
             completion_trend: reply.completion_trend,
-            // The summary reply has no remote-host activity count yet (HS2-F8SSG1).
-            remote_active: 0,
+            remote_active: reply.remote_active,
         })
     }
 
@@ -660,6 +676,7 @@ impl TicketProvider for RuntimeTicketProvider {
         ctx: MutationContext,
         draft: ProviderDraft,
     ) -> Result<ApiTicket, ProviderError> {
+        self.refuse_unadvertised(draft.milestone.is_some(), draft.due_on.is_some())?;
         let map_error = |error| self.error("", "create", error);
         let request = v1::TicketSourceCreateRequest {
             connection_id: self.connection_id().to_owned(),
@@ -686,6 +703,8 @@ impl TicketProvider for RuntimeTicketProvider {
                 .transpose()
                 .map_err(map_error)?,
             group: draft.group,
+            milestone: draft.milestone,
+            due_on: draft.due_on,
         };
         self.call_ticket(&method::CREATE, &request, "", "create")
     }
@@ -696,6 +715,7 @@ impl TicketProvider for RuntimeTicketProvider {
         now: Timestamp,
         patch: ProviderPatch,
     ) -> Result<ApiTicket, ProviderError> {
+        self.refuse_unadvertised(patch.milestone.is_some(), patch.due_on.is_some())?;
         let request = encode_update(self.reference(native_id), &now, &patch)
             .map_err(|error| self.error(native_id, "update", error))?;
         self.call_ticket(&method::UPDATE, &request, native_id, "update")
@@ -712,6 +732,7 @@ impl TicketProvider for RuntimeTicketProvider {
                 .update(native_id, now, patch)
                 .map(|ticket| (ticket, ProviderMutationTiming::default()));
         }
+        self.refuse_unadvertised(patch.milestone.is_some(), patch.due_on.is_some())?;
         let map_error = |error| self.error(native_id, "update", error);
         let request = encode_update(self.reference(native_id), &now, &patch).map_err(map_error)?;
         let reply = self.call(&method::UPDATE_TIMED, &request, native_id, "update")?;

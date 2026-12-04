@@ -392,6 +392,12 @@ pub struct TicketSourceTicket {
     pub legacy_number: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(uint32, optional, tag = "48")]
     pub source_schema: ::core::option::Option<u32>,
+    /// Project milestone id and the ticket's own YYYY-MM-DD due date (HS2-A820C1).
+    /// Sent only by sources advertising the milestones and due_dates features.
+    #[prost(string, optional, tag = "49")]
+    pub milestone: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "50")]
+    pub due_on: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TicketSourceProjectRef {
@@ -670,6 +676,17 @@ pub struct TicketSourceFilters {
     pub sort: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(bool, tag = "35")]
     pub descending: bool,
+    /// Absent leaves milestones unfiltered; a present empty list matches nothing.
+    #[prost(message, optional, tag = "36")]
+    pub milestone_ids: ::core::option::Option<TicketSourceStrings>,
+    #[prost(bool, optional, tag = "37")]
+    pub has_milestone: ::core::option::Option<bool>,
+    /// YYYY-MM-DD: a ticket's own due date is on or before it, or it belongs to
+    /// one of due_milestone_ids (the reading project's milestones due by then).
+    #[prost(string, optional, tag = "38")]
+    pub due_before: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "39")]
+    pub due_milestone_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TicketSourceQueryRequest {
@@ -791,6 +808,9 @@ pub struct TicketSourceSummary {
     pub completed_today: u64,
     #[prost(uint64, repeated, tag = "12")]
     pub completion_trend: ::prost::alloc::vec::Vec<u64>,
+    /// Of active, live claims held on another host (HS2-J5HH6J).
+    #[prost(uint64, tag = "13")]
+    pub remote_active: u64,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TicketSourceMutation {
@@ -828,6 +848,10 @@ pub struct TicketSourceCreateRequest {
     pub created_by: ::core::option::Option<TicketSourceActor>,
     #[prost(string, optional, tag = "13")]
     pub group: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "14")]
+    pub milestone: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "15")]
+    pub due_on: ::core::option::Option<::prost::alloc::string::String>,
 }
 /// An absent change leaves the field unchanged. A present change selects set or
 /// clear explicitly. In particular set("") is distinct from clear.
@@ -899,6 +923,10 @@ pub struct TicketSourceUpdateRequest {
     pub group: ::core::option::Option<TicketSourceStringChange>,
     #[prost(message, optional, tag = "15")]
     pub actor: ::core::option::Option<TicketSourceActor>,
+    #[prost(message, optional, tag = "16")]
+    pub milestone: ::core::option::Option<TicketSourceStringChange>,
+    #[prost(message, optional, tag = "17")]
+    pub due_on: ::core::option::Option<TicketSourceStringChange>,
 }
 /// Advertised as update_timing. An accepted update reports both its returned
 /// ticket and the durations measured by the provider.

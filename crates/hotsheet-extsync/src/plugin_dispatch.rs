@@ -428,6 +428,8 @@ fn supported_features(caps: &ProviderCapabilities) -> Vec<String> {
         up_next,
         close_reasons,
         claims,
+        milestones,
+        due_dates,
         advisory_claims,
         note_confidence,
         offline_mutation,

@@ -93,6 +93,8 @@ pub fn encode_ticket(ticket: ApiTicket) -> Result<v1::TicketSourceTicket, Plugin
             .collect::<Result<_, _>>()?,
         legacy_number: ticket.legacy_number,
         source_schema: Some(ticket.schema),
+        milestone: ticket.milestone,
+        due_on: ticket.due_on,
     })
 }
 
@@ -145,9 +147,8 @@ pub fn decode_ticket(
         follow_up_link_error: None,
         blocked_reason: ticket.blocked_reason,
         group: ticket.group,
-        // The plugin protocol does not carry milestones or due dates yet (HS2-F8SSG1).
-        milestone: None,
-        due_on: None,
+        milestone: ticket.milestone,
+        due_on: ticket.due_on,
         created_at: ticket.created_at,
         created_by: ticket.created_by.map(decode_actor).transpose()?,
         updated_at: ticket.updated_at,
