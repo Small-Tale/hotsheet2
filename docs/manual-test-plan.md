@@ -2251,3 +2251,15 @@ Repeat in the reader at wide, medium and narrow widths, then return to wide, in
 both color schemes. A long feed must not enlarge the fixed header. Dismiss the last
 Job and confirm the header link and summary indicator disappear. Check an unrelated
 ticket and an equal native id on another connection: neither inherits the Job.
+
+## Workers System Jobs (HS2-3Y8HQF)
+
+Mount local and remote synthetic projects and open Workers. Confirm one named
+System column per host, including when no workers exist. Two checkouts on one host
+share a column with project-name sections. Expand identically named Jobs on two
+hosts; progress, output and cancellation/dismissal must affect only the chosen
+host. Confirm loading/error/empty states, closing and reopening projects, and
+stream reconnection without periodic Jobs reads. Inspect wide, medium and narrow
+columns, horizontal phone paging, return to wide, and both color schemes. Keyboard
+focus and action buttons must remain reachable in the column scroller. Worker
+ticket selection and coverage information must still work beside System columns.

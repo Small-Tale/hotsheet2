@@ -266,7 +266,8 @@ watches (HS2-TF6AZT), idle hosting-side liveness/loss/retention deadlines
 (HS2-MY5648), maintenance-safe private producer staging (HS2-2PZ38N), and
 event-driven expandable Jobs above List tickets and Started-column tickets
 (HS2-JR20NM), and qualified linked Job indicators and ticket-header links into shared
-scrolling Job details (HS2-4VK4BN). Specialized producers, Workers System columns,
+scrolling Job details (HS2-4VK4BN), plus one named Workers System column per mounted host (HS2-3Y8HQF).
+Specialized producers,
 ticket result summaries and notifications remain follow-ups.
 
 **Development strategies:** [34-development-strategies.md](34-development-strategies.md)

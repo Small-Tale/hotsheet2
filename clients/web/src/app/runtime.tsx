@@ -348,6 +348,7 @@ import {
   TRASH_CLEANUP_DAYS_KEY,
 } from '../setting-scopes';
 import { createSidebarHostCpu, createSidebarHostFeed } from '../sidebar-host-cpu';
+import { systemJobColumns } from '../system-jobs';
 import { interleaveByRank } from '../tab-order';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import {
@@ -5374,10 +5375,14 @@ export async function startHotSheetWebClient() {
       pageVisible.value &&
       (viewMode.value === 'list' ||
         viewMode.value === 'board' ||
+        viewMode.value === 'workers' ||
         Boolean(selectedTicket.value) ||
         readerOpen.value ||
         linkedReaderStack.value.length > 0) &&
-      [selectedProjectId.value, ...linkedReaderStack.value.map((frame) => frame.projectId)].some((id) =>
+      (viewMode.value === 'workers'
+        ? projects.value.map((item) => item.id)
+        : [selectedProjectId.value, ...linkedReaderStack.value.map((frame) => frame.projectId)]
+      ).some((id) =>
         jobs.resources.value[id]?.state.value.page?.jobs.some((job) => job.eta && job.liveness !== 'finished'),
       ),
     () => {
@@ -7379,6 +7384,14 @@ export async function startHotSheetWebClient() {
       closedExpanded: milestoneWorkspace.closedExpanded.value,
       contextMenu: milestoneWorkspace.contextMenu.value,
     }),
+    systemJobs: () => {
+      void jobsClock.value;
+      return systemJobColumns(
+        projects.value,
+        Object.fromEntries(Object.entries(jobs.resources.value).map(([id, resource]) => [id, resource?.state.value])),
+        (id) => serverClocks.now(id),
+      );
+    },
     jobs: () => {
       const projectId = selectedProjectId.value;
       const resource = jobs.resources.value[projectId];
