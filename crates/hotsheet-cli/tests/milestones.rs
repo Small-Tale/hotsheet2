@@ -145,6 +145,52 @@ fn created_id(stdout: &str) -> String {
 }
 
 #[test]
+fn hs2_p6y5bn_cli_settings_repeat_without_a_ticket_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let root = dir.path().join("project");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    let checkout =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
+            .register(&root, Some("source-free"), None, vec![])
+            .unwrap();
+    let registry = hotsheet_ticketing::milestones::MilestoneRegistry::for_checkout(&root);
+    let alpha = registry.create("Alpha", None, None).unwrap();
+    let beta = registry.create("Beta", None, None).unwrap();
+    let settings = |args: &[&str]| -> serde_json::Value {
+        let run = Command::new(workspace_bin::path("hotsheet-cli"))
+            .current_dir(&root)
+            .env("HOTSHEET_HOME", &home)
+            .env_remove("HOTSHEET_STORE")
+            .args(["milestone", "settings", "--project", &checkout.id])
+            .args(args)
+            .assert()
+            .success();
+        serde_json::from_slice(&run.get_output().stdout).unwrap()
+    };
+    assert_eq!(settings(&[])["milestones"][0]["id"], alpha.id);
+    let pinned = settings(&["pin", "Beta"]);
+    assert_eq!(pinned["pinned_ids"], serde_json::json!([beta.id]));
+    assert_eq!(settings(&["pin", &beta.id]), pinned);
+    let moved = settings(&["move", "Beta", "Alpha", "--placement", "before"]);
+    assert_eq!(moved["milestones"][0]["id"], beta.id);
+    assert_eq!(
+        settings(&["move", &beta.id, &alpha.id, "--placement", "before"]),
+        moved
+    );
+    assert_eq!(settings(&[]), moved);
+    assert_eq!(
+        settings(&["unpin", "Beta"])["pinned_ids"],
+        serde_json::json!([])
+    );
+    assert_eq!(
+        settings(&["unpin", "Beta"])["pinned_ids"],
+        serde_json::json!([])
+    );
+}
+
+#[test]
 fn hs2_9pyncn_cli_create_edit_close_reopen_commit_each_write_and_skip_repeats() {
     let p = project();
     assert_eq!(

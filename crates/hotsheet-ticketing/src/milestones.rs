@@ -25,6 +25,12 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod settings;
+pub use settings::{
+    MilestoneOrderMove, MilestoneOrderPlacement, MilestonePreferences, MilestoneSettingsRow,
+    MilestoneSettingsSnapshot,
+};
+
 use serde::Serialize;
 use serde_json::{Map, Value};
 

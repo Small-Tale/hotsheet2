@@ -14,15 +14,15 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use hotsheet_ticketing::FsStore;
 use hotsheet_ticketing::milestone_project::{
     self as project, MemberOutcome, MilestoneSummary, MilestoneWriteResult, ProjectMembers,
     RollupClock,
 };
 use hotsheet_ticketing::milestones::{
-    CloseReason, Milestone, MilestoneEdit, MilestoneError, MilestoneRegistry, MilestoneState,
-    MilestoneWrite,
+    CloseReason, Milestone, MilestoneEdit, MilestoneError, MilestoneOrderMove,
+    MilestoneOrderPlacement, MilestoneRegistry, MilestoneState, MilestoneWrite,
 };
 use hotsheet_ticketing::wire::TicketRow;
 
@@ -118,6 +118,35 @@ pub(crate) enum MilestoneCmd {
         /// The milestone to move to: id or title.
         to: String,
     },
+    /// Read or change milestone settings for a registered checkout. Prints the updated JSON.
+    Settings {
+        /// Checkout id, alias, or path. Works without a linked ticket store.
+        #[arg(long)]
+        project: String,
+        #[command(subcommand)]
+        operation: Option<MilestoneSettingsCmd>,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum MilestoneSettingsCmd {
+    /// Pin a milestone for the local viewer.
+    Pin { milestone: String },
+    /// Remove the local viewer's pin.
+    Unpin { milestone: String },
+    /// Move a milestone relative to another in the shared order.
+    Move {
+        milestone: String,
+        target: String,
+        #[arg(long, value_enum)]
+        placement: MilestonePlacementArg,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum MilestonePlacementArg {
+    Before,
+    After,
 }
 
 fn checkout_root(store: &FsStore) -> Option<PathBuf> {
@@ -392,6 +421,9 @@ fn print_members(verb: &str, outcome: &MemberOutcome) {
 }
 
 pub(crate) fn cmd_milestone(path: &Path, cmd: MilestoneCmd) -> Result<()> {
+    if let MilestoneCmd::Settings { project, operation } = &cmd {
+        return cmd_milestone_settings(project, operation.as_ref());
+    }
     let store = FsStore::open(path)?;
     let stores = project_stores(&store);
     let store_refs: Vec<&FsStore> = stores.iter().collect();
@@ -564,7 +596,44 @@ pub(crate) fn cmd_milestone(path: &Path, cmd: MilestoneCmd) -> Result<()> {
                     .map_err(op_error)?;
             print_members("Moved", &outcome);
         }
+        MilestoneCmd::Settings { .. } => unreachable!("answered before opening a ticket store"),
     }
+    Ok(())
+}
+
+fn cmd_milestone_settings(project: &str, operation: Option<&MilestoneSettingsCmd>) -> Result<()> {
+    let home = hotsheet_plugins::hotsheet_home();
+    let checkout =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
+            .resolve(project)?;
+    let registry = MilestoneRegistry::for_checkout(Path::new(&checkout.root));
+    let preferences = registry.preferences(&home, &checkout.id, "local");
+    let snapshot = match operation {
+        None => preferences.snapshot()?,
+        Some(MilestoneSettingsCmd::Pin { milestone }) => {
+            preferences.set_pin(&registry.resolve(milestone)?.id, true)?
+        }
+        Some(MilestoneSettingsCmd::Unpin { milestone }) => {
+            preferences.set_pin(&registry.resolve(milestone)?.id, false)?
+        }
+        Some(MilestoneSettingsCmd::Move {
+            milestone,
+            target,
+            placement,
+        }) => {
+            preferences
+                .reorder(&MilestoneOrderMove {
+                    milestone_id: registry.resolve(milestone)?.id,
+                    target_id: registry.resolve(target)?.id,
+                    placement: match placement {
+                        MilestonePlacementArg::Before => MilestoneOrderPlacement::Before,
+                        MilestonePlacementArg::After => MilestoneOrderPlacement::After,
+                    },
+                })?
+                .0
+        }
+    };
+    println!("{}", serde_json::to_string_pretty(&snapshot)?);
     Ok(())
 }
 

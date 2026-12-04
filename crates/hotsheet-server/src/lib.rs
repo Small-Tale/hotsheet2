@@ -1871,6 +1871,18 @@ pub fn app(state: AppState) -> Router {
                 .post(routes::milestones::create_checkout_milestone),
         )
         .route(
+            "/checkouts/{reference}/milestone-settings",
+            get(routes::milestones::checkout_milestone_settings),
+        )
+        .route(
+            "/checkouts/{reference}/milestone-settings/order",
+            patch(routes::milestones::patch_checkout_milestone_order),
+        )
+        .route(
+            "/checkouts/{reference}/milestone-settings/{milestone}/pin",
+            put(routes::milestones::put_checkout_milestone_pin),
+        )
+        .route(
             "/checkouts/{reference}/milestones/{milestone}",
             get(routes::milestones::get_checkout_milestone)
                 .patch(routes::milestones::edit_checkout_milestone)

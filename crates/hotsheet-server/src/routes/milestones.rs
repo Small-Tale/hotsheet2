@@ -14,10 +14,11 @@
 use crate::AppState;
 use crate::api_error::{ActorReq, ApiError, parse_actor};
 use crate::dto::ListParams;
+use crate::routes::auth::Requester;
 use crate::routes::checkouts::{checkout_entries, checkout_lookup_error};
-use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::milestone_git::{
     MilestoneCommitPage, MilestoneGitError, milestone_commit_page,
@@ -27,7 +28,8 @@ use hotsheet_ticketing::milestone_project::{
     MilestoneWriteResult, ProjectMembers, RollupClock,
 };
 use hotsheet_ticketing::milestones::{
-    CloseReason, MilestoneEdit, MilestoneError, MilestoneRegistry, MilestoneWrite,
+    CloseReason, MilestoneEdit, MilestoneError, MilestoneOrderMove, MilestoneRegistry,
+    MilestoneSettingsSnapshot, MilestoneWrite,
 };
 use hotsheet_ticketing::{TicketCollection, TicketQuery};
 use serde::Deserialize;
@@ -339,6 +341,79 @@ pub(crate) async fn list_checkout_milestones(
     )
     .map(Json)
     .map_err(milestone_error)
+}
+
+fn settings_registry(
+    state: &AppState,
+    reference: &str,
+) -> Result<(hotsheet_ticketing::checkouts::Checkout, MilestoneRegistry), ApiError> {
+    let checkout = state
+        .checkout_registry
+        .resolve(reference)
+        .map_err(checkout_lookup_error)?;
+    let registry = MilestoneRegistry::for_checkout(std::path::Path::new(&checkout.root));
+    Ok((checkout, registry))
+}
+
+fn settings_error(error: MilestoneError) -> ApiError {
+    if matches!(error, MilestoneError::Io { .. }) {
+        return ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "could not read or write milestone settings",
+        )
+        .with_code(error.code());
+    }
+    milestone_error(error)
+}
+
+pub(crate) async fn checkout_milestone_settings(
+    State(state): State<AppState>,
+    Extension(requester): Extension<Requester>,
+    Path(reference): Path<String>,
+) -> Result<Json<MilestoneSettingsSnapshot>, ApiError> {
+    let (checkout, registry) = settings_registry(&state, &reference)?;
+    registry
+        .preferences(state.machine_home(), &checkout.id, &requester.0)
+        .snapshot()
+        .map(Json)
+        .map_err(settings_error)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MilestonePinRequest {
+    pinned: bool,
+}
+
+pub(crate) async fn put_checkout_milestone_pin(
+    State(state): State<AppState>,
+    Extension(requester): Extension<Requester>,
+    Path((reference, milestone)): Path<(String, String)>,
+    Json(body): Json<MilestonePinRequest>,
+) -> Result<Json<MilestoneSettingsSnapshot>, ApiError> {
+    let (checkout, registry) = settings_registry(&state, &reference)?;
+    registry
+        .preferences(state.machine_home(), &checkout.id, &requester.0)
+        .set_pin(&milestone, body.pinned)
+        .map(Json)
+        .map_err(settings_error)
+}
+
+pub(crate) async fn patch_checkout_milestone_order(
+    State(state): State<AppState>,
+    Extension(requester): Extension<Requester>,
+    Path(reference): Path<String>,
+    Json(movement): Json<MilestoneOrderMove>,
+) -> Result<Json<MilestoneSettingsSnapshot>, ApiError> {
+    let (checkout, registry) = settings_registry(&state, &reference)?;
+    let (snapshot, changed) = registry
+        .preferences(state.machine_home(), &checkout.id, &requester.0)
+        .reorder(&movement)
+        .map_err(settings_error)?;
+    if changed {
+        state.announce_milestones_changed(registry.checkout_root());
+    }
+    Ok(Json(snapshot))
 }
 
 /// `POST /checkouts/{reference}/milestones` — create an open milestone.

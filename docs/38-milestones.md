@@ -55,6 +55,12 @@ one committed file per milestone:
 <checkout>/.hotsheet2/milestones/<id>.json
 ```
 
+The shared Settings order is stored separately in `.hotsheet2/milestones/order.json`. Git
+publishes it with the milestone registry. Entries without an explicit rank follow the canonical
+registry order after ranked entries. The order can include closed milestones. Pins are
+personal for the selected checkout and the authenticated requester. They are absent from
+the Git registry and the shared replay stream (HS2-P6Y5BN).
+
 ```json
 {
   "title": "Toolchain 2.0",
@@ -353,8 +359,20 @@ keeps the control in place, disabled, with that reason.
 
 ## 38.6 Surfaces
 
-Every operation has CLI, MCP and HTTP parity (AGENTS.md headless rule). Inside a code
+Milestone lifecycle and ticket operations have CLI, MCP and HTTP parity. Inside a code
 checkout the CLI resolves titles through that checkout's registry; elsewhere it takes ids.
+
+Milestone Settings use `GET .../milestone-settings`, `PUT .../milestone-settings/{id}/pin` with
+`{pinned}`, and `PATCH .../milestone-settings/order` with `{milestone_id,target_id,placement}` where
+`placement` is `before` or `after`. All three return the currently registered milestone
+IDs and titles in shared order, plus the authenticated requester's `pinned_ids`. An effective
+relative move updates the latest order under the registry lock and announces the shared
+change. Repeated pin states and equivalent moves are idempotent.
+
+The equivalent headless command is `milestone settings --project <checkout>`. Append
+`pin <id-or-title>`, `unpin <id-or-title>` or
+`move <id-or-title> <target> --placement before|after`. These commands use the local
+viewer's scope and work on a registered checkout without a linked ticket store.
 
 **Shipped (HS2-9PYNCN)**: create, edit, close and reopen, and list and show with each
 milestone's registry fields (no roll-up yet), on all three surfaces. A write returns

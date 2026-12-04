@@ -1835,6 +1835,10 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   a remote overlay. Publication status listeners publish checkout-scoped events for both
   registries. `milestone_registry_sync` refreshes the Milestones view's publication warning
   (HS2-BXKWB4).
+- Milestone Settings (HS2-P6Y5BN): `crates/hotsheet-ticketing/src/milestones/settings.rs`
+  owns the Git-published relative order and machine-local viewer pins. The checkout HTTP
+  handlers use the authenticated requester. The source-free CLI
+  `milestone settings --project <checkout>` uses the same operations for the local viewer.
 - Milestones workspace (HS2-NSVKGE): `clients/web/src/features/milestone-registry.ts` refreshes
   checkout-scoped roll-ups, `features/milestone-workspace.ts` owns selection and management writes,
   and `components/milestone-{list,inspector,dialog}.tsx` render the shipped Workbench. The
