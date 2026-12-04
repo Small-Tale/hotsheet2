@@ -172,6 +172,7 @@ fn project() -> Project {
     );
     let state = AppState::new(FsStore::open(&store_roots[0]).unwrap(), SECRET.into())
         .unwrap()
+        .with_machine_home(dir.path().join("machine-home"))
         .with_default_codex_home(dir.path().join("no-codex-home"))
         .with_checkout_registry(&registry)
         .with_ticket_provider(Arc::new(provider));
@@ -685,6 +686,121 @@ async fn hs2_zaf8av_reopening_a_folder_after_git_init_upgrades_its_watcher() {
     let cursor = page["cursor"].as_u64().unwrap();
     let page = p.poll_changes(cursor, 500).await;
     assert_eq!(count_events(&page, "milestones_changed"), 0);
+}
+
+#[tokio::test]
+async fn hs2_p6y5bn_checkout_settings_publish_only_shared_changes() {
+    let p = project();
+    let alpha = p.milestone("Alpha", None).await;
+    let beta = p.milestone("Beta", None).await;
+    let settings = format!("{}/milestone-settings", p.base);
+    let order = format!("{settings}/order");
+    let pin = format!("{settings}/{beta}/pin");
+    let denied = p
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(settings.as_str())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    let initial = ok(&p.router, "GET", &settings, None).await;
+    assert_eq!(
+        initial,
+        json!({"milestones":[{"id":alpha, "title":"Alpha"},{"id":beta,"title":"Beta"}],"pinned_ids":[]})
+    );
+    let cursor = p.poll_changes(0, 0).await["cursor"].as_u64().unwrap();
+    let (status, _) = send(
+        &p.router,
+        "PUT",
+        &pin,
+        Some(json!({"pinned":true,"requester":"other"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let pinned = ok(&p.router, "PUT", &pin, Some(json!({"pinned":true}))).await;
+    assert_eq!(pinned["pinned_ids"], json!([beta]));
+    let remote = p
+        .router
+        .clone()
+        .layer(axum::Extension(
+            hotsheet_server::tls::CertificateAuthenticated,
+        ))
+        .layer(axum::Extension(
+            hotsheet_server::tls::CertificateFingerprint("synthetic-other-device".to_owned()),
+        ));
+    assert_eq!(ok(&remote, "GET", &settings, None).await, initial);
+    assert_eq!(
+        ok(&p.router, "PUT", &pin, Some(json!({"pinned":true}))).await,
+        pinned
+    );
+    let quiet = p.poll_changes(cursor, 0).await;
+    assert_eq!(quiet["events"], json!([]));
+
+    let movement = json!({"milestone_id":beta,"target_id":alpha,"placement":"before"});
+    let moved = ok(&p.router, "PATCH", &order, Some(movement.clone())).await;
+    assert_eq!(moved["milestones"][0]["id"], beta);
+    assert_eq!(moved["pinned_ids"], json!([beta]));
+    let remote_moved = ok(&remote, "GET", &settings, None).await;
+    assert_eq!(remote_moved["milestones"], moved["milestones"]);
+    assert_eq!(remote_moved["pinned_ids"], json!([]));
+    let page = p.poll_changes(cursor, 0).await;
+    let checkout = p.base.strip_prefix("/checkouts/").unwrap();
+    assert!(
+        page["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["kind"] == "milestones_changed" && event["store"] == checkout)
+    );
+    let cursor = page["cursor"].as_u64().unwrap();
+    assert_eq!(ok(&p.router, "PATCH", &order, Some(movement)).await, moved);
+    assert_eq!(p.poll_changes(cursor, 0).await["events"], json!([]));
+    assert_eq!(ok(&p.router, "GET", &settings, None).await, moved);
+    let unpinned = ok(&p.router, "PUT", &pin, Some(json!({"pinned":false}))).await;
+    assert_eq!(unpinned["pinned_ids"], json!([]));
+    refused(
+        &p.router,
+        "PUT",
+        &format!("{settings}/ZZZZZZZZZZ/pin"),
+        Some(json!({"pinned":true})),
+        StatusCode::NOT_FOUND,
+        "milestone_not_found",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn hs2_p6y5bn_settings_and_order_stay_addressable_as_milestone_titles() {
+    let p = project();
+    for (title, reference) in [("Settings", "settings"), ("Order", "order")] {
+        let id = p.milestone(title, None).await;
+        let uri = format!("{}/milestones/{reference}", p.base);
+        assert_eq!(ok(&p.router, "GET", &uri, None).await["id"], id);
+        let edited = ok(
+            &p.router,
+            "PATCH",
+            &uri,
+            Some(json!({"description": "Synthetic description"})),
+        )
+        .await;
+        assert_eq!(edited["milestone"]["id"], id);
+        assert_eq!(edited["changed"], true);
+        assert_eq!(ok(&p.router, "DELETE", &uri, None).await["changed"], true);
+        refused(
+            &p.router,
+            "GET",
+            &uri,
+            None,
+            StatusCode::NOT_FOUND,
+            "milestone_not_found",
+        )
+        .await;
+    }
 }
 
 #[tokio::test]

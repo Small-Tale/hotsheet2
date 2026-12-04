@@ -99,6 +99,45 @@ fn status(root: &Path) -> RegistrySyncStatus {
 }
 
 #[test]
+fn hs2_p6y5bn_shared_order_reaches_fresh_clones_and_pins_stay_local() {
+    let world = World::new(GITIGNORE);
+    let root = world.clone("writer");
+    let home = world.dir.path().join("machine-home");
+    let registry = MilestoneRegistry::for_checkout(&root);
+    let alpha = registry.create("Alpha", None, None).unwrap();
+    let beta = registry.create("Beta", None, None).unwrap();
+    let writer = registry.preferences(&home, "writer-project", "local");
+    assert_eq!(
+        writer.set_pin(&beta.id, true).unwrap().pinned_ids,
+        [beta.id.as_str()]
+    );
+    assert_eq!(world.remote_log()[0], "Create milestone Beta");
+    let movement = MilestoneOrderMove {
+        milestone_id: beta.id.clone(),
+        target_id: alpha.id,
+        placement: MilestoneOrderPlacement::Before,
+    };
+    assert!(writer.reorder(&movement).unwrap().1);
+    assert!(!writer.reorder(&movement).unwrap().1);
+    assert_eq!(
+        world.remote_log()[..2],
+        ["Reorder milestones", "Create milestone Beta"]
+    );
+    assert_eq!(
+        git_in(&root, &["show", "--name-only", "--format=", "HEAD"]),
+        ".hotsheet2/milestones/order.json"
+    );
+    let reader = world.clone("reader");
+    let registry = MilestoneRegistry::for_checkout(&reader);
+    let snapshot = registry
+        .preferences(&home, "reader-project", "local")
+        .snapshot()
+        .unwrap();
+    assert_eq!(snapshot.milestones[0].id, beta.id);
+    assert!(snapshot.pinned_ids.is_empty());
+}
+
+#[test]
 fn hs2_9pyncn_a_write_commits_only_its_milestone_file_and_publishes_it() {
     let world = World::new(GITIGNORE);
     let root = world.clone("one");

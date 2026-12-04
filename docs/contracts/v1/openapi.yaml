@@ -20096,6 +20096,76 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/milestone-settings:
+    parameters: *a3
+    get:
+      operationId: checkout_milestone_settings
+      description:
+        Returns registered milestones in the checkout's shared order and pins for the authenticated requester
+        (HS2-P6Y5BN).
+      responses:
+        '200': &milestoneSettingsResponse
+          description: The current requester-scoped milestone settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MilestoneSettingsSnapshot'
+        default: &milestoneSettingsError
+          description: The request failed, including an unknown checkout or a conflicted registry order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/milestone-settings/{milestone}/pin:
+    parameters:
+      - $ref: '#/components/parameters/CheckoutReference'
+      - name: milestone
+        in: path
+        required: true
+        description: The id of a registered milestone.
+        schema:
+          type: string
+    put:
+      operationId: put_checkout_milestone_pin
+      description: Idempotently set or clear this requester's pin for a registered milestone (HS2-P6Y5BN).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [pinned]
+              properties:
+                pinned:
+                  type: boolean
+      responses:
+        '200': *milestoneSettingsResponse
+        default: *milestoneSettingsError
+  /checkouts/{reference}/milestone-settings/order:
+    parameters: *a3
+    patch:
+      operationId: patch_checkout_milestone_order
+      description: Move one registered milestone before or after another in the current shared order (HS2-P6Y5BN).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [milestone_id, target_id, placement]
+              properties:
+                milestone_id:
+                  type: string
+                target_id:
+                  type: string
+                placement:
+                  type: string
+                  enum: [before, after]
+      responses:
+        '200': *milestoneSettingsResponse
+        default: *milestoneSettingsError
   /checkouts/{reference}/milestones/{milestone}:
     parameters:
       - $ref: '#/components/parameters/CheckoutReference'
@@ -41848,6 +41918,27 @@ components:
           type: boolean
           description: Whether the project's registry names the id; false for an unknown placeholder (HS2-A820C1).
       additionalProperties: false
+    MilestoneSettingsSnapshot:
+      type: object
+      additionalProperties: false
+      required: [milestones, pinned_ids]
+      properties:
+        milestones:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title]
+            properties:
+              id:
+                type: string
+              title:
+                type: string
+        pinned_ids:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
     MilestoneListing:
       type: object
       required:
