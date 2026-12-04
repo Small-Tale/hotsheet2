@@ -7,8 +7,9 @@ import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 
-async function openProject(page: Page, server: Server) {
+async function openProject(page: Page, server: Server, bulkAssignmentReply: Promise<void>) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+  const bulkPath = `${apiPath}/checkouts/${server.checkoutId}/batch`;
   await page.routeWebSocket(/.*/, (route) => void route.close());
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
     route.fulfill({
@@ -24,6 +25,9 @@ async function openProject(page: Page, server: Server) {
         headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
         timeout: 60_000,
       });
+      // Let the real server commit the bulk assignment before the browser sees its reply (HS2-GZRX94).
+      if (incoming.pathname === bulkPath && route.request().method() === 'POST' && response.ok())
+        await bulkAssignmentReply;
       await route.fulfill({ response });
     } catch {
       await route.abort().catch(() => undefined);
@@ -43,6 +47,10 @@ test('HS2-Y9V4NB assigns milestones and edits due dates through Timeline, select
 }, testInfo) => {
   test.setTimeout(150_000);
   const server = await realTicketServer();
+  let releaseBulkAssignmentReply: () => void = () => undefined;
+  const bulkAssignmentReply = new Promise<void>((resolve) => {
+    releaseBulkAssignmentReply = resolve;
+  });
   try {
     const checkout = `/checkouts/${server.checkoutId}`;
     const createMilestone = (title: string, due: string) =>
@@ -59,7 +67,7 @@ test('HS2-Y9V4NB assigns milestones and edits due dates through Timeline, select
       server.request<FullTicket>(`${checkout}/tickets/${encodeURIComponent(ticket.qualified_id)}`);
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openProject(page, server);
+    await openProject(page, server, bulkAssignmentReply);
     const row = (ticket: FullTicket) =>
       page.locator(`[data-component="ticket-list"] [data-ticket-slug="${ticket.slug}"]`);
     await row(first).click();
@@ -124,7 +132,12 @@ test('HS2-Y9V4NB assigns milestones and edits due dates through Timeline, select
       .poll(async () => [(await readTicket(first)).milestone, (await readTicket(second)).milestone])
       .toEqual([beta, beta]);
 
+    // Both server reads can win the race with the client's history registration.
+    await expect(assign).toBeVisible();
+    releaseBulkAssignmentReply();
+    await expect(assign).toBeHidden();
     await row(second).focus();
+    await expect(row(second)).toBeFocused();
     await page.keyboard.press('ControlOrMeta+z');
     await expect
       .poll(async () => [(await readTicket(first)).milestone, (await readTicket(second)).milestone])
@@ -170,6 +183,7 @@ test('HS2-Y9V4NB assigns milestones and edits due dates through Timeline, select
     const rows = await server.request<FullTicket[]>(`${checkout}/tickets`);
     expect(rows.find((ticket) => ticket.title === 'Write release announcement')?.milestone).toBe(stable);
   } finally {
+    releaseBulkAssignmentReply();
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop();
   }
