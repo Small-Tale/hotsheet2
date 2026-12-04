@@ -869,6 +869,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       tests/job_monitor.rs   # real binary: monitor start/stop idempotence, racing starts, SIGKILL then stalled/lost/reattach, release and resume (HS2-5TC1GQ)
       tests/job_ci_watch.rs  # real binary and HTTP client against a loopback fixture provider: CI gate to green, conditional requests, no token on disk (HS2-3R9V0R)
       src/job_process.rs     # HS2-WPFWS8 shared guarded process tree: Unix process group; Windows gated CLI helper and Job Object; claim-run and private reported-Job hooks share ownership
+      src/job_reporting.rs   # HS2-B2PAVJ typed reported-Job mutations and headless read/control routes shared by MCP and HTTP
       src/job_control.rs     # HS2-WPFWS8 private reported-Job cancellation registration, bounded hook execution and durable uncertain-attempt protection
       src/dispatch/claim_process.rs # compatibility re-export of shared job_process (HS2-MFYYJ9, HS2-WPFWS8)
       src/dispatch/checkout_remove.rs # HS2-X4RZ73 `checkout remove`: asks every live server (dry run) before removing through one; local remove_checkout when none runs; HS2-HM0Y6X `checkout prune` reuses it per candidate
@@ -1157,6 +1158,9 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   .github/workflows/live.yml # creds-gated nightly live tier (#[ignore] codex/claude turns, GitHub/GitLab/Jira providers)
   .env                       # gitignored, machine-local live-provider settings as 1Password refs; `op run --env-file=.env -- …` (docs/12 §12.7.6)
 ```
+
+MCP Job tool definitions, routing and serverless parity live in
+`crates/hotsheet-mcp/src/job_tools.rs` (HS2-B2PAVJ), with sibling tests.
 
 ## Entry points
 

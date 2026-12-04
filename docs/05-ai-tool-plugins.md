@@ -2541,6 +2541,18 @@ underpins the git-storage concurrency story ([02-ticket-storage.md](02-ticket-st
 
 ## 5.8 MCP & CLI access for tools
 
+**Job tools (HS2-B2PAVJ).** `hotsheet_job_start`, `hotsheet_job_step`,
+`hotsheet_job_progress`, `hotsheet_job_feed`, `hotsheet_job_finish`,
+`hotsheet_job_list`, `hotsheet_job_get` and `hotsheet_job_cancel` expose reported
+Jobs on the selected hosting checkout. They work in serverless and HTTP modes,
+with the launched checkout as the default and qualified optional spawning-ticket
+links. Start returns the producer token needed by later reports. Get optionally
+reads a bounded feed page after a cursor. Private cancellation hooks execute in
+the hosting checkout only when explicitly registered by a write-authorized
+caller; no PID is treated as process ownership. See [33-jobs.md](33-jobs.md)
+§33.15 for fields, lease fencing, feed bounds and the authenticated reporting
+route. Jobs stay on their host and are never ticket-store sync records.
+
 > **Status: MCP shim built (v1, HS2-7/43); project mode added (HS2-TSXSH6).**
 > `crates/hotsheet-mcp` → the `hotsheet-mcp` binary: a stdio JSON-RPC 2.0 server
 > exposing ticket CRUD plus git-backed Trash recovery through `hotsheet_restore`,
