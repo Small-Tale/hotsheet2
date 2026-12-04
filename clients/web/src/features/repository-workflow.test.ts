@@ -38,6 +38,12 @@ function owner() {
     configureRepositoryRemote: vi.fn().mockResolvedValue(status(true)),
     repositoryFiles: vi.fn().mockResolvedValue({ items: [], next_cursor: null }),
     repositoryCommits: vi.fn().mockResolvedValue({ items: [], next_cursor: null }),
+    milestoneCommitPage: vi.fn().mockResolvedValue({
+      items: [],
+      next_cursor: null,
+      history_truncated: false,
+      unavailable_sources: 0,
+    }),
   };
   const workflow = createRepositoryWorkflow({
     project: () => active.value,
@@ -122,4 +128,30 @@ describe('repository API-consumer workflow (HS2-J4WR11)', () => {
     await workflow.loadRepositoryDetail('unstaged', true);
     expect(workflow.repositoryDetail.value.files.map((item) => item.path)).toEqual(['new.ts']);
   });
+});
+
+it('HS2-6E0H3X isolates old milestone pages, paginates, and clears back to all commits', async () => {
+  const { api, workflow } = owner();
+  const report = { default_branch: 'origin/main', history_truncated: false, unavailable_sources: 0 };
+  const entry = {
+    sha: 'synthetic-commit',
+    short_sha: 'commit',
+    subject: 'Time release build',
+    committed_at: '2030-01-01T00:00:00Z',
+    tickets: ['HS2-DEMO'],
+    default_branch_state: 'merged' as const,
+  };
+  const previous = deferred<{ items: (typeof entry)[] } & typeof report>();
+  api.milestoneCommitPage.mockReturnValueOnce(previous.promise);
+  const old = workflow.loadRepositoryDetail('commits', true, 'first');
+  api.milestoneCommitPage.mockResolvedValueOnce({ ...report, items: [entry], next_cursor: 1 });
+  await workflow.loadRepositoryDetail('commits', true, 'second');
+  previous.resolve({ ...report, items: [{ ...entry, sha: 'stale' }] });
+  await old;
+  expect(workflow.repositoryDetail.value.milestoneCommits?.items).toEqual([entry]);
+  await workflow.loadRepositoryDetail('commits', false, 'second');
+  expect(api.milestoneCommitPage).toHaveBeenLastCalledWith('a', 'second', 1);
+  await workflow.loadRepositoryDetail('commits', true);
+  expect(api.repositoryCommits).toHaveBeenLastCalledWith('a', 0);
+  expect(workflow.repositoryDetail.value.milestoneCommits).toBeUndefined();
 });

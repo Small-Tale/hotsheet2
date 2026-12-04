@@ -1555,19 +1555,7 @@ fn commit_mentions_ticket(commit: &CodeReviewCommit, ticket_slug: &str) -> bool 
 }
 
 fn reference_texts(commit: &CodeReviewCommit) -> impl Iterator<Item = &str> {
-    std::iter::once(commit.subject.as_str()).chain(commit.body.lines().filter_map(refs_line_text))
-}
-
-fn refs_line_text(line: &str) -> Option<&str> {
-    let line = line.trim();
-    let (key, suffix) = (line.get(..4)?, &line[4..]);
-    if !key.eq_ignore_ascii_case("refs")
-        || (!suffix.starts_with(':') && !suffix.starts_with(char::is_whitespace))
-    {
-        return None;
-    }
-    let references = suffix.trim_start_matches(|value: char| value == ':' || value.is_whitespace());
-    (!references.is_empty()).then_some(references)
+    hotsheet_ticketing::search_expression::commit_reference_texts(&commit.subject, &commit.body)
 }
 
 /// Reviewable ranges among the ticket's merged commits, newest run first (HS2-0WPFZV).

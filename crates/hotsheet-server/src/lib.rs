@@ -1877,6 +1877,10 @@ pub fn app(state: AppState) -> Router {
                 .delete(routes::milestones::delete_checkout_milestone),
         )
         .route(
+            "/checkouts/{reference}/milestones/{milestone}/commits",
+            get(routes::milestones::get_checkout_milestone_commits),
+        )
+        .route(
             "/checkouts/{reference}/milestones/{milestone}/close",
             post(routes::milestones::close_checkout_milestone),
         )

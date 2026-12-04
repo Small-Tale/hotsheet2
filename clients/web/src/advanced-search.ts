@@ -322,6 +322,12 @@ const dueTermPattern = /(?:^|[\s(])(?:is:overdue|due:\S+)(?=$|[\s)])/i;
 export function usesAdvancedSearchExpression(query: string) {
   return usesBooleanSearchExpression(query) || advancedLifecyclePattern.test(query) || dueTermPattern.test(query);
 }
+/** Branch terms need the checkout's observed Git refs and cannot be evaluated from ticket rows. */
+export function usesRepositoryBranchSearch(query: string): boolean {
+  return lexSearchExpression(query).some(
+    (lexeme) => lexeme.kind === 'term' && tokenFromRaw(lexeme.value)?.kind === 'branch',
+  );
+}
 /** Whether a search reads milestone titles or due dates, so the evaluator needs the milestone listing. */
 export function usesMilestoneSearchContext(query: string) {
   return /(?:^|[\s(])(?:milestone:\S|due:\S|is:overdue(?=$|[\s)]))/i.test(query);

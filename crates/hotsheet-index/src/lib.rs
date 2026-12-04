@@ -1919,10 +1919,16 @@ fn expression_sql(
                 args.push(Box::new(*at_ms));
                 format!("(t.status IN ('not_started','started','backlog') AND t.close_reason IS NULL AND COALESCE({deadline} < ?, 0))")
             }),
-            T::HasCommit => context.map_or_else(|| "0".into(), |context| {
-                args.push(Box::new(serde_json::json!(context.commit_references.texts()).to_string()));
-                "hotsheet_commit_references(t.slug, ?)".into()
-            }),
+            T::HasCommit | T::Branch(_) => {
+                let references = context.and_then(|context| match term {
+                    T::Branch(name) => context.branch_references.get(name),
+                    _ => Some(&context.commit_references),
+                });
+                references.map_or_else(|| "0".into(), |references| {
+                    args.push(Box::new(serde_json::json!(references.texts()).to_string()));
+                    "hotsheet_commit_references(t.slug, ?)".into()
+                })
+            }
             T::Type(key) => {
                 args.push(Box::new(key.clone()));
                 "lower(replace(replace(t.category,' ','_'),'-','_')) = ?".into()

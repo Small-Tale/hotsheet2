@@ -60,21 +60,23 @@ one committed file per milestone:
   "title": "Toolchain 2.0",
   "description": "Ship the new build toolchain to every package.",
   "due_on": "2026-12-04",
+  "integration_branch": "release/toolchain-2",
   "state": "closed",
   "closed_reason": "completed",
   "closed_at": "2026-12-03T17:20:00Z"
 }
 ```
 
-| Key             | Type                         | Rules                                                                                |
-| --------------- | ---------------------------- | ------------------------------------------------------------------------------------ |
-| (file name)     | milestone id                 | Ten uppercase Crockford base32 characters, random, the group id shape (`7K3M9P2QXA`) |
-| `title`         | string                       | Required. Trimmed, inner whitespace collapsed, 1 to 120 characters, single line      |
-| `description`   | Markdown string              | Optional; omitted when empty                                                         |
-| `due_on`        | `YYYY-MM-DD`                 | Optional calendar date; its instant is §38.3                                         |
-| `state`         | `open` or `closed`           | Required; a new milestone is `open`                                                  |
-| `closed_reason` | `completed` or `not_planned` | Present only while `closed`; Close Milestone… defaults to `completed`                |
-| `closed_at`     | RFC 3339 UTC                 | Present only while `closed`; set by the close, removed by a reopen                   |
+| Key                  | Type                         | Rules                                                                                         |
+| -------------------- | ---------------------------- | --------------------------------------------------------------------------------------------- |
+| (file name)          | milestone id                 | Ten uppercase Crockford base32 characters, random, the group id shape (`7K3M9P2QXA`)          |
+| `title`              | string                       | Required. Trimmed, inner whitespace collapsed, 1 to 120 characters, single line               |
+| `description`        | Markdown string              | Optional; omitted when empty                                                                  |
+| `due_on`             | `YYYY-MM-DD`                 | Optional calendar date; its instant is §38.3                                                  |
+| `integration_branch` | Git branch name              | Optional, case sensitive and may name a branch that has yet to be created (§38.6, HS2-6E0H3X) |
+| `state`              | `open` or `closed`           | Required; a new milestone is `open`                                                           |
+| `closed_reason`      | `completed` or `not_planned` | Present only while `closed`; Close Milestone… defaults to `completed`                         |
+| `closed_at`          | RFC 3339 UTC                 | Present only while `closed`; set by the close, removed by a reopen                            |
 
 - **Writing.** The file is written atomically, pretty-printed with two-space indentation,
   keys in the order above, one key per line, and a trailing newline, so a diff shows exactly
@@ -375,20 +377,21 @@ of the reading checkout (the server from its indexes, the CLI and the serverless
 from the stores' files); external sources have no members until HS2-6BKPP6. The web search
 field reads the new terms too (HS2-SV5CM3; see below).
 
-| Operation                     | CLI                                                                                        | MCP                                                         | HTTP                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------- |
-| Create a milestone            | `milestone create <title> [--due 2026-12-15] [--description-file <path>]`                  | `hotsheet_milestones` `action: create`                      | `POST /checkouts/{ref}/milestones`                      |
-| Edit title, description, due  | `milestone edit <id or title> [--title …] [--due … / --clear-due] [--description-file …]`  | `hotsheet_milestones` `action: edit`                        | `PATCH /checkouts/{ref}/milestones/{id}`                |
-| Close / reopen                | `milestone close <id or title> [--reason completed\|not_planned]` / `milestone reopen …`   | `hotsheet_milestones` `action: close` / `reopen`            | `POST .../milestones/{id}/close` / `.../reopen`         |
-| Delete                        | `milestone delete <id or title>` (clears every member first)                               | `hotsheet_milestones` `action: delete`                      | `DELETE .../milestones/{id}`                            |
-| List milestones with roll-ups | `milestones [--all] [--json]`                                                              | `hotsheet_milestones` `action: list`                        | `GET /checkouts/{ref}/milestones[?all=true]`            |
-| One milestone's roll-up       | `milestone show <id or title> [--json]`                                                    | `hotsheet_milestones` `action: show`                        | `GET /checkouts/{ref}/milestones/{id}`                  |
-| Move open members             | `milestone move-open <from> <to>`                                                          | `hotsheet_milestones` `action: move_open`                   | `POST .../milestones/{id}/move-open`                    |
-| Link / unlink a ticket        | `edit <slug> --milestone <id or title>` / `--clear-milestone`                              | `hotsheet_update` `milestone` (id, title or `null`)         | `PATCH .../tickets/{id}` `milestone`                    |
-| Create into a milestone       | `new --milestone <id or title>`                                                            | `hotsheet_create` `milestone`                               | `POST .../tickets` `milestone`                          |
-| Set / clear a ticket due date | `edit <slug> --due <date>` / `--clear-due`                                                 | `hotsheet_update` `due_on`                                  | `PATCH .../tickets/{id}` `due_on`                       |
-| Filter tickets                | `ls --milestone <id or title>`, `--has-milestone`, `--no-milestone`, `--due-before <date>` | `hotsheet_query` `milestone`, `has_milestone`, `due_before` | `GET .../tickets?milestone=&has_milestone=&due_before=` |
-| Project time zone             | `settings set time_zone <zone>` / `settings get time_zone`                                 | reported by `hotsheet_milestones` `list`                    | `GET`/`PUT /checkouts/{ref}/time-zone-settings`         |
+| Operation                            | CLI                                                                                        | MCP                                                         | HTTP                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------- |
+| Create a milestone                   | `milestone create <title> [--due 2026-12-15] [--description-file <path>]`                  | `hotsheet_milestones` `action: create`                      | `POST /checkouts/{ref}/milestones`                      |
+| Edit title, description, due, branch | `milestone edit <id or title> [--title …] [--due … / --clear-due] [--description-file …]`  | `hotsheet_milestones` `action: edit`                        | `PATCH /checkouts/{ref}/milestones/{id}`                |
+| Close / reopen                       | `milestone close <id or title> [--reason completed\|not_planned]` / `milestone reopen …`   | `hotsheet_milestones` `action: close` / `reopen`            | `POST .../milestones/{id}/close` / `.../reopen`         |
+| Delete                               | `milestone delete <id or title>` (clears every member first)                               | `hotsheet_milestones` `action: delete`                      | `DELETE .../milestones/{id}`                            |
+| List milestones with roll-ups        | `milestones [--all] [--json]`                                                              | `hotsheet_milestones` `action: list`                        | `GET /checkouts/{ref}/milestones[?all=true]`            |
+| One milestone's roll-up              | `milestone show <id or title> [--json]`                                                    | `hotsheet_milestones` `action: show`                        | `GET /checkouts/{ref}/milestones/{id}`                  |
+| Inspect linked code commits          | `milestone commits <id or title> [--cursor …] [--limit …] [--json]`                        | `hotsheet_milestones` `action: commits`                     | `GET .../milestones/{id}/commits`                       |
+| Move open members                    | `milestone move-open <from> <to>`                                                          | `hotsheet_milestones` `action: move_open`                   | `POST .../milestones/{id}/move-open`                    |
+| Link / unlink a ticket               | `edit <slug> --milestone <id or title>` / `--clear-milestone`                              | `hotsheet_update` `milestone` (id, title or `null`)         | `PATCH .../tickets/{id}` `milestone`                    |
+| Create into a milestone              | `new --milestone <id or title>`                                                            | `hotsheet_create` `milestone`                               | `POST .../tickets` `milestone`                          |
+| Set / clear a ticket due date        | `edit <slug> --due <date>` / `--clear-due`                                                 | `hotsheet_update` `due_on`                                  | `PATCH .../tickets/{id}` `due_on`                       |
+| Filter tickets                       | `ls --milestone <id or title>`, `--has-milestone`, `--no-milestone`, `--due-before <date>` | `hotsheet_query` `milestone`, `has_milestone`, `due_before` | `GET .../tickets?milestone=&has_milestone=&due_before=` |
+| Project time zone                    | `settings set time_zone <zone>` / `settings get time_zone`                                 | reported by `hotsheet_milestones` `list`                    | `GET`/`PUT /checkouts/{ref}/time-zone-settings`         |
 
 - Unlike a group name, `edit --milestone <title>` never creates a milestone: an unknown title
   is refused (`milestone_not_found`), because a milestone carries a date and a state a person
@@ -412,6 +415,33 @@ In the web client (HS2-SV5CM3) each is a chip:
 - The client computes the effective due from the row's `due_on` and its open or conflicted
   milestone's date. The deadline is the end of that day in the listing's `time_zone`. Without
   the listing a title matches nothing and the zone is UTC, as on the server.
+
+### Branch association (HS2-6E0H3X)
+
+Set a milestone's optional integration branch with `milestone create|edit --integration-branch <name>`,
+`hotsheet_milestones` or the checkout's create and edit requests using `integration_branch`.
+Clear it with `milestone edit --clear-integration-branch` or JSON null. An omitted edit field
+preserves the branch. Invalid Git branch names are refused with `invalid_milestone_branch`.
+The branch is metadata for a team's existing workflow. Saving it does not create or move a Git ref.
+
+A checkout search such as `branch:release/toolchain-2 AND milestone:"Toolchain 2.0"` finds
+tickets with a linked commit reachable from that branch. Matching reads commit subjects and
+explicit `Refs:` trailers under the same rules as Code Review. There is no branch value on a
+ticket. Branch names are case sensitive. An unqualified name looks for a local branch first,
+then a remote-tracking branch. A full `refs/heads/…` or `refs/remotes/…` name addresses that
+exact ref. A missing branch matches no tickets. The checkout uses up to 2,000 commits
+per branch and allows up to 16 distinct branch names per expression.
+
+Repository Status → Commits → Milestone lists code commits associated with tickets in a
+selected milestone. The checkout uses the newest 2,000 commits reachable from local branches,
+remote-tracking branches and the current HEAD. Rows apply the same commit association to all
+members. The local `refs/remotes/origin/HEAD` identifies the observed default branch.
+**Merged** means the exact commit is reachable from its tip. **Unmerged** means Git could
+prove it is unreachable with a complete commit graph. **Unknown** means the default branch
+or the result is unavailable, including unreachable commits in shallow repositories. A squash
+or cherry-pick with a different commit id does not count as exact reachability. The report
+flags a truncated or shallow scan and unreadable ticket sources. These reads use local evidence
+with no network requests.
 
 **Index.** Two columns, `milestone_id` and the ticket's own `due_on` (schema 27); the index
 rebuilds on the schema bump (docs/03 §3.2). `Index::milestone_members` feeds the roll-up. The
@@ -438,7 +468,8 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   entry with a Lucide flag icon. The workspace lists open milestones by due date, with undated
   milestones last. Each framed row shows its title, date, progress, health, and risk and clarity
   counts. Conflicted and unknown records are labeled. **Closed Milestones** expands the closed rows.
-  The workspace header's **New Milestone…** action opens a dialog with Title, Due Date, and Description.
+  The workspace header's **New Milestone…** action opens a dialog with Title, Due Date, Description,
+  and Integration Branch. The inspector shows the branch when set (HS2-6E0H3X).
 - **Milestone inspector** (HS2-NSVKGE). Selecting a milestone shows its editable due date, read-only
   status counts, and **Blocked**, **At Risk**, and **Needs Answers** sections. Each signal opens its
   ticket. The footer shows health and progress. **Show Tickets** and double-clicking the milestone
@@ -590,4 +621,4 @@ Filed after sign-off; each ticket is a follow-up of HS2-8T71YW and names the app
 
 HS2-PX50E8, the earlier single client ticket, is superseded by HS2-NSVKGE and HS2-Y9V4NB.
 HS2-VNQ4AS tracks personal milestone pins and shared ordering, and HS2-HC6CVE applies those pins to ticket views.
-HS2-6E0H3X keeps branch association; a milestone may later name an integration branch.
+HS2-6E0H3X adds integration branch metadata, checkout branch search, and milestone commit reachability (§38.6).

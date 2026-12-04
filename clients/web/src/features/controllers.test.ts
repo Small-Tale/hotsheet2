@@ -369,6 +369,8 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       project: () => active.value,
       selectedTicket: signal<FullTicket | null>(null),
       showToast: vi.fn(),
+      milestoneListing: () => undefined,
+      refreshMilestoneListing: async () => {},
     });
     const pending = deferred<Response>();
     fetchMock.mockReturnValueOnce(pending.promise);

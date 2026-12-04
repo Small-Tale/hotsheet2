@@ -32,6 +32,7 @@ export const REPOSITORY_ACTIONS = {
 
 /** Named fields and dialog roots of the Code Review follow-up link flow (HS2-MCGCPQ). */
 export const REPOSITORY_TARGETS = {
+  milestoneFilter: attr('name', 'repository-milestone-filter'),
   followUpLinkSearchField: attr('name', 'follow-up-link-target-search'),
   followUpLinkDialog: attr('data-dialog-component', 'ticket-follow-up-link-dialog'),
 } as const;

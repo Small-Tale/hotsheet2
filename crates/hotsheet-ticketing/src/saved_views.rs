@@ -290,6 +290,7 @@ enum Term {
     HasAttachment,
     HasMediaAnnotation,
     HasCommit,
+    Branch(String),
     Attachment(String),
     Date {
         field: DateField,
@@ -376,6 +377,12 @@ fn classify(raw: &str, now: OffsetDateTime) -> Term {
         .filter(|key| !key.is_empty())
     {
         return Term::Type(key);
+    }
+    if let Some(branch) = strip_prefix_ci(raw, "branch:")
+        .map(unquote)
+        .filter(|branch| !branch.is_empty())
+    {
+        return Term::Branch(branch);
     }
     if let Some(value) = strip_prefix_ci(raw, "milestone:")
         .map(unquote)
@@ -590,9 +597,12 @@ fn compile_term(
         }
         Term::Text(text) => T::Text(text),
         Term::HasCommit if checkout => T::HasCommit,
+        Term::Branch(branch) if checkout => T::Branch(branch),
         Term::Due(bound) if checkout => T::Due(bound.resolve(now)),
         Term::Overdue if checkout => T::Overdue { at_ms: millis(now) },
-        Term::HasCommit | Term::Due(_) | Term::Overdue => return Err(unsupported()),
+        Term::HasCommit | Term::Branch(_) | Term::Due(_) | Term::Overdue => {
+            return Err(unsupported());
+        }
     })
 }
 
@@ -849,6 +859,7 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
         Term::HasAttachment => !t.attachments.is_empty(),
         Term::HasMediaAnnotation => t.attachments.iter().any(|a| !a.annotations.is_empty()),
         Term::HasCommit => (at.has_commit)(),
+        Term::Branch(_) => false,
         Term::Attachment(pattern) => t
             .attachments
             .iter()

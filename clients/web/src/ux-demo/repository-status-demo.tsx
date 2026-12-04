@@ -6,7 +6,7 @@ import { wireNavStack } from '@kerfjs/ui/wire-nav-stack';
 import { computed, delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import type { CodeReview, RepositoryStatus } from '../api';
+import type { CodeReview, MilestoneSearchSummary, RepositoryStatus } from '../api';
 import { wireRepositoryBrowser } from '../components/repository-status-interactions';
 import {
   ChangeEvidenceDialog,
@@ -25,6 +25,11 @@ import { DemoSettingsForm } from './demo-settings-form';
 import { syncSettingsControls } from './settings-controls';
 
 export type RepositoryDemoScenario = 'clean' | 'dirty' | 'ahead' | 'behind' | 'diverged' | 'conflicted' | 'error';
+
+const repositoryDemoMilestone = signal('');
+const repositoryDemoMilestones = [
+  { id: 'release', title: 'Release 1', state: 'open', named: true, integration_branch: 'release/stable' },
+] as const satisfies readonly MilestoneSearchSummary[];
 
 export const repositoryDemoView = signal<RepositoryStatusView>('unstaged');
 export const repositoryDemoEvent = signal('Choose a view or open a file or commit.');
@@ -120,6 +125,7 @@ export function repositoryStatusForScenario(scenario: RepositoryDemoScenario): R
 
 export function resetRepositoryStatusDemo(root?: ParentNode): void {
   repositoryDemoScenario.value = 'conflicted';
+  repositoryDemoMilestone.value = '';
   repositoryDemoDetailActive.value = false;
   repositoryDemoSelectedFiles.value = [];
   repositoryDemoFileMenu.value = undefined;
@@ -143,7 +149,23 @@ export function RepositoryStatusPopoverDemo() {
         view={repositoryDemoView.value}
         compact={repositoryDemoCompact.value}
         detailActive={repositoryDemoDetailActive.value}
-        comparison={repositoryDemoComparison.value}
+        comparison={repositoryDemoMilestone.value ? undefined : repositoryDemoComparison.value}
+        milestoneFilter={{
+          value: repositoryDemoMilestone.value,
+          choices: repositoryDemoMilestones,
+          report: repositoryDemoMilestone.value
+            ? {
+                default_branch: 'origin/main',
+                history_truncated: false,
+                unavailable_sources: 0,
+                items: (status.commits ?? []).map((commit, index) => ({
+                  ...commit,
+                  tickets: ['HS2-DEMO'],
+                  default_branch_state: index === 0 ? 'unmerged' : 'merged',
+                })),
+              }
+            : undefined,
+        }}
         expandedCommits={repositoryDemoExpandedCommits.value}
         fileMenu={repositoryDemoFileMenu.value}
         selectedFiles={repositoryDemoSelectedFiles.value}
@@ -261,6 +283,9 @@ function wireRepositoryStatusDemo(root: HTMLElement): () => void {
       comparison: repositoryDemoComparison,
       expandedCommits: repositoryDemoExpandedCommits,
       changeEvidenceView: changeEvidenceDemoView,
+      onMilestoneSelected: (id) => {
+        repositoryDemoMilestone.value = id;
+      },
       onViewSelected: (view) => {
         repositoryDemoEvent.value = `${view[0].toUpperCase()}${view.slice(1)} selected.`;
       },

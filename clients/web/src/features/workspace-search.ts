@@ -13,6 +13,7 @@ import {
   usesAdvancedSearchExpression,
   usesBooleanSearchExpression,
   usesMilestoneSearchContext,
+  usesRepositoryBranchSearch,
 } from '../advanced-search';
 import {
   Api,
@@ -342,9 +343,17 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     query: CheckoutTicketQuery,
   ): Promise<{ page: CheckoutTicketPage; query: CheckoutTicketQuery }> {
     try {
-      return { page: await client.checkoutTicketPage(checkout, pageSize, cursor, query), query };
+      const page = await client.checkoutTicketPage(checkout, pageSize, cursor, query);
+      if (query.expr && usesRepositoryBranchSearch(query.expr) && page.expression_applied !== true)
+        throw new Error('Branch filters require a Hot Sheet server that can read the checkout’s Git branches.');
+      return { page, query };
     } catch (reason) {
-      if (!query.expr || !(reason instanceof ApiHttpError) || reason.code !== 'search_expression_unsupported')
+      if (
+        !query.expr ||
+        usesRepositoryBranchSearch(query.expr) ||
+        !(reason instanceof ApiHttpError) ||
+        reason.code !== 'search_expression_unsupported'
+      )
         throw reason;
       const local: CheckoutTicketQuery = { ...query, expr: undefined };
       return { page: await client.checkoutTicketPage(checkout, pageSize, cursor, local), query: local };
@@ -354,9 +363,10 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     // HS2-VGPV7R: without Boolean operators the terms are one conjunction, so every token,
     // including each store-evaluable `is:` state, narrows the server query. A Boolean
     // expression leaves all candidates for the local evaluator.
-    const advanced = usesAdvancedSearchExpression(effective.text),
+    const branch = usesRepositoryBranchSearch(effective.text),
+      advanced = branch || usesAdvancedSearchExpression(effective.text),
       storeText = storeSearchText(effective.text),
-      serverTokens = usesBooleanSearchExpression(effective.text) ? [] : effective.tokens,
+      serverTokens = branch || usesBooleanSearchExpression(effective.text) ? [] : effective.tokens,
       tokenFilters = tokenQuery(serverTokens),
       scope = searchScopeQuery(view);
     // HS2-27QCGC: a Boolean expression goes to the server whole; the page reports whether
@@ -364,8 +374,8 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     const boolean = usesBooleanSearchExpression(effective.text);
     return sortedTicketQuery({
       ...scope,
-      ...(boolean ? { expr: effective.text.trim() } : {}),
-      text: storeText ?? (advanced ? '' : effective.text),
+      ...(boolean || branch ? { expr: effective.text.trim() } : {}),
+      text: branch ? undefined : (storeText ?? (advanced ? '' : effective.text)),
       ...tokenFilters,
       ...(isLoneWaitingSearch(effective) ? { source: 'git', status: scope.status ?? 'started' } : {}),
     });

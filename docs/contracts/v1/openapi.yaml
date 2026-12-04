@@ -20073,7 +20073,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/MilestoneWrite'
         '400':
-          description: '`invalid_milestone_title` or `invalid_due_on`.'
+          description: '`invalid_milestone_title`, `invalid_due_on`, or `invalid_milestone_branch`.'
           content:
             application/json:
               schema:
@@ -20141,8 +20141,8 @@ paths:
     patch:
       operationId: edit_checkout_milestone
       description:
-        "Change a milestone's title, description, or due date (HS2-9PYNCN); `null` clears the description or due date. A
-        change to nothing returns `changed: false`, writes nothing, and announces nothing."
+        "Edit a milestone's title, description, due date, or integration branch. A JSON `null` clears an optional field.
+        A change to nothing returns `changed: false`, writes nothing, and announces nothing."
       requestBody:
         required: true
         content:
@@ -20157,7 +20157,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/MilestoneWrite'
         '400':
-          description: '`invalid_milestone_title` or `invalid_due_on`.'
+          description: '`invalid_milestone_title`, `invalid_due_on`, or `invalid_milestone_branch`.'
           content:
             application/json:
               schema:
@@ -20219,6 +20219,47 @@ paths:
                 $ref: '#/components/schemas/ApiError'
         default:
           description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/milestones/{milestone}/commits:
+    parameters:
+      - $ref: '#/components/parameters/CheckoutReference'
+      - name: milestone
+        in: path
+        required: true
+        description: Milestone id or title.
+        schema:
+          type: string
+    get:
+      operationId: get_checkout_milestone_commits
+      description:
+        Git commits mentioning the milestone's tickets, with their reachability from the checkout's observed default
+        branch (HS2-6E0H3X).
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: A page of matching commits.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MilestoneCommitPage'
+        default:
+          description: The request failed.
           content:
             application/json:
               schema:
@@ -41887,6 +41928,9 @@ components:
             - string
             - 'null'
           description: YYYY-MM-DD.
+        integration_branch:
+          type: [string, 'null']
+          description: The milestone's optional integration branch name.
         actor:
           $ref: '#/components/schemas/Actor'
       additionalProperties: false
@@ -41905,6 +41949,9 @@ components:
             - string
             - 'null'
           description: YYYY-MM-DD; null clears it.
+        integration_branch:
+          type: [string, 'null']
+          description: The milestone's optional integration branch name. Null clears it.
         actor:
           $ref: '#/components/schemas/Actor'
       additionalProperties: false
@@ -42403,6 +42450,42 @@ components:
         claim:
           $ref: '#/components/schemas/ResourceClaim'
       additionalProperties: false
+    MilestoneCommitPage:
+      type: object
+      required: [items, next_cursor, default_branch, history_truncated, unavailable_sources]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [sha, short_sha, subject, committed_at, tickets, default_branch_state]
+            properties:
+              sha:
+                type: string
+              short_sha:
+                type: string
+              subject:
+                type: string
+              committed_at:
+                type: string
+              tickets:
+                type: array
+                items:
+                  type: string
+              default_branch_state:
+                type: string
+                enum: [merged, unmerged, unknown]
+            additionalProperties: false
+        next_cursor:
+          type: [integer, 'null']
+        default_branch:
+          type: [string, 'null']
+          description: The locally observed origin default branch. Null when unavailable.
+        history_truncated:
+          type: boolean
+        unavailable_sources:
+          type: integer
+      additionalProperties: false
     MilestoneSummary:
       type: object
       description:
@@ -42429,6 +42512,9 @@ components:
         due_on:
           type: string
           description: YYYY-MM-DD.
+        integration_branch:
+          type: string
+          description: Optional Git branch named by the milestone.
         state:
           type: string
           enum:

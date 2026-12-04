@@ -33,6 +33,7 @@ export interface RepositoryInteractionsDependencies {
   repositoryFileSelectionAnchor: string | undefined;
   readonly repositoryComparison: Signal<CodeReviewComparison>;
   readonly expandedCodeReviewCommits: Signal<string[]>;
+  readonly selectRepositoryMilestone: (id: string) => void;
   readonly loadRepositoryDetail: (view: RepositoryStatusView, reset?: boolean) => Promise<void>;
   readonly refreshRepositoryStatus: () => Promise<void>;
   readonly initializeRepository: () => Promise<void>;
@@ -72,6 +73,7 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
     repositoryComparison,
     expandedCodeReviewCommits,
     loadRepositoryDetail,
+    selectRepositoryMilestone,
     refreshRepositoryStatus,
     initializeRepository,
     connectRepositoryRemote,
@@ -150,6 +152,7 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
       comparison: repositoryComparison,
       expandedCommits: expandedCodeReviewCommits,
       changeEvidenceView,
+      onMilestoneSelected: selectRepositoryMilestone,
       onViewSelected: (view) => {
         void loadRepositoryDetail(view, true);
       },

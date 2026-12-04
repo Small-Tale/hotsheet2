@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { usesAdvancedSearchExpression } from './advanced-search';
+import { usesAdvancedSearchExpression, usesRepositoryBranchSearch } from './advanced-search';
 import {
   consumeSearchToken,
   consumeSearchTokens,
@@ -348,4 +348,12 @@ describe('milestone and due search terms (HS2-SV5CM3)', () => {
     expect(usesAdvancedSearchExpression('login due:<=7d')).toBe(true);
     expect(toTokenSearchToken(tokens[0]).accessibleLabel).toBe('milestone beta');
   });
+});
+
+it('HS2-6E0H3X preserves exact branch spelling and branch conjunctions in the search expression', () => {
+  const parsed = consumeSearchTokens('branch:Release/Stable tag:release ');
+  expect(parsed.tokens.map((token) => token.raw)).toEqual(['branch:Release/Stable', 'tag:release']);
+  expect(effectiveSearch(parsed.text, parsed.tokens).text).toBe('branch:Release/Stable tag:release');
+  expect(usesRepositoryBranchSearch('NOT branch:"feature/next(2)"')).toBe(true);
+  expect(usesRepositoryBranchSearch('branch:')).toBe(false);
 });

@@ -6,7 +6,12 @@ import type { RepositoryDetailState, RepositorySetupStep, RepositoryStatusView }
 
 type RepositoryApi = Pick<
   Api,
-  'repositoryStatus' | 'initializeRepository' | 'configureRepositoryRemote' | 'repositoryCommits' | 'repositoryFiles'
+  | 'repositoryStatus'
+  | 'initializeRepository'
+  | 'configureRepositoryRemote'
+  | 'repositoryCommits'
+  | 'repositoryFiles'
+  | 'milestoneCommitPage'
 >;
 
 export interface RepositoryWorkflowDependencies {
@@ -32,6 +37,7 @@ export function createRepositoryWorkflow({ project, api = (path) => new Api(path
     });
   let repositoryDetailGeneration = 0,
     detailProjectId: string | undefined,
+    detailMilestoneId: string | undefined,
     refreshingProjectId: string | undefined,
     setupProjectId: string | undefined;
 
@@ -121,31 +127,47 @@ export function createRepositoryWorkflow({ project, api = (path) => new Api(path
     repositorySetupError.value = '';
   }
 
-  async function loadRepositoryDetail(view: RepositoryStatusView, reset = false) {
+  async function loadRepositoryDetail(view: RepositoryStatusView, reset = false, milestoneId?: string) {
     const current = project(),
       previous = repositoryDetail.value;
     if (!current) return;
-    const sameProject = detailProjectId === current.id;
+    const sameSelection = detailProjectId === current.id && detailMilestoneId === milestoneId;
     if (
       !reset &&
-      sameProject &&
+      sameSelection &&
       previous.view === view &&
       (previous.loading || (previous.loaded && previous.nextCursor === undefined))
     )
       return;
     const generation = ++repositoryDetailGeneration,
-      cursor = !reset && sameProject && previous.view === view ? (previous.nextCursor ?? 0) : 0,
+      cursor = !reset && sameSelection && previous.view === view ? (previous.nextCursor ?? 0) : 0,
       base =
-        !reset && sameProject && previous.view === view
+        !reset && sameSelection && previous.view === view
           ? previous
           : { view, files: [], commits: [], loading: false, loaded: false, error: '' };
     detailProjectId = current.id;
+    detailMilestoneId = milestoneId;
     repositoryDetail.value = { ...base, view, loading: true, error: '' };
     try {
+      const client = api(current.apiPath);
+      if (view === 'commits' && milestoneId) {
+        const page = await client.milestoneCommitPage(current.id, milestoneId, cursor);
+        if (generation !== repositoryDetailGeneration || project()?.id !== current.id) return;
+        repositoryDetail.value = {
+          ...base,
+          view,
+          milestoneCommits: { ...page, items: [...(base.milestoneCommits?.items ?? []), ...page.items] },
+          nextCursor: page.next_cursor ?? undefined,
+          loading: false,
+          loaded: true,
+          error: '',
+        };
+        return;
+      }
       const page =
         view === 'commits'
-          ? await api(current.apiPath).repositoryCommits(current.id, cursor)
-          : await api(current.apiPath).repositoryFiles(current.id, view, cursor);
+          ? await client.repositoryCommits(current.id, cursor)
+          : await client.repositoryFiles(current.id, view, cursor);
       if (generation !== repositoryDetailGeneration || project()?.id !== current.id) return;
       repositoryDetail.value = {
         view,

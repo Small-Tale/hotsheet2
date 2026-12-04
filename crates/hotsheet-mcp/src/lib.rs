@@ -193,14 +193,17 @@ fn base_tools_list() -> Value {
         },
         {
             "name": "hotsheet_milestones",
-            "description": "Project milestones (docs/38): the registry under the code checkout holds each milestone's title, optional Markdown description, optional due date (YYYY-MM-DD), and open or closed state; every write is committed in the checkout. Needs a checkout (the launched one, or `checkout`); without one it fails with milestone_registry_required. A milestone is named by its id or its title (case and spacing do not matter; a duplicated title needs the id). action=list returns {registry,time_zone,milestones:[{id,title,description,due_on,state,closed_reason,closed_at,duplicate,conflict,named,rollup}],registry_sync} with open, conflicted and unknown milestones (all=true adds closed ones); `rollup` is derived from the linked tickets: {progress:{members,not_started,started,awaiting_ci,finished,dropped,unavailable,percent},risk:[{ticket,code,detail}] (blocked, stale, low_confidence, red_gate, overdue),clarity:[…] (feedback_needed, no_details),health (done, dropped, off_track, at_risk, unclear, on_track),due_at_ms,overdue,open_members}; an id tickets name that the registry does not is listed as `Milestone <id>` with state unknown. action=show returns one milestone with its rollup; action=create makes an open milestone from `title` (+ optional `description`, `due_on`); action=edit changes `title`, `description` or `due_on` (null clears the last two); action=close closes it with `reason` completed (default) or not_planned (allowed with open tickets: open_members lists them); action=reopen reopens it; these return {milestone,changed,open_members}. action=delete clears the milestone from every ticket first, then deletes it, returning {milestone,updated,changed}; action=move_open relinks every unfinished ticket of `milestone` to `to`, returning {milestone,to,updated,changed}. Link a ticket with hotsheet_update/hotsheet_create `milestone` (id or title; a title never creates a milestone) and set its own date with `due_on`. Repeating a write changes and commits nothing (changed=false). Refusal codes: milestone_title_taken, milestone_not_found, milestone_ambiguous, invalid_milestone_title, invalid_due_on, invalid_milestone_close_reason, milestone_registry_conflict (the file holds Git conflict markers or does not parse; resolve it with Git), milestone_registry_required.",
+            "description": "Project milestones (docs/38): the registry under the code checkout holds each milestone's title, optional Markdown description, optional due date (YYYY-MM-DD), optional Git integration branch, and open or closed state; every write is committed in the checkout. Needs a checkout (the launched one, or `checkout`); without one it fails with milestone_registry_required. A milestone is named by its id or its title (case and spacing do not matter; a duplicated title needs the id). action=list returns {registry,time_zone,milestones:[{id,title,description,due_on,integration_branch,state,closed_reason,closed_at,duplicate,conflict,named,rollup}],registry_sync} with open, conflicted and unknown milestones (all=true adds closed ones); `rollup` is derived from the linked tickets: {progress:{members,not_started,started,awaiting_ci,finished,dropped,unavailable,percent},risk:[{ticket,code,detail}] (blocked, stale, low_confidence, red_gate, overdue),clarity:[…] (feedback_needed, no_details),health (done, dropped, off_track, at_risk, unclear, on_track),due_at_ms,overdue,open_members}; an id tickets name that the registry does not is listed as `Milestone <id>` with state unknown. action=show returns one milestone with its rollup; action=commits reports a page of ticket-linked code commits and their exact reachability from the cached default branch, with next_cursor for more; action=create makes an open milestone from `title` (+ optional `description`, `due_on`, `integration_branch`); action=edit changes `title`, `description`, `due_on`, or `integration_branch` (null clears an optional field); action=close closes it with `reason` completed (default) or not_planned (allowed with open tickets: open_members lists them); action=reopen reopens it; these return {milestone,changed,open_members}. action=delete clears the milestone from every ticket first, then deletes it, returning {milestone,updated,changed}; action=move_open relinks every unfinished ticket of `milestone` to `to`, returning {milestone,to,updated,changed}. Link a ticket with hotsheet_update/hotsheet_create `milestone` (id or title; a title never creates a milestone) and set its own date with `due_on`. Repeating a write changes and commits nothing (changed=false). Refusal codes: milestone_title_taken, milestone_not_found, milestone_ambiguous, invalid_milestone_title, invalid_due_on, invalid_milestone_branch, invalid_milestone_close_reason, milestone_registry_conflict (the file holds Git conflict markers or does not parse; resolve it with Git), milestone_registry_required.",
             "inputSchema": { "type": "object", "properties": {
-                "action": { "type": "string", "enum": ["list", "show", "create", "edit", "close", "reopen", "delete", "move_open"], "description": "defaults to list" },
-                "milestone": str_prop("show/edit/close/reopen/delete/move_open: the milestone's id or title"),
+                "action": { "type": "string", "enum": ["list", "show", "commits", "create", "edit", "close", "reopen", "delete", "move_open"], "description": "defaults to list" },
+                "milestone": str_prop("show/commits/edit/close/reopen/delete/move_open: the milestone's id or title"),
                 "to": str_prop("move_open: the milestone (id or title) to move the open tickets to"),
                 "title": str_prop("create: the title; edit: the new title (one line, at most 120 characters)"),
                 "description": { "type": ["string", "null"], "description": "create/edit: Markdown description; null (edit) clears it" },
                 "due_on": { "type": ["string", "null"], "description": "create/edit: due date YYYY-MM-DD; null (edit) clears it" },
+                "integration_branch": { "type": ["string", "null"], "description": "create/edit: Git integration branch name; null clears it" },
+                "cursor": { "type": "integer", "minimum": 0, "description": "commits: next_cursor from a previous page" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "commits: maximum results (default 50)" },
                 "reason": { "type": "string", "enum": ["completed", "not_planned"], "description": "close: why (default completed)" },
                 "all": { "type": "boolean", "description": "list: also list closed milestones" },
                 "checkout": str_prop("optional checkout id/alias/path whose registry to use; defaults to the launched checkout")
@@ -1646,11 +1649,29 @@ fn milestones_tool(args: &Value, backend: &dyn Backend) -> Result<Value, String>
             backend.get(&base, &query)
         }
         "show" => backend.get(&one()?, &[]),
+        "commits" => {
+            let query = ["cursor", "limit"]
+                .into_iter()
+                .filter_map(|key| {
+                    args.get(key)
+                        .map(|value| (key.to_owned(), value.to_string()))
+                })
+                .collect::<Vec<_>>();
+            backend.get(&format!("{}/commits", one()?), &query)
+        }
         "create" => {
             arg_str(args, "title")?;
-            backend.send("POST", &base, &body(&["title", "description", "due_on"]))
+            backend.send(
+                "POST",
+                &base,
+                &body(&["title", "description", "due_on", "integration_branch"]),
+            )
         }
-        "edit" => backend.send("PATCH", &one()?, &body(&["title", "description", "due_on"])),
+        "edit" => backend.send(
+            "PATCH",
+            &one()?,
+            &body(&["title", "description", "due_on", "integration_branch"]),
+        ),
         "close" => backend.send("POST", &format!("{}/close", one()?), &body(&["reason"])),
         "reopen" => backend.send("POST", &format!("{}/reopen", one()?), &body(&[])),
         "delete" => backend.send("DELETE", &one()?, &body(&[])),
@@ -1660,7 +1681,7 @@ fn milestones_tool(args: &Value, backend: &dyn Backend) -> Result<Value, String>
         }
         other => {
             return Err(format!(
-                "unknown action '{other}' (list, show, create, edit, close, reopen, delete, or move_open)"
+                "unknown action '{other}' (list, show, commits, create, edit, close, reopen, delete, or move_open)"
             ));
         }
     };
@@ -2228,7 +2249,10 @@ mod core_backend {
             let mut parts = rest.split('/').filter(|part| !part.is_empty());
             let (milestone, verb) = (parts.next(), parts.next());
             if parts.next().is_some()
-                || !matches!(verb, None | Some("close" | "reopen" | "move-open"))
+                || !matches!(
+                    verb,
+                    None | Some("close" | "reopen" | "move-open" | "commits")
+                )
             {
                 return None;
             }
@@ -2293,10 +2317,11 @@ mod core_backend {
                         let title =
                             text("title")?.ok_or_else(|| bad_request("title is required"))?;
                         let milestone = registry
-                            .create(
+                            .create_with_branch(
                                 &title,
                                 text("description")?.as_deref(),
                                 text("due_on")?.as_deref(),
+                                text("integration_branch")?.as_deref(),
                             )
                             .map_err(milestone_err)?;
                         write(MilestoneWrite {
@@ -2310,6 +2335,41 @@ mod core_backend {
                             .map(|summary| to_value(&summary))
                             .map_err(milestone_err)
                     }
+                    ("GET", Some(milestone), Some("commits")) => {
+                        use hotsheet_ticketing::milestone_git::{
+                            MilestoneGitError, milestone_commit_page,
+                        };
+                        let page_param = |key: &str, default| {
+                            query.iter().find(|(name, _)| name == key).map_or(
+                                Ok(default),
+                                |(_, value)| {
+                                    value.parse::<usize>().map_err(|_| {
+                                        bad_request(format!("{key} must be a nonnegative integer"))
+                                    })
+                                },
+                            )
+                        };
+                        let members = members();
+                        let name = decode_checkout_reference(milestone)?;
+                        let id = project::find(Some(&registry), &members, &name)
+                            .map_err(milestone_err)?
+                            .id;
+                        milestone_commit_page(
+                            registry.checkout_root(),
+                            &members,
+                            &id,
+                            page_param("cursor", 0)?,
+                            page_param("limit", 50)?,
+                        )
+                        .map(|page| to_value(&page))
+                        .map_err(|error| BackendError {
+                            status: Some(match error {
+                                MilestoneGitError::NotRepository => 422,
+                                MilestoneGitError::Git(_) => 500,
+                            }),
+                            message: error.to_string(),
+                        })
+                    }
                     ("PATCH", Some(milestone), None) => {
                         let edit = MilestoneEdit {
                             title: text("title")?,
@@ -2317,7 +2377,16 @@ mod core_backend {
                             due_on: patch("due_on")?,
                         };
                         let id = resolve(milestone)?;
-                        write(registry.edit(&id, &edit).map_err(milestone_err)?)
+                        let branch = patch("integration_branch")?;
+                        write(
+                            registry
+                                .edit_with_branch(
+                                    &id,
+                                    &edit,
+                                    branch.as_ref().map(|name| name.as_deref()),
+                                )
+                                .map_err(milestone_err)?,
+                        )
                     }
                     ("DELETE", Some(milestone), None) => {
                         let milestone = decode_checkout_reference(milestone)?;
@@ -5023,6 +5092,7 @@ mod core_backend {
             MilestoneError::Io { .. } => 500,
             MilestoneError::InvalidTitle(_)
             | MilestoneError::InvalidDueOn(_)
+            | MilestoneError::InvalidBranch
             | MilestoneError::InvalidCloseReason(_)
             | MilestoneError::RegistryRequired => 400,
             MilestoneError::NotFound(_) => 404,

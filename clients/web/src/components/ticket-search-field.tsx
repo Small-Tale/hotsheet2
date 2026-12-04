@@ -101,6 +101,7 @@ const SEARCH_SYNTAX_GROUPS: readonly { label: string; examples: readonly string[
   { label: 'Groups', examples: ['group:onboarding', 'group:"board polish"', 'has:group'] },
   { label: 'Types', examples: ['type:bug', 'type:feature'] },
   { label: 'Milestones', examples: ['milestone:"1.0 Stable"', 'has:milestone', 'due:<=7d', 'is:overdue'] },
+  { label: 'Git Branches', examples: ['branch:release/stable'] },
   { label: 'Content', examples: ['has:attachment', 'has:media-annotation', 'has:commit', 'attachment:*.png'] },
   {
     label: 'Workflow',

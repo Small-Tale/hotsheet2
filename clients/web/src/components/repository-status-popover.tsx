@@ -10,12 +10,14 @@ import '@kerfjs/ui/surface-scaffold.css';
 import { Badge } from '@kerfjs/ui/badge';
 import { remify, space, uiColor } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
+import { List } from '@kerfjs/ui/list';
 import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListHeader } from '@kerfjs/ui/list-header';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Pane } from '@kerfjs/ui/pane';
 import { PopupMenu, type PopupMenuItem } from '@kerfjs/ui/popup-menu';
+import { Select } from '@kerfjs/ui/select';
 import { SplitView } from '@kerfjs/ui/split-view';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { PopoverDialogSurface } from '@kerfjs/ui/surface-scaffold';
@@ -48,10 +50,17 @@ import {
   TriangleAlert,
 } from 'lucide';
 
-import type { CodeReview, RepositoryFile, RepositoryFileChange, RepositoryStatus } from '../api';
+import type {
+  CodeReview,
+  MilestoneCommitPage,
+  MilestoneSearchSummary,
+  RepositoryFile,
+  RepositoryFileChange,
+  RepositoryStatus,
+} from '../api';
 import { contextMenuAnchor, type TriggeredMenuState } from '../context-menu-position';
 import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-actions';
-import { REPOSITORY_ACTIONS } from '../interaction-attrs/repository';
+import { REPOSITORY_ACTIONS, REPOSITORY_TARGETS } from '../interaction-attrs/repository';
 import type { RepositoryStatusView } from '../repository-state';
 import { RepositorySetup, type RepositorySetupStep } from './repository-setup';
 import { type CodeReviewComparison, DiffToolMissingNotice, TicketCodeReview } from './ticket-code-review';
@@ -109,6 +118,59 @@ const viewDefinitions = [
   { id: 'commits', label: 'Commits', icon: GitCommitHorizontal },
 ] as const;
 
+const milestoneCommitState = {
+  merged: 'Merged',
+  unmerged: 'Unmerged',
+  unknown: 'Unknown',
+} as const;
+
+function milestoneCommitRows(report: MilestoneCommitPage | undefined, loading: boolean, error: string) {
+  if (!report)
+    return error ? undefined : (
+      <EmptyState busy={loading} title={loading ? 'Finding Milestone Commits…' : 'No Milestone Commits Found'} />
+    );
+  return (
+    <List gap="m" textInsets="rl">
+      <Text size="compact" tone="quiet" flush>
+        {report.default_branch ? `Default branch: ${report.default_branch}` : 'Default branch unavailable'}
+      </Text>
+      {(report.history_truncated || report.unavailable_sources > 0) && (
+        <StateBanner
+          tone="warning"
+          title="Some Commit Evidence Is Unavailable"
+          detail={
+            report.history_truncated
+              ? 'The local history is shallow or exceeded the scan limit.'
+              : 'Some ticket sources could not be read.'
+          }
+        />
+      )}
+      {report.items.length === 0 && <EmptyState title="No Linked Commits Found" />}
+      {report.items.length > 0 && (
+        <ValueTable label="Milestone Commit Reachability">
+          {report.items.map((commit) => (
+            <ValueTableRow
+              label={
+                <List gap="none">
+                  <Text size="compact" wrap="anywhere" flush>
+                    {commit.subject}
+                  </Text>
+                  <Text size="compact" tone="quiet" wrap="anywhere" flush>
+                    {commit.short_sha} · {commit.tickets.join(', ')}
+                  </Text>
+                </List>
+              }
+              value={milestoneCommitState[commit.default_branch_state]}
+              icon={<LucideIcon icon={GitCommitHorizontal} name="git-commit-horizontal" />}
+              rootAttributes={{ 'data-key': commit.sha, 'data-milestone-commit': commit.sha }}
+            />
+          ))}
+        </ValueTable>
+      )}
+    </List>
+  );
+}
+
 export function RepositoryStatusPopover({
   status,
   error = '',
@@ -128,6 +190,7 @@ export function RepositoryStatusPopover({
   detailLoading = false,
   detailError = '',
   detailHasMore = false,
+  milestoneFilter,
   compact = false,
   detailActive = false,
   hostActionsAvailable = hostActionsAvailableHere(),
@@ -150,6 +213,7 @@ export function RepositoryStatusPopover({
   detailLoading?: boolean;
   detailError?: string;
   detailHasMore?: boolean;
+  milestoneFilter?: { value: string; choices: readonly MilestoneSearchSummary[]; report?: MilestoneCommitPage };
   /** A compact device class: the list-detail layout becomes a NavStack drill-down (HS2-3B8345). */
   compact?: boolean;
   /** In compact mode, whether the selected view's detail is pushed over the list. */
@@ -291,19 +355,39 @@ export function RepositoryStatusPopover({
   );
   const detail = (
     <>
+      {view === 'commits' && milestoneFilter && (
+        <List controlInsets="rl">
+          <Select
+            name={REPOSITORY_TARGETS.milestoneFilter.value}
+            label="Milestone"
+            value={milestoneFilter.value}
+            choices={[
+              { value: '', label: 'All Commits' },
+              ...milestoneFilter.choices.map((item) => ({
+                value: item.id,
+                label: item.integration_branch ? `${item.title} · ${item.integration_branch}` : item.title,
+              })),
+            ]}
+          />
+        </List>
+      )}
       {view === 'commits' ? (
-        <TicketCodeReview
-          embedded
-          title="Commits"
-          emptyMessage="No commits were found in this repository."
-          loadingMessage="Finding commits…"
-          action="open-repository-review"
-          review={review}
-          comparison={comparison}
-          expandedCommits={expandedCommits}
-          hostActionsAvailable={hostActionsAvailable}
-          loading={detailLoading && review?.commits.length === 0}
-        />
+        milestoneFilter?.value ? (
+          milestoneCommitRows(milestoneFilter.report, detailLoading, detailError)
+        ) : (
+          <TicketCodeReview
+            embedded
+            title="Commits"
+            emptyMessage="No commits were found in this repository."
+            loadingMessage="Finding commits…"
+            action="open-repository-review"
+            review={review}
+            comparison={comparison}
+            expandedCommits={expandedCommits}
+            hostActionsAvailable={hostActionsAvailable}
+            loading={detailLoading && review?.commits.length === 0}
+          />
+        )
       ) : (
         <RepositoryFileRows
           files={files.map((file) => ({ ...file, change: repositoryFileChange(file, view) }))}

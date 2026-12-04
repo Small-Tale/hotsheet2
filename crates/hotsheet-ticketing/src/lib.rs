@@ -48,6 +48,7 @@ pub mod managed_completion;
 pub mod merge;
 pub mod merge_driver;
 pub mod metrics;
+pub mod milestone_git;
 pub mod milestone_project;
 pub mod milestone_rollup;
 pub mod milestones;

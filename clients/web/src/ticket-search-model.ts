@@ -127,6 +127,7 @@ export function ticketSearchRules(
           .map((title) => ({ value: title, label: `milestone:${quoteTag(title)}` }));
       },
     },
+    { name: 'branch', parse: parseAs('branch', 'branch') },
     { name: 'due', parse: parseAs('due', 'due'), label: (value) => `due:${value}` },
     // `is:overdue` is its own token kind (HS2-SV5CM3) but shares the `is:` prefix.
     {

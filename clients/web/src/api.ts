@@ -89,6 +89,7 @@ import {
   parseLiveStoreState,
   parseLiveTokenTotal,
   parseMessageConnectionReceipt,
+  parseMilestoneCommitPage,
   parseMilestoneListing,
   parseMilestoneSearchListing,
   parseMilestoneWrite,
@@ -1798,6 +1799,7 @@ export interface MilestoneSearchSummary {
   id: string;
   title: string;
   due_on?: string;
+  integration_branch?: string;
   state: 'open' | 'closed' | 'conflicted' | 'unknown';
   named: boolean;
 }
@@ -1807,6 +1809,21 @@ export interface MilestoneSearchListing {
   time_zone: string;
   milestones: MilestoneSearchSummary[];
 }
+export interface MilestoneCommit {
+  sha: string;
+  short_sha: string;
+  subject: string;
+  committed_at: string;
+  tickets: string[];
+  default_branch_state: 'merged' | 'unmerged' | 'unknown';
+}
+
+export interface MilestoneCommitPage extends RepositoryPage<MilestoneCommit> {
+  default_branch?: string | null;
+  history_truncated: boolean;
+  unavailable_sources: number;
+}
+
 export interface MilestoneMember {
   connection_id: string;
   id: string;
@@ -1867,6 +1884,7 @@ export interface MilestoneDraft {
   title: string;
   description: string | null;
   due_on: string | null;
+  integration_branch?: string | null;
 }
 
 function checkoutMilestonesPath(checkoutId: string, milestoneId?: string): string {
@@ -3845,6 +3863,11 @@ export class Api {
   /** The checkout's milestones, closed ones included, for `milestone:` and `due:` search (HS2-SV5CM3). */
   milestoneSearchListing = (checkoutId: string) =>
     this.parsed(parseMilestoneSearchListing, `/checkouts/${encodeURIComponent(checkoutId)}/milestones?all=true`);
+  milestoneCommitPage = (checkoutId: string, milestoneId: string, cursor: number) =>
+    this.parsed(
+      parseMilestoneCommitPage,
+      `${checkoutMilestonesPath(checkoutId, milestoneId)}/commits?cursor=${cursor}`,
+    );
   checkoutMilestones = (checkoutId: string) =>
     this.parsed(parseMilestoneListing, `${checkoutMilestonesPath(checkoutId)}?all=true`, {}, false);
   createMilestone = (checkoutId: string, value: MilestoneDraft) =>

@@ -47,6 +47,7 @@ type InlineSearchTokenValue =
   | { kind: 'type'; value: string; raw: string; label: string }
   /** `milestone:<id or "title">` (HS2-SV5CM3): a milestone id, or a named milestone's title. */
   | { kind: 'milestone'; value: string; raw: string; label: string }
+  | { kind: 'branch'; value: string; raw: string; label: string }
   /** `due:<=2026-12-01`, `due:>7d` (HS2-SV5CM3): a bound on the effective due date; `value` is the bound. */
   | { kind: 'due'; value: string; bound: SearchDueBound; raw: string; label: string }
   /** `is:overdue` (HS2-SV5CM3): open work whose effective due date has passed in the project zone. */
@@ -79,7 +80,7 @@ export function toTokenSearchToken(token: InlineSearchToken): TokenSearchTokenLi
     value: token.raw,
     label: token.label,
     offset: token.offset,
-    accessibleLabel: token.label.replace(/^(tag|group|type|milestone):/, '$1 '),
+    accessibleLabel: token.label.replace(/^(tag|group|type|milestone|branch):/, '$1 '),
   };
 }
 
@@ -337,6 +338,11 @@ export function tokenFromRaw(raw: string): InlineSearchToken | undefined {
       ? { kind: 'milestone', value, raw: `milestone:${quoteIfNeeded(value)}`, label: `milestone:${value}` }
       : undefined;
   }
+  const branch = source.match(/^branch:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
+  if (branch) {
+    const value = unquote(branch[1]).trim();
+    return value ? { kind: 'branch', value, raw: `branch:${branch[1]}`, label: `branch:${value}` } : undefined;
+  }
   const attachment = source.match(/^attachment:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (attachment) {
     const value = unquote(attachment[1]);
@@ -370,7 +376,7 @@ export function consumeSearchToken(input: string, force = false): { text: string
   const trimmed = input.trimEnd();
   const starts = [
     ...trimmed.matchAll(
-      /(?:^|\s)(is:|tag:|group:|type:|category:|milestone:|due:|has:|attachment:|(?:created|completed|started|verified|archived|updated)-(?:before|after):)/gi,
+      /(?:^|\s)(is:|tag:|group:|type:|category:|milestone:|branch:|due:|has:|attachment:|(?:created|completed|started|verified|archived|updated)-(?:before|after):)/gi,
     ),
   ];
   const start = starts.at(-1)?.index;
@@ -387,7 +393,7 @@ export function consumeSearchTokens(
   force = false,
 ): { text: string; tokens: InlineSearchToken[]; removed: ReadonlyArray<{ start: number; end: number }> } {
   const pattern =
-      /(?:^|[\s(])((?:is|tag|group|type|category|milestone|due|has|attachment):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*)|(?:created|completed|started|verified|archived|updated)-(?:before|after):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*(?:\s+ago)?))(?=$|[\s)])/gi,
+      /(?:^|[\s(])((?:is|tag|group|type|category|milestone|branch|due|has|attachment):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*)|(?:created|completed|started|verified|archived|updated)-(?:before|after):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*(?:\s+ago)?))(?=$|[\s)])/gi,
     result: InlineSearchToken[] = [],
     removed: Array<{ start: number; end: number }> = [];
   let text = '',
@@ -473,7 +479,10 @@ export function effectiveSearch(input: string, tokens: readonly InlineSearchToke
   // evaluates (`storeSearchText`) and the rest reaches the local evaluator (HS2-SV5CM3).
   const evaluated = (token: InlineSearchToken) =>
     token.kind === 'is' || token.kind === 'due' || token.kind === 'overdue';
-  return { text: advanced ? ordered : orderedSearchText(text, next, evaluated), tokens: next };
+  const branch =
+    next.some((token) => token.kind === 'branch') ||
+    (/branch:/i.test(text) && consumeSearchTokens(text, true).tokens.some((token) => token.kind === 'branch'));
+  return { text: advanced || branch ? ordered : orderedSearchText(text, next, evaluated), tokens: next };
 }
 
 export function tokenQuery(tokens: readonly InlineSearchToken[]) {

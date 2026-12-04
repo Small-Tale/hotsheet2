@@ -552,3 +552,32 @@ fn hs2_9pyncn_list_orders_by_due_date_then_title_with_undated_last() {
         .collect();
     assert_eq!(ids, vec![early.id, late.id, undated_a.id, undated_b.id]);
 }
+
+#[test]
+fn hs2_6e0h3x_branch_round_trips_updates_and_clears() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = MilestoneRegistry::for_checkout(dir.path());
+    let old = registry.create("Legacy", None, None).unwrap();
+    assert_eq!(
+        registry.get(&old.id).unwrap().unwrap().integration_branch,
+        None
+    );
+
+    let milestone = registry
+        .create_with_branch("Release 1", None, None, Some("release/stable"))
+        .unwrap();
+    let found = registry.get(&milestone.id).unwrap().unwrap();
+    assert_eq!(found.integration_branch.as_deref(), Some("release/stable"));
+    let branch =
+        |branch| registry.edit_with_branch(&milestone.id, &MilestoneEdit::default(), Some(branch));
+    assert!(!branch(Some("release/stable")).unwrap().changed);
+    assert!(branch(Some("release/next")).unwrap().changed);
+    assert_eq!(
+        branch(Some("release/../main")).unwrap_err().code(),
+        "invalid_milestone_branch",
+    );
+    let cleared = branch(None).unwrap();
+    assert!(cleared.changed);
+    assert_eq!(cleared.milestone.integration_branch, None);
+    assert!(!branch(None).unwrap().changed);
+}

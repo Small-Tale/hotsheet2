@@ -19,6 +19,9 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::milestone_git::{
+    MilestoneCommitPage, MilestoneGitError, milestone_commit_page,
+};
 use hotsheet_ticketing::milestone_project::{
     self as project, MemberOutcome, MilestoneListing, MilestoneOpError, MilestoneSummary,
     MilestoneWriteResult, ProjectMembers, RollupClock,
@@ -37,6 +40,7 @@ pub(crate) fn milestone_error(error: MilestoneError) -> ApiError {
         }
         MilestoneError::InvalidTitle(_)
         | MilestoneError::InvalidDueOn(_)
+        | MilestoneError::InvalidBranch
         | MilestoneError::InvalidCloseReason(_)
         | MilestoneError::RegistryRequired => StatusCode::BAD_REQUEST,
         MilestoneError::NotFound(_) => StatusCode::NOT_FOUND,
@@ -240,6 +244,8 @@ pub(crate) struct CreateMilestoneReq {
     #[serde(default)]
     due_on: Option<String>,
     #[serde(default)]
+    integration_branch: Option<String>,
+    #[serde(default)]
     actor: Option<ActorReq>,
 }
 
@@ -254,6 +260,9 @@ pub(crate) struct EditMilestoneReq {
     /// Set, clear with JSON null, or leave unchanged when absent.
     #[serde(default, deserialize_with = "crate::dto::deserialize_nullable_patch")]
     due_on: Option<Option<String>>,
+    /// Set a branch name, clear with JSON null, or leave unchanged when absent.
+    #[serde(default, deserialize_with = "crate::dto::deserialize_nullable_patch")]
+    integration_branch: Option<Option<String>>,
     #[serde(default)]
     actor: Option<ActorReq>,
 }
@@ -341,10 +350,11 @@ pub(crate) async fn create_checkout_milestone(
     parse_actor(req.actor.as_ref())?;
     let registry = registry(&state, &reference)?;
     let milestone = registry
-        .create(
+        .create_with_branch(
             &req.title,
             req.description.as_deref(),
             req.due_on.as_deref(),
+            req.integration_branch.as_deref(),
         )
         .map_err(milestone_error)?;
     let write = MilestoneWrite {
@@ -374,6 +384,34 @@ pub(crate) async fn get_checkout_milestone(
     )
     .map(Json)
     .map_err(milestone_error)
+}
+
+/// `GET /checkouts/{reference}/milestones/{milestone}/commits` — report ticket-linked
+/// code commits against the locally observed default branch.
+pub(crate) async fn get_checkout_milestone_commits(
+    State(state): State<AppState>,
+    Path((reference, milestone)): Path<(String, String)>,
+    Query(query): Query<crate::repository_browser::RepositoryPageQuery>,
+) -> Result<Json<MilestoneCommitPage>, ApiError> {
+    let registry = registry(&state, &reference)?;
+    let (members, _) = members(&state, &reference)?;
+    let id = project::find(Some(&registry), &members, &milestone)
+        .map_err(milestone_error)?
+        .id;
+    let root = registry.checkout_root().to_owned();
+    tokio::task::spawn_blocking(move || {
+        milestone_commit_page(&root, &members, &id, query.cursor, query.limit)
+    })
+    .await
+    .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+    .map(Json)
+    .map_err(|error| {
+        let status = match error {
+            MilestoneGitError::NotRepository => StatusCode::UNPROCESSABLE_ENTITY,
+            MilestoneGitError::Git(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        ApiError::new(status, error.to_string())
+    })
 }
 
 /// `DELETE /checkouts/{reference}/milestones/{milestone}` — Delete Milestone…: clear the
@@ -417,7 +455,7 @@ pub(crate) async fn move_open_checkout_milestone(
 }
 
 /// `PATCH /checkouts/{reference}/milestones/{milestone}` — change the title, description,
-/// or due date. A change to nothing returns `changed: false` and commits nothing.
+/// due date or integration branch. An unchanged request returns `changed: false`.
 pub(crate) async fn edit_checkout_milestone(
     State(state): State<AppState>,
     Path((reference, milestone)): Path<(String, String)>,
@@ -427,13 +465,16 @@ pub(crate) async fn edit_checkout_milestone(
     let registry = registry(&state, &reference)?;
     let id = registry.resolve(&milestone).map_err(milestone_error)?.id;
     let write = registry
-        .edit(
+        .edit_with_branch(
             &id,
             &MilestoneEdit {
                 title: req.title,
                 description: req.description,
                 due_on: req.due_on,
             },
+            req.integration_branch
+                .as_ref()
+                .map(|branch| branch.as_deref()),
         )
         .map_err(milestone_error)?;
     announce(&state, &registry, &write);

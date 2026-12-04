@@ -178,6 +178,11 @@ export function milestoneInspectorPanel(milestone?: MilestoneSummary): SidebarPa
               {milestone.description}
             </Text>
           )}
+          {Boolean(milestone.integration_branch) && (
+            <Text size="compact" tone="quiet" wrap="anywhere" flush>
+              Integration branch: {milestone.integration_branch}
+            </Text>
+          )}
         </List>
         {editable && (
           <ListActionRow

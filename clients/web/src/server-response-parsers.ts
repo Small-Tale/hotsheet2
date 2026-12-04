@@ -41,6 +41,8 @@ import type {
   LiveStoreState,
   LiveTokenTotal,
   MessageConnectionReceipt,
+  MilestoneCommit,
+  MilestoneCommitPage,
   MilestoneListing,
   MilestoneSearchListing,
   MilestoneSearchSummary,
@@ -1410,6 +1412,21 @@ export const parseRepositoryFilePage = shape<RepositoryPage<RepositoryFile>>(
   { next_cursor: isNumber },
 );
 
+const milestoneCommit = shape<MilestoneCommit>('milestone commit', {
+  sha: isString,
+  short_sha: isString,
+  subject: isString,
+  committed_at: isString,
+  tickets: isStringArray,
+  default_branch_state: (value) => value === 'merged' || value === 'unmerged' || value === 'unknown',
+});
+
+export const parseMilestoneCommitPage = shape<MilestoneCommitPage>(
+  'milestone commits',
+  { items: listOf(milestoneCommit.check), history_truncated: isBoolean, unavailable_sources: isNumber },
+  { next_cursor: isNumber, default_branch: isString },
+);
+
 export const parseRepositoryCommitPage = shape<RepositoryPage<CodeReviewCommit>>(
   'repository commits',
   { items: listOf(commit.check) },
@@ -1797,7 +1814,7 @@ export const parseSettingsProvenance: ResponseParser<{ settings: SettingProvenan
 const milestoneSearchSummary = shape<MilestoneSearchSummary>(
   'milestone',
   { id: isString, title: isString, state: isString, named: isBoolean },
-  { due_on: isString },
+  { due_on: isString, integration_branch: isString },
 );
 /** `GET /checkouts/{c}/milestones` as ticket search reads it (HS2-SV5CM3). */
 export const parseMilestoneSearchListing = shape<MilestoneSearchListing>(
@@ -1857,6 +1874,7 @@ const milestoneSummary = shape<MilestoneSummary>(
   {},
   {
     due_on: isString,
+    integration_branch: isString,
     description: isString,
     closed_reason: (value) => value === 'completed' || value === 'not_planned',
     conflict: shape('milestone conflict', { file: isString, detail: isString }).check,

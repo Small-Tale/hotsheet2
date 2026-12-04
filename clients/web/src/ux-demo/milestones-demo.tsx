@@ -90,7 +90,7 @@ function fixture(): MilestoneListing {
     time_zone: 'UTC',
     milestones: [
       beta,
-      example('stable', 'Stable Release', '2026-12-16'),
+      { ...example('stable', 'Stable Release', '2026-12-16'), integration_branch: 'release/stable' },
       example('old', 'Release Candidate', '2026-05-01', 'closed'),
       example('unknown', 'Unknown Milestone', undefined, 'unknown'),
     ],
@@ -124,6 +124,7 @@ const workspace = createMilestoneWorkspace({
       write({
         ...example(`new-${++created}`, draft.title, draft.due_on ?? undefined),
         description: draft.description ?? undefined,
+        integration_branch: draft.integration_branch ?? undefined,
       }),
     editMilestone: (_scope, id, draft: Partial<MilestoneDraft>) => {
       const current = existing(id);
@@ -131,6 +132,10 @@ const workspace = createMilestoneWorkspace({
         title: draft.title ?? current?.title,
         description: draft.description === undefined ? current?.description : (draft.description ?? undefined),
         due_on: draft.due_on === undefined ? current?.due_on : (draft.due_on ?? undefined),
+        integration_branch:
+          draft.integration_branch === undefined
+            ? current?.integration_branch
+            : (draft.integration_branch ?? undefined),
       });
     },
     closeMilestone: (_scope, id, reason) => update(id, { state: 'closed', closed_reason: reason }),

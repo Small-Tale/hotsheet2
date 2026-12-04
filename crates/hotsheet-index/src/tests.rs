@@ -3577,6 +3577,7 @@ fn hs2_95heeq_checkout_due_and_commit_expressions_match_file_queries() {
                     invalid_value: None,
                 },
                 commit_references: CommitReferences::new(vec![format!("Fix ({mentioned})")]),
+                branch_references: Default::default(),
             })),
             ..Default::default()
         }

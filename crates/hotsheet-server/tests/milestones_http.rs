@@ -434,3 +434,120 @@ async fn hs2_bxkwb4_milestone_publication_changes_are_replayable() {
     assert_eq!(listed["registry_sync"]["state"], "synced", "{listed}");
     drop(observer);
 }
+
+#[tokio::test]
+async fn hs2_6e0h3x_reports_exact_default_branch_reachability_and_searches_a_branch() {
+    let project = project();
+    let milestone = ok(
+        &project.router,
+        "POST",
+        &project.base,
+        Some(json!({ "title": "Synthetic release", "integration_branch": "release/stable" })),
+    )
+    .await;
+    assert_eq!(
+        milestone["milestone"]["integration_branch"],
+        "release/stable"
+    );
+    let id = milestone["milestone"]["id"].as_str().unwrap();
+    let tickets = format!("/checkouts/{}/tickets", project.checkout_id());
+    let linked = ok(
+        &project.router,
+        "POST",
+        &tickets,
+        Some(json!({ "title": "Synthetic implementation", "category": "task", "milestone": id })),
+    )
+    .await;
+    let unrelated = ok(
+        &project.router,
+        "POST",
+        &tickets,
+        Some(json!({ "title": "Independent implementation", "category": "task" })),
+    )
+    .await;
+    let slug = linked["slug"].as_str().unwrap();
+    let unrelated_slug = unrelated["slug"].as_str().unwrap();
+    let parent = run_git(&project.root, &["rev-parse", "HEAD"]);
+    let tree = run_git(&project.root, &["rev-parse", "HEAD^{tree}"]);
+    let feature = run_git(
+        &project.root,
+        &[
+            "commit-tree",
+            &tree,
+            "-p",
+            &parent,
+            "-m",
+            &format!("{slug} Implement the release"),
+        ],
+    );
+    run_git(
+        &project.root,
+        &["update-ref", "refs/heads/release/stable", &feature],
+    );
+    let report_path = format!("{}/{id}/commits", project.base);
+    let unknown = ok(&project.router, "GET", &report_path, None).await;
+    assert_eq!(unknown["items"][0]["default_branch_state"], "unknown");
+    run_git(
+        &project.root,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    let unmerged = ok(&project.router, "GET", &report_path, None).await;
+    assert_eq!(unmerged["default_branch"], "origin/main");
+    assert_eq!(unmerged["items"][0]["sha"], feature);
+    assert_eq!(unmerged["items"][0]["default_branch_state"], "unmerged");
+    assert_eq!(unmerged["items"][0]["tickets"], json!([slug]));
+
+    let shallow = project.root.join(run_git(
+        &project.root,
+        &["rev-parse", "--git-path", "shallow"],
+    ));
+    std::fs::write(&shallow, format!("{parent}\n")).unwrap();
+    let partial = ok(&project.router, "GET", &report_path, None).await;
+    assert_eq!(partial["history_truncated"], true);
+    assert_eq!(partial["items"][0]["default_branch_state"], "unknown");
+    std::fs::remove_file(shallow).unwrap();
+
+    let search = |expression: &str| format!("{tickets}?page_size=20&expr={expression}");
+    let from_branch = ok(
+        &project.router,
+        "GET",
+        &search("branch%3Arelease%2Fstable%20AND%20has%3Amilestone"),
+        None,
+    )
+    .await;
+    assert_eq!(from_branch["expression_applied"], true);
+    assert_eq!(from_branch["items"].as_array().unwrap().len(), 1);
+    assert_eq!(from_branch["items"][0]["slug"], slug);
+    let elsewhere = ok(
+        &project.router,
+        "GET",
+        &search("NOT%20branch%3Arelease%2Fstable"),
+        None,
+    )
+    .await;
+    assert_eq!(elsewhere["items"].as_array().unwrap().len(), 1);
+    assert_eq!(elsewhere["items"][0]["slug"], unrelated_slug);
+
+    run_git(
+        &project.root,
+        &["update-ref", "refs/remotes/origin/main", &feature],
+    );
+    let merged = ok(&project.router, "GET", &report_path, None).await;
+    assert_eq!(merged["items"][0]["default_branch_state"], "merged");
+    run_git(
+        &project.root,
+        &["update-ref", "-d", "refs/heads/release/stable"],
+    );
+    let deleted_branch = ok(
+        &project.router,
+        "GET",
+        &search("branch%3Arelease%2Fstable"),
+        None,
+    )
+    .await;
+    assert_eq!(deleted_branch["items"], json!([]));
+}

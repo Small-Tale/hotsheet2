@@ -2,7 +2,7 @@ import { deviceClass } from '@kerfjs/ui/device-class';
 import type { Signal } from 'kerfjs';
 import { computed, signal } from 'kerfjs';
 
-import { Api, type CodeReview, type FullTicket } from '../api';
+import { Api, type CodeReview, type FullTicket, type MilestoneSearchListing } from '../api';
 import { ChangeEvidenceSurface, RepositoryStatusSurface } from '../components/reader-overlay-surfaces';
 import {
   type ChangeEvidenceView,
@@ -18,10 +18,12 @@ export interface RepositoryDependencies {
   project: () => Project | undefined;
   selectedTicket: Signal<FullTicket | null>;
   showToast: (message: string) => void;
+  milestoneListing: (projectId: string) => MilestoneSearchListing | undefined;
+  refreshMilestoneListing: (project: Project) => Promise<void>;
 }
 
 export function createRepositoryController(dependencies: RepositoryDependencies) {
-  const { project, selectedTicket, showToast } = dependencies;
+  const { project, selectedTicket, showToast, milestoneListing, refreshMilestoneListing } = dependencies;
   const workflow = createRepositoryWorkflow({ project });
   const {
     repository,
@@ -32,7 +34,6 @@ export function createRepositoryController(dependencies: RepositoryDependencies)
     repositorySetupError,
     repositoryDetail,
     initializeRepository,
-    loadRepositoryDetail,
   } = workflow;
   // Compact devices drill from the repository list into the selected view's detail (HS2-3B8345).
   // Read only the compact flag: deviceClass() emits on every viewport resize, and an unchanged
@@ -42,7 +43,8 @@ export function createRepositoryController(dependencies: RepositoryDependencies)
     compactDevice = computed(() => device.value.compact);
   const repositoryView = signal<RepositoryStatusView>('unstaged'),
     repositoryFileMenu = signal<RepositoryFileMenu | undefined>(undefined),
-    repositorySelectedFiles = signal<string[]>([]);
+    repositorySelectedFiles = signal<string[]>([]),
+    milestoneSelection = signal<{ projectId: string; id: string } | undefined>(undefined);
   let repositoryFileSelectionAnchor: string | undefined;
   const changeEvidenceView = signal<ChangeEvidenceView>('docs');
   // Which surface owns the change-evidence popover: a ticket-reader frame id when launched from inside
@@ -56,6 +58,27 @@ export function createRepositoryController(dependencies: RepositoryDependencies)
   const codeReview = signal<CodeReview | undefined>(undefined),
     codeReviewLoading = signal(false),
     codeReviewMessage = signal('');
+
+  function selectedMilestone(projectId: string | undefined): string | undefined {
+    const selection = milestoneSelection.value;
+    return selection?.projectId === projectId ? selection?.id : undefined;
+  }
+
+  async function loadRepositoryDetail(view: RepositoryStatusView, reset = false) {
+    const current = project();
+    if (view === 'commits' && reset && current) void refreshMilestoneListing(current);
+    await workflow.loadRepositoryDetail(view, reset, view === 'commits' ? selectedMilestone(current?.id) : undefined);
+  }
+
+  function selectRepositoryMilestone(id: string) {
+    const current = project();
+    if (!current) return;
+    if (id && !milestoneListing(current.id)?.milestones.some((milestone) => milestone.id === id && milestone.named))
+      return;
+    milestoneSelection.value = id ? { projectId: current.id, id } : undefined;
+    repositoryComparison.value = { active: false, side: 'a' };
+    void loadRepositoryDetail('commits', true);
+  }
 
   async function refreshRepositoryStatus() {
     if ((await workflow.refreshRepositoryStatus()) && document.querySelector('#repository-status-popover:popover-open'))
@@ -111,11 +134,14 @@ export function createRepositoryController(dependencies: RepositoryDependencies)
   }
 
   function repositoryStatusSurface() {
-    const detail = repositoryDetail.value;
+    const detail = repositoryDetail.value,
+      current = project(),
+      registry = current ? milestoneListing(current.id) : undefined;
+    const milestone = repositoryView.value === 'commits' ? selectedMilestone(current?.id) : undefined;
     return (
       <RepositoryStatusSurface
         repository={
-          project()
+          current
             ? {
                 status: repository.value,
                 error: repositoryError.value,
@@ -129,7 +155,14 @@ export function createRepositoryController(dependencies: RepositoryDependencies)
                 detailActive: repositoryDetailActive.value,
                 fileMenu: repositoryFileMenu.value,
                 selectedFiles: repositorySelectedFiles.value,
-                comparison: repositoryComparison.value,
+                comparison: milestone ? undefined : repositoryComparison.value,
+                milestoneFilter: registry?.registry
+                  ? {
+                      value: milestone ?? '',
+                      choices: registry.milestones.filter((item) => item.named && item.state !== 'conflicted'),
+                      report: milestone ? detail.milestoneCommits : undefined,
+                    }
+                  : undefined,
                 expandedCommits: expandedCodeReviewCommits.value,
                 detailFiles: detail.view === repositoryView.value ? detail.files : [],
                 detailCommits: detail.view === repositoryView.value ? detail.commits : [],
@@ -181,6 +214,7 @@ export function createRepositoryController(dependencies: RepositoryDependencies)
     connectRepositoryRemote,
     skipRepositoryRemote,
     loadRepositoryDetail,
+    selectRepositoryMilestone,
     syncRepositoryPaginationObserver,
     refreshCodeReview,
     repositoryStatusSurface,

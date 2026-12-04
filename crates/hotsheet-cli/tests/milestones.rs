@@ -480,3 +480,53 @@ fn hs2_a820c1_cli_outside_a_checkout_takes_ids_and_lists_them_as_unknown() {
         "{out}"
     );
 }
+
+#[test]
+fn hs2_6e0h3x_cli_round_trips_branch_and_reports_linked_commits() {
+    let p = project();
+    let id = created_id(&p.stdout(&[
+        "milestone",
+        "create",
+        "Release",
+        "--integration-branch",
+        "release/stable",
+    ]));
+    assert_eq!(
+        p.json(&["milestone", "show", &id, "--json"])["integration_branch"],
+        "release/stable"
+    );
+    let slug = created_slug(&p.stdout(&[
+        "new",
+        "Release package",
+        "--details",
+        "Prepare the package.",
+        "--milestone",
+        &id,
+    ]));
+    git(
+        &p.root,
+        &[
+            "commit",
+            "--allow-empty",
+            "-m",
+            &format!("{slug} Prepare package"),
+        ],
+    );
+    git(
+        &p.root,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    let report = p.json(&["milestone", "commits", &id, "--json"]);
+    assert_eq!(report["items"][0]["tickets"][0], slug, "{report}");
+    assert_eq!(report["items"][0]["default_branch_state"], "unmerged");
+    p.stdout(&["milestone", "edit", &id, "--clear-integration-branch"]);
+    assert!(
+        p.json(&["milestone", "show", &id, "--json"])
+            .get("integration_branch")
+            .is_none()
+    );
+}

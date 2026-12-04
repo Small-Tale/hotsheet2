@@ -42,6 +42,7 @@ function draft(form: FormData): MilestoneDraft {
     title: value(form, 'title'),
     description: value(form, 'description') || null,
     due_on: value(form, 'due_on') || null,
+    integration_branch: value(form, 'integration_branch') || null,
   };
 }
 

@@ -2,7 +2,7 @@ import { delegate, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { type ContextMenuPosition, menuTriggerAnchor, viewportSafePointerPosition } from '../context-menu-position';
-import { REPOSITORY_ACTIONS } from '../interaction-attrs/repository';
+import { REPOSITORY_ACTIONS, REPOSITORY_TARGETS } from '../interaction-attrs/repository';
 import { updateRepositoryFileSelection } from '../repository-file-selection';
 import type { ChangeEvidenceView, RepositoryFileMenu, RepositoryStatusView } from './repository-status-popover';
 import type { CodeReviewComparison } from './ticket-code-review';
@@ -28,6 +28,7 @@ export interface RepositoryBrowserBindings {
   readonly changeEvidenceView: Signal<ChangeEvidenceView>;
   /** A repository view was chosen and its detail should load. */
   readonly onViewSelected: (view: RepositoryStatusView) => void;
+  readonly onMilestoneSelected?: (id: string) => void;
   /** Comparison mode started on the commits view. */
   readonly onComparisonStarted: () => void;
   /** Whether a diff tool is available for files from this source. */
@@ -70,6 +71,12 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
       bindings.onViewSelected(next);
     }),
   );
+  if (bindings.onMilestoneSelected)
+    lifetime.add(
+      delegate(root, 'change', REPOSITORY_TARGETS.milestoneFilter.selector, (_event, target) => {
+        bindings.onMilestoneSelected?.((target as HTMLElement & { value: string }).value);
+      }),
+    );
   function selectComparisonCommit(sha: string) {
     const current = comparison.value;
     comparison.value = current.side === 'a' ? { ...current, a: sha, side: 'b' } : { ...current, b: sha };

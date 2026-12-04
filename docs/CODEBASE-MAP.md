@@ -1837,6 +1837,11 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   and `components/milestone-{list,inspector,dialog}.tsx` render the shipped Workbench. The
   change stream refreshes registry and member changes. `tests/milestones.spec.ts` exercises the
   workspace with a private Git store and real server.
+- Branch association (HS2-6E0H3X): `crates/hotsheet-ticketing/src/milestone_git.rs` reads local
+  Git refs and history for `branch:` expressions and reports exact default-branch reachability.
+  The HTTP milestone commit route, CLI `milestone commits`, and MCP `action: commits` share
+  that module. `clients/web/src/features/repository-workflow.ts` pages the milestone report in
+  Repository Status.
 - Ticket links (HS2-A820C1): `hotsheet-model/src/milestone_link.rs` (the `milestone` and
   `due_on` frontmatter keys on `Ticket`, id and date validation, tolerant reads);
   `merge.rs` resolves both as last-writer-wins; `ops.rs` (`TicketPatch`/`NewTicket` fields,

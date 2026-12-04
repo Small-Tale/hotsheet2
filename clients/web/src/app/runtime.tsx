@@ -531,7 +531,13 @@ export async function startHotSheetWebClient() {
   const projectCloseDialog = signal<ProjectCloseDialogState | undefined>(undefined);
   const ticketLinkChoice = signal<TicketLinkChoice | undefined>(undefined);
   const customViewsByProject = signal<Record<string, CustomView[]>>({});
-  const repositoryController = createRepositoryController({ project: () => project(), selectedTicket, showToast });
+  const repositoryController = createRepositoryController({
+    project: () => project(),
+    selectedTicket,
+    showToast,
+    milestoneListing: (projectId) => milestoneRegistry.listing(projectId),
+    refreshMilestoneListing: (current) => milestoneRegistry.refresh(current),
+  });
   const {
     repository,
     repositoryError,
@@ -553,6 +559,7 @@ export async function startHotSheetWebClient() {
     connectRepositoryRemote,
     skipRepositoryRemote,
     loadRepositoryDetail,
+    selectRepositoryMilestone,
     syncRepositoryPaginationObserver,
     refreshCodeReview,
     repositoryStatusSurface,
@@ -8270,6 +8277,7 @@ export async function startHotSheetWebClient() {
     repositoryComparison,
     expandedCodeReviewCommits,
     loadRepositoryDetail,
+    selectRepositoryMilestone,
     refreshRepositoryStatus,
     initializeRepository,
     connectRepositoryRemote,

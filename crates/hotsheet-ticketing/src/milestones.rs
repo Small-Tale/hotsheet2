@@ -39,10 +39,11 @@ pub const MILESTONE_REGISTRY_LOCK: &str = ".hotsheet2/milestones.lock";
 pub const MILESTONE_TITLE_MAX_CHARS: usize = 120;
 
 /// The known keys, in the order they are written.
-const KNOWN_KEYS: [&str; 6] = [
+const KNOWN_KEYS: [&str; 7] = [
     "title",
     "description",
     "due_on",
+    "integration_branch",
     "state",
     "closed_reason",
     "closed_at",
@@ -83,6 +84,8 @@ pub enum MilestoneError {
     InvalidTitle(String),
     #[error("due date '{0}' is not a calendar date in the form YYYY-MM-DD (invalid_due_on)")]
     InvalidDueOn(String),
+    #[error("integration branch must be a Git branch name (invalid_milestone_branch)")]
+    InvalidBranch,
     #[error(
         "close reason '{0}' is not one of completed or not_planned (invalid_milestone_close_reason)"
     )]
@@ -113,6 +116,7 @@ impl MilestoneError {
             Self::Io { .. } => "milestone_registry_io",
             Self::InvalidTitle(_) => "invalid_milestone_title",
             Self::InvalidDueOn(_) => "invalid_due_on",
+            Self::InvalidBranch => "invalid_milestone_branch",
             Self::InvalidCloseReason(_) => "invalid_milestone_close_reason",
             Self::NotFound(_) => "milestone_not_found",
             Self::Ambiguous(_) => "milestone_ambiguous",
@@ -184,6 +188,29 @@ pub fn validate_due_on(input: &str) -> Result<String, MilestoneError> {
     Ok(date.to_string())
 }
 
+/// Validate an optional configured branch name without resolving it. A team can name a
+/// branch it plans to create. Use Git ref component rules without spawning Git per file.
+fn validate_integration_branch(input: &str) -> Result<String, MilestoneError> {
+    let name = input.trim();
+    if name.is_empty()
+        || name.starts_with('-')
+        || name.starts_with("refs/")
+        || name.ends_with('.')
+        || matches!(name, "@" | "HEAD")
+        || name.contains("..")
+        || name.contains("@{")
+        || name
+            .bytes()
+            .any(|byte| byte <= b' ' || byte == 0x7f || b"~^:?*[\\".contains(&byte))
+        || name
+            .split('/')
+            .any(|part| part.is_empty() || part.starts_with('.') || part.ends_with(".lock"))
+    {
+        return Err(MilestoneError::InvalidBranch);
+    }
+    Ok(name.to_string())
+}
+
 /// A milestone's state. `conflicted` is never stored: it is how a file that holds conflict
 /// markers or does not parse reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -236,6 +263,8 @@ pub struct Milestone {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due_on: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub integration_branch: Option<String>,
     pub state: MilestoneState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closed_reason: Option<CloseReason>,
@@ -259,6 +288,7 @@ impl Milestone {
             title: milestone_placeholder_title(id),
             description: None,
             due_on: None,
+            integration_branch: None,
             state: MilestoneState::Unknown,
             closed_reason: None,
             closed_at: None,
@@ -301,6 +331,7 @@ struct Entry {
     title: String,
     description: Option<String>,
     due_on: Option<String>,
+    integration_branch: Option<String>,
     closed: Option<(CloseReason, Option<String>)>,
     /// Keys this build does not know, kept verbatim.
     extra: Map<String, Value>,
@@ -352,6 +383,12 @@ fn parse_entry(text: &str) -> Result<Entry, String> {
     let due_on = optional_text(&object, "due_on")?
         .map(|date| validate_due_on(&date).map_err(|_| "has an invalid \"due_on\"".to_string()))
         .transpose()?;
+    let integration_branch = optional_text(&object, "integration_branch")?
+        .map(|branch| {
+            validate_integration_branch(&branch)
+                .map_err(|_| "has an invalid \"integration_branch\"".to_string())
+        })
+        .transpose()?;
     let state = optional_text(&object, "state")?.ok_or_else(|| "has no \"state\"".to_string())?;
     let closed = match state.as_str() {
         "open" => None,
@@ -379,6 +416,7 @@ fn parse_entry(text: &str) -> Result<Entry, String> {
         title,
         description,
         due_on,
+        integration_branch,
         closed,
         extra: object,
     })
@@ -392,6 +430,9 @@ fn render_entry(entry: &Entry) -> String {
     }
     if let Some(due_on) = &entry.due_on {
         fields.push(("due_on".into(), due_on.clone().into()));
+    }
+    if let Some(branch) = &entry.integration_branch {
+        fields.push(("integration_branch".into(), branch.clone().into()));
     }
     match &entry.closed {
         None => fields.push(("state".into(), "open".into())),
@@ -489,6 +530,7 @@ impl MilestoneRegistry {
                 title: milestone_placeholder_title(id),
                 description: None,
                 due_on: None,
+                integration_branch: None,
                 state: MilestoneState::Conflicted,
                 closed_reason: None,
                 closed_at: None,
@@ -504,6 +546,7 @@ impl MilestoneRegistry {
                 title: entry.title,
                 description: entry.description,
                 due_on: entry.due_on,
+                integration_branch: entry.integration_branch,
                 state: if entry.closed.is_some() {
                     MilestoneState::Closed
                 } else {
@@ -661,12 +704,26 @@ impl MilestoneRegistry {
         description: Option<&str>,
         due_on: Option<&str>,
     ) -> Result<Milestone, MilestoneError> {
+        self.create_with_branch(title, description, due_on, None)
+    }
+
+    /// Create an open milestone and set its integration branch in the same registry write.
+    pub fn create_with_branch(
+        &self,
+        title: &str,
+        description: Option<&str>,
+        due_on: Option<&str>,
+        integration_branch: Option<&str>,
+    ) -> Result<Milestone, MilestoneError> {
         let entry = Entry {
             title: normalize_milestone_title(title)?,
             description: description
                 .filter(|text| !text.trim().is_empty())
                 .map(str::to_string),
             due_on: due_on.map(validate_due_on).transpose()?,
+            integration_branch: integration_branch
+                .map(validate_integration_branch)
+                .transpose()?,
             closed: None,
             extra: Map::new(),
         };
@@ -740,6 +797,20 @@ impl MilestoneRegistry {
     /// Change the title, description, or due date of `id`. Renaming onto another
     /// milestone's title is refused; changing only the case or spacing of its own is not.
     pub fn edit(&self, id: &str, edit: &MilestoneEdit) -> Result<MilestoneWrite, MilestoneError> {
+        self.edit_with_branch(id, edit, None)
+    }
+
+    /// Update the ordinary fields and the branch under the same lock. An explicit null
+    /// clears the branch, and an omitted branch leaves it unchanged.
+    pub fn edit_with_branch(
+        &self,
+        id: &str,
+        edit: &MilestoneEdit,
+        integration_branch: Option<Option<&str>>,
+    ) -> Result<MilestoneWrite, MilestoneError> {
+        let integration_branch = integration_branch
+            .map(|branch| branch.map(validate_integration_branch).transpose())
+            .transpose()?;
         let title = edit
             .title
             .as_deref()
@@ -779,6 +850,12 @@ impl MilestoneRegistry {
                     None => format!("Clear due date of milestone {id}"),
                 });
                 entry.due_on = due_on;
+            }
+            if let Some(integration_branch) = integration_branch
+                && integration_branch != entry.integration_branch
+            {
+                entry.integration_branch = integration_branch;
+                changes.push(format!("Update integration branch of milestone {id}"));
             }
             Ok(match changes.len() {
                 1 => changes.remove(0),

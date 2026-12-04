@@ -533,3 +533,23 @@ fn hs2_a820c1_tools_forward_links_delete_and_move_open_to_the_server() {
         assert!(calls[3].contains(pair), "{}", calls[3]);
     }
 }
+
+#[test]
+fn hs2_6e0h3x_serverless_tool_reads_the_milestone_commit_report() {
+    let p = project();
+    let created = p.tool(json!({
+        "action": "create", "title": "Release", "integration_branch": "release/stable"
+    }));
+    assert_eq!(
+        created["milestone"]["integration_branch"], "release/stable",
+        "{created}"
+    );
+    let id = created["milestone"]["id"].as_str().unwrap();
+    // With no ticket members the empty page is still a valid evidence response.
+    let report = p.tool(json!({ "action": "commits", "milestone": id, "cursor": 0, "limit": 1 }));
+    assert_eq!(report["items"], json!([]), "{report}");
+    assert_eq!(report["history_truncated"], false);
+    let cleared = p.tool(json!({ "action": "edit", "milestone": id, "integration_branch": null }));
+    assert!(cleared["milestone"].get("integration_branch").is_none());
+    assert_eq!(cleared["changed"], true);
+}

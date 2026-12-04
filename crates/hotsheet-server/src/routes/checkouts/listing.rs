@@ -255,7 +255,37 @@ fn merge_checkout_page(
         expression_uses(|term| matches!(term, SearchTerm::Due(_) | SearchTerm::Overdue { .. }));
     let needs_commits = params.has_commit.is_some()
         || expression_uses(|term| matches!(term, SearchTerm::HasCommit));
-    if needs_due || needs_commits {
+    let branches = merge_query
+        .expression
+        .as_ref()
+        .map(|(_, expression)| expression.branch_terms())
+        .unwrap_or_default();
+    if branches.len() > 16 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "a search can name at most 16 distinct Git branches",
+        ));
+    }
+    if needs_due || needs_commits || !branches.is_empty() {
+        let branch_references = if branches.is_empty() {
+            Default::default()
+        } else {
+            match hotsheet_ticketing::milestone_git::branch_commit_references(
+                FsPath::new(&checkout.root),
+                &branches,
+            ) {
+                Ok(references) => references,
+                Err(hotsheet_ticketing::milestone_git::MilestoneGitError::NotRepository) => {
+                    Default::default()
+                }
+                Err(error) => {
+                    return Err(ApiError::new(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        error.to_string(),
+                    ));
+                }
+            }
+        };
         let commit_references = if needs_commits {
             match code_review::commit_references(FsPath::new(&checkout.root)) {
                 Ok(references) => references,
@@ -279,6 +309,7 @@ fn merge_checkout_page(
             milestone_dates,
             time_zone,
             commit_references,
+            branch_references,
         }));
     }
 

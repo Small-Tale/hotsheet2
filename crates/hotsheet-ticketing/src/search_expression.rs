@@ -7,7 +7,7 @@
 //! milestone dates, the project zone, and commit evidence for terms that need them.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::TicketLifecycle;
 use crate::project_time_zone::ProjectTimeZone;
@@ -56,6 +56,8 @@ pub enum SearchTerm {
         at_ms: i64,
     },
     HasCommit,
+    /// A named Git branch whose locally observed history mentions the ticket.
+    Branch(String),
     /// `type:` / `category:`, the normalized category id (HS2-Q5RDD1).
     Type(String),
     Is(TicketLifecycle),
@@ -120,6 +122,7 @@ pub struct CheckoutSearchContext {
     pub milestone_dates: BTreeMap<String, String>,
     pub time_zone: ProjectTimeZone,
     pub commit_references: CommitReferences,
+    pub branch_references: BTreeMap<String, CommitReferences>,
 }
 
 impl CheckoutSearchContext {
@@ -268,6 +271,26 @@ impl SearchExpression {
         }
     }
 
+    /// Distinct observed branch names the checkout needs to read.
+    pub fn branch_terms(&self) -> Vec<String> {
+        fn walk(expression: &SearchExpression, names: &mut BTreeSet<String>) {
+            match expression {
+                SearchExpression::Term(SearchTerm::Branch(name)) => {
+                    names.insert(name.clone());
+                }
+                SearchExpression::Term(_) => {}
+                SearchExpression::Not(inner) => walk(inner, names),
+                SearchExpression::And(left, right) | SearchExpression::Or(left, right) => {
+                    walk(left, names);
+                    walk(right, names);
+                }
+            }
+        }
+        let mut names = BTreeSet::new();
+        walk(self, &mut names);
+        names.into_iter().collect()
+    }
+
     /// Whether a ticket matches, using the reading checkout for its due and commit terms.
     pub fn matches(
         &self,
@@ -325,6 +348,9 @@ impl SearchTerm {
             Self::HasCommit => {
                 context.is_some_and(|context| context.commit_references.contains(subject.slug))
             }
+            Self::Branch(branch) => context
+                .and_then(|context| context.branch_references.get(branch))
+                .is_some_and(|references| references.contains(subject.slug)),
             Self::Type(key) => crate::saved_views::category_key(subject.category) == *key,
             Self::Is(state) => state.matches(&subject.lifecycle),
             Self::WaitingOnYou => {
@@ -359,4 +385,24 @@ impl SearchTerm {
             }
         }
     }
+}
+
+/// Commit subjects and explicit Refs trailers are ticket association evidence.
+pub fn commit_reference_texts<'a>(
+    subject: &'a str,
+    body: &'a str,
+) -> impl Iterator<Item = &'a str> {
+    std::iter::once(subject).chain(body.lines().filter_map(refs_line_text))
+}
+
+fn refs_line_text(line: &str) -> Option<&str> {
+    let line = line.trim();
+    let (key, suffix) = (line.get(..4)?, &line[4..]);
+    if !key.eq_ignore_ascii_case("refs")
+        || (!suffix.starts_with(':') && !suffix.starts_with(char::is_whitespace))
+    {
+        return None;
+    }
+    let references = suffix.trim_start_matches(|value: char| value == ':' || value.is_whitespace());
+    (!references.is_empty()).then_some(references)
 }

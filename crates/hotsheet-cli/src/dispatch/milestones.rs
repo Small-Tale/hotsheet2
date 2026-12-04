@@ -36,6 +36,9 @@ pub(crate) enum MilestoneCmd {
         /// Due date, `YYYY-MM-DD`.
         #[arg(long)]
         due: Option<String>,
+        /// The Git integration branch name.
+        #[arg(long)]
+        integration_branch: Option<String>,
         /// Read the Markdown description from this file (`-` for stdin).
         #[arg(long)]
         description_file: Option<String>,
@@ -48,7 +51,21 @@ pub(crate) enum MilestoneCmd {
         #[arg(long)]
         json: bool,
     },
-    /// Change a milestone's title, description, or due date. Unchanged values commit nothing.
+    /// Report milestone commits and their reachability from the default branch.
+    Commits {
+        /// The milestone's id or title.
+        milestone: String,
+        /// Page cursor from the previous result.
+        #[arg(long, default_value_t = 0)]
+        cursor: usize,
+        /// Maximum results on this page (1–100).
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        /// Print the commit report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Change a milestone's title, description, due date, or integration branch.
     Edit {
         /// The milestone's id or title.
         milestone: String,
@@ -61,6 +78,12 @@ pub(crate) enum MilestoneCmd {
         /// Remove the due date.
         #[arg(long)]
         clear_due: bool,
+        /// The Git integration branch name.
+        #[arg(long, conflicts_with = "clear_integration_branch")]
+        integration_branch: Option<String>,
+        /// Remove the integration branch.
+        #[arg(long)]
+        clear_integration_branch: bool,
         /// Read the new Markdown description from this file (`-` for stdin); an empty file
         /// clears it.
         #[arg(long)]
@@ -397,6 +420,9 @@ pub(crate) fn cmd_milestone(path: &Path, cmd: MilestoneCmd) -> Result<()> {
                 signal.code, signal.ticket.slug, signal.detail
             );
         }
+        if let Some(branch) = &milestone.integration_branch {
+            println!("Integration branch: {branch}");
+        }
         if let Some(description) = &milestone.description {
             println!();
             println!("{description}");
@@ -408,24 +434,85 @@ pub(crate) fn cmd_milestone(path: &Path, cmd: MilestoneCmd) -> Result<()> {
         MilestoneCmd::Create {
             title,
             due,
+            integration_branch,
             description_file,
         } => {
             let description = description_file
                 .as_deref()
                 .map(read_description)
                 .transpose()?;
-            let milestone = registry.create(&title, description.as_deref(), due.as_deref())?;
+            let milestone = registry.create_with_branch(
+                &title,
+                description.as_deref(),
+                due.as_deref(),
+                integration_branch.as_deref(),
+            )?;
             println!(
                 "Created milestone '{}' ({}).",
                 milestone.title, milestone.id
             );
         }
         MilestoneCmd::Show { .. } => unreachable!("answered above"),
+        MilestoneCmd::Commits {
+            milestone,
+            cursor,
+            limit,
+            json,
+        } => {
+            let members = members();
+            let id = project::find(Some(&registry), &members, &milestone)?.id;
+            let report = hotsheet_ticketing::milestone_git::milestone_commit_page(
+                registry.checkout_root(),
+                &members,
+                &id,
+                cursor,
+                limit,
+            )?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+                return Ok(());
+            }
+            println!(
+                "Default branch: {}",
+                report.default_branch.as_deref().unwrap_or("unknown")
+            );
+            for commit in report.items {
+                let state = match commit.default_branch_state {
+                    hotsheet_ticketing::milestone_git::DefaultBranchReachability::Merged => {
+                        "merged"
+                    }
+                    hotsheet_ticketing::milestone_git::DefaultBranchReachability::Unmerged => {
+                        "unmerged"
+                    }
+                    hotsheet_ticketing::milestone_git::DefaultBranchReachability::Unknown => {
+                        "unknown"
+                    }
+                };
+                println!(
+                    "{}  {:8}  {}  ({})",
+                    commit.short_sha,
+                    state,
+                    commit.subject,
+                    commit.tickets.join(", ")
+                );
+            }
+            if report.history_truncated {
+                println!("The local history is shallow or exceeded the scan limit.");
+            }
+            if report.unavailable_sources > 0 {
+                println!("Unavailable ticket sources: {}", report.unavailable_sources);
+            }
+            if let Some(cursor) = report.next_cursor {
+                println!("Next page: --cursor {cursor}");
+            }
+        }
         MilestoneCmd::Edit {
             milestone,
             title,
             due,
             clear_due,
+            integration_branch,
+            clear_integration_branch,
             description_file,
         } => {
             let id = registry.resolve(&milestone)?.id;
@@ -435,12 +522,17 @@ pub(crate) fn cmd_milestone(path: &Path, cmd: MilestoneCmd) -> Result<()> {
                 .transpose()?
                 .map(|text| Some(text).filter(|text| !text.trim().is_empty()));
             let due_on = if clear_due { Some(None) } else { due.map(Some) };
-            let write = registry.edit(
+            let write = registry.edit_with_branch(
                 &id,
                 &MilestoneEdit {
                     title,
                     description,
                     due_on,
+                },
+                if clear_integration_branch {
+                    Some(None)
+                } else {
+                    integration_branch.as_deref().map(Some)
                 },
             )?;
             print_write("Updated", &write);

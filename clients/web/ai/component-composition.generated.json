@@ -7640,7 +7640,7 @@
       "id": "repository-status-popover",
       "name": "RepositoryStatusPopover",
       "kind": "composition",
-      "purpose": "Master/detail repository files, commits, and host actions.",
+      "purpose": "Inspect repository status and view milestone commit reachability from the default branch (HS2-6E0H3X).",
       "publicExports": [
         {
           "name": "RepositoryStatusPopover"

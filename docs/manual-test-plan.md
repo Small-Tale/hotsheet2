@@ -2207,3 +2207,14 @@ the unavailable control. Open the composer at 1440, 1100, and 390 px in both col
 The milestone control stays on the Priority row where it fits and uses the full width when
 it stacks. Change the choice, reload the open draft, and submit to verify that the stored
 ticket has the selected milestone.
+
+### Milestone branch evidence (HS2-6E0H3X)
+
+In an isolated Git checkout, create a milestone with an integration branch and link one
+synthetic ticket. Verify the inspector's branch, then change and clear it from Edit Milestone.
+Create a commit carrying the ticket slug on the branch. Search with `branch:` and combine it with
+`milestone:`; check that unrelated tickets are excluded. Open Repository Status → Commits,
+choose the milestone, and check the commit, ticket slug and reachability. Advance the fixture's
+remote-tracking default branch to include the commit, refresh, and check **Merged**. Remove the
+fixture's cached default reference and confirm **Unknown**. Inspect the report and switch back to
+**All Commits** at 1440, 1100, and 390 px, then return to 1440 px.

@@ -102,6 +102,14 @@ export function MilestoneDialog({
               disabled={busy}
             />
           )}
+          {editor && (
+            <TextField
+              name="integration_branch"
+              label="Integration Branch (Optional)"
+              value={milestone?.integration_branch ?? ''}
+              disabled={busy}
+            />
+          )}
           {closing && (
             <>
               <Text flush>
