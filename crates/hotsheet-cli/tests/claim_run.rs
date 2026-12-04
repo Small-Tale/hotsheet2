@@ -637,7 +637,7 @@ fn hs2_mfyyj9_held_lock_during_final_check_cannot_report_late_success() {
 
 #[test]
 fn hs2_mfyyj9_source_policy_pins_owned_tree_and_under_lock_clock() {
-    let process = include_str!("../src/dispatch/claim_process.rs");
+    let process = include_str!("../src/job_process.rs");
     let claims = include_str!("../src/dispatch/claims.rs");
     let ops = include_str!("../../hotsheet-ticketing/src/ops.rs");
     for phrase in [

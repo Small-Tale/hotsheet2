@@ -476,6 +476,7 @@ async fn main() -> Result<()> {
 
     // Keep the index fresh + broadcast external edits. Held for the run.
     let _watch = hotsheet_server::spawn_watcher(state.clone())?;
+    state.start_job_watcher()?;
     // Deliver matching bus events to configured notifier channels (HS2-R5HTZN).
     let _notify =
         hotsheet_server::notification_router::spawn_notification_router(state.clone()).await;

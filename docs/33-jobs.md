@@ -4,8 +4,8 @@
 shipped in `crates/hotsheet-jobs` (HS2-GCHX8V, §33.7), with the watch monitor and
 the `job list`, `job show`, and `job watch` commands (HS2-5TC1GQ, §33.8) and the
 GitHub Actions CI watch (HS2-3R9V0R, §33.9), and the headless reported/owned
-commands (HS2-V4Q2MA, §33.13). The specialized producers, retry CLI, server,
-MCP, result summary, notification, and client surfaces remain design only and
+commands (HS2-V4Q2MA, §33.13), and authenticated REST with native change-stream
+invalidations (HS2-WPFWS8, §33.14). The specialized producers, retry CLI, MCP, result summary, notification, and client surfaces remain design only and
 are tracked by the tickets in §33.6
 (design: HS2-M78N64, from HS2-46YX92 annotation #1).
 
@@ -796,3 +796,41 @@ reported readiness. The measurements and the trace are in
 - **Not covered.** The server's ticket watcher and the Claude and Codex usage
   followers still call the library per path (HS2-654VBY). The workspace
   carries two versions of the library until it can move as one (HS2-7JKZET).
+
+## 33.14 Hosting-server REST and change stream (HS2-WPFWS8)
+
+Jobs are read from the machine hosting their checkout. The authenticated routes
+under `/checkouts/{reference}/jobs` provide list, `/{id}` get, `/{id}/feed`
+read, and POST `/{id}/cancel` and `/{id}/dismiss`. Read-only remote devices can
+read; writes require a read-write session and the existing browser CSRF checks.
+Revocation applies to feed reads as well as other requests. Jobs are not copied
+between machines or ticket providers.
+
+List returns the checkout id, server epoch, change cursor, derived Job snapshots,
+and unreadable record ids. Get returns the same snapshot, including liveness,
+weighted progress and ETA. List and get reconcile expired leases using fresh
+process-journal evidence; a journal read failure never infers ownership from a
+PID. Feed reads accept `after` (default zero) and `limit` (default 200, range
+1–1000), returning the retained cursor page and any compaction gap.
+
+One native recursive watcher observes the hosting home's `jobs` directory. It
+compares checkout revisions and publishes `jobs_changed` invalidations on the
+existing replay ring. The event's `store` is the checkout id; `id` and `slug` are
+empty. Events contain no feed text or private cancellation control. A client
+refreshes the relevant snapshot/feed on a change, using WebSocket replay or
+genuine long polling when disconnected. The list cursor is captured before the
+snapshot read, so replay may overlap it but cannot skip a concurrent write.
+A changed server epoch requires a fresh snapshot. No idle network poll is added.
+
+The watcher canonicalizes its registered path, rescans at native readiness and
+refused starts, retries through the shared watcher's bounded backoff, suppresses
+duplicate revisions, and stops publishing during server shutdown. Snapshot
+requests also reconcile a delayed native delivery. Read-time liveness derivation
+does not itself create a periodic server timer.
+
+Cancellation respects the producer capability. Reported Jobs execute their
+registered private hook through the same bounded, serialized control used by the
+CLI; an uncertain prior attempt is never replayed. Owned Jobs receive a durable
+cancel request for their owning producer. Watch Jobs reuse the shared detached
+monitor startup. Dismissal removes only terminal Jobs. Error responses use fixed
+codes and messages without exposing local control paths or hook arguments.

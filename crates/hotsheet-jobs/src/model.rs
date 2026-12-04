@@ -300,7 +300,26 @@ pub struct Job {
     pub feed: FeedState,
 }
 
+/// Public snapshot shared by CLI and REST, with derived values (HS2-WPFWS8).
+#[derive(Clone, Debug, Serialize)]
+pub struct JobView {
+    #[serde(flatten)]
+    pub job: Job,
+    pub liveness: Liveness,
+    pub progress: Option<Progress>,
+    pub eta: Option<Eta>,
+}
+
 impl Job {
+    pub fn view(&self, now_ms: u64) -> JobView {
+        JobView {
+            job: self.clone(),
+            liveness: self.liveness(now_ms),
+            progress: self.progress(),
+            eta: self.eta(),
+        }
+    }
+
     pub fn liveness(&self, now_ms: u64) -> Liveness {
         match self.status {
             Status::Queued => Liveness::Idle,

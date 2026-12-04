@@ -19,6 +19,8 @@ pub mod import;
 mod import_completion;
 pub mod import_recovery;
 mod import_timestamps;
+pub mod job_control;
+pub mod job_process;
 pub mod merge_pending;
 pub mod migration_progress;
 pub mod notify_watch;
