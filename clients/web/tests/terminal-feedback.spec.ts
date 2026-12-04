@@ -1103,6 +1103,7 @@ test('a zoomed Workspace Grid terminal keeps 80x24 sizing across zoom, unzoom, z
 
 test('renders dedicated terminal glyphs at 80xM through DOM on Mobile Safari (HS2-3ZBQDG, HS2-S708S3)', async ({
   browser,
+  browserName,
 }) => {
   const context = await browser.newContext({
       colorScheme: 'dark',
@@ -1136,24 +1137,26 @@ test('renders dedicated terminal glyphs at 80xM through DOM on Mobile Safari (HS
   const scale = Number(await dedicated.getAttribute('data-physical-scale'));
   expect(scale).toBeGreaterThan(0);
   expect(scale).toBeLessThan(1);
-  const geometry = await dedicated.evaluate((element) => {
-    const screen = element.querySelector<HTMLElement>('.xterm-screen')!.getBoundingClientRect(),
-      viewport = element.getBoundingClientRect(),
-      xterm = element.querySelector<HTMLElement>('.xterm')!.getBoundingClientRect(),
-      xtermViewport = element.querySelector<HTMLElement>('.xterm-viewport')!.getBoundingClientRect(),
-      scrollbar = element.querySelector<HTMLElement>('.scrollbar.vertical')!.getBoundingClientRect(),
-      contentRight = viewport.right - parseFloat(getComputedStyle(element).paddingRight);
-    return {
-      contained:
-        screen.left >= viewport.left - 1 &&
-        screen.top >= viewport.top - 1 &&
-        screen.right <= viewport.right + 1 &&
-        screen.bottom <= viewport.bottom + 1,
-      xtermRightError: Math.abs(contentRight - xterm.right),
-      xtermViewportRightError: Math.abs(contentRight - xtermViewport.right),
-      scrollbarRightError: Math.abs(contentRight - scrollbar.right),
-    };
-  });
+  const measureGeometry = () =>
+    dedicated.evaluate((element) => {
+      const screen = element.querySelector<HTMLElement>('.xterm-screen')!.getBoundingClientRect(),
+        viewport = element.getBoundingClientRect(),
+        xterm = element.querySelector<HTMLElement>('.xterm')!.getBoundingClientRect(),
+        xtermViewport = element.querySelector<HTMLElement>('.xterm-viewport')!.getBoundingClientRect(),
+        scrollbar = element.querySelector<HTMLElement>('.scrollbar.vertical')!.getBoundingClientRect(),
+        contentRight = viewport.right - parseFloat(getComputedStyle(element).paddingRight);
+      return {
+        contained:
+          screen.left >= viewport.left - 1 &&
+          screen.top >= viewport.top - 1 &&
+          screen.right <= viewport.right + 1 &&
+          screen.bottom <= viewport.bottom + 1,
+        xtermRightError: Math.abs(contentRight - xterm.right),
+        xtermViewportRightError: Math.abs(contentRight - xtermViewport.right),
+        scrollbarRightError: Math.abs(contentRight - scrollbar.right),
+      };
+    });
+  const geometry = await measureGeometry();
   expect(geometry.contained).toBe(true);
   expect(geometry.xtermRightError).toBeLessThanOrEqual(1);
   expect(geometry.xtermViewportRightError).toBeLessThanOrEqual(1);
@@ -1168,9 +1171,18 @@ test('renders dedicated terminal glyphs at 80xM through DOM on Mobile Safari (HS
     for (const socket of sockets)
       socket.dispatchEvent(new MessageEvent('message', { data: new TextEncoder().encode(output).buffer }));
   });
+  await expect(dedicated.locator('.xterm-rows')).toContainText('scrollback line 119');
+  const scrollbar = dedicated.locator('.scrollbar.vertical');
+  const sliderTop = () => scrollbar.locator('.slider').evaluate((slider: HTMLElement) => parseFloat(slider.style.top));
+  await expect.poll(sliderTop).toBeGreaterThan(0);
+  const bottom = await sliderTop();
   await dedicated.hover();
-  await page.mouse.wheel(0, -800);
-  await expect(dedicated.locator('.scrollbar.vertical')).toHaveClass(/visible/);
+  // HS2-61GN1V: Playwright cannot send a native mouse wheel in mobile WebKit.
+  if (browserName === 'webkit') await dedicated.locator('.xterm-screen').dispatchEvent('wheel', { deltaY: -800 });
+  else await page.mouse.wheel(0, -800);
+  await expect.poll(sliderTop).toBeLessThan(bottom);
+  await expect(scrollbar).toHaveClass(/visible/);
+  expect((await measureGeometry()).scrollbarRightError).toBeLessThanOrEqual(1);
   await page.screenshot({ path: 'target/visual-captures/hs2-qbmvfq-mobile-scrollbar-right-edge.png', fullPage: true });
   await dedicated.screenshot({ path: 'target/visual-captures/hs2-s708s3-mobile-dedicated-80xm.png', scale: 'css' });
   await context.close();
