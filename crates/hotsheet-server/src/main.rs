@@ -661,6 +661,7 @@ async fn main() -> Result<()> {
     // Show this machine's orchestration lines to viewers of its remote targets
     // (HS2-KB2Y51). Idle when no remote target is bound.
     state.spawn_target_line_push();
+    state.spawn_milestone_gate_follower();
     // Start an owner's scheduling loop when a CLI process enables automatic placement
     // (HS2-PNCA93). Idle until the scheduler wake marker changes.
     state.spawn_scheduler_wake_follower();

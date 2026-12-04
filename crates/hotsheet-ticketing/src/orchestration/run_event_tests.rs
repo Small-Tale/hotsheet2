@@ -23,6 +23,45 @@ fn event(run: u128, at_ms: u64, kind: RunEventKind, dedupe: Option<&str>) -> Run
 }
 
 #[test]
+fn hs2_fvrrq4_gate_reader_advances_past_other_events_and_keeps_repeated_verdicts_quiet() {
+    let home = tempfile::tempdir().unwrap();
+    let journal = RunEventJournal::new(home.path(), OWNER).unwrap();
+    let mut red = event(1, 200, RunEventKind::Gate, Some("red"));
+    red.gate_id = Some(id(10));
+    red.gate_state = Some(GateState::Failed);
+    let mut passed = red.clone();
+    passed.at_ms = 300;
+    passed.dedupe = Some("passed".into());
+    passed.gate_state = Some(GateState::Passed);
+    journal
+        .record(event(1, 100, RunEventKind::State, None))
+        .unwrap();
+    journal.record(red.clone()).unwrap();
+    assert!(!journal.record(red).unwrap().1);
+    journal.record(passed).unwrap();
+    journal
+        .record(event(1, 400, RunEventKind::Observed, None))
+        .unwrap();
+
+    let first = journal.gate_changes(0, 1).unwrap();
+    assert!(first.more);
+    assert_eq!(first.cursor, 2);
+    assert_eq!(first.entries[0].record.gate_state, Some(GateState::Failed));
+    let second = journal.gate_changes(first.cursor, 2).unwrap();
+    assert!(!second.more);
+    assert_eq!(second.cursor, 4);
+    assert_eq!(second.entries.len(), 1);
+    assert_eq!(second.entries[0].record.gate_state, Some(GateState::Passed));
+    assert!(
+        journal
+            .gate_changes(second.cursor, 2)
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+}
+
+#[test]
 fn hs2_7qhwhj_duplicate_and_out_of_order_reports_are_recorded_once_in_arrival_order() {
     let home = tempfile::tempdir().unwrap();
     let journal = RunEventJournal::new(home.path(), OWNER).unwrap();

@@ -253,9 +253,9 @@ long and still ends at local midnight.
 **Shipped (HS2-A820C1)**: `hotsheet_ticketing::milestone_rollup::milestone_rollup`, served by
 every list and show, and by the close response's `open_members`. HS2-G07KZX makes the thresholds shared project
 settings. HS2-DXZRHA reads typed gate records through reviewed orchestration bindings.
-It uses the latest run for each source-qualified member, including live observations delivered
-by another orchestrator. Any standing CI, deployment, or review failure on that run
-adds `red_gate`. Tickets closed as `works_as_designed` count as dropped.
+It uses the latest local run for each source-qualified member. Any standing CI, deployment,
+or review failure on that run adds `red_gate`. Remote verdict delivery is tracked in
+HS2-K8AJBK. Tickets closed as `works_as_designed` count as dropped.
 
 One pure function computes the roll-up, `milestone_rollup(milestone, tickets, now,
 time_zone, thresholds)` in `hotsheet-ticketing`, so CLI, MCP, HTTP and the orchestrator
@@ -467,7 +467,10 @@ the store watcher sees). Rearm reconciliation keeps individual moves alongside t
 invalidation. The writer and watcher publish each indexed transition once (HS2-X1PCZ6). A
 registry write emits one `milestones_changed` checkout event, and the checkout watcher emits
 it too when a pull changes `.hotsheet2/milestones/`. A client holding a roll-up refetches it
-once. Nothing polls.
+once. HS2-FVRRQ4 follows typed local run gate changes, including direct runs, and replays
+`milestone_risk_changed` for the affected local checkouts through their reviewed bindings.
+The event carries only the checkout id and the change cursor. An open Milestones list or
+inspector refreshes over the existing change stream without a client polling timer.
 
 ## 38.7 Client
 

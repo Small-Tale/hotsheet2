@@ -241,6 +241,17 @@ impl RunEventJournal {
         })
     }
 
+    /// HS2-FVRRQ4: read typed gate transitions while advancing past other run events.
+    pub fn gate_changes(
+        &self,
+        after: u64,
+        limit: usize,
+    ) -> Result<RunEventPage, OrchestrationError> {
+        self.0.read_matching(after, limit, |event| {
+            event.kind == RunEventKind::Gate && event.gate_state.is_some()
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn with_segment_limit(self, limit: u64) -> Self {
         Self(self.0.with_segment_limit(limit))

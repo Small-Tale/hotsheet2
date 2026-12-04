@@ -24,6 +24,7 @@ import { parsePermissionResolution } from '../permission-notifications';
 import {
   containsGroupRegistrySyncChange,
   containsMilestoneRegistrySyncChange,
+  containsMilestoneRiskChange,
   containsMilestonesChange,
   containsOrchestrationChange,
   containsRepositoryChange,
@@ -91,6 +92,8 @@ export interface ProjectChangeStreamsDependencies {
   reloadTicketGroups?: (target: Project) => Promise<unknown>;
   /** Reread visible milestone or deadline state on checkout invalidation or stream resync (HS2-S39PG2). */
   milestonesChanged?: (target: Project) => void;
+  /** Reread an open milestone workspace when a local orchestration gate changes (HS2-FVRRQ4). */
+  milestoneRiskChanged?: (target: Project) => void;
   /**
    * HS2-W27N1D: the project's orchestration changed (`orchestration_changed`), a session an
    * orchestrator started changed (`orchestration_session`), or the stream resynchronized. Settings
@@ -327,6 +330,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     providerQueue,
     reloadTicketGroups,
     milestonesChanged,
+    milestoneRiskChanged,
     liveStates,
     remoteLiveStates,
     hostHealth,
@@ -620,6 +624,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               if (milestonesChanged && containsMilestonesChange(response, current.id)) milestonesChanged(current);
               else if (containsMilestoneRegistrySyncChange(response, current.id))
                 dependencies.refreshMilestoneRegistry?.(current);
+              else if (containsMilestoneRiskChange(response, current.id)) milestoneRiskChanged?.(current);
             }
             // The group registry's publication state changed, for example the server's
             // background commit or a sync pass failed or recovered: reread the group list and

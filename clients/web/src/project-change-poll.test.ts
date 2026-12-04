@@ -4,6 +4,7 @@ import type { PollResponse } from './api';
 import {
   containsGroupRegistrySyncChange,
   containsMilestoneRegistrySyncChange,
+  containsMilestoneRiskChange,
   containsMilestonesChange,
   containsRepositoryChange,
   containsRepositorySizeChange,
@@ -123,6 +124,18 @@ describe('project change long polling', () => {
     expect(containsMilestonesChange(changed, remote('checkout-two'))).toBe(false);
     expect(containsMilestonesChange(changed, 'checkout-two')).toBe(false);
     expect(containsMilestonesChange(response(9, 'updated'), '01')).toBe(false);
+    expect(containsTicketChange(changed)).toBe(false);
+  });
+
+  it('scopes a milestone gate wake without triggering settings or ticket refresh (HS2-FVRRQ4)', () => {
+    const changed = response(9, 'milestone_risk_changed');
+    changed.events[0].id = 'checkout-one';
+    const remote = (checkoutId: string) => remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', checkoutId);
+    expect(containsMilestoneRiskChange(changed, 'checkout-one')).toBe(true);
+    expect(containsMilestoneRiskChange(changed, remote('checkout-one'))).toBe(true);
+    expect(containsMilestoneRiskChange(changed, 'checkout-two')).toBe(false);
+    expect(containsMilestoneRiskChange(changed, remote('checkout-two'))).toBe(false);
+    expect(containsMilestonesChange(changed, 'checkout-one')).toBe(false);
     expect(containsTicketChange(changed)).toBe(false);
   });
 

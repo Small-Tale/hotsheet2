@@ -2464,9 +2464,11 @@ export async function startHotSheetWebClient() {
     listing: milestoneRegistry.listing,
     refresh: milestoneRegistry.refresh,
   });
+  const isMilestoneWorkspaceOpen = (target: Project) =>
+    selectedProjectId.peek() === target.id && viewMode.peek() === 'milestones';
   const refreshMilestoneRegistry = (target: Project) => {
     if (
-      (selectedProjectId.peek() === target.id && viewMode.peek() === 'milestones') ||
+      isMilestoneWorkspaceOpen(target) ||
       milestoneSurfaceProject.peek()?.id === target.id ||
       ticketSchedule.needsRegistry(target.id)
     )
@@ -5527,6 +5529,9 @@ export async function startHotSheetWebClient() {
     loadRepositorySize,
     loadTicketStoreSync: ticketStoreSync.load,
     refreshMilestoneRegistry,
+    milestoneRiskChanged: (target) => {
+      if (isMilestoneWorkspaceOpen(target)) void milestoneRegistry.refresh(target);
+    },
     orchestrationChanged: (target) => {
       orchestrationSurfaceRef.current?.changed(target);
       orchestrationView.sessionsChanged(target.id);

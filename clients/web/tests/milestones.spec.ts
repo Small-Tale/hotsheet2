@@ -1,10 +1,44 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
 import type { FullTicket, MilestoneListing, MilestoneWrite } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
+import { orchestrateSelf, scheduler, TARGET } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+async function connectProject(page: Page, browserName: string, server: Awaited<ReturnType<typeof realTicketServer>>) {
+  const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+  if (browserName === 'webkit') {
+    // Use real long-poll replay in WebKit. Stub the host-session WebSocket as well.
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+  } else {
+    await routeProjectChangeSocket(page, server, server.checkoutId);
+  }
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>
+    route.fulfill({
+      status: 201,
+      json: { id: server.checkoutId, root: server.root, name: 'Launchpad', stores: [server.store], apiPath },
+    }),
+  );
+  await page.route(`**${apiPath}/**`, async (route) => {
+    const incoming = new URL(route.request().url());
+    try {
+      const response = await proxyFetch(route, {
+        url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      await route.fulfill({ response });
+    } catch {
+      await route.abort().catch(() => undefined);
+    }
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await test.step('open the isolated checkout', () => openMockedProject(page), { timeout: 35_000 });
+}
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`manages milestones through the real checkout workspace (${colorScheme}) (HS2-NSVKGE)`, async ({
@@ -14,7 +48,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test.setTimeout(150_000);
     const server = await realTicketServer(),
       checkout = `/checkouts/${server.checkoutId}`,
-      apiPath = `/__hotsheet/project-api/${server.checkoutId}`,
       milestonePath = `${checkout}/milestones`;
     const createMilestone = (title: string, dueOn?: string) =>
       server.request<MilestoneWrite>(milestonePath, 'POST', { title, due_on: dueOn });
@@ -33,36 +66,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width: 1440, height: 900 });
-      if (browserName === 'webkit') {
-        // Use the real replaying long poll in WebKit. Stub the bridge's WebSocket
-        // rather than asking it to open a mock project as a host session.
-        await page.routeWebSocket(/.*/, (route) => {
-          void route.close();
-        });
-      } else {
-        await routeProjectChangeSocket(page, server, server.checkoutId);
-      }
-      await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>
-        route.fulfill({
-          status: 201,
-          json: { id: server.checkoutId, root: server.root, name: 'Launchpad', stores: [server.store], apiPath },
-        }),
-      );
-      await page.route(`**${apiPath}/**`, async (route) => {
-        const incoming = new URL(route.request().url());
-        try {
-          const response = await proxyFetch(route, {
-            url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
-            headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
-            timeout: 60_000,
-          });
-          await route.fulfill({ response });
-        } catch {
-          await route.abort().catch(() => undefined);
-        }
-      });
-      await page.goto('/', { waitUntil: 'domcontentloaded' });
-      await test.step('open the isolated checkout', () => openMockedProject(page), { timeout: 35_000 });
+      await connectProject(page, browserName, server);
       await expect(page.locator(`[data-ticket-slug="${untouched.slug}"]`).first()).toBeVisible();
       await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
 
@@ -166,3 +170,78 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('refreshes an open milestone when a direct run gate becomes red and clears (HS2-FVRRQ4)', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  const base = `${checkout}/orchestration`;
+  try {
+    await orchestrateSelf(server);
+    const { milestone } = await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', {
+      title: 'Release Review',
+    });
+    const goal = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', { title: 'Coordinate the release' });
+    const member = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Ship the installer',
+      details: 'Synthetic release check.',
+      milestone: milestone.id,
+    });
+    const run = await server.request<{ run_id: string }>(`${base}/runs`, 'POST', {
+      ticket: { native_id: goal.id },
+      target_id: TARGET,
+      connection_id: member.connection_id,
+      native_id: member.id,
+      operation_id: 'direct-milestone-run',
+      worker_id: 'browser-worker',
+      actor: scheduler,
+    });
+    const review = (state: string, commit?: string) =>
+      server.request<{ gate: { state: string } }>(`${base}/runs/${run.run_id}/reviews`, 'POST', {
+        actor: scheduler,
+        review: state,
+        commit,
+      });
+    expect((await review('requested', 'a'.repeat(40))).gate.state).toBe('awaiting_approval');
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectProject(page, browserName, server);
+    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
+    const card = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    const heading = page.getByRole('heading', { name: milestone.title, exact: true });
+    const risk = page.getByText("Its latest orchestration run's gates failed", { exact: true });
+    await card.click();
+    await expect(heading).toBeVisible();
+    await expect(risk).toHaveCount(0);
+
+    // This mutates only the standing review and journal, leaving the member ticket untouched.
+    expect((await review('changes_requested')).gate.state).toBe('failed');
+    const listed = await server.request<MilestoneListing>(`${checkout}/milestones`);
+    expect(listed.milestones[0]?.rollup.risk.map(({ code }) => code)).toContain('red_gate');
+    await expect(card).toContainText('1 at risk');
+    await expect(risk).toBeVisible();
+    for (const [label, width, height] of [
+      ['wide', 1440, 900],
+      ['medium', 1100, 820],
+      ['narrow', 390, 844],
+      ['wide-after-narrow', 1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      if (width === 390) await card.click();
+      await expect(risk).toBeVisible();
+      await risk.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`milestone-red-gate-${label}.png`), animations: 'disabled' });
+    }
+
+    expect((await review('requested', 'b'.repeat(40))).gate.state).toBe('awaiting_approval');
+    expect((await review('approved')).gate.state).toBe('passed');
+    await expect(heading).toBeVisible();
+    await expect(risk).toHaveCount(0);
+    await expect(card).not.toContainText('at risk');
+  } finally {
+    await server.stop(page);
+  }
+});
