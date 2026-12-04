@@ -126,6 +126,20 @@ pub(crate) fn search_term_ids(
     Ok(ids)
 }
 
+/// Due dates that the registry currently lends to member tickets in this checkout.
+pub(crate) fn search_due_dates(
+    state: &AppState,
+    reference: &str,
+) -> Result<std::collections::BTreeMap<String, String>, ApiError> {
+    Ok(registry(state, reference)?
+        .list()
+        .map_err(milestone_error)?
+        .into_iter()
+        .filter(hotsheet_ticketing::milestone_rollup::lends_due_date)
+        .filter_map(|milestone| milestone.due_on.map(|date| (milestone.id, date)))
+        .collect())
+}
+
 /// Every member of the checkout's milestones, read from its Git stores' indexes, with the
 /// stores themselves for writes. A store whose index cannot be read is named unavailable.
 fn members(

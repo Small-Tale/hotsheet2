@@ -12,6 +12,9 @@ use std::path::{Path, PathBuf};
 
 use hotsheet_model::timestamp::TimestampSortKey;
 use hotsheet_model::{Ticket, Timestamp, Ulid, parse_file};
+use hotsheet_ticketing::search_expression::{
+    CheckoutSearchContext, CommitReferences, DueComparison, SearchDueBound,
+};
 use hotsheet_ticketing::store_git::StoreGitBaseline;
 use hotsheet_ticketing::{FsStore, SortKey, TicketCollection, TicketLifecycle, TicketQuery};
 use rusqlite::functions::FunctionFlags;
@@ -419,6 +422,62 @@ impl Index {
                     value.is_some_and(|raw| Timestamp::new(raw).is_after(&Timestamp::new(bound)))
                         as i64,
                 )
+            },
+        )?;
+        conn.create_scalar_function(
+            "hotsheet_effective_due_on",
+            3,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let own: Option<String> = context.get(0)?;
+                let milestone: Option<String> = context.get(1)?;
+                let dates = context.get_or_create_aux(2, |raw| {
+                    serde_json::from_str::<std::collections::BTreeMap<String, String>>(
+                        raw.as_str()?,
+                    )
+                    .map_err(|error| rusqlite::Error::UserFunctionError(Box::new(error)))
+                })?;
+                let lent = milestone
+                    .as_ref()
+                    .and_then(|id| dates.get(id))
+                    .map(String::as_str);
+                Ok(
+                    hotsheet_ticketing::milestone_rollup::earlier_due_on(own.as_deref(), lent)
+                        .map(str::to_owned),
+                )
+            },
+        )?;
+        conn.create_scalar_function(
+            "hotsheet_due_deadline_ms",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                use hotsheet_ticketing::project_time_zone::{ProjectTimeZone, resolve_time_zone};
+                let date: Option<String> = context.get(0)?;
+                let zone = context.get_or_create_aux(1, |raw| {
+                    raw.as_str().map(|name| {
+                        resolve_time_zone(name)
+                            .map_or_else(|| ProjectTimeZone::utc().zone, |(_, zone)| zone)
+                    })
+                })?;
+                Ok(hotsheet_ticketing::milestone_rollup::due_deadline_ms(
+                    date.as_deref(),
+                    &zone,
+                ))
+            },
+        )?;
+        conn.create_scalar_function(
+            "hotsheet_commit_references",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let slug: String = context.get(0)?;
+                let references = context.get_or_create_aux(1, |raw| {
+                    serde_json::from_str::<Vec<String>>(raw.as_str()?)
+                        .map(CommitReferences::new)
+                        .map_err(|error| rusqlite::Error::UserFunctionError(Box::new(error)))
+                })?;
+                Ok(references.contains(&slug))
             },
         )?;
         // Check and (re)create the schema in one write transaction: a concurrent opener of
@@ -1289,7 +1348,12 @@ impl Index {
             let now = q
                 .lifecycle_now
                 .unwrap_or_else(time::OffsetDateTime::now_utc);
-            wheres.push(expression_sql(expression, &mut args, now));
+            wheres.push(expression_sql(
+                expression,
+                &mut args,
+                now,
+                q.expression_context.as_deref(),
+            ));
         }
         // Claimed / unclaimed — a lease holder is set or not (HS2-89).
         if let Some(want) = q.claimed {
@@ -1779,6 +1843,7 @@ fn expression_sql(
     expression: &hotsheet_ticketing::search_expression::SearchExpression,
     args: &mut Vec<Box<dyn rusqlite::ToSql>>,
     now: time::OffsetDateTime,
+    context: Option<&CheckoutSearchContext>,
 ) -> String {
     use hotsheet_ticketing::search_expression::{
         SearchDateField, SearchExpression as E, SearchTerm as T,
@@ -1788,16 +1853,16 @@ fn expression_sql(
             .unwrap_or_default()
     };
     match expression {
-        E::Not(inner) => format!("NOT ({})", expression_sql(inner, args, now)),
+        E::Not(inner) => format!("NOT ({})", expression_sql(inner, args, now, context)),
         E::And(left, right) => format!(
             "({} AND {})",
-            expression_sql(left, args, now),
-            expression_sql(right, args, now)
+            expression_sql(left, args, now, context),
+            expression_sql(right, args, now, context)
         ),
         E::Or(left, right) => format!(
             "({} OR {})",
-            expression_sql(left, args, now),
-            expression_sql(right, args, now)
+            expression_sql(left, args, now, context),
+            expression_sql(right, args, now, context)
         ),
         E::Term(term) => match term {
             T::Tag(name) => {
@@ -1827,6 +1892,37 @@ fn expression_sql(
                 }
             }
             T::HasMilestone => "t.milestone_id IS NOT NULL".into(),
+            T::Due(bound) => context.map_or_else(|| "0".into(), |context| {
+                let (value, op) = match bound {
+                    SearchDueBound::Date(op, date) => {
+                        let sql = effective_due_sql(context, args);
+                        args.push(Box::new(date.clone()));
+                        (sql, op)
+                    }
+                    SearchDueBound::Deadline(op, limit) => {
+                        let sql = effective_deadline_sql(context, args);
+                        args.push(Box::new(*limit));
+                        (sql, op)
+                    }
+                };
+                // A missing date is false even inside NOT.
+                let compare = match op {
+                    DueComparison::Before => "<",
+                    DueComparison::OnOrBefore => "<=",
+                    DueComparison::After => ">",
+                    DueComparison::OnOrAfter => ">=",
+                };
+                format!("COALESCE({value} {compare} ?, 0)")
+            }),
+            T::Overdue { at_ms } => context.map_or_else(|| "0".into(), |context| {
+                let deadline = effective_deadline_sql(context, args);
+                args.push(Box::new(*at_ms));
+                format!("(t.status IN ('not_started','started','backlog') AND t.close_reason IS NULL AND COALESCE({deadline} < ?, 0))")
+            }),
+            T::HasCommit => context.map_or_else(|| "0".into(), |context| {
+                args.push(Box::new(serde_json::json!(context.commit_references.texts()).to_string()));
+                "hotsheet_commit_references(t.slug, ?)".into()
+            }),
             T::Type(key) => {
                 args.push(Box::new(key.clone()));
                 "lower(replace(replace(t.category,' ','_'),'-','_')) = ?".into()
@@ -1887,6 +1983,25 @@ fn expression_sql(
             },
         },
     }
+}
+
+fn effective_due_sql(
+    context: &CheckoutSearchContext,
+    args: &mut Vec<Box<dyn rusqlite::ToSql>>,
+) -> String {
+    args.push(Box::new(
+        serde_json::json!(&context.milestone_dates).to_string(),
+    ));
+    "hotsheet_effective_due_on(t.due_on, t.milestone_id, ?)".to_owned()
+}
+
+fn effective_deadline_sql(
+    context: &CheckoutSearchContext,
+    args: &mut Vec<Box<dyn rusqlite::ToSql>>,
+) -> String {
+    let date = effective_due_sql(context, args);
+    args.push(Box::new(context.time_zone.name.clone()));
+    format!("hotsheet_due_deadline_ms({date}, ?)")
 }
 
 fn fts_query(text: Option<&str>) -> Option<String> {

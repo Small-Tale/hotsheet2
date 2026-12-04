@@ -5616,6 +5616,13 @@ paths:
           in: query
           schema:
             type: boolean
+        - name: expr
+          in: query
+          description: >-
+            Boolean search evaluated before pagination. Checkout context supplies milestone titles and effective due
+            dates, the project zone for due and overdue terms, and Git commit evidence for has:commit (HS2-95HEEQ).
+          schema:
+            type: string
       responses:
         '200':
           description: Compact rows or bounded cursor page.

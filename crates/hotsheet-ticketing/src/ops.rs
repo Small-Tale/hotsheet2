@@ -168,6 +168,8 @@ pub struct TicketQuery {
     /// A Boolean search the source evaluates itself (HS2-27QCGC), with the text it was
     /// parsed from; the text, not the parsed relative dates, binds a page cursor.
     pub expression: Option<(String, crate::search_expression::SearchExpression)>,
+    /// Read-time checkout facts for the expression. They do not bind the cursor.
+    pub expression_context: Option<std::sync::Arc<crate::search_expression::CheckoutSearchContext>>,
     /// `Some(true)` = only claimed tickets (a `claimed_by` is set); `Some(false)` = only
     /// unclaimed. `None` doesn't constrain (HS2-89).
     pub claimed: Option<bool>,
@@ -401,11 +403,14 @@ pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError
             && lifecycles_match(&q.lifecycles, t, q.lifecycle_now)
             && q.expression.as_ref().is_none_or(|(_, expression)| {
                 let contains = |needle: &str| matches_text(t, needle);
-                expression.matches(&search_subject(
-                    t,
-                    q.lifecycle_now.unwrap_or_else(time::OffsetDateTime::now_utc),
-                    &contains,
-                ))
+                expression.matches(
+                    &search_subject(
+                        t,
+                        q.lifecycle_now.unwrap_or_else(time::OffsetDateTime::now_utc),
+                        &contains,
+                    ),
+                    q.expression_context.as_deref(),
+                )
             })
             && group_keys.as_ref().is_none_or(|keys| {
                 t.group
@@ -664,6 +669,8 @@ pub fn search_subject<'a>(
         tags: &t.tags,
         group: t.group.as_deref(),
         milestone: t.milestone.as_deref(),
+        due_on: t.due_on.as_deref(),
+        slug: &t.slug,
         category: &t.category,
         attachment_names: t.attachments.iter().map(|a| a.filename.as_str()).collect(),
         has_media_annotation: t.attachments.iter().any(|a| !a.annotations.is_empty()),

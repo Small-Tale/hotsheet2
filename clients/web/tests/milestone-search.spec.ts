@@ -103,10 +103,19 @@ test('searches milestones and due dates through a real checkout (HS2-SV5CM3)', a
     await expectRows([late, lent], [linked, free]);
     expect(ticketRequests.every((query) => !query.has('due_before'))).toBe(true);
 
-    // A Boolean mix the server cannot evaluate falls back to the local walk.
+    // HS2-95HEEQ: a Boolean mix of milestone and relative due terms is evaluated before paging.
     await clear();
-    await search.fill('milestone:"1.0 Stable" OR due:<=0d');
+    const expression = 'milestone:"1.0 Stable" OR due:<=0d';
+    const applied = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/tickets') && url.searchParams.get('expr') === expression;
+    });
+    await search.fill(expression);
     await search.press('Enter');
+    const response = await applied;
+    expect(response.ok()).toBe(true);
+    const result: unknown = await response.json();
+    expect(result).toMatchObject({ expression_applied: true });
     await expectRows([linked, late, lent], [free]);
     await page.screenshot({ path: testInfo.outputPath('hs2-sv5cm3-boolean-wide.png'), animations: 'disabled' });
     for (const [label, width, height] of [

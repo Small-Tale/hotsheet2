@@ -18,10 +18,12 @@ use axum::response::{IntoResponse, Response};
 use hotsheet_index::TicketSummary;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::{AfterKey, MergeKey};
+use hotsheet_ticketing::project_time_zone::{ProjectTimeZone, project_time_zone};
+use hotsheet_ticketing::search_expression::{CheckoutSearchContext, CommitReferences, SearchTerm};
 use hotsheet_ticketing::{auto_context, checkout_page, ops};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::path::Path as FsPath;
+use std::sync::Arc;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -221,7 +223,7 @@ fn merge_checkout_page(
                 .map(|source| checkout_page::provider_source_key(&source.connection_id)),
         )
         .collect::<Vec<_>>();
-    let mut merge_query = params.clone().into_query(state.store.root())?;
+    let mut merge_query = params.clone().into_checkout_query(state.store.root())?;
     // HS2-27QCGC: each `group:` term also matches the ids the project's registry gives it.
     if let Some((_, expression)) = merge_query.expression.as_mut() {
         for (key, ids) in expression.group_terms_mut() {
@@ -242,6 +244,43 @@ fn merge_checkout_page(
         descending,
         &filters,
     )?;
+
+    let expression_uses = |predicate| {
+        merge_query
+            .expression
+            .as_ref()
+            .is_some_and(|(_, expression)| expression.contains_term(predicate))
+    };
+    let needs_due =
+        expression_uses(|term| matches!(term, SearchTerm::Due(_) | SearchTerm::Overdue { .. }));
+    let needs_commits = params.has_commit.is_some()
+        || expression_uses(|term| matches!(term, SearchTerm::HasCommit));
+    if needs_due || needs_commits {
+        let commit_references = if needs_commits {
+            match code_review::commit_references(FsPath::new(&checkout.root)) {
+                Ok(references) => references,
+                Err(code_review::CodeReviewError::NotRepository) => CommitReferences::default(),
+                Err(error) => return Err(code_review_api_error(error)),
+            }
+        } else {
+            CommitReferences::default()
+        };
+        let (milestone_dates, time_zone) = if needs_due {
+            (
+                crate::routes::milestones::search_due_dates(state, reference)?,
+                project_time_zone(&checkout.settings()).map_err(|error| {
+                    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+                })?,
+            )
+        } else {
+            (Default::default(), ProjectTimeZone::utc())
+        };
+        merge_query.expression_context = Some(Arc::new(CheckoutSearchContext {
+            milestone_dates,
+            time_zone,
+            commit_references,
+        }));
+    }
 
     let now = OffsetDateTime::now_utc();
     let now_text = now
@@ -277,21 +316,14 @@ fn merge_checkout_page(
 
     let compact = params.compact.unwrap_or(true);
     let fields = parse_fields(&params.fields)?;
-    // Batched `has_commit` evaluation: one repository scan per fetched batch, not per row.
-    let commit_filter = |slugs: Vec<String>| -> Result<Option<HashSet<String>>, ApiError> {
-        if params.has_commit.is_none() || slugs.is_empty() {
-            return Ok(None);
-        }
-        match code_review::slugs_with_commits(FsPath::new(&checkout.root), &slugs) {
-            Ok(matches) => Ok(Some(matches)),
-            Err(code_review::CodeReviewError::NotRepository) => Ok(Some(HashSet::new())),
-            Err(error) => Err(code_review_api_error(error)),
-        }
-    };
-    let keeps = |matches: &Option<HashSet<String>>, slug: &str| {
-        params
-            .has_commit
-            .is_none_or(|want| matches.as_ref().is_some_and(|set| set.contains(slug)) == want)
+    let keeps = |slug: &str| {
+        params.has_commit.is_none_or(|want| {
+            let committed = merge_query
+                .expression_context
+                .as_ref()
+                .is_some_and(|context| context.commit_references.contains(slug));
+            committed == want
+        })
     };
     // One bounded batch of rows strictly after the last row a source fetched (a value
     // keyset, HS2-74H84S). Rows removed by post-filters still advance the source, and a
@@ -300,8 +332,11 @@ fn merge_checkout_page(
         |request: checkout_page::SourceFetch<'_>| -> Result<checkout_page::SourceBatch, ApiError> {
             if request.source < entries.len() {
                 let (store_id, entry) = &entries[request.source];
-                let mut query = params.clone().into_query(entry.store.root())?;
+                let mut query = params.clone().into_checkout_query(entry.store.root())?;
                 query.expression.clone_from(&merge_query.expression);
+                query
+                    .expression_context
+                    .clone_from(&merge_query.expression_context);
                 query.limit = Some(request.want);
                 query.page_after = None;
                 query.after_key = request.after.cloned().map(|key| AfterKey {
@@ -315,12 +350,11 @@ fn merge_checkout_page(
                 // HS2-ZR8B4N: provisional and lost claims, read once for the batch.
                 let standings = hotsheet_ticketing::claim_gate::ClaimStandings::read(&entry.store);
                 let exhausted = rows.len() < request.want;
-                let matches = commit_filter(rows.iter().map(|row| row.slug.clone()).collect())?;
                 let mut batch = Vec::with_capacity(rows.len());
                 for mut row in rows {
                     row.set_connection(store_id);
                     let key = MergeKey::from_row(&row);
-                    if !keeps(&matches, &row.slug) {
+                    if !keeps(&row.slug) {
                         batch.push(checkout_page::SourceRow {
                             key,
                             resume: None,
@@ -367,8 +401,11 @@ fn merge_checkout_page(
                     ..Default::default()
                 });
             }
-            let mut query = params.clone().into_query(state.store.root())?;
+            let mut query = params.clone().into_checkout_query(state.store.root())?;
             query.expression.clone_from(&merge_query.expression);
+            query
+                .expression_context
+                .clone_from(&merge_query.expression_context);
             let page = match provider_read_query_after(
                 state,
                 &source.connection_id,
@@ -389,17 +426,11 @@ fn merge_checkout_page(
                     });
                 }
             };
-            let matches = commit_filter(
-                page.items
-                    .iter()
-                    .map(|item| item.ticket.slug.clone())
-                    .collect(),
-            )?;
             let mut batch = Vec::with_capacity(page.items.len());
             for item in page.items {
                 let mut ticket = item.ticket;
                 let key = MergeKey::from_ticket(&ticket);
-                if !keeps(&matches, &ticket.slug) {
+                if !keeps(&ticket.slug) {
                     batch.push(checkout_page::SourceRow {
                         key,
                         resume: item.resume,

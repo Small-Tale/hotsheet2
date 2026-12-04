@@ -784,3 +784,118 @@ async fn hs2_a820c1_stores_take_ids_and_external_sources_refuse_before_any_reque
         "no request was made"
     );
 }
+
+#[tokio::test]
+async fn hs2_95heeq_checkout_expressions_combine_due_dates_and_commit_evidence_before_paging() {
+    let p = project();
+    let milestone = p.milestone("Synthetic release", Some("2001-01-02")).await;
+    let inherited = p
+        .create(0, "Inherits date", json!({ "milestone": milestone }))
+        .await;
+    let earlier = p
+        .create(
+            1,
+            "Own date wins",
+            json!({ "milestone": milestone, "due_on": "2001-01-01" }),
+        )
+        .await;
+    let future = p
+        .create(0, "Future", json!({ "due_on": "2099-01-01" }))
+        .await;
+    let unassigned = p.create(0, "Missing date", json!({})).await;
+    let git = |args: &[&str]| {
+        let output = hotsheet_ticketing::git::command()
+            .args(args)
+            .current_dir(&p.root)
+            .env("GIT_AUTHOR_NAME", "Synthetic author")
+            .env("GIT_AUTHOR_EMAIL", "synthetic@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Synthetic author")
+            .env("GIT_COMMITTER_EMAIL", "synthetic@example.invalid")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+    };
+    git(&["init", "--quiet"]);
+    git(&[
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        &format!("{} add fixture", slug(&inherited)),
+        "-m",
+        "Refs: acme/repo#42",
+    ]);
+    let expr = |raw: &str| {
+        use std::fmt::Write as _;
+        let mut query = "expr=".to_owned();
+        for byte in raw.bytes() {
+            write!(query, "%{byte:02X}").unwrap();
+        }
+        query
+    };
+    assert_eq!(
+        p.list(&expr("NOT has:commit AND due:<2001-01-02")).await,
+        vec![slug(&earlier)]
+    );
+    let refs_only = expr("has:commit AND NOT due:<=9999-12-31");
+    assert_eq!(
+        p.list(&format!("{refs_only}&sort=created&direction=ascending"))
+            .await,
+        vec!["acme/repo#42".to_owned()]
+    );
+    let query = expr("has:commit OR due:>=2099-01-01");
+    let first = ok(
+        &p.router,
+        "GET",
+        &format!("{}/tickets?{query}&page_size=2&counts=false", p.base),
+        None,
+    )
+    .await;
+    assert_eq!(first["expression_applied"], true, "{first}");
+    assert_eq!(first["items"].as_array().unwrap().len(), 2, "{first}");
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let second = ok(
+        &p.router,
+        "GET",
+        &format!(
+            "{}/tickets?{query}&page_size=2&counts=false&cursor={cursor}",
+            p.base
+        ),
+        None,
+    )
+    .await;
+    let mut found = slugs(&first);
+    found.extend(slugs(&second));
+    found.sort();
+    let mut expected = vec![slug(&inherited), slug(&future), "acme/repo#42".to_owned()];
+    expected.sort();
+    assert_eq!(found, expected);
+    assert_eq!(
+        p.list(&expr("is:overdue AND NOT has:commit")).await,
+        vec![slug(&earlier)]
+    );
+
+    ok(
+        &p.router,
+        "POST",
+        &format!("{}/milestones/{milestone}/close", p.base),
+        None,
+    )
+    .await;
+    let without_due = p.list(&expr("NOT due:<=9999-12-31")).await;
+    assert!(without_due.contains(&slug(&inherited)));
+    assert!(without_due.contains(&slug(&unassigned)));
+    assert!(!without_due.contains(&slug(&earlier)));
+    ok(
+        &p.router,
+        "POST",
+        &format!("{}/milestones/{milestone}/reopen", p.base),
+        None,
+    )
+    .await;
+    assert!(
+        !p.list(&expr("NOT due:<=9999-12-31"))
+            .await
+            .contains(&slug(&inherited))
+    );
+}

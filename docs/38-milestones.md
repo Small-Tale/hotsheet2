@@ -402,8 +402,10 @@ In the web client (HS2-SV5CM3) each is a chip:
   `GET /checkouts/{ref}/milestones?all=true`.
 - A search without Boolean operators sends `milestone=`, `has_milestone=true` and, for
   `due:<=date` or `due:<date` (the day before), the inclusive `due_before=`.
-- Day-count and lower `due:` bounds, `is:overdue`, and Boolean expressions the server refuses
-  are evaluated in the client over the candidate pages.
+- Boolean expressions evaluate every `due:` bound and `is:overdue` in the checkout
+  (HS2-95HEEQ). Without Boolean operators, the client evaluates day-count and lower
+  `due:` bounds and `is:overdue` over the candidate pages. It also evaluates expressions
+  locally when an older host refuses them.
 - The client computes the effective due from the row's `due_on` and its open or conflicted
   milestone's date. The deadline is the end of that day in the listing's `time_zone`. Without
   the listing a title matches nothing and the zone is UTC, as on the server.

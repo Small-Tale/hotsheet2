@@ -3,11 +3,14 @@
 //! The web search used to page through every candidate ticket to evaluate an `AND`/`OR`/
 //! `NOT` expression in the browser. [`SearchExpression`] is the store-evaluable form of the
 //! same language (`saved_views.rs` parses it): the SQLite index compiles it to SQL, and the
-//! file scan and provider pages call [`SearchExpression::matches`]. Terms that need state a
-//! source cannot read (`has:commit`, milestones and due dates) make the expression
-//! unsupported, and the client keeps its page walk for those.
+//! file scan and provider pages call [`SearchExpression::matches`]. The checkout supplies
+//! milestone dates, the project zone, and commit evidence for terms that need them.
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::TicketLifecycle;
+use crate::project_time_zone::ProjectTimeZone;
 use hotsheet_model::{Status, Timestamp};
 use time::OffsetDateTime;
 
@@ -48,6 +51,11 @@ pub enum SearchTerm {
         ids: Vec<String>,
     },
     HasMilestone,
+    Due(SearchDueBound),
+    Overdue {
+        at_ms: i64,
+    },
+    HasCommit,
     /// `type:` / `category:`, the normalized category id (HS2-Q5RDD1).
     Type(String),
     Is(TicketLifecycle),
@@ -68,6 +76,120 @@ pub enum SearchTerm {
     Text(String),
 }
 
+/// A due date bound in the calendar or as a deadline instant in the project zone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SearchDueBound {
+    Date(DueComparison, String),
+    Deadline(DueComparison, i64),
+}
+
+/// An inclusive or exclusive upper or lower bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DueComparison {
+    Before,
+    OnOrBefore,
+    After,
+    OnOrAfter,
+}
+
+impl DueComparison {
+    fn matches(self, order: Ordering) -> bool {
+        match self {
+            Self::Before => order.is_lt(),
+            Self::OnOrBefore => order.is_le(),
+            Self::After => order.is_gt(),
+            Self::OnOrAfter => order.is_ge(),
+        }
+    }
+}
+
+impl SearchDueBound {
+    /// Compare a validated effective due date with the requested bound.
+    pub fn matches(&self, due: &str, zone: &jiff::tz::TimeZone) -> bool {
+        match self {
+            Self::Date(op, date) => op.matches(due.cmp(date)),
+            Self::Deadline(op, limit) => crate::milestone_rollup::due_deadline_ms(Some(due), zone)
+                .is_some_and(|deadline| op.matches(deadline.cmp(limit))),
+        }
+    }
+}
+
+/// Read-only checkout facts shared by the index and every source for one search request.
+#[derive(Debug)]
+pub struct CheckoutSearchContext {
+    pub milestone_dates: BTreeMap<String, String>,
+    pub time_zone: ProjectTimeZone,
+    pub commit_references: CommitReferences,
+}
+
+impl CheckoutSearchContext {
+    fn effective_due<'a>(&'a self, ticket: &SearchSubject<'a>) -> Option<&'a str> {
+        crate::milestone_rollup::earlier_due_on(
+            ticket.due_on,
+            ticket
+                .milestone
+                .and_then(|id| self.milestone_dates.get(id))
+                .map(String::as_str),
+        )
+    }
+}
+
+/// Ticket references taken from commit subjects and explicit Refs trailers.
+#[derive(Debug, Default)]
+pub struct CommitReferences {
+    texts: Vec<String>,
+    words: HashSet<String>,
+}
+
+impl CommitReferences {
+    pub fn new(texts: Vec<String>) -> Self {
+        let texts: Vec<_> = texts
+            .into_iter()
+            .map(|text| text.to_ascii_lowercase())
+            .collect();
+        let words = texts
+            .iter()
+            .flat_map(|text| text.split(|character| !is_ticket_reference_char(character)))
+            .filter(|word| !word.is_empty())
+            .map(str::to_owned)
+            .collect();
+        Self { texts, words }
+    }
+
+    pub fn texts(&self) -> &[String] {
+        &self.texts
+    }
+
+    pub fn contains(&self, slug: &str) -> bool {
+        let slug = slug.to_ascii_lowercase();
+        if slug.chars().all(is_ticket_reference_char) {
+            return self.words.contains(&slug);
+        }
+        // External slugs can contain punctuation (for example owner/repo#123).
+        self.texts
+            .iter()
+            .any(|text| contains_reference(text, &slug))
+    }
+}
+
+/// Whether a commit subject or trailer mentions the complete ticket reference.
+pub fn mentions_ticket_reference(text: &str, slug: &str) -> bool {
+    contains_reference(&text.to_ascii_lowercase(), &slug.to_ascii_lowercase())
+}
+
+fn contains_reference(text: &str, slug: &str) -> bool {
+    text.match_indices(slug).any(|(start, _)| {
+        let before = text[..start].chars().next_back();
+        let after = text[start + slug.len()..].chars().next();
+        before.is_none_or(|value| !is_ticket_reference_char(value))
+            && after.is_none_or(|value| !is_ticket_reference_char(value))
+    })
+}
+
+fn is_ticket_reference_char(value: char) -> bool {
+    value.is_ascii_alphanumeric() || value == '_' || value == '-'
+}
+
 /// What a term reads from one ticket, from either a stored ticket or a provider row.
 pub struct SearchSubject<'a> {
     pub lifecycle: crate::LifecycleFacts<'a>,
@@ -77,6 +199,8 @@ pub struct SearchSubject<'a> {
     pub group: Option<&'a str>,
     /// The linked milestone id.
     pub milestone: Option<&'a str>,
+    pub due_on: Option<&'a str>,
+    pub slug: &'a str,
     pub category: &'a str,
     pub attachment_names: Vec<&'a str>,
     pub has_media_annotation: bool,
@@ -133,19 +257,42 @@ impl SearchExpression {
         out
     }
 
-    /// Whether a ticket matches, with `is:active` read at `now`.
-    pub fn matches(&self, subject: &SearchSubject<'_>) -> bool {
+    /// Whether the expression uses a term matching the predicate.
+    pub fn contains_term(&self, predicate: fn(&SearchTerm) -> bool) -> bool {
         match self {
-            Self::Term(term) => term.matches(subject),
-            Self::Not(inner) => !inner.matches(subject),
-            Self::And(left, right) => left.matches(subject) && right.matches(subject),
-            Self::Or(left, right) => left.matches(subject) || right.matches(subject),
+            Self::Term(term) => predicate(term),
+            Self::Not(inner) => inner.contains_term(predicate),
+            Self::And(left, right) | Self::Or(left, right) => {
+                left.contains_term(predicate) || right.contains_term(predicate)
+            }
+        }
+    }
+
+    /// Whether a ticket matches, using the reading checkout for its due and commit terms.
+    pub fn matches(
+        &self,
+        subject: &SearchSubject<'_>,
+        context: Option<&CheckoutSearchContext>,
+    ) -> bool {
+        match self {
+            Self::Term(term) => term.matches(subject, context),
+            Self::Not(inner) => !inner.matches(subject, context),
+            Self::And(left, right) => {
+                left.matches(subject, context) && right.matches(subject, context)
+            }
+            Self::Or(left, right) => {
+                left.matches(subject, context) || right.matches(subject, context)
+            }
         }
     }
 }
 
 impl SearchTerm {
-    fn matches(&self, subject: &SearchSubject<'_>) -> bool {
+    fn matches(
+        &self,
+        subject: &SearchSubject<'_>,
+        context: Option<&CheckoutSearchContext>,
+    ) -> bool {
         match self {
             Self::Tag(name) => subject
                 .tags
@@ -159,6 +306,25 @@ impl SearchTerm {
                 .milestone
                 .is_some_and(|milestone| ids.iter().any(|id| id == milestone)),
             Self::HasMilestone => subject.milestone.is_some(),
+            Self::Due(bound) => context.is_some_and(|context| {
+                context
+                    .effective_due(subject)
+                    .is_some_and(|due| bound.matches(due, &context.time_zone.zone))
+            }),
+            Self::Overdue { at_ms } => context.is_some_and(|context| {
+                matches!(
+                    subject.lifecycle.status,
+                    Status::NotStarted | Status::Started | Status::Backlog
+                ) && subject.lifecycle.close_reason.is_none()
+                    && crate::milestone_rollup::due_deadline_ms(
+                        context.effective_due(subject),
+                        &context.time_zone.zone,
+                    )
+                    .is_some_and(|deadline| crate::project_time_zone::is_overdue(deadline, *at_ms))
+            }),
+            Self::HasCommit => {
+                context.is_some_and(|context| context.commit_references.contains(subject.slug))
+            }
             Self::Type(key) => crate::saved_views::category_key(subject.category) == *key,
             Self::Is(state) => state.matches(&subject.lifecycle),
             Self::WaitingOnYou => {

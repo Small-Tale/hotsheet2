@@ -784,6 +784,57 @@ fn after_matches(ticket: &ApiTicket, after: Option<&MergeKey>, query: &TicketQue
     })
 }
 
+fn provider_expression_matches(
+    ticket: &ApiTicket,
+    query: &TicketQuery,
+    lifecycle_now: time::OffsetDateTime,
+) -> bool {
+    query.expression.as_ref().is_none_or(|(_, expression)| {
+        let contains = |needle: &str| provider_text_matches(ticket, Some(needle));
+        let subject = crate::search_expression::SearchSubject {
+            lifecycle: crate::LifecycleFacts {
+                status: ticket.status,
+                up_next: ticket.up_next,
+                needs_review: ticket.needs_review,
+                ai_created: ticket
+                    .created_by
+                    .as_ref()
+                    .is_some_and(|actor| actor.role == hotsheet_model::AttachmentActorRole::Ai),
+                blocked_reason: ticket.blocked_reason.as_deref(),
+                close_reason: ticket.close_reason,
+                lease_active: crate::lifecycle::lease_active(
+                    ticket.status,
+                    ticket.claimed_by.is_some(),
+                    ticket.claim_lease_expires_at.as_deref(),
+                    lifecycle_now,
+                ),
+            },
+            feedback_needed: ticket.feedback_needed,
+            tags: &ticket.tags,
+            group: ticket.group.as_deref(),
+            milestone: ticket.milestone.as_deref(),
+            due_on: ticket.due_on.as_deref(),
+            slug: &ticket.slug,
+            category: &ticket.category,
+            attachment_names: ticket
+                .attachments
+                .iter()
+                .map(|attachment| attachment.filename.as_str())
+                .collect(),
+            has_media_annotation: ticket
+                .attachments
+                .iter()
+                .any(|attachment| !attachment.annotations.is_empty()),
+            created_at: Some(ticket.created_at.as_str()),
+            updated_at: Some(ticket.updated_at.as_str()),
+            completed_at: ticket.completed_at.as_deref(),
+            verified_at: ticket.verified_at.as_deref(),
+            contains_text: &contains,
+        };
+        expression.matches(&subject, query.expression_context.as_deref())
+    })
+}
+
 /// Value-keyset page over a complete provider result (the fallback for providers or sorts
 /// without a native keyset): keep rows strictly after `after`, in checkout order.
 #[must_use]
@@ -793,9 +844,15 @@ pub fn keyset_page_from_rows(
     after: Option<&MergeKey>,
     limit: usize,
 ) -> ProviderKeysetPage {
+    let lifecycle_now = query
+        .lifecycle_now
+        .unwrap_or_else(time::OffsetDateTime::now_utc);
     let mut rows = rows
         .into_iter()
-        .filter(|ticket| after_matches(ticket, after, query))
+        .filter(|ticket| {
+            after_matches(ticket, after, query)
+                && provider_expression_matches(ticket, query, lifecycle_now)
+        })
         .collect::<Vec<_>>();
     rows.sort_by(|left, right| {
         checkout_order::compare(
@@ -1012,46 +1069,7 @@ pub fn filter_provider_ticket_page(
                     close_reason: ticket.close_reason,
                 })
             })
-            && query.expression.as_ref().is_none_or(|(_, expression)| {
-                let contains = |needle: &str| provider_text_matches(ticket, Some(needle));
-                expression.matches(&crate::search_expression::SearchSubject {
-                    lifecycle: crate::LifecycleFacts {
-                        status: ticket.status,
-                        up_next: ticket.up_next,
-                        needs_review: ticket.needs_review,
-                        ai_created: ticket.created_by.as_ref().is_some_and(|actor| {
-                            actor.role == hotsheet_model::AttachmentActorRole::Ai
-                        }),
-                        blocked_reason: ticket.blocked_reason.as_deref(),
-                        close_reason: ticket.close_reason,
-                        lease_active: crate::lifecycle::lease_active(
-                            ticket.status,
-                            ticket.claimed_by.is_some(),
-                            ticket.claim_lease_expires_at.as_deref(),
-                            lifecycle_now,
-                        ),
-                    },
-                    feedback_needed: ticket.feedback_needed,
-                    tags: &ticket.tags,
-                    group: ticket.group.as_deref(),
-                    milestone: ticket.milestone.as_deref(),
-                    category: &ticket.category,
-                    attachment_names: ticket
-                        .attachments
-                        .iter()
-                        .map(|attachment| attachment.filename.as_str())
-                        .collect(),
-                    has_media_annotation: ticket
-                        .attachments
-                        .iter()
-                        .any(|attachment| !attachment.annotations.is_empty()),
-                    created_at: Some(ticket.created_at.as_str()),
-                    updated_at: Some(ticket.updated_at.as_str()),
-                    completed_at: ticket.completed_at.as_deref(),
-                    verified_at: ticket.verified_at.as_deref(),
-                    contains_text: &contains,
-                })
-            })
+            && provider_expression_matches(ticket, query, lifecycle_now)
             && created.contains_text(&ticket.created_at)
             && updated.contains_text(&ticket.updated_at)
             && crate::ops::confidence_in_range(

@@ -734,7 +734,14 @@ typed locator.
 
 HS2-G94TFP fixes the WebKit native-modality focus assertion in `tests/ticket-reader-stack.spec.ts`. Containment now means that no page element outside the reader is focused; focus may leave the document for the browser chrome, as WebKit on macOS does on Shift+Tab from the heading because its default keyboard model skips buttons. The test passed 10/10 in WebKit and 3/3 in Chromium with retries off.
 
-HS2-958JQ1 evaluates `milestone:` and `has:milestone` in the server expression. Checkouts resolve titles through the milestone registry. The HS2-27QCGC index parity test adds three milestone expressions, and `lifecycle_search.rs` checks that `NOT has:milestone AND tag:ui` runs over HTTP while `due:` is still refused.
+HS2-958JQ1 evaluates `milestone:` and `has:milestone` in the server expression. Checkouts resolve titles through the milestone registry. The HS2-27QCGC index parity test adds three milestone expressions, and `lifecycle_search.rs` checks that `NOT has:milestone AND tag:ui` runs over HTTP while store-only routes refuse checkout-backed terms.
+
+HS2-95HEEQ exercises checkout-backed due and commit expressions in the SQLite and file-scan
+parity test `hs2_95heeq_checkout_due_and_commit_expressions_match_file_queries`. The real
+checkout route in `milestone_links_http.rs` checks positive and negative terms, milestone
+close and reopen, bounded pages, and commit evidence from Git subjects and a GitHub issue
+named by a Refs trailer. `clients/web/tests/milestone-search.spec.ts` asserts that the
+checkout accepted a Boolean milestone and relative due search from the shipped workspace.
 
 HS2-3VCGG1 moves the TypeScript program build out of the first typed `src/` lint proof in `src/eslint-policy.test.ts`, into the block's shared `beforeAll`. That setup has an explicit 30 s budget, the same as each case. Measured before the change: "HS2-K5E2KF rejects imports of the trailing-task implementation" took 3.2 s idle and 4.8 s under 10 CPU burners, almost all program construction, while the next `src/` proof took 0.2 s. After it: 0.14–0.22 s, idle and loaded. Each proof still runs its own real `lintText`.
 

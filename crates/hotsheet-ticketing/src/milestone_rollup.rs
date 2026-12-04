@@ -197,16 +197,20 @@ pub fn effective_due_on<'a>(
     own: Option<&'a str>,
     milestone: Option<&'a Milestone>,
 ) -> Option<&'a str> {
-    let valid = |date: Option<&'a str>| {
-        date.filter(|text| crate::project_time_zone::parse_due_on(text).is_ok())
-    };
-    let own = valid(own);
-    let lent = valid(
+    earlier_due_on(
+        own,
         milestone
             .filter(|milestone| lends_due_date(milestone))
             .and_then(|milestone| milestone.due_on.as_deref()),
-    );
-    match (own, lent) {
+    )
+}
+
+/// The earlier of two valid project due dates. Invalid and absent dates do not lend a date.
+pub fn earlier_due_on<'a>(own: Option<&'a str>, lent: Option<&'a str>) -> Option<&'a str> {
+    let valid = |date: Option<&'a str>| {
+        date.filter(|text| crate::project_time_zone::parse_due_on(text).is_ok())
+    };
+    match (valid(own), valid(lent)) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
     }

@@ -865,10 +865,15 @@ query(filter, sort, text?, paging) -> TicketRow[]
   - The SQLite index compiles the expression to one SQL condition before the page is cut.
     Text terms use the FTS prefix tokens of the `text` filter.
   - The file scan and provider pages evaluate the same expression in memory.
-  - `has:commit`, `due:` and `is:overdue` are refused with 400 and code
-    `search_expression_unsupported` (HS2-95HEEQ).
+  - A checkout supports `due:`, `is:overdue`, and `has:commit` (HS2-95HEEQ). The sources
+    share the checkout's open milestone dates, project time zone, and bounded Git history
+    snapshot. Dates use the earlier of a ticket's own date and its open milestone's date.
+    The cutoff for a day-count bound and the overdue instant use the shared zone.
+    Git commit association reads subjects and explicit Refs trailers.
+  - Store and source endpoints outside a checkout return 400 with code
+    `search_expression_unsupported` for the checkout-backed terms.
 
-  The expression's text, not its relative dates, binds the cursor fingerprint. A checkout
+  The expression's text binds the cursor fingerprint. Each page uses the current checkout facts. A checkout
   page answering `expr` carries `expression_applied: true`. A host that predates the
   parameter ignores it and omits the flag, so the client keeps its own evaluation.
 

@@ -3515,3 +3515,89 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
         );
     }
 }
+
+#[test]
+fn hs2_95heeq_checkout_due_and_commit_expressions_match_file_queries() {
+    use hotsheet_ticketing::project_time_zone::{ProjectTimeZone, resolve_time_zone};
+    use hotsheet_ticketing::saved_views::checkout_search_expression;
+    use hotsheet_ticketing::search_expression::{CheckoutSearchContext, CommitReferences};
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    // March 7 ended in UTC, but has four hours left in Los Angeles.
+    let at = Timestamp::new("2026-03-08T04:00:00Z");
+    let mut mentioned = String::new();
+    for (n, (status, milestone, due_on)) in [
+        (Status::Started, Some("open"), None),
+        (Status::Backlog, Some("open"), Some("2026-03-06")),
+        (Status::NotStarted, Some("closed"), None),
+        (Status::Completed, None, Some("2026-03-06")),
+        (Status::NotStarted, Some("open"), Some("2026-03-10")),
+        (Status::NotStarted, None, Some("2026-03-20")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let created = ops::create(
+            &store,
+            ulid(&format!("01ARZ3NDEKTSV4RRFFQ69G5F{n:02}")),
+            "HS",
+            at.clone(),
+            NewTicket {
+                title: format!("Synthetic ticket {n}"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut ticket = store.read_ticket(&created.id).unwrap();
+        ticket.status = status;
+        ticket.milestone = milestone.map(str::to_owned);
+        ticket.due_on = due_on.map(str::to_owned);
+        if n == 0 {
+            mentioned.clone_from(&ticket.slug);
+        }
+        store.write_ticket(&ticket).unwrap();
+    }
+    let index = Index::open_in_memory("s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+    let now = at.instant().unwrap();
+    let query = |query: &str, zone: &str| {
+        let (name, zone) = resolve_time_zone(zone).unwrap();
+        TicketQuery {
+            expression: Some((
+                query.to_owned(),
+                checkout_search_expression(query, now).unwrap(),
+            )),
+            expression_context: Some(Arc::new(CheckoutSearchContext {
+                milestone_dates: [("open".into(), "2026-03-07".into())].into(),
+                time_zone: ProjectTimeZone {
+                    name,
+                    zone,
+                    invalid_value: None,
+                },
+                commit_references: CommitReferences::new(vec![format!("Fix ({mentioned})")]),
+            })),
+            ..Default::default()
+        }
+    };
+    for (text, zone, expected) in [
+        ("has:commit", "UTC", 1),
+        ("due:<=2026-03-07 AND NOT has:commit", "UTC", 3),
+        ("NOT due:<2026-03-07", "UTC", 4),
+        ("due:>=2026-03-08", "UTC", 1),
+        ("due:>2d OR has:commit", "UTC", 2),
+        ("is:overdue", "UTC", 3),
+        ("is:overdue", "America/Los_Angeles", 1),
+        (
+            "is:overdue OR NOT due:<=2026-03-07",
+            "America/Los_Angeles",
+            3,
+        ),
+    ] {
+        let q = query(text, zone);
+        let indexed = index_ids(&index.query(&q).unwrap());
+        assert_eq!(indexed, ops_ids(&store, &q), "{text} in {zone}");
+        assert_eq!(indexed.len(), expected, "{text} in {zone}");
+    }
+}

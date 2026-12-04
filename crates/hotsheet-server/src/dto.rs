@@ -43,8 +43,8 @@ pub(crate) struct ListParams {
     /// Comma-separated store-evaluable `is:` states; every one must hold (HS2-VGPV7R).
     #[serde(rename = "is")]
     lifecycles: Option<String>,
-    /// A Boolean search the ticket source evaluates itself (HS2-27QCGC); a term only the
-    /// client can evaluate is refused with code `search_expression_unsupported`.
+    /// A Boolean search each ticket source evaluates (HS2-27QCGC). Due and commit terms
+    /// require the checkout route. Unsupported terms return `search_expression_unsupported`.
     pub(crate) expr: Option<String>,
     /// `true` = only claimed tickets; `false` = only unclaimed.
     claimed: Option<bool>,
@@ -137,6 +137,18 @@ impl ListParams {
     /// Build the `TicketQuery`, resolving the `me` sentinel in person filters against the
     /// store's git identity (HS2-TCDTCH). `store_root` is the store the query runs against.
     pub(crate) fn into_query(self, store_root: &FsPath) -> Result<TicketQuery, ApiError> {
+        self.into_query_scope(store_root, false)
+    }
+
+    pub(crate) fn into_checkout_query(self, store_root: &FsPath) -> Result<TicketQuery, ApiError> {
+        self.into_query_scope(store_root, true)
+    }
+
+    fn into_query_scope(
+        self,
+        store_root: &FsPath,
+        checkout: bool,
+    ) -> Result<TicketQuery, ApiError> {
         let sort = match self.sort {
             Some(s) => s
                 .parse::<SortKey>()
@@ -251,17 +263,20 @@ impl ListParams {
                 .as_deref()
                 .filter(|text| !text.trim().is_empty())
                 .map(|text| {
-                    hotsheet_ticketing::saved_views::search_expression(
-                        text,
-                        time::OffsetDateTime::now_utc(),
-                    )
-                    .map(|expression| (text.trim().to_owned(), expression))
-                    .map_err(|error| {
-                        ApiError::new(StatusCode::BAD_REQUEST, error)
-                            .with_code("search_expression_unsupported")
-                    })
+                    let parse = if checkout {
+                        hotsheet_ticketing::saved_views::checkout_search_expression
+                    } else {
+                        hotsheet_ticketing::saved_views::search_expression
+                    };
+                    parse(text, time::OffsetDateTime::now_utc())
+                        .map(|expression| (text.trim().to_owned(), expression))
+                        .map_err(|error| {
+                            ApiError::new(StatusCode::BAD_REQUEST, error)
+                                .with_code("search_expression_unsupported")
+                        })
                 })
                 .transpose()?,
+            expression_context: None,
             claimed: self.claimed,
             blocked: self.blocked,
             created_after: self.created_after,

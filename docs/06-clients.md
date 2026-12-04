@@ -6161,16 +6161,18 @@ filter (HS2-VGPV7R). `is:active` compares claim leases with the server's read ti
 (HS2-M9F08J). A Boolean expression is sent whole as `expr=` and evaluated by every source
 (HS2-27QCGC). The search then reads bounded pages like any other, and sidebar counts read
 only matching pages. Each page counts as filtered only when it reports
-`expression_applied`. When a host refuses the expression (a client-only term such as
-`has:commit`, HS2-95HEEQ) or predates `expr`, the client reads again without it and
-evaluates the expression over all candidate pages, as before.
+`expression_applied`. Checkout expressions also accept `has:commit`, `due:`, and
+`is:overdue` with checkout context (HS2-95HEEQ). When an older host refuses a term
+or predates `expr`, the client reads again without it and evaluates all candidate pages.
 `type:bug` (alias `category:`) filters by ticket category. It completes the built-in
 categories plus any custom category on a loaded ticket, and composes with `is:` states
 in the same indexed request (HS2-Q5RDD1).
 `milestone:`, `has:milestone`, `due:` and `is:overdue` follow docs/38 §38.6 (HS2-SV5CM3).
 `milestone:` completes titles from the checkout's milestone listing. The index takes
-`milestone`, `has_milestone` and inclusive `due_before` filters. Other due bounds and
-`is:overdue` are evaluated locally against the effective due date in the project time zone.
+`milestone`, `has_milestone` and inclusive `due_before` filters. Boolean expressions
+evaluate due bounds and `is:overdue` in the checkout. Without Boolean operators,
+the client evaluates day-count and lower due bounds and `is:overdue` locally against
+the effective due date in the project time zone.
 Search help lists them under Milestones.
 Use `is:waiting-on-you` for the Live sidebar's narrower set of Started tickets
 with unanswered feedback in the project's hosted Git stores (HS2-15TCAN).

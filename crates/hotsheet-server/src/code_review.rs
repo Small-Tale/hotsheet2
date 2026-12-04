@@ -16,6 +16,9 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use hotsheet_ticketing::search_expression::{
+    CommitReferences, mentions_ticket_reference as subject_mentions_ticket,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -338,17 +341,25 @@ pub fn slugs_with_commits(
     root: &Path,
     ticket_slugs: &[String],
 ) -> Result<HashSet<String>, CodeReviewError> {
-    let (mut commits, _, _) = discover_commits(root)?;
-    commits.extend(discover_unmerged_commits(root).0);
+    let references = commit_references(root)?;
     Ok(ticket_slugs
         .iter()
-        .filter(|slug| {
-            commits
-                .iter()
-                .any(|commit| commit_mentions_ticket(commit, slug))
-        })
+        .filter(|slug| references.contains(slug))
         .cloned()
         .collect())
+}
+
+/// One bounded history snapshot for code-review search terms in a checkout.
+pub(crate) fn commit_references(root: &Path) -> Result<CommitReferences, CodeReviewError> {
+    let (mut commits, _, _) = discover_commits(root)?;
+    commits.extend(discover_unmerged_commits(root).0);
+    Ok(CommitReferences::new(
+        commits
+            .iter()
+            .flat_map(reference_texts)
+            .map(str::to_owned)
+            .collect(),
+    ))
 }
 
 pub fn discover_with_classification(
@@ -1539,43 +1550,24 @@ fn parse_log(output: &str) -> Vec<CodeReviewCommit> {
         .collect()
 }
 
-fn subject_mentions_ticket(subject: &str, ticket_slug: &str) -> bool {
-    let subject = subject.to_ascii_lowercase();
-    let needle = ticket_slug.to_ascii_lowercase();
-    subject.match_indices(&needle).any(|(start, _)| {
-        let before = subject[..start].chars().next_back();
-        let after = subject[start + needle.len()..].chars().next();
-        before.is_none_or(|value| !is_ticket_char(value))
-            && after.is_none_or(|value| !is_ticket_char(value))
-    })
-}
-
 fn commit_mentions_ticket(commit: &CodeReviewCommit, ticket_slug: &str) -> bool {
-    subject_mentions_ticket(&commit.subject, ticket_slug)
-        || commit
-            .body
-            .lines()
-            .any(|line| refs_line_mentions_ticket(line, ticket_slug))
+    reference_texts(commit).any(|text| subject_mentions_ticket(text, ticket_slug))
 }
 
-fn refs_line_mentions_ticket(line: &str, ticket_slug: &str) -> bool {
+fn reference_texts(commit: &CodeReviewCommit) -> impl Iterator<Item = &str> {
+    std::iter::once(commit.subject.as_str()).chain(commit.body.lines().filter_map(refs_line_text))
+}
+
+fn refs_line_text(line: &str) -> Option<&str> {
     let line = line.trim();
-    let Some(key) = line.get(..4) else {
-        return false;
-    };
-    if !key.eq_ignore_ascii_case("refs") {
-        return false;
-    }
-    let suffix = &line[4..];
-    if !suffix.starts_with(':') && !suffix.starts_with(char::is_whitespace) {
-        return false;
+    let (key, suffix) = (line.get(..4)?, &line[4..]);
+    if !key.eq_ignore_ascii_case("refs")
+        || (!suffix.starts_with(':') && !suffix.starts_with(char::is_whitespace))
+    {
+        return None;
     }
     let references = suffix.trim_start_matches(|value: char| value == ':' || value.is_whitespace());
-    !references.is_empty() && subject_mentions_ticket(references, ticket_slug)
-}
-
-fn is_ticket_char(value: char) -> bool {
-    value.is_ascii_alphanumeric() || value == '_' || value == '-'
+    (!references.is_empty()).then_some(references)
 }
 
 /// Reviewable ranges among the ticket's merged commits, newest run first (HS2-0WPFZV).

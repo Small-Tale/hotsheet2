@@ -7,6 +7,7 @@
 
 use std::collections::HashSet;
 
+use crate::search_expression::{DueComparison as DueOp, SearchDueBound};
 use hotsheet_model::{Status, Ticket};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -298,15 +299,6 @@ enum Term {
     Text(String),
 }
 
-/// The comparison of a `due:` term.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DueOp {
-    Before,
-    OnOrBefore,
-    After,
-    OnOrAfter,
-}
-
 /// A `due:` bound: a calendar date or a number of days from now (HS2-A820C1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DueBound {
@@ -331,6 +323,22 @@ fn due_term(raw: &str) -> Option<DueBound> {
         return Some(DueBound::Days(op, days));
     }
     hotsheet_model::parse_due_on(rest).map(|_| DueBound::Date(op, rest.to_owned()))
+}
+
+impl DueBound {
+    fn resolve(&self, now: OffsetDateTime) -> SearchDueBound {
+        match self {
+            Self::Date(op, date) => SearchDueBound::Date(*op, date.clone()),
+            Self::Days(op, days) => SearchDueBound::Deadline(
+                *op,
+                millis(now).saturating_add(i64::from(*days).saturating_mul(86_400_000)),
+            ),
+        }
+    }
+}
+
+fn millis(now: OffsetDateTime) -> i64 {
+    i64::try_from(now.unix_timestamp_nanos() / 1_000_000).unwrap_or(i64::MAX)
 }
 
 fn classify(raw: &str, now: OffsetDateTime) -> Term {
@@ -474,11 +482,29 @@ fn parse_date(value: &str, now: OffsetDateTime) -> Option<OffsetDateTime> {
 /// A query without Boolean operators is the conjunction of its terms.
 ///
 /// # Errors
-/// A message naming the first term a source cannot evaluate (`has:commit`, `milestone:`,
-/// `has:milestone`, `due:`, `is:overdue`), or a query that does not parse.
+/// A message naming a term that requires checkout context, or a query that does not parse.
 pub fn search_expression(
     query: &str,
     now: OffsetDateTime,
+) -> Result<crate::search_expression::SearchExpression, String> {
+    compile_search(query, now, false)
+}
+
+/// Compile a search using the checkout's milestone dates and commit evidence.
+///
+/// # Errors
+/// An empty or malformed expression, or an unsupported search state.
+pub fn checkout_search_expression(
+    query: &str,
+    now: OffsetDateTime,
+) -> Result<crate::search_expression::SearchExpression, String> {
+    compile_search(query, now, true)
+}
+
+fn compile_search(
+    query: &str,
+    now: OffsetDateTime,
+    checkout: bool,
 ) -> Result<crate::search_expression::SearchExpression, String> {
     use crate::search_expression::SearchExpression as S;
     let lexemes = lex(query);
@@ -503,26 +529,27 @@ pub fn search_expression(
             .reduce(|left, right| Expr::And(Box::new(left), Box::new(right)))
             .ok_or_else(|| "search expression is empty".to_owned())?
     };
-    fn compile(expr: Expr, now: OffsetDateTime) -> Result<S, String> {
+    fn compile(expr: Expr, now: OffsetDateTime, checkout: bool) -> Result<S, String> {
         Ok(match expr {
-            Expr::Term(raw) => S::Term(compile_term(&raw, now)?),
-            Expr::Not(inner) => S::Not(Box::new(compile(*inner, now)?)),
+            Expr::Term(raw) => S::Term(compile_term(&raw, now, checkout)?),
+            Expr::Not(inner) => S::Not(Box::new(compile(*inner, now, checkout)?)),
             Expr::And(left, right) => S::And(
-                Box::new(compile(*left, now)?),
-                Box::new(compile(*right, now)?),
+                Box::new(compile(*left, now, checkout)?),
+                Box::new(compile(*right, now, checkout)?),
             ),
             Expr::Or(left, right) => S::Or(
-                Box::new(compile(*left, now)?),
-                Box::new(compile(*right, now)?),
+                Box::new(compile(*left, now, checkout)?),
+                Box::new(compile(*right, now, checkout)?),
             ),
         })
     }
-    compile(expr, now)
+    compile(expr, now, checkout)
 }
 
 fn compile_term(
     raw: &str,
     now: OffsetDateTime,
+    checkout: bool,
 ) -> Result<crate::search_expression::SearchTerm, String> {
     use crate::search_expression::{SearchDateField as F, SearchTerm as T};
     let unsupported = || format!("search term '{raw}' is evaluated by the client");
@@ -562,6 +589,9 @@ fn compile_term(
             }
         }
         Term::Text(text) => T::Text(text),
+        Term::HasCommit if checkout => T::HasCommit,
+        Term::Due(bound) if checkout => T::Due(bound.resolve(now)),
+        Term::Overdue if checkout => T::Overdue { at_ms: millis(now) },
         Term::HasCommit | Term::Due(_) | Term::Overdue => return Err(unsupported()),
     })
 }
@@ -751,33 +781,13 @@ impl At<'_> {
     }
 
     fn now_ms(&self) -> i64 {
-        i64::try_from(self.now.unix_timestamp_nanos() / 1_000_000).unwrap_or(i64::MAX)
+        millis(self.now)
     }
 }
 
 fn due_matches(bound: &DueBound, at: &At<'_>) -> bool {
-    let Some(due) = at.effective_due() else {
-        return false;
-    };
-    let compare = |op: DueOp, ordering: std::cmp::Ordering| match op {
-        DueOp::Before => ordering.is_lt(),
-        DueOp::OnOrBefore => ordering.is_le(),
-        DueOp::After => ordering.is_gt(),
-        DueOp::OnOrAfter => ordering.is_ge(),
-    };
-    match bound {
-        DueBound::Date(op, date) => compare(*op, due.cmp(date.as_str())),
-        DueBound::Days(op, days) => {
-            let Some(deadline) = crate::milestone_rollup::due_deadline_ms(Some(due), &at.zone())
-            else {
-                return false;
-            };
-            let limit = at
-                .now_ms()
-                .saturating_add(i64::from(*days).saturating_mul(86_400_000));
-            compare(*op, deadline.cmp(&limit))
-        }
-    }
+    at.effective_due()
+        .is_some_and(|due| bound.resolve(at.now).matches(due, &at.zone()))
 }
 
 /// Whether a stored group value is the group `key` names: a legacy name by its key, an
