@@ -116,6 +116,7 @@ pub use line_observations::{
     ObservationOutcome, ObservedLines, ObservedOwner, display_line,
 };
 pub use manifest::ManifestStore;
+pub use milestone_risk::milestone_gate_checkouts;
 pub(crate) use milestone_risk::milestone_red_gates;
 pub use permissions::{
     Answered, Asked, DecisionAnswered, DecisionAsked, MAX_DECISIONS, MAX_PERMISSION_REQUESTS,

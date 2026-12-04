@@ -760,6 +760,159 @@ fn has_red_gate(summary: &Value, member: &Value) -> bool {
         })
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_fvrrq4_only_the_bound_checkout_replays_direct_run_gate_changes() {
+    let world = World::new(&["work_start"]).await;
+    let unrelated = world._root.path().join("unrelated");
+    std::fs::create_dir(&unrelated).unwrap();
+    let unrelated = CheckoutRegistry::new(world.home.join("checkouts.json"))
+        .register(&unrelated, None, None, vec![world.store_path.clone()])
+        .unwrap();
+    let milestone_path = format!("/checkouts/{}/milestones", world.owner);
+    let milestone = world
+        .ok("POST", &milestone_path, json!({"title":"Release Review"}))
+        .await;
+    let milestone = milestone["milestone"]["id"].as_str().unwrap();
+    let summary = format!("{milestone_path}/{milestone}");
+    let goal = world.ticket("Coordinate the synthetic release").await;
+    let member = world.ticket("Ship the synthetic installer").await;
+    world.patch(&member, json!({"milestone": milestone})).await;
+    let base = format!("/checkouts/{}/orchestration", world.owner);
+    let run = world
+        .ok(
+            "POST",
+            &format!("{base}/runs"),
+            json!({"actor":{"role":"ai","id":"scheduler-1"},
+                "ticket":{"native_id":goal["slug"]},"target_id":TARGET,
+                "connection_id":world.connection,"native_id":member["slug"],
+                "operation_id":"direct-gate","worker_id":"test-worker"}),
+        )
+        .await;
+    let run = run["run_id"].as_str().unwrap();
+    let reviews = format!("{base}/runs/{run}/reviews");
+    let review = |mark, commit: Option<&str>| {
+        world.ok(
+            "POST",
+            &reviews,
+            json!({"actor":{"role":"ai","id":"scheduler-1"},"review":mark,"commit":commit}),
+        )
+    };
+    let since = world
+        .ok("GET", "/ws/poll?since=0&timeout_ms=0", Value::Null)
+        .await["cursor"]
+        .as_u64()
+        .unwrap();
+    world.host.spawn_milestone_gate_follower();
+
+    let sha = "a".repeat(40);
+    assert_eq!(
+        review("requested", Some(&sha)).await["gate"]["state"],
+        "awaiting_approval"
+    );
+    let pending_cursor = expect_risk_wake(&world, since, &unrelated.id).await;
+    assert!(!has_red_gate(
+        &world.ok("GET", &summary, Value::Null).await,
+        &member
+    ));
+
+    assert_eq!(
+        review("changes_requested", None).await["gate"]["state"],
+        "failed"
+    );
+    let red_cursor = expect_risk_wake(&world, pending_cursor, &unrelated.id).await;
+    assert!(has_red_gate(
+        &world.ok("GET", &summary, Value::Null).await,
+        &member
+    ));
+    assert_eq!(
+        review("changes_requested", None).await["gate"]["state"],
+        "failed"
+    );
+    let changes = world
+        .ok(
+            "GET",
+            &format!("/ws/poll?since={red_cursor}&timeout_ms=1500"),
+            Value::Null,
+        )
+        .await;
+    assert!(
+        !changes["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["kind"] == "milestone_risk_changed")
+    );
+
+    let sha = "b".repeat(40);
+    assert_eq!(
+        review("requested", Some(&sha)).await["gate"]["state"],
+        "awaiting_approval"
+    );
+    let cleared_cursor = expect_risk_wake(&world, red_cursor, &unrelated.id).await;
+    assert!(!has_red_gate(
+        &world.ok("GET", &summary, Value::Null).await,
+        &member
+    ));
+
+    assert_eq!(review("approved", None).await["gate"]["state"], "passed");
+    expect_risk_wake(&world, cleared_cursor, &unrelated.id).await;
+    let shutdown = world
+        .host
+        .shutdown_orchestration(std::time::Duration::from_secs(5))
+        .await;
+    assert!(shutdown.is_complete(), "{shutdown:?}");
+}
+
+async fn expect_risk_wake(world: &World, since: u64, unrelated: &str) -> u64 {
+    use std::time::Duration;
+
+    let changes = |cursor, timeout_ms| async move {
+        world
+            .ok(
+                "GET",
+                &format!("/ws/poll?since={cursor}&timeout_ms={timeout_ms}"),
+                Value::Null,
+            )
+            .await
+    };
+    let next = tokio::time::timeout(Duration::from_secs(15), async {
+        let mut cursor = since;
+        loop {
+            let page = changes(cursor, 5000).await;
+            cursor = page["cursor"].as_u64().unwrap();
+            if let Some(event) = page["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|event| event["kind"] == "milestone_risk_changed")
+            {
+                break event.clone();
+            }
+        }
+    })
+    .await
+    .expect("gate transition should wake the project stream");
+    let replayed = changes(since, 0).await;
+    let risk_events: Vec<_> = replayed["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["kind"] == "milestone_risk_changed")
+        .collect();
+    assert!(
+        risk_events.iter().all(|event| event["id"] != unrelated),
+        "{replayed}"
+    );
+    assert!(risk_events.contains(&&next), "{replayed}");
+    for event in risk_events {
+        assert_eq!(event["id"], world.owner);
+        assert_eq!(event["store"], world.owner);
+        assert_eq!(event["slug"], "");
+        assert!(event.get("message").is_none());
+    }
+    replayed["cursor"].as_u64().unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hs2_vpd0zv_the_hosted_member_event_releases_the_run_and_its_successor() {
     let actions = ["tickets_read", "work_start", "gates_observe"];

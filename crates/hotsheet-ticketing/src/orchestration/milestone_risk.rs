@@ -3,7 +3,7 @@
 //! across owners instead of preferring the highest-priority plan card.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::Path,
 };
 
@@ -11,7 +11,7 @@ use crate::checkouts::CheckoutRegistry;
 
 use super::{
     BindingRegistry, GateFilter, GateRegistry, GateState, LineObservations, ManifestStore,
-    ProjectSites, RunRegistry, TargetRef,
+    OrchestrationError, ProjectSites, RunRegistry, TargetDestination, TargetRef,
 };
 
 struct Verdict {
@@ -66,6 +66,59 @@ fn owner_sites(
                 .collect(),
         )
     }))
+}
+
+/// HS2-FVRRQ4. A gate can affect the milestone roll-up of the run's reviewed
+/// local target or a checkout bound to a sibling site of that target. On a
+/// journal retention gap, re-read each local destination of that owner.
+pub fn milestone_gate_checkouts(
+    home: &Path,
+    checkouts: &CheckoutRegistry,
+    owner: &str,
+    changed_runs: &BTreeSet<String>,
+    gap: bool,
+) -> Result<BTreeSet<String>, OrchestrationError> {
+    let bindings = BindingRegistry::new(home);
+    let destinations = bindings
+        .read_file()?
+        .bindings
+        .into_iter()
+        .filter_map(|record| match record.destination {
+            Some(TargetDestination::Local { checkout_id, .. })
+                if record.target.owner_checkout_id == owner =>
+            {
+                Some((record.target.target_id, checkout_id, record.sources))
+            }
+            _ => None,
+        });
+    if gap {
+        return Ok(destinations.map(|(_, checkout, _)| checkout).collect());
+    }
+
+    let targets: Vec<_> = RunRegistry::new(home)
+        .list(owner, false)?
+        .into_iter()
+        .filter(|run| changed_runs.contains(&run.run_id))
+        .map(|run| run.target)
+        .collect();
+    if targets.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let sites = owner_sites(checkouts, &bindings, owner);
+    Ok(destinations
+        .filter(|(target, _, sources)| {
+            targets.iter().any(|from| {
+                if !sites.same_project(target, &from.target_id) {
+                    return false;
+                }
+                let connection = sites.connection_on(&from.target_id, &from.connection_id, target);
+                sources
+                    .iter()
+                    .any(|source| source.connection_id == connection)
+            })
+        })
+        .map(|(_, checkout, _)| checkout)
+        .collect())
 }
 
 pub(crate) fn milestone_red_gates(

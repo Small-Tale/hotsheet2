@@ -155,6 +155,12 @@ export function containsMilestonesChange(response: PollResponse, projectId: stri
   return response.events.some((event) => event.kind === 'milestones_changed' && event.id === checkoutId);
 }
 
+/** A local orchestration gate changed the checkout's milestone risk (HS2-FVRRQ4). */
+export function containsMilestoneRiskChange(response: PollResponse, projectId: string): boolean {
+  const checkoutId = parseRemoteProjectId(projectId)?.checkoutId ?? projectId;
+  return response.events.some((event) => event.kind === 'milestone_risk_changed' && event.id === checkoutId);
+}
+
 /** A publication status changed for this checkout's milestone registry (HS2-BXKWB4). */
 export function containsMilestoneRegistrySyncChange(response: PollResponse, projectId: string): boolean {
   const checkoutId = parseRemoteProjectId(projectId)?.checkoutId ?? projectId;

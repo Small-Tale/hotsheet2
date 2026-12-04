@@ -1871,6 +1871,10 @@ to}` (`events::MilestoneChange`, from `changed_many_in` and the store watcher);
   (`milestone_registry_fingerprint`); `sync_loop::sync_group_registries` also runs the
   milestone pass. Tests: `crates/hotsheet-server/tests/milestones_http.rs` and
   `milestone_links_http.rs` (links, filters, roll-ups, delete, move-open, refusals).
+- `crates/hotsheet-server/src/milestone_gate_watch.rs` follows typed local orchestration
+  gates and emits replayable checkout-scoped `milestone_risk_changed` events. The Milestones
+  view refreshes through `clients/web/src/features/project-change-streams.ts`. Gate routing
+  and latest-run risk share reviewed local targets in `milestone_risk.rs`.
 - `crates/hotsheet-cli/src/dispatch/milestones.rs` provides `milestones` and `milestone
 create|show|edit|close|reopen|delete|move-open`, and the resolution `new/edit --milestone`,
   `--due` and `ls --milestone/--has-milestone/--no-milestone/--due-before` use (registry

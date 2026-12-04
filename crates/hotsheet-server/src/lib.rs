@@ -39,6 +39,7 @@ pub mod live_state;
 mod live_worker_plan;
 pub mod mcp_presence;
 pub mod media;
+mod milestone_gate_watch;
 pub mod multistore;
 pub mod notification_router;
 pub mod notifications;
