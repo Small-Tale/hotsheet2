@@ -371,15 +371,15 @@ test('previews every ticket-source dialog state at wide and narrow widths (HS2-7
   }
 });
 
-test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', async ({ page }) => {
+test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', async ({ page, browserName }) => {
+  // HS2-PS318D: WebKit on macOS moves Tab focus between buttons only with Option held.
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
   test.setTimeout(90_000);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 1200 : 844 });
-    for (const [component, label, count] of [
-      // HS2-W27N1D: the project-scoped General joins; Orchestration shows only for an Orchestration project.
-      // HS2-SVA8HP: main's renamed Columns category merged into that General; HS2-GXKX1Q adds Ticket groups.
-      ['settings-navigation', 'Project Settings', 10],
-      ['notification-navigation', 'Notification views', 3],
+    for (const [component, label] of [
+      ['settings-navigation', 'Project Settings'],
+      ['notification-navigation', 'Notification views'],
     ] as const) {
       await page.goto(`/ux-demo?component=${component}`);
       // The navigator's Pane content is the navigation landmark; its group list sits in an app wrapper.
@@ -387,7 +387,24 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
       const navigation = page.getByRole('navigation', { name: label, exact: true }).first(),
         list = navigation.locator('[data-component="list"]:has(> [data-component="list-item"])').first(),
         rows = list.getByRole('button');
-      await expect(rows).toHaveCount(count);
+      if (component === 'settings-navigation') {
+        // HS2-H4BKQS: the regular project demo includes the independent Milestones category (HS2-VNQ4AS).
+        await expect(rows).toHaveText([
+          'General',
+          'Ticket sources',
+          'Milestones',
+          'Ticket groups',
+          'AI tools',
+          'Project guidance',
+          'Commands',
+          'Lifecycle',
+          'Terminals',
+          'Permissions',
+          'Development strategy',
+        ]);
+      } else {
+        await expect(rows).toHaveCount(3);
+      }
       await expect(list).toHaveCSS('display', 'flex');
       await expect(list).toHaveCSS('flex-direction', 'column');
       await expect(list).toHaveCSS('gap', '2px');
@@ -396,8 +413,12 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
       await expect(pane.locator('.kui-pane__content')).toHaveCSS('overflow-y', 'auto');
       await expect(pane.locator('.kui-toolbar')).not.toHaveAttribute('divider-sides');
       await rows.first().focus();
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(tab);
       await expect(rows.nth(1)).toBeFocused();
+      if (component === 'settings-navigation') {
+        await page.keyboard.press(tab);
+        await expect(list.getByRole('button', { name: 'Milestones', exact: true })).toBeFocused();
+      }
       const geometry = await rows.evaluateAll((buttons) =>
         buttons.map((button) => {
           const row = button.getBoundingClientRect(),
