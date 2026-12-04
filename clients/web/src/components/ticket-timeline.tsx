@@ -1,11 +1,18 @@
 import './ticket-timeline.css';
 
 import { List } from '@kerfjs/ui/list';
+import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListHeader } from '@kerfjs/ui/list-header';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { LoadingSpinner } from '@kerfjs/ui/loading-spinner';
+import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Text } from '@kerfjs/ui/text';
 import { ValueTable, ValueTableRow } from '@kerfjs/ui/value-table';
+import { CalendarDays, Flag, Pencil, X } from 'lucide';
 
+import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
+import { dueDateText } from '../orchestration-plan';
+import { milestoneDetail, type TicketMilestoneFields } from '../ticket-milestone-fields';
 import { type TimelineShare, timelineShareLabel } from '../ticket-timeline-data';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
 import { TicketInspectorPanel, type TicketInspectorPanelPresentation } from './ticket-inspector-panel';
@@ -59,14 +66,59 @@ export function TicketTimeline({
   entries = DEFAULT_TIMELINE_ENTRIES,
   presentation = 'sidebar',
   usage,
+  milestoneFields,
 }: {
   entries?: readonly TicketTimelineEntry[];
   presentation?: TicketInspectorPanelPresentation;
   /** The whole ticket's AI usage under the rail: one row per model, then the total (HS2-J14225). */
   usage?: readonly TimelineUsageRow[];
+  milestoneFields?: TicketMilestoneFields;
 }) {
   return (
     <TicketInspectorPanel component="ticket-timeline" className="ticket-timeline" presentation={presentation}>
+      {milestoneFields && (
+        <div data-schedule-project={milestoneFields.projectId} data-schedule-ticket={milestoneFields.ticketId}>
+          <List gap="xs">
+            <ListHeader label="Milestone" />
+            {milestoneFields.milestoneLinked ? (
+              <ListActionRow
+                label={milestoneFields.milestone?.title ?? 'Unavailable milestone'}
+                description={milestoneFields.milestoneDisabledReason ?? milestoneDetail(milestoneFields.milestone)}
+                icon={<LucideIcon icon={Flag} name="flag" />}
+                action={TICKET_SELECTION_ACTIONS.openTicketMilestone.value}
+                accessibleLabel="Change Milestone…"
+                disabled={Boolean(milestoneFields.milestoneDisabledReason)}
+                trailingAction={TICKET_SELECTION_ACTIONS.clearTicketMilestone.value}
+                trailingActionLabel="Clear milestone"
+                trailingActionIcon={<LucideIcon icon={X} name="x" />}
+                trailingActionDisabled={Boolean(milestoneFields.milestoneDisabledReason)}
+              />
+            ) : (
+              <ListItem
+                label="No milestone"
+                description={milestoneFields.milestoneDisabledReason}
+                icon={<LucideIcon icon={Flag} name="flag" />}
+                trailing={<LucideIcon icon={Pencil} name="pencil" />}
+                action={TICKET_SELECTION_ACTIONS.openTicketMilestone.value}
+                accessibleLabel="Set Milestone…"
+                disabled={Boolean(milestoneFields.milestoneDisabledReason)}
+              />
+            )}
+            <ListItem
+              label={milestoneFields.dueDate ? `Due ${dueDateText(milestoneFields.dueDate, true)}` : 'No due date'}
+              description={
+                milestoneFields.dueDisabledReason ??
+                (milestoneFields.dueDateSource === 'milestone' ? 'From the milestone' : 'Edit due date')
+              }
+              icon={<LucideIcon icon={CalendarDays} name="calendar-days" />}
+              trailing={<LucideIcon icon={Pencil} name="pencil" />}
+              action={TICKET_SELECTION_ACTIONS.openTicketDueDate.value}
+              accessibleLabel="Edit Due Date…"
+              disabled={Boolean(milestoneFields.dueDisabledReason)}
+            />
+          </List>
+        </div>
+      )}
       {/* Kerf owns the section stack, heading, and text; only the rail is app-drawn (HS2-52D1JZ). */}
       <List gap="xs">
         <ListHeader label="Timeline" />

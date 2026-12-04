@@ -27,10 +27,21 @@ export function finishDraftSubmission(
         current.category === submitted.category &&
         current.upNext === submitted.upNext &&
         current.priority === submitted.priority &&
-        current.backlog === submitted.backlog;
+        current.backlog === submitted.backlog &&
+        current.milestone === submitted.milestone;
     stored.composer = {
       ...current,
-      ...(unchanged ? { open: false, title: '', details: '', upNext: false, priority: 'default', backlog: false } : {}),
+      ...(unchanged
+        ? {
+            open: false,
+            title: '',
+            details: '',
+            upNext: false,
+            priority: 'default',
+            backlog: false,
+            milestone: undefined,
+          }
+        : {}),
       attachments: current.attachments.filter((item) => !ids.has(item.id)),
     };
   } else {

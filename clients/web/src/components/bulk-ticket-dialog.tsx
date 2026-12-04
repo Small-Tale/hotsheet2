@@ -1,19 +1,83 @@
 import { Button } from '@kerfjs/ui/button';
 import { List } from '@kerfjs/ui/list';
 import { Row } from '@kerfjs/ui/row';
+import { Select } from '@kerfjs/ui/select';
 import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
 
-import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
+import { TICKET_SELECTION_ACTIONS, TICKET_SELECTION_TARGETS } from '../interaction-attrs/ticket-selection';
+import { type TicketScheduleDialogState, UNSELECTED_MILESTONE } from '../ticket-milestone-fields';
 
 export type BulkTicketDialogState =
   | { kind: 'tag'; mode: 'add' | 'remove'; count: number; choices: string[] }
   | { kind: 'delete'; count: number }
-  | { kind: 'empty-trash'; count: number; busy?: boolean; error?: string };
+  | { kind: 'empty-trash'; count: number; busy?: boolean; error?: string }
+  | (TicketScheduleDialogState & { choices?: readonly { value: string; label: string; disabled?: boolean }[] });
 
 export function BulkTicketDialog({ state }: { state?: BulkTicketDialogState }) {
   if (!state) return <></>;
+  if (state.kind === 'schedule') {
+    const editingDate = state.field === 'due_on';
+    return (
+      <div data-key="ticket-schedule-dialog">
+        <DialogSurface
+          label={editingDate ? 'Edit Due Date' : 'Set Milestone'}
+          size="small"
+          rootAttributes={{
+            'data-key': 'ticket-schedule-dialog',
+            ...TICKET_SELECTION_TARGETS.ticketScheduleDialog.attrs,
+            'data-controlled-open': 'true',
+          }}
+        >
+          <form {...TICKET_SELECTION_ACTIONS.submitTicketSchedule.attrs}>
+            <List gap="m">
+              {editingDate ? (
+                <TextField
+                  label="Ticket Due Date"
+                  name="ticket-schedule"
+                  type="date"
+                  value={state.value}
+                  disabled={state.busy}
+                  clearable
+                  hint="An earlier date from an open milestone sets the effective due date."
+                  rootAttributes={TICKET_SELECTION_ACTIONS.changeTicketSchedule.attrs}
+                />
+              ) : (
+                <Select
+                  label="Milestone"
+                  name="ticket-schedule"
+                  value={state.value}
+                  choices={state.choices ?? []}
+                  disabled={state.busy}
+                  rootAttributes={TICKET_SELECTION_ACTIONS.changeTicketSchedule.attrs}
+                  hint={state.count > 1 ? `Apply to ${state.count} selected tickets.` : undefined}
+                />
+              )}
+              {state.error ? (
+                <Text flush tone="danger" role="alert">
+                  {state.error}
+                </Text>
+              ) : undefined}
+              <Row hAlign="right" vAlign="middle" gap="xs" wrap>
+                <Button
+                  type="button"
+                  action={TICKET_SELECTION_ACTIONS.cancelTicketSchedule.value}
+                  emphasis="secondary"
+                  disabled={state.busy}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" tone="brand" disabled={state.busy || state.value === UNSELECTED_MILESTONE}>
+                  {state.busy ? 'Saving…' : 'Save'}
+                </Button>
+              </Row>
+            </List>
+          </form>
+        </DialogSurface>
+      </div>
+    );
+  }
   if (state.kind === 'empty-trash')
     return (
       <div data-key="bulk-ticket-dialog">

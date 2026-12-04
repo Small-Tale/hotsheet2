@@ -16,6 +16,7 @@ import {
   AUTOMATIC_TICKET_GROUP_CHOICE,
   NEW_TICKET_GROUP_CHOICE,
   REMOVE_FROM_GROUP_CONTEXT_ACTION,
+  SET_MILESTONE_CONTEXT_ACTION,
 } from '../components/ticket-row-context-menu';
 import {
   isPlainTicketReselection,
@@ -75,6 +76,7 @@ export interface TicketSelectionInteractionsDependencies {
     | undefined
   >;
   readonly selectedRows: () => WireTicketRow[];
+  readonly openBulkMilestone: (slugs: string[]) => void;
   readonly executeBulkTicketAction: (action: BulkTicketAction, targetSlugs?: string[]) => Promise<boolean>;
   readonly tickets: Signal<WireTicketRow[]>;
   readonly openNotWorking: (ticket: WireTicketRow, mode?: NotWorkingTarget['mode']) => void;
@@ -134,6 +136,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
     ticketContextMenu,
     selectedRows,
     executeBulkTicketAction,
+    openBulkMilestone,
     tickets,
     openNotWorking,
     openTicketClose,
@@ -294,6 +297,10 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
       },
       onContextAction: (action, slugs, menuSlug) => {
         const selected = tickets.value.filter((item) => slugs.includes(item.slug));
+        if (action === SET_MILESTONE_CONTEXT_ACTION.action) {
+          openBulkMilestone(slugs);
+          return;
+        }
         if (action === REMOVE_FROM_GROUP_CONTEXT_ACTION.action) {
           void ticketGroups.setGroup(slugs, null);
           return;

@@ -2189,3 +2189,17 @@ the one named by the row. Close with open tickets, try leaving them in place, re
 and move them to another open milestone. Delete after confirmation and check that tickets remain.
 With the Milestones view open, change a member and rename the milestone through the CLI. Check
 that the roll-up and title update through the existing change stream.
+
+### Ticket milestone assignment and due dates (HS2-Y9V4NB)
+
+Open a linked ticket's Timeline and check the milestone title, date, progress, and effective
+due-date source. Assign a second milestone, clear the link, and assign again. Set an own date
+earlier than the milestone and clear the own date to restore the inherited deadline. A closed
+milestone keeps its ticket link and stops setting the effective deadline.
+
+Use the selection menu on tickets with mixed milestone assignments. Set one milestone, undo
+the change, and check each original assignment. A source without either capability explains
+the unavailable control. Open the composer at 1440, 1100, and 390 px in both color schemes.
+The milestone control stays on the Priority row where it fits and uses the full width when
+it stacks. Change the choice, reload the open draft, and submit to verify that the stored
+ticket has the selected milestone.

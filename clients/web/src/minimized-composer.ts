@@ -26,6 +26,7 @@ export interface ComposerDraftSnapshot {
   title: string;
   details: string;
   attachmentCount: number;
+  milestone?: string;
 }
 
 export const MINIMIZED_COMPOSERS_STORAGE_KEY = 'hotsheet.minimized-composers.v1';
@@ -36,7 +37,12 @@ export function minimizedComposerId(projectId: string): string {
 
 /** Whether closing this composer would lose typed text or staged files. */
 export function composerHasDraft(draft: ComposerDraftSnapshot): boolean {
-  return draft.title.trim().length > 0 || draft.details.trim().length > 0 || draft.attachmentCount > 0;
+  return (
+    draft.title.trim().length > 0 ||
+    draft.details.trim().length > 0 ||
+    draft.attachmentCount > 0 ||
+    Boolean(draft.milestone)
+  );
 }
 
 /** The menu label of a minimized composer: "New ticket: <title>", or "New ticket: Untitled". */

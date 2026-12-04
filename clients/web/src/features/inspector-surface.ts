@@ -35,6 +35,7 @@ import { type ProjectTicketSources } from '../new-ticket-source';
 import { ticketUpNextDisabledReason } from '../ticket-bulk-operations';
 import { type TicketFieldConflict } from '../ticket-field-reconciliation';
 import { followUpLinkAvailability } from '../ticket-follow-up-link';
+import type { TicketMilestoneFields } from '../ticket-milestone-fields';
 import { type TicketTitleEditSurface } from '../ticket-title-editing';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
 import type { StoredPendingAttachment } from '../workspace-session';
@@ -82,6 +83,12 @@ export interface InspectorSurfaceDependencies {
   /** The workspace reader's choice selections, shared with the sidebar's feedback notes (HS2-08EAH1). */
   feedbackChoiceSelections?: Signal<Record<string, string[]>>;
   inspectorTab: Signal<InspectorTab>;
+  milestoneFields?: (
+    projectId: string,
+    ticket: FullTicket,
+    editable: boolean,
+    capabilities?: Capabilities,
+  ) => TicketMilestoneFields;
   liveClaimNotice: (ticket: WireTicketRow) => LiveClaimNoticeProps | undefined;
   advisoryClaimNotice: (ticket: WireTicketRow) => AdvisoryClaimNoticeProps | undefined;
   newNoteDraft: Signal<string>;
@@ -163,6 +170,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
     fieldConflictResolution,
     feedbackChoiceSelections,
     inspectorTab,
+    milestoneFields,
     liveClaimNotice,
     advisoryClaimNotice,
     newNoteDraft,
@@ -281,6 +289,8 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
       duplicateBacklinks: backlinks?.backlinks,
       duplicateBacklinkInaccessibleProjects: backlinks?.inaccessibleProjects,
       timelineEntries: timeline(ticket),
+      milestoneFields:
+        inspectorTab.value === 'timeline' ? milestoneFields?.(current.id, ticket, canUpdateSelected()) : undefined,
       timelineUsage: timelineUsage(ticket),
       attachments: attachmentItems(ticket, current),
       attachmentContext: attachmentContext(ticket),

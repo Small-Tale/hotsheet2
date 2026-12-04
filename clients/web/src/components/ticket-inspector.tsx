@@ -42,6 +42,7 @@ import { ticketDisplayNumber } from '../ticket-display-number';
 import { ticketFieldConflictPlacement } from '../ticket-field-conflict-placement';
 import type { TicketFieldConflict as TicketFieldConflictState } from '../ticket-field-reconciliation';
 import type { FollowUpLinkAvailability } from '../ticket-follow-up-link';
+import type { TicketMilestoneFields } from '../ticket-milestone-fields';
 import { isTicketTitleExpanded } from '../ticket-title-disclosure';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
 import { LiveClaimNotice, type LiveClaimNoticeProps } from './active-claim';
@@ -115,6 +116,7 @@ export interface TicketInspectorProps {
   duplicateBacklinks?: readonly DuplicateBacklink[];
   duplicateBacklinkInaccessibleProjects?: readonly string[];
   timelineEntries?: readonly TicketTimelineEntry[];
+  milestoneFields?: TicketMilestoneFields;
   /** The ticket's AI usage by model and in total, shown under the timeline (HS2-J14225). */
   timelineUsage?: readonly TimelineUsageRow[];
   attachments?: readonly TicketAttachmentItem[];
@@ -234,6 +236,7 @@ export function ticketInspectorPanel({
   duplicateBacklinks = [],
   duplicateBacklinkInaccessibleProjects = [],
   timelineEntries,
+  milestoneFields,
   timelineUsage,
   attachments,
   codeReview,
@@ -649,7 +652,12 @@ export function ticketInspectorPanel({
         </TicketInspectorPanel>
       )}
       {!contentLoading && activeTab === 'timeline' && (
-        <TicketTimeline entries={timelineEntries} presentation={presentation} usage={timelineUsage} />
+        <TicketTimeline
+          entries={timelineEntries}
+          presentation={presentation}
+          usage={timelineUsage}
+          milestoneFields={milestoneFields}
+        />
       )}
       {!contentLoading && activeTab === 'code-review' && (
         <TicketCodeReview

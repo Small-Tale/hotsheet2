@@ -1184,7 +1184,7 @@
       "id": "bulk-ticket-dialog",
       "name": "BulkTicketDialog",
       "kind": "component",
-      "purpose": "Confirm bulk tag, delete, and empty-trash actions through public dialog, text, and action compositions.",
+      "purpose": "Set milestones and due dates and confirm bulk tag, delete, and empty-trash actions.",
       "publicExports": [
         {
           "name": "BulkTicketDialog"
@@ -6951,7 +6951,7 @@
       "id": "quick-ticket-composer",
       "name": "QuickTicketComposer",
       "kind": "component",
-      "purpose": "Compact ticket creation with destination warnings and blocked submission until attachment recovery resolves (HS2-791W19).",
+      "purpose": "Create tickets with source-aware milestone selection, destination warnings, and attachment recovery (HS2-Y9V4NB, HS2-791W19).",
       "publicExports": [
         {
           "name": "QuickTicketComposer"
@@ -12155,7 +12155,7 @@
       "id": "ticket-timeline",
       "name": "TicketTimeline",
       "kind": "component",
-      "purpose": "Chronological ticket activity inspector section with elapsed time by the rail and token/model usage aligned to step names.",
+      "purpose": "Ticket milestone and due-date editing above chronological activity, elapsed time, and AI usage (HS2-Y9V4NB).",
       "publicExports": [
         {
           "name": "TicketTimeline"

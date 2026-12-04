@@ -30,6 +30,7 @@
    read as a stray "focus outline" below the dialog title — HS2-Q7WJ6T). The radius is kept so
    the drag drop-target highlight below stays rounded. */
 .quick-ticket-composer {
+  container-type: inline-size;
   box-sizing: border-box;
   display: grid;
   width: 100%;
@@ -96,6 +97,27 @@
   display: flex;
   min-height: var(--wa-form-control-height);
   align-items: center;
+}
+.quick-ticket-composer__placement[data-milestone='true'] {
+  display: grid;
+  grid-template-areas: 'priority milestone backlog';
+  grid-template-columns: minmax(0, remify(240px)) minmax(remify(144px), 1fr) auto;
+}
+.quick-ticket-composer__priority {
+  grid-area: priority;
+}
+.quick-ticket-composer__milestone {
+  grid-area: milestone;
+  min-width: 0;
+}
+.quick-ticket-composer__backlog {
+  grid-area: backlog;
+}
+@container (max-width: 40rem) {
+  .quick-ticket-composer__placement[data-milestone='true'] {
+    grid-template-areas: 'priority' 'backlog' 'milestone';
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .quick-ticket-composer__details {
   display: grid;

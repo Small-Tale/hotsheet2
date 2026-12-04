@@ -10,6 +10,7 @@ import {
   ClipboardCopy,
   Clock3,
   Copy,
+  Flag,
   Gauge,
   GitBranch,
   Group,
@@ -77,6 +78,13 @@ export const CLOSE_TICKET_CONTEXT_ACTION = {
   label: 'Close ticket…',
   icon: XCircle,
   iconName: 'x-circle',
+} as const;
+
+export const SET_MILESTONE_CONTEXT_ACTION = {
+  action: 'Set milestone',
+  label: 'Set Milestone…',
+  icon: Flag,
+  iconName: 'flag',
 } as const;
 
 export const COPY_TICKET_IDS_CONTEXT_ACTION = {
@@ -263,6 +271,7 @@ export interface TicketRowContextMenuProps {
   selectionCount?: number;
   canBulkUpdate?: boolean;
   canCreateFollowUp?: boolean;
+  milestone?: { disabledReason?: string };
   allInBacklog?: boolean;
   allInArchive?: boolean;
   allInTrash?: boolean;
@@ -297,6 +306,7 @@ export function TicketRowContextMenu({
   selectionCount = 1,
   canBulkUpdate = true,
   canCreateFollowUp = false,
+  milestone,
   allInBacklog = false,
   allInArchive = false,
   allInTrash = false,
@@ -328,6 +338,10 @@ export function TicketRowContextMenu({
     }),
     { kind: 'divider' },
   );
+  if (milestone)
+    entries.push(
+      contextEntry(SET_MILESTONE_CONTEXT_ACTION, Boolean(milestone.disabledReason), milestone.disabledReason),
+    );
   if (group) {
     entries.push(groupSubmenu(group));
     if (group.removable)

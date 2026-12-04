@@ -12,6 +12,12 @@ export const TICKET_SELECTION_ACTIONS = {
   toggleSelectedUpNext: action('toggle-selected-up-next'),
   openSelectedTicketActions: action('open-selected-ticket-actions'),
   submitBulkTag: action('submit-bulk-tag'),
+  openTicketMilestone: action('open-ticket-milestone'),
+  clearTicketMilestone: action('clear-ticket-milestone'),
+  openTicketDueDate: action('open-ticket-due-date'),
+  submitTicketSchedule: action('submit-ticket-schedule'),
+  cancelTicketSchedule: action('cancel-ticket-schedule'),
+  changeTicketSchedule: action('change-ticket-schedule'),
   chooseBulkTag: action('choose-bulk-tag'),
   cancelBulkTicketAction: action('cancel-bulk-ticket-action'),
   openEmptyTrash: action('open-empty-trash'),
@@ -34,6 +40,7 @@ export const TICKET_SELECTION_ACTIONS = {
  * Markup spreads `.attrs` where it renders a literal; handlers use `.selector`.
  */
 export const TICKET_SELECTION_TARGETS = {
+  ticketScheduleDialog: attr('data-dialog-component', 'ticket-schedule-dialog'),
   reportNotWorkingContextAction: attr('data-context-action', 'Report not working'),
   reopenTicketContextAction: attr('data-context-action', 'Reopen ticket'),
   closeTicketContextAction: attr('data-context-action', 'Close ticket'),

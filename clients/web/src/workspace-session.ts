@@ -27,6 +27,7 @@ export interface ProjectWorkspaceSession {
     priority: string;
     /** The composer's Add to Backlog choice (HS2-V72HCC). */
     backlog: boolean;
+    milestone?: string;
     attachments: StoredPendingAttachment[];
   };
   composingNote: boolean;
@@ -135,6 +136,7 @@ export function loadProjectWorkspaceSession(
         upNext: booleanValue(composer.upNext),
         priority: stringValue(composer.priority, 'default') || 'default',
         backlog: booleanValue(composer.backlog),
+        ...(stringValue(composer.milestone) ? { milestone: stringValue(composer.milestone) } : {}),
         attachments: validAttachments(composer.attachments),
       },
       composingNote: booleanValue(value.composingNote),

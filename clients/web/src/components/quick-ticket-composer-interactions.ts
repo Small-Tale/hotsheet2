@@ -33,6 +33,7 @@ export interface QuickTicketComposerBindings {
   readonly setSource: (source: string | undefined) => void;
   readonly toggleUpNext: () => void;
   readonly setPriority: (priority: string) => void;
+  readonly setMilestone: (milestone: string) => void;
   /** The Add to Backlog checkbox changed (HS2-V72HCC). */
   readonly setBacklog: (backlog: boolean) => void;
   /** Stage picked or dropped files on the new ticket. */
@@ -104,6 +105,11 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
   lifetime.add(
     delegate(root, 'change', SEARCH_AND_COMPOSER_TARGETS.newTicketPriorityField.selector, (_event, target) => {
       bindings.setPriority((target as Control).value);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'change', SEARCH_AND_COMPOSER_TARGETS.newTicketMilestoneField.selector, (_event, target) => {
+      bindings.setMilestone((target as Control).value);
     }),
   );
   lifetime.add(

@@ -84,6 +84,7 @@ export interface SearchAndComposerInteractionsDependencies {
   readonly composerCategory: Signal<string>;
   readonly composerUpNext: Signal<boolean>;
   readonly composerPriority: Signal<string>;
+  readonly composerMilestone: Signal<string>;
   readonly composerBacklog: Signal<boolean>;
   readonly composerSource: Signal<string | undefined>;
   readonly addNewTicketFiles: (files: FileList | File[]) => Promise<void>;
@@ -141,6 +142,7 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
     composerCategory,
     composerUpNext,
     composerPriority,
+    composerMilestone,
     composerBacklog,
     composerSource,
     addNewTicketFiles,
@@ -406,6 +408,10 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
       },
       setPriority: (priority) => {
         composerPriority.value = ticketPriorityValue(priority);
+        scheduleProjectSessionPersistence();
+      },
+      setMilestone: (milestone) => {
+        composerMilestone.value = milestone;
         scheduleProjectSessionPersistence();
       },
       setBacklog: (backlog) => {

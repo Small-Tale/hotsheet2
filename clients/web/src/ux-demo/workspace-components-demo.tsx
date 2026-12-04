@@ -141,6 +141,12 @@ export const composerCategory = signal('task');
 export const composerUpNext = signal(false);
 /** The demo composer's priority and Add to Backlog choices (HS2-V72HCC). */
 export const composerPriority = signal<TicketPriority>('default');
+const composerMilestone = signal('');
+const composerDemoMilestones = [
+  { value: '', label: 'No milestone' },
+  { value: 'public-beta', label: 'Public beta' },
+  { value: 'stable', label: '1.0 Stable' },
+];
 export const composerBacklog = signal(false);
 /** Writable ticket sources the demo composer can target (HS2-NZMJBJ). */
 export const composerSources = [
@@ -441,6 +447,7 @@ export function createDemoTicket(): boolean {
   composerDetails.value = '';
   composerUpNext.value = false;
   composerPriority.value = 'default';
+  composerMilestone.value = '';
   composerBacklog.value = false;
   composerAttachments.value = [];
   const source = demoComposerSource();
@@ -572,6 +579,8 @@ export function QuickTicketComposerDemo() {
           category={composerCategory.value}
           upNext={composerUpNext.value}
           priority={composerPriority.value}
+          milestone={composerMilestone.value}
+          milestoneChoices={composerDemoMilestones}
           backlog={composerBacklog.value}
           providerName={demoComposerSource().label}
           defaultSourceName={composerSources[0].label}
@@ -1045,6 +1054,7 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
         composerDetails.value = '';
         composerUpNext.value = false;
         composerPriority.value = 'default';
+        composerMilestone.value = '';
         composerBacklog.value = false;
         composerSourcePick.value = undefined;
         composerRecoveryBlocked.value = false;
@@ -1069,6 +1079,9 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
       },
       setPriority: (priority) => {
         composerPriority.value = ticketPriorityValue(priority);
+      },
+      setMilestone: (milestone) => {
+        composerMilestone.value = milestone;
       },
       setBacklog: (backlog) => {
         composerBacklog.value = backlog;

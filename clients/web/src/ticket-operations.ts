@@ -39,7 +39,13 @@ export class TicketHistory {
     const changes = operations.flatMap(({ slug, patch }) => {
       const current = this.read(slug);
       return current
-        ? [{ slug, before: Object.fromEntries(Object.keys(patch).map((key) => [key, current[key]])), after: patch }]
+        ? [
+            {
+              slug,
+              before: Object.fromEntries(Object.keys(patch).map((key) => [key, ticketSnapshotValue(current, key)])),
+              after: patch,
+            },
+          ]
         : [];
     });
     if (changes.length !== operations.length) return false;
@@ -87,10 +93,14 @@ export class TicketHistory {
   }
 }
 
+function ticketSnapshotValue(current: TicketSnapshot, key: string): unknown {
+  return key === 'milestone' || key === 'due_on' ? (current[key] ?? null) : current[key];
+}
+
 function matchingFields(current: TicketSnapshot, expected: TicketPatch, replacement: TicketPatch): TicketPatch {
   return Object.fromEntries(
     Object.keys(expected)
-      .filter((key) => JSON.stringify(current[key]) === JSON.stringify(expected[key]))
+      .filter((key) => JSON.stringify(ticketSnapshotValue(current, key)) === JSON.stringify(expected[key]))
       .map((key) => [key, replacement[key]]),
   );
 }

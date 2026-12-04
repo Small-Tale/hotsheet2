@@ -126,6 +126,8 @@ export interface HotSheetAppDependencies {
     readerScope?: string;
   }) => Parameters<typeof AttachmentContextMenuSurface>[0]['menu'];
   bulkTicketDialog: Signal<BulkTicketDialogState | undefined>;
+  ticketScheduleDialog: () => BulkTicketDialogState | undefined;
+  composerMilestoneChoices: (current: string) => readonly { value: string; label: string }[];
   bulkUpdateProgress: Signal<BulkUpdateProgress | undefined>;
   /** A background AI request's busy label, such as Add to Group › Automatic (HS2-4C32A0). */
   aiTaskStatus: Signal<string | undefined>;
@@ -148,6 +150,7 @@ export interface HotSheetAppDependencies {
   followUpSource: () => string | undefined;
   composerUpNext: Signal<boolean>;
   composerPriority: Signal<string>;
+  composerMilestone: Signal<string>;
   composerBacklog: Signal<boolean>;
   conversationExportDialog: Signal<ConversationExportDialogState | undefined>;
   conversationOpen: Signal<boolean>;
@@ -290,6 +293,8 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     appTabContextMenu,
     attachmentMenuSurfaceProps,
     bulkTicketDialog,
+    ticketScheduleDialog,
+    composerMilestoneChoices,
     bulkUpdateProgress,
     aiTaskStatus,
     canStageNewTicketAttachments,
@@ -309,6 +314,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     followUpSource,
     composerUpNext,
     composerPriority,
+    composerMilestone,
     composerBacklog,
     conversationExportDialog,
     conversationOpen,
@@ -633,7 +639,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         />
         {repositoryStatusSurface()}
         {changeEvidenceSurface()}
-        <BulkTicketDialog state={bulkTicketDialog.value} />
+        <BulkTicketDialog state={ticketScheduleDialog() ?? bulkTicketDialog.value} />
         <TicketGroupDialog state={ticketGroupDialog.value} />
         <TicketGroupMergeDialog state={ticketGroupMergeDialog.value} />
         <TicketCloseDialog state={ticketCloseDialog.value} />
@@ -655,6 +661,11 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
           upNext={composerUpNext.value}
           upNextDisabledReason={newTicketUpNextDisabledReason(composerTarget)}
           priority={ticketPriorityValue(composerPriority.value)}
+          milestone={composerMilestone.value}
+          milestoneChoices={composerExpanded.value ? composerMilestoneChoices(composerMilestone.value) : undefined}
+          milestoneDisabledReason={
+            composerTarget?.capabilities.milestones ? undefined : 'This ticket source does not support milestones.'
+          }
           backlog={composerBacklog.value}
           providerName={composerTarget?.name ?? provider?.name ?? 'Hot Sheet Git'}
           defaultSourceName={provider?.name ?? 'Hot Sheet Git'}

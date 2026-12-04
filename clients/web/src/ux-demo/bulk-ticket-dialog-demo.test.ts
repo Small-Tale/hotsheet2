@@ -31,6 +31,7 @@ describe('BulkTicketDialog demo (HS2-PS9BQV)', () => {
       'add-tag',
       'remove-tag',
       'delete',
+      'milestone',
       'empty-trash',
       'empty-trash-busy',
       'empty-trash-error',

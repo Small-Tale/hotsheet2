@@ -2,7 +2,7 @@ import type { NavStackView } from '@kerfjs/ui/nav-stack';
 import type { Signal } from 'kerfjs';
 
 import { phaseEstimatePresentation } from '../active-ticket-work';
-import type { CodeReview, FullTicket, TicketRow as WireTicketRow } from '../api';
+import type { Capabilities, CodeReview, FullTicket, TicketRow as WireTicketRow } from '../api';
 import type { AttachmentFilenameEditing } from '../attachment-filename-editing';
 import {
   type AttachmentLabelConflict,
@@ -38,6 +38,7 @@ import { phoneReaderViewKey } from '../phone-navigation';
 import { ticketUpNextDisabledReason } from '../ticket-bulk-operations';
 import { type TicketFieldConflict } from '../ticket-field-reconciliation';
 import type { FollowUpLinkAvailability } from '../ticket-follow-up-link';
+import type { TicketMilestoneFields } from '../ticket-milestone-fields';
 import { linkedReaderCanUpdate, type TicketReaderFrame } from '../ticket-reader-stack';
 import { type TicketTitleEditSurface } from '../ticket-title-editing';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
@@ -141,6 +142,12 @@ export interface ReaderLayersSurfaceDependencies {
     durationToNext?: string;
     emphasized?: boolean;
   }[];
+  milestoneFields?: (
+    projectId: string,
+    ticket: FullTicket,
+    editable: boolean,
+    capabilities?: Capabilities,
+  ) => TicketMilestoneFields;
   timelineUsage: (ticket: FullTicket) => readonly TimelineUsageRow[];
   titleDraft: Signal<string>;
   titleEditingSurface: Signal<TicketTitleEditSurface | undefined>;
@@ -211,6 +218,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     tagSuggestions,
     timeline,
     timelineUsage,
+    milestoneFields,
     titleDraft,
     titleEditingSurface,
   } = dependencies;
@@ -328,6 +336,8 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
       latestConfidence: ticket.latest_confidence,
       duplicateTarget: duplicateTargetFor(ticket),
       timelineEntries: timeline(ticket),
+      milestoneFields:
+        activeTab === 'timeline' ? milestoneFields?.(current.id, ticket, canUpdate, capabilities) : undefined,
       timelineUsage: timelineUsage(ticket),
       attachments: attachmentItems(ticket, current),
       attachmentContext: attachmentContext(ticket, current),

@@ -140,7 +140,8 @@ export function reconcileTicketPatch(
     const remoteValue = ticketField(remote, logicalField, noteId);
     const localValue = patch[field];
     if (equal(remoteValue, localValue)) continue;
-    if (equal(remoteValue, baseValue)) {
+    // Milestone and due date are explicit scalar edits with last-writer-wins semantics (HS2-A820C1).
+    if (field === 'milestone' || field === 'due_on' || equal(remoteValue, baseValue)) {
       retry[field] = localValue;
       continue;
     }

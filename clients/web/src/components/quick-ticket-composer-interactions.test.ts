@@ -54,6 +54,7 @@ describe('wireQuickTicketComposer (HS2-NRW5ZR)', () => {
     setSource: vi.fn(),
     toggleUpNext: vi.fn(),
     setPriority: vi.fn(),
+    setMilestone: vi.fn(),
     setBacklog: vi.fn(),
     addFiles: vi.fn(),
     removeAttachment: vi.fn(),

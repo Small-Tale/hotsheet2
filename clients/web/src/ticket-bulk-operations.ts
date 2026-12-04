@@ -12,6 +12,7 @@ export type BulkTicketAction =
   | { kind: 'remove-tag'; tag: string }
   /** Set (a stored value: an id or a name) or clear (null) the group, optionally with a board column's status (HS2-PRXD39). */
   | { kind: 'group'; group: string | null; status?: string }
+  | { kind: 'milestone'; milestone: string | null }
   | { kind: 'delete' };
 
 /**
@@ -164,7 +165,7 @@ export function bulkTagChoices(tickets: readonly TicketRow[]): string[] {
 }
 
 export function bulkTicketPatch(
-  ticket: Pick<TicketRow, 'tags' | 'group' | 'status'>,
+  ticket: Pick<TicketRow, 'tags' | 'group' | 'status' | 'milestone'>,
   action: BulkTicketAction,
 ): TicketPatch | undefined {
   if (action.kind === 'group') {
@@ -180,6 +181,8 @@ export function bulkTicketPatch(
     if (action.status !== undefined && ticket.status !== action.status) patch.status = action.status;
     return Object.keys(patch).length ? patch : undefined;
   }
+  if (action.kind === 'milestone')
+    return (ticket.milestone ?? null) === action.milestone ? undefined : { milestone: action.milestone };
   if (action.kind === 'field') return { [action.field]: action.value };
   if (action.kind === 'up-next') return { up_next: action.value };
   if (action.kind === 'reopen') return { status: 'not_started', up_next: true };

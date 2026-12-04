@@ -133,6 +133,7 @@ import { type InspectorTab } from '../components/ticket-inspector';
 import { type TicketLinkChoice } from '../components/ticket-link-choice-dialog';
 import { type TicketReaderDialogElement } from '../components/ticket-reader';
 import type { TicketPriority, TicketRowProps } from '../components/ticket-row';
+import { wireTicketSchedule } from '../components/ticket-schedule-interactions';
 import { type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
 import { SavedViewContextMenu } from '../components/view-navigation';
 import {
@@ -240,6 +241,7 @@ import { createTerminalViewportsController } from '../features/terminal-viewport
 import { createTicketBlockersController } from '../features/ticket-blockers';
 import { createTicketGroupSettingsController } from '../features/ticket-group-settings';
 import { createTicketGroupsController } from '../features/ticket-groups';
+import { createTicketScheduleEditor } from '../features/ticket-schedule-editor';
 import { createTicketStoreSync } from '../features/ticket-store-sync';
 import { createTicketViewSurface } from '../features/ticket-view-surface';
 import { createTicketWorkflows } from '../features/ticket-workflows';
@@ -376,6 +378,7 @@ import { followUpLinkAvailability } from '../ticket-follow-up-link';
 import { projectTicketGroupName } from '../ticket-group-state';
 import { clusterTicketsByGroup, ticketGroupValue } from '../ticket-groups';
 import { parseTicketLinkReference, resolveTicketLink, type TicketLinkMatch } from '../ticket-link-resolution';
+import { milestoneAssignmentChoices, ticketMilestoneFields } from '../ticket-milestone-fields';
 import { waitForTicketMotionSettled } from '../ticket-motion';
 import { type ClipboardTicket, type TicketHistory, type TicketSnapshot } from '../ticket-operations';
 import {
@@ -1189,6 +1192,7 @@ export async function startHotSheetWebClient() {
     composerUpNext = signal(false),
     // The composer's priority and Add to Backlog choices (HS2-V72HCC).
     composerPriority = signal('default'),
+    composerMilestone = signal(''),
     composerBacklog = signal(false),
     // The new ticket's target source while the composer is open, and the last source a ticket was
     // created in per project — in memory only, never persisted (HS2-NZMJBJ).
@@ -2454,7 +2458,11 @@ export async function startHotSheetWebClient() {
     refresh: milestoneRegistry.refresh,
   });
   const refreshMilestoneRegistry = (target: Project) => {
-    if (selectedProjectId.peek() === target.id && viewMode.peek() === 'milestones')
+    if (
+      (selectedProjectId.peek() === target.id && viewMode.peek() === 'milestones') ||
+      milestoneSurfaceProject.peek()?.id === target.id ||
+      ticketSchedule.needsRegistry(target.id)
+    )
       void milestoneRegistry.refresh(target);
   };
   let activeMilestonesProject: string | undefined;
@@ -3562,6 +3570,7 @@ export async function startHotSheetWebClient() {
         category: composerCategory.value,
         upNext: composerUpNext.value,
         priority: composerPriority.value,
+        milestone: composerMilestone.value || undefined,
         backlog: composerBacklog.value,
         attachments: [
           ...composerAttachments.value.map(({ id, name }) => ({ id, name })),
@@ -3677,6 +3686,7 @@ export async function startHotSheetWebClient() {
           composerCategory.value = stored.composer.category;
           composerUpNext.value = stored.composer.upNext;
           composerPriority.value = stored.composer.priority;
+          composerMilestone.value = stored.composer.milestone ?? '';
           composerBacklog.value = stored.composer.backlog;
           composerUnrestoredAttachments.value = [...stored.composer.attachments];
           if (stored.notWorking) {
@@ -3896,6 +3906,7 @@ export async function startHotSheetWebClient() {
         composerCategory.value = stored.composer.category;
         composerUpNext.value = stored.composer.upNext;
         composerPriority.value = stored.composer.priority;
+        composerMilestone.value = stored.composer.milestone ?? '';
         composerBacklog.value = stored.composer.backlog;
       }
       const previousFiles = composerAttachments.value,
@@ -5765,6 +5776,7 @@ export async function startHotSheetWebClient() {
     composerCategory,
     composerUpNext,
     composerPriority,
+    composerMilestone,
     composerBacklog,
     composerSource,
     lastTicketSourceByProject,
@@ -5910,6 +5922,7 @@ export async function startHotSheetWebClient() {
     draft: () => ({
       title: composerTitle.value,
       details: composerDetails.value,
+      milestone: composerMilestone.value,
       attachmentCount: composerAttachments.value.length + composerUnrestoredAttachments.value.length,
     }),
     flushDraftInputs,
@@ -7003,6 +7016,74 @@ export async function startHotSheetWebClient() {
     sidebarCpu.select(hostPath);
     sidebarHardware.select(hostPath);
   });
+  const ticketSchedule = createTicketScheduleEditor({
+    activeTicket: () => {
+      const frame = linkedReaderStack.peek().at(-1);
+      if (frame)
+        return {
+          projectId: frame.projectId,
+          ticket: frame.ticket,
+          capabilities: frame.capabilities,
+          editable: frame.open && frame.capabilities.update,
+          save: updateSelectedTracked,
+        };
+      const current = project(),
+        ticket = selectedTicket.peek();
+      if (current && ticket)
+        return {
+          projectId: current.id,
+          ticket,
+          capabilities: capabilitiesFor(ticket.connection_id),
+          editable: canUpdateSelected(),
+          save: updateSelectedTracked,
+        };
+    },
+    bulkTargets: (slugs) => {
+      const current = project();
+      if (current)
+        return { projectId: current.id, tickets: tickets.peek().filter((ticket) => slugs.includes(ticket.slug)) };
+    },
+    capabilitiesFor,
+    listing: milestoneRegistry.listing,
+    saveBulk: (slugs, milestone) => executeBulkTicketAction({ kind: 'milestone', milestone }, slugs),
+  });
+  const milestoneFields = (
+    projectId: string,
+    ticket: FullTicket,
+    editable: boolean,
+    capabilities = capabilitiesFor(ticket.connection_id),
+  ) =>
+    ticketMilestoneFields(
+      projectId,
+      ticket,
+      capabilities,
+      milestoneRegistry.listing(projectId)?.milestones ?? [],
+      editable,
+    );
+  const composerMilestoneChoices = (current: string) =>
+    milestoneAssignmentChoices(milestoneRegistry.listing(selectedProjectId.value)?.milestones ?? [], current);
+  const openBulkMilestone = (slugs: string[]) => {
+    const current = project();
+    if (current) void milestoneRegistry.refresh(current);
+    ticketSchedule.openBulk(slugs);
+  };
+  const milestoneSurfaceProject = computed(() => {
+    const current = project();
+    const linked = linkedReaderStack.value.at(-1);
+    if (linked?.open && linked.activeTab === 'timeline')
+      return projects.value.find((candidate) => candidate.id === linked.projectId);
+    if (
+      composerExpanded.value ||
+      (!inspectorCollapsed.value && inspectorTab.value === 'timeline' && selectedTicket.value !== null) ||
+      (readerOpen.value && readerTab.value === 'timeline')
+    )
+      return current;
+    return undefined;
+  });
+  const disposeMilestoneSurface = effect(() => {
+    const current = milestoneSurfaceProject.value;
+    if (current) void milestoneRegistry.refresh(current);
+  });
   const { notWorkingSurfaceProps, attachmentItems, selectedInspectorProps, previewInspectorProps } =
     createInspectorSurface({
       ago,
@@ -7040,6 +7121,7 @@ export async function startHotSheetWebClient() {
       fieldConflictResolution,
       feedbackChoiceSelections: readerFeedbackChoiceSelections,
       inspectorTab,
+      milestoneFields,
       liveClaimNotice,
       advisoryClaimNotice,
       newNoteDraft,
@@ -7090,6 +7172,7 @@ export async function startHotSheetWebClient() {
     followUpLinkDialogFor: (readerScope) => followUpLinkController.dialogFor(readerScope),
     blockersFor: (readerScope) => ticketBlockersController.sectionProps(readerScope),
     blockerDialogFor: (readerScope) => ticketBlockersController.dialogFor(readerScope),
+    milestoneFields,
     fieldConflict,
     fieldConflictResolution,
     linkedReaderStack,
@@ -7518,6 +7601,8 @@ export async function startHotSheetWebClient() {
     appTabContextMenu,
     attachmentMenuSurfaceProps,
     bulkTicketDialog,
+    ticketScheduleDialog: ticketSchedule.presentation,
+    composerMilestoneChoices,
     bulkUpdateProgress,
     aiTaskStatus: automaticGroupBusy,
     canStageNewTicketAttachments,
@@ -7554,6 +7639,7 @@ export async function startHotSheetWebClient() {
     followUpSource,
     composerUpNext,
     composerPriority,
+    composerMilestone,
     composerBacklog,
     conversationExportDialog,
     conversationOpen,
@@ -7779,6 +7865,7 @@ export async function startHotSheetWebClient() {
   });
   const disposeGridSidebarPages = terminalOperationsSurface.wire(appRoot);
   const disposeToolbarVisibility = wireWorkspaceToolbarVisibility(appRoot);
+  const disposeTicketSchedule = wireTicketSchedule(document.body, ticketSchedule);
   // Project Settings › Ticket groups (HS2-GXKX1Q); its menus and Merge dialog render in the top layer.
   const disposeTicketGroupSettings = wireTicketGroupSettings(document.body, {
     newGroup: ticketGroupSettings.newGroup,
@@ -8326,6 +8413,7 @@ export async function startHotSheetWebClient() {
     copySelection,
     pasteSelection,
     openBulkTicketDialog,
+    openBulkMilestone,
     restoreTrashedTickets,
     bulkTicketDialog,
     openEmptyTrash,
@@ -8621,6 +8709,7 @@ export async function startHotSheetWebClient() {
     composerCategory,
     composerUpNext,
     composerPriority,
+    composerMilestone,
     composerBacklog,
     composerSource,
     addNewTicketFiles,
@@ -9084,6 +9173,8 @@ export async function startHotSheetWebClient() {
       disposeTicketGroupSettings();
       disposeMilestones();
       disposeMilestoneActivation();
+      disposeTicketSchedule();
+      disposeMilestoneSurface();
       disposeProjectTabFitReset();
       disposeTerminalSearchCountFit();
       disposeRailToolbarVisibility();

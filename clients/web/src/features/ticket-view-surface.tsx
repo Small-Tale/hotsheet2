@@ -16,6 +16,7 @@ import {
 } from '../ticket-bulk-operations';
 import { isTicketDropTarget, NEW_TICKET_LAUNCHER_DROP_KEY } from '../ticket-drop-target';
 import { ticketGroupKey, type TicketGroupOption, ticketGroupValue } from '../ticket-groups';
+import { milestoneSelectionDisabledReason } from '../ticket-milestone-fields';
 import {
   ALL_TICKETS_SCOPE,
   isArchivedTicket,
@@ -166,6 +167,7 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
         closeAction: slugs.length === 1 && Boolean(capabilities?.close && capabilities.close_reasons),
         selectionCount: slugs.length,
         canBulkUpdate: canBulkUpdate(selected, capabilitiesFor),
+        milestone: { disabledReason: milestoneSelectionDisabledReason(selected, capabilitiesFor) },
         canCreateFollowUp: Boolean(ticket && isGitSource(ticket.connection_id)),
         allInBacklog: selected.length > 0 && selected.every((item) => item.status === 'backlog'),
         allInArchive: selected.length > 0 && selected.every(isArchivedTicket),

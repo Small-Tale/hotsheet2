@@ -404,6 +404,8 @@ export type Capabilities = Record<
   advisory_claims?: boolean;
   /** Tickets can name a group (HS2-PDSHNN). Older servers and external providers omit it. */
   groups?: boolean;
+  milestones?: boolean;
+  due_dates?: boolean;
   /** Structured, revisable ratings and the provider feedback query. */
   ai_feedback?: boolean;
 };
@@ -3196,6 +3198,7 @@ export class Api {
       up_next?: boolean;
       tags?: string[];
       follow_up_to?: string;
+      milestone?: string;
     },
     /** Target ticket source (connection id); omitted to use the checkout's default source. */
     source?: string,

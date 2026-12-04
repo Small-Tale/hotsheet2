@@ -38,6 +38,9 @@ export interface QuickTicketComposerProps {
   upNextDisabledReason?: string;
   /** The new ticket's priority (HS2-V72HCC). */
   priority?: TicketPriority;
+  milestone?: string;
+  milestoneChoices?: readonly { value: string; label: string; disabled?: boolean }[];
+  milestoneDisabledReason?: string;
   /** Create the ticket in Backlog instead of Not Started (HS2-V72HCC); Up Next clears it. */
   backlog?: boolean;
   providerName?: string;
@@ -198,6 +201,9 @@ export function QuickTicketComposer({
   upNext: requestedUpNext = false,
   upNextDisabledReason,
   priority = 'default',
+  milestone = '',
+  milestoneChoices,
+  milestoneDisabledReason,
   backlog = false,
   providerName = 'Hot Sheet',
   defaultSourceName = providerName,
@@ -292,13 +298,25 @@ export function QuickTicketComposer({
               <LucideIcon size="s" icon={Star} name="star" appearance={upNext ? 'solid' : 'outline'} />
             </button>
           </div>
-          <div class="quick-ticket-composer__placement">
+          <div class="quick-ticket-composer__placement" data-milestone={milestoneChoices ? 'true' : undefined}>
             <div class="quick-ticket-composer__priority">
               <TicketPrioritySelect name="new-ticket-priority" label="Priority" value={priority} />
             </div>
             <div class="quick-ticket-composer__backlog">
               <Checkbox name="new-ticket-backlog" label="Add to Backlog" checked={backlog} />
             </div>
+            {milestoneChoices && (
+              <div class="quick-ticket-composer__milestone">
+                <Select
+                  label="Milestone"
+                  name="new-ticket-milestone"
+                  value={milestoneDisabledReason ? '' : milestone}
+                  choices={milestoneChoices}
+                  disabled={Boolean(milestoneDisabledReason) || submitting}
+                  hint={milestoneDisabledReason}
+                />
+              </div>
+            )}
           </div>
           <label class="quick-ticket-composer__details">
             <span>Details</span>

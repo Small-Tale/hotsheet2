@@ -242,6 +242,7 @@ export interface TicketWorkflowDependencies {
   composerCategory: Signal<string>;
   composerUpNext: Signal<boolean>;
   composerPriority: Signal<string>;
+  composerMilestone: Signal<string>;
   composerBacklog: Signal<boolean>;
   /** The source picked in the open composer, if any (HS2-NZMJBJ). */
   composerSource: Signal<string | undefined>;
@@ -434,6 +435,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     composerCategory,
     composerUpNext,
     composerPriority,
+    composerMilestone,
     composerBacklog,
     composerSource,
     lastTicketSourceByProject,
@@ -1694,6 +1696,13 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         reportBulkFailure(requestedProject, upNextRefusal);
         return false;
       }
+      if (
+        action.kind === 'milestone' &&
+        selected.some((ticket) => !capabilitiesFor(ticket.connection_id)?.milestones)
+      ) {
+        reportBulkFailure(requestedProject, 'One or more selected sources do not support milestones.');
+        return false;
+      }
       const operations: BulkOperation[] = selected.flatMap((ticket) => {
         const patch = bulkTicketPatch(ticket, action);
         return patch ? [{ slug: ticket.slug, id: ticket.id, patch }] : [];
@@ -1709,10 +1718,10 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             slug: operation.slug,
             id: operation.id,
             patch: Object.fromEntries(
-              // An ungrouped ticket has no `group` value; undo must send null to clear it again.
+              // Undo must explicitly clear an optional field omitted by the original response.
               [...keys].map((key) => [
                 key,
-                key === 'group' ? (ticket.group ?? null) : ticket[key as keyof typeof ticket],
+                key === 'group' || key === 'milestone' ? (ticket[key] ?? null) : ticket[key as keyof typeof ticket],
               ]),
             ),
           };
@@ -2825,6 +2834,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     composerDetails.value = '';
     composerUpNext.value = false;
     composerPriority.value = 'default';
+    composerMilestone.value = '';
     composerBacklog.value = false;
     composerSource.value = undefined;
     composerFollowUpTo = undefined;
@@ -2910,6 +2920,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         category: composerCategory.value,
         upNext: composerUpNext.value,
         priority: composerPriority.value,
+        milestone: composerMilestone.value || undefined,
         backlog: composerBacklog.value,
         attachments: submitted.map(({ id, name }) => ({ id, name })),
       },
@@ -2941,6 +2952,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
               category: snapshot.category,
               ...(snapshot.priority !== 'default' ? { priority: snapshot.priority } : {}),
               ...placement,
+              ...(target?.capabilities.milestones && snapshot.milestone ? { milestone: snapshot.milestone } : {}),
               follow_up_to: composerFollowUpTo?.qualified,
             },
             source,

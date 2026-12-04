@@ -4,8 +4,11 @@ import { Select } from '@kerfjs/ui/select';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import type { Capabilities, MilestoneSearchSummary } from '../api';
 import { BulkTicketDialog, type BulkTicketDialogState } from '../components/bulk-ticket-dialog';
 import { wireBulkTicketDialog } from '../components/bulk-ticket-dialog-interactions';
+import { wireTicketSchedule } from '../components/ticket-schedule-interactions';
+import { milestoneAssignmentChoices, ticketMilestoneFields, UNSELECTED_MILESTONE } from '../ticket-milestone-fields';
 import { DemoEvent } from './components/demo-event';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
@@ -14,15 +17,34 @@ import { syncSettingsControls } from './settings-controls';
 
 /** Every public BulkTicketDialog presentation the production selection flows render (HS2-PS9BQV). */
 export type BulkTicketDialogScenario =
-  'add-tag' | 'remove-tag' | 'delete' | 'empty-trash' | 'empty-trash-busy' | 'empty-trash-error';
+  'add-tag' | 'remove-tag' | 'delete' | 'empty-trash' | 'empty-trash-busy' | 'empty-trash-error' | 'milestone';
 
 const COUNT = 5;
+const DEMO_MILESTONES = [
+  { id: 'release', title: '1.0 Stable', state: 'open', named: true, due_on: '2030-12-18' },
+  { id: 'beta', title: 'Public Beta', state: 'open', named: true, due_on: '2030-11-29' },
+] as const satisfies readonly MilestoneSearchSummary[];
+const MILESTONE_CHOICES = milestoneAssignmentChoices(DEMO_MILESTONES);
+const SCHEDULE_CAPABILITIES = { milestones: true, due_dates: true } as Capabilities;
+const timelineMilestone = signal<string | undefined>('release');
+const timelineDue = signal<string | undefined>(undefined);
+export const timelineScheduleDemo = signal<Extract<BulkTicketDialogState, { kind: 'schedule' }> | undefined>(undefined);
+export const timelineMilestoneDemoFields = () =>
+  ticketMilestoneFields(
+    'demo',
+    { qualified_id: 'demo:timeline', milestone: timelineMilestone.value, due_on: timelineDue.value },
+    SCHEDULE_CAPABILITIES,
+    DEMO_MILESTONES,
+    true,
+  );
+const selectedMilestone = signal(UNSELECTED_MILESTONE);
 const TAG_CHOICES = ['bug', 'ui', 'backend', 'docs'];
 
 export const BULK_TICKET_DIALOG_SCENARIOS: readonly { value: BulkTicketDialogScenario; label: string }[] = [
   { value: 'add-tag', label: 'Add tag' },
   { value: 'remove-tag', label: 'Remove tag (with choices)' },
   { value: 'delete', label: 'Delete confirmation' },
+  { value: 'milestone', label: 'Set milestone' },
   { value: 'empty-trash', label: 'Empty Trash confirmation' },
   { value: 'empty-trash-busy', label: 'Empty Trash (busy)' },
   { value: 'empty-trash-error', label: 'Empty Trash (error)' },
@@ -40,6 +62,14 @@ export function bulkTicketDialogState(scenario: BulkTicketDialogScenario): BulkT
       return { kind: 'tag', mode: 'add', count: COUNT, choices: TAG_CHOICES };
     case 'remove-tag':
       return { kind: 'tag', mode: 'remove', count: COUNT, choices: TAG_CHOICES };
+    case 'milestone':
+      return {
+        kind: 'schedule',
+        field: 'milestone',
+        count: COUNT,
+        value: selectedMilestone.value,
+        choices: [{ value: UNSELECTED_MILESTONE, label: 'Choose a milestone', disabled: true }, ...MILESTONE_CHOICES],
+      };
     case 'delete':
       return { kind: 'delete', count: COUNT };
     case 'empty-trash':
@@ -57,6 +87,7 @@ export function bulkTicketDialogState(scenario: BulkTicketDialogScenario): BulkT
 
 /** Show the chosen presentation, reopening the dialog so the change is visible. */
 export function setBulkTicketDialogScenario(scenario: BulkTicketDialogScenario): void {
+  selectedMilestone.value = UNSELECTED_MILESTONE;
   bulkTicketDialogSettings.scenario.value = scenario;
   bulkTicketDialogSettings.open.value = true;
 }
@@ -135,6 +166,39 @@ function wireBulkTicketDialogDemo(root: HTMLElement): () => void {
         closeBulkTicketDialogDemo(
           reason === 'cancel' ? 'Cancelled; the selection is unchanged.' : 'Dismissed; the selection is unchanged.',
         );
+      },
+    }),
+  );
+  demoListeners.add(
+    wireTicketSchedule(root, {
+      openSingle: (_project, _ticket, field) => {
+        timelineScheduleDemo.value = {
+          kind: 'schedule',
+          field,
+          count: 1,
+          value: (field === 'milestone' ? timelineMilestone.value : timelineDue.value) ?? '',
+          choices: MILESTONE_CHOICES,
+        };
+      },
+      clearMilestone: () => {
+        timelineMilestone.value = undefined;
+      },
+      change: (value) => {
+        const current = timelineScheduleDemo.value;
+        if (current) timelineScheduleDemo.value = { ...current, value };
+        else selectedMilestone.value = value;
+      },
+      cancel: () => {
+        if (timelineScheduleDemo.value) timelineScheduleDemo.value = undefined;
+        else closeBulkTicketDialogDemo('Cancelled; the selection is unchanged.');
+      },
+      submit: () => {
+        const current = timelineScheduleDemo.value;
+        if (current) {
+          const saved = current.field === 'milestone' ? timelineMilestone : timelineDue;
+          saved.value = current.value || undefined;
+          timelineScheduleDemo.value = undefined;
+        } else closeBulkTicketDialogDemo('Milestone change requested for 5 tickets.');
       },
     }),
   );

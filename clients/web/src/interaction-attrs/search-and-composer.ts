@@ -30,6 +30,7 @@ export const SEARCH_AND_COMPOSER_TARGETS = {
   newTicketDetailsField: attr('name', 'new-ticket-details'),
   newTicketCategoryField: attr('name', 'new-ticket-category'),
   newTicketPriorityField: attr('name', 'new-ticket-priority'),
+  newTicketMilestoneField: attr('name', 'new-ticket-milestone'),
   newTicketBacklogField: attr('name', 'new-ticket-backlog'),
   newTicketSourceField: attr('name', 'new-ticket-source'),
   newTicketDropTarget: attr('data-new-ticket-drop-target', 'true'),

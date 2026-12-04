@@ -24,6 +24,7 @@ import {
   wireAttachmentGalleryControls,
   wireGalleryVolumeSurface,
 } from '../components/attachment-gallery-interactions';
+import { BulkTicketDialog } from '../components/bulk-ticket-dialog';
 import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { type TicketAttachmentItem, TicketAttachments } from '../components/ticket-attachments';
 import { wireTicketAttachmentActions } from '../components/ticket-attachments-interactions';
@@ -36,6 +37,7 @@ import { TicketStatusMenu } from '../components/ticket-status-menu';
 import { TicketTimeline } from '../components/ticket-timeline';
 import type { MenuTrigger, TriggeredMenuState } from '../context-menu-position';
 import { ticketDraftKey } from '../ticket-draft-store';
+import { timelineMilestoneDemoFields, timelineScheduleDemo } from './bulk-ticket-dialog-demo';
 import { selectedId } from './components/demo-state';
 import { readerAttachments, readerFeedbackChoiceSelections, SIDEBAR_FEEDBACK_DETAILS } from './content-components-demo';
 import { DEMO_ACTIONS, DEMO_MARKERS } from './demo-actions';
@@ -140,7 +142,8 @@ export function TicketTimelineDemo() {
         label="Interactive"
         viewport={{ width: 'compact', frame: 'solid', surface: 'default', overflow: 'hidden', shadow: true }}
       >
-        <TicketTimeline />
+        <TicketTimeline milestoneFields={timelineMilestoneDemoFields()} />
+        <BulkTicketDialog state={timelineScheduleDemo.value} />
       </CatalogExample>
       <CatalogExample
         label="With AI Usage"

@@ -442,13 +442,15 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   context menu. The inspector's menu offers Delete, and a close with open members offers Move Open
   Tickets to another milestone. The view and inspector follow replayable registry and member
   changes through the checkout's existing event stream.
-- **Ticket Info tab** (HS2-Y9V4NB). A **Milestone** section above Blocked By, built like it:
-  a `ListHeader` with **Set Milestone…** (or Change Milestone…) and one `ListActionRow`
-  naming the milestone, its due date and progress, with a trailing clear button; a **Due**
-  row in the Info `ValueTable` that names where the effective due comes from ("From the
-  milestone"). A source without the capability keeps both, disabled, with the reason.
-- **Composer and bulk** (HS2-Y9V4NB). The new-ticket composer and the bulk-edit dialog accept
-  a milestone; a list or column selection gets **Set Milestone…** in its context menu.
+- **Ticket Timeline tab** (HS2-Y9V4NB). Before the activity list, the **Milestone** section
+  shows the selected milestone's name, date, and progress. Change or clear the link from the
+  row. The **Due** row identifies an inherited deadline with “From the milestone”; edit or
+  clear the ticket's own date in the date editor. Each control explains a missing source
+  capability.
+- **Composer and bulk** (HS2-Y9V4NB). The new-ticket composer accepts an open milestone and
+  keeps the choice with the draft. It fits beside Priority or uses the full width when
+  stacked. A list or column selection gets **Set Milestone…** in its context menu. The bulk
+  picker can assign or clear the selected tickets' milestone and supports undo.
 - **Project Settings → General** gains the **Time Zone** select (§38.3, HS2-SZF152).
 - **Rows.** No new row element in v1: the shared summary-row contract stays as it is;
   `milestone:` search and the filtered list cover finding members.
@@ -563,7 +565,7 @@ Saving the same effective zone or changing an unrelated setting leaves deadlines
 | Readiness            | Both rules: member added after confirm, member reopened, red gate, unreadable member, empty, closed, closed as not planned, reopened, unknown id, conflicted file, cycle through a member, provisional member, more than 256 members; order-independence                                                                         |
 | Scheduler            | Effective due from ticket only, milestone only, both (earlier wins), closed milestone ignored; the same instant from two machines with different device zones                                                                                                                                                                    |
 | Browser (Playwright) | Milestones view and inspector; New Milestone…, Edit…, Close and Reopen; Set Milestone… and clear, both ways (control to state, state to control); Time Zone select; roll-up updates on a change event without polling; disabled controls on a source without the capability; 1440, 1100 and 390 px in both color schemes; WebKit |
-| Visual QA            | docs/manual-test-plan.md rows for the view, inspector, Info section and Time Zone setting                                                                                                                                                                                                                                        |
+| Visual QA            | docs/manual-test-plan.md rows for the view, inspector, Timeline milestone section and Time Zone setting                                                                                                                                                                                                                          |
 
 ## 38.11 Implementation split
 
@@ -576,7 +578,7 @@ Filed after sign-off; each ticket is a follow-up of HS2-8T71YW and names the app
 | 2   | HS2-SZF152 | Project time zone: shared `time_zone` key, validation, deadline-instant helper, Project Settings → General select                                                                                                                                               | —                      |
 | 3   | HS2-A820C1 | Git model, index, roll-up and surfaces: ticket `milestone` and `due_on`, capabilities, index columns, `milestone_rollup`, CLI, MCP and HTTP per §38.6 (shipped)                                                                                                 | HS2-9PYNCN, HS2-SZF152 |
 | 4   | HS2-NSVKGE | Milestones view and inspector, New/Edit/Close/Reopen/Delete dialogs, Move Open Tickets to…, /ux-demo states (shipped)                                                                                                                                           | HS2-A820C1             |
-| 5   | HS2-Y9V4NB | Ticket Info tab Milestone section and Due row, composer, bulk edit, context-menu Set Milestone…                                                                                                                                                                 | HS2-A820C1             |
+| 5   | HS2-Y9V4NB | Ticket Timeline Milestone section and Due row, composer, bulk edit, context-menu Set Milestone… (shipped)                                                                                                                                                       | HS2-A820C1             |
 | 6   | HS2-2CR7H3 | Milestone prerequisite with both rules                                                                                                                                                                                                                          | HS2-A820C1, HS2-9PYNCN |
 | 7   | HS2-QY5YRN | Due dates into scheduler work                                                                                                                                                                                                                                   | HS2-A820C1, HS2-SZF152 |
 | 8   | HS2-6BKPP6 | `hs-milestone:<id>` labels and ticket due dates on GitHub, GitLab and Jira, with live tests; shares label plumbing with HS2-PQ4A2C                                                                                                                              | HS2-A820C1             |
