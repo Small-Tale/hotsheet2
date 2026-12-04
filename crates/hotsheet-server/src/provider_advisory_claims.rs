@@ -276,7 +276,9 @@ pub fn replay_pending_once(
                 {
                     ClaimReplayState::Confirmed
                 }
-                Ok(_) | Err(ProviderError::Conflict { .. }) => ClaimReplayState::NeedsAttention,
+                Ok(_) | Err(ProviderError::Conflict { .. } | ProviderError::Unavailable { .. }) => {
+                    ClaimReplayState::NeedsAttention
+                }
                 Err(_) => continue,
             }
         };

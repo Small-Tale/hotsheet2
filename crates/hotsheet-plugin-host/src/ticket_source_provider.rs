@@ -422,9 +422,11 @@ impl RuntimeTicketProvider {
             code::DEADLINE_EXCEEDED => {
                 StoreError::Io(io::Error::new(ErrorKind::TimedOut, error.message)).into()
             }
-            code::UNAVAILABLE => {
-                StoreError::Io(io::Error::new(ErrorKind::NotConnected, error.message)).into()
-            }
+            code::UNAVAILABLE => ProviderError::Unavailable {
+                connection_id,
+                message: error.message,
+                retry_after_seconds: error.retry_after_seconds,
+            },
             code::INVALID_ARGUMENT => {
                 StoreError::Io(io::Error::new(ErrorKind::InvalidInput, error.message)).into()
             }

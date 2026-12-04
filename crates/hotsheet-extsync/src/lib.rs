@@ -11,6 +11,7 @@ pub mod github_device;
 mod github_pagination;
 pub mod github_webhook_setup;
 pub mod gitlab;
+mod http_failure;
 pub mod jira;
 mod native_id;
 pub mod plugin_dispatch;

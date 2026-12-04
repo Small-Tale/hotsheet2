@@ -72,6 +72,7 @@ pub(super) fn op_error(error: ProviderError) -> OrchestrationError {
         ProviderError::Authentication { .. } => E::Unauthorized,
         ProviderError::Conflict { .. } => E::Conflict,
         ProviderError::RateLimited { .. } => E::RateLimited,
+        ProviderError::Unavailable { .. } => E::Failed,
         ProviderError::Disabled { .. } => E::Disabled,
         ProviderError::InvalidNativeId { .. } | ProviderError::Endpoint(_) => E::Invalid,
         ProviderError::Store(error) if error.is_io_kind(std::io::ErrorKind::NotFound) => {

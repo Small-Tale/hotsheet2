@@ -347,11 +347,11 @@ reconciliation, emits a replayable `advisory_claim_changed` event (HS2-WHW46N).
 Its `store`, `id`, and `slug` identify the checkout, connection, and native ticket;
 the payload contains no worker or provider text. An already open notice for that
 qualified ticket re-reads once, and stream reconnect rechecks the selected notice
-without fixed polling. Failed remote
-reads clear the displayed projection and present automatic handoff as unsafe.
-The current provider route returns a generic conflict for both transport and
-malformed-marker failures, so the web cannot safely offer offline provisional
-admission after a failed read; HS2-315TEM will add a typed distinction.
+without fixed polling. Failed remote reads clear the displayed projection and present
+automatic handoff as unsafe. Provider transport failures and upstream 5xx responses
+return a typed `provider_unavailable` 503, while malformed or conflicting remote
+metadata remains a 409. The web still keeps provisional admission fail-closed until
+HS2-315TEM adds the explicit transport-unavailable action and replay flow.
 
 The host owns multi-provider routing, aggregation, normalized validation,
 server/API/MCP presentation, caching, credential resolution, and capability-aware
@@ -418,7 +418,12 @@ token with the ticket read under the store's ticket transaction, so of two write
 holding the same token exactly one succeeds and the other gets that conflict
 (HS2-W3JD5K). The GitHub, GitLab and Jira adapters compare it with a fresh read just
 before an unconditional write, which leaves a short window for a remote edit. Rate
-limits, auth failures, and unsupported transitions remain distinguishable errors.
+limits, auth failures, temporary unavailability, and unsupported transitions remain
+distinguishable errors. GitHub, GitLab, and Jira share one HTTP failure classifier:
+404 and 410 are not found, provider-specific 403 rules distinguish authentication from
+rate limiting, 429 is rate limited, and 5xx or a transport failure is unavailable.
+Malformed JSON remains a conflict because retrying cannot make damaged provider data safe
+(HS2-2YAM7F).
 Offline writes are allowed only for providers that can durably queue and safely
 replay idempotent mutations; otherwise external tickets are read-only while offline.
 

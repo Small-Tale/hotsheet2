@@ -2,7 +2,7 @@ use hotsheet_sync::LockExt;
 use hotsheet_sync::secret::{RedactedHeaders, SecretString};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -22,6 +22,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc2822;
 
 use crate::github_attachments::{self, AttachmentMarker, GitHubAttachmentRepository};
+use crate::http_failure::{self, ProviderHttpPolicy};
 use crate::note_trailer;
 use hotsheet_ticketing::wire::ApiAttachment;
 
@@ -559,23 +560,16 @@ impl GitHubProvider {
         let response = self
             .transport
             .request(method, url, &headers, body)
-            .map_err(|message| ProviderError::Conflict {
-                ticket: self.config.connection_id.clone(),
-                message,
-            })?;
-        let rate_limited = response.status == 429
-            || (response.status == 403
-                && (response
-                    .headers
-                    .get("x-ratelimit-remaining")
-                    .map(String::as_str)
-                    == Some("0")
-                    || response.headers.contains_key("retry-after")
-                    || github_message(&response.body)
-                        .to_ascii_lowercase()
-                        .contains("rate limit")));
-        match response.status {
-            200..=299 => {
+            .map_err(|message| http_failure::unavailable(&self.config.connection_id, message))?;
+        let response_status = response.status;
+        let response_has_sso = response.headers.contains_key("x-github-sso");
+        match http_failure::classify_status(
+            ProviderHttpPolicy::GitHub,
+            &self.config.connection_id,
+            url,
+            response,
+        ) {
+            Ok(response) => {
                 if method != "GET" && !url.ends_with("/graphql") {
                     if let Some(cache) = &self.issues_cache {
                         {
@@ -586,72 +580,41 @@ impl GitHubProvider {
                 }
                 Ok(response)
             }
-            401 | 403 if !rate_limited => {
-                let message = github_message(&response.body);
-                let message = if response.headers.contains_key("x-github-sso") {
+            Err(ProviderError::RateLimited {
+                retry_after_seconds,
+                ..
+            }) => {
+                if let Some(cooldown) = &self.rate_limited_until {
+                    let mut until = cooldown.lock_or_recover();
+                    *until = Some(
+                        Instant::now()
+                            + Duration::from_secs(retry_after_seconds.unwrap_or(60).max(1)),
+                    );
+                }
+                Err(ProviderError::RateLimited {
+                    connection_id: self.config.connection_id.clone(),
+                    retry_after_seconds,
+                })
+            }
+            Err(ProviderError::Authentication {
+                connection_id,
+                message,
+            }) => {
+                let message = if response_has_sso {
                     format!(
                         "{message}; authorize Hot Sheet for your SAML organization and try again"
                     )
-                } else if response.status == 401 {
+                } else if response_status == 401 {
                     format!("{message}; sign in with GitHub again")
                 } else {
                     message
                 };
                 Err(ProviderError::Authentication {
-                    connection_id: self.config.connection_id.clone(),
+                    connection_id,
                     message,
                 })
             }
-            403 | 429 if rate_limited => {
-                let seconds = response
-                    .headers
-                    .get("retry-after")
-                    .and_then(|value| value.parse::<u64>().ok())
-                    .or_else(|| {
-                        response
-                            .headers
-                            .get("x-ratelimit-reset")
-                            .and_then(|value| value.parse::<u64>().ok())
-                            .map(|reset| {
-                                reset
-                                    .saturating_sub(
-                                        SystemTime::now()
-                                            .duration_since(UNIX_EPOCH)
-                                            .unwrap_or_default()
-                                            .as_secs(),
-                                    )
-                                    .max(1)
-                            })
-                    })
-                    .unwrap_or(60);
-                if let Some(cooldown) = &self.rate_limited_until {
-                    {
-                        let mut until = cooldown.lock_or_recover();
-                        *until = Some(Instant::now() + Duration::from_secs(seconds));
-                    }
-                }
-                Err(ProviderError::RateLimited {
-                    connection_id: self.config.connection_id.clone(),
-                    retry_after_seconds: Some(seconds),
-                })
-            }
-            // GitHub answers 410 Gone for an issue that was deleted (GH-5).
-            404 | 410 => Err(ProviderError::NotFound {
-                connection_id: self.config.connection_id.clone(),
-                native_id: url.rsplit('/').next().unwrap_or(url).into(),
-            }),
-            409 | 412 | 422 => Err(ProviderError::Conflict {
-                ticket: url.into(),
-                message: github_message(&response.body),
-            }),
-            _ => Err(ProviderError::Conflict {
-                ticket: url.into(),
-                message: format!(
-                    "GitHub returned {}: {}",
-                    response.status,
-                    github_message(&response.body)
-                ),
-            }),
+            Err(error) => Err(error),
         }
     }
 
@@ -2807,6 +2770,20 @@ mod tests {
         let mut config = GitHubConfig::new("github-main", "acme/widgets", "test-token");
         config.api_base = "https://api.test".into();
         GitHubProvider::new(config, transport)
+    }
+
+    #[test]
+    fn hs2_2yam7f_malformed_github_json_remains_a_conflict() {
+        let transport = FakeTransport::with(vec![HttpResponse {
+            status: 200,
+            headers: HashMap::new(),
+            body: "not-json".into(),
+        }]);
+        assert!(matches!(
+            provider(transport).issue("42"),
+            Err(ProviderError::Conflict { message, .. })
+                if message.starts_with("invalid GitHub response:")
+        ));
     }
 
     #[test]

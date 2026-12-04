@@ -620,6 +620,7 @@ fn hs2_dbkm89_rate_limits_and_server_errors_fail_instead_of_claiming_an_outcome(
     ));
     *fake.access.lock().unwrap() = DeleteAccess::ServerError;
     let error = gitlab.purge_trashed("4").unwrap_err();
+    assert!(matches!(&error, ProviderError::Unavailable { .. }));
     assert!(error.to_string().contains("500"), "{error}");
     assert!(fake.exists(4));
 }

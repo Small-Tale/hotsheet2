@@ -14,6 +14,7 @@ use hotsheet_ticketing::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::http_failure::{self, ProviderHttpPolicy};
 use crate::note_trailer;
 
 mod attachments;
@@ -127,48 +128,17 @@ impl GitLabProvider {
         ];
         self.transport
             .request(method, url, &headers, body)
-            .map_err(|message| ProviderError::Conflict {
-                ticket: self.config.connection_id.clone(),
-                message,
-            })
+            .map_err(|message| http_failure::unavailable(&self.config.connection_id, message))
     }
 
     /// Map a GitLab status to a typed provider error (shared by JSON and binary requests).
     fn checked(&self, url: &str, response: HttpResponse) -> Result<HttpResponse, ProviderError> {
-        match response.status {
-            200..=299 => Ok(response),
-            401 => Err(ProviderError::Authentication {
-                connection_id: self.config.connection_id.clone(),
-                message: response_message(&response.body),
-            }),
-            403 if rate_limited(&response) => Err(ProviderError::RateLimited {
-                connection_id: self.config.connection_id.clone(),
-                retry_after_seconds: response
-                    .headers
-                    .get("retry-after")
-                    .and_then(|value| value.parse().ok()),
-            }),
-            403 => Err(ProviderError::Authentication {
-                connection_id: self.config.connection_id.clone(),
-                message: response_message(&response.body),
-            }),
-            429 => Err(ProviderError::RateLimited {
-                connection_id: self.config.connection_id.clone(),
-                retry_after_seconds: response
-                    .headers
-                    .get("retry-after")
-                    .and_then(|value| value.parse().ok()),
-            }),
-            // A deleted issue answers 404; 410 Gone is treated the same (HS2-DBKM89).
-            404 | 410 => Err(ProviderError::NotFound {
-                connection_id: self.config.connection_id.clone(),
-                native_id: url.rsplit('/').next().unwrap_or(url).into(),
-            }),
-            _ => Err(ProviderError::Conflict {
-                ticket: url.into(),
-                message: response_message(&response.body),
-            }),
-        }
+        http_failure::classify_status(
+            ProviderHttpPolicy::GitLab,
+            &self.config.connection_id,
+            url,
+            response,
+        )
     }
 
     fn json<T: for<'de> Deserialize<'de>>(
@@ -1143,21 +1113,12 @@ fn encode_path(value: &str) -> String {
         .collect()
 }
 
-/// GitLab's rate limiter answers 403 with `Retry-After` or `RateLimit-Remaining: 0`; any
-/// other 403 is a refusal.
 fn rate_limited(response: &HttpResponse) -> bool {
     response.headers.contains_key("retry-after")
         || response
             .headers
             .get("ratelimit-remaining")
             .is_some_and(|value| value == "0")
-}
-
-fn response_message(body: &str) -> String {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|value| value.get("message")?.as_str().map(str::to_string))
-        .unwrap_or_else(|| body.into())
 }
 
 fn parse_priority(value: &str) -> Option<Priority> {
@@ -1405,6 +1366,26 @@ mod tests {
         assert!(ticket.notes[0].feedback_request);
         assert_eq!(ticket.notes[0].text, "Which one?");
         assert_eq!(ticket.notes[1].actor, None);
+    }
+
+    #[test]
+    fn hs2_2yam7f_malformed_gitlab_json_remains_a_conflict() {
+        let fake = Arc::new(Fake {
+            responses: Mutex::new(
+                vec![HttpResponse {
+                    status: 200,
+                    headers: HashMap::new(),
+                    body: "not-json".into(),
+                }]
+                .into(),
+            ),
+            requests: Mutex::new(Vec::new()),
+        });
+        assert!(matches!(
+            provider(fake).issue("42"),
+            Err(ProviderError::Conflict { message, .. })
+                if message.starts_with("invalid GitLab response:")
+        ));
     }
 
     /// HS2-5YNASC: a scored note is written as a `Confidence: NN%` trailer, read back into

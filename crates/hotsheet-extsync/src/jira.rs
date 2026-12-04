@@ -21,6 +21,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::http_failure::{self, ProviderHttpPolicy};
 use crate::note_trailer;
 
 mod attachments;
@@ -154,36 +155,17 @@ impl JiraProvider {
         ];
         self.transport
             .request(method, url, &headers, body)
-            .map_err(|message| ProviderError::Conflict {
-                ticket: self.config.connection_id.clone(),
-                message,
-            })
+            .map_err(|message| http_failure::unavailable(&self.config.connection_id, message))
     }
 
     /// Map a Jira status to a typed provider error (shared by JSON and binary requests).
     fn checked(&self, url: &str, response: HttpResponse) -> Result<HttpResponse, ProviderError> {
-        match response.status {
-            200..=299 => Ok(response),
-            401 | 403 => Err(ProviderError::Authentication {
-                connection_id: self.config.connection_id.clone(),
-                message: response_message(&response.body),
-            }),
-            429 => Err(ProviderError::RateLimited {
-                connection_id: self.config.connection_id.clone(),
-                retry_after_seconds: response
-                    .headers
-                    .get("retry-after")
-                    .and_then(|value| value.parse().ok()),
-            }),
-            404 => Err(ProviderError::NotFound {
-                connection_id: self.config.connection_id.clone(),
-                native_id: url.rsplit('/').next().unwrap_or(url).into(),
-            }),
-            _ => Err(ProviderError::Conflict {
-                ticket: url.into(),
-                message: response_message(&response.body),
-            }),
-        }
+        http_failure::classify_status(
+            ProviderHttpPolicy::Jira,
+            &self.config.connection_id,
+            url,
+            response,
+        )
     }
 
     fn json<T: for<'de> Deserialize<'de>>(
@@ -1779,6 +1761,26 @@ mod tests {
             },
             fake,
         )
+    }
+
+    #[test]
+    fn hs2_2yam7f_malformed_jira_json_remains_a_conflict() {
+        let fake = Arc::new(Fake {
+            responses: Mutex::new(
+                vec![HttpResponse {
+                    status: 200,
+                    headers: HashMap::new(),
+                    body: "not-json".into(),
+                }]
+                .into(),
+            ),
+            requests: Mutex::new(Vec::new()),
+        });
+        assert!(matches!(
+            provider(fake).issue("ENG-1"),
+            Err(ProviderError::Conflict { message, .. })
+                if message.starts_with("invalid Jira response:")
+        ));
     }
 
     fn claim_event(worker: &str, op: &str, kind: AdvisoryClaimEventKind) -> AdvisoryClaimEvent {
