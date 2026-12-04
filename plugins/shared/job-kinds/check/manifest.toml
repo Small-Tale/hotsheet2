@@ -1,0 +1,10 @@
+id = "check"
+display_name = "Repository checks"
+family = "owned"
+parser = "progress-v1"
+job_key = "check.sh"
+
+[capabilities]
+cancel = true
+retry = true
+open_url = false

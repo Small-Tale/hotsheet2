@@ -9,8 +9,8 @@ invalidations (HS2-WPFWS8, §33.14), and MCP reporting/inspection (HS2-B2PAVJ,
 §33.15), and capability-aware CLI retry (HS2-TF6AZT, §33.13). List/Started Job
 summaries (HS2-JR20NM) and linked ticket indicators/header links (HS2-4VK4BN)
 and Workers System columns (HS2-3Y8HQF) are implemented in the web client (§33.5).
-Specialized producers, result summaries,
-notifications remain design only and
+Test-runner specializations are implemented (HS2-YD292M, §33.16). Project-command
+integration, result summaries and notifications remain design only and
 are tracked by the tickets in §33.6
 (design: HS2-M78N64, from HS2-46YX92 annotation #1).
 
@@ -970,3 +970,61 @@ revocation and browser CSRF checks. It and serverless MCP share the same reporti
 workflow. CLI and MCP use the same atomic store operations and private control
 format. These tools report work; they do not add a second CI monitor or launch a
 specialized test runner.
+
+## 33.16 Test-runner Job kinds (HS2-YD292M)
+
+`job run --kind check|nextest|vitest|playwright` keeps the owned command's process
+tree, cancellation, bounded feed and optional `--retryable` recipe. Bundled data
+manifests in `plugins/shared/job-kinds/<kind>/manifest.toml` declare the owned family,
+versioned parser, job-key prefix and capabilities. Unknown kinds refuse before
+launch; manifests cannot introduce executable plugin code. Retry retains the kind
+and key but starts a fresh parser and producer. Ordinary `job run` is unchanged.
+
+The version-one progress reporter emits one `HOTSHEET_JOB_V1` JSON snapshot per
+suite change. Suite ids are stable hashes, sequence numbers reject duplicate/late
+snapshots, and suite labels show pass/fail/skip counts. Counts are bounded at one
+million, with at most 512 suites and 65,536 nextest case identities. Valid protocol
+records become steps and aggregate latest counts; unrelated or malformed output
+remains in the bounded feed. Reporters never copy raw diagnostics into metadata.
+An actual process exit or cancellation determines the Job outcome; missing
+reporter completion events do not fabricate completed steps.
+
+From a checkout with a rebuilt CLI, `scripts/check.sh --job` applies the same gate
+options and policy as an ordinary invocation, then launches one owned Job. The
+key is `check.sh@<hash>` of the ordered selected check identities, independent of
+the tree, ticket and timing values. The child must reproduce that plan key before
+running checks. Planned checks appear immediately; reused and successful checks
+complete, failed checks fail, and budget-deferred checks are skipped. Receipt
+timing estimates supply ETA only when every selected check has an estimate;
+otherwise the Job core's comparable-run history may provide it. This does not
+change receipt validity or turn deferred CI work into passed tests. `HOTSHEET_CLI`
+may select the CLI; otherwise the checkout's debug binary or PATH is used.
+
+For the JavaScript runners, select the matching reporter explicitly (paths below
+are relative to `clients/web`):
+
+```sh
+hotsheet-cli job run --kind vitest --title 'Unit tests' -- \
+  npx vitest run --reporter=../../scripts/job-vitest-reporter.mjs
+hotsheet-cli job run --kind playwright --title 'Browser tests' -- \
+  npx playwright test --reporter=../../scripts/job-playwright-reporter.mjs
+```
+
+Vitest module snapshots use its public reporter callbacks. Playwright groups cases
+by project/file; retry results replace earlier attempts and unobserved cases do not
+pass. Both reporters emit bounded records without a subprocess per test.
+
+Nextest uses its experimental version-pinned JSON-plus stream:
+
+```sh
+NEXTEST_EXPERIMENTAL_LIBTEST_JSON=1 hotsheet-cli job run \
+  --kind nextest --title 'Rust tests' -- cargo nextest run \
+  --message-format libtest-json-plus --message-format-version 0.1
+```
+
+The adapter deduplicates case identities rather than summing repeated suite
+summaries. Repeated suite starts retain progress; terminal case updates replace
+prior attempts. A process exit finalizes the observed suites. Native runner
+format changes require an adapter update; unsupported or malformed lines stay
+ordinary feed, with no invented progress. See the upstream
+[nextest JSON format contract](https://nexte.st/docs/machine-readable/libtest-json/).

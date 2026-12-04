@@ -267,8 +267,9 @@ watches (HS2-TF6AZT), idle hosting-side liveness/loss/retention deadlines
 event-driven expandable Jobs above List tickets and Started-column tickets
 (HS2-JR20NM), and qualified linked Job indicators and ticket-header links into shared
 scrolling Job details (HS2-4VK4BN), plus one named Workers System column per mounted host (HS2-3Y8HQF).
-Specialized producers,
-ticket result summaries and notifications remain follow-ups.
+Owned test-runner kinds, bounded nextest/Vitest/Playwright progress and explicit
+check.sh Job plan/ETA reporting are implemented (HS2-YD292M). Project-command
+integration, ticket result summaries and notifications remain follow-ups.
 
 **Development strategies:** [34-development-strategies.md](34-development-strategies.md)
 defines the versioned shared project policy and the Ticket Assured, Steady Main,

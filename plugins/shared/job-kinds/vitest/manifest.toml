@@ -1,0 +1,10 @@
+id = "vitest"
+display_name = "Vitest"
+family = "owned"
+parser = "progress-v1"
+job_key = "vitest"
+
+[capabilities]
+cancel = true
+retry = true
+open_url = false

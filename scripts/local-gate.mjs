@@ -47,6 +47,7 @@ import {
   summarizeTimings,
 } from './gate-timings.mjs';
 import { verifyInstalledDependencies } from './installed-dependencies.mjs';
+import { gateJobProgress, launchGateJob } from './job-gate-progress.mjs';
 
 // HS2-XTQHPK: every stage the gate runs (cargo, node tests, Vitest, Playwright, tooling) and
 // every binary those stages spawn inherits this, so no gate run can reach the developer's
@@ -1051,7 +1052,12 @@ export function runGate(options = {}) {
     env = withoutGitRepositoryEnv(process.env),
     // Test seam: the clock the best-effort budget is measured on (HS2-ZGS7JP).
     clock = Date.now,
+    job = false,
+    jobArgs = [],
+    jobPlanKey,
+    jobWrite,
   } = options;
+  if (job && (verify || inspect || jobPlanKey)) throw new Error('--job cannot inspect, verify or nest a Job.');
   if (smoke && testPlan) throw new Error('--smoke cannot be combined with --test-plan.');
   // HS2-JRCAGB: another worktree can record estimates during this run. Revalidate the
   // actual test inputs against the original selection, then read fresh estimates next time.
@@ -1156,6 +1162,10 @@ export function runGate(options = {}) {
       'Local gate evidence requires a clean checkout; preserve local edits and verify the committed tree in a clean worktree.',
     );
   }
+  if (job) {
+    return launchGateJob(repo, before.checks, jobArgs, { env });
+  }
+  const progress = jobPlanKey ? gateJobProgress(before.checks, jobPlanKey, jobWrite) : null;
   try {
     cargoOutputs?.assertOwned(before.checks, { initialize: !verify });
   } catch (error) {
@@ -1188,6 +1198,7 @@ export function runGate(options = {}) {
   // a new run on the same inputs spends a fresh budget on what it deferred, reusing passed stages.
   const runtimeDeferredBefore = existing?.bestEffort?.runtimeDeferred ?? [];
   if (existing?.key === before.key && existing.tree === before.tree && (verify || !runtimeDeferredBefore.length)) {
+    for (const stage of before.checks) progress?.report(stage, 'succeeded');
     attempt.endedAt = Date.now();
     attempt.checks = selectedChecks.map((id) => ({ id, outcome: 'reused' }));
     remember();
@@ -1216,10 +1227,12 @@ export function runGate(options = {}) {
     ) {
       // HS2-ZGS7JP: the best-effort budget is spent; an unstarted stage is deferred to CI, not failed.
       runtimeDeferred.push(stage);
+      progress?.report(stage, 'skipped');
       attempt.checks.push({ id: observationStageKey(stage), outcome: 'skip', category: 'best-effort-deferred' });
       continue;
     }
     if (recorded?.key === stage.key) {
+      progress?.report(stage, 'succeeded');
       results.push({ command: stage.command, reused: true });
       flaky.push(...(recorded.flaky ?? []));
       attempt.checks.push({ id: observationStageKey(stage), outcome: 'reused' });
@@ -1245,6 +1258,7 @@ export function runGate(options = {}) {
       rmSync(report.transcriptPath, { force: true });
     }
     const started = Date.now();
+    progress?.report(stage, 'active');
     const check = { id: observationStageKey(stage), outcome: 'interrupted', startedAt: started };
     attempt.checks.push(check);
     remember();
@@ -1335,6 +1349,7 @@ export function runGate(options = {}) {
         );
       } else rmSync(partialPath, { force: true });
     }
+    progress?.report(stage, outcome.signal ? 'cancelled' : result.status === 0 ? 'succeeded' : 'failed');
     if (result.status !== 0) {
       log(`Local gate failed after ${Date.now() - gateStarted}ms; budget ${budgetLabel}. No receipt recorded.`);
       const notice = sandboxFailureNotice(env);
@@ -1477,6 +1492,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       '--ticket',
       '--smoke',
       '--test-plan',
+      '--job',
+      '--job-plan-key',
     ]);
     for (let i = 0; i < args.length; i += 1) {
       if (!allowed.has(args[i])) throw new Error(`Unknown argument: ${args[i]}`);
@@ -1490,6 +1507,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
           '--propose-stage',
           '--ticket',
           '--test-plan',
+          '--job-plan-key',
         ].includes(args[i]) &&
         !args[++i]
       )
@@ -1500,6 +1518,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(JSON.stringify({ ...inspectTimings(root), observations: inspectObservations(root) }, null, 2));
     } else {
       process.exitCode = runGate({
+        job: args.includes('--job'),
+        jobArgs: args,
+        jobPlanKey: args.includes('--job-plan-key') ? args[args.indexOf('--job-plan-key') + 1] : undefined,
         inspect: args.includes('--plan'),
         full: args.includes('--full'),
         verify: args.includes('--verify-receipt'),

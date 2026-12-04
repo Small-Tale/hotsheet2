@@ -52,8 +52,24 @@ import {
   platformCfgRanges,
 } from './platform-cfg.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { gateJobKey } from './job-gate-progress.mjs';
 
 const fullScript = readFileSync(new URL('./check-full.sh', import.meta.url), 'utf8');
+test('HS2-YD292M real gate transitions report planned checks and receipt reuse', (t) => {
+  const f = fixture(t);
+  const profile = ciFirstProfile(10);
+  const options = { ...f.options, profile };
+  const prepared = prepare(f.repo, undefined, false, f.options.versions, { profile, cargoOutputs: null });
+  const rows = [];
+  const job = { jobPlanKey: gateJobKey(prepared.checks), jobWrite: (line) => rows.push(JSON.parse(line.slice('HOTSHEET_JOB_V1 '.length))) };
+  assert.equal(runGate({ ...options, ...job, runner: () => ({ status: 0 }) }), 0);
+  assert.equal(rows.filter((r) => r.status === 'pending').length, prepared.checks.length);
+  assert.equal(rows.filter((r) => r.status === 'succeeded').length, prepared.checks.length);
+  rows.length = 0;
+  assert.equal(runGate({ ...options, ...job, runner: () => assert.fail('exact receipt should reuse') }), 0);
+  assert.equal(rows.filter((r) => r.status === 'succeeded').length, prepared.checks.length);
+  assert.throws(() => runGate({ ...options, ...job, jobPlanKey: 'changed', runner: () => assert.fail('changed plan executed') }), /plan changed/);
+});
 test('HS2-RS0FFT tool versions exclude changing login-shell session messages', () => {
   assert.equal(parseToolVersion('rustc --version', 'Restored session: synthetic time\nrustc 1.97.0\n'), 'rustc 1.97.0');
   assert.equal(parseToolVersion('node --version', 'Restored session: another time\nv22.23.2\n'), 'v22.23.2');
@@ -2353,7 +2369,11 @@ test('HS2-5340N1 an unprovable failure or changed inputs rerun the whole suite s
     if (body) writeFileSync(reportPath, body);
     return { status, signal };
   };
-  const options = { ...f.options, runner, reportFor };
+  const progressRows = [];
+  const options = { ...f.options, runner, reportFor,
+    jobPlanKey: gateJobKey(prepare(f.repo, undefined, false, f.options.versions).checks),
+    jobWrite: (line) => progressRows.push(JSON.parse(line.slice('HOTSHEET_JOB_V1 '.length))),
+  };
   const whole = (command) => command.startsWith("npx playwright test 'tests/contracts.spec.ts'");
 
   for (const [reason, outcome] of [
@@ -2370,6 +2390,10 @@ test('HS2-5340N1 an unprovable failure or changed inputs rerun the whole suite s
 
   next = { status: 1, body: failing };
   assert.equal(runGate(options), 1);
+  // HS2-YD292M: a zero exit without the required narrowed report is still a failed check.
+  next = { status: 0 };
+  assert.equal(runGate(options), 1);
+  assert.equal(progressRows.at(-1).status, 'failed');
   f.put('clients/web/src/example.ts', 'export const value = 4;\n');
   f.git('commit', '--quiet', '-am', 'changed inputs');
   next = { status: 0, body: failing.replace('"unexpected"', '"expected"').replace('"failed"', '"passed"') };

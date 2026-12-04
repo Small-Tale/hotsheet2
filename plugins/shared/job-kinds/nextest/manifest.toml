@@ -1,0 +1,10 @@
+id = "nextest"
+display_name = "Cargo nextest"
+family = "owned"
+parser = "nextest-json-plus-0.1"
+job_key = "nextest"
+
+[capabilities]
+cancel = true
+retry = true
+open_url = false

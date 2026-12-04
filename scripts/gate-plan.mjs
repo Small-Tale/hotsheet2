@@ -73,6 +73,7 @@ export const ROOT_TOOLING_TESTS = [
   'gate-case-rerun',
   'gate-ticket-profile',
   'local-gate',
+  'job-progress',
   'installed-dependencies',
   'git-hooks',
   'windows-crt-directives',
