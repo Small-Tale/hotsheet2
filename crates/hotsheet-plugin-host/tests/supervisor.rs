@@ -283,11 +283,16 @@ fn hs2_xy0vtn_the_plugin_sees_only_allowlisted_environment() {
         .expect("environment");
     assert!(env.names.contains(&"HOTSHEET_PLUGIN_ID".to_string()));
     assert!(env.names.contains(&"HOTSHEET_PLUGIN_DATA_DIR".to_string()));
+    assert!(
+        env.names
+            .contains(&"HOTSHEET_PROVIDER_RATE_LIMIT_HOME".to_string())
+    );
     for name in &env.names {
         assert!(
             ALLOWED_ENV.contains(&name.as_str())
                 || name.starts_with("LC_")
-                || name.starts_with("HOTSHEET_PLUGIN_"),
+                || name.starts_with("HOTSHEET_PLUGIN_")
+                || name == "HOTSHEET_PROVIDER_RATE_LIMIT_HOME",
             "{name} leaked into the plugin"
         );
     }

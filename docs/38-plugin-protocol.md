@@ -198,7 +198,9 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
   - the working directory is the plugin's data directory;
   - the environment is cleared except for an allowlist: `PATH`, `HOME`, `USER`,
     `LANG`/`LC_*`, `TMPDIR`, proxy variables, `SSL_CERT_*`, and the
-    `HOTSHEET_PLUGIN_DATA_DIR` variable;
+    `HOTSHEET_PLUGIN_DATA_DIR` variable, plus the host-owned
+    `HOTSHEET_PROVIDER_RATE_LIMIT_HOME` path used only by first-party GitHub cooldowns
+    (HS2-4EHXXD);
   - on Windows the process is placed in a Job Object, and on Unix in its own
     process group.
 - **One process per plugin per host process.** The CLI and server each run their own
@@ -206,9 +208,10 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
   - Every ticket-source call names its `connection_id`.
   - Connection settings and credentials are sent by `ticket_source.Configure` before
     first use, and again after a change or credential rotation.
-  - Plugins keep state only in `HOTSHEET_PLUGIN_DATA_DIR`
+  - Plugins keep their own state only in `HOTSHEET_PLUGIN_DATA_DIR`
     (`${HOTSHEET_HOME}/plugin-data/<id>/`) and must tolerate concurrent instances
-    there, using file locks.
+    there, using file locks. The first-party GitHub adapter's host/token cooldown is
+    machine-owned shared state at the explicit rate-limit home above, not plugin-owned state.
 - **Idle exit.** A plugin with no in-flight work and no open stream for 10 minutes is
   shut down. The host checks idleness on events, not on a polling timer.
 - **Shutdown.** Shutdown is ordered:

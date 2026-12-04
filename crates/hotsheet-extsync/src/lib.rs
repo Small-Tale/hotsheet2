@@ -9,6 +9,7 @@ pub mod github_attachments;
 pub mod github_credential;
 pub mod github_device;
 mod github_pagination;
+pub mod github_rate_limit;
 pub mod github_webhook_setup;
 pub mod gitlab;
 mod http_failure;

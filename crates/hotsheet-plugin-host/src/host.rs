@@ -644,6 +644,10 @@ impl PluginHost {
             .collect();
         env.push(("HOTSHEET_PLUGIN_ID".into(), slot.id.clone().into()));
         env.push(("HOTSHEET_PLUGIN_DATA_DIR".into(), data_dir.clone().into()));
+        env.push((
+            "HOTSHEET_PROVIDER_RATE_LIMIT_HOME".into(),
+            self.config.home.clone().into_os_string(),
+        ));
         let hello = v1::Hello {
             protocol_versions: vec![PROTOCOL_VERSION],
             transports: self
