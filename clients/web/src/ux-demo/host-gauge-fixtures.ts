@@ -43,6 +43,7 @@ const gib = 1024 ** 3;
 
 export const hostGaugeDemoReadings: HostGaugeReadings = {
   hostName: 'Studio',
+  hasReport: true,
   cpu: { status: 'live', percent: 42, valueText: '42%' },
   memory: { status: 'live', percent: 66, valueText: '66%, 21 GB of 32 GB used' },
   cpuTrend: [24, 32, 17, 54, 42],
@@ -68,6 +69,7 @@ export const hostGaugeDemoReadings: HostGaugeReadings = {
 
 export const remoteHostGaugeDemoReadings: HostGaugeReadings = {
   hostName: 'Remote build machine',
+  hasReport: true,
   cpu: { status: 'stale' },
   memory: { status: 'unavailable' },
   cpuTrend: [],

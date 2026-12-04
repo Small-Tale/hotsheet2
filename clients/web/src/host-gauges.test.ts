@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { HostCpuFeedState } from './host-cpu-feed';
 import { hostGaugeReadings } from './host-gauges';
+import type { HostHardwareFrame } from './host-hardware-feed';
 import type { HostHealthResourceState } from './host-health-resource';
+import { demoHardwareFrame } from './ux-demo/host-gauge-fixtures';
 import { hostHealthFixture } from './ux-demo/host-health-fixtures';
 
 const now = Date.UTC(2026, 11, 1);
@@ -51,6 +53,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
   it('prefers fast CPU, uses physical memory and preserves recent history after a gap', () => {
     expect(hostGaugeReadings(health(16 * gib, 32 * gib), fastCpu(0, 2_000), 'Remote host', now)).toEqual({
       hostName: 'Studio',
+      hasReport: true,
       cpu: { status: 'live', percent: 0, valueText: '0%' },
       memory: { status: 'live', percent: 50, valueText: '50%, 16 GB of 32 GB used' },
       cpuCores: [0],
@@ -100,6 +103,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     const expired = hostGaugeReadings(health(gib, 16 * gib, now), undefined, 'This Computer', now);
     expect(expired).toEqual({
       hostName: 'Studio',
+      hasReport: true,
       cpu: { status: 'stale' },
       memory: { status: 'stale' },
       cpuTrend: [],
@@ -108,9 +112,40 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
     expect(noAmount.memory).toEqual({ status: 'unavailable' });
     expect(hostGaugeReadings(undefined, fastCpu(27, 15_000), 'Build server', now)).toEqual({
       hostName: 'Build server',
+      hasReport: true,
       cpu: { status: 'stale' },
       memory: { status: 'unavailable' },
       cpuTrend: [],
     });
+  });
+
+  it('HS2-4F4EBG distinguishes first-host reports from absent endpoints and sampler startup', () => {
+    const unsupported: HostHardwareFrame = {
+      seq: 0,
+      status: 'unsupported',
+      sampled_at: null,
+      interval_ms: 0,
+      readings: null,
+    };
+    const starting = { ...fastCpu(42, 0).frame, status: 'starting' as const, sampled_at: null, busy_percent: null };
+    const host = (
+      healthState: HostHealthResourceState | undefined,
+      cpu: HostCpuFeedState | undefined,
+      hardware?: HostHardwareFrame,
+    ) => hostGaugeReadings(healthState, cpu, 'Build server', now, hardware ? { frame: hardware } : undefined);
+
+    expect(host(undefined, undefined).hasReport).toBe(false);
+    expect(host({ loading: false, error: '404' }, { error: '404' }, unsupported)).toMatchObject({
+      hasReport: false,
+      cpu: { status: 'unavailable' },
+      memory: { status: 'unavailable' },
+    });
+    expect(host(undefined, { frame: starting }, { ...unsupported, status: 'starting' }).hasReport).toBe(false);
+    expect(host({ ...health(null, null, now), error: 'offline' }, undefined).hasReport).toBe(true);
+    expect(host(undefined, { ...fastCpu(42, 15_000), error: 'offline' }).hasReport).toBe(true);
+    expect(host(undefined, { frame: { ...starting, status: 'unavailable' } }).hasReport).toBe(true);
+    expect(host(undefined, undefined, demoHardwareFrame(now)).hasReport).toBe(true);
+    expect(host(undefined, undefined, { ...unsupported, status: 'unavailable' }).hasReport).toBe(true);
+    expect(host(undefined, undefined, unsupported).hasReport).toBe(false);
   });
 });

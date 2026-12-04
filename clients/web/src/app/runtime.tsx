@@ -265,7 +265,6 @@ import { projectHaltedSessions } from '../halted-sessions';
 import { createHostCpuFeed, createHostPollFeed } from '../host-cpu-feed';
 import { createHostDiskChoices } from '../host-disk-choices';
 import { hostGaugeReadings } from '../host-gauges';
-import { hostHardwareRows } from '../host-hardware-readings';
 import { createHostHealthResource } from '../host-health-resource';
 import { effectiveSearch, type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { beginInteractionTiming } from '../interaction-performance';
@@ -5432,15 +5431,13 @@ export async function startHotSheetWebClient() {
     const remote = isRemoteProjectId(current.id);
     const health = remote ? remoteHostHealth.reading(current.id) : hostHealth.state.value;
     const now = Math.max(liveClock.value, Date.now());
-    return {
-      ...hostGaugeReadings(
-        health,
-        sidebarCpu.reading(current.apiPath),
-        remote ? (current.remoteHost ?? 'Remote host') : 'This Computer',
-        now,
-      ),
-      hardware: hostHardwareRows(sidebarHardware.reading(current.apiPath), now),
-    };
+    return hostGaugeReadings(
+      health,
+      sidebarCpu.reading(current.apiPath),
+      remote ? (current.remoteHost ?? 'Remote host') : 'This Computer',
+      now,
+      sidebarHardware.reading(current.apiPath),
+    );
   };
   // The compact CI chip's `CI · 1:05` face moves each second (HS2-505PHC): a second render-only clock,
   // running only while the page and sidebar show, the section is compact, and the selected project's

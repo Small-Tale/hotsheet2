@@ -185,11 +185,13 @@ The original request on HS2-CT5EWR. Mocks: `m4-standby-all-clear-desktop`,
 
 ## 34.6 Project sidebar resources and Host Stats (HS2-NJE8DW)
 
-The project sidebar is a controlled Kerf `PagedView` with **Project** and **Host Stats** pages. The
-selected page is remembered per project and viewer. Host Stats is available only after the selected
-host has reported resource readings; otherwise Project remains the sole page. The approved design is
-recorded on HS2-J1N15C, including its final annotation: the host/update metadata shares the Resources
-header's left edge.
+The Project sidebar keeps its compact resource card while it waits for the selected host to report.
+In that state the Pane owns Project content scrolling and its pinned header and footer dividers
+(HS2-4F4EBG). A health snapshot, CPU sample, or hardware resource report enables a controlled Kerf
+`PagedView` with **Project** and **Host Stats** pages. A stale report or a host's explicit unavailable
+reading still enables both pages. The selected page is remembered per project and viewer and is
+restored when that host reports again. The approved design is recorded on HS2-J1N15C, including its
+final annotation: the host/update metadata shares the Resources header's left edge.
 
 - **Project page:** the completion chart is a passive summary. A combined CPU, GPU, RAM, and AI
   resource card follows it. CPU and GPU are 0–100% gauges; RAM is a vertical level; AI is a real

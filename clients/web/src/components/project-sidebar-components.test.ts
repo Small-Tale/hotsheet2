@@ -481,7 +481,7 @@ describe('ProjectSidebar component slice', () => {
     // (HS2-302C76): the content's m gap and block inset, the summary's inline inset, and the footer inset.
     expect(markup).toContain('<section class="kui-pane__content kui-content" aria-label="Project sidebar">');
     expect(markup).toMatch(
-      /aria-label="Project sidebar"><div id="project-sidebar-pages"[^>]*data-component="paged-view"[^>]*>[\s\S]*?<div class="kui-list" data-component="list"[^>]*data-control-insets="tb" style="--_kui-list-gap:var\(--kui-space-m\)">/,
+      /aria-label="Project sidebar"><div class="kui-list" data-component="list"[^>]*data-control-insets="tb" style="--_kui-list-gap:var\(--kui-space-m\)">/,
     );
     expect(markup).toMatch(/<footer class="kui-pane__footer"><div class="kui-list"[^>]*data-control-insets="trbl"/);
     const css = readFileSync(new URL('./project-sidebar.css', import.meta.url), 'utf8');
@@ -499,7 +499,7 @@ describe('ProjectSidebar component slice', () => {
     expect(css).not.toMatch(/\.project-sidebar \{/);
   });
 
-  it('offers the approved controlled Host Stats page only when host readings exist', () => {
+  it('HS2-4F4EBG keeps the Project Pane until an actual host report exists', () => {
     const common = {
       completedToday: 1,
       inProgress: 2,
@@ -518,8 +518,23 @@ describe('ProjectSidebar component slice', () => {
       upNextCount: 1,
       activeCount: 1,
     };
-    const withoutHost = String(ProjectSidebar(common));
-    expect(withoutHost).not.toContain('data-paged-view-page="host-stats"');
+    const withoutHost = String(
+      ProjectSidebar({
+        ...common,
+        page: 'host-stats',
+        live: {
+          host: {
+            hostName: 'Studio',
+            hasReport: false,
+            cpu: { status: 'unavailable' },
+            memory: { status: 'unavailable' },
+            cpuTrend: [],
+          },
+        },
+      }),
+    );
+    expect(withoutHost).not.toContain('data-component="paged-view"');
+    expect(withoutHost).toContain('data-host-resource-summary="compact"');
     const withHost = String(
       ProjectSidebar({
         ...common,
@@ -530,6 +545,7 @@ describe('ProjectSidebar component slice', () => {
           expanded: false,
           host: {
             hostName: 'Studio',
+            hasReport: true,
             cpu: { status: 'live', percent: 42, valueText: '42%' },
             memory: { status: 'live', percent: 66, valueText: '66%' },
             cpuTrend: [],

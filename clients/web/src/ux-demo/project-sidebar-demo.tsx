@@ -33,6 +33,7 @@ import { ProjectSummary } from '../components/project-summary';
 import { RepositorySummary } from '../components/repository-summary';
 import { SettingsNavigation } from '../components/settings-navigation';
 import { ViewNavigation, type ViewNavigationItem } from '../components/view-navigation';
+import { hostGaugeReadings } from '../host-gauges';
 import { wireInputDialogs } from '../input-dialog-interactions';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { loadLucideCatalog } from '../lucide-catalog';
@@ -57,6 +58,7 @@ export const projectSidebarSettings = {
   conversationDisabled: signal(false),
   /** Unread AI chat messages badged on the chat toggle (HS2-59CXAC). */
   conversationUnread: signal<'0' | '3' | '120'>('0'),
+  hostReported: signal(true),
   page: signal<ProjectSidebarPage>('project'),
   liveExpanded: signal(false),
 };
@@ -69,6 +71,7 @@ export function syncProjectSidebarSettingsControls(root: ParentNode): void {
     checked: {
       'conversation-open': projectSidebarSettings.conversationOpen.value,
       'conversation-disabled': projectSidebarSettings.conversationDisabled.value,
+      'host-reported': projectSidebarSettings.hostReported.value,
     },
   });
 }
@@ -76,6 +79,7 @@ export function resetProjectSidebarDemo(controlRoot?: ParentNode): void {
   projectSidebarSettings.conversationOpen.value = false;
   projectSidebarSettings.conversationDisabled.value = false;
   projectSidebarSettings.conversationUnread.value = '0';
+  projectSidebarSettings.hostReported.value = true;
   projectSidebarSettings.page.value = 'project';
   projectSidebarSettings.liveExpanded.value = false;
   if (controlRoot) syncProjectSidebarSettingsControls(controlRoot);
@@ -103,10 +107,12 @@ export function ProjectSidebarSettings() {
           { value: '120', label: '120 (Shown as 99+)' },
         ]}
       />
+      <Checkbox name="host-reported" checked={projectSidebarSettings.hostReported.value} label="Host Has Reported" />
       <Select
         name="page"
         label="Sidebar Page"
         value={projectSidebarSettings.page.value}
+        disabled={!projectSidebarSettings.hostReported.value}
         choices={[
           { value: 'project', label: 'Project' },
           { value: 'host-stats', label: 'Host Stats' },
@@ -120,6 +126,7 @@ export function ProjectSidebarSettings() {
 }
 export const projectSidebarHeight = signal(640);
 const projectSidebarLiveSummary = projectLiveSummary([demoLiveState('quiet')], DEMO_LIVE_NOW_MS);
+const noHostReport = hostGaugeReadings(undefined, undefined, 'Studio', DEMO_LIVE_NOW_MS);
 /** The demo's ResizableRegion id; the catalog's shared wireResizableRegions commit routes it here. */
 export const PROJECT_SIDEBAR_REGION_ID = 'project-sidebar-demo';
 export const PROJECT_SIDEBAR_MIN_HEIGHT = 288;
@@ -938,7 +945,7 @@ export function ProjectSidebarDemo() {
             conversationUnread={Number(projectSidebarSettings.conversationUnread.value)}
             page={projectSidebarSettings.page.value}
             live={{
-              host: hostGaugeDemoReadings,
+              host: projectSidebarSettings.hostReported.value ? hostGaugeDemoReadings : noHostReport,
               summary: projectSidebarLiveSummary,
               expanded: projectSidebarSettings.liveExpanded.value,
             }}
@@ -1075,6 +1082,8 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
         projectSidebarSettings.conversationDisabled.value = control.checked;
       else if (control.getAttribute('name') === 'conversation-unread')
         projectSidebarSettings.conversationUnread.value = control.value as '0' | '3' | '120';
+      else if (control.getAttribute('name') === 'host-reported')
+        projectSidebarSettings.hostReported.value = control.checked;
       else if (control.getAttribute('name') === 'page')
         projectSidebarSettings.page.value = control.value === 'host-stats' ? 'host-stats' : 'project';
     }),

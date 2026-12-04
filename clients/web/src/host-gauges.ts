@@ -1,5 +1,6 @@
 import type { HostCpuFeedState } from './host-cpu-feed';
-import type { HostHardwareRow } from './host-hardware-readings';
+import type { HostHardwareFeedState } from './host-hardware-feed';
+import { type HostHardwareRow, hostHardwareRows } from './host-hardware-readings';
 import type { HostHealthCpuHistory, HostHealthDiskVolume } from './host-health';
 import type { HostHealthResourceState } from './host-health-resource';
 import { formatBytes } from './stats-this-mac';
@@ -9,6 +10,7 @@ export type HostGaugeReading =
 
 export interface HostGaugeReadings {
   hostName: string;
+  hasReport: boolean;
   cpu: HostGaugeReading;
   memory: HostGaugeReading;
   cpuCores?: readonly number[];
@@ -47,12 +49,14 @@ export function hostGaugeReadings(
   cpuFeed: HostCpuFeedState | undefined,
   fallbackName: string,
   nowMs: number,
+  hardware?: HostHardwareFeedState,
 ): HostGaugeReadings {
   const snapshot = health?.snapshot;
   const sampledAt = Date.parse(snapshot?.sampled_at ?? '');
   const expiresAt = snapshot?.valid_until_ms ?? sampledAt + LEGACY_SAMPLE_MAX_AGE_MS;
   const stale = Boolean(health?.error) || !Number.isFinite(expiresAt) || nowMs >= expiresAt;
   const frame = cpuFeed?.frame;
+  const hardwareFrame = hardware?.frame;
   const fastPercent = frame?.status === 'live' ? asPercent(frame.busy_percent) : undefined;
   const fastAt = Date.parse(frame?.sampled_at ?? '');
   const fastStale = Boolean(cpuFeed?.error) || !Number.isFinite(fastAt) || nowMs - fastAt >= FAST_FRAME_MAX_AGE_MS;
@@ -74,10 +78,18 @@ export function hostGaugeReadings(
   }
   return {
     hostName: snapshot?.host.name.trim() || fallbackName,
+    // Older servers' HTTP 404 becomes an unsupported hardware placeholder with no readings.
+    hasReport:
+      snapshot !== undefined ||
+      frame?.sampled_at != null ||
+      frame?.status === 'unavailable' ||
+      hardwareFrame?.readings != null ||
+      hardwareFrame?.status === 'unavailable',
     cpu,
     memory,
     ...(cores?.length && cores.every((value) => asPercent(value) !== undefined) ? { cpuCores: cores } : {}),
     cpuTrend: stale ? [] : recentCpuTrend(snapshot?.signals.cpu.history),
+    ...(hardware ? { hardware: hostHardwareRows(hardware, nowMs) } : {}),
     ...(snapshot?.disks
       ? { disks: snapshot.disks.filter((disk) => disk.present && disk.decision === 'included') }
       : {}),

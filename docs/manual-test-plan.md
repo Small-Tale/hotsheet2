@@ -1371,6 +1371,13 @@ name and readings when switching between projects on different servers (HS2-Y85W
 HS2-TZBFQN). Check that an expanded CPU graph with core readings keeps the aggregate value visible
 (HS2-H6CKF2).
 
+At 390×420, open the Project sidebar for a synthetic host before it has reported a resource
+sample. The compact card remains visible and the footer's top divider appears while more content
+is below it. Scroll to the bottom to move the divider to the header. Let the host report, select
+Host Stats, then make the readings stale. The selected page stays usable. Reopen the project while
+the host has yet to report again and confirm that Project scrolls directly and the saved Host Stats
+page returns after the next report (HS2-4F4EBG).
+
 Use the sidebar CI fixture to move from `9:59` to `10:00` and from `59:59` to `1:00:00`. Compare the
 branch row position and verify the CI context action at each face (HS2-JR5ADM).
 
