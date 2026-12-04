@@ -330,6 +330,7 @@ fn hs2_9pyncn_tool_list_describes_milestones() {
         json!([
             "list",
             "show",
+            "commits",
             "create",
             "edit",
             "close",
@@ -343,6 +344,9 @@ fn hs2_9pyncn_tool_list_describes_milestones() {
         "title",
         "description",
         "due_on",
+        "integration_branch",
+        "cursor",
+        "limit",
         "reason",
         "all",
         "to",
