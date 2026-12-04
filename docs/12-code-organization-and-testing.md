@@ -746,6 +746,11 @@ A single literal merged report across Rust + TS + (later) Swift is impractical, 
 
 ### 12.7.6 Fixtures & CI
 
+- **Hosted action runtime (HS2-7EWP5G):** first-party checkout, cache, Node setup,
+  and artifact actions in CI, Platforms, and Live use Node 24 action versions.
+  The application and tooling version still comes from `.nvmrc`. Node setup uses
+  the existing explicit npm cache configuration, and the Windows cfg job leaves
+  npm caching disabled.
 - **ACP permission fixtures (HS2-AW2PE0):** the synthetic peer's guard sends
   EOF and waits for its reader to exit at fixture teardown. The peer can still
   send requests after the session ends when a scenario needs that sequence.

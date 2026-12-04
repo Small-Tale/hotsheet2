@@ -80,7 +80,7 @@ describe('HS2-SFVWN5 unattended credential boundary', () => {
     const workflow = read('../../../.github/workflows/ci.yml');
     const job = workflow.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/)?.[0] ?? '';
     expect(job).toContain('rustup show');
-    expect(job).toContain('actions/cache@v4');
+    expect(job).toContain('actions/cache@v5');
     expect(job).toContain("hashFiles('**/Cargo.lock')");
     expect(job).toContain('libdav1d-dev meson ninja-build cmake nasm');
     expect(job.match(/run: npm run test:fixtures/g)).toHaveLength(1);

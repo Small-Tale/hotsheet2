@@ -47,7 +47,7 @@ jobs:
       intel_gpu: ${{ steps.plan.outputs.intel_gpu }}
       has_intel_gpu: ${{ steps.plan.outputs.has_intel_gpu }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Select the platform targets
         id: plan
@@ -64,7 +64,7 @@ jobs:
     strategy:
       matrix: ${{ fromJSON(needs.plan.outputs.intel_gpu) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Confirm the Intel host and install the pinned toolchain
         run: |
@@ -96,7 +96,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # HS2-P9S2VT: the single Linux job builds every Rust test target and then runs the web,
       # fixture and browser suites on one runner disk, which ran out (ENOSPC) in run 44690376755.
@@ -114,7 +114,7 @@ jobs:
         run: rustup show
 
       - name: Cache cargo + target
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
@@ -214,7 +214,7 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -271,7 +271,7 @@ jobs:
 
       - name: Upload the native CRT directive report
         if: ${{ !cancelled() && matrix.os == 'windows' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-crt-directives-${{ matrix.target }}
           path: target/crt-directives/report.json
@@ -287,7 +287,7 @@ jobs:
 
       - name: Upload the CRT link correlation report
         if: ${{ !cancelled() && matrix.os == 'windows' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-crt-link-correlation-${{ matrix.target }}
           path: target/crt-directives/link-correlation.json
@@ -388,7 +388,7 @@ jobs:
 
       - name: Upload test reports and failure logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: platform-reports-${{ matrix.target }}
           path: |
@@ -416,13 +416,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install the pinned toolchain
         run: rustup show
 
       - name: Cache cargo + targets
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
@@ -509,7 +509,7 @@ jobs:
         run: ./scripts/configure-windows-arm64-aws-lc.ps1
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -574,7 +574,7 @@ jobs:
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: platform-reports-${{ matrix.target }}
           path: clients/web/src-tauri/target/nextest/default/junit.xml
