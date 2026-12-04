@@ -128,6 +128,29 @@ test('searches milestones and due dates through a real checkout (HS2-SV5CM3)', a
       await page.screenshot({ path: testInfo.outputPath(`hs2-sv5cm3-boolean-${label}.png`), animations: 'disabled' });
     }
 
+    // HS2-54PCWK: negated title membership keeps unassigned tickets in server results.
+    await clear();
+    const negated = 'NOT milestone:"1.0 Stable"';
+    const negatedResponse = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith('/tickets') && url.searchParams.get('expr') === negated;
+    });
+    await search.fill(negated);
+    await search.press('Enter');
+    const negatedResult = await negatedResponse;
+    expect(negatedResult.ok()).toBe(true);
+    expect(await negatedResult.json()).toMatchObject({ expression_applied: true });
+    for (const [label, width, height] of [
+      ['wide', 1440, 900],
+      ['medium', 800, 900],
+      ['phone', 390, 844],
+      ['returned-wide', 1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expectRows([late, lent, free], [linked]);
+      await page.screenshot({ path: testInfo.outputPath(`hs2-54pcwk-negated-${label}.png`), animations: 'disabled' });
+    }
+
     // The saved view uses the same evaluator.
     await clear();
     await page
