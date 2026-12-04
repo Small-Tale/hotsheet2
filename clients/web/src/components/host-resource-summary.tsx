@@ -18,8 +18,27 @@ function gpuPercent(readings: HostGaugeReadings): number | undefined {
   return readings.hardware?.find((row) => row.kind === 'gpu')?.summary[0]?.raw;
 }
 
+const UNAVAILABLE = 'Unavailable';
+
 function value(reading: number | undefined, suffix = '%'): string {
-  return reading === undefined ? 'Unavailable' : `${Math.round(reading)}${suffix}`;
+  return reading === undefined ? UNAVAILABLE : `${Math.round(reading)}${suffix}`;
+}
+
+function MetricValue({ text }: { text: string }) {
+  return (
+    <Text variant="span" size="compact" align="center" wrap="nowrap">
+      {text === UNAVAILABLE ? (
+        <>
+          <span class="host-resource-summary__unavailable-full">{text}</span>
+          <span class="host-resource-summary__unavailable-short" title={text} aria-hidden="true">
+            N/A
+          </span>
+        </>
+      ) : (
+        text
+      )}
+    </Text>
+  );
 }
 
 function Dial({ label, percent }: { label: string; percent: number | undefined }) {
@@ -33,9 +52,7 @@ function Dial({ label, percent }: { label: string; percent: number | undefined }
       ) : (
         <Gauge variant="bare" size={px(44)} label={`${label} utilization`} value={percent} max={100} />
       )}
-      <Text variant="span" size="compact" align="center" wrap="nowrap">
-        {value(percent)}
-      </Text>
+      <MetricValue text={value(percent)} />
     </section>
   );
 }
@@ -56,9 +73,7 @@ function Memory({ percent }: { percent: number | undefined }) {
         <span class="host-resource-summary__memory-limit" />
         <span class="host-resource-summary__memory-fill" />
       </span>
-      <Text variant="span" size="compact" align="center" wrap="nowrap">
-        {value(percent)}
-      </Text>
+      <MetricValue text={value(percent)} />
     </section>
   );
 }
@@ -66,7 +81,7 @@ function Memory({ percent }: { percent: number | undefined }) {
 function AiUsage({ summary }: { summary?: ProjectLiveSummary }) {
   const values = summary?.tokenTrend ?? [],
     points = glanceSparklinePoints(values);
-  const rate = summary ? `${Math.round(summary.tokensPerMinute)} tok/min` : 'Unavailable';
+  const rate = summary ? `${Math.round(summary.tokensPerMinute)} tok/min` : UNAVAILABLE;
   const label = summary
     ? `AI usage over the last ${values.length} minutes: ${values.join(', ')}`
     : 'AI usage unavailable';
@@ -85,9 +100,7 @@ function AiUsage({ summary }: { summary?: ProjectLiveSummary }) {
         <path d="M2 26H118" />
         {points && <polyline points={points} />}
       </svg>
-      <Text variant="span" size="compact" align="center" wrap="nowrap">
-        {rate}
-      </Text>
+      <MetricValue text={rate} />
     </section>
   );
 }
