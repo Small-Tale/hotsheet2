@@ -10,6 +10,9 @@ use crate::{AppState, ExternalAnnouncements, LocalWriteHashes, multistore};
 use hotsheet_index::hash_bytes;
 use hotsheet_model::{Ulid, parse_file};
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::milestone_rollup::{RollupThresholds, THRESHOLDS_SETTING};
+use hotsheet_ticketing::project_time_zone::{TIME_ZONE_SETTING, time_zone_from_value};
+use hotsheet_ticketing::settings::milestone_rollup_thresholds_from_value;
 use std::path::Path as FsPath;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -52,7 +55,7 @@ impl WatchHandle {
 /// its background thread, so opening a project never waits for a recursive traversal.
 pub(crate) struct RepositoryWatchHandle {
     stop: std::sync::mpsc::Sender<()>,
-    pub(crate) time_zone: Option<Arc<CheckoutTimeZoneWatch>>,
+    pub(crate) milestone_settings: Option<Arc<CheckoutMilestoneSettingsWatch>>,
 }
 
 impl Drop for RepositoryWatchHandle {
@@ -1227,13 +1230,11 @@ fn announce_group_registry_change(
     }
 }
 
-/// The kind of the event that announces a checkout's milestone registry (or, HS2-QY5YRN,
-/// its project time zone) changed.
+/// The checkout's milestone registry, project time zone or roll-up thresholds changed.
 pub(crate) const MILESTONES_CHANGE_KIND: &str = "milestones_changed";
 
-/// Tell clients that a checkout's milestone registry changed on disk (HS2-9PYNCN, docs/38
-/// §38.6): a milestone file written by this server, by the CLI or MCP, or by a pull
-/// (`.hotsheet2/milestones/`). Carries no titles or paths.
+/// Tell clients to read the checkout's milestone registry and roll-ups again. Registry writes
+/// and changes to effective shared settings use the same event. Carries no values or paths.
 pub(crate) fn milestones_change_event(checkout_id: &str) -> ChangeEvent {
     ChangeEvent {
         live: None,
@@ -1250,34 +1251,51 @@ pub(crate) fn milestones_change_event(checkout_id: &str) -> ChangeEvent {
     }
 }
 
-/// One shared-zone observation for a checkout. The HTTP writer and repository
-/// monitor both read under this lock so neither publishes the other's echo.
-pub(crate) struct CheckoutTimeZoneWatch {
+#[derive(Default, PartialEq, Eq)]
+struct MilestoneSettingsSnapshot {
+    zone: Option<String>,
+    thresholds: RollupThresholds,
+}
+
+impl MilestoneSettingsSnapshot {
+    fn read(settings: &hotsheet_ticketing::Settings) -> Self {
+        let Ok(mut shared) = settings.map(hotsheet_ticketing::Scope::Shared) else {
+            return Self::default();
+        };
+        Self {
+            zone: Some(time_zone_from_value(shared.get(TIME_ZONE_SETTING)).name),
+            thresholds: milestone_rollup_thresholds_from_value(shared.remove(THRESHOLDS_SETTING))
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// One effective settings observation per checkout (HS2-WSZ6HY, HS2-ZAF8AV). Hosted writes
+/// and filesystem watches compare a single shared snapshot under the same lock.
+pub(crate) struct CheckoutMilestoneSettingsWatch {
     settings: hotsheet_ticketing::Settings,
     paths: Vec<std::path::PathBuf>,
-    seen: Mutex<Option<String>>,
+    seen: Mutex<MilestoneSettingsSnapshot>,
     checkout_id: String,
     events: broadcast::Sender<ChangeEvent>,
     event_log: Arc<Mutex<EventLog>>,
 }
 
-impl CheckoutTimeZoneWatch {
+impl CheckoutMilestoneSettingsWatch {
     fn new(
         checkout: &hotsheet_ticketing::checkouts::Checkout,
         events: broadcast::Sender<ChangeEvent>,
         event_log: Arc<Mutex<EventLog>>,
     ) -> Self {
         let settings = checkout.settings();
-        let zone = hotsheet_ticketing::project_time_zone::project_time_zone(&settings)
-            .ok()
-            .map(|zone| zone.name);
+        let seen = MilestoneSettingsSnapshot::read(&settings);
         Self {
             settings,
             paths: path_spellings(FsPath::new(&checkout.root))
                 .iter()
                 .map(|root| root.join(".hotsheet2/settings.json"))
                 .collect(),
-            seen: Mutex::new(zone),
+            seen: Mutex::new(seen),
             checkout_id: checkout.id.clone(),
             events,
             event_log,
@@ -1297,13 +1315,14 @@ impl CheckoutTimeZoneWatch {
 
     pub(crate) fn refresh(&self) {
         let mut seen = self.seen.lock_or_recover();
-        // A temporarily unreadable file does not discard the last known zone.
-        let Ok(zone) = hotsheet_ticketing::project_time_zone::project_time_zone(&self.settings)
-        else {
-            return;
-        };
-        if seen.as_deref() != Some(zone.name.as_str()) {
-            *seen = Some(zone.name);
+        let mut next = MilestoneSettingsSnapshot::read(&self.settings);
+        // Keep the last readable zone if the file is temporarily unreadable. The roll-up
+        // reader uses default thresholds when the shared file or the setting is invalid.
+        if next.zone.is_none() {
+            next.zone.clone_from(&seen.zone);
+        }
+        if next != *seen {
+            *seen = next;
             emit_change(
                 &self.event_log,
                 &self.events,
@@ -1373,11 +1392,12 @@ pub(crate) fn spawn_repository_watcher(
     checkout: &hotsheet_ticketing::checkouts::Checkout,
     events: broadcast::Sender<ChangeEvent>,
     event_log: Arc<Mutex<EventLog>>,
+    has_repository: bool,
 ) -> anyhow::Result<RepositoryWatchHandle> {
     // Native events on every platform (HS2-4S9ENS): a second FSEvents stream works in-process
     // (HS2-P3SSGR), so macOS no longer runs `git status` on a timer. The Git-status poller is
     // the fallback when a native watcher cannot start.
-    let time_zone = Arc::new(CheckoutTimeZoneWatch::new(
+    let milestone_settings = Arc::new(CheckoutMilestoneSettingsWatch::new(
         checkout,
         events.clone(),
         event_log.clone(),
@@ -1388,16 +1408,81 @@ pub(crate) fn spawn_repository_watcher(
         RepositoryMonitorSignals {
             events,
             event_log,
-            time_zone: Some(time_zone),
+            milestone_settings: Some(milestone_settings),
         },
-        run_native_repository_monitor,
+        if has_repository {
+            run_native_repository_monitor
+        } else {
+            run_folder_milestone_settings_monitor
+        },
     )
+}
+
+/// Folder checkouts have milestone settings too (HS2-ZAF8AV). Watch the project root for
+/// creation/replacement of the settings directory and the directory for atomic file writes.
+/// The repository and registry monitors belong to Git checkouts.
+fn run_folder_milestone_settings_monitor(
+    root: std::path::PathBuf,
+    _checkout_id: String,
+    signals: RepositoryMonitorSignals,
+    stop: std::sync::mpsc::Receiver<()>,
+) {
+    use hotsheet_jobs::watch::{BackgroundWatcher, RecursiveMode::NonRecursive};
+    use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
+
+    let Some(settings) = signals.milestone_settings else {
+        return;
+    };
+    let directory = root.join(".hotsheet2");
+    let identity = || {
+        directory
+            .is_dir()
+            .then(|| watched_directory_identity(&directory))
+            .flatten()
+    };
+    let mut watched = identity();
+    let mut paths = vec![(root.as_path(), NonRecursive)];
+    if watched.is_some() {
+        paths.push((directory.as_path(), NonRecursive));
+    }
+    let (wake, events) = mpsc::channel();
+    let status = wake.clone();
+    let incoming = Arc::clone(&settings);
+    let watcher = BackgroundWatcher::start(
+        &paths,
+        move |delivery| {
+            if incoming.touches(&delivery) {
+                let _ = wake.send(());
+            }
+        },
+        move |_| {
+            let _ = status.send(());
+        },
+    );
+    // While the platform watcher is starting or recovering, recheck local settings at the
+    // same bounded cadence used by other filesystem observers. A live idle stream does no reads.
+    while stop.try_recv() == Err(TryRecvError::Empty) {
+        match events.recv_timeout(Duration::from_secs(1)) {
+            Ok(()) => {}
+            Err(RecvTimeoutError::Timeout) if !watcher.is_live() => {}
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        let next = identity();
+        if next != watched {
+            let removed = watched.map(|_| directory.as_path());
+            let added = next.map(|_| (directory.as_path(), NonRecursive));
+            watcher.change(removed.as_slice(), added.as_slice());
+            watched = next;
+        }
+        settings.refresh();
+    }
 }
 
 pub(crate) struct RepositoryMonitorSignals {
     pub(crate) events: broadcast::Sender<ChangeEvent>,
     pub(crate) event_log: Arc<Mutex<EventLog>>,
-    pub(crate) time_zone: Option<Arc<CheckoutTimeZoneWatch>>,
+    pub(crate) milestone_settings: Option<Arc<CheckoutMilestoneSettingsWatch>>,
 }
 
 /// One checkout monitor's loop: runs on its own thread until the stop channel fires.
@@ -1411,13 +1496,13 @@ fn spawn_repository_monitor(
     monitor: RepositoryMonitor,
 ) -> anyhow::Result<RepositoryWatchHandle> {
     let (stop_tx, stop_rx) = std::sync::mpsc::channel();
-    let time_zone = signals.time_zone.clone();
+    let milestone_settings = signals.milestone_settings.clone();
     std::thread::Builder::new()
         .name(format!("hotsheet-repository-{checkout_id}"))
         .spawn(move || monitor(root, checkout_id, signals, stop_rx))?;
     Ok(RepositoryWatchHandle {
         stop: stop_tx,
-        time_zone,
+        milestone_settings,
     })
 }
 
@@ -1853,7 +1938,7 @@ pub(crate) fn run_native_repository_monitor_with(
     let RepositoryMonitorSignals {
         events,
         event_log,
-        time_zone,
+        milestone_settings,
     } = &signals;
     let mut previous = git_repository_fingerprint(&root);
     let mut registry = group_registry_fingerprint(&root);
@@ -1915,8 +2000,8 @@ pub(crate) fn run_native_repository_monitor_with(
                 }
                 // The bridge compares checkout settings and registries until native events
                 // can report them.
-                if let Some(time_zone) = time_zone {
-                    time_zone.refresh();
+                if let Some(settings) = milestone_settings {
+                    settings.refresh();
                 }
                 announce_group_registry_change(
                     &root,
@@ -1943,7 +2028,7 @@ pub(crate) fn run_native_repository_monitor_with(
     gate.note_event(Instant::now());
     let mut registry_touched = true;
     let mut milestones_touched = true;
-    let mut time_zone_touched = time_zone.is_some();
+    let mut milestone_settings_touched = milestone_settings.is_some();
     loop {
         if stop.try_recv().is_ok() {
             return;
@@ -1961,7 +2046,7 @@ pub(crate) fn run_native_repository_monitor_with(
                     last_replacement = Some(Instant::now());
                     // Read once more: a newly watched directory's changes went unreported.
                     gate.note_event(Instant::now());
-                    time_zone_touched = time_zone.is_some();
+                    milestone_settings_touched = milestone_settings.is_some();
                 }
                 Ok(Err(error)) => {
                     tracing::warn!(
@@ -1979,11 +2064,11 @@ pub(crate) fn run_native_repository_monitor_with(
         match rx.recv_timeout(gate.wait(Instant::now())) {
             Ok(result) => {
                 probe.delivered.fetch_add(1, Ordering::Relaxed);
-                if time_zone
+                if milestone_settings
                     .as_ref()
-                    .is_some_and(|time_zone| time_zone.touches(&result))
+                    .is_some_and(|settings| settings.touches(&result))
                 {
-                    time_zone_touched = true;
+                    milestone_settings_touched = true;
                     gate.note_event(Instant::now());
                 }
                 if touches_group_registry(&root, &result) {
@@ -2013,10 +2098,10 @@ pub(crate) fn run_native_repository_monitor_with(
             continue;
         }
         gate.fingerprinted(now);
-        if std::mem::take(&mut time_zone_touched)
-            && let Some(time_zone) = time_zone
+        if std::mem::take(&mut milestone_settings_touched)
+            && let Some(settings) = milestone_settings
         {
-            time_zone.refresh();
+            settings.refresh();
         }
         if std::mem::take(&mut registry_touched) {
             announce_group_registry_change(&root, &mut registry, &checkout_id, events, event_log);
@@ -2078,7 +2163,7 @@ fn run_git_repository_monitor(
     let RepositoryMonitorSignals {
         events,
         event_log,
-        time_zone,
+        milestone_settings,
     } = signals;
     let mut unchanged_rounds = 0_u8;
     loop {
@@ -2092,8 +2177,8 @@ fn run_git_repository_monitor(
         }
         // Without native events, the registry listings are compared on the same cadence
         // (HS2-70JS8B, HS2-9PYNCN).
-        if let Some(time_zone) = &time_zone {
-            time_zone.refresh();
+        if let Some(settings) = &milestone_settings {
+            settings.refresh();
         }
         announce_group_registry_change(&root, &mut registry, &checkout_id, &events, &event_log);
         announce_milestones_change(&root, &mut milestones, &checkout_id, &events, &event_log);
@@ -2715,7 +2800,7 @@ mod watcher_tests {
         let settings = checkout.settings();
         let (events, mut receiver) = tokio::sync::broadcast::channel(16);
         let event_log = Arc::new(Mutex::new(EventLog::default()));
-        let zone = Arc::new(super::CheckoutTimeZoneWatch::new(
+        let zone = Arc::new(super::CheckoutMilestoneSettingsWatch::new(
             &checkout,
             events.clone(),
             event_log.clone(),
@@ -2748,7 +2833,7 @@ mod watcher_tests {
             RepositoryMonitorSignals {
                 events,
                 event_log: event_log.clone(),
-                time_zone: Some(zone.clone()),
+                milestone_settings: Some(zone.clone()),
             },
             run_git_repository_monitor,
         )
@@ -2772,6 +2857,56 @@ mod watcher_tests {
             1
         );
         assert_eq!(replay[0].cursor, second.cursor);
+    }
+
+    #[test]
+    fn hs2_zaf8av_one_observation_normalizes_thresholds_and_coalesces_shared_keys() {
+        use hotsheet_ticketing::Scope;
+        use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
+        let checkout =
+            hotsheet_ticketing::checkouts::CheckoutRegistry::new(dir.path().join("checkouts.json"))
+                .register(dir.path(), None, None, Vec::new())
+                .unwrap();
+        let settings = checkout.settings();
+        let (events, mut receiver) = tokio::sync::broadcast::channel(16);
+        let observation = super::CheckoutMilestoneSettingsWatch::new(
+            &checkout,
+            events,
+            Arc::new(Mutex::new(EventLog::default())),
+        );
+        let replace = |value: serde_json::Value| {
+            settings
+                .replace_scope(Scope::Shared, value.as_object().unwrap())
+                .unwrap();
+            observation.refresh();
+        };
+        replace(json!({"milestone_rollup_thresholds": {}, "fixture_note": "unrelated"}));
+        assert!(receiver.try_recv().is_err());
+
+        replace(
+            json!({"time_zone": "Europe/Berlin", "milestone_rollup_thresholds": {"stale_hours": 0}}),
+        );
+        let first = receiver.try_recv().unwrap();
+        assert_eq!(first.kind, super::MILESTONES_CHANGE_KIND);
+        assert_eq!(first.id, checkout.id);
+        assert_eq!(first.store, checkout.id);
+        observation.refresh();
+        replace(
+            json!({"time_zone": "Europe/Berlin", "milestone_rollup_thresholds": {"stale_hours": 0, "confidence_floor": 70}}),
+        );
+        assert!(receiver.try_recv().is_err());
+
+        // A manually edited invalid key falls back to the same thresholds as a reset.
+        replace(
+            json!({"time_zone": "Europe/Berlin", "milestone_rollup_thresholds": {"confidence_floor": 101}}),
+        );
+        let second = receiver.try_recv().unwrap();
+        assert_eq!(second.kind, super::MILESTONES_CHANGE_KIND);
+        assert_eq!(second.cursor, first.cursor.map(|cursor| cursor + 1));
+        replace(json!({"time_zone": "Europe/Berlin"}));
+        assert!(receiver.try_recv().is_err());
     }
 
     #[cfg(windows)]
@@ -3073,7 +3208,7 @@ mod watcher_tests {
             RepositoryMonitorSignals {
                 events,
                 event_log: Arc::new(Mutex::new(EventLog::default())),
-                time_zone: None,
+                milestone_settings: None,
             },
             run_git_repository_monitor,
         )
@@ -3133,7 +3268,7 @@ mod watcher_tests {
                 RepositoryMonitorSignals {
                     events,
                     event_log: Arc::new(Mutex::new(EventLog::default())),
-                    time_zone: None,
+                    milestone_settings: None,
                 },
                 stop_rx,
                 false,
@@ -3230,7 +3365,7 @@ mod watcher_tests {
                 RepositoryMonitorSignals {
                     events,
                     event_log: Arc::new(Mutex::new(EventLog::default())),
-                    time_zone: None,
+                    milestone_settings: None,
                 },
                 stop_rx,
                 true,
@@ -3301,7 +3436,7 @@ mod watcher_tests {
                             RepositoryMonitorSignals {
                                 events,
                                 event_log: Arc::new(Mutex::new(EventLog::default())),
-                                time_zone: None,
+                                milestone_settings: None,
                             },
                             run_git_repository_monitor,
                         )
@@ -3384,7 +3519,7 @@ mod watcher_tests {
                             RepositoryMonitorSignals {
                                 events,
                                 event_log: Arc::new(Mutex::new(EventLog::default())),
-                                time_zone: None,
+                                milestone_settings: None,
                             },
                             run_git_repository_monitor,
                         )

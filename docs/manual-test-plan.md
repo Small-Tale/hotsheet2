@@ -2194,6 +2194,15 @@ On a disposable Git checkout, have a hook refuse publishing a milestone. Check t
 appears above the Milestones list at wide, medium, and phone widths. Clear the refusal and verify
 the warning disappears when publication recovers.
 
+### Live milestone thresholds (HS2-ZAF8AV)
+
+In a disposable checkout, start a milestone member without a live claim and open that
+milestone's inspector. Set `stale_hours` to `0` in the shared threshold setting through HTTP
+or the CLI. Keep the inspector open and check for the new At Risk signal. Write an equivalent
+threshold object and check that the view stays steady. Reset to defaults and check that the
+signal clears. Apply the same effective change through a Git settings checkout and repeat a
+CLI edit in a local folder checkout. Check wide, medium and phone layouts and return to wide.
+
 ### Ticket milestone assignment and due dates (HS2-Y9V4NB)
 
 Open a linked ticket's Timeline and check the milestone title, date, progress, and effective

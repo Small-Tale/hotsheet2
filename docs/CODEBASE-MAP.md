@@ -1867,9 +1867,11 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   `resolve_link_for_store`, `resolve_list_filters`), announcing `milestones_changed`
   (`AppState::announce_milestones_changed`); ticket change events carry `milestone: {from,
 to}` (`events::MilestoneChange`, from `changed_many_in` and the store watcher);
-  `watcher.rs` announces it too when `.hotsheet2/milestones/` changes on disk
-  (`milestone_registry_fingerprint`); `sync_loop::sync_group_registries` also runs the
-  milestone pass. Tests: `crates/hotsheet-server/tests/milestones_http.rs` and
+  `watcher.rs` announces it when `.hotsheet2/milestones/` changes on disk
+  (`milestone_registry_fingerprint`) or when `CheckoutMilestoneSettingsWatch` reads a different
+  effective time zone or roll-up threshold. Hosted settings writes and file changes share this
+  checkout observation (HS2-ZAF8AV). The sync loop runs the milestone publication pass in
+  `sync_loop::sync_group_registries`. Tests: `crates/hotsheet-server/tests/milestones_http.rs` and
   `milestone_links_http.rs` (links, filters, roll-ups, delete, move-open, refusals).
 - `crates/hotsheet-cli/src/dispatch/milestones.rs` provides `milestones` and `milestone
 create|show|edit|close|reopen|delete|move-open`, and the resolution `new/edit --milestone`,

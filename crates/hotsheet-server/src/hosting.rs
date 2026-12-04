@@ -226,10 +226,18 @@ impl AppState {
             return;
         }
         let root = std::path::PathBuf::from(&checkout.root);
-        if hotsheet_ticketing::repository_status::snapshot(&root).is_err() {
-            return;
-        }
-        match spawn_repository_watcher(checkout, self.events.clone(), self.event_log.clone()) {
+        use hotsheet_ticketing::repository_status::{RepositoryStatusError, snapshot};
+        let has_repository = match snapshot(&root) {
+            Ok(_) => true,
+            Err(RepositoryStatusError::NotRepository) => false,
+            Err(_) => return,
+        };
+        match spawn_repository_watcher(
+            checkout,
+            self.events.clone(),
+            self.event_log.clone(),
+            has_repository,
+        ) {
             Ok(handle) => {
                 watchers.insert(checkout.id.clone(), handle);
             }

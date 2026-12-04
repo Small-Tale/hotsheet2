@@ -519,6 +519,73 @@ async fn hs2_g07kzx_shared_settings_change_rollups_and_reset_to_defaults() {
 }
 
 #[tokio::test]
+async fn hs2_zaf8av_threshold_writes_and_reset_replay_only_effective_checkout_changes() {
+    let p = project();
+    let router = &p.router;
+    let threshold = format!("{}/settings/milestone_rollup_thresholds", p.base);
+    let reset = format!("{threshold}?scope=shared");
+    let checkout_id = p.base.strip_prefix("/checkouts/").unwrap();
+    let other_root = p._dir.path().join("other-project");
+    std::fs::create_dir(&other_root).unwrap();
+    let other = ok(
+        router,
+        "POST",
+        "/checkouts",
+        Some(json!({"root": other_root})),
+    )
+    .await;
+    assert_ne!(other["id"], checkout_id);
+    let cursor = p.poll_changes(0, 0).await["cursor"].as_u64().unwrap();
+    let put = |value| {
+        ok(
+            router,
+            "PUT",
+            &threshold,
+            Some(json!({"scope": "shared", "value": value})),
+        )
+    };
+    let changes = async |cursor| {
+        let page = p.poll_changes(cursor, 0).await;
+        let ids = page["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["kind"] == "milestones_changed")
+            .map(|event| {
+                assert_eq!(event["id"], event["store"], "{event}");
+                assert!(event["message"].is_null(), "{event}");
+                event["id"].as_str().unwrap().to_owned()
+            })
+            .collect::<Vec<_>>();
+        (ids, page["cursor"].as_u64().unwrap())
+    };
+
+    put(json!({})).await;
+    let (events, cursor) = changes(cursor).await;
+    assert!(events.is_empty(), "{events:?}");
+    put(json!({"stale_hours": 0})).await;
+    let (events, cursor) = changes(cursor).await;
+    assert_eq!(events, [checkout_id]);
+
+    put(json!({"stale_hours": 0, "confidence_floor": 70})).await;
+    let (status, _) = send(
+        router,
+        "PUT",
+        &threshold,
+        Some(json!({"scope":"shared", "value":{"confidence_floor":101}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (events, cursor) = changes(cursor).await;
+    assert!(events.is_empty(), "{events:?}");
+
+    ok(router, "DELETE", &reset, None).await;
+    ok(router, "DELETE", &reset, None).await;
+    let (events, _) = changes(cursor).await;
+    assert_eq!(events, [checkout_id]);
+}
+
+#[tokio::test]
 async fn hs2_a820c1_rollups_close_move_open_and_delete_through_the_routes() {
     let p = project();
     let router = &p.router;

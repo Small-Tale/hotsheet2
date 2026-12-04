@@ -80,7 +80,7 @@ pub(crate) async fn put_checkout_time_zone_settings(
     // lists report the zone, and orchestrators following the checkout re-read their
     // tickets' due dates, so the change is announced the way a milestone change is.
     if before.as_deref() != Some(zone.name.as_str()) {
-        state.announce_project_time_zone_changed(&checkout);
+        state.announce_milestone_settings_changed(&checkout);
     }
     Ok(Json(zone.into()))
 }

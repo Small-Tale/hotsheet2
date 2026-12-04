@@ -310,7 +310,7 @@ mod monitor_tests {
                 RepositoryMonitorSignals {
                     events,
                     event_log: Arc::new(Mutex::new(EventLog::default())),
-                    time_zone: None,
+                    milestone_settings: None,
                 },
                 stop_rx,
                 exclude,

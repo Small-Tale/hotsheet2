@@ -59,6 +59,16 @@ fn parse_milestone_rollup_thresholds(
     Ok(thresholds)
 }
 
+/// Decode the threshold key from a shared settings snapshot, with defaults for an absent key.
+pub fn milestone_rollup_thresholds_from_value(
+    value: Option<Value>,
+) -> Result<crate::milestone_rollup::RollupThresholds, SettingsError> {
+    value
+        .map(parse_milestone_rollup_thresholds)
+        .transpose()
+        .map(|value| value.unwrap_or_default())
+}
+
 fn invalid_value(key: &str, message: &str) -> SettingsError {
     SettingsError::Invalid {
         key: key.into(),
@@ -581,10 +591,9 @@ impl Settings {
     pub fn milestone_rollup_thresholds(
         &self,
     ) -> Result<crate::milestone_rollup::RollupThresholds, SettingsError> {
-        self.get(crate::milestone_rollup::THRESHOLDS_SETTING, Scope::Shared)?
-            .map(parse_milestone_rollup_thresholds)
-            .transpose()
-            .map(|value| value.unwrap_or_default())
+        milestone_rollup_thresholds_from_value(
+            self.get(crate::milestone_rollup::THRESHOLDS_SETTING, Scope::Shared)?,
+        )
     }
 
     /// Effective Trash retention, defaulting to 30 days when the project has no value.
