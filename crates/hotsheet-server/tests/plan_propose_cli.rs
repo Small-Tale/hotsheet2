@@ -340,8 +340,10 @@ fn hs2_ywn8jt_the_first_headless_propose_starts_the_planner_on_a_running_server(
     let server = world.server();
     let (owner, goal) = prepare_planner(&world, &server);
 
-    let held = hold_vault(&world.home);
+    // Start timing before the hold begins: its release thread starts its VAULT_HELD sleep
+    // inside hold_vault, so timing from after it could fall microseconds short (HS2-6FPS8M).
     let started = Instant::now();
+    let held = hold_vault(&world.home);
     let output = world.cli(&propose(&owner));
     held.join().unwrap();
     assert!(
