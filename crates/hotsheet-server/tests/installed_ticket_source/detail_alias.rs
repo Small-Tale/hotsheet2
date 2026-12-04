@@ -65,7 +65,7 @@ fn hs2_9mmh5n_detail_aliases_keep_canonical_ids_and_typed_errors() {
         "legacy package was contacted for negotiation"
     );
 
-    fs::remove_dir(&data).unwrap();
+    fs::remove_dir_all(&data).unwrap();
     fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("gitlab", &installed).unwrap();

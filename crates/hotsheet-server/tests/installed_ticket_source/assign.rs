@@ -104,7 +104,7 @@ fn hs2_5p32mr_installed_assignment_sets_clears_and_refuses_unsupported_writes() 
         github_data.is_dir(),
         "legacy package reached capability check"
     );
-    fs::remove_dir(&github_data).unwrap();
+    fs::remove_dir_all(&github_data).unwrap();
     fs::rename(&installed, root.join("legacy-github")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("github", &installed).unwrap();

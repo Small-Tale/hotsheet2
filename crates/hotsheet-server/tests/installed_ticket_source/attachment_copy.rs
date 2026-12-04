@@ -95,7 +95,7 @@ fn hs2_zgkcgk_standalone_attachment_copy_preserves_aliases_in_each_package_mode(
         data.is_dir(),
         "legacy package reached capability negotiation"
     );
-    fs::remove_dir(&data).unwrap();
+    fs::remove_dir_all(&data).unwrap();
     fs::rename(&installed, root.join("legacy-jira")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("jira", &installed).unwrap();

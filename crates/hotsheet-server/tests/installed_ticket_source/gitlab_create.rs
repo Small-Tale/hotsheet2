@@ -98,7 +98,7 @@ fn hs2_5p32mr_installed_gitlab_creates_once_and_keeps_native_fallback() {
         .expect("approve legacy package");
     assert_eq!(create(2), native, "legacy package keeps native creation");
     assert!(data.is_dir(), "legacy package reached the capability check");
-    fs::remove_dir(&data).expect("reset synthetic process marker");
+    fs::remove_dir_all(&data).expect("reset synthetic process marker");
     fs::rename(&installed, root.join("legacy-gitlab")).expect("retire legacy package");
     fs::rename(&current, &installed).expect("restore current package");
     trust

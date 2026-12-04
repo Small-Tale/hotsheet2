@@ -79,7 +79,7 @@ fn hs2_w5zbnh_hosted_copy_and_move_select_approved_providers() {
                 trust.approve("jira", &installed).unwrap();
             }
             "installed" => {
-                fs::remove_dir(&jira_data).unwrap();
+                fs::remove_dir_all(&jira_data).unwrap();
                 fs::rename(&installed, root.join("legacy-jira")).unwrap();
                 fs::rename(&current, &installed).unwrap();
                 trust.approve("jira", &installed).unwrap();
@@ -136,7 +136,7 @@ fn hs2_w5zbnh_hosted_copy_and_move_select_approved_providers() {
         assert_eq!(store.list_tickets().unwrap().len(), index + 1);
 
         if mode == "installed" {
-            fs::remove_dir(&jira_data).unwrap();
+            fs::remove_dir_all(&jira_data).unwrap();
             let (status, copied) = post(
                 "copy",
                 json!({

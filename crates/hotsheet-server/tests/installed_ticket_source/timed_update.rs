@@ -105,7 +105,7 @@ fn hs2_5p32mr_installed_field_updates_preserve_timing_and_stale_errors() {
     assert_eq!(stale(1), native_stale);
     assert_eq!(update(2), native, "untimed packages preserve native timing");
     assert!(data.is_dir(), "legacy package reached its capability check");
-    fs::remove_dir(&data).unwrap();
+    fs::remove_dir_all(&data).unwrap();
     fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("gitlab", &installed).unwrap();

@@ -87,7 +87,7 @@ fn hs2_5p32mr_installed_provider_collections_stream_without_losing_bounds() {
         data.join("gitlab").is_dir(),
         "older provider reached the capability check"
     );
-    fs::remove_dir(data.join("gitlab")).expect("reset isolated process marker");
+    fs::remove_dir_all(data.join("gitlab")).expect("reset isolated process marker");
     fs::rename(&staged_gitlab, root.join("unary-gitlab")).expect("retire unary fixture");
     fs::rename(&current_gitlab, &staged_gitlab).expect("restore streamed fixture package");
     for (provider, ordered) in [
@@ -218,7 +218,7 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
         plugin_data.is_dir(),
         "legacy package reached capability check"
     );
-    fs::remove_dir(&plugin_data).expect("reset isolated process marker");
+    fs::remove_dir_all(&plugin_data).expect("reset isolated process marker");
     fs::rename(&installed, root.join("unary-gitlab")).expect("retire unary fixture");
     fs::rename(&current, &installed).expect("restore keyset package");
     trust

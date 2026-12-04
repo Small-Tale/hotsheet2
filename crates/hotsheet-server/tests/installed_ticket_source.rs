@@ -179,7 +179,7 @@ fn hs2_5p32mr_installed_server_reads_jira_details_after_exact_approval_and_resta
     );
 
     drop(running);
-    fs::remove_dir(&data).expect("clear the isolated subprocess marker");
+    fs::remove_dir_all(&data).expect("clear the isolated subprocess marker");
     connection.settings["base_url"] = format!("{base}/next").into();
     config
         .save(&[connection])

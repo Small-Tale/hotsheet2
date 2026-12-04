@@ -147,7 +147,7 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
         "a legacy package without Close stays native"
     );
     assert!(data.is_dir(), "legacy package reached its capability check");
-    fs::remove_dir(&data).unwrap();
+    fs::remove_dir_all(&data).unwrap();
     fs::rename(&installed, root.join("old-gitlab")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("gitlab", &installed).unwrap();
@@ -290,7 +290,7 @@ fn hs2_42343n_duplicate_targets_keep_the_canonical_id_across_package_modes() {
         data.is_dir(),
         "legacy installed package reached capability negotiation"
     );
-    fs::remove_dir(&data).unwrap();
+    fs::remove_dir_all(&data).unwrap();
     fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("gitlab", &installed).unwrap();

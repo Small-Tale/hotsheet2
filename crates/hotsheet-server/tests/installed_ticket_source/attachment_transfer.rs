@@ -120,7 +120,7 @@ fn check_attachment_route(
     trust.approve("jira", &installed).unwrap();
     assert_route(&agent, &routes);
     assert!(data.is_dir(), "legacy package reached capability check");
-    fs::remove_dir(&data).unwrap();
+    fs::remove_dir_all(&data).unwrap();
     fs::rename(&installed, root.join("legacy-jira")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("jira", &installed).unwrap();

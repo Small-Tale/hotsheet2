@@ -73,7 +73,7 @@ fn hs2_5p32mr_installed_gitlab_assigns_credential_user_once() {
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(ticket(), native, "legacy package keeps native assignment");
     assert!(data.is_dir(), "legacy package reached capability check");
-    fs::remove_dir(&data).unwrap();
+    fs::remove_dir_all(&data).unwrap();
     fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("gitlab", &installed).unwrap();

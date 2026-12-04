@@ -64,7 +64,7 @@ fn hs2_5p32mr_installed_github_detail_refreshes_before_start_and_rechecks_source
     // The next request opens a new process with the persisted fresh token and no refresh.
     check_detail(&url, "legacy-github", "42");
 
-    fs::remove_dir(&data).expect("clear the isolated process marker");
+    fs::remove_dir_all(&data).expect("clear the isolated process marker");
     seed_expired_bundle(&home, &origin);
     let response = crate::test_agent(Duration::from_secs(30))
         .post(&format!("{url}/providers/legacy-github/tickets"))
@@ -90,7 +90,7 @@ fn hs2_5p32mr_installed_github_detail_refreshes_before_start_and_rechecks_source
         "the refreshed credential reached the create package"
     );
 
-    fs::remove_dir(&data).expect("clear the isolated process marker");
+    fs::remove_dir_all(&data).expect("clear the isolated process marker");
     seed_expired_bundle(&home, &origin);
     let error = crate::test_agent(Duration::from_secs(30))
         .get(&format!("{url}/providers/legacy-github/tickets/42"))

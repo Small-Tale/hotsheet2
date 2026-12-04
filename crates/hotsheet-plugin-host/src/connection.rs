@@ -144,7 +144,9 @@ impl Connection {
             tree.kill(pid);
             let _ = child.wait(); // reaping only; the write error is what is reported
             return Err(PluginError::unavailable(format!(
-                "plugin {} closed its input before the handshake: {e}{}",
+                // The same report as a plugin that exits before its hello: which one the host
+                // sees first is a race (HS2-2Y677N).
+                "plugin {} failed its handshake: it closed its input ({e}){}",
                 spec.plugin_id,
                 tail_suffix(&stderr_tail)
             )));

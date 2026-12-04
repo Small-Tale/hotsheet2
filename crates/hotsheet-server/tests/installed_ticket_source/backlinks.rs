@@ -159,7 +159,7 @@ fn hs2_5p32mr_installed_duplicate_backlinks_preserve_qualified_source() {
         "unsupported streaming falls back before the read"
     );
     assert!(data.is_dir(), "legacy package reached the capability check");
-    fs::remove_dir(&data).unwrap();
+    fs::remove_dir_all(&data).unwrap();
     fs::rename(&installed, root.join("legacy-github")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("github", &installed).unwrap();

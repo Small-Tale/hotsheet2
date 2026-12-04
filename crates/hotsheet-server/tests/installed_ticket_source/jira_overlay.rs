@@ -97,7 +97,7 @@ fn hs2_5p32mr_installed_jira_reads_keep_the_host_outbox_overlay() {
         data.is_dir(),
         "legacy package reached the scope and capability check"
     );
-    fs::remove_dir(&data).expect("reset the synthetic process marker");
+    fs::remove_dir_all(&data).expect("reset the synthetic process marker");
     fs::rename(&installed, root.join("legacy-jira")).expect("retire older package");
     fs::rename(&current, &installed).expect("restore current Jira package");
     trust

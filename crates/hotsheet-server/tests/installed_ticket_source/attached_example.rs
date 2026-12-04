@@ -95,7 +95,7 @@ fn hs2_wthn4k_installed_sdk_example_tracks_checkout_enable_and_approval() {
         marker.is_dir(),
         "scoped CLI read launches the real sample process"
     );
-    fs::remove_dir(&marker).expect("reset isolated process marker");
+    fs::remove_dir_all(&marker).expect("reset isolated process marker");
 
     drop(server);
     let (_server, url) = start_server(&binary, store.root(), &home, root);
@@ -117,7 +117,7 @@ fn hs2_wthn4k_installed_sdk_example_tracks_checkout_enable_and_approval() {
         marker.is_dir(),
         "reopened checkout launches the approved package"
     );
-    fs::remove_dir(&marker).expect("reset isolated process marker");
+    fs::remove_dir_all(&marker).expect("reset isolated process marker");
 
     success(run(&["provider-disable", id]));
     refusal(get(&checkout), "disabled");

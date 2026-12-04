@@ -91,7 +91,7 @@ fn hs2_5p32mr_installed_restore_preserves_prior_status_and_refusal() {
     trust.approve("gitlab", &installed).unwrap();
     assert_eq!(restore(&standalone, "started"), native);
     assert!(data.is_dir(), "legacy package reached the feature check");
-    fs::remove_dir(&data).unwrap();
+    fs::remove_dir_all(&data).unwrap();
     fs::rename(&installed, root.join("legacy-gitlab")).unwrap();
     fs::rename(&current, &installed).unwrap();
     trust.approve("gitlab", &installed).unwrap();
