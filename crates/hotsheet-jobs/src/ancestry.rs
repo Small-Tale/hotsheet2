@@ -20,7 +20,11 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::github::{ApiMethod, ApiRequest, GithubApi, query_value, transient};
+use crate::github::{
+    ApiMethod, ApiRequest, CiTarget, GithubApi, UNKNOWN_COMMIT_LIMIT_MS, clean, query_value,
+    transient,
+};
+use crate::model::Outcome;
 use crate::monitor::WatchError;
 
 /// Ancestry lookups one poll of one watch may start; the rest wait for the next poll.
@@ -231,6 +235,8 @@ pub(crate) struct Covering {
     pub diverged_first: bool,
     /// A lookup was left for the next poll: the verdict is not final.
     pub unfinished: bool,
+    /// HS2-QYPNPD: the repository host explicitly does not know a compared ref.
+    pub commit_unknown: bool,
 }
 
 /// Walk build heads newest first, as the GitHub Actions watch does: a head containing
@@ -267,13 +273,35 @@ pub(crate) fn walk(
                 found.diverged_first |= found.covering.is_empty() && index == 0;
                 continue;
             }
-            Relation::Before | Relation::Unknown => break,
+            Relation::Unknown => {
+                found.commit_unknown = true;
+                break;
+            }
+            Relation::Before => break,
         }
         if own {
             break;
         }
     }
     Ok(found)
+}
+
+/// HS2-QYPNPD: a timed-out repository lookup has no run to attribute a verdict to.
+pub(crate) fn unknown_commit_outcome(target: &CiTarget) -> Outcome {
+    Outcome {
+        summary: Some(format!(
+            "{} is not known to the repository host after {} minutes",
+            target.short_sha(),
+            UNKNOWN_COMMIT_LIMIT_MS / 60_000
+        )),
+        refs: BTreeMap::from([
+            ("gate".to_owned(), "unknown".to_owned()),
+            ("commit".to_owned(), target.sha.clone()),
+            ("repo".to_owned(), target.repo.clone()),
+            ("branch".to_owned(), target.branch.clone()),
+            ("workflow".to_owned(), clean(&target.workflow, 200)),
+        ]),
+    }
 }
 
 #[cfg(test)]
@@ -286,6 +314,24 @@ mod tests {
     const LATER: &str = "2222222222222222222222222222222222222222";
     const EARLIER: &str = "3333333333333333333333333333333333333333";
     const OTHER: &str = "4444444444444444444444444444444444444444";
+
+    #[test]
+    fn hs2_qypnpd_only_an_explicit_unknown_marks_the_walk_unknown() {
+        for relation in [Some(Relation::Before), Some(Relation::Unknown), None] {
+            let found = walk(COMMIT, &[Some(LATER)], |_| Ok(relation)).unwrap();
+            assert_eq!(found.commit_unknown, relation == Some(Relation::Unknown));
+            assert_eq!(found.unfinished, relation.is_none());
+            assert!(found.covering.is_empty());
+        }
+        let exact = walk(COMMIT, &[Some(COMMIT)], |_| panic!("exact needs no lookup")).unwrap();
+        assert_eq!(exact.covering, vec![0]);
+        assert!(!exact.commit_unknown);
+        assert!(
+            !walk(COMMIT, &[], |_| panic!("no heads"))
+                .unwrap()
+                .commit_unknown
+        );
+    }
 
     #[test]
     fn hs2_56mtyn_remote_urls_name_their_host_and_path_in_every_spelling() {

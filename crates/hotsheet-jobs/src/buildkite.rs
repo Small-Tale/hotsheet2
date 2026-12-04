@@ -25,10 +25,12 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::ancestry::{HostRepository, MAX_RELATIONS_PER_POLL, RepositoryHosts, walk};
+use crate::ancestry::{
+    HostRepository, MAX_RELATIONS_PER_POLL, RepositoryHosts, unknown_commit_outcome, walk,
+};
 use crate::github::{
     ApiMethod, ApiRequest, ApiResponse, BUILDKITE_KIND, CiProvider, CiTarget, GithubApi, RunFloor,
-    clean, query_value, transient,
+    UNKNOWN_COMMIT_LIMIT_MS, clean, query_value, transient,
 };
 use crate::model::{Job, Outcome};
 use crate::monitor::{CancelReply, Observation, Observed, Poll, WatchError, WatchSource};
@@ -314,7 +316,7 @@ impl<A: GithubApi> WatchSource for BuildkiteSource<A> {
         }))
     }
 
-    fn poll(&mut self, job: &Job, _now_ms: u64) -> Result<Poll, WatchError> {
+    fn poll(&mut self, job: &Job, now_ms: u64) -> Result<Poll, WatchError> {
         let (target, floor) = job
             .external
             .as_ref()
@@ -324,6 +326,7 @@ impl<A: GithubApi> WatchSource for BuildkiteSource<A> {
         let pipeline = pipeline_path(&target).ok_or(WatchError::Gone)?;
         let own = self.list(&pipeline, &target, Some(&target.sha))?;
         let mut unfinished = false;
+        let mut commit_unknown = false;
         let (builds, covering, diverged_first) = match self.repository(&pipeline)? {
             None => {
                 let covering: Vec<usize> = (0..own.len()).collect();
@@ -347,6 +350,7 @@ impl<A: GithubApi> WatchSource for BuildkiteSource<A> {
                     hosts.relation(&repository, &target.sha, head, &mut budget)
                 })?;
                 unfinished = found.unfinished;
+                commit_unknown = found.commit_unknown;
                 // The commit's own builds always cover it.
                 let mut covering = found.covering;
                 covering.extend((0..builds.len()).filter(|index| builds[*index].own(&target.sha)));
@@ -356,6 +360,15 @@ impl<A: GithubApi> WatchSource for BuildkiteSource<A> {
             }
         };
         let decision = decide(floor, &builds, &covering, diverged_first);
+        // Evaluate age before the unchanged-observation shortcut, including cached lists.
+        if matches!(decision, Decision::Pending { build: None })
+            && commit_unknown
+            && now_ms.saturating_sub(job.created_ms) >= UNKNOWN_COMMIT_LIMIT_MS
+        {
+            return Ok(Poll::Observed(Box::new(Observation::new(
+                Observed::Failed(unknown_commit_outcome(&target)),
+            ))));
+        }
         let current = match decision {
             Decision::Pending { build } => build,
             Decision::Green { build } | Decision::Red { build } | Decision::Cancelled { build } => {
