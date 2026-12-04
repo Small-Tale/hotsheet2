@@ -334,6 +334,12 @@ It excludes peers from an older binding revision or changed server identity.
 `clients/web/src/remote-projects/connections.transport.test.ts` repeats the
 cross-checkout and cross-host requests through two real localhost remote servers.
 
+HS2-CT4RBG (unhost sweeper shutdown and admission): `crates/hotsheet-server/src/checkout_source_hosting_tests.rs` drives the sweeper directly.
+
+- `hs2_ct4rbg_the_sweeper_stops_while_idle_or_waiting_for_a_due_sweep` checks that it stops in both waits and that the due sweep never runs.
+- `hs2_ct4rbg_closed_admission_keeps_the_due_sweep_until_it_reopens` checks that no pass runs while admission is closed, that the due time is kept, that one pass runs after reopening, and that stopping also ends the wait.
+- `hs2_ct4rbg_a_restart_is_refused_while_a_sweep_is_in_flight` holds a pass. The authenticated restart route answers 409 with a `background_tasks` blocker and reopens admission. The blocker clears when the pass ends.
+
 HS2-W2BV3V (attachment media in remote sessions):
 
 - `remote-project-parity.test.ts # HS2-W2BV3V serves attachment media bytes…` uploads a synthetic PNG. It checks that a local tab and a remote tab, and the bridge route with an `<img>` GET's headers, all return `200 image/png` with identical bytes.

@@ -252,6 +252,11 @@ still pins all hosted stores for version skew.
 - **Removal:** `DELETE /checkouts/{reference}` (the server side of `checkout remove`,
   HS2-X4RZ73) answers 409 while any live lease names the checkout. After a removal it requests
   the same unhost sweep.
+- **Shutdown and restart (HS2-CT4RBG):** the sweeper ends when the server starts stopping,
+  whether it is idle or waiting for a due sweep. A due pass counts as background work, so
+  `POST /lifecycle/restart` refuses with a `background_tasks` blocker while a pass runs. While
+  a restart or compaction check holds admission closed, the due sweep waits, keeps its time,
+  and runs once admission reopens.
 - **What the sweep keeps:** it unhosts a project store only when no live lease names a checkout
   that references it, and nothing else needs it. Live needs are a drive on the store, a live
   terminal whose working directory lies inside such a checkout, or an unexpired claim in the

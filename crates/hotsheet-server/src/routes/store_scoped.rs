@@ -265,30 +265,66 @@ pub(crate) struct UnhostSweep {
     pub(crate) started: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(crate) completed: tokio::sync::Notify,
+    /// Test-only: an admitted pass announces itself and, when a hold is set, waits for it
+    /// before sweeping, so a test can act while the pass is in flight (HS2-CT4RBG).
+    #[cfg(test)]
+    pub(crate) entered: tokio::sync::Notify,
+    #[cfg(test)]
+    pub(crate) hold: Mutex<Option<std::sync::Arc<tokio::sync::Notify>>>,
 }
 
 /// Run unhost sweeps as they come due (HS2-ARJ9J1). A local timer only: it issues no network
 /// requests, and stays idle when no project store is hosted.
+///
+/// HS2-CT4RBG: the loop ends when the server starts stopping, whether idle or waiting for a
+/// due sweep. A due pass runs as background work, so a restart check sees it; while a restart
+/// or compaction check holds admission closed the due time is kept and the pass waits for
+/// admission to reopen.
 pub(crate) async fn run_unhost_sweeper(state: AppState) {
     loop {
+        if state.is_stopping() {
+            return;
+        }
         let due = state.unhost_sweep.due.with_lock(|due| *due);
         let Some(at) = due else {
-            state.unhost_sweep.wake.notified().await;
+            tokio::select! {
+                () = state.unhost_sweep.wake.notified() => {}
+                () = state.stopping() => return,
+            }
             continue;
         };
         tokio::select! {
-            () = tokio::time::sleep_until(at) => {
-                state.unhost_sweep.due.with_lock(|due| {
-                    if due.is_some_and(|due| due <= tokio::time::Instant::now()) {
-                        *due = None;
-                    }
-                });
-                sweep_unhosted(&state).await;
-                #[cfg(test)]
-                state.unhost_sweep.completed.notify_one();
-            }
-            () = state.unhost_sweep.wake.notified() => {}
+            () = tokio::time::sleep_until(at) => {}
+            () = state.unhost_sweep.wake.notified() => continue,
+            () = state.stopping() => return,
         }
+        if state.is_stopping() {
+            return;
+        }
+        let Some(work) = state.begin_background_work() else {
+            tokio::select! {
+                () = state.admission_open() => {}
+                () = state.stopping() => return,
+            }
+            continue;
+        };
+        state.unhost_sweep.due.with_lock(|due| {
+            if due.is_some_and(|due| due <= tokio::time::Instant::now()) {
+                *due = None;
+            }
+        });
+        #[cfg(test)]
+        {
+            state.unhost_sweep.entered.notify_one();
+            let hold = state.unhost_sweep.hold.with_lock(|hold| hold.clone());
+            if let Some(hold) = hold {
+                hold.notified().await;
+            }
+        }
+        sweep_unhosted(&state).await;
+        drop(work);
+        #[cfg(test)]
+        state.unhost_sweep.completed.notify_one();
     }
 }
 

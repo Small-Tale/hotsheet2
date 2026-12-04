@@ -549,6 +549,18 @@ struct LifecycleControl {
     /// (`/permissions/ask`, `/ws/poll`) end promptly instead of holding the drain open.
     stopping: AtomicBool,
     stopping_changed: Notify,
+    /// Wakes background work that found mutation admission closed by a restart or compaction
+    /// check once admission reopens (HS2-CT4RBG).
+    admission_reopened: Notify,
+}
+
+impl LifecycleControl {
+    /// Reopen mutation admission after a refused restart or a finished compaction, and wake
+    /// background work that is waiting for it (HS2-CT4RBG).
+    fn reopen_admission(&self) {
+        self.quiescing.store(false, Ordering::Release);
+        self.admission_reopened.notify_waiters();
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -831,6 +843,21 @@ impl AppState {
             // missed between the check and the wait.
             notified.as_mut().enable();
             if self.is_stopping() {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    /// Resolves once mutation admission is open (immediately if it is): background work that
+    /// found it closed by a restart or compaction check waits here (HS2-CT4RBG).
+    pub(crate) async fn admission_open(&self) {
+        loop {
+            let notified = self.lifecycle.admission_reopened.notified();
+            let mut notified = std::pin::pin!(notified);
+            // Register before checking, so a reopen between the check and the wait is not missed.
+            notified.as_mut().enable();
+            if !self.lifecycle.quiescing.load(Ordering::Acquire) {
                 return;
             }
             notified.await;

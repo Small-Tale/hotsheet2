@@ -934,7 +934,7 @@ pub(crate) async fn execute_checkout_repository_compaction(
     }
     let report = state.quiescence_report();
     if !report.quiescent {
-        state.lifecycle.quiescing.store(false, Ordering::Release);
+        state.lifecycle.reopen_admission();
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "server has active work; finish it before attachment compaction",
@@ -945,7 +945,7 @@ pub(crate) async fn execute_checkout_repository_compaction(
     struct ResetAdmission(std::sync::Arc<crate::LifecycleControl>);
     impl Drop for ResetAdmission {
         fn drop(&mut self) {
-            self.0.quiescing.store(false, Ordering::Release);
+            self.0.reopen_admission();
         }
     }
     let lifecycle = state.lifecycle.clone();

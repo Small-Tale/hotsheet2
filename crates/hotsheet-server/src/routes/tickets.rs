@@ -191,7 +191,7 @@ pub(crate) async fn lifecycle_restart(State(state): State<AppState>) -> Response
     }
     let report = state.quiescence_report();
     if !report.quiescent {
-        state.lifecycle.quiescing.store(false, Ordering::Release);
+        state.lifecycle.reopen_admission();
         return (
             StatusCode::CONFLICT,
             Json(serde_json::json!({

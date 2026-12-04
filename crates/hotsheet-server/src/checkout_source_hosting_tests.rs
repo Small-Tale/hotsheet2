@@ -327,3 +327,163 @@ async fn a_refused_add_releases_the_store_it_hosted() {
     assert_eq!(fixture.hosted(), hosted_before);
     assert_eq!(fixture.watchers(), watchers_before);
 }
+
+/// HS2-CT4RBG: drive the sweeper directly, with automatic spawning disabled.
+fn manual_sweeper(fixture: &Fixture) -> tokio::task::JoinHandle<()> {
+    fixture
+        .state
+        .unhost_sweep
+        .started
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let state = fixture.state.clone();
+    tokio::spawn(async move { crate::routes::store_scoped::run_unhost_sweeper(state).await })
+}
+
+fn set_due(fixture: &Fixture, delay: std::time::Duration) {
+    fixture
+        .state
+        .unhost_sweep
+        .due
+        .with_lock(|due| *due = Some(tokio::time::Instant::now() + delay));
+}
+
+async fn finishes(handle: tokio::task::JoinHandle<()>) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), handle)
+        .await
+        .expect("the unhost sweeper did not stop")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn hs2_ct4rbg_the_sweeper_stops_while_idle_or_waiting_for_a_due_sweep() {
+    let idle = Fixture::new();
+    let handle = manual_sweeper(&idle);
+    tokio::task::yield_now().await;
+    idle.state.begin_stopping();
+    finishes(handle).await;
+
+    let scheduled = Fixture::new();
+    set_due(&scheduled, std::time::Duration::from_secs(3600));
+    let handle = manual_sweeper(&scheduled);
+    tokio::task::yield_now().await;
+    scheduled.state.begin_stopping();
+    finishes(handle).await;
+    // The due sweep never ran.
+    assert!(
+        scheduled
+            .state
+            .unhost_sweep
+            .due
+            .with_lock(|due| due.is_some())
+    );
+}
+
+#[tokio::test]
+async fn hs2_ct4rbg_closed_admission_keeps_the_due_sweep_until_it_reopens() {
+    let fixture = Fixture::new();
+    fixture
+        .state
+        .lifecycle
+        .quiescing
+        .store(true, std::sync::atomic::Ordering::Release);
+    set_due(&fixture, std::time::Duration::ZERO);
+    let handle = manual_sweeper(&fixture);
+    let completed = fixture.state.unhost_sweep.completed.notified();
+    tokio::pin!(completed);
+    completed.as_mut().enable();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(300), completed.as_mut())
+            .await
+            .is_err(),
+        "a pass ran while admission was closed"
+    );
+    assert!(
+        fixture
+            .state
+            .unhost_sweep
+            .due
+            .with_lock(|due| due.is_some())
+    );
+    fixture.state.lifecycle.reopen_admission();
+    tokio::time::timeout(std::time::Duration::from_secs(10), completed)
+        .await
+        .expect("the kept sweep did not run after admission reopened");
+    assert!(
+        fixture
+            .state
+            .unhost_sweep
+            .due
+            .with_lock(|due| due.is_none())
+    );
+    // A closed admission that ends in stopping ends the wait as well.
+    fixture
+        .state
+        .lifecycle
+        .quiescing
+        .store(true, std::sync::atomic::Ordering::Release);
+    set_due(&fixture, std::time::Duration::ZERO);
+    fixture.state.unhost_sweep.wake.notify_one();
+    fixture.state.begin_stopping();
+    finishes(handle).await;
+}
+
+#[tokio::test]
+async fn hs2_ct4rbg_a_restart_is_refused_while_a_sweep_is_in_flight() {
+    let fixture = Fixture::new();
+    let hold = std::sync::Arc::new(tokio::sync::Notify::new());
+    fixture
+        .state
+        .unhost_sweep
+        .hold
+        .with_lock(|slot| *slot = Some(hold.clone()));
+    let entered = fixture.state.unhost_sweep.entered.notified();
+    tokio::pin!(entered);
+    entered.as_mut().enable();
+    set_due(&fixture, std::time::Duration::ZERO);
+    let handle = manual_sweeper(&fixture);
+    tokio::time::timeout(std::time::Duration::from_secs(10), entered)
+        .await
+        .expect("the due sweep did not start");
+
+    let refused = fixture.send("POST", "/lifecycle/restart", None).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    let body: Value = serde_json::from_slice(
+        &axum::body::to_bytes(refused.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let blockers = body["quiescence"]["blockers"].as_array().unwrap();
+    assert!(
+        blockers
+            .iter()
+            .any(|blocker| blocker["kind"] == "background_tasks"),
+        "{body}"
+    );
+    // The refusal reopened admission, so the pass can finish and its guard ends.
+    assert!(
+        !fixture
+            .state
+            .lifecycle
+            .quiescing
+            .load(std::sync::atomic::Ordering::Acquire)
+    );
+    let completed = fixture.state.unhost_sweep.completed.notified();
+    tokio::pin!(completed);
+    completed.as_mut().enable();
+    hold.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(10), completed)
+        .await
+        .expect("the held sweep did not finish");
+    let report = fixture.json("GET", "/lifecycle/quiescence", None).await;
+    assert!(
+        !report["report"]["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|blocker| blocker["kind"] == "background_tasks"),
+        "{report}"
+    );
+    fixture.state.begin_stopping();
+    finishes(handle).await;
+}
