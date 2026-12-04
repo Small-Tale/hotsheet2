@@ -27,8 +27,18 @@ export function everyBounds(repeats: Exclude<RecurrenceKind, 'once'>): EveryBoun
       hint: `Minimum ${MIN_INTERVAL_MINUTES} minutes.`,
     };
   if (repeats === 'hourly') return { min: 1, max: 24, label: 'Every (Hours)', hint: '1 to 24 hours.' };
-  return { min: 1, max: 365, label: 'Every' };
+  return { min: 1, max: 365, label: CALENDAR_EVERY_LABELS[repeats] };
 }
+
+/** Each calendar repeat names its unit, as the sub-day ones do (HS2-G5ZZEW). Selected Dates
+ * has no Every field. */
+const CALENDAR_EVERY_LABELS: Record<Exclude<RecurrenceKind, 'once' | 'minutely' | 'hourly'>, string> = {
+  daily: 'Every (Days)',
+  weekly: 'Every (Weeks)',
+  monthly: 'Every (Months)',
+  yearly: 'Every (Years)',
+  selected_dates: 'Every',
+};
 
 export const isSubDay = (kind: RecurrenceKind) => kind === 'minutely' || kind === 'hourly';
 

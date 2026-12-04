@@ -18616,6 +18616,19 @@ test('schedules an hourly AI command, previews it, edits it to minutes, and relo
     await capture('repeats-menu-wide-light');
     await page.getByRole('option', { name: 'Hourly' }).click();
     await expect(dialog.getByLabel('Every (Hours)')).toHaveValue('1');
+    // HS2-G5ZZEW: every repeat kind names its unit in the Every label.
+    for (const [kind, label] of [
+      ['Daily', 'Every (Days)'],
+      ['Weekly', 'Every (Weeks)'],
+      ['Monthly', 'Every (Months)'],
+      ['Yearly', 'Every (Years)'],
+      ['Hourly', 'Every (Hours)'],
+    ]) {
+      await dialog.getByRole('combobox', { name: 'Repeats' }).click();
+      await page.getByRole('option', { name: kind, exact: true }).click();
+      await expect(dialog.getByRole('spinbutton', { name: label })).toHaveValue('1');
+      if (kind === 'Daily') await capture('daily-every-days-wide-light');
+    }
     await expect(dialog.getByLabel('First Run', { exact: true })).toBeVisible();
     await dialog.getByLabel('First Run', { exact: true }).fill('00:15');
     await dialog.getByLabel('First Run', { exact: true }).press('Tab');

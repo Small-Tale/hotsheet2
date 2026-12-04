@@ -175,6 +175,12 @@ describe('HS2-29V4ZG sub-day command schedules', () => {
     ).toBe('Every 15 minutes from 08:30 UTC');
   });
 
+  it('names the unit in the Every label for every repeat kind (HS2-G5ZZEW)', () => {
+    expect(
+      (['minutely', 'hourly', 'daily', 'weekly', 'monthly', 'yearly'] as const).map((kind) => everyBounds(kind).label),
+    ).toEqual(['Every (Minutes)', 'Every (Hours)', 'Every (Days)', 'Every (Weeks)', 'Every (Months)', 'Every (Years)']);
+  });
+
   it('shows the minimum interval and keeps Every inside each kind when switching', () => {
     expect(everyBounds('minutely')).toEqual({
       min: MIN_INTERVAL_MINUTES,
@@ -183,7 +189,7 @@ describe('HS2-29V4ZG sub-day command schedules', () => {
       hint: 'Minimum 5 minutes.',
     });
     expect(everyBounds('hourly')).toMatchObject({ min: 1, max: 24 });
-    expect(everyBounds('daily')).toEqual({ min: 1, max: 365, label: 'Every' });
+    expect(everyBounds('daily')).toEqual({ min: 1, max: 365, label: 'Every (Days)' });
     const daily = { ...newScheduleDraft(), scheduleType: 'repeating' as const };
     const minutes = withRepeats(daily, 'minutely');
     expect(minutes).toMatchObject({ repeats: 'minutely', every: '15' });
