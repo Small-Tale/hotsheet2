@@ -746,6 +746,14 @@ A single literal merged report across Rust + TS + (later) Swift is impractical, 
 
 ### 12.7.6 Fixtures & CI
 
+- **Provider clipboard fixtures (HS2-Z6E5VS):** the shared browser test helper grants
+  read and write permissions in Chromium and the supported read permission in
+  WebKit. Keep writes in WebKit on real application clicks and keyboard gestures.
+  The native text witness copies the synthetic ticket ID from the search control,
+  pastes it back into search, then proves a paste in the focused workspace makes
+  a ticket copy. Preserve the Chromium automatic GitHub device-code assertion.
+  The WebKit journey exercises the visible Copy code action while HS2-8ECJ8W
+  tracks the automatic write with the popup present.
 - **ACP permission fixtures (HS2-AW2PE0):** the synthetic peer's guard sends
   EOF and waits for its reader to exit at fixture teardown. The peer can still
   send requests after the session ends when a scenario needs that sequence.

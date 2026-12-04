@@ -4063,7 +4063,7 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 ### Refused ticket source and account actions (HS2-M4P3QM)
 
 - Behavior: Settings → Ticket Sources and Accounts announce each refused action in one toast that names the action and reason, while the panel keeps the reason inline. Validation and read failures stay inline only.
-- End to end: `clients/web/tests/providers.spec.ts # uses one provider dialog for onboarding, repeated connection creation, and editing` refuses one sign-out, asserts the toast and the inline reason, and then signs out on retry (Chromium; the case grants Chromium clipboard permissions).
+- End to end: `clients/web/tests/providers.spec.ts # uses one provider dialog for onboarding, repeated connection creation, and editing` refuses one sign-out, asserts the toast and inline reason, and signs out on retry in Chromium and WebKit. Chromium reads the automatically copied device code. WebKit reads the code after the visible Copy code action (HS2-Z6E5VS). Automatic WebKit copying with the popup present is tracked by HS2-8ECJ8W.
 
 ### Refused code review opens (HS2-M4P3QM)
 
