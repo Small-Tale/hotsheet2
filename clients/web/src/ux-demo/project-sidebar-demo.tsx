@@ -204,6 +204,21 @@ export function HostResourceSummaryDemo() {
 }
 /** The Host Stats sidebar page: resources, per-disk storage, and active network interfaces (HS2-NJE8DW). */
 export function HostStatsPageDemo() {
+  const multiGpuReadings = {
+    ...hostGaugeDemoReadings,
+    hardware: hostGaugeDemoReadings.hardware?.map((row) =>
+      row.kind === 'gpu'
+        ? {
+            ...row,
+            summary: [],
+            devices: [
+              ...row.devices,
+              { id: 'gpu-two', name: 'GPU 2', readings: [{ label: 'Activity', value: '64%', raw: 64 }] },
+            ],
+          }
+        : row,
+    ),
+  };
   return (
     <>
       <DemoFrame label="Local Host">
@@ -211,6 +226,9 @@ export function HostStatsPageDemo() {
       </DemoFrame>
       <CatalogExample label="Stale and Unavailable Readings" viewport={{ width: 'sidebar' }}>
         <HostStatsPage readings={remoteHostGaugeDemoReadings} />
+      </CatalogExample>
+      <CatalogExample label="Multiple GPUs Without a Host Total" viewport={{ width: 'sidebar' }}>
+        <HostStatsPage readings={multiGpuReadings} />
       </CatalogExample>
     </>
   );

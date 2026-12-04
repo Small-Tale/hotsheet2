@@ -59,4 +59,45 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(markup).toContain('data-lucide="arrow-up"');
     expect(markup).toContain('Wi-Fi (en0)');
   });
+
+  it('keeps individual measurements with no GPU host total (HS2-GJZWAB)', () => {
+    const hardware: HostHardwareRow[] = [
+      { kind: 'disk', name: 'Disk I/O', status: 'unavailable', summary: [], devices: [] },
+      { kind: 'network', name: 'Network I/O', status: 'unsupported', summary: [], devices: [] },
+      {
+        kind: 'gpu',
+        name: 'GPU',
+        status: 'ready',
+        summary: [],
+        devices: [
+          { id: 'zero', name: 'GPU 1', readings: [{ label: 'Activity', value: '0%', raw: 0 }] },
+          { id: 'busy', name: 'GPU 2', readings: [{ label: 'Activity', value: '64%', raw: 64 }] },
+        ],
+      },
+    ];
+    const markup = String(HostStatsPage({ readings: { ...hostGaugeDemoReadings, hardware } }));
+    expect(markup).toContain('GPU: Unavailable');
+    expect(markup).toContain('No host total');
+    expect(markup).toContain('GPU 1');
+    expect(markup).toContain('>0%<');
+    expect(markup).toContain('GPU 2');
+    expect(markup).toContain('>64%<');
+    expect(markup).toContain('900 GB free');
+    expect(markup).toContain('Storage activity: Unavailable');
+    expect(markup).toContain('>Unsupported<');
+    expect(markup).not.toContain('No active interfaces');
+  });
+
+  it('reports warming hardware without hiding available capacity (HS2-GJZWAB)', () => {
+    const hardware = hostGaugeDemoReadings.hardware?.map((row): HostHardwareRow => ({
+      ...row,
+      status: 'warming_up',
+      summary: [],
+      devices: [],
+    }));
+    const markup = String(HostStatsPage({ readings: { ...hostGaugeDemoReadings, hardware } }));
+    expect(markup).toContain('Storage activity: Warming up');
+    expect(markup).toContain('900 GB free');
+    expect(markup).not.toContain('No active interfaces');
+  });
 });

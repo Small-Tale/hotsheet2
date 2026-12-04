@@ -350,8 +350,10 @@ Project page keeps its compact aggregate CPU glance.
 
 The same selected host supplies disk read and write throughput, network RX and TX throughput, and
 GPU activity when its platform exposes those measurements (HS2-YQBEC0, HS2-Y85WKB, HS2-TZBFQN).
-Compact Live shows host totals when available. The expanded sidebar and Grid Gauges show individual
-disks, network interfaces, and GPUs, with disk operation rates when reported. See
+The Project resource card shows the measured GPU host total when available. Host Stats and expanded
+Grid Gauges show individual devices, with disk operation rates when reported. Host Stats identifies
+hardware that is warming up, unavailable, or unsupported. It keeps known disk capacity and measured
+GPU device readings even when the host cannot report aggregate activity (HS2-GJZWAB). See
 [live hardware readings](host-health.md#live-disk-network-and-gpu-activity) for the sampling and aggregation rules.
 
 ## 34.8 Stats Right now (HS2-ERTNJ7, HS2-NS0AYR, HS2-9AN4DN shipped; HS2-DTAVQA partial)

@@ -11,7 +11,7 @@ import { Text } from '@kerfjs/ui/text';
 import { ArrowDown, ArrowUp, EthernetPort, HardDrive } from 'lucide';
 
 import type { HostGaugeReadings } from '../host-gauges';
-import type { HostHardwareReading, HostHardwareRow } from '../host-hardware-readings';
+import { HOST_HARDWARE_STATUS_LABELS, type HostHardwareReading, type HostHardwareRow } from '../host-hardware-readings';
 import type { ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
 import { HostResourceSummary } from './host-resource-summary';
@@ -36,6 +36,37 @@ function readingGrid(rates: readonly HostHardwareReading[] = [], operations: rea
         </Text>,
       ])}
     </div>
+  );
+}
+
+function GpuDevices({ row }: { row: HostHardwareRow }) {
+  return (
+    <ContentItem
+      frame="framed"
+      ariaLabel="GPU device activity"
+      rootAttributes={{ 'data-host-hardware': 'gpu', 'data-reading-status': row.status }}
+    >
+      <List gap="xs">
+        <Text variant="span" weight="strong">
+          GPU devices
+        </Text>
+        {row.summary.length === 0 && (
+          <Text variant="span" size="compact" tone="quiet">
+            {HOST_HARDWARE_STATUS_LABELS[row.status]}
+          </Text>
+        )}
+        {row.devices.map(({ id, name, readings }) => (
+          <Row gap="xs" hAlign="full" vAlign="baseline" rootAttributes={{ 'data-key': id }}>
+            <Text variant="span" size="compact" wrap="truncate" title={name}>
+              {name}
+            </Text>
+            <Text variant="span" size="compact" wrap="nowrap">
+              {paired(readings, 'Activity')?.value ?? HOST_HARDWARE_STATUS_LABELS.unavailable}
+            </Text>
+          </Row>
+        ))}
+      </List>
+    </ContentItem>
   );
 }
 
@@ -85,11 +116,10 @@ function StorageCard({
   );
 }
 
-function storageCards(readings: HostGaugeReadings) {
-  const row = readings.hardware?.find((item) => item.kind === 'disk');
+function storageCards(disks: HostGaugeReadings['disks'], row: HostHardwareRow | undefined) {
   const devices = row?.devices ?? [];
-  if (readings.disks?.length)
-    return readings.disks.map((disk, index) => {
+  if (disks?.length)
+    return disks.map((disk, index) => {
       const device = devices.find((item) => item.id === disk.id || item.name === disk.label) ?? devices.at(index);
       return (
         <StorageCard
@@ -178,7 +208,9 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
 }
 
 export function HostStatsPage({ readings, summary }: { readings: HostGaugeReadings; summary?: ProjectLiveSummary }) {
-  const storage = storageCards(readings);
+  const gpu = readings.hardware?.find((row) => row.kind === 'gpu');
+  const disk = readings.hardware?.find((row) => row.kind === 'disk');
+  const storage = storageCards(readings.disks, disk);
   const network = readings.hardware?.find((row) => row.kind === 'network');
   return (
     <List gap="l" controlInsets="tb" rootAttributes={{ 'data-host-stats-page': '' }}>
@@ -190,17 +222,25 @@ export function HostStatsPage({ readings, summary }: { readings: HostGaugeReadin
           </Text>
         </ListInsetText>
         <HostResourceSummary readings={readings} summary={summary} layout="page" />
+        {gpu && <GpuDevices row={gpu} />}
       </List>
-      <List gap="xs">
+      <List gap="xs" rootAttributes={{ 'data-host-hardware': 'disk', 'data-reading-status': disk?.status }}>
         <ListHeader label="Storage" headingLevel={2} size="m" />
-        {storage.length ? storage : <ListInsetText sides="rl">Storage statistics unavailable</ListInsetText>}
+        {disk && disk.status !== 'ready' ? (
+          <ListInsetText sides="rl">{`Storage activity: ${HOST_HARDWARE_STATUS_LABELS[disk.status]}`}</ListInsetText>
+        ) : (
+          storage.length === 0 && <ListInsetText sides="rl">Storage statistics unavailable</ListInsetText>
+        )}
+        {storage}
       </List>
-      <List gap="xs">
+      <List gap="xs" rootAttributes={{ 'data-host-hardware': 'network', 'data-reading-status': network?.status }}>
         <ListHeader label="Network" headingLevel={2} size="m" />
-        {network ? (
+        {network?.status === 'ready' ? (
           <NetworkCard row={network} />
         ) : (
-          <ListInsetText sides="rl">Network statistics unavailable</ListInsetText>
+          <ListInsetText sides="rl">
+            {network ? HOST_HARDWARE_STATUS_LABELS[network.status] : 'Network statistics unavailable'}
+          </ListInsetText>
         )}
       </List>
     </List>

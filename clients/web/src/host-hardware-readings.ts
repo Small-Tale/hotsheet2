@@ -1,6 +1,13 @@
 import type { HostDiskRates, HostHardwareFeedState, HostNetworkRates } from './host-hardware-feed';
 
 type Availability = 'ready' | 'unsupported' | 'unavailable' | 'warming_up';
+export const HOST_HARDWARE_STATUS_LABELS = {
+  ready: 'No host total',
+  unsupported: 'Unsupported',
+  unavailable: 'Unavailable',
+  warming_up: 'Warming up',
+} satisfies Record<Availability, string>;
+
 export type HostHardwareReading = { label: string; value: string; raw: number };
 
 export interface HostHardwareRow {

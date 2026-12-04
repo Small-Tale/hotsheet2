@@ -5,7 +5,7 @@ import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
 
 import type { HostGaugeReading, HostGaugeReadings } from '../host-gauges';
-import type { HostHardwareRow } from '../host-hardware-readings';
+import { HOST_HARDWARE_STATUS_LABELS, type HostHardwareRow } from '../host-hardware-readings';
 import { CpuCoreMeter } from './cpu-core-meter';
 import { GlanceSparkline } from './glance-sparkline';
 
@@ -52,13 +52,6 @@ function hostMeter(label: 'CPU' | 'Memory', reading: HostGaugeReading, compact: 
   );
 }
 
-const HARDWARE_STATUS = {
-  ready: 'No host total',
-  unsupported: 'Unsupported',
-  unavailable: 'Unavailable',
-  warming_up: 'Warming up',
-};
-
 function rateValues(readings: HostHardwareRow['summary'], fallback: string) {
   return (
     <Row gap="xs" wrap>
@@ -97,7 +90,7 @@ function hardwareRow(row: HostHardwareRow, compact: boolean) {
   return (
     <List gap="2xs" rootAttributes={attributes}>
       {label}
-      {rateValues(row.summary, HARDWARE_STATUS[row.status])}
+      {rateValues(row.summary, HOST_HARDWARE_STATUS_LABELS[row.status])}
       {row.devices.map(({ id, name, readings, operations }) => (
         <List gap="none" rootAttributes={{ 'data-key': id, 'data-host-hardware-device': id }}>
           <Text variant="span" size="compact" wrap="truncate" title={name}>
