@@ -134,6 +134,26 @@ Jobs only through the server that owns the checkout; it cannot sync the records
 to its own machine. Cancel and feed access honor that server's session role and
 revocation rules. Feed content is never included in notification payloads.
 
+### List and Started-column client (HS2-JR20NM)
+
+The List and Started-column summaries share one static Job component outside the
+ticket listboxes. Ticket counts, selection, dragging and pagination still count
+only tickets; Jobs and Started tickets use one column scroller. Expanding a Job
+shows its hierarchical step labels and the latest 100 feed entries. Output is
+plain text; a missing earlier range is identified. Only expanded Jobs fetch feeds.
+Cancel appears only for a declared capability on an active Job, Open only for a
+declared HTTP(S) URL, and Dismiss only after the server reports a terminal state.
+A rejected action uses the shared toast without inventing a successful transition;
+a persistent cancellation failure recorded by the server remains in the Job details.
+
+Each browser project identity owns a resource using its hosting API and native
+checkout identity. `jobs_changed` invalidations and stream resync reread snapshots;
+bursts coalesce, old cursors are ignored, and a changed epoch resets feed state.
+Closing a project discards pending replies. There is no network polling. A local
+render clock updates ETA text using the server clock estimate; liveness and
+retention remain hosting-store decisions. Unknown progress animates only while
+the producer is live, so queued, stalled and terminal Jobs cannot imply live work.
+
 ## 33.6 Implementation boundaries
 
 The core model and local store are HS2-GCHX8V; CLI commands HS2-V4Q2MA;

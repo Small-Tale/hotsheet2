@@ -263,8 +263,10 @@ waiters (HS2-N1QDZW), plus authenticated server REST and native change-stream
 replay (HS2-WPFWS8) and MCP reported-Job tools with serverless/HTTP parity
 (HS2-B2PAVJ) and capability-aware CLI retry for opted-in owned commands and CI
 watches (HS2-TF6AZT), idle hosting-side liveness/loss/retention deadlines
-(HS2-MY5648), and maintenance-safe private producer staging (HS2-2PZ38N). Specialized producers, the ticket
-result summary, notification, and client implementations remain follow-ups.
+(HS2-MY5648), maintenance-safe private producer staging (HS2-2PZ38N), and
+event-driven expandable Jobs above List tickets and Started-column tickets
+(HS2-JR20NM). Specialized producers, ticket-header links, Workers System columns,
+ticket result summaries and notifications remain follow-ups.
 
 **Development strategies:** [34-development-strategies.md](34-development-strategies.md)
 defines the versioned shared project policy and the Ticket Assured, Steady Main,

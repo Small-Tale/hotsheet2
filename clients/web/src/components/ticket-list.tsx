@@ -9,6 +9,7 @@ import { TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';
 import { VIEWS_AND_SAVED_VIEWS_TARGETS } from '../interaction-attrs/views-and-saved-views';
 import { ticketGroupSegments } from '../ticket-groups';
 import { corruptTicketKey, type CorruptTicketRecoveryState, CorruptTicketRow } from './corrupt-ticket-row';
+import { JobsList, type JobsListProps } from './jobs-list';
 import { TicketEmptyState, type TicketEmptyStateProps } from './ticket-empty-state';
 import { TicketGroup } from './ticket-group';
 import { TicketRow, type TicketRowListEdge, type TicketRowProps } from './ticket-row';
@@ -21,6 +22,7 @@ export function listEdge(index: number, count: number): TicketRowListEdge | unde
 }
 
 export interface TicketListProps {
+  jobs?: JobsListProps;
   tickets: TicketRowProps[];
   totalCount?: number;
   corruptTickets?: CorruptTicket[];
@@ -35,6 +37,7 @@ export interface TicketListProps {
 }
 
 export function TicketList({
+  jobs,
   tickets,
   totalCount = tickets.length,
   corruptTickets = [],
@@ -73,6 +76,7 @@ export function TicketList({
       data-rendered-count={tickets.length}
       data-total-count={totalCount}
     >
+      {jobs && <JobsList {...jobs} />}
       {corruptTickets.length > 0 && (
         <div class="ticket-list__diagnostics" aria-label="Unreadable tickets">
           {corruptTickets.map((ticket, index) => (

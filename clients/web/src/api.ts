@@ -82,6 +82,9 @@ import {
   parseHostedHandBackReply,
   parseHostedOrchestrationProjectChoice,
   parseHostedStop,
+  parseJobFeed,
+  parseJobsPage,
+  parseJobView,
   parseLegacyPermissionDiscardOutcome,
   parseLegacyPermissionPreview,
   parseLiveHistoryList,
@@ -2378,6 +2381,62 @@ export class ApiHttpError extends Error {
   }
 }
 
+/** Hosting-machine Job contracts (HS2-JR20NM); ticket identity remains provider-qualified. */
+export type JobStatus = 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled' | 'lost';
+export interface JobStep {
+  id: string;
+  label: string;
+  status: 'pending' | 'active' | 'succeeded' | 'failed' | 'cancelled' | 'skipped';
+  done?: number | null;
+  total?: number | null;
+  unit?: string | null;
+  weight: number;
+  children: JobStep[];
+}
+export interface JobView {
+  version: number;
+  id: string;
+  checkout_id: string;
+  kind: { family: 'owned' | 'watch' | 'reported'; name: string };
+  job_key: string;
+  title: string;
+  capabilities: { cancel: boolean; retry: boolean; open_url: boolean };
+  ticket?: { connection_id: string; native_id: string } | null;
+  url?: string | null;
+  status: JobStatus;
+  liveness: 'idle' | 'live' | 'stalled' | 'finished';
+  created_ms: number;
+  updated_ms: number;
+  started_ms?: number | null;
+  finished_ms?: number | null;
+  revision: number;
+  cancel_requested_ms?: number | null;
+  cancel_failure?: string | null;
+  steps: JobStep[];
+  latest: Record<string, string>;
+  feed: { first_seq: number; next_seq: number };
+  progress?: { fraction: number; indeterminate: boolean } | null;
+  eta?: { finish_at_ms: number; source: 'producer' | 'history' } | null;
+}
+export interface JobsPage {
+  checkout_id: string;
+  cursor: number;
+  epoch: string;
+  jobs: JobView[];
+  unreadable: Array<{ id: string; reason: string }>;
+}
+export interface JobFeedEntry {
+  seq: number;
+  at_ms: number;
+  stream: 'out' | 'err' | 'info';
+  text: string;
+}
+export interface JobFeedPage {
+  entries: JobFeedEntry[];
+  gap?: { from_seq: number; to_seq: number } | null;
+  cursor: number;
+}
+
 export class Api {
   private readonly trackBusy: boolean;
   constructor(
@@ -2403,6 +2462,23 @@ export class Api {
   ): Promise<T> {
     return parse(await this.requestBody(path, requested, trackRequest, onResponse));
   }
+  jobs = (checkout: string, onResponse?: (response: Response) => void) =>
+    this.parsed(parseJobsPage, `/checkouts/${encodeURIComponent(checkout)}/jobs`, {}, false, onResponse);
+  jobFeed = (checkout: string, id: string, after: number) =>
+    this.parsed(
+      parseJobFeed,
+      `/checkouts/${encodeURIComponent(checkout)}/jobs/${encodeURIComponent(id)}/feed?after=${after}&limit=100`,
+      {},
+      false,
+    );
+  cancelJob = (checkout: string, id: string) =>
+    this.parsed(parseJobView, `/checkouts/${encodeURIComponent(checkout)}/jobs/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    });
+  dismissJob = (checkout: string, id: string) =>
+    this.parsed(ignoreBody, `/checkouts/${encodeURIComponent(checkout)}/jobs/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+    });
   /**
    * Requests that launch something on the server's machine reject with an explanation on a remote
    * client instead of acting on a screen nobody is looking at (HS2-F78B1S). A host file path stays

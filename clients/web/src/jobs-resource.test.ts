@@ -1,0 +1,173 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import type { ChangeEvent, JobFeedPage, JobsPage } from './api';
+import { createJobsResource } from './jobs-resource';
+import { demoJob } from './ux-demo/jobs-fixtures';
+
+const job = demoJob();
+const snapshot = (jobs = [job], epoch = 'epoch'): JobsPage => ({
+  checkout_id: job.checkout_id,
+  cursor: 2,
+  epoch,
+  jobs,
+  unreadable: [],
+});
+const event = (cursor: number, store = job.checkout_id, kind = 'jobs_changed'): ChangeEvent => ({
+  cursor,
+  store,
+  kind,
+  id: job.id,
+  slug: '',
+});
+const output: JobFeedPage = {
+  cursor: 1,
+  entries: [{ seq: 1, at_ms: job.created_ms, stream: 'out', text: 'Synthetic output' }],
+};
+function setup() {
+  const transport = {
+    jobs: vi.fn().mockResolvedValue(snapshot()),
+    jobFeed: vi.fn().mockResolvedValue(output),
+    cancelJob: vi.fn().mockResolvedValue(job),
+    dismissJob: vi.fn().mockResolvedValue(undefined),
+  };
+  const resource = createJobsResource('browser-project', job.checkout_id, transport);
+  return { transport, resource };
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((yes) => {
+    resolve = yes;
+  });
+  return { promise, resolve };
+}
+
+describe('HS2-JR20NM Jobs resource', () => {
+  it('reads only on relevant new events and resync, with no idle polling', async () => {
+    vi.useFakeTimers();
+    try {
+      const { transport, resource } = setup();
+      await resource.resync();
+      await resource.applyEvents([event(10)]);
+      await resource.applyEvents([event(10), event(9), event(11, 'other'), event(12, job.checkout_id, 'created')]);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(transport.jobs).toHaveBeenCalledTimes(2);
+      expect(transport.jobFeed).not.toHaveBeenCalled();
+      await resource.resync();
+      await resource.applyEvents([event(1)]);
+      expect(transport.jobs).toHaveBeenCalledTimes(4);
+      resource.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('coalesces bursts during a snapshot into one follow-up', async () => {
+    const { transport, resource } = setup();
+    const first = deferred<JobsPage>();
+    transport.jobs.mockReturnValueOnce(first.promise);
+    const read = resource.refresh();
+    void resource.applyEvents([event(3)]);
+    void resource.applyEvents([event(4)]);
+    first.resolve(snapshot());
+    await read;
+    expect(transport.jobs).toHaveBeenCalledTimes(2);
+  });
+  it('keeps a stale snapshot on error, rejects wrong checkout data, and recovers', async () => {
+    const { transport, resource } = setup();
+    await resource.refresh();
+    transport.jobs.mockRejectedValueOnce(new Error('offline'));
+    await resource.refresh();
+    expect(resource.state.value.error).toBe('offline');
+    expect(resource.state.value.page?.jobs).toEqual([job]);
+    transport.jobs.mockResolvedValueOnce({ ...snapshot(), checkout_id: 'other' });
+    await resource.refresh();
+    expect(resource.state.value.error).toMatch(/another checkout/u);
+    await resource.refresh();
+    expect(resource.state.value.error).toBeUndefined();
+  });
+  it('reads bounded output only while expanded; collapse and empty/refill reset it', async () => {
+    const { transport, resource } = setup();
+    transport.jobs.mockResolvedValue(snapshot([{ ...job, feed: { first_seq: 100, next_seq: 301 } }]));
+    await resource.refresh();
+    resource.toggle(job.id);
+    await resource.refresh();
+    expect(transport.jobFeed).toHaveBeenLastCalledWith(job.checkout_id, job.id, 200);
+    expect(resource.state.value.details[job.id]!.feed).toEqual(output);
+    resource.toggle(job.id);
+    transport.jobFeed.mockClear();
+    await resource.refresh();
+    expect(transport.jobFeed).not.toHaveBeenCalled();
+    transport.jobs.mockResolvedValueOnce(snapshot([]));
+    await resource.refresh();
+    expect(resource.state.value.details).toEqual({});
+    await resource.refresh();
+    expect(resource.state.value.details[job.id]).toEqual({ expanded: false });
+  });
+  it('drops a pre-epoch feed reply and rereads the expanded Job', async () => {
+    const { transport, resource } = setup();
+    await resource.refresh();
+    const old = deferred<JobFeedPage>();
+    transport.jobFeed.mockReturnValueOnce(old.promise);
+    resource.toggle(job.id);
+    transport.jobs.mockResolvedValue(snapshot([job], 'restarted'));
+    const read = resource.resync();
+    await Promise.resolve();
+    old.resolve({ cursor: 900, entries: [] });
+    await read;
+    expect(resource.state.value.details[job.id]!.feed).toEqual(output);
+  });
+  it('shows feed errors, retries on reopen, and ignores a collapsed reply', async () => {
+    const { transport, resource } = setup();
+    await resource.refresh();
+    transport.jobFeed.mockRejectedValueOnce(new Error('feed unavailable'));
+    resource.toggle(job.id);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resource.state.value.details[job.id]!.error).toBe('feed unavailable');
+    resource.toggle(job.id);
+    const pending = deferred<JobFeedPage>();
+    transport.jobFeed.mockReturnValueOnce(pending.promise);
+    resource.toggle(job.id);
+    resource.toggle(job.id);
+    pending.resolve(output);
+    await Promise.resolve();
+    expect(resource.state.value.details[job.id]!.feed).toBeUndefined();
+  });
+  it('deduplicates actions, exposes server refusals, and never optimistically finishes', async () => {
+    const { transport, resource } = setup();
+    await resource.refresh();
+    const pending = deferred<typeof job>();
+    transport.cancelJob.mockReturnValueOnce(pending.promise);
+    const action = resource.act(job.id, 'cancel');
+    await resource.act(job.id, 'cancel');
+    expect(transport.cancelJob).toHaveBeenCalledTimes(1);
+    expect(resource.state.value.page?.jobs[0].status).toBe('running');
+    pending.resolve(job);
+    await action;
+    transport.cancelJob.mockRejectedValueOnce(new Error('permission denied'));
+    expect(await resource.act(job.id, 'cancel')).toBe('permission denied');
+    expect(resource.state.value.details[job.id]!.busy).toBe(false);
+    await resource.act(job.id, 'dismiss');
+    expect(transport.dismissJob).not.toHaveBeenCalled();
+  });
+  it('dismisses only a terminal Job and takes the server list as authoritative', async () => {
+    const { transport, resource } = setup();
+    transport.jobs.mockResolvedValueOnce(snapshot([{ ...job, status: 'failed', liveness: 'finished' }]));
+    await resource.refresh();
+    transport.jobs.mockResolvedValueOnce(snapshot([]));
+    await resource.act(job.id, 'dismiss');
+    expect(transport.dismissJob).toHaveBeenCalledWith(job.checkout_id, job.id);
+    expect(resource.state.value.page?.jobs).toEqual([]);
+  });
+  it('disposes during a pending read without resurrecting state or starting more work', async () => {
+    const { transport, resource } = setup();
+    const pending = deferred<JobsPage>();
+    transport.jobs.mockReturnValueOnce(pending.promise);
+    const read = resource.refresh();
+    resource.dispose();
+    pending.resolve(snapshot());
+    await read;
+    await resource.resync();
+    expect(resource.state.value).toEqual({ loading: false, details: {} });
+    expect(transport.jobs).toHaveBeenCalledTimes(1);
+  });
+});

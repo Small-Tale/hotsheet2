@@ -311,6 +311,7 @@ export async function routeProjectChangeSocket(
   page: Page,
   server: { url: string; secret: string; checkoutId?: string },
   projectId = 'demo-checkout',
+  observe?: (route: WebSocketRoute) => void,
 ): Promise<void> {
   // HS2-9A9G83: this route replaces the Vite terminal/sync bridge for the test, so it must not read
   // as a `project-api/*/ws` route hook of that bridge in the gate's exercise index (HS2-N7EY18);
@@ -338,5 +339,6 @@ export async function routeProjectChangeSocket(
     upstream.on('message', (data: Buffer, binary) => {
       if (upstream.readyState === WebSocket.OPEN) route.send(binary ? data : data.toString('utf8'));
     });
+    observe?.(route);
   });
 }

@@ -265,6 +265,7 @@ import { hostHardwareRows } from '../host-hardware-readings';
 import { createHostHealthResource } from '../host-health-resource';
 import { effectiveSearch, type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { beginInteractionTiming } from '../interaction-performance';
+import { wireJobs } from '../interactions/jobs';
 import { wireMilestones } from '../interactions/milestones';
 import type { DetailsFinishTask, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
 import { stringArray, tryParseJson } from '../json-value';
@@ -288,6 +289,7 @@ import { createPhoneNavigationHistory } from '../phone-navigation-history';
 import { priorityFromWire } from '../priority-wire';
 import { afterBrowserPaint } from '../project-activation';
 import { type DrawerAIChat } from '../project-drive';
+import { createProjectJobs } from '../project-jobs';
 import { liveCiClockRunning, projectLiveSummary, workersLive } from '../project-live-summary';
 import {
   loadMinimizedProjects,
@@ -335,6 +337,7 @@ import { remoteFailureKind, remoteFailureText } from '../remote-session-lifetime
 import { remoteTabToReveal } from '../remote-tab-reveal';
 import { createRenderMetrics } from '../render-metrics';
 import { computeServerBusyBarCount, serverBusy, serverBusyMessage } from '../server-busy';
+import { serverClocks } from '../server-clock';
 import { parseGuidanceSourceUpdates } from '../server-response-parsers';
 import { restoreSectionTabs, selectionRestorable, type SessionSectionTabs } from '../session-restore-guard';
 import {
@@ -5357,6 +5360,26 @@ export async function startHotSheetWebClient() {
   );
   const hostGaugesShown = signal(false);
   const pageVisible = signal(document.visibilityState !== 'hidden');
+  const jobs = createProjectJobs();
+  const jobsClock = signal(0);
+  const jobsClockTimer = createTurnClock(
+    () =>
+      pageVisible.value &&
+      (viewMode.value === 'list' || viewMode.value === 'board') &&
+      Boolean(
+        jobs.resources.value[selectedProjectId.value]?.state.value.page?.jobs.some(
+          (job) => job.eta && job.liveness !== 'finished',
+        ),
+      ),
+    () => {
+      jobsClock.value++;
+    },
+    30_000,
+  );
+  const disposeJobsClock = effect(() => {
+    jobsClockTimer.sync();
+  });
+  const disposeJobsInteractions = wireJobs(document.body, (id) => jobs.resources.peek()[id], showToast);
   // Disk choices for host health (HS2-NHK8V8): saved through the same server, then the snapshot re-read.
   const hostDisks = createHostDiskChoices(
     () => new Api(localHostTarget()?.apiPath ?? ''),
@@ -5550,6 +5573,7 @@ export async function startHotSheetWebClient() {
     remoteLiveStates,
     hostHealth,
     remoteHostHealth,
+    jobs,
     standbySettings: { applyEvents: standby.applySettingsEvents, resync: standby.resyncSettings },
     featureSettings: { applyEvents: featureAreas.applyEvents, resync: featureAreas.resync },
     browserGrants,
@@ -7344,6 +7368,12 @@ export async function startHotSheetWebClient() {
       closedExpanded: milestoneWorkspace.closedExpanded.value,
       contextMenu: milestoneWorkspace.contextMenu.value,
     }),
+    jobs: () => {
+      const projectId = selectedProjectId.value;
+      const resource = jobs.resources.value[projectId];
+      void jobsClock.value;
+      return resource ? { projectId, state: resource.state.value, now: serverClocks.now(projectId) } : undefined;
+    },
     orchestrationView: () => ({
       timeline: orchestrationView.timeline.value,
       loading: orchestrationView.loading.value,
@@ -9215,6 +9245,10 @@ export async function startHotSheetWebClient() {
       sidebarHardware.dispose();
       systems.dispose();
       hostHealth.dispose();
+      disposeJobsInteractions();
+      disposeJobsClock();
+      jobsClockTimer.stop();
+      jobs.dispose();
       remoteHostHealth.reset();
       disposeGridSidebarPages();
       terminalOperationsSurface.dispose();

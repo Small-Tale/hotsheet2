@@ -26,7 +26,14 @@ export interface TicketBoardProps {
 
 export function TicketBoard({ columns, label = 'Ticket board', emptyState, layout = 'grid', start }: TicketBoardProps) {
   // A layout switch remounts the board so a paged scroll offset never strands the grid mid-column.
-  const empty = columns.every((column) => (column.totalCount ?? column.tickets.length) === 0);
+  const empty = columns.every(
+    (column) =>
+      (column.totalCount ?? column.tickets.length) === 0 &&
+      !column.jobs?.state.page?.jobs.length &&
+      !column.jobs?.state.page?.unreadable.length &&
+      !column.jobs?.state.error &&
+      !(column.jobs?.state.loading && !column.jobs.state.page),
+  );
   return (
     <section
       class="ticket-board"
@@ -34,8 +41,7 @@ export function TicketBoard({ columns, label = 'Ticket board', emptyState, layou
       data-component="ticket-board"
       data-layout={layout}
       {...VIEWS_AND_SAVED_VIEWS_TARGETS.ticketSelectionRoot.attrs}
-      role="listbox"
-      aria-multiselectable="true"
+      role="group"
       aria-label={label}
     >
       <ColumnTrack layout={layout === 'grid' ? 'scroll' : 'paged'} start={start} minColumnWidth={px(250)} peek={px(24)}>

@@ -36,6 +36,11 @@ import type {
   GuidanceSourceReview,
   GuidanceSourceUpdate,
   HostedOrchestrationProjectChoice,
+  JobFeedEntry,
+  JobFeedPage,
+  JobsPage,
+  JobStep,
+  JobView,
   LiveHistoryList,
   LiveStateList,
   LiveStoreState,
@@ -2208,3 +2213,95 @@ export const parseOrchestrationAutomaticSet = shape<OrchestrationAutomaticSet>('
   policy: (field) => field === null || isObject(field),
   saved_default: isBoolean,
 });
+
+// HS2-JR20NM: bounded public Job data is checked before any recursive rendering.
+const jobInteger: Check = (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const jobId: Check = (value) => typeof value === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/u.test(value);
+const jobSteps: Check = (value) => {
+  const seen = new Set<string>();
+  const level = (items: unknown, depth: number): boolean =>
+    Array.isArray(items) &&
+    depth <= 8 &&
+    items.every((item: unknown) => {
+      const step = shape<JobStep>(
+        'Job step',
+        {
+          id: isString,
+          label: isString,
+          status: oneOf('pending', 'active', 'succeeded', 'failed', 'cancelled', 'skipped'),
+          weight: (weight) => jobInteger(weight) && Number(weight) > 0,
+          children: Array.isArray,
+        },
+        { done: jobInteger, total: (total) => jobInteger(total) && Number(total) > 0, unit: isString },
+      );
+      if (!step.check(item)) return false;
+      const parsed = step(item);
+      if (!parsed.id || seen.has(parsed.id) || seen.size >= 512) return false;
+      seen.add(parsed.id);
+      if (parsed.done != null && parsed.total != null && parsed.done > parsed.total) return false;
+      return parsed.children.length === 0 || level(parsed.children, depth + 1);
+    });
+  return level(value, 1);
+};
+export const parseJobView = shape<JobView>(
+  'Job',
+  {
+    version: (value) => value === 1,
+    id: jobId,
+    checkout_id: isString,
+    kind: shape<JobView['kind']>('Job kind', { family: oneOf('owned', 'watch', 'reported'), name: isString }).check,
+    job_key: isString,
+    title: isString,
+    capabilities: shape<JobView['capabilities']>('Job capabilities', {
+      cancel: isBoolean,
+      retry: isBoolean,
+      open_url: isBoolean,
+    }).check,
+    status: oneOf('queued', 'running', 'waiting', 'succeeded', 'failed', 'cancelled', 'lost'),
+    liveness: oneOf('idle', 'live', 'stalled', 'finished'),
+    created_ms: jobInteger,
+    updated_ms: jobInteger,
+    revision: jobInteger,
+    steps: jobSteps,
+    latest: valuesOf(isString),
+    feed: shape<JobView['feed']>('Job feed bounds', { first_seq: jobInteger, next_seq: jobInteger }).check,
+  },
+  {
+    ticket: ticketRef.check,
+    url: isString,
+    started_ms: jobInteger,
+    finished_ms: jobInteger,
+    cancel_requested_ms: jobInteger,
+    cancel_failure: isString,
+    progress: shape<NonNullable<JobView['progress']>>('Job progress', {
+      fraction: (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1,
+      indeterminate: isBoolean,
+    }).check,
+    eta: shape<NonNullable<JobView['eta']>>('Job ETA', {
+      finish_at_ms: jobInteger,
+      source: oneOf('producer', 'history'),
+    }).check,
+  },
+);
+export const parseJobsPage = shape<JobsPage>('Jobs page', {
+  checkout_id: isString,
+  cursor: jobInteger,
+  epoch: isString,
+  jobs: listOf(parseJobView.check),
+  unreadable: listOf(shape<JobsPage['unreadable'][number]>('unreadable Job', { id: isString, reason: isString }).check),
+});
+export const parseJobFeed = shape<JobFeedPage>(
+  'Job feed',
+  {
+    cursor: jobInteger,
+    entries: listOf(
+      shape<JobFeedEntry>('Job feed entry', {
+        seq: jobInteger,
+        at_ms: jobInteger,
+        stream: oneOf('out', 'err', 'info'),
+        text: isString,
+      }).check,
+    ),
+  },
+  { gap: shape<NonNullable<JobFeedPage['gap']>>('Job feed gap', { from_seq: jobInteger, to_seq: jobInteger }).check },
+);

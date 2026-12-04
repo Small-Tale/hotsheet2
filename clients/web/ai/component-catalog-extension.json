@@ -1207,6 +1207,48 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "job-summary",
+      "name": "JobSummary",
+      "kind": "composition",
+      "purpose": "Expandable hosting Job progress, steps, bounded output and capability-gated actions (HS2-JR20NM).",
+      "useWhen": [
+        "Showing hosting-machine Job progress and output."
+      ],
+      "avoidWhen": [
+        "Rendering a selectable ticket."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/job-summary.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
+      "id": "jobs-list",
+      "name": "JobsList",
+      "kind": "composition",
+      "purpose": "Hosting Jobs above List tickets and Started-column tickets, outside ticket selection (HS2-JR20NM).",
+      "useWhen": [
+        "Showing hosting-machine Job progress and output."
+      ],
+      "avoidWhen": [
+        "Rendering a selectable ticket."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/jobs-list.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "keyboard-settings",
       "name": "KeyboardSettings",
       "kind": "component",

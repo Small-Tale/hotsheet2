@@ -2218,3 +2218,25 @@ choose the milestone, and check the commit, ticket slug and reachability. Advanc
 remote-tracking default branch to include the commit, refresh, and check **Merged**. Remove the
 fixture's cached default reference and confirm **Unknown**. Inspect the report and switch back to
 **All Commits** at 1440, 1100, and 390 px, then return to 1440 px.
+
+## Jobs in List and Started (HS2-JR20NM)
+
+Use a synthetic isolated checkout and its rebuilt hosting server. Start a reported
+Job with nested steps and bounded output through `job report`; do not use customer
+output. In List, confirm Jobs precede tickets. In Columns, confirm they precede
+Started tickets in the same scroller and do not change ticket counts, selection,
+keyboard navigation or drag behavior. A Job-only board must not be covered by the
+empty-ticket overlay.
+
+Expand, collapse and reopen a Job; change progress and append output from the CLI.
+Confirm pushed changes without periodic Jobs requests, safe literal output, missing
+feed-range indication, and no feed reads while collapsed. Check cancel support and
+server refusals, an HTTP(S) Open action, finished dismissal, lease expiry/stalled,
+and hosting-side retention removal. Disconnect and reconnect the browser, restart
+the isolated server, and reopen the project; stale replies must not revive removed
+Jobs or mix records from different remote hosts with equal checkout ids.
+
+Inspect long titles and output, unknown and measured progress, queued/stalled/failed
+states, loading and errors, keyboard focus, light/dark backgrounds, widths 1440,
+900 and 390, and wide-to-narrow-to-wide in Chromium and WebKit. Local ETA ticks must
+not issue requests. The production JobSummary and JobsList demos are in `/ux-demo`.

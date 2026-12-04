@@ -1,0 +1,164 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { wireJobs } from '../interactions/jobs';
+import { createJobsResource } from '../jobs-resource';
+import * as external from '../open-external';
+import { demoJob } from '../ux-demo/jobs-fixtures';
+import { TicketBoard } from './ticket-board';
+import { collectionSelectAll } from './ticket-collection-interactions';
+import { TicketList } from './ticket-list';
+import type { TicketRowProps } from './ticket-row';
+
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
+const ticket: TicketRowProps = {
+  slug: 'HS2-SYNTHETIC',
+  title: 'Synthetic ticket',
+  status: 'started',
+  priority: 'default',
+  category: 'task',
+  tags: [],
+};
+
+describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
+  it.each(['list', 'board'])(
+    'keeps Job actions out of %s selection and supports programmatic state then interaction',
+    async (kind) => {
+      const job = demoJob();
+      const transport = {
+        jobs: vi
+          .fn()
+          .mockResolvedValue({ checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] }),
+        jobFeed: vi.fn().mockResolvedValue({
+          cursor: 1,
+          entries: [{ seq: 1, at_ms: 123, stream: 'out', text: '<script>synthetic output</script>' }],
+        }),
+        cancelJob: vi.fn().mockResolvedValue(job),
+        dismissJob: vi.fn().mockResolvedValue(undefined),
+      };
+      const resource = createJobsResource('project', job.checkout_id, transport);
+      await resource.refresh();
+      const host = document.createElement('main');
+      document.body.append(host);
+      const render = () => {
+        const jobs = { projectId: 'project', state: resource.state.peek(), now: job.created_ms };
+        host.innerHTML = String(
+          kind === 'list'
+            ? TicketList({ tickets: [ticket], jobs })
+            : TicketBoard({ columns: [{ id: 'started', title: 'Started', tickets: [ticket], jobs }] }),
+        );
+      };
+      render();
+      const stop = wireJobs(host, () => resource);
+      const open = vi.spyOn(external, 'openExternal').mockReturnValue(null);
+      const summary = () => host.querySelector<HTMLElement>('[data-component="job-summary"]')!;
+      const click = (action: string) => {
+        summary().querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click();
+      };
+      expect(summary().closest('[role="listbox"]')).toBeNull();
+      expect(summary().querySelector('[role="option"], [draggable="true"]')).toBeNull();
+      const selection = host.querySelector<HTMLElement>('[data-ticket-selection-root]')!;
+      expect(collectionSelectAll(selection).slugs).toEqual([ticket.slug]);
+      click('toggle-job');
+      await resource.refresh();
+      render();
+      expect(summary().querySelector('[aria-expanded="true"]')).not.toBeNull();
+      expect(summary().textContent).toContain('<script>synthetic output</script>');
+      expect(summary().querySelector('script')).toBeNull();
+      click('open-job-url');
+      expect(open).toHaveBeenCalledWith(job.url, '_blank', 'noopener,noreferrer');
+      click('cancel-job');
+      expect(transport.cancelJob).toHaveBeenCalledOnce();
+      resource.toggle(job.id);
+      render();
+      expect(summary().querySelector('[aria-expanded="false"]')).not.toBeNull();
+      click('toggle-job');
+      render();
+      expect(summary().querySelector('[aria-expanded="true"]')).not.toBeNull();
+      stop();
+      stop();
+      click('toggle-job');
+      expect(resource.state.peek().details[job.id]?.expanded).toBe(true);
+      resource.dispose();
+    },
+  );
+  it('HS2-JR20NM sends a refused action through the toast callback, not an inline outcome', async () => {
+    const job = demoJob();
+    const resource = createJobsResource('project', job.checkout_id, {
+      jobs: () =>
+        Promise.resolve({ checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] }),
+      jobFeed: () => Promise.resolve({ cursor: 0, entries: [] }),
+      cancelJob: () => Promise.reject(new Error('Synthetic permission refusal')),
+      dismissJob: () => Promise.resolve(undefined),
+    });
+    await resource.refresh();
+    resource.toggle(job.id);
+    const host = document.createElement('main');
+    document.body.append(host);
+    host.innerHTML = String(
+      TicketList({ tickets: [], jobs: { projectId: 'project', state: resource.state.peek(), now: 0 } }),
+    );
+    const showFailure = vi.fn();
+    const stop = wireJobs(host, () => resource, showFailure);
+    host.querySelector<HTMLButtonElement>('[data-action="cancel-job"]')!.click();
+    await vi.waitFor(() => {
+      expect(showFailure).toHaveBeenCalledWith('Synthetic permission refusal');
+    });
+    expect(resource.state.peek().page?.jobs[0].status).toBe('running');
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    stop();
+    resource.dispose();
+  });
+  it('does not cover a Job-only board with the empty-ticket overlay', () => {
+    const job = demoJob();
+    const markup = String(
+      TicketBoard({
+        columns: [
+          {
+            id: 'started',
+            title: 'Started',
+            tickets: [],
+            jobs: {
+              projectId: 'project',
+              now: 0,
+              state: {
+                loading: false,
+                details: {},
+                page: { checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] },
+              },
+            },
+          },
+        ],
+        emptyState: { kind: 'project' },
+      }),
+    );
+    expect(markup).not.toContain('ticket-board__empty');
+    expect(markup).toContain('data-component="job-summary"');
+  });
+  it.each([{ loading: true }, { loading: false, error: 'Hosting server unavailable' }])(
+    'keeps Job loading and read errors visible on an empty board',
+    (state) => {
+      const markup = String(
+        TicketBoard({
+          columns: [
+            {
+              id: 'started',
+              title: 'Started',
+              tickets: [],
+              jobs: {
+                projectId: 'project',
+                now: 0,
+                state: { ...state, details: {} },
+              },
+            },
+          ],
+          emptyState: { kind: 'project' },
+        }),
+      );
+      expect(markup).not.toContain('ticket-board__empty');
+      expect(markup).toContain('aria-label="Jobs"');
+    },
+  );
+});
