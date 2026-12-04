@@ -266,3 +266,109 @@ fn hs2_bwapsx_a_detached_runner_is_shown_among_the_machines_jobs() {
         .collect();
     assert_eq!(kinds.len(), 2);
 }
+
+#[test]
+fn hs2_x6q8zj_a_dead_runner_is_lost_by_its_exact_journal_launch() {
+    use hotsheet_jobs::{
+        JobStore, ManualClock, Monitor, MonitorConfig, NoProbe, Status, StoreConfig, UlidSource,
+    };
+    use hotsheet_process_journal::ProcessJournal;
+    let m = machine(10, false, unsupported);
+    let runtime = m.runtime.clone().with_detached_validation();
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let checkout = m.target.id.clone();
+    let store = JobStore::at(&m.home);
+    let journal = ProcessJournal::at(&m.home);
+    runtime
+        .hosted_validation_start(
+            &checkout,
+            start(92, "while [ ! -f go ]; do sleep 0.05; done", 0),
+            &mut tx,
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let (job, record) = loop {
+        let jobs = store.list(&checkout).unwrap().jobs;
+        if let Some(job) = jobs.into_iter().find(|job| {
+            job.status == Status::Running
+                && job
+                    .external
+                    .as_ref()
+                    .is_some_and(|external| external.id == id(92))
+        }) {
+            let launch_id = job
+                .lease
+                .as_ref()
+                .unwrap()
+                .launch_id
+                .as_ref()
+                .expect("runner must carry its launch id");
+            if let Some(record) = journal
+                .list()
+                .unwrap()
+                .into_iter()
+                .find(|record| &record.launch_id == launch_id)
+            {
+                break (job, record);
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "runner Job and journal identity were not published"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(
+        record.purpose,
+        hotsheet_process_journal::Purpose::ValidationStep
+    );
+    assert_ne!(record.pid, std::process::id());
+    // SAFETY: this is the live runner our parent just journaled, not a PID lookup.
+    assert_eq!(
+        unsafe { libc::kill(libc::pid_t::try_from(record.pid).unwrap(), libc::SIGKILL) },
+        0
+    );
+    loop {
+        if journal
+            .list()
+            .unwrap()
+            .iter()
+            .any(|entry| entry.launch_id == record.launch_id && entry.ended_ms.is_some())
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "parent did not record the runner exit"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Collect the dead execution and stop any descendant the killed runner left.
+    let _ = runtime
+        .hosted_validation(&checkout, &id(92), MAX_VALIDATION_WAIT_MS)
+        .unwrap();
+    runtime.reap_orphaned_validations();
+    let clock = Arc::new(ManualClock::at(job.lease.as_ref().unwrap().expires_ms));
+    let expired = JobStore::with(&m.home, clock, Arc::new(UlidSource), StoreConfig::default());
+    expired.reconcile(&checkout, &NoProbe).unwrap();
+    assert_eq!(
+        expired.get(&checkout, &job.id).unwrap().status,
+        Status::Running,
+        "lease-only recovery must still be inside its grace period"
+    );
+    let mut monitor = Monitor::new(
+        expired.clone(),
+        "synthetic-monitor",
+        MonitorConfig::default(),
+    )
+    .with_process_journal(journal);
+    monitor.tick().unwrap();
+    assert_eq!(
+        expired.get(&checkout, &job.id).unwrap().status,
+        Status::Lost
+    );
+}

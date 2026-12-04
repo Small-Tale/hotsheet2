@@ -62,6 +62,9 @@ pub(super) struct StepSpec {
     /// HS2-BWAPSX: the title the runner's Job shows; ids and plain words only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// HS2-X6Q8ZJ: this runner's exact parent-journaled launch, never a PID lookup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_id: Option<String>,
 }
 
 /// HS2-BWAPSX: the Job kind of a detached runner.
@@ -171,7 +174,7 @@ impl RunnerJob {
                 Acquire {
                     owner: format!("runner-{}", std::process::id()),
                     status: ActiveStatus::Running,
-                    launch_id: None,
+                    launch_id: spec.launch_id.clone(),
                     external: Some(external),
                 },
             )
@@ -381,11 +384,6 @@ pub(super) struct Launched {
 pub(super) fn launch(home: &Path, spec: &StepSpec) -> std::io::Result<Launched> {
     let directory = steps_dir(home, &spec.checkout_id);
     private_dir(&directory)?;
-    let bytes = serde_json::to_vec(spec).map_err(std::io::Error::other)?;
-    write_private(
-        &file(home, &spec.checkout_id, &spec.execution_id, "json"),
-        &bytes,
-    )?;
     let cli = hotsheet_aitools::launch_safety::hotsheet_cli()
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::NotFound, error.to_string()))?;
     let mut command = hotsheet_ticketing::git::launch(cli);
@@ -416,7 +414,15 @@ pub(super) fn launch(home: &Path, spec: &StepSpec) -> std::io::Result<Launched> 
         session_id: None,
         binary_revision: option_env!("HOT_SHEET_BUILD_REVISION").map(str::to_owned),
     }
-    .spawn(&mut command)?;
+    .spawn_identified(&mut command, |identity| {
+        let mut identified = spec.clone();
+        identified.launch_id = Some(identity.to_owned());
+        let bytes = serde_json::to_vec(&identified).map_err(std::io::Error::other)?;
+        write_private(
+            &file(home, &spec.checkout_id, &spec.execution_id, "json"),
+            &bytes,
+        )
+    })?;
     let pid = child.id();
     let exited = Arc::new(AtomicBool::new(false));
     let reaped = exited.clone();
@@ -719,6 +725,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn hs2_x6q8zj_legacy_specs_keep_lease_only_recovery() {
+        let legacy = serde_json::json!({
+            "checkout_id": "sample-0123456789ab", "execution_id": "synthetic-execution",
+            "root": ".", "program": "synthetic-program", "args": [],
+            "timeout_seconds": 1, "started_at_ms": 0, "output_limit": 0
+        });
+        let mut spec: StepSpec = serde_json::from_value(legacy).unwrap();
+        assert_eq!(spec.launch_id, None);
+        assert!(
+            serde_json::to_value(&spec)
+                .unwrap()
+                .get("launch_id")
+                .is_none()
+        );
+        spec.launch_id = Some(ulid::Ulid::new().to_string());
+        let restored: StepSpec =
+            serde_json::from_slice(&serde_json::to_vec(&spec).unwrap()).unwrap();
+        assert_eq!(restored, spec);
+    }
+
     fn runner_job(home: &Path) -> (RunnerJob, RunnerJobHeartbeat) {
         let registry = HostedValidationRegistry::new(home);
         let spec = StepSpec {
@@ -733,6 +760,7 @@ mod tests {
             retain: None,
             worktree: None,
             title: None,
+            launch_id: None,
         };
         let store = hotsheet_jobs::JobStore::with(
             home,

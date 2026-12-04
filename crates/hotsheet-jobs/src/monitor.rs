@@ -13,7 +13,7 @@ use crate::error::JobError;
 use crate::feed::FeedLine;
 use crate::model::{ActiveStatus, FinalStatus, Job, LeaseToken, Outcome, ProducerFamily, Status};
 use crate::pipelines::PipelineRepositories;
-use crate::probe::NoProbe;
+use crate::probe::{JournalProbe, NoProbe, OwnerProbe};
 use crate::steps::Step;
 use crate::store::{Acquire, Change, JobStore, JobUpdate, stopped_watching_outcome};
 
@@ -193,6 +193,7 @@ pub struct Monitor {
     /// HS2-YA5S82: a pipeline read that failed transiently: when to try again, and how
     /// many times it failed.
     pipeline_retry: BTreeMap<Key, (u64, u32)>,
+    journal: Option<hotsheet_process_journal::ProcessJournal>,
 }
 
 impl Monitor {
@@ -210,7 +211,19 @@ impl Monitor {
             idle_since_ms: None,
             pipelines: None,
             pipeline_retry: BTreeMap::new(),
+            journal: None,
         }
+    }
+
+    /// HS2-X6Q8ZJ: reconcile expired producers against their exact journal launch.
+    /// Reloaded each pass so an end recorded after monitor startup is observed.
+    #[must_use]
+    pub fn with_process_journal(
+        mut self,
+        journal: hotsheet_process_journal::ProcessJournal,
+    ) -> Self {
+        self.journal = Some(journal);
+        self
     }
 
     /// HS2-YA5S82: also read the pipeline repositories a hosted check wants, and record
@@ -380,10 +393,17 @@ impl Monitor {
     }
 
     fn attach(&mut self) -> Result<(), JobError> {
+        let journal_probe = self
+            .journal
+            .as_ref()
+            .and_then(|journal| JournalProbe::load(journal).ok());
+        let probe: &dyn OwnerProbe = journal_probe
+            .as_ref()
+            .map_or(&NoProbe as &dyn OwnerProbe, |probe| probe);
         for checkout in self.store.checkouts()? {
             // Expired producers become lost here, which is also what makes a dead
             // monitor's Jobs available again. One unreadable checkout must not stop the rest.
-            let _ = self.store.reconcile(&checkout, &NoProbe);
+            let _ = self.store.reconcile(&checkout, probe);
             let Ok(listing) = self.store.list(&checkout) else {
                 continue;
             };
