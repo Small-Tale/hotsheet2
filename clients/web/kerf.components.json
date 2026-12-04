@@ -12239,6 +12239,134 @@
         "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific ThemePicker behavior."],
         "documentation": "../../docs/ux-components.md"
       }
+    },
+    {
+      "id": "job-summary",
+      "name": "JobSummary",
+      "kind": "composition",
+      "purpose": "Expandable hosting Job progress, steps, bounded output and capability-gated actions (HS2-JR20NM).",
+      "source": "src/components/job-summary.tsx",
+      "publicExports": [
+        {
+          "name": "JobSummary"
+        }
+      ],
+      "sourceLinks": ["src/components/job-summary.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": true,
+          "helpers": ["wireJobs"],
+          "sources": [{ "export": "wireJobs", "source": "src/interactions/jobs.ts" }],
+          "obligations": ["Wire delegated Job actions with the hosting-project resource and dispose the binding."]
+        },
+        "responsive": {
+          "owner": "component",
+          "behaviors": ["one-line-summary-and-wrapping-details"]
+        },
+        "layout": {
+          "roles": ["structure"],
+          "geometry": {
+            "margin": "parent",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": ["Keep Jobs outside ticket listboxes; name disclosure and capability actions."]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/job-summary.tsx",
+        "composition": "src/components/job-summary.tsx"
+      },
+      "selection": {
+        "useWhen": ["Showing hosting-machine Job progress and output."],
+        "avoidWhen": ["Rendering a selectable ticket."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
+      "id": "jobs-list",
+      "name": "JobsList",
+      "kind": "composition",
+      "purpose": "Hosting Jobs above List tickets and Started-column tickets, outside ticket selection (HS2-JR20NM).",
+      "source": "src/components/jobs-list.tsx",
+      "publicExports": [
+        {
+          "name": "JobsList"
+        }
+      ],
+      "sourceLinks": ["src/components/jobs-list.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": true,
+          "helpers": ["wireJobs"],
+          "sources": [{ "export": "wireJobs", "source": "src/interactions/jobs.ts" }],
+          "obligations": ["Wire delegated Job actions with the hosting-project resource and dispose the binding."]
+        },
+        "responsive": {
+          "owner": "component",
+          "behaviors": ["one-line-summary-and-wrapping-details"]
+        },
+        "layout": {
+          "roles": ["structure"],
+          "geometry": {
+            "margin": "parent",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": ["Keep Jobs outside ticket listboxes; name disclosure and capability actions."]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/jobs-list.tsx",
+        "composition": "src/components/jobs-list.tsx"
+      },
+      "selection": {
+        "useWhen": ["Showing hosting-machine Job progress and output."],
+        "avoidWhen": ["Rendering a selectable ticket."],
+        "documentation": "../../docs/ux-components.md"
+      }
     }
   ]
 }

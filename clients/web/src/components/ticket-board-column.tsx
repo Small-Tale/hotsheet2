@@ -1,6 +1,7 @@
 import './ticket-board-column.css';
 
 import { Badge } from '@kerfjs/ui/badge';
+import { List } from '@kerfjs/ui/list';
 import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
 
@@ -8,11 +9,13 @@ import { boardColumnStatus } from '../board-pagination';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { columnTicketDropKey } from '../ticket-drop-target';
 import { selectedTicketGroupCount, ticketGroupSegments } from '../ticket-groups';
+import { JobsList, type JobsListProps } from './jobs-list';
 import { TicketGroup } from './ticket-group';
 import { TicketPageMore } from './ticket-page-more';
 import { TicketRow, type TicketRowProps } from './ticket-row';
 
 export interface TicketBoardColumnProps {
+  jobs?: JobsListProps;
   id: string;
   title: string;
   tickets: TicketRowProps[];
@@ -29,6 +32,7 @@ export interface TicketBoardColumnProps {
 }
 
 export function TicketBoardColumn({
+  jobs,
   id,
   title,
   tickets,
@@ -77,49 +81,55 @@ export function TicketBoardColumn({
         data-key={`ticket-column-scroll:${id}`}
         data-ticket-scroll-owner={`column:${id}`}
         data-ticket-selection-root={selectionRoot ? 'true' : undefined}
-        role={selectionRoot ? 'listbox' : 'group'}
-        aria-label={`${title} tickets`}
-        aria-multiselectable={selectionRoot ? 'true' : undefined}
       >
-        {/* Each column gathers only its own members of a group, where the group's first ticket in
+        {jobs && <JobsList {...jobs} presentation="card" />}
+        <div
+          role={selectionRoot ? 'listbox' : 'group'}
+          aria-label={`${title} tickets`}
+          aria-multiselectable={selectionRoot ? 'true' : undefined}
+        >
+          <List gap="xs" rootAttributes={{ role: 'none' }}>
+            {/* Each column gathers only its own members of a group, where the group's first ticket in
             this column sorts, so one group can appear in several columns (HS2-HV8S4Y). */}
-        {ticketGroupSegments(tickets).map((segment) => {
-          if (segment.kind === 'ungrouped') {
-            return segment.items.map((ticket) => <TicketRow {...ticket} presentation="column" />);
-          }
-          const selectedCount = selectedTicketGroupCount(segment.items),
-            selectionPresentation = selectedCount === segment.items.length ? 'group' : undefined;
-          return (
-            <TicketGroup
-              group={segment.group}
-              name={segment.name}
-              count={segment.items.length}
-              selectedCount={selectedCount}
-              scope={id}
-              presentation="column"
-              collapsed={collapsedGroups.includes(segment.key)}
-              dropTarget={dropGroup === segment.key}
-              memberSlugs={segment.items.map((ticket) => ticket.slug)}
-              draggable={boardColumnStatus(id) !== undefined}
-            >
-              {segment.items.map((ticket) => (
-                <TicketRow {...ticket} presentation="column" selectionPresentation={selectionPresentation} />
-              ))}
-            </TicketGroup>
-          );
-        })}
-        {continuation ? (
-          <TicketPageMore loading={continuation.loading} />
-        ) : (
-          totalCount > tickets.length && (
-            <Row hAlign="center" controlInsets="tb">
-              <Text variant="p" tone="quiet" size="compact" role="status" data-ticket-progressive-loading="true">
-                {tickets.length} of {countPartial ? 'at least ' : ''}
-                {totalCount} loaded
-              </Text>
-            </Row>
-          )
-        )}
+            {ticketGroupSegments(tickets).map((segment) => {
+              if (segment.kind === 'ungrouped') {
+                return segment.items.map((ticket) => <TicketRow {...ticket} presentation="column" />);
+              }
+              const selectedCount = selectedTicketGroupCount(segment.items),
+                selectionPresentation = selectedCount === segment.items.length ? 'group' : undefined;
+              return (
+                <TicketGroup
+                  group={segment.group}
+                  name={segment.name}
+                  count={segment.items.length}
+                  selectedCount={selectedCount}
+                  scope={id}
+                  presentation="column"
+                  collapsed={collapsedGroups.includes(segment.key)}
+                  dropTarget={dropGroup === segment.key}
+                  memberSlugs={segment.items.map((ticket) => ticket.slug)}
+                  draggable={boardColumnStatus(id) !== undefined}
+                >
+                  {segment.items.map((ticket) => (
+                    <TicketRow {...ticket} presentation="column" selectionPresentation={selectionPresentation} />
+                  ))}
+                </TicketGroup>
+              );
+            })}
+            {continuation ? (
+              <TicketPageMore loading={continuation.loading} />
+            ) : (
+              totalCount > tickets.length && (
+                <Row hAlign="center" controlInsets="tb">
+                  <Text variant="p" tone="quiet" size="compact" role="status" data-ticket-progressive-loading="true">
+                    {tickets.length} of {countPartial ? 'at least ' : ''}
+                    {totalCount} loaded
+                  </Text>
+                </Row>
+              )
+            )}
+          </List>
+        </div>
       </div>
     </section>
   );

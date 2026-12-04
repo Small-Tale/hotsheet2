@@ -31,6 +31,7 @@ import { demoModule as groupRegistrySyncBanner } from './group-registry-sync-ban
 import { demoModule as haltedSession } from './halted-session-demo';
 import { demoModule as hostDiskSettings } from './host-disk-settings-demo';
 import { demoModule as inputDialogs } from './input-dialogs-demo';
+import { demoModule as jobs } from './jobs-demo';
 import { demoModule as list } from './list-demo';
 import { demoModule as listHeader } from './list-header-demo';
 import { demoModule as listItem } from './list-item-demo';
@@ -94,6 +95,7 @@ import { demoModule as workspaceComponents } from './workspace-components-demo';
  * stopPropagation interplay between modules is unchanged (HS2-HMVBZW).
  */
 export const demoModules: readonly DemoModule[] = [
+  jobs,
   projectDialog,
   desktopRemoteDialog,
   appShell,

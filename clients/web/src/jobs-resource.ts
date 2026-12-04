@@ -1,0 +1,157 @@
+import { signal } from 'kerfjs';
+
+import type { Api, ChangeEvent, JobFeedPage, JobsPage } from './api';
+import { responseDateMs, type ServerClocks, serverClocks } from './server-clock';
+
+export interface JobDetailsState {
+  expanded: boolean;
+  feed?: JobFeedPage;
+  loading?: boolean;
+  error?: string;
+  busy?: boolean;
+}
+export interface JobsResourceState {
+  page?: JobsPage;
+  loading: boolean;
+  error?: string;
+  details: Partial<Record<string, JobDetailsState>>;
+}
+type Transport = Pick<Api, 'jobs' | 'jobFeed' | 'cancelJob' | 'dismissJob'>;
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** HS2-JR20NM: one hosting checkout, refreshed only by stream invalidations and explicit actions. */
+export function createJobsResource(
+  projectId: string,
+  checkoutId: string,
+  transport: Transport,
+  clocks: ServerClocks = serverClocks,
+) {
+  const state = signal<JobsResourceState>({ loading: false, details: {} });
+  let disposed = false;
+  let reading: Promise<void> | undefined;
+  let again = false;
+  let seen: number | undefined;
+  let generation = 0;
+  const feeds = new Map<string, Promise<void>>();
+  const feedAgain = new Set<string>();
+  const active = () => !disposed;
+  const repeat = () => active() && again;
+  function detail(id: string, patch: Partial<JobDetailsState>) {
+    if (!active()) return;
+    const current = state.peek();
+    if (!current.details[id]) return;
+    state.value = { ...current, details: { ...current.details, [id]: { ...current.details[id], ...patch } } };
+  }
+  function feed(id: string): Promise<void> {
+    if (!active() || !state.peek().details[id]?.expanded) return Promise.resolve();
+    const pending = feeds.get(id);
+    if (pending) {
+      feedAgain.add(id);
+      return pending;
+    }
+    const operation = (async () => {
+      do {
+        feedAgain.delete(id);
+        const current = state.peek();
+        const job = current.page?.jobs.find((item) => item.id === id);
+        if (!active() || !job || !current.details[id]?.expanded) return;
+        const epoch = generation;
+        detail(id, { loading: true, error: undefined });
+        try {
+          // Read the current bounded tail, never an unbounded replay after a long disconnection.
+          const page = await transport.jobFeed(checkoutId, id, Math.max(0, job.feed.next_seq - 101));
+          if (epoch === generation && state.peek().details[id]?.expanded) detail(id, { feed: page, loading: false });
+        } catch (error) {
+          if (epoch === generation) detail(id, { loading: false, error: message(error) });
+        }
+      } while (active() && feedAgain.has(id));
+    })().finally(() => {
+      feeds.delete(id);
+    });
+    feeds.set(id, operation);
+    return operation;
+  }
+  function refresh(): Promise<void> {
+    if (!active()) return Promise.resolve();
+    if (reading) {
+      again = true;
+      return reading;
+    }
+    reading = (async () => {
+      do {
+        again = false;
+        state.value = { ...state.peek(), loading: true };
+        try {
+          const page = await transport.jobs(checkoutId, (response) => {
+            clocks.observe(projectId, responseDateMs(response));
+          });
+          if (!active()) return;
+          if (page.checkout_id !== checkoutId) throw new Error('Jobs response belongs to another checkout');
+          const previous = state.peek();
+          const changedEpoch = previous.page?.epoch !== page.epoch;
+          if (changedEpoch) generation++;
+          const details = Object.fromEntries(
+            page.jobs.map((job) => {
+              const old = previous.details[job.id];
+              return [job.id, changedEpoch ? { expanded: old?.expanded ?? false } : (old ?? { expanded: false })];
+            }),
+          );
+          state.value = { page, details, loading: false };
+          await Promise.all(page.jobs.filter((job) => details[job.id].expanded).map((job) => feed(job.id)));
+        } catch (error) {
+          if (active()) state.value = { ...state.peek(), loading: false, error: message(error) };
+        }
+      } while (repeat());
+    })().finally(() => {
+      reading = undefined;
+    });
+    return reading;
+  }
+  return {
+    state,
+    refresh,
+    resync() {
+      seen = undefined;
+      return refresh();
+    },
+    applyEvents(events: readonly ChangeEvent[]) {
+      let fresh = false;
+      for (const event of events) {
+        if (event.kind !== 'jobs_changed' || event.store !== checkoutId) continue;
+        if (event.cursor === undefined || seen === undefined || event.cursor > seen) fresh = true;
+        if (event.cursor !== undefined) seen = Math.max(seen ?? event.cursor, event.cursor);
+      }
+      return fresh ? refresh() : undefined;
+    },
+    toggle(id: string) {
+      const current = state.peek().details[id];
+      if (!current) return;
+      detail(id, { expanded: !current.expanded });
+      if (!current.expanded) void feed(id);
+    },
+    async act(id: string, action: 'cancel' | 'dismiss') {
+      const current = state.peek();
+      const job = current.page?.jobs.find((item) => item.id === id);
+      if (!active() || !job || current.details[id]?.busy) return;
+      if (action === 'cancel' && (!job.capabilities.cancel || job.liveness === 'finished')) return;
+      if (action === 'dismiss' && job.liveness !== 'finished') return;
+      detail(id, { busy: true });
+      try {
+        if (action === 'cancel') await transport.cancelJob(checkoutId, id);
+        else await transport.dismissJob(checkoutId, id);
+        await refresh();
+      } catch (error) {
+        return message(error);
+      } finally {
+        detail(id, { busy: false });
+      }
+    },
+    dispose() {
+      disposed = true;
+      generation++;
+      state.value = { loading: false, details: {} };
+      feedAgain.clear();
+    },
+  };
+}
+export type JobsResource = ReturnType<typeof createJobsResource>;

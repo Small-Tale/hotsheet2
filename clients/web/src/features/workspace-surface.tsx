@@ -5,6 +5,7 @@ import { type CheckoutTicketCounts, type CorruptTicket, type TicketRow as WireTi
 import { boardColumnHasMore, type BoardColumnPage, boardColumnStatus, isPerColumnBoardView } from '../board-pagination';
 import type { createClientNotifications } from '../client-notifications';
 import type { CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
+import type { JobsListProps } from '../components/jobs-list';
 import type { MilestoneListProps } from '../components/milestone-list';
 import { type NotificationView, notificationViewTitle } from '../components/notification-navigation';
 import type { OrchestrationTimelineViewProps } from '../components/orchestration-timeline-view';
@@ -76,6 +77,7 @@ export interface WorkspaceSurfaceDependencies {
   /** HS2-J89JC7: the Orchestration view's timeline, selection and planner availability. */
   orchestrationView: () => OrchestrationTimelineViewProps;
   milestoneView?: (projectId: string) => MilestoneListProps;
+  jobs?: () => JobsListProps | undefined;
 }
 
 /**
@@ -264,6 +266,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
               : undefined;
         return {
           ...group,
+          jobs: group.id === 'started' ? dependencies.jobs?.() : undefined,
           totalCount: total,
           countPartial: partialSourcesByProject.value[selectedProjectId.value] ?? false,
           tickets: group.tickets.slice(0, Math.min(renderedTicketLimit.value, perColumn ? visible : Infinity)).map(row),
@@ -279,6 +282,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
     return {
       kind: 'list',
       list: {
+        jobs: dependencies.jobs?.(),
         tickets: shown.slice(0, renderedTicketLimit.value).map(row),
         totalCount: shown.length,
         label: 'Project Tickets',

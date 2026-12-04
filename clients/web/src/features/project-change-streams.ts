@@ -77,6 +77,11 @@ export interface ProjectChangeStreamsDependencies {
   loadAnalytics?: (target: Project) => Promise<unknown>;
   refreshClientNotifications?: (target: Project, announcedIds?: readonly string[]) => Promise<unknown>;
   removeClientNotifications?: (projectId: string) => void;
+  jobs?: {
+    resync(project: Project): Promise<void> | undefined;
+    events(project: Project, events: readonly ChangeEvent[]): Promise<void> | undefined;
+    drop(projectId: string): void;
+  };
   onActivity?: (project: Project, storeId: string, activity: ActivityEvent) => void;
   /**
    * Take a turn event that belongs to a private one-shot connection, such as Add to Group ›
@@ -335,6 +340,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     remoteLiveStates,
     hostHealth,
     remoteHostHealth,
+    jobs,
     standbySettings,
     featureSettings,
     browserGrants,
@@ -426,6 +432,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         removeClientNotifications?.(id);
         remoteLiveStates?.drop(id);
         remoteHostHealth?.drop(id);
+        jobs?.drop(id);
         onStreamHealth?.(id, undefined);
       }
     for (const [id, timer] of repositoryRefreshTimers)
@@ -484,6 +491,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             milestonesChanged?.(current);
             providerQueue?.resync(current.id);
             await Promise.all([
+              jobs?.resync(current),
               refreshPermissions(current.id),
               ...(refreshAdvisoryClaim ? [refreshAdvisoryClaim(current)] : []),
               ...(refreshClientNotifications ? [refreshClientNotifications(current)] : []),
@@ -507,6 +515,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           onEvents: contained(async (response) => {
             onStreamHealth?.(current.id, true);
             if (!response.overflow) providerQueue?.events(current.id, response.events);
+            if (!response.overflow) void jobs?.events(current, response.events);
             projectLiveStore?.applyEvents(response.events);
             void projectHostHealth?.applyEvents(response.events);
             void standbySettings?.applyEvents(response.events);

@@ -1,0 +1,257 @@
+import { writeFile } from 'node:fs/promises';
+import { setTimeout as observeInterval } from 'node:timers/promises';
+
+import { expect, test, type WebSocketRoute } from '@playwright/test';
+
+import type { JobView } from '../src/api';
+import { isMobileViewport } from '../src/mobile-layout';
+import { openMockedProject } from './open-mocked-project';
+import { expectProjectSidebarLayout } from './project-sidebar-layout';
+import { seedLocalGitTickets } from './real-ticket-fixture';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+
+test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(15_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const server = await realTicketServer({
+    seed: (fixture) =>
+      seedLocalGitTickets(fixture, [
+        { status: 'started', count: 2 },
+        { status: 'not_started', count: 4 },
+      ]).then(() => undefined),
+  });
+  try {
+    const path = `/checkouts/${server.checkoutId}/jobs`;
+    const report = (body: unknown) =>
+      server.request<JobView & { producer_token: { owner: string; generation: number } }>(
+        `${path}/report`,
+        'POST',
+        body,
+      );
+    const job = await report({
+      action: 'start',
+      title: 'Check synthetic workspace',
+      job_key: 'synthetic-checks',
+      cancel_hook: [process.execPath, '-e', 'process.exit(0)'],
+    });
+    const producer = { id: job.id, producer_token: job.producer_token };
+    await report({
+      action: 'step',
+      ...producer,
+      step: { id: 'checks', parent: null, label: 'Checks', status: 'active', weight: 1 },
+    });
+    await report({
+      action: 'step',
+      ...producer,
+      step: {
+        id: 'unit',
+        parent: 'checks',
+        label: 'Unit tests',
+        status: 'active',
+        done: 4,
+        total: 10,
+        unit: 'tests',
+        weight: 1,
+      },
+    });
+    await report({ action: 'feed', ...producer, stream: 'out', text: 'Synthetic checks started' });
+    const failed = await report({
+      action: 'start',
+      title: 'A long synthetic verification job title with several checks and an unavailable dependency',
+      job_key: 'synthetic-failure',
+    });
+    await report({
+      action: 'finish',
+      id: failed.id,
+      producer_token: failed.producer_token,
+      status: 'failed',
+      summary: 'Synthetic dependency failure',
+    });
+    const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+    let reads = 0;
+    let feedReads = 0;
+    let refuseCancel = false;
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          id: server.checkoutId,
+          root: server.root,
+          name: 'Synthetic Jobs workspace',
+          stores: [server.store],
+          apiPath,
+        },
+      }),
+    );
+    await page.route(`**${apiPath}/**`, async (route) => {
+      const incoming = new URL(route.request().url());
+      const endpoint = incoming.pathname.slice(apiPath.length);
+      if (endpoint === path && route.request().method() === 'GET') reads++;
+      if (endpoint.endsWith('/feed')) feedReads++;
+      if (endpoint.endsWith('/cancel') && refuseCancel) {
+        await route.fulfill({ status: 403, json: { error: 'Synthetic permission refusal', code: 'forbidden' } });
+        return;
+      }
+      const response = await proxyFetch(route, {
+        url: `${server.url}${endpoint}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      await route.fulfill({ response });
+    });
+    let socket: WebSocketRoute | undefined;
+    await routeProjectChangeSocket(page, server, server.checkoutId, (route) => {
+      socket = route;
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await expect(
+      page.getByRole('button', { name: 'Open Project' }),
+      'Application starts without a blank screen',
+    ).toBeVisible({ timeout: 15_000 });
+    const started = await page.evaluate(() => performance.now());
+    await openMockedProject(page);
+    await expect(page.locator('[data-ticket-slug]').first()).toBeVisible({ timeout: 60_000 });
+    const firstTicketMs = await page.evaluate((start) => performance.now() - start, started);
+    await writeFile(testInfo.outputPath('first-render.json'), JSON.stringify({ tickets: 6, firstTicketMs }));
+    await testInfo.attach('first-render.json', {
+      body: JSON.stringify({ tickets: 6, firstTicketMs }),
+      contentType: 'application/json',
+    });
+    const summary = page.locator(`[data-component="job-summary"][data-job-id="${job.id}"]`);
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText('40%');
+    expect(feedReads).toBe(0);
+    expect(await summary.locator('[role="option"], [draggable="true"], [data-ticket-slug]').count()).toBe(0);
+    expect(await summary.evaluate((node) => node.closest('[role="listbox"]') === null)).toBe(true);
+    const list = page.locator('[data-component="ticket-list"]');
+    expect(
+      await list.evaluate((node) => {
+        const jobs = node.querySelector('[data-jobs-project]')!;
+        const tickets = node.querySelector('[role="listbox"]')!;
+        return Boolean(jobs.compareDocumentPosition(tickets) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }),
+    ).toBe(true);
+    const disclosure = summary.getByRole('button', { name: 'Expand Check synthetic workspace', exact: true });
+    await disclosure.focus();
+    await disclosure.press('Enter');
+    await expect(summary.getByText('Checks / Unit tests', { exact: true })).toBeVisible();
+    await expect(summary.getByText('Synthetic checks started', { exact: true })).toBeVisible();
+    await report({ action: 'progress', ...producer, step: 'unit', done: 7, total: 10 });
+    await expect(summary).toContainText('70%');
+    await report({ action: 'feed', ...producer, stream: 'out', text: 'Synthetic stream update delivered' });
+    await expect(summary.getByText('Synthetic stream update delivered', { exact: true })).toBeVisible();
+    await expect(summary.getByRole('button', { name: 'Collapse Check synthetic workspace' })).toBeFocused();
+    const previousSocket = socket;
+    expect(previousSocket).toBeDefined();
+    await previousSocket!.close();
+    await report({ action: 'feed', ...producer, stream: 'out', text: 'Synthetic reconnect output' });
+    await expect.poll(() => socket !== previousSocket).toBe(true);
+    await expect(summary.getByText('Synthetic reconnect output', { exact: true })).toBeVisible();
+    // Measure idle request rate over a real two-second observation window. This is
+    // the measurement itself, not a stabilization delay; fake browser clocks also
+    // freeze the application renderer and cannot establish real stream idleness.
+    const idleReads = reads;
+    await observeInterval(2_000);
+    expect(reads).toBe(idleReads);
+    const settleLayout = async (width: number) => {
+      await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute(
+        'data-mobile',
+        String(isMobileViewport(width)),
+      );
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              document
+                .getAnimations()
+                .filter(
+                  (animation) =>
+                    animation.playState === 'running' && animation.effect?.getComputedTiming().iterations !== Infinity,
+                ).length,
+          ),
+        )
+        .toBe(0);
+      if (width === 1440) await expectProjectSidebarLayout(page, true);
+    };
+    for (const width of [1440, 900, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(summary).toBeVisible();
+      await settleLayout(width);
+      const clipping = await summary
+        .getByRole('button', { name: 'Collapse Check synthetic workspace' })
+        .evaluate((button) => {
+          const bounds = button.getBoundingClientRect();
+          const clipped: Array<{ element: string; bottom: number; controlBottom: number }> = [];
+          for (
+            let parent = button.parentElement;
+            parent && parent !== button.closest('[data-component="job-summary"]');
+            parent = parent.parentElement
+          ) {
+            const style = getComputedStyle(parent);
+            const box = parent.getBoundingClientRect();
+            if (['hidden', 'clip'].includes(style.overflowY) && bounds.bottom > box.bottom + 0.5)
+              clipped.push({ element: parent.className, bottom: box.bottom, controlBottom: bounds.bottom });
+          }
+          return clipped;
+        });
+      expect(clipping).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`list-${width}.png`) });
+      await testInfo.attach(`list-${width}.png`, {
+        path: testInfo.outputPath(`list-${width}.png`),
+        contentType: 'image/png',
+      });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+    await page.getByRole('button', { name: 'Columns View', exact: true }).click();
+    const column = page.locator('[data-component="ticket-board-column"][data-column-id="started"]');
+    await expect(column.locator(`[data-job-id="${job.id}"]`)).toBeVisible();
+    expect(await summary.evaluate((node) => node.closest('[role="listbox"]') === null)).toBe(true);
+    expect(await column.locator('[data-ticket-scroll-owner]').count()).toBe(1);
+    // HS2-JR20NM: the one-line title and full disclosure control survive the narrow
+    // real parent; an ARIA name alone did not catch the original invisible title.
+    const title = summary.locator('[data-job-title]');
+    expect(await title.evaluate((node) => node.getBoundingClientRect().width)).toBeGreaterThan(30);
+    const control = summary.getByRole('button', { name: 'Collapse Check synthetic workspace' });
+    expect(
+      await control.evaluate((node) => {
+        const parent = node.closest('[data-component="summary-row"]')!.getBoundingClientRect();
+        const rect = node.getBoundingClientRect();
+        return rect.bottom <= parent.bottom && rect.right <= parent.right;
+      }),
+    ).toBe(true);
+    await column.getByRole('button', { name: 'Select all Started tickets' }).click();
+    await expect(column.locator('[role="option"][aria-selected="true"]')).toHaveCount(2);
+    await page.screenshot({ path: testInfo.outputPath('board-wide.png') });
+    await testInfo.attach('board-wide.png', { path: testInfo.outputPath('board-wide.png'), contentType: 'image/png' });
+    for (const width of [900, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settleLayout(width);
+      await summary.scrollIntoViewIfNeeded();
+      await expect.poll(() => summary.evaluate((node) => node.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
+      await expect
+        .poll(() => summary.evaluate((node) => node.getBoundingClientRect().right))
+        .toBeLessThanOrEqual(width);
+      await page.screenshot({ path: testInfo.outputPath(`board-${width}.png`) });
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await settleLayout(1440);
+    await page.screenshot({ path: testInfo.outputPath('board-dark.png') });
+    await testInfo.attach('board-dark.png', { path: testInfo.outputPath('board-dark.png'), contentType: 'image/png' });
+    refuseCancel = true;
+    await summary.getByRole('button', { name: 'Cancel Check synthetic workspace', exact: true }).click();
+    await expect(page.locator('.app-toast')).toContainText('Synthetic permission refusal');
+    refuseCancel = false;
+    await summary.getByRole('button', { name: 'Cancel Check synthetic workspace', exact: true }).click();
+    await expect(summary.getByRole('button', { name: 'Dismiss Check synthetic workspace', exact: true })).toBeVisible();
+    await expect(summary).toContainText('Cancelled');
+    await summary.getByRole('button', { name: 'Dismiss Check synthetic workspace', exact: true }).click();
+    await expect(summary).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await testInfo.attach('page-errors.json', { body: JSON.stringify(errors), contentType: 'application/json' });
+    await server.stop(page);
+  }
+});
