@@ -12,6 +12,8 @@ use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
 use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, StoreMetadata};
 use serde_json::{Value, json};
 
+use crate::AnswerStatus as _;
+
 use super::{
     JIRA_EMAIL, SECRET, TITLE, TOKEN, collection::install_unary_probe,
     read_bounded_synthetic_request, read_synthetic_request, respond, respond_with_status,
@@ -279,12 +281,15 @@ fn assert_uploads(agent: &ureq::Agent, routes: &str) {
 
     // One complete empty staging attempt can still be refused by the provider.
     // The fixture expects no native replay after that committed request.
-    assert!(matches!(
+    let (error, retry_after) = crate::rate_limited(
         post()
+            .answer_status()
             .header("x-hotsheet-filename", UPLOAD_FILENAME)
             .send(&b""[..]),
-        Err(ureq::Error::StatusCode(409))
-    ));
+        "the provider rate limit must stay a typed HTTP 429",
+    );
+    assert_eq!(retry_after.as_deref(), Some("1"));
+    assert_eq!(error["code"], "provider_rate_limited");
 }
 
 fn serve_attachment_uploads(listener: &TcpListener, auth: (&str, &str)) {

@@ -128,11 +128,12 @@ fn hs2_5p32mr_installed_gitlab_creates_once_and_keeps_native_fallback() {
         "approved package preserves native creation"
     );
     assert!(data.is_dir(), "the current package handled creation");
-    let error = crate::refused(
+    let (error, retry_after) = crate::rate_limited(
         request().answer_status().send(&body(REJECTED)),
-        409,
         "upstream rejection should propagate",
     );
+    assert_eq!(retry_after.as_deref(), Some("12"));
+    assert_eq!(error["code"], "provider_rate_limited");
     let message = error["error"].as_str().expect("provider error text");
     assert!(message.contains("rate limited"), "{error}");
     assert!(message.contains("12s"), "{error}");

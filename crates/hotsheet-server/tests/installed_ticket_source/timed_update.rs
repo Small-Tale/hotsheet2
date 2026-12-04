@@ -120,11 +120,12 @@ fn hs2_5p32mr_installed_field_updates_preserve_timing_and_stale_errors() {
         "the timed package preserves the native result"
     );
     assert!(data.is_dir(), "current package handled field updates");
-    let error = crate::refused(
+    let (error, retry_after) = crate::rate_limited(
         request().answer_status().send(&patch(REJECTED, INITIAL)),
-        409,
         "a dispatched provider error must return directly",
     );
+    assert_eq!(retry_after.as_deref(), Some("19"));
+    assert_eq!(error["code"], "provider_rate_limited");
     assert!(error["error"].as_str().unwrap().contains("19s"), "{error}");
     assert_eq!(
         sent.load(Ordering::SeqCst),

@@ -1,7 +1,7 @@
 //! The `{ "error": ... }` API error type and its conversions.
 
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header::RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use hotsheet_index::IndexError;
 use hotsheet_ticketing::{OpError, StoreError};
@@ -22,6 +22,8 @@ pub struct ApiError {
     /// HS2-8Z9VHH: one structured detail object beside `code`, such as a refused
     /// admission's reason, limit and observed value.
     detail: Option<Box<(&'static str, serde_json::Value)>>,
+    /// Numeric `Retry-After` response metadata for a transient refusal.
+    retry_after_seconds: Option<u64>,
 }
 
 impl ApiError {
@@ -32,6 +34,7 @@ impl ApiError {
             code: None,
             field: None,
             detail: None,
+            retry_after_seconds: None,
         }
     }
     /// Attach a stable machine-readable `code` an automated caller can branch on.
@@ -51,6 +54,11 @@ impl ApiError {
     /// HS2-8Z9VHH: attach one structured detail object, such as `admission`.
     pub(crate) fn with_detail(mut self, name: &'static str, value: serde_json::Value) -> Self {
         self.detail = Some(Box::new((name, value)));
+        self
+    }
+    /// Attach a numeric `Retry-After` header for an automated caller.
+    pub(crate) fn with_retry_after(mut self, seconds: u64) -> Self {
+        self.retry_after_seconds = Some(seconds);
         self
     }
     pub(crate) fn not_found(id: &str) -> Self {
@@ -89,7 +97,15 @@ impl IntoResponse for ApiError {
             let (name, value) = *detail;
             body[name] = value;
         }
-        (self.status, Json(body)).into_response()
+        let mut response = (self.status, Json(body)).into_response();
+        if let Some(seconds) = self.retry_after_seconds {
+            response.headers_mut().insert(
+                RETRY_AFTER,
+                HeaderValue::from_str(&seconds.to_string())
+                    .expect("a decimal u64 is always a valid header value"),
+            );
+        }
+        response
     }
 }
 
@@ -103,6 +119,7 @@ impl From<hotsheet_ticketing::actor::RuleViolation> for ApiError {
             code: Some(violation.code),
             field: None,
             detail: None,
+            retry_after_seconds: None,
         }
     }
 }

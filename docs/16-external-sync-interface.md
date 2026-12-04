@@ -424,6 +424,13 @@ distinguishable errors. GitHub, GitLab, and Jira share one HTTP failure classifi
 rate limiting, 429 is rate limited, and 5xx or a transport failure is unavailable.
 Malformed JSON remains a conflict because retrying cannot make damaged provider data safe
 (HS2-2YAM7F).
+The server preserves those transient classifications for HTTP clients: rate limits are
+`429` with `code: "provider_rate_limited"` and a numeric `Retry-After`, while temporary
+unavailability is `503` with `code: "provider_unavailable"` and carries `Retry-After`
+when the provider supplied one. The web API client retries a coded provider rate limit
+once after the requested delay, capped at the shared 30-second bounded-backoff ceiling;
+it does not automatically retry a 503 because a failed mutation's write outcome may be
+ambiguous (HS2-P6VGDC).
 Offline writes are allowed only for providers that can durably queue and safely
 replay idempotent mutations; otherwise external tickets are read-only while offline.
 

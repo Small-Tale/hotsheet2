@@ -2246,6 +2246,34 @@ export interface ApiOptions {
    */
   trackBusy?: boolean;
 }
+
+const PROVIDER_RATE_LIMIT_CODE = 'provider_rate_limited';
+const PROVIDER_RATE_LIMIT_RETRY_MAX_MS = 30_000;
+
+function retryAfterSeconds(headers: Headers): number | undefined {
+  const value = headers.get('Retry-After');
+  if (value === null || !/^\d+$/u.test(value)) return undefined;
+  const seconds = Number(value);
+  return Number.isSafeInteger(seconds) ? seconds : undefined;
+}
+
+function waitForProviderRateLimit(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = globalThis.setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        globalThis.clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
 /** Identifies this browser tab's change-stream subscriptions to the server, so it knows which
  * projects some client has open and which it may stop hosting (HS2-ARJ9J1). */
 export const CHANGE_STREAM_CLIENT_ID =
@@ -2343,6 +2371,8 @@ export class ApiHttpError extends Error {
     readonly requestId?: string,
     /** HS2-8Z9VHH: a `session_admission_refused` failure's reason, limit and observed value. */
     readonly admission?: AdmissionRefusalDetail,
+    /** A numeric `Retry-After` response header, when the server supplied one. */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -2412,26 +2442,42 @@ export class Api {
     const dispatchedAt = observed ? performance.now() : undefined;
     let response: Response | undefined;
     let headersAt: number | undefined;
+    let retriedProviderRateLimit = false;
     try {
-      response = await fetch(`${this.origin}${path}`, { ...init, headers });
-      if (observed) headersAt = performance.now();
-      if (!response.ok) {
-        const failure = await responseJson(response);
-        throw new ApiHttpError(
-          errorMessageOf(failure) ?? `${response.status}`,
-          response.status,
-          errorCodeOf(failure),
-          requestIdOf(failure),
-          parseAdmissionRefusal((failure as { admission?: unknown } | null | undefined)?.admission),
-        );
+      for (;;) {
+        response = await fetch(`${this.origin}${path}`, { ...init, headers });
+        if (observed) headersAt = performance.now();
+        if (!response.ok) {
+          const failure = await responseJson(response);
+          const code = errorCodeOf(failure);
+          const retryAfter = retryAfterSeconds(response.headers);
+          if (
+            !retriedProviderRateLimit &&
+            code === PROVIDER_RATE_LIMIT_CODE &&
+            retryAfter !== undefined &&
+            !init.signal?.aborted
+          ) {
+            retriedProviderRateLimit = true;
+            await waitForProviderRateLimit(Math.min(retryAfter * 1_000, PROVIDER_RATE_LIMIT_RETRY_MAX_MS), init.signal);
+            continue;
+          }
+          throw new ApiHttpError(
+            errorMessageOf(failure) ?? `${response.status}`,
+            response.status,
+            code,
+            requestIdOf(failure),
+            parseAdmissionRefusal((failure as { admission?: unknown } | null | undefined)?.admission),
+            retryAfter,
+          );
+        }
+        onResponse?.(response);
+        // The change cursor this read was served at bounds what the stream must replay (HS2-SQKJYG).
+        if (isTicketCollectionRead(init.method ?? 'GET', path)) {
+          const cursor = responseChangeCursor(response.headers);
+          if (cursor !== undefined) ticketReadCursors.note(this.origin, cursor);
+        }
+        return response.status === 204 ? undefined : await responseJsonBody(response);
       }
-      onResponse?.(response);
-      // The change cursor this read was served at bounds what the stream must replay (HS2-SQKJYG).
-      if (isTicketCollectionRead(init.method ?? 'GET', path)) {
-        const cursor = responseChangeCursor(response.headers);
-        if (cursor !== undefined) ticketReadCursors.note(this.origin, cursor);
-      }
-      return response.status === 204 ? undefined : await responseJsonBody(response);
     } finally {
       // After the body is read, so the timing covers the whole response (HS2-ZGBQ5Q).
       observed?.(response, {

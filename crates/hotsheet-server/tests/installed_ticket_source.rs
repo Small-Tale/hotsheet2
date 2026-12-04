@@ -246,6 +246,15 @@ fn refused(result: Result<Reply, ureq::Error>, status: u16, context: &str) -> Va
     json_body(response)
 }
 
+/// A typed provider rate-limit refusal sent with [`AnswerStatus`]: asserts HTTP 429 and returns the
+/// JSON body with its `Retry-After` value (HS2-P6VGDC).
+fn rate_limited(result: Result<Reply, ureq::Error>, context: &str) -> (Value, Option<String>) {
+    let response = result.unwrap_or_else(|error| panic!("{context}: {error}"));
+    assert_eq!(response.status(), 429, "{context}");
+    let retry_after = hotsheet_http::header(&response, "Retry-After").map(str::to_owned);
+    (json_body(response), retry_after)
+}
+
 fn check_detail(url: &str, connection: &str, native_id: &str) {
     let agent = test_agent(Duration::from_secs(30));
     let response = agent

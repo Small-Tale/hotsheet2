@@ -158,11 +158,12 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
     );
     assert!(data.is_dir(), "GitLab used the approved runtime");
 
-    let refused = crate::refused(
+    let (refused, retry_after) = crate::rate_limited(
         request().answer_status().send(CLOSE_DRAFT),
-        409,
         "GitLab close rejection must return its typed error",
     );
+    assert_eq!(retry_after.as_deref(), Some("17"));
+    assert_eq!(refused["code"], "provider_rate_limited");
     assert!(
         refused["error"].as_str().unwrap().contains("17s"),
         "{refused}"

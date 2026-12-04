@@ -74,11 +74,12 @@ fn hs2_5p32mr_installed_jira_creates_immediately_and_returns_failed_readback() {
         "the approved package handled the immediate request"
     );
 
-    let error = crate::refused(
+    let (error, retry_after) = crate::rate_limited(
         request().answer_status().send(&draft),
-        409,
         "an accepted creation with a failed readback should report its error",
     );
+    assert_eq!(retry_after.as_deref(), Some("23"));
+    assert_eq!(error["code"], "provider_rate_limited");
     let message = error["error"].as_str().unwrap();
     assert!(message.contains("rate limited"), "{error}");
     assert!(message.contains("23s"), "{error}");
