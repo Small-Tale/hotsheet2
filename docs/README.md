@@ -255,6 +255,8 @@ newest-100 history option (HS2-X9DETR), validation and deployment runners
 (HS2-BWAPSX) and file watchers with change waiters (HS2-N1QDZW). The remaining CLI
 commands, the server, MCP, the other producers, the ticket result summary, the
 notification, and the client implementations remain follow-ups.
+GitLab unknown-commit watches stop after 30 minutes (HS2-9XRYV2); the equivalent
+Buildkite/CircleCI repository-host deadline remains HS2-QYPNPD.
 
 **Development strategies:** [34-development-strategies.md](34-development-strategies.md)
 defines the versioned shared project policy and the Ticket Assured, Steady Main,

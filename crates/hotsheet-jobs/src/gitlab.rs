@@ -16,7 +16,7 @@ use serde::Deserialize;
 
 use crate::github::{
     ApiMethod, ApiRequest, ApiResponse, CiProvider, CiTarget, GITLAB_CI_KIND, GithubApi, RunFloor,
-    clean, query_value, transient,
+    UNKNOWN_COMMIT_LIMIT_MS, clean, query_value, transient,
 };
 use crate::model::{Job, Outcome};
 use crate::monitor::{CancelReply, Observation, Observed, Poll, WatchError, WatchSource};
@@ -261,7 +261,7 @@ impl<A: GithubApi> WatchSource for GitlabCiSource<A> {
         GITLAB_CI_KIND
     }
 
-    fn poll(&mut self, job: &Job, _now_ms: u64) -> Result<Poll, WatchError> {
+    fn poll(&mut self, job: &Job, now_ms: u64) -> Result<Poll, WatchError> {
         let (target, floor) = job
             .external
             .as_ref()
@@ -313,11 +313,24 @@ impl<A: GithubApi> WatchSource for GitlabCiSource<A> {
             .unwrap_or_default();
         let mut budget = MAX_MERGE_BASES_PER_POLL;
         let mut unfinished = false;
+        let mut commit_unknown = false;
         let decision = decide(&target, floor, &pipelines, |head| {
             let relation = self.relation(&target, head, &mut budget)?;
             unfinished |= relation.is_none();
+            commit_unknown |= relation == Some(Relation::Unknown);
             Ok(relation)
         })?;
+        // HS2-9XRYV2: check the deadline even when the pipeline list answers 304.
+        // Only an explicit unknown ancestry result qualifies, not an empty list
+        // or a lookup deferred by the per-poll budget.
+        if matches!(decision, Decision::Pending { pipeline: None })
+            && commit_unknown
+            && now_ms.saturating_sub(job.created_ms) >= UNKNOWN_COMMIT_LIMIT_MS
+        {
+            return Ok(Poll::Observed(Box::new(Observation::new(
+                Observed::Failed(outcome(&target, "unknown", None)),
+            ))));
+        }
         let current = match decision {
             Decision::Pending { pipeline } => pipeline,
             Decision::Green { pipeline }
@@ -490,6 +503,12 @@ fn outcome(target: &CiTarget, gate: &str, pipeline: Option<&Pipeline>) -> Outcom
                 &target.sha[..7]
             )
         }
+        None if gate == "unknown" => format!(
+            "{} is not known to {} after {} minutes",
+            target.short_sha(),
+            clean(&target.repo, 200),
+            UNKNOWN_COMMIT_LIMIT_MS / 60_000
+        ),
         None => format!(
             "{} is no longer on {}",
             &target.sha[..7],

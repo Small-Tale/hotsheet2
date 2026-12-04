@@ -11,7 +11,8 @@ use common::{CHECKOUT, Fixture, fixture};
 use hotsheet_jobs::{
     ApiMethod, ApiRequest, ApiResponse, ApiUnavailable, CiProvider, CiRun, CiTarget,
     CiWatchOptions, GITLAB_CI_KIND, GateState, GithubApi, GitlabCiSource, Monitor, MonitorConfig,
-    Status, StepStatus, ci_outcome, ensure_ci_watch, gate_state, rewatch_ci,
+    Status, StepStatus, UNKNOWN_COMMIT_LIMIT_MS, ci_outcome, ensure_ci_watch, gate_state,
+    rewatch_ci,
 };
 use serde_json::{Value, json};
 
@@ -145,6 +146,103 @@ fn step(fx: &Fixture, monitor: &mut Monitor) {
 
 fn gate(fx: &Fixture) -> GateState {
     gate_state(&fx.store, CHECKOUT, &target()).unwrap().state
+}
+
+#[test]
+fn hs2_9xryv2_unknown_commit_expires_with_unchanged_pipelines_and_after_restart() {
+    for status in [400, 404] {
+        let fx = fixture();
+        let api = FakeGitlab::default();
+        let job =
+            ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+        api.pipelines(vec![pipeline(41, NEWER, "success")]);
+        api.serve(
+            &format!(
+                "projects/{PROJECT}/repository/merge_base?refs%5B%5D={SHA}&refs%5B%5D={NEWER}"
+            ),
+            status,
+            json!({"message": "Commit Not Found"}),
+        );
+        let mut monitor = watcher(&fx, &api);
+        monitor.tick().unwrap();
+        fx.clock.advance(UNKNOWN_COMMIT_LIMIT_MS - 400);
+        monitor.tick().unwrap();
+        assert_eq!(gate(&fx), GateState::Pending);
+        let revision = fx.get(&job.id).revision;
+        step(&fx, &mut monitor);
+        let done = fx.get(&job.id);
+        assert_eq!(done.status, Status::Failed);
+        assert!(done.revision > revision);
+        assert_eq!(gate(&fx), GateState::Unknown);
+        let outcome = done.outcome.unwrap();
+        assert_eq!(outcome.refs["gate"], "unknown");
+        assert_eq!(outcome.refs["commit"], SHA);
+        assert_eq!(
+            outcome.summary.as_deref(),
+            Some("1111111 is not known to acme/platform/widgets after 30 minutes")
+        );
+        let requests = api.count("/pipelines?");
+        step(&fx, &mut monitor);
+        assert_eq!(
+            api.count("/pipelines?"),
+            requests,
+            "terminal watches stop polling"
+        );
+
+        // A new monitor uses the persisted creation time, not its own start time.
+        let fx = fixture();
+        let job =
+            ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+        fx.clock.advance(UNKNOWN_COMMIT_LIMIT_MS);
+        watcher(&fx, &api).tick().unwrap();
+        assert_eq!(fx.get(&job.id).status, Status::Failed);
+    }
+}
+
+#[test]
+fn hs2_9xryv2_unknown_commit_can_recover_before_deadline() {
+    let fx = fixture();
+    let api = FakeGitlab::default();
+    let job = ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+    api.pipelines(vec![pipeline(41, NEWER, "success")]);
+    let mut monitor = watcher(&fx, &api);
+    monitor.tick().unwrap(); // Missing merge-base route answers 404.
+    assert_eq!(gate(&fx), GateState::Pending);
+    api.merge_base(NEWER, SHA);
+    api.jobs(41, json!([]));
+    step(&fx, &mut monitor); // Pipeline list is still 304; ancestry must be retried.
+    assert_eq!(fx.get(&job.id).status, Status::Succeeded);
+    assert!(matches!(gate(&fx), GateState::Green { .. }));
+}
+
+#[test]
+fn hs2_9xryv2_empty_known_older_and_transient_results_do_not_expire() {
+    for mode in ["empty", "older", "transient"] {
+        let fx = fixture();
+        let api = FakeGitlab::default();
+        let job =
+            ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+        api.pipelines(if mode == "empty" {
+            vec![]
+        } else {
+            vec![pipeline(41, OTHER, "success")]
+        });
+        if mode == "older" {
+            api.merge_base(OTHER, OTHER);
+        } else if mode == "transient" {
+            api.serve(
+                &format!(
+                    "projects/{PROJECT}/repository/merge_base?refs%5B%5D={SHA}&refs%5B%5D={OTHER}"
+                ),
+                503,
+                json!({"message": "Unavailable"}),
+            );
+        }
+        fx.clock.advance(UNKNOWN_COMMIT_LIMIT_MS);
+        watcher(&fx, &api).tick().unwrap();
+        assert!(!fx.get(&job.id).status.is_finished(), "{mode}");
+        assert_eq!(gate(&fx), GateState::Pending, "{mode}");
+    }
 }
 
 #[test]
