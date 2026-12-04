@@ -104,9 +104,17 @@ function fixture(t) {
   };
 }
 
-test('HS2-DKES52 store selection stays in the gate process and out of its stage shell', (t) => {
+test('HS2-DKES52 store selection stays in the gate process and out of its stage shell (HS2-VRWEYP)', (t) => {
   const f = fixture(t);
-  f.put('.zshrc', 'export HOTSHEET_STAGE_SAW_AMBIENT_STORE="$HOTSHEET_STORE"\nexport HOTSHEET_STORE=shell-store\n');
+  // Zsh startup may write a completion cache. Keep that state outside the exact Git tree.
+  const zshStartupDir = mkdtempSync(join(tmpdir(), 'hs2-dkes52-zsh-'));
+  t.after(() => rmSync(zshStartupDir, { recursive: true, force: true }));
+  writeFileSync(
+    join(zshStartupDir, '.zshrc'),
+    'export HOTSHEET_STAGE_SAW_AMBIENT_STORE="$HOTSHEET_STORE"\n' +
+      'export HOTSHEET_STORE=shell-store\n' +
+      ': > "$ZDOTDIR/synthetic-startup-state"\n',
+  );
   f.put(
     'scripts/assert-isolated-stage.mjs',
     `
@@ -121,7 +129,7 @@ test('HS2-DKES52 store selection stays in the gate process and out of its stage 
       stages: [{ cwd: '.', command: 'node scripts/assert-isolated-stage.mjs', reason: 'exercise stage isolation' }],
     }),
   );
-  f.git('add', '--', '.zshrc', 'scripts/assert-isolated-stage.mjs', 'scripts/gate-smoke.json');
+  f.git('add', '--', 'scripts/assert-isolated-stage.mjs', 'scripts/gate-smoke.json');
   f.git('commit', '--quiet', '-m', 'synthetic stage isolation');
   const source = `
     import assert from 'node:assert/strict';
@@ -133,10 +141,12 @@ test('HS2-DKES52 store selection stays in the gate process and out of its stage 
   `;
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', source, f.repo], {
     cwd: f.repo,
-    env: { ...withoutGitRepositoryEnv(process.env), ZDOTDIR: f.repo, HOTSHEET_STORE: 'planning-store' },
+    env: { ...withoutGitRepositoryEnv(process.env), ZDOTDIR: zshStartupDir, HOTSHEET_STORE: 'planning-store' },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.ok(existsSync(join(zshStartupDir, 'synthetic-startup-state')));
+  assert.equal(f.git('status', '--porcelain'), '');
 });
 
 function cargoOutputFixture(t) {
