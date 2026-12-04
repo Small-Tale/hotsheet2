@@ -6,13 +6,20 @@ use std::path::Path;
 
 /// Plugin directories larger than this are refused rather than hashed.
 const DIGEST_MAX_FILES: usize = 2000;
-const DIGEST_MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// First-party ticket-source packages ship one statically linked executable; a Linux
+/// debug build of the GitLab source exceeds 64 MiB once linked against the full provider
+/// stack, so the bound is 256 MiB (HS2-2Y677N). It still refuses pathological trees.
+const DIGEST_MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// SHA-256 over every file in a plugin directory: sorted relative paths, each with its
 /// length and bytes; a symlink contributes its target text. Any added, removed, renamed,
 /// or edited file changes it, so a channel's approval covers exactly the code it saw
 /// (HS2-208RB1).
 pub fn plugin_digest(dir: &Path) -> Result<String, String> {
+    digest_within(dir, DIGEST_MAX_BYTES)
+}
+
+fn digest_within(dir: &Path, max_bytes: u64) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let mut entries = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
@@ -55,9 +62,9 @@ pub fn plugin_digest(dir: &Path) -> Result<String, String> {
             std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?
         };
         total += bytes.len() as u64;
-        if total > DIGEST_MAX_BYTES {
+        if total > max_bytes {
             return Err(format!(
-                "{} is larger than {DIGEST_MAX_BYTES} bytes",
+                "{} is larger than {max_bytes} bytes",
                 dir.display()
             ));
         }
@@ -71,4 +78,25 @@ pub fn plugin_digest(dir: &Path) -> Result<String, String> {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hs2_2y677n_the_byte_bound_admits_its_limit_and_refuses_one_byte_more() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a"), [1u8; 6]).unwrap();
+        std::fs::create_dir(dir.path().join("bin")).unwrap();
+        std::fs::write(dir.path().join("bin").join("b"), [2u8; 4]).unwrap();
+        let exact = digest_within(dir.path(), 10).expect("a tree of exactly the bound is hashed");
+        assert_eq!(
+            exact,
+            plugin_digest(dir.path()).unwrap(),
+            "the bound never changes the digest"
+        );
+        let refused = digest_within(dir.path(), 9).unwrap_err();
+        assert!(refused.ends_with("is larger than 9 bytes"), "{refused}");
+    }
 }
