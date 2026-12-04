@@ -125,3 +125,67 @@ test('HS2-B0RJBY folds the dashboards before the launcher compacts and keeps Sys
     await expect(launcher).toHaveText('New ticket…');
   }
 });
+
+// HS2-19VRFW: tabs scrolled out of the project strip are announced by Kerf's rail overflow dividers on the
+// edge they are hidden beyond; the dividers follow the scroll position and leave once every tab fits.
+test('HS2-19VRFW marks each strip edge that hides project tabs and clears the marks when they fit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openDemoProject(page, false, 1, DEFAULT_TERMINALS);
+  const strip = page.locator('.project-tab-bar:not(.project-tab-bar--mobile)'),
+    bar = strip.locator('.kui-tab-bar'),
+    tabStrip = bar.locator('.kui-tab-bar__tabs'),
+    tabs = strip.locator('[data-tab-kind="project"]');
+  for (const name of ['synthetic-alpha', 'synthetic-bravo', 'synthetic-charlie', 'synthetic-delta', 'synthetic-echo']) {
+    await page.route('**/__hotsheet/folders/choose', (route) => route.fulfill({ json: { path: `/work/${name}` } }));
+    await page.route('**/__hotsheet/projects/open', (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          ...project('demo-checkout', `/work/${name}`),
+          id: name,
+          apiPath: '/__hotsheet/project-api/demo-checkout',
+        },
+      }),
+    );
+    const count = await tabs.count();
+    await strip.getByRole('button', { name: 'Add Project' }).click();
+    await page.getByRole('button', { name: 'Local Project' }).click();
+    await expect(tabs).toHaveCount(count + 1);
+  }
+  await expect(bar).toHaveAttribute('data-presentation', 'rail');
+  /** Whether the divider on the strip's start (`::before`) or end (`::after`) edge is drawn. */
+  const divider = (edge: '::before' | '::after') =>
+    bar.evaluate((element, pseudo) => getComputedStyle(element, pseudo).backgroundColor, edge);
+  const transparent = 'rgba(0, 0, 0, 0)';
+  const scrollTo = (where: 'start' | 'end') =>
+    tabStrip.evaluate((element, position) => {
+      element.scrollLeft = position === 'start' ? 0 : element.scrollWidth;
+    }, where);
+  // Wide: every tab fits, so neither edge is marked.
+  await expect(tabStrip).not.toHaveAttribute('data-scroll-overflow', /./);
+  expect(await divider('::before')).toBe(transparent);
+  expect(await divider('::after')).toBe(transparent);
+  for (const pass of ['first', 'second']) {
+    // Narrow: tabs hide past one edge, and only that edge is marked, following the scroll position.
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await scrollTo('start');
+    await expect(tabStrip, pass).toHaveAttribute('data-scroll-overflow', 'r');
+    await expect.poll(() => divider('::after'), pass).not.toBe(transparent);
+    expect(await divider('::before'), pass).toBe(transparent);
+    if (pass === 'first') await strip.screenshot({ path: 'target/visual-captures/hs2-19vrfw-strip-overflow-end.png' });
+    await scrollTo('end');
+    await expect(tabStrip, pass).toHaveAttribute('data-scroll-overflow', 'l');
+    await expect.poll(() => divider('::before'), pass).not.toBe(transparent);
+    expect(await divider('::after'), pass).toBe(transparent);
+    if (pass === 'first')
+      await strip.screenshot({ path: 'target/visual-captures/hs2-19vrfw-strip-overflow-start.png' });
+    // Wide again: the marks leave once every tab fits.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await expect(tabStrip, pass).not.toHaveAttribute('data-scroll-overflow', /./);
+    await expect.poll(() => divider('::before'), pass).toBe(transparent);
+    expect(await divider('::after'), pass).toBe(transparent);
+  }
+  await strip.screenshot({ path: 'target/visual-captures/hs2-19vrfw-strip-fits-1600.png' });
+});

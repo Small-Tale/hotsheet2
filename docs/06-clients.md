@@ -681,7 +681,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   launcher shortens to the terminal rail's compact `Ticket…` label so the tabs fit; it returns to
   `New ticket…` once the strip has room for the full label again, so it never alternates at the
   boundary (HS2-RNR35H); the dashboard buttons return after it, once the strip has room for them
-  (HS2-B0RJBY). One project at 1024px with the inspector open keeps the full `New ticket…` label. Settings → Commands' `Add group…` and `Add command…` pills shorten to their
+  (HS2-B0RJBY). Tabs scrolled out of view are marked by a divider on each strip edge they hide
+  beyond, which follows the scroll position and clears once every tab fits: the strip is Kerf's
+  trackless `rail` TabBar, whose overflow dividers `wireScrollDividers` drives (HS2-19VRFW).
+  One project at 1024px with the inspector open keeps the full `New ticket…` label. Settings → Commands' `Add group…` and `Add command…` pills shorten to their
   compact `Group…` and `Command…` form under the same rule, so at medium widths such as 1100px with
   both rails open the project tab keeps its label (HS2-MQPY61). The overflow, the launcher's width, and the bar's spare room (`endFree`) come only from
   Kerf's public `wireTabBars` `onFitChange` report, never from TabBar's private parts or the app's own

@@ -216,6 +216,9 @@ export function ProjectTabBar({
         // Selecting a project loads/refreshes it, so keep manual activation: arrow keys move roving focus
         // only and the user selects with Enter/Space/click (HS2-08ZG4J). `wireTabBars` reads this.
         activation="manual"
+        // The strip has no visible track (see project-tab-bar.css), so it is Kerf's trackless rail: the rail
+        // draws the overflow divider on each edge with tabs scrolled out of view (HS2-19VRFW).
+        presentation="rail"
         // Add project sits beside the last tab in every shell mode, dashboards included (HS2-HV52WR,
         // HS2-YFKQT1); a project view's workspace action uses the far-edge `end` zone.
         trailingPlacement="adjacent"

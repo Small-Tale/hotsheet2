@@ -10,9 +10,10 @@
   --kui-toolbar-gap: var(--kui-space-2xs);
   /* The strip keeps a 2xs inset (cancelled by a negative block margin so the bar height is unchanged)
      so a focused/selected tab's pill focus ring and shadow are not clipped at the scrolling edges,
-     reserves the same scroll padding, and drops Kerf's track chrome (HS2-HV52WR). Kerf beta.60 public
-     tokens. Add-project follows the last tab through TabBar's adjacent trailing placement and the
-     workspace action sits in TabBar's far-edge `end` zone (HS2-NE8JBS, KF-A59SC4). */
+     reserves the same scroll padding, and drops Kerf's track chrome (HS2-HV52WR); the TabBar is
+     therefore the trackless `rail` presentation, which draws its own overflow dividers (HS2-19VRFW).
+     Kerf beta.60 public tokens. Add-project follows the last tab through TabBar's adjacent trailing
+     placement and the workspace action sits in TabBar's far-edge `end` zone (HS2-NE8JBS, KF-A59SC4). */
   --kui-tab-bar-strip-margin-block: calc(var(--kui-space-2xs) * -1);
   --kui-tab-bar-strip-padding: var(--kui-space-2xs);
   --kui-tab-bar-strip-scroll-padding-inline: var(--kui-space-2xs);
