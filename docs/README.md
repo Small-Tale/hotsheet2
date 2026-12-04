@@ -489,6 +489,9 @@ context, shared billing observations and observations for bound profiles remain 
 Scheduled AI command delivery uses a durable retry budget for the exact occurrence.
 Invalid configurations stop delivery, and unconfirmed accepted turns await
 reconciliation without automatic replay (HS2-NAB1DA, [client behavior](06-clients.md)).
+Scheduled-created connections release launch resources after their turn while
+preserving resumable metadata and reused user connections; owner-qualified shim/probe
+directories support conservative crash cleanup (HS2-N7G94F).
 Legacy idle notification selects the command or project AI provider first, then
 the first eligible configured backup. It queues one ticket and makes one optional
 notification attempt with that provider's settings (HS2-3WZT3W, [client behavior](06-clients.md)).

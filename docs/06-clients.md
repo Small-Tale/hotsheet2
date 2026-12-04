@@ -1361,6 +1361,12 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   the preferred provider. Each backup uses its own model, effort, and permission
   settings. The host records the provider that accepted in the same manual
   run or scheduled occurrence (HS2-3WZT3W).
+  A scheduled occurrence retires a connection it created when its turn ends,
+  including failed or uncertain completion, releasing its launch shim and temporary
+  MCP config while the host stays alive (HS2-N7G94F). Saved provider session metadata
+  remains resumable. A reused user connection and a manually started command keep
+  their existing reusable lifetime. Failed preparation/handoff removes only a newly
+  created idle connection; it never interrupts another turn to clean up.
   A schedule's action is an optional override (HS2-17Y2EC). **Use Command Default**,
   the default for a new schedule, stores no action and follows the command's current
   action; a command without one runs as **Create Ticket Only**, since schedules never

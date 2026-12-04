@@ -1140,6 +1140,14 @@ pub(crate) async fn create_drive_connection(
     State(state): State<AppState>,
     Json(request): Json<CreateDriveConnectionReq>,
 ) -> Result<(StatusCode, Json<client_drive::ClientConnectionInfo>), ApiError> {
+    let (info, _) = create_drive_connection_inner(state, request).await?;
+    Ok((StatusCode::CREATED, Json(info)))
+}
+
+async fn create_drive_connection_inner(
+    state: AppState,
+    request: CreateDriveConnectionReq,
+) -> Result<(client_drive::ClientConnectionInfo, bool), ApiError> {
     if request.tool.trim().is_empty() {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "tool is required"));
     }
@@ -1233,9 +1241,9 @@ pub(crate) async fn create_drive_connection(
         env.push(format!("HOTSHEET_SERVER={url}"));
         env.push(format!("HOTSHEET_SECRET={}", state.secret.expose()));
     }
-    let info = state
+    let (info, created) = state
         .client_drives
-        .create_or_attach(
+        .create_or_attach_with_disposition(
             client_drive::PrepareDrive {
                 journal_home: Some(state.machine_home().to_path_buf()),
                 store_path: drive_store.root().to_path_buf(),
@@ -1254,7 +1262,7 @@ pub(crate) async fn create_drive_connection(
         )
         .map_err(client_drive_api_error)?;
     state.emit_drive_updated(&info);
-    Ok((StatusCode::CREATED, Json(info)))
+    Ok((info, created))
 }
 
 pub(crate) async fn delete_drive_connection(
@@ -1284,25 +1292,29 @@ pub(crate) async fn delete_drive_connection(
         release_session_claims(state.host.clone(), worker_id.clone()).await;
     }
     if closed != client_drive::DriveClosed::NotFound {
-        state.drive_provider_usage.forget(&id);
-        let permissions = state.permission_bridge();
-        // The chat is gone, so are its "Allow for this chat" answers (HS2-JNHAYB).
-        if permissions.forget_connection(&id) > 0 {
-            emit_permission_rules_changed(&state, &project);
-        }
-        for request in permissions
-            .pending()
-            .into_iter()
-            .filter(|request| request.project == project && request.connection == id)
-        {
-            permissions.resolve(
-                request.id,
-                hotsheet_aitools::PermissionDecision::Deny,
-                hotsheet_aitools::PermissionScope::Once,
-            );
-        }
+        forget_drive_connection(&state, &project, &id);
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn forget_drive_connection(state: &AppState, project: &str, id: &str) {
+    state.drive_provider_usage.forget(id);
+    let permissions = state.permission_bridge();
+    // The chat is gone, so are its "Allow for this chat" answers (HS2-JNHAYB).
+    if permissions.forget_connection(id) > 0 {
+        emit_permission_rules_changed(state, project);
+    }
+    for request in permissions
+        .pending()
+        .into_iter()
+        .filter(|request| request.project == project && request.connection == id)
+    {
+        permissions.resolve(
+            request.id,
+            hotsheet_aitools::PermissionDecision::Deny,
+            hotsheet_aitools::PermissionScope::Once,
+        );
+    }
 }
 
 pub(crate) async fn list_drive_sessions(
@@ -1335,6 +1347,8 @@ pub(crate) struct SendDriveTurnReq {
 /// A scheduled command targets an already claimed ticket and names its session explicitly
 /// before the normal client-drive turn is accepted (HS2-MB3BQE).
 pub(crate) struct ScheduledDriveTurn {
+    /// Only scheduled occurrences retire connections they create; manual/reused sessions stay open.
+    pub retire_created: bool,
     pub checkout: String,
     pub project: String,
     pub source: String,
@@ -1351,12 +1365,12 @@ pub(crate) async fn send_scheduled_drive_turn(
     state: &AppState,
     request: ScheduledDriveTurn,
 ) -> Result<tokio::sync::oneshot::Receiver<DrivenTurnCompletion>, ApiError> {
-    let connection = match state.client_drives.get(&request.connection_id) {
-        Ok(connection) => connection,
+    let (connection, created) = match state.client_drives.get(&request.connection_id) {
+        Ok(connection) => (connection, false),
         Err(client_drive::ClientDriveError::NotFound(_)) => {
-            let (_, Json(connection)) = create_drive_connection(
-                State(state.clone()),
-                Json(CreateDriveConnectionReq {
+            create_drive_connection_inner(
+                state.clone(),
+                CreateDriveConnectionReq {
                     tool: request.tool.clone(),
                     model: request.model.clone(),
                     effort: request.effort.clone(),
@@ -1365,13 +1379,13 @@ pub(crate) async fn send_scheduled_drive_turn(
                     source: Some(request.source.clone()),
                     connection_id: Some(request.connection_id.clone()),
                     session_id: request.session_id,
-                }),
+                },
             )
-            .await?;
-            connection
+            .await?
         }
         Err(error) => return Err(client_drive_api_error(error)),
     };
+    let retire = created && request.retire_created;
     if connection.tool != request.tool
         || connection.project != request.project
         || connection.source != request.source
@@ -1383,6 +1397,9 @@ pub(crate) async fn send_scheduled_drive_turn(
             .is_some_and(|effort| connection.effort.as_ref() != Some(&effort))
         || connection.permission_mode != request.permission_mode
     {
+        if retire {
+            retire_failed_connection(state, &connection);
+        }
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "AI command connection no longer matches the selected provider settings",
@@ -1390,9 +1407,9 @@ pub(crate) async fn send_scheduled_drive_turn(
         .with_code(DRIVE_CANDIDATE_UNAVAILABLE));
     }
     let (completed, receiver) = tokio::sync::oneshot::channel();
-    let _ = send_drive_turn_inner(
+    let sent = send_drive_turn_inner(
         state.clone(),
-        request.connection_id,
+        request.connection_id.clone(),
         SendDriveTurnReq {
             content: request.content,
             session_id: None,
@@ -1401,7 +1418,10 @@ pub(crate) async fn send_scheduled_drive_turn(
             permission_mode: None,
             turn_id: None,
         },
-        Some(completed),
+        Some(ScheduledCompletion {
+            sender: completed,
+            retire,
+        }),
     )
     .await
     .map_err(|error| {
@@ -1411,8 +1431,24 @@ pub(crate) async fn send_scheduled_drive_turn(
         } else {
             error
         }
-    })?;
+    });
+    if sent.is_err() && retire {
+        retire_failed_connection(state, &connection);
+    }
+    let _ = sent?;
     Ok(receiver)
+}
+
+fn retire_failed_connection(state: &AppState, connection: &client_drive::ClientConnectionInfo) {
+    if matches!(
+        state
+            .client_drives
+            .close_idle(&connection.project, &connection.id),
+        Ok(client_drive::DriveClosed::Ended { .. })
+    ) {
+        forget_drive_connection(state, &connection.project, &connection.id);
+        state.emit_drive_updated(connection);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1451,11 +1487,16 @@ pub(crate) async fn send_drive_turn(
     send_drive_turn_inner(state, id, request, None).await
 }
 
+struct ScheduledCompletion {
+    sender: tokio::sync::oneshot::Sender<DrivenTurnCompletion>,
+    retire: bool,
+}
+
 async fn send_drive_turn_inner(
     state: AppState,
     id: String,
     request: SendDriveTurnReq,
-    completed: Option<tokio::sync::oneshot::Sender<DrivenTurnCompletion>>,
+    completed: Option<ScheduledCompletion>,
 ) -> Result<(StatusCode, Json<client_drive::ClientConnectionInfo>), ApiError> {
     if request.content.trim().is_empty() {
         return Err(ApiError::new(
@@ -1545,7 +1586,31 @@ async fn send_drive_turn_inner(
 
     let manager = state.client_drives.clone();
     let thread_state = state.clone();
-    let thread_store = FsStore::open(job.store_path()).map_err(ApiError::from)?;
+    let thread_store = match FsStore::open(job.store_path()) {
+        Ok(store) => store,
+        Err(error) => {
+            // HS2-N7G94F: no turn thread owns this reservation yet. Undo it before
+            // returning so failed-launch cleanup can release the prepared resources.
+            let failure = Err(error.to_string());
+            let retire = completed
+                .as_ref()
+                .is_some_and(|completion| completion.retire);
+            let ended = if retire {
+                manager.finish_transient_turn(&job, &failure)
+            } else {
+                manager.finish_turn(&job, &failure)
+            };
+            drop(job);
+            if let Some(worker) = ended {
+                release_session_claims(state.host.clone(), worker).await;
+            }
+            if retire {
+                forget_drive_connection(&state, &connection.project, &id);
+            }
+            state.emit_drive_updated(&connection);
+            return Err(ApiError::from(error));
+        }
+    };
     let worker = job.worker_id().to_owned();
     let tool = info.tool.clone();
     let selected_model = job.selected_model().map(str::to_owned);
@@ -1675,12 +1740,26 @@ async fn send_drive_turn_inner(
                 );
             }
         }
-        if let Some(worker) = manager.finish_turn(&job, &result) {
+        let retiring = completed
+            .as_ref()
+            .is_some_and(|completion| completion.retire);
+        let ended = if retiring {
+            manager.finish_transient_turn(&job, &result)
+        } else {
+            manager.finish_turn(&job, &result)
+        };
+        if let Some(worker) = ended {
             release_session_claims_blocking(&thread_state.host, &worker);
         }
-        if let Ok(info) = manager.get(&thread_id) {
+        if retiring {
+            forget_drive_connection(&thread_state, &connection.project, &thread_id);
+            // This event is an identity-only invalidation; clients now read the removed drive.
+            thread_state.emit_drive_updated(&connection);
+        } else if let Ok(info) = manager.get(&thread_id) {
             thread_state.emit_drive_updated(&info);
         }
+        // Drop the last launch-resource owner before reporting completion to the schedule.
+        drop(job);
         if let Some(completed) = completed {
             use hotsheet_aitools::DoneReason;
             let outcome = match result {
@@ -1699,7 +1778,7 @@ async fn send_drive_turn_inner(
                 },
                 Err(_) => DrivenTurnCompletion::Uncertain,
             };
-            let _ = completed.send(outcome);
+            let _ = completed.sender.send(outcome);
         }
     });
     Ok((StatusCode::ACCEPTED, Json(info)))
