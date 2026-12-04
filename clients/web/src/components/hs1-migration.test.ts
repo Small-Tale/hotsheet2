@@ -149,6 +149,21 @@ it('transitions measured, unknown, failed and warned success with explicit owner
   expect(markup).toContain('retry-migration-job');
   expect(markup).toContain('backup-migration-job');
   expect(markup).not.toContain('remove-hs1-data');
+  for (const [tickets, expected] of [
+    [0, '0 tickets imported'],
+    [1, '1 ticket imported'],
+    [12, '12 tickets imported'],
+  ] as const) {
+    const result = {
+      ticketStore: '/store',
+      connectionId: 'git-import',
+      tickets,
+      attachments: 0,
+      toolsConfigured: true,
+    };
+    const success = String(Hs1JobBanner({ job: { ...job, status: 'succeeded', result } }));
+    expect(success).toContain(`${expected}. Connect a backup before removing the old files.`);
+  }
   markup = String(Hs1JobBanner({ job: { ...job, kind: 'backup', status: 'succeeded' }, backupVerified: false }));
   expect(markup).toContain('data-status="succeeded"'); // History remains truthful.
   expect(markup).toContain('Backup needs attention');

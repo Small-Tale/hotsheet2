@@ -2505,6 +2505,8 @@ each host platform; native Windows Platforms remains the shipping proof.
 HS2-0XGJ5K covers separate Cargo target paths in `vitest-build-binaries.test.mjs`,
 `project-bridge.test.ts`, and `migration-lock.test.ts`. The real HS1 backup and
 stable dev import fixtures exercise the same paths with a separate `CARGO_TARGET_DIR`.
+HS2-M0SBKV checks imported-ticket count wording in `hs1-migration.test.ts` and
+the one-ticket completion banner in `hs1-migration.spec.ts` across responsive widths.
 
 HS2-6VQ5RV also runs that flow against a private checkout whose `plugins/` templates are
 edited after the host starts, then asserts no `setupWarning` on reopen and no setup banner

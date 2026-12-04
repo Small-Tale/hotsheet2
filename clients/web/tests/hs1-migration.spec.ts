@@ -208,7 +208,7 @@ async function mockHs1Project(
       }
       publish();
     },
-    releaseImport: () => {
+    releaseImport: (tickets = 27) => {
       state.imported = true;
       if (job) {
         job.status = 'succeeded';
@@ -216,7 +216,7 @@ async function mockHs1Project(
         job.result = {
           ticketStore: '/work/legacy.hs2',
           connectionId: 'git-import',
-          tickets: 27,
+          tickets,
           attachments: 4,
           toolsConfigured: true,
           stores: ['/work/legacy.hs2'],
@@ -234,6 +234,32 @@ async function mockHs1Project(
     },
   };
 }
+
+test('uses singular copy for one imported ticket at every banner width (HS2-M0SBKV)', async ({ page }, testInfo) => {
+  const { releaseImport } = await mockHs1Project(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const dialog = page.locator('[data-component="hs1-migration-dialog"]');
+  await dialog.getByRole('button', { name: 'Import project' }).click();
+  const banner = page.locator('[data-component="hs1-job-banner"]');
+  await expect(banner).toContainText('Copying database');
+  releaseImport(1);
+
+  for (const [width, name] of [
+    [1440, 'wide'],
+    [920, 'medium'],
+    [390, 'phone'],
+    [1440, 'return-wide'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(banner).toContainText('1 ticket imported. Connect a backup before removing the old files.');
+    await expect(banner.getByRole('button', { name: 'Details' })).toBeVisible();
+    await expect(banner.getByRole('button', { name: 'Connect backup…' })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await banner.screenshot({ path: testInfo.outputPath(`one-hs1-ticket-${name}.png`), animations: 'disabled' });
+  }
+});
 
 test('explains and disables HS1 import at each width on a remote device (HS2-14RX3G)', async ({ page }, testInfo) => {
   const { state } = await mockHs1Project(page);

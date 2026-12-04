@@ -111,7 +111,7 @@ const hs1JobLabels = {
 type Hs1DemoJobState = keyof typeof hs1JobLabels;
 
 /** A synthetic job in each banner state; no customer content. */
-function hs1DemoJob(state: Hs1DemoJobState): MigrationJob {
+function hs1DemoJob(state: Hs1DemoJobState, ticketCount = 12): MigrationJob {
   return {
     id: 'demo-migration',
     attempt: state,
@@ -136,7 +136,7 @@ function hs1DemoJob(state: Hs1DemoJobState): MigrationJob {
         ? {
             ticketStore: '/work/demo.hs2',
             connectionId: 'git-demo',
-            tickets: 12,
+            tickets: ticketCount,
             attachments: 4,
             toolsConfigured: true,
           }
@@ -158,6 +158,9 @@ export function Hs1MigrationBannerDemo() {
           <Hs1JobBanner backupVerified={state !== 'backup-unverified'} job={hs1DemoJob(state)} />
         </CatalogExample>
       ))}
+      <CatalogExample label="One Ticket Imported">
+        <Hs1JobBanner job={hs1DemoJob('succeeded', 1)} />
+      </CatalogExample>
       <CatalogExample label="Details Dialog" note="Details opens a modal dialog, never inline text (HS2-EEBM4W).">
         <Hs1JobBanner job={{ ...hs1DemoJob('failed'), warnings: ['Tool setup needs attention'] }} />
         <Hs1JobDetailsDialog

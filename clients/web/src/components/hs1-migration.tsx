@@ -265,6 +265,7 @@ export function Hs1JobBanner({
     reason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable),
     percent = migrationPercent(job.progress),
     phase = migrationPhaseLabel(job.progress),
+    ticketCount = job.result?.tickets ?? 0,
     statusDetail = failed
       ? backupUnverified
         ? 'The saved backup no longer matches this repository. Retry verification or choose its current remote.'
@@ -273,7 +274,7 @@ export function Hs1JobBanner({
         ? migrationCounter(job.progress) || 'Working in the background. Other projects remain available.'
         : job.kind === 'backup'
           ? 'Backup finished. Refresh project status before removing the old files.'
-          : `${job.result?.tickets ?? 0} tickets imported. Connect a backup before removing the old files.`,
+          : `${ticketCount} ${ticketCount === 1 ? 'ticket' : 'tickets'} imported. Connect a backup before removing the old files.`,
     title = failed
       ? `${job.kind === 'import' ? 'Import' : 'Backup'} needs attention`
       : running
