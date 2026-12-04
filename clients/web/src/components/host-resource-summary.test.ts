@@ -32,4 +32,20 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
     expect(markup).toContain('AI usage over the last 6 minutes: 200, 400, 800, 1200, 1400, 1600');
     expect(markup).not.toContain('tickets/hour');
   });
+
+  it('keeps the CPU aggregate and selects cores or history only on the Host Stats page (HS2-4X4GH8)', () => {
+    const readings = { ...hostGaugeDemoReadings, cpuCores: [0, 100, 25, 50] };
+    const page = String(HostResourceSummary({ readings, layout: 'page' }));
+    expect(page).toContain('CPU: 42%');
+    expect(page).toContain('4 cores: core 1 0%, core 2 100%, core 3 25%, core 4 50%');
+    expect(page).not.toContain('Recent CPU usage, percent');
+    const fallback = String(HostResourceSummary({ readings: hostGaugeDemoReadings, layout: 'page' }));
+    expect(fallback).toContain('CPU: 42%');
+    expect(fallback).toContain('Recent CPU usage, percent');
+    expect(fallback).not.toContain('data-component="cpu-core-meter"');
+    const compact = String(HostResourceSummary({ readings }));
+    expect(compact).toContain('CPU: 42%');
+    expect(compact).not.toContain('data-component="cpu-core-meter"');
+    expect(compact).not.toContain('Recent CPU usage, percent');
+  });
 });

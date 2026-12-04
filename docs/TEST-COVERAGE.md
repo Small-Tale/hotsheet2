@@ -4137,6 +4137,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/components/project-live-section.test.ts # keeps the compact disclosure visible without ticket gauges or badges (HS2-6NWFWH)`.
 - End to end: `clients/web/tests/project-live-section.spec.ts # HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit` asserts the visible disclosure through wide, medium, narrow and returned-wide states before opening the existing detail rows.
 
+### Detailed host CPU in the Project sidebar (HS2-4X4GH8)
+
+- Behavior: Host Stats shows the selected host's per-core CPU samples or its recent history and keeps the aggregate. The Project page shows the compact aggregate.
+- Unit: `clients/web/src/components/host-resource-summary.test.ts # keeps the CPU aggregate and selects cores or history only on the Host Stats page (HS2-4X4GH8)`.
+- End to end: `clients/web/tests/project-live-section.spec.ts # HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps the aggregate reading` verifies 32 cores, aggregate fallback, and returning to the Project page through the shipped sidebar.
+
 ### Settings key registry and provenance (HS2-Y3D3SW)
 
 - Behavior: registered keys report their effective value, source layer and layer values; one key is written or reset at one allowed scope; unknown keys and disallowed scopes are refused; feature-route side effects and reads stay consistent; the Global layer is the server's machine home.

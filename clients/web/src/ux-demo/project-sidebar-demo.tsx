@@ -179,8 +179,15 @@ export function HostResourceSummaryDemo() {
       <DemoFrame label="Project Page">
         <HostResourceSummary readings={hostGaugeDemoReadings} summary={projectSidebarLiveSummary} />
       </DemoFrame>
-      <CatalogExample label="Host Stats Page Layout" viewport={{ width: 'sidebar' }}>
+      <CatalogExample label="Host Stats with CPU History" viewport={{ width: 'sidebar' }}>
         <HostResourceSummary readings={hostGaugeDemoReadings} summary={projectSidebarLiveSummary} layout="page" />
+      </CatalogExample>
+      <CatalogExample label="Host Stats with Per-Core CPU" viewport={{ width: 'sidebar' }}>
+        <HostResourceSummary
+          readings={{ ...hostGaugeDemoReadings, cpuCores: [14, 33, 72, 0, 46, 11, 86, 38] }}
+          summary={projectSidebarLiveSummary}
+          layout="page"
+        />
       </CatalogExample>
       <CatalogExample label="Stale and Unavailable Readings" viewport={{ width: 'sidebar' }}>
         <HostResourceSummary readings={remoteHostGaugeDemoReadings} />
