@@ -952,6 +952,7 @@ impl OrchestrationRuntime {
                                 retain: command.retain,
                                 worktree: command.worktree,
                                 title: Some(command.title),
+                                launch_id: None,
                             },
                             &execution,
                         );

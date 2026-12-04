@@ -168,6 +168,14 @@ that confirms a live owner prevents the loss. A `lost` watch Job can be acquired
 again by presenting the same external operation; a stalled watch Job can be taken
 over the same way, which applies the `lost` and reattach edges in one locked step.
 
+The detached validation runner carries the exact launch id allocated by its parent
+into its Job lease (HS2-X6Q8ZJ). The parent records the same id in the process journal
+and records the runner exit when reaped. The production monitor reloads that journal
+once per reconciliation pass, as the CLI list does, so an ended launch becomes lost
+after lease expiry without waiting for the generic grace period. An unended or missing
+record, an old launch spec without an id, or an unreadable journal keeps lease-only
+recovery; none is treated as proof that a PID still belongs to the original process.
+
 **Outcomes and cancellation.** An identical repeated outcome from the same lease
 is accepted without a write; any different repeat is a rejected transition. A
 cancel request on a `queued` Job cancels it at once, because no producer has

@@ -846,3 +846,100 @@ fn hs2_hr83e5_a_final_reading_clears_the_current_step_unless_it_names_one() {
         "the failed stage stays named"
     );
 }
+
+#[test]
+fn hs2_x6q8zj_monitor_refreshes_journal_evidence_without_guessing_from_pids() {
+    use hotsheet_jobs::{Acquire, ActiveStatus};
+    use hotsheet_process_journal::{ExitReason, LaunchMeta, ProcessJournal, Purpose};
+    let fx = fixture();
+    let journal = ProcessJournal::at(fx.home.path());
+    let record = journal
+        .start(LaunchMeta {
+            pid: std::process::id(),
+            supervisor_pid: std::process::id(),
+            supervisor: "synthetic-owner".into(),
+            purpose: Purpose::ValidationStep,
+            project_id: None,
+            session_id: None,
+            binary_revision: None,
+        })
+        .unwrap();
+    let mut ids = Vec::new();
+    for launch_id in [
+        Some(record.launch_id.clone()),
+        Some("unknown-launch".into()),
+        None,
+    ] {
+        let job = fx.create(ProducerFamily::Owned);
+        fx.store
+            .acquire(
+                CHECKOUT,
+                &job.id,
+                Acquire {
+                    owner: "synthetic-producer".into(),
+                    status: ActiveStatus::Running,
+                    launch_id,
+                    external: None,
+                },
+            )
+            .unwrap();
+        ids.push(job.id);
+    }
+    let mut monitor = Monitor::new(fx.store.clone(), "monitor-a", MonitorConfig::default())
+        .with_process_journal(journal.clone());
+    fx.clock.advance(LEASE_MS);
+    monitor.tick().unwrap();
+    for id in &ids {
+        assert_eq!(fx.get(id).status, Status::Running);
+    }
+    // The same PID is still alive, but this exact recorded launch has ended.
+    journal
+        .finish(&record.launch_id, ExitReason::Killed)
+        .unwrap();
+    let fresh = fx.create(ProducerFamily::Owned);
+    fx.store
+        .acquire(
+            CHECKOUT,
+            &fresh.id,
+            Acquire {
+                owner: "fresh-producer".into(),
+                status: ActiveStatus::Running,
+                launch_id: Some(record.launch_id.clone()),
+                external: None,
+            },
+        )
+        .unwrap();
+    monitor.tick().unwrap();
+    assert_eq!(fx.get(&ids[0]).status, Status::Lost);
+    assert_eq!(
+        fx.get(&fresh.id).status,
+        Status::Running,
+        "an unexpired lease is preserved"
+    );
+    for id in &ids[1..] {
+        assert_eq!(fx.get(id).status, Status::Running);
+    }
+    fx.clock.advance(LOST_AFTER_MS);
+    monitor.tick().unwrap();
+    for id in &ids {
+        assert_eq!(fx.get(id).status, Status::Lost);
+    }
+    assert_eq!(fx.get(&fresh.id).status, Status::Lost);
+}
+
+#[test]
+fn hs2_x6q8zj_missing_journal_keeps_the_existing_lease_grace() {
+    let fx = fixture();
+    let job = fx.create(ProducerFamily::Owned);
+    fx.start(&job.id, "producer-a");
+    let bad_home = fx.home.path().join("not-a-directory");
+    std::fs::write(&bad_home, "synthetic").unwrap();
+    let mut monitor = Monitor::new(fx.store.clone(), "monitor-a", MonitorConfig::default())
+        .with_process_journal(hotsheet_process_journal::ProcessJournal::at(&bad_home));
+    fx.clock.advance(LEASE_MS);
+    monitor.tick().unwrap();
+    assert_eq!(fx.get(&job.id).status, Status::Running);
+    fx.clock.advance(LOST_AFTER_MS);
+    monitor.tick().unwrap();
+    assert_eq!(fx.get(&job.id).status, Status::Lost);
+}

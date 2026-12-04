@@ -96,16 +96,32 @@ pub struct LaunchContext {
 
 impl LaunchContext {
     pub fn spawn(&self, command: &mut Command) -> io::Result<TrackedChild> {
+        self.spawn_identified(command, |_| Ok(()))
+    }
+
+    /// HS2-X6Q8ZJ: prepare a child's private inputs with its exact journal identity
+    /// before starting it. A preparation error starts no child. Journal storage remains
+    /// best effort: an identity without a readable record is not evidence of liveness.
+    pub fn spawn_identified(
+        &self,
+        command: &mut Command,
+        prepare: impl FnOnce(&str) -> io::Result<()>,
+    ) -> io::Result<TrackedChild> {
+        let identity = ulid::Ulid::new().to_string();
+        prepare(&identity)?;
         let child = command.spawn()?;
-        let record = self.journal.start(LaunchMeta {
-            pid: child.id(),
-            supervisor_pid: std::process::id(),
-            supervisor: self.supervisor.to_owned(),
-            purpose: self.purpose,
-            project_id: self.project_id.clone(),
-            session_id: self.session_id.clone(),
-            binary_revision: self.binary_revision.clone(),
-        });
+        let record = self.journal.start_identified(
+            LaunchMeta {
+                pid: child.id(),
+                supervisor_pid: std::process::id(),
+                supervisor: self.supervisor.to_owned(),
+                purpose: self.purpose,
+                project_id: self.project_id.clone(),
+                session_id: self.session_id.clone(),
+                binary_revision: self.binary_revision.clone(),
+            },
+            identity,
+        );
         let launch_id = match record {
             Ok(record) => Some(record.launch_id),
             Err(error) => {
@@ -825,9 +841,13 @@ impl ProcessJournal {
     }
 
     pub fn start(&self, meta: LaunchMeta) -> io::Result<ProcessRecord> {
+        self.start_identified(meta, ulid::Ulid::new().to_string())
+    }
+
+    fn start_identified(&self, meta: LaunchMeta, launch_id: String) -> io::Result<ProcessRecord> {
         self.prepare_dir()?;
         let record = ProcessRecord {
-            launch_id: ulid::Ulid::new().to_string(),
+            launch_id,
             pid: meta.pid,
             supervisor_pid: meta.supervisor_pid,
             supervisor: bounded_id("supervisor", &meta.supervisor)?,
@@ -1151,6 +1171,67 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_x6q8zj_prepared_identity_reaches_the_child_and_its_journal_record() {
+        use std::process::Stdio;
+        let home = tempfile::tempdir().unwrap();
+        let input = home.path().join("identity");
+        let context = LaunchContext {
+            journal: ProcessJournal::at(home.path()),
+            supervisor: "hotsheet-test",
+            purpose: Purpose::ValidationStep,
+            project_id: None,
+            session_id: None,
+            binary_revision: None,
+        };
+        let mut command = if cfg!(windows) {
+            let mut command = Command::new("cmd");
+            command.args(["/C", "type"]).arg(&input);
+            command
+        } else {
+            let mut command = Command::new("cat");
+            command.arg(&input);
+            command
+        };
+        command.stdout(Stdio::piped());
+        let child = context
+            .spawn_identified(&mut command, |identity| fs::write(&input, identity))
+            .unwrap();
+        let pid = child.id();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        let identity = String::from_utf8(output.stdout).unwrap();
+        let records = context.journal.list().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].launch_id, identity);
+        assert_eq!(records[0].pid, pid);
+        assert_eq!(records[0].exit_reason, Some(ExitReason::Completed));
+    }
+
+    #[test]
+    fn hs2_x6q8zj_preparation_failure_never_spawns_or_records_a_child() {
+        let home = tempfile::tempdir().unwrap();
+        let context = LaunchContext {
+            journal: ProcessJournal::at(home.path()),
+            supervisor: "hotsheet-test",
+            purpose: Purpose::ValidationStep,
+            project_id: None,
+            session_id: None,
+            binary_revision: None,
+        };
+        let error = context
+            .spawn_identified(&mut Command::new("missing-synthetic-program"), |_| {
+                Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "synthetic preparation refusal",
+                ))
+            })
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(context.journal.list().unwrap().is_empty());
+    }
 
     /// HS2-ETMKCW: a detached child holds no descriptor of its launcher's that is not
     /// close-on-exec; an ordinary tracked child still inherits it, as before.
