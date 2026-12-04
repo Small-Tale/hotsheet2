@@ -2,14 +2,26 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { signal } from 'kerfjs';
 
 import type { JobsPage } from '../api';
-import { JobsList } from '../components/jobs-list';
+import { JobsList, type JobsListProps } from '../components/jobs-list';
+import { TicketJobIndicator } from '../components/ticket-job-indicator';
 import { wireJobs } from '../interactions/jobs';
 import { createJobsResource, type JobsResource } from '../jobs-resource';
+import { ticketJobIndicator } from '../ticket-jobs';
 import type { DemoModule } from './demo-module';
 import { demoJob } from './jobs-fixtures';
 
 const active = signal<JobsResource | undefined>(undefined);
 const now = 1_800_000_010_000;
+export function demoJobsProps(): JobsListProps | undefined {
+  const resource = active.value;
+  return resource ? { projectId: 'demo-jobs', state: resource.state.value, now } : undefined;
+}
+function TicketJobIndicatorDemo() {
+  const indicator = ticketJobIndicator(active.value?.state.value.page?.jobs ?? []);
+  return (
+    <CatalogExample label="Linked Jobs">{indicator && <TicketJobIndicator indicator={indicator} />}</CatalogExample>
+  );
+}
 function JobsDemo() {
   const resource = active.value;
   if (!resource) return <></>;
@@ -73,6 +85,7 @@ function reset() {
 }
 export const demoModule: DemoModule = {
   entries: {
+    'ticket-job-indicator': { Demo: TicketJobIndicatorDemo, catalogExamples: true, reset },
     'job-summary': { Demo: JobsDemo, catalogExamples: true, reset },
     'jobs-list': { Demo: JobsDemo, catalogExamples: true, reset },
   },

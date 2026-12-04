@@ -265,7 +265,8 @@ replay (HS2-WPFWS8) and MCP reported-Job tools with serverless/HTTP parity
 watches (HS2-TF6AZT), idle hosting-side liveness/loss/retention deadlines
 (HS2-MY5648), maintenance-safe private producer staging (HS2-2PZ38N), and
 event-driven expandable Jobs above List tickets and Started-column tickets
-(HS2-JR20NM). Specialized producers, ticket-header links, Workers System columns,
+(HS2-JR20NM), and qualified linked Job indicators and ticket-header links into shared
+scrolling Job details (HS2-4VK4BN). Specialized producers, Workers System columns,
 ticket result summaries and notifications remain follow-ups.
 
 **Development strategies:** [34-development-strategies.md](34-development-strategies.md)

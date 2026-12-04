@@ -1,5 +1,6 @@
 import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
+import { Checkbox } from '@kerfjs/ui/checkbox';
 import { Grid } from '@kerfjs/ui/grid';
 import { openPopupMenuAt, type PopupMenuElement } from '@kerfjs/ui/popup-menu';
 import { Select } from '@kerfjs/ui/select';
@@ -77,6 +78,7 @@ import {
 import { DEMO_ACTIONS, DEMO_FIELDS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm, DemoSettingsPreview } from './demo-settings-form';
+import { demoJobsProps } from './jobs-demo';
 import { demoClock, demoTimeline } from './orchestration-fixtures';
 import { ProviderQueuePreviewCatalogDemo } from './provider-queue-preview-catalog-demo';
 import { syncSettingsControls } from './settings-controls';
@@ -618,6 +620,7 @@ export type InspectorLiveClaimDemo =
   | 'provisional'
   | 'lost';
 export const inspectorLiveClaim = signal<InspectorLiveClaimDemo>('none');
+export const inspectorJobs = signal(false);
 function demoLiveClaim(): LiveClaimNoticeProps | undefined {
   const state = inspectorLiveClaim.value;
   if (state === 'none') return undefined;
@@ -713,17 +716,20 @@ function demoFieldConflictProps(): Partial<TicketInspectorProps> {
 /** Restore the canonical inspector settings and sync the live controls (HS2-X1SM48). */
 export function resetTicketInspectorDemo(root?: ParentNode): void {
   inspectorLiveClaim.value = 'none';
+  inspectorJobs.value = false;
   inspectorDuplicates.value = 'none';
   inspectorFieldConflict.value = 'none';
   if (root)
     syncSettingsControls(root, 'ticket-inspector', {
       values: { 'inspector-live-claim': 'none', 'inspector-duplicates': 'none', 'inspector-field-conflict': 'none' },
+      checked: { 'inspector-jobs': false },
     });
 }
 
 export function TicketInspectorSettings() {
   return (
     <DemoSettingsForm settings="ticket-inspector">
+      <Checkbox name="inspector-jobs" label="Linked Jobs" checked={inspectorJobs.value} />
       <Select
         name="inspector-live-claim"
         label="Live Claim (AI Working)"
@@ -802,6 +808,7 @@ function demoInspectorProps(slug?: string): TicketInspectorProps {
     feedbackNeeded: readerNotes.value.some((note) => note.kind === 'feedback_needed'),
     latestConfidence: latestDemoConfidence(readerNotes.value),
     liveClaim: demoLiveClaim(),
+    jobs: inspectorJobs.value ? demoJobsProps() : undefined,
     codeReview: inspectorCodeReview,
     ...demoDuplicateProps(),
     ...demoFieldConflictProps(),
@@ -860,6 +867,16 @@ export function TicketInspectorSkeletonDemo() {
 function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
   const stopWorkerQueueDemo = wireWorkerQueueDemo(root);
   const demoListeners = createScope();
+  demoListeners.add(
+    delegate<HTMLInputElement>(
+      root,
+      'change',
+      '[data-settings="ticket-inspector"] [name="inspector-jobs"]',
+      (_event, target) => {
+        inspectorJobs.value = target.checked;
+      },
+    ),
+  );
   // The same shared TicketSearchField wiring the application uses, routed to demo state (HS2-N5G6JS);
   // it is wired before Kerf's so its focus handlers see a chip before Kerf removes or expands it.
   const demoSearchModel = (id: string) =>

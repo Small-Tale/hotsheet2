@@ -6,3 +6,5 @@ export const JOB_ACTIONS = {
   dismiss: action('dismiss-job'),
   open: action('open-job-url'),
 } as const;
+
+export const TICKET_JOBS_LINK_ACTION = action('show-ticket-jobs');

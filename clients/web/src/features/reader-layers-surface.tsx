@@ -14,6 +14,7 @@ import {
 import type { AttachmentReferenceContext } from '../attachment-references';
 import type { LiveClaimNoticeProps } from '../components/active-claim';
 import type { AdvisoryClaimNoticeProps } from '../components/advisory-claim-notice';
+import type { JobsListProps } from '../components/jobs-list';
 import { type MarkdownEditorMode } from '../components/markdown-editor';
 import type { NoteCardProps } from '../components/note-card';
 import type {
@@ -95,6 +96,7 @@ export interface ReaderLayersSurfaceDependencies {
   fieldConflictResolution: Signal<string>;
   linkedReaderStack: Signal<TicketReaderFrame[]>;
   liveClaimNotice: (ticket: WireTicketRow) => LiveClaimNoticeProps | undefined;
+  ticketJobs?: (projectId: string, ticket: WireTicketRow) => JobsListProps | undefined;
   advisoryClaimNotice: (ticket: WireTicketRow) => AdvisoryClaimNoticeProps | undefined;
   newNoteDraft: Signal<string>;
   notes: (ticket: FullTicket) => {
@@ -193,6 +195,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     fieldConflictResolution,
     linkedReaderStack,
     liveClaimNotice,
+    ticketJobs,
     advisoryClaimNotice,
     newNoteDraft,
     notes,
@@ -302,6 +305,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
             ? readerDetailsDraft.value
             : ticket.details,
       liveClaim: liveClaimNotice(ticket),
+      jobs: ticketJobs?.(frame?.projectId ?? current.id, ticket),
       advisoryClaim: editable ? advisoryClaimNotice(ticket) : undefined,
       // Retry and Discard refresh the selected workspace ticket (HS2-BYAVFD).
       pendingOperations: editable ? pendingOperationsFor(ticket) : undefined,

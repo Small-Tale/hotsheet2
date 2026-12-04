@@ -2240,3 +2240,14 @@ Inspect long titles and output, unknown and measured progress, queued/stalled/fa
 states, loading and errors, keyboard focus, light/dark backgrounds, widths 1440,
 900 and 390, and wide-to-narrow-to-wide in Chromium and WebKit. Local ETA ticks must
 not issue requests. The production JobSummary and JobsList demos are in `/ux-demo`.
+
+## Linked ticket Jobs (HS2-4VK4BN)
+
+Start a synthetic Job linked to a ticket's connection/native identity. Confirm its
+list/card indicator, then open the inspector and use its header link with keyboard
+and pointer. The first Job disclosure receives focus in scrolling content. Expand
+output, advance progress and finish the Job; the header and details update together.
+Repeat in the reader at wide, medium and narrow widths, then return to wide, in
+both color schemes. A long feed must not enlarge the fixed header. Dismiss the last
+Job and confirm the header link and summary indicator disappear. Check an unrelated
+ticket and an equal native id on another connection: neither inherits the Job.

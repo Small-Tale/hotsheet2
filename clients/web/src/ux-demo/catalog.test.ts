@@ -51,6 +51,7 @@ import { resetTicketRowDemo, ticketRowSettings } from './ticket-row-demo';
 import {
   composerMultipleSources,
   inspectorLiveClaim,
+  inspectorJobs,
   QuickTicketComposerSettings,
   resetQuickTicketComposerDemo,
   resetTicketInspectorDemo,
@@ -92,6 +93,7 @@ describe('UX demo catalog', () => {
       'ticket-list',
       'jobs-list',
       'job-summary',
+      'ticket-job-indicator',
       'ticket-group',
       'ticket-page-more',
       'ticket-row',
@@ -386,6 +388,7 @@ describe('UX demo catalog', () => {
       'ticket-list',
       'jobs-list',
       'job-summary',
+      'ticket-job-indicator',
       'ticket-group',
       'ticket-page-more',
       'ticket-row',
@@ -836,6 +839,7 @@ describe('UX demo catalog', () => {
     ])
       expect(String(form)).toContain('data-action="reset-settings"');
     inspectorLiveClaim.value = 'overrun';
+    inspectorJobs.value = true;
     composerMultipleSources.value = false;
     aiConversationPresentation.value = 'embedded';
     aiConversationChatHeight.value = 'short';
@@ -850,6 +854,7 @@ describe('UX demo catalog', () => {
     resetContentTransitionDemo();
     expect({
       liveClaim: inspectorLiveClaim.value,
+      jobs: inspectorJobs.value,
       multipleSources: composerMultipleSources.value,
       presentation: aiConversationPresentation.value,
       chatHeight: aiConversationChatHeight.value,
@@ -860,6 +865,7 @@ describe('UX demo catalog', () => {
       direction: transitionDirection.value,
     }).toEqual({
       liveClaim: 'none',
+      jobs: false,
       multipleSources: true,
       presentation: 'dialog',
       chatHeight: 'full',

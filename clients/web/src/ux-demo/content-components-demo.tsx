@@ -45,6 +45,7 @@ import {
   tagsAutosave,
   titleAutosave,
 } from './fixtures';
+import { demoJobsProps } from './jobs-demo';
 import { syncSettingsControls } from './settings-controls';
 import { collectionTickets, recordCollectionEvent, toggleCollectionTicketUpNext } from './ticket-collections-demo';
 import { inspectorTags, inspectorTitle, inspectorTitleDraft, inspectorTitleEditing } from './workspace-components-demo';
@@ -478,6 +479,7 @@ export function TicketReaderDemo() {
       <TicketReader
         {...demoReaderConflictProps()}
         frameId="ux-demo-ticket-reader"
+        jobs={demoJobsProps()}
         open={readerDialogOpen.value}
         slug="HS2-H892P1"
         title={readerTitle.value}

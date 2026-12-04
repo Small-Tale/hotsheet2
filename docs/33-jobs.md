@@ -6,8 +6,10 @@ the `job list`, `job show`, and `job watch` commands (HS2-5TC1GQ, §33.8) and th
 GitHub Actions CI watch (HS2-3R9V0R, §33.9), and the headless reported/owned
 commands (HS2-V4Q2MA, §33.13), and authenticated REST with native change-stream
 invalidations (HS2-WPFWS8, §33.14), and MCP reporting/inspection (HS2-B2PAVJ,
-§33.15), and capability-aware CLI retry (HS2-TF6AZT, §33.13). The specialized
-producers, result summary, notification, and client surfaces remain design only and
+§33.15), and capability-aware CLI retry (HS2-TF6AZT, §33.13). List/Started Job
+summaries (HS2-JR20NM) and linked ticket indicators/header links (HS2-4VK4BN)
+are implemented in the web client (§33.5). Specialized producers, result summaries,
+notifications, and Workers System columns remain design only and
 are tracked by the tickets in §33.6
 (design: HS2-M78N64, from HS2-46YX92 annotation #1).
 
@@ -153,6 +155,20 @@ Closing a project discards pending replies. There is no network polling. A local
 render clock updates ETA text using the server clock estimate; liveness and
 retention remain hosting-store decisions. Unknown progress animates only while
 the producer is live, so queued, stalled and terminal Jobs cannot imply live work.
+
+### Linked ticket summaries and readers (HS2-4VK4BN)
+
+A ticket summary shows a compact Job indicator when the hosting checkout has Jobs
+linked to its qualified connection and native ticket identity. Equal native ids
+on other connections or hosts do not match. The newest active Job takes priority
+over terminal results; the indicator includes the total linked Job count.
+
+The ticket inspector and reader header show linked Job status, progress and ETA.
+Activating that link scrolls to and focuses the shared Job disclosure in the
+existing content pane. Expanded steps and bounded output stay in scrolling
+content, including pushed phone readers, so they cannot grow the fixed header.
+All placements share expansion and hosting-resource updates without polling.
+Dismissal or retention removes the link when no linked Jobs remain.
 
 ## 33.6 Implementation boundaries
 
