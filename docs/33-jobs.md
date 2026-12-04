@@ -3,9 +3,10 @@
 **Status:** Partly shipped. The core model, state machine, and local store are
 shipped in `crates/hotsheet-jobs` (HS2-GCHX8V, §33.7), with the watch monitor and
 the `job list`, `job show`, and `job watch` commands (HS2-5TC1GQ, §33.8) and the
-GitHub Actions CI watch (HS2-3R9V0R, §33.9). The other producers, the remaining
-CLI commands, the server, MCP, the result summary, the notification, and the
-client surfaces remain design only and are tracked by the tickets in §33.6
+GitHub Actions CI watch (HS2-3R9V0R, §33.9), and the headless reported/owned
+commands (HS2-V4Q2MA, §33.13). The specialized producers, retry CLI, server,
+MCP, result summary, notification, and client surfaces remain design only and
+are tracked by the tickets in §33.6
 (design: HS2-M78N64, from HS2-46YX92 annotation #1).
 
 A **Job** is a transient, machine-local record of long-running work such as a test
@@ -624,6 +625,81 @@ of the lease length while the step runs, and ends it as `succeeded` for exit 0,
 `failed` otherwise, or `cancelled`, with `end`, `exit_code` and `duration_ms` refs. The
 hosted-validation registry stays the record that keeps an execution from running
 twice; the Job only mirrors it. No output enters the Job, which declares no actions.
+
+## 33.13 Headless reporting and owned commands (HS2-V4Q2MA)
+
+`job` and `jobs` are aliases. The commands below accept `--checkout` as an id,
+alias, or path, defaulting to the current directory; none needs a ticket store or server.
+`jobs ls` aliases `job list`. `jobs show <id>` reads a snapshot, `jobs tail <id>
+--after <cursor> --limit <count>` reads one feed page, and `--follow` emits JSON
+pages as local file changes arrive, draining the retained feed before exiting
+on a terminal Job. Each page includes its cursor and any retention gap.
+`jobs dismiss <id>` removes only finished Jobs.
+
+**Reported producers.** `job start --title <title> [--job-key <key>]
+[--ticket <connection_id:native_id>]` returns the running Job and
+`producer_token` containing `owner` and `generation`. Every subsequent producer
+command requires the id plus `--owner` and `--generation` from that response:
+
+- `job step <id> --step <step-id> --label <label> [--parent <step-id>]`
+  adds or replaces that step. Optional flags describe status (`--status`), counts
+  (`--done` and `--total`), units (`--unit`), and weight (`--weight`). Replacement preserves children and neighboring
+  steps; a missing parent or cycle is refused.
+- `job progress <id> --step <step-id> --done <count>` changes an existing step's
+  measurement. `--total` changes its total, `--clear-total` makes it indeterminate,
+  and `--unit` changes the unit. Omitted fields are preserved.
+- `job feed <id> <text> [--stream out|err|info]` appends lines. `--stdin` reads
+  at most 1 MiB instead of the text argument. The core's 256-line batch and
+  4096-byte line bounds still apply; an oversized batch is refused.
+- `job finish <id> --status succeeded|failed|cancelled [--summary <text>]`
+  records the immutable outcome. Identical repeats are harmless; conflicting
+  outcomes and late reports are refused.
+
+Step, progress and feed accept optional monotonic `--report-seq`. Step/progress
+read-modify-write, sequence validation and lease renewal share the store lock,
+so concurrent siblings survive. Every accepted report renews the 60-second
+lease; an empty feed can serve as a heartbeat. No background process renews a
+reported producer automatically. An outside producer that stops reporting
+becomes stalled, then lost under §33.7's reconciliation rules.
+
+Start may register `--pid <pid>` or an existing unended `--launch-id <id>`.
+A PID is informational in the private producer control file: it never grants
+permission to signal a potentially reused process. A launch id supplies exact
+journal evidence to reconciliation; registration alone does not enable cancel.
+`--cancel-hook '<JSON argv array>'` enables reported cancellation. The hook
+runs directly, without an implicit shell, from the registration directory and
+must return success only after cancellation is confirmed. Its default bound
+is 30 seconds, configurable with `--cancel-timeout-seconds` from 1 to 300.
+Arguments and directory remain in owner-only `producer-control.json`, never
+the public Job snapshot, feed, or ticket outcome.
+
+`jobs cancel <id>` records a request. For a reported Job it executes the hook
+under a per-Job lock; overlapping requests cannot execute it twice. A durable
+attempt marker prevents replaying an uncertain attempt after the cancelling
+CLI dies. Hook failure, timeout or uncertainty clears the request and records
+a fixed `cancel_failure` while preserving the active status. A later explicit
+request can retry. Hook output is discarded. A finished cancelled Job accepts
+repeat cancellation. Jobs without a declared cancel capability refuse it.
+Watch cancellation remains the monitor's provider operation.
+
+**Owned commands.** `job run --title <title> [--job-key <key>]
+[--ticket <connection_id:native_id>] -- <program> <args...>` runs in the
+foreground in the invoking working directory and prints one JSON snapshot at
+startup and another at completion.
+The existing claim-run ownership boundary owns the Unix process group or
+Windows Job Object; cancellation stops the whole tree before confirming it.
+The command has null stdin. Stdout and stderr enter separate feed streams
+through a bounded channel and capped line buffers. The leader's exit also
+stops remaining descendants before draining output. Drain is bounded at two
+seconds; a read error or incomplete drain sets `outcome.refs.feed_incomplete`.
+The producer takes its lease before spawning, then attaches the actual child's
+journal identity once under that lease; replacement and stale-owner attachment
+are refused. It renews its lease while running. The CLI exits successfully only
+for a successful command; failed launches, command failure and cancellation
+return a nonzero exit status.
+Outcome refs contain the exit code when available, never command arguments
+or captured output. Specialized test parsers remain HS2-YD292M.
+Capability-aware headless retry is tracked separately by HS2-TF6AZT.
 
 ## 33.10 File watchers and change waiters (HS2-N1QDZW)
 

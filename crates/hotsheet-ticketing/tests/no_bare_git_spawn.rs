@@ -306,8 +306,10 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
     ),
     (
         "hotsheet-cli/src/dispatch/claim_process.rs",
-        "env_dynamic=1",
-        Verdict::Safe("the absolute current executable; a constant non-PATH variable"),
+        "cwd=2 env_dynamic=1",
+        // HS2-V4Q2MA: Unix hook programs resolve against their registration cwd;
+        // Windows starts the absolute current executable with a constant variable.
+        Verdict::Resolved,
     ),
     (
         "hotsheet-cli/src/dispatch/setup.rs",

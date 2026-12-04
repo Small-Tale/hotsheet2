@@ -622,6 +622,7 @@ enum Cmd {
     /// Jobs: transient machine-local records of long-running work such as a wait for CI
     /// (docs/33-jobs.md). Reads the local Job store and runs the watch monitor; no
     /// server or ticket store is needed.
+    #[command(visible_alias = "jobs")]
     Job {
         #[command(subcommand)]
         cmd: JobCmd,

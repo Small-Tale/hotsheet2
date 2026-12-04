@@ -1,0 +1,647 @@
+//! HS2-V4Q2MA: real headless CLI, isolated machine homes and synthetic producers.
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
+use hotsheet_jobs::JobStore;
+use serde_json::{Value, json};
+use std::process::{Command, Output};
+
+struct Fixture {
+    home: tempfile::TempDir,
+    checkout: tempfile::TempDir,
+    checkout_id: String,
+    store: JobStore,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let checkout = tempfile::tempdir().unwrap();
+        Self {
+            store: JobStore::at(home.path()),
+            checkout_id: hotsheet_ticketing::checkouts::checkout_id(checkout.path()).unwrap(),
+            home,
+            checkout,
+        }
+    }
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
+        command
+            .args(args)
+            .current_dir(self.checkout.path())
+            .env("HOTSHEET_HOME", self.home.path())
+            .env_remove("HOTSHEET_ACTOR_ROLE")
+            .env_remove("HOTSHEET_ACTOR_ID");
+        command
+    }
+    fn cli(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+    fn json(&self, args: &[&str]) -> Value {
+        let output = self.cli(args);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+    fn start(&self, extra: &[&str]) -> Value {
+        let mut args = vec!["job", "start", "--title", "Synthetic reported work"];
+        args.extend_from_slice(extra);
+        self.json(&args)
+    }
+    fn report(&self, job: &Value, verb: &str, extra: &[&str]) -> Output {
+        let mut args = vec![
+            "job",
+            verb,
+            job["id"].as_str().unwrap(),
+            "--owner",
+            job["producer_token"]["owner"].as_str().unwrap(),
+            "--generation",
+            "1",
+        ];
+        args.extend_from_slice(extra);
+        self.cli(&args)
+    }
+    fn accepted(&self, job: &Value, verb: &str, extra: &[&str]) -> Value {
+        let output = self.report(job, verb, extra);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+}
+
+#[test]
+fn hs2_v4q2ma_report_steps_feed_and_finish_through_the_real_cli() {
+    let fx = Fixture::new();
+    let job = fx.start(&[
+        "--ticket",
+        "synthetic-connection:synthetic-ticket",
+        "--pid",
+        "1",
+    ]);
+    let id = job["id"].as_str().unwrap();
+    assert_eq!(job["ticket"]["native_id"], "synthetic-ticket");
+    assert_eq!(job["capabilities"]["cancel"], false);
+    assert!(!fx.cli(&["jobs", "cancel", id]).status.success());
+    fx.accepted(
+        &job,
+        "step",
+        &[
+            "--step",
+            "root",
+            "--label",
+            "Synthetic root",
+            "--report-seq",
+            "1",
+        ],
+    );
+    fx.accepted(
+        &job,
+        "step",
+        &[
+            "--step",
+            "child",
+            "--parent",
+            "root",
+            "--label",
+            "Synthetic child",
+            "--total",
+            "10",
+            "--done",
+            "0",
+            "--report-seq",
+            "2",
+        ],
+    );
+    let progress = fx.accepted(
+        &job,
+        "progress",
+        &["--step", "child", "--done", "4", "--report-seq", "3"],
+    );
+    assert_eq!(progress["steps"][0]["children"][0]["done"], 4);
+    assert!(
+        !fx.report(
+            &job,
+            "progress",
+            &["--step", "child", "--done", "2", "--report-seq", "2"]
+        )
+        .status
+        .success()
+    );
+    fx.accepted(&job, "feed", &["synthetic detail", "--stream", "out"]);
+    let page = fx.json(&["jobs", "tail", id, "--after", "0"]);
+    assert_eq!(page["entries"][0]["text"], "synthetic detail");
+    assert_eq!(
+        fx.json(&["jobs", "tail", id, "--after", "1"])["entries"],
+        json!([])
+    );
+    assert_eq!(fx.json(&["jobs", "ls"])["jobs"][0]["id"], id);
+    let final_args = ["--status", "succeeded", "--summary", "Synthetic success"];
+    let done = fx.accepted(&job, "finish", &final_args);
+    assert_eq!(done["status"], "succeeded");
+    assert_eq!(
+        fx.accepted(&job, "finish", &final_args)["revision"],
+        done["revision"]
+    );
+    assert!(
+        !fx.report(&job, "finish", &["--status", "failed"])
+            .status
+            .success()
+    );
+    assert!(!fx.report(&job, "feed", &["late detail"]).status.success());
+    assert_eq!(fx.json(&["jobs", "dismiss", id])["dismissed"], true);
+    assert!(!fx.cli(&["jobs", "show", id]).status.success());
+}
+
+#[test]
+fn hs2_v4q2ma_rejects_invalid_registration_without_creating_a_job() {
+    let fx = Fixture::new();
+    for extra in [
+        vec!["--pid", "0"],
+        vec!["--launch-id", "missing"],
+        vec!["--cancel-hook", "[]"],
+        vec!["--ticket", "unqualified"],
+    ] {
+        let mut args = vec!["job", "start", "--title", "Synthetic invalid registration"];
+        args.extend(extra);
+        assert!(!fx.cli(&args).status.success());
+    }
+    assert!(fx.store.list(&fx.checkout_id).unwrap().jobs.is_empty());
+}
+
+#[test]
+fn hs2_v4q2ma_a_failed_owned_launch_records_a_failed_job() {
+    let fx = Fixture::new();
+    let output = fx.cli(&[
+        "job",
+        "run",
+        "--title",
+        "Synthetic missing program",
+        "--",
+        "missing-synthetic-job-program",
+    ]);
+    assert!(!output.status.success());
+    // Windows starts an ownership helper before the requested executable; it emits
+    // the initial running snapshot before observing that executable's failure.
+    let job: Value = serde_json::from_str(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(job["status"], "failed");
+    if cfg!(unix) {
+        assert!(
+            job["outcome"]["summary"]
+                .as_str()
+                .unwrap()
+                .contains("could not start")
+        );
+    }
+}
+
+#[test]
+fn hs2_v4q2ma_owned_command_output_uses_the_platform_process_boundary() {
+    let fx = Fixture::new();
+    let mut args = vec!["job", "run", "--title", "Synthetic platform command", "--"];
+    if cfg!(windows) {
+        args.extend(["cmd", "/C", "echo synthetic-platform-output"]);
+    } else {
+        args.extend(["sh", "-c", "echo synthetic-platform-output"]);
+    }
+    let output = fx.cli(&args);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let done: Value = serde_json::from_str(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(done["status"], "succeeded");
+    let page = fx.json(&["jobs", "tail", done["id"].as_str().unwrap()]);
+    assert!(
+        page["entries"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("synthetic-platform-output")
+    );
+}
+
+#[cfg(unix)]
+mod processes {
+    use super::*;
+    use hotsheet_jobs::{ChangeWaiter, ManualClock, NoProbe, Status, StoreConfig, UlidSource};
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Stdio};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    struct Running(Child);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn until<T>(fx: &Fixture, mut read: impl FnMut() -> Option<T>) -> T {
+        let waiter = ChangeWaiter::starting(&[fx.home.path(), fx.checkout.path()]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(value) = read() {
+                return value;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "synthetic producer did not reach expected state"
+            );
+            waiter.wait(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn hs2_v4q2ma_owned_commands_capture_streams_and_exit_outcomes() {
+        let fx = Fixture::new();
+        for (script, status, success) in [
+            (
+                "printf 'synthetic out\\n'; printf 'synthetic err\\n' >&2",
+                "succeeded",
+                true,
+            ),
+            ("exit 7", "failed", false),
+        ] {
+            let output = fx.cli(&[
+                "job",
+                "run",
+                "--title",
+                "Synthetic command",
+                "--",
+                "sh",
+                "-c",
+                script,
+            ]);
+            assert_eq!(
+                output.status.success(),
+                success,
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let rows: Vec<Value> = String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0]["status"], "running");
+            assert_eq!(rows[1]["status"], status);
+            let id = rows[0]["id"].as_str().unwrap();
+            let page = fx.json(&["jobs", "tail", id]);
+            if success {
+                assert_eq!(page["entries"].as_array().unwrap().len(), 2);
+                assert!(
+                    page["entries"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|entry| entry["stream"] == "err")
+                );
+            } else {
+                assert_eq!(rows[1]["outcome"]["refs"]["exit_code"], "7");
+            }
+            let records = hotsheet_process_journal::ProcessJournal::at(fx.home.path())
+                .list()
+                .unwrap();
+            let launch = rows[0]["lease"]["launch_id"].as_str().unwrap();
+            assert!(
+                records
+                    .iter()
+                    .any(|record| record.launch_id == launch && record.ended_ms.is_some())
+            );
+        }
+    }
+
+    #[test]
+    fn hs2_v4q2ma_cancellation_stops_the_owned_process_tree() {
+        let fx = Fixture::new();
+        let mut runner = Running(
+            fx.command(&[
+                "job",
+                "run",
+                "--title",
+                "Synthetic held command",
+                "--",
+                "sh",
+                "-c",
+                "sleep 120 & echo $! > descendant.pid; wait",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+        );
+        let stdout = runner.0.stdout.take().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut lines = BufReader::new(stdout).lines();
+            sender.send(lines.next().unwrap().unwrap()).unwrap();
+            lines.collect::<std::io::Result<Vec<_>>>().unwrap()
+        });
+        let first: Value =
+            serde_json::from_str(&receiver.recv_timeout(Duration::from_secs(30)).unwrap()).unwrap();
+        let id = first["id"].as_str().unwrap();
+        let descendant: u32 = until(&fx, || {
+            std::fs::read_to_string(fx.checkout.path().join("descendant.pid"))
+                .ok()
+                .and_then(|text| text.trim().parse().ok())
+        });
+        fx.json(&["jobs", "cancel", id]);
+        until(&fx, || {
+            (fx.store.get(&fx.checkout_id, id).unwrap().status == Status::Cancelled).then_some(())
+        });
+        until(&fx, || runner.0.try_wait().unwrap());
+        reader.join().unwrap();
+        until(&fx, || {
+            let output = Command::new("ps")
+                .args(["-o", "stat=", "-p", &descendant.to_string()])
+                .output()
+                .unwrap();
+            let state = String::from_utf8_lossy(&output.stdout);
+            (state.trim().is_empty() || state.trim().starts_with('Z')).then_some(())
+        });
+        assert_eq!(fx.json(&["jobs", "cancel", id])["status"], "cancelled");
+    }
+
+    #[test]
+    fn hs2_v4q2ma_relative_cancel_hook_runs_in_its_registration_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let fx = Fixture::new();
+        let hook = fx.checkout.path().join("cancel-hook");
+        std::fs::write(&hook, "#!/bin/sh\nprintf synthetic > cancelled-here\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let job = fx.start(&["--cancel-hook", r#"["./cancel-hook"]"#]);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let output = fx
+            .command(&[
+                "job",
+                "cancel",
+                job["id"].as_str().unwrap(),
+                "--checkout",
+                fx.checkout.path().to_str().unwrap(),
+            ])
+            .current_dir(elsewhere.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["status"], "cancelled");
+        assert_eq!(
+            std::fs::read_to_string(fx.checkout.path().join("cancelled-here")).unwrap(),
+            "synthetic"
+        );
+        assert!(!elsewhere.path().join("cancelled-here").exists());
+    }
+
+    #[test]
+    fn hs2_v4q2ma_reported_cancel_hooks_confirm_failure_and_idempotency() {
+        let fx = Fixture::new();
+        let hook = json!(["sh", "-c", "echo synthetic >> hook-calls"]).to_string();
+        let job = fx.start(&["--cancel-hook", &hook]);
+        let id = job["id"].as_str().unwrap();
+        assert_eq!(fx.json(&["jobs", "cancel", id])["status"], "cancelled");
+        assert_eq!(fx.json(&["jobs", "cancel", id])["status"], "cancelled");
+        assert_eq!(
+            std::fs::read_to_string(fx.checkout.path().join("hook-calls"))
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+        for hook in [
+            json!(["sh", "-c", "exit 1"]),
+            json!(["sh", "-c", "sleep 120"]),
+        ] {
+            let job = fx.start(&[
+                "--cancel-hook",
+                &hook.to_string(),
+                "--cancel-timeout-seconds",
+                "1",
+            ]);
+            let cancelled = fx.json(&["jobs", "cancel", job["id"].as_str().unwrap()]);
+            assert_eq!(cancelled["status"], "running");
+            assert!(cancelled["cancel_requested_ms"].is_null());
+            assert!(cancelled["cancel_failure"].is_string());
+        }
+    }
+
+    #[test]
+    fn hs2_v4q2ma_large_output_is_bounded_and_tail_reports_the_retention_gap() {
+        let fx = Fixture::new();
+        let output = fx.cli(&["job", "run", "--title", "Synthetic noisy command", "--", "sh", "-c",
+            "line=$(printf '%5000s' ''); i=0; while [ $i -lt 600 ]; do printf '%s\\n' \"$line\"; i=$((i+1)); done"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let done: Value = serde_json::from_str(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .last()
+                .unwrap(),
+        )
+        .unwrap();
+        let id = done["id"].as_str().unwrap();
+        assert_eq!(done["feed"]["next_seq"], 601);
+        let page = fx.json(&["jobs", "tail", id]);
+        assert!(page["gap"].is_object());
+        assert_eq!(page["cursor"], 600);
+        assert!(
+            page["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|entry| entry["text"].as_str().unwrap().len() <= 4096)
+        );
+        let feed = fx
+            .store
+            .checkout_dir(&fx.checkout_id)
+            .unwrap()
+            .join(id)
+            .join("feed.jsonl");
+        assert!(std::fs::metadata(feed).unwrap().len() <= 256 * 1024);
+    }
+
+    #[test]
+    fn hs2_v4q2ma_unavailable_journal_keeps_command_outcome_and_lease_recovery() {
+        let fx = Fixture::new();
+        std::fs::write(fx.home.path().join("processes"), "synthetic obstruction").unwrap();
+        let output = fx.cli(&[
+            "job",
+            "run",
+            "--title",
+            "Synthetic journal failure",
+            "--",
+            "sh",
+            "-c",
+            "exit 0",
+        ]);
+        assert!(output.status.success());
+        let done: Value = serde_json::from_str(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .last()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(done["status"], "succeeded");
+        assert!(done["lease"]["launch_id"].is_null());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("journal unavailable"));
+    }
+
+    #[test]
+    fn hs2_v4q2ma_follow_replays_new_feed_and_exits_after_finish() {
+        let fx = Fixture::new();
+        let job = fx.start(&[]);
+        let id = job["id"].as_str().unwrap();
+        fx.accepted(&job, "feed", &["first synthetic line"]);
+        let mut follower = Running(
+            fx.command(&["jobs", "tail", id, "--follow"])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let stdout = follower.0.stdout.take().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                sender
+                    .send(serde_json::from_str::<Value>(&line.unwrap()).unwrap())
+                    .unwrap();
+            }
+        });
+        assert_eq!(
+            receiver.recv_timeout(Duration::from_secs(30)).unwrap()["cursor"],
+            1
+        );
+        fx.accepted(&job, "feed", &["second synthetic line"]);
+        // Finish immediately after appending; the follower must drain the last
+        // page even when completion races its empty-page read.
+        fx.accepted(&job, "finish", &["--status", "succeeded"]);
+        assert_eq!(
+            receiver.recv_timeout(Duration::from_secs(30)).unwrap()["cursor"],
+            2
+        );
+        until(&fx, || follower.0.try_wait().unwrap());
+        reader.join().unwrap();
+    }
+
+    #[test]
+    fn hs2_v4q2ma_overlapping_cancellations_execute_one_hook() {
+        let fx = Fixture::new();
+        let hook = json!([
+            "sh",
+            "-c",
+            "echo synthetic >> hook-calls; while [ ! -f hook-release ]; do sleep 0.02; done"
+        ])
+        .to_string();
+        let job = fx.start(&["--cancel-hook", &hook]);
+        let id = job["id"].as_str().unwrap();
+        let mut first = Running(
+            fx.command(&["jobs", "cancel", id])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        until(&fx, || {
+            fx.checkout.path().join("hook-calls").exists().then_some(())
+        });
+        let second = fx.json(&["jobs", "cancel", id]);
+        assert_eq!(second["status"], "running");
+        assert!(second["cancel_requested_ms"].is_number());
+        std::fs::write(fx.checkout.path().join("hook-release"), "synthetic").unwrap();
+        assert!(until(&fx, || first.0.try_wait().unwrap()).success());
+        assert_eq!(fx.json(&["jobs", "show", id])["status"], "cancelled");
+        assert_eq!(
+            std::fs::read_to_string(fx.checkout.path().join("hook-calls"))
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn hs2_v4q2ma_an_uncertain_hook_attempt_is_not_replayed() {
+        let fx = Fixture::new();
+        let hook = json!(["sh", "-c", "echo synthetic > should-not-exist"]).to_string();
+        let job = fx.start(&["--cancel-hook", &hook]);
+        let id = job["id"].as_str().unwrap();
+        let requested = fx.store.request_cancel(&fx.checkout_id, id).unwrap();
+        let path = fx
+            .store
+            .checkout_dir(&fx.checkout_id)
+            .unwrap()
+            .join(id)
+            .join("producer-control.json");
+        let mut control: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        control["attempted_request_ms"] = json!(requested.cancel_requested_ms);
+        std::fs::write(path, serde_json::to_vec(&control).unwrap()).unwrap();
+        let result = fx.json(&["jobs", "cancel", id]);
+        assert_eq!(result["status"], "running");
+        assert!(result["cancel_failure"].is_string());
+        assert!(!fx.checkout.path().join("should-not-exist").exists());
+    }
+
+    #[test]
+    fn hs2_v4q2ma_a_dead_external_producer_is_lost_without_an_outcome() {
+        let fx = Fixture::new();
+        let output_path = fx.checkout.path().join("registration.json");
+        let mut producer = Running(Command::new("sh").arg("-c")
+            .arg("\"$1\" job start --title 'Synthetic outside producer' --pid $$ > \"$2\"; exec sleep 120")
+            .arg("synthetic").arg(workspace_bin::path("hotsheet-cli")).arg(&output_path)
+            .current_dir(fx.checkout.path()).env("HOTSHEET_HOME", fx.home.path())
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        let job: Value = until(&fx, || {
+            std::fs::read(&output_path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        });
+        producer.0.kill().unwrap();
+        producer.0.wait().unwrap();
+        let id = job["id"].as_str().unwrap();
+        let now =
+            job["lease"]["expires_ms"].as_u64().unwrap() + StoreConfig::default().lost_after_ms;
+        let restarted = JobStore::with(
+            fx.home.path(),
+            Arc::new(ManualClock::at(now)),
+            Arc::new(UlidSource),
+            StoreConfig::default(),
+        );
+        restarted.reconcile(&fx.checkout_id, &NoProbe).unwrap();
+        let lost = fx.json(&["jobs", "show", id]);
+        assert_eq!(lost["status"], "lost");
+        assert!(lost["outcome"].is_null());
+        assert!(
+            !fx.report(&job, "finish", &["--status", "succeeded"])
+                .status
+                .success()
+        );
+    }
+}
