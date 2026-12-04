@@ -446,14 +446,14 @@ describe('HS2-GRZ1MD several days of the month', () => {
     expect(monthly('15')).toEqual({ kind: 'day_of_month', day: 15 });
     expect(monthly('1,3-5')).toEqual({ kind: 'day_of_month', days: [1, 3, 4, 5] });
     expect(monthly('nope')).toEqual({ kind: 'day_of_month', days: [] });
-    const view = (on: DayRule) =>
+    const view = (on: DayRule, month = 3) =>
       parseScheduleView({
         schedule: {
           command_id: 'cleanup',
           time_zone: 'UTC',
           local_time: '08:30',
           paused: false,
-          recurrence: { kind: 'yearly', start_date: '2027-01-01', every: 1, month: 3, on },
+          recurrence: { kind: 'yearly', start_date: '2027-01-01', every: 1, month, on },
         },
         next_runs: [],
         history: [],
@@ -461,7 +461,7 @@ describe('HS2-GRZ1MD several days of the month', () => {
     expect(scheduleDraftFromView(view({ kind: 'day_of_month', day: 15 })).day).toBe('15');
     const several = view({ kind: 'day_of_month', days: [1, 3, 4, 5] });
     expect(scheduleDraftFromView(several).day).toBe('1, 3-5');
-    expect(scheduleCadence(several)).toContain('Yearly March on days 1, 3-5');
-    expect(scheduleCadence(view({ kind: 'day_of_month', day: 15 }))).toContain('on day 15');
+    expect(scheduleCadence(several)).toBe('Yearly March on days 1, 3-5 at 08:30 UTC');
+    expect(scheduleCadence(view({ kind: 'day_of_month', day: 15 }, 1))).toBe('Yearly January on day 15 at 08:30 UTC');
   });
 });

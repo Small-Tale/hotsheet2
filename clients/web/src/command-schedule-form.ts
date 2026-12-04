@@ -365,7 +365,7 @@ export function scheduleCadence(view: ScheduleView): string {
               : '';
       const month =
         recurrence.kind === 'yearly'
-          ? new Intl.DateTimeFormat('en', { month: 'long' }).format(
+          ? new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(
               new Date(Date.UTC(2024, (recurrence.month ?? 1) - 1, 1)),
             )
           : '';

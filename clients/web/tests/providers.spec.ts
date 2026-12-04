@@ -18805,8 +18805,10 @@ test('schedules selected date ranges and excludes a date range from a daily sche
   }
 });
 
-test('runs monthly and yearly schedules on several days of the month (HS2-GRZ1MD)', async ({ page }, testInfo) => {
+test('runs monthly and yearly schedules (HS2-GRZ1MD, HS2-ECNDXG)', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(120_000);
+  const context = await browser.newContext({ baseURL, timezoneId: 'America/Los_Angeles' });
+  const page = await context.newPage();
   const server = await realTicketServer();
   try {
     mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
@@ -18897,6 +18899,21 @@ test('runs monthly and yearly schedules on several days of the month (HS2-GRZ1MD
     await expect
       .poll(saved)
       .toMatchObject({ kind: 'yearly', month: 3, on: { kind: 'day_of_month', days: [1, 3, 4, 5] } });
+    for (const [width, height, name] of [
+      [1440, 900, 'wide'],
+      [900, 900, 'medium'],
+      [390, 844, 'phone'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(row).toContainText('Yearly March on days 1, 3-5');
+      await row.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: testInfo.outputPath(`hs2-ecndxg-yearly-cadence-${name}.png`),
+        animations: 'disabled',
+      });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(row).toContainText('Yearly March on days 1, 3-5');
     await page.reload();
     await expect(page.getByRole('tab', { name: /demo/ })).toBeVisible();
     await page.getByLabel('Settings View').click();
@@ -18904,15 +18921,18 @@ test('runs monthly and yearly schedules on several days of the month (HS2-GRZ1MD
     await openSchedule();
     const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
     await expect(manage.getByLabel('Days', { exact: true })).toHaveValue('1, 3-5');
+    await manage.getByRole('combobox', { name: 'Month' }).click();
+    await page.getByRole('option', { name: 'January', exact: true }).click();
     // One day saves in the single-day form older hosts read.
     await manage.getByLabel('Days', { exact: true }).fill('15');
     await manage.getByLabel('Days', { exact: true }).blur();
     await manage.getByRole('button', { name: 'Save Schedule' }).click();
     await expect(manage).not.toBeVisible();
-    await expect.poll(saved).toMatchObject({ on: { kind: 'day_of_month', day: 15 } });
+    await expect.poll(saved).toMatchObject({ month: 1, on: { kind: 'day_of_month', day: 15 } });
     expect(await saved()).not.toHaveProperty('on.days');
+    await expect(row).toContainText('Yearly January on day 15');
   } finally {
-    await server.stop(page);
+    await server.stop(page).finally(() => context.close());
   }
 });
 

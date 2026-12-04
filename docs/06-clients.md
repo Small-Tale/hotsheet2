@@ -1353,7 +1353,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   `{"kind": "day_of_month", "days": [1, 3, 4, 5]}`; one day keeps the
   older `{"day": 15}` form so earlier hosts still read it. The host's
   `parse_day_list` gives the CLI the same syntax. Yearly still takes one
-  month.
+  month. The saved cadence shows that calendar month in every viewer time zone
+  (HS2-ECNDXG).
   **Weekly days (HS2-22PBR7).** A weekly schedule runs on any set of weekdays,
   chosen with seven checkboxes under **Weekdays** in the dialog and in Triggers….
   With none checked the group asks for at least one day, the preview shows no
