@@ -1111,6 +1111,12 @@ pub enum ProviderError {
         connection_id: String,
         retry_after_seconds: Option<u64>,
     },
+    #[error("provider '{connection_id}' is temporarily unavailable: {message}{retry}", retry = retry_after_seconds.map(|n| format!("; retry after {n}s")).unwrap_or_default())]
+    Unavailable {
+        connection_id: String,
+        message: String,
+        retry_after_seconds: Option<u64>,
+    },
     #[error(
         "provider connection '{connection_id}' is disabled; enable it to read or change its tickets"
     )]

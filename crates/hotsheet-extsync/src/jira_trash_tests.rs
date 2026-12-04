@@ -728,7 +728,7 @@ fn hs2_73z1r8_rate_limits_and_server_errors_fail_instead_of_claiming_an_outcome(
     *fake.access.lock().unwrap() = DeleteAccess::ServerError;
     assert!(matches!(
         jira.purge_trashed("ENG-1"),
-        Err(ProviderError::Conflict { .. })
+        Err(ProviderError::Unavailable { .. })
     ));
     assert!(fake.exists("ENG-1"));
 }

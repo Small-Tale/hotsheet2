@@ -375,6 +375,9 @@ fn provider_error(error: ProviderError) -> PluginError {
             retry_after_seconds,
             ..
         } => PluginError::rate_limited(retry_after_seconds),
+        ProviderError::Unavailable { .. } => {
+            PluginError::unavailable("provider is temporarily unavailable")
+        }
         ProviderError::Disabled { .. } => PluginError::unavailable("provider is disabled"),
         ProviderError::Operation(OpError::NotInTrash(status)) => {
             match serde_json::to_value(status) {

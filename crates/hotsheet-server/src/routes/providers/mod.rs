@@ -1618,6 +1618,12 @@ fn attachment_copy_source(
 }
 
 pub(crate) fn provider_transfer_error(error: impl std::fmt::Display + 'static) -> ApiError {
+    if let Some(hotsheet_ticketing::ProviderError::Unavailable { .. }) =
+        (&error as &dyn std::any::Any).downcast_ref::<hotsheet_ticketing::ProviderError>()
+    {
+        return ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
+            .with_code("provider_unavailable");
+    }
     let stale = (&error as &dyn std::any::Any)
         .downcast_ref::<hotsheet_ticketing::ProviderError>()
         .is_some_and(hotsheet_ticketing::ProviderError::is_changed_since_read);
@@ -1644,6 +1650,19 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["error"], expected);
         assert!(body.get("code").is_none());
+    }
+
+    #[tokio::test]
+    async fn hs2_2yam7f_provider_unavailable_is_a_typed_503() {
+        let error = ProviderError::Unavailable {
+            connection_id: "provider-1".into(),
+            message: "synthetic outage".into(),
+            retry_after_seconds: Some(9),
+        };
+        let (status, body) = rendered(provider_transfer_error(error)).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body["code"], "provider_unavailable");
+        assert!(body["error"].as_str().unwrap().contains("synthetic outage"));
     }
 
     async fn rendered(error: ApiError) -> (StatusCode, serde_json::Value) {
