@@ -199,6 +199,9 @@ export function HostResourceSummaryDemo() {
       <CatalogExample label="Stale and Unavailable Readings" viewport={{ width: 'sidebar' }}>
         <HostResourceSummary readings={remoteHostGaugeDemoReadings} />
       </CatalogExample>
+      <CatalogExample label="Measured and Unavailable Readings" viewport={{ width: 'sidebar' }}>
+        <HostResourceSummary readings={{ ...remoteHostGaugeDemoReadings, cpu: hostGaugeDemoReadings.cpu }} />
+      </CatalogExample>
     </>
   );
 }

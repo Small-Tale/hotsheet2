@@ -6,6 +6,11 @@
   gap: var(--kui-space-2xs);
 }
 
+[data-host-resource-summary='compact'] .host-resource-summary__unavailable-full,
+[data-host-resource-summary='page'] .host-resource-summary__unavailable-short {
+  display: none;
+}
+
 .host-resource-summary__placeholder,
 .host-resource-summary__memory,
 .host-resource-summary__ai {

@@ -3,6 +3,22 @@ import { describe, expect, it } from 'vitest';
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
 import { HostResourceSummary } from './host-resource-summary';
 
+describe('Compact availability (HS2-7TCXXW)', () => {
+  it('keeps the full metric name and explicit readings when neighboring data is missing', () => {
+    const readings = { ...hostGaugeDemoReadings, cpu: { status: 'unavailable' as const } };
+    for (const layout of ['compact', 'page'] as const) {
+      const markup = String(HostResourceSummary({ readings, layout }));
+      expect(markup).toContain(`data-host-resource-summary="${layout}"`);
+      expect(markup).toContain('aria-label="CPU: Unavailable"');
+      expect(markup).toContain('aria-label="GPU: 0%"');
+      expect(markup).toContain('aria-label="RAM: 66%"');
+      expect(markup).toContain('aria-label="AI: Unavailable"');
+      expect(markup).toContain('class="host-resource-summary__unavailable-full">Unavailable</span>');
+      expect(markup).toMatch(/title="Unavailable" aria-hidden="true">\s*N\/A\s*<\/span>/);
+    }
+  });
+});
+
 describe('HostResourceSummary (HS2-JS0ZQW)', () => {
   it('uses real CPU, GPU, RAM, and per-minute AI readings without ticket gauges', () => {
     const markup = String(

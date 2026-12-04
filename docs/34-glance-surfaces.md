@@ -195,7 +195,9 @@ final annotation: the host/update metadata shares the Resources header's left ed
 
 - **Project page:** the completion chart is a passive summary. A combined CPU, GPU, RAM, and AI
   resource card follows it. CPU and GPU are 0–100% gauges; RAM is a vertical level; AI is a real
-  per-minute token trend and current tokens/min rate. Ticket activity gauges are not resource gauges
+  per-minute token trend and current tokens/min rate. Missing values read “N/A” in the compact four-column
+  card and “Unavailable” on Host Stats and in the accessible metric names (HS2-7TCXXW).
+  Ticket activity gauges are not resource gauges
   and no longer appear there (HS2-JS0ZQW). Live-state and CI chips remain actionable, and their
   compact/expanded details remain independent of the Project/Host Stats page choice. Chips appear only when non-trivial; the queue runway chip was
   removed (HS2-5A83MR, TWD45K #6). A

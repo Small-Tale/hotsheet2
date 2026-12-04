@@ -224,6 +224,83 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
   }
 });
 
+test('HS2-7TCXXW keeps compact Project resource values distinct at narrow rail widths', async ({ page }, testInfo) => {
+  const server = await realTicketServer();
+  try {
+    const snapshot = demoHostHealth('normal');
+    const now = Date.now();
+    snapshot.sampled_at = new Date(now).toISOString();
+    snapshot.valid_until_ms = now + 60_000;
+    snapshot.signals.cpu.busy_percent = null;
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openProject(page, server, () => page.route('**/host-health', (route) => route.fulfill({ json: snapshot })));
+    const rail = page.locator('#app-left-rail');
+    const resources = rail.locator('[data-host-resource-summary="compact"]');
+    const tabs = rail.getByRole('tablist', { name: 'Project sidebar pages' });
+    const separator = rail.getByRole('separator', { name: 'Resize Sidebar rail' });
+    const assertDistinctValues = async () => {
+      await expect(resources.getByRole('region', { name: 'AI: 0 tok/min', exact: true })).toBeVisible();
+      const { cardLeft, cardRight, values } = await resources.evaluate(async (card) => {
+        await document.fonts.ready;
+        const box = card.getBoundingClientRect();
+        const values = Array.from(card.querySelectorAll('section[aria-label]')).map((metric) => {
+          const range = document.createRange();
+          range.selectNodeContents(metric.lastElementChild!);
+          const { left, right } = range.getBoundingClientRect();
+          return { left, right };
+        });
+        return { cardLeft: box.left, cardRight: box.right, values };
+      });
+      expect(values).toHaveLength(4);
+      for (const [index, reading] of values.entries()) {
+        expect(reading.left).toBeGreaterThan(cardLeft + 4);
+        expect(reading.right).toBeLessThan(cardRight - 4);
+        const next = values.at(index + 1);
+        if (next) expect(next.left - reading.right).toBeGreaterThan(2);
+      }
+    };
+    await expect(separator).toHaveAttribute('aria-valuenow', '272');
+    await expect(resources.getByRole('region', { name: 'CPU: Unavailable', exact: true })).toBeVisible();
+    await expect(resources.getByRole('region', { name: 'GPU: Unavailable', exact: true })).toBeVisible();
+    await expect(resources.getByRole('region', { name: 'RAM: Unavailable', exact: true })).toBeVisible();
+    await resources.screenshot({ path: testInfo.outputPath('compact-rail-default-1440.png') });
+    await assertDistinctValues();
+
+    await separator.press('Home');
+    await expect(separator).toHaveAttribute('aria-valuenow', '250');
+    snapshot.signals.memory.available_bytes = 16 * 1024 ** 3;
+    snapshot.signals.memory.total_bytes = 32 * 1024 ** 3;
+    await page.reload();
+    await expect(resources.getByRole('region', { name: 'RAM: 50%', exact: true })).toBeVisible();
+    await expect(
+      resources.getByRole('region', { name: 'CPU: Unavailable', exact: true }).getByText('N/A'),
+    ).toBeVisible();
+    await expect(
+      resources.getByRole('region', { name: 'GPU: Unavailable', exact: true }).getByText('N/A'),
+    ).toBeVisible();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    for (const [step, width] of [1440, 1100, 390, 1440].entries()) {
+      await showProjectSidebarAt(page, width);
+      if (!isMobileViewport(width)) await expect(separator).toHaveAttribute('aria-valuenow', '250');
+      await assertDistinctValues();
+      await resources.screenshot({ path: testInfo.outputPath(`compact-rail-${step}-${width}.png`) });
+    }
+    await expect(resources.getByRole('region', { name: 'RAM: 50%', exact: true })).toBeVisible();
+    const statsTab = tabs.getByRole('tab', { name: 'Page 2 of 2: Host Stats' });
+    await statsTab.click();
+    await expect(statsTab).toHaveAttribute('aria-selected', 'true');
+    const detailed = rail.locator('[data-host-resource-summary="page"]');
+    await expect(
+      detailed.getByRole('region', { name: 'GPU: Unavailable', exact: true }).getByText('Unavailable'),
+    ).toBeVisible();
+  } finally {
+    await server.stop(page);
+  }
+});
+
 // HS2-57BYEA: `main` CI reported to the real server (POST ci-status, HS2-M8HHEA) reaches the Live section
 // through the change stream: a failing run is a danger chip in compact mode, a passing one is no chip but
 // an expanded row, wide to medium to wide.
