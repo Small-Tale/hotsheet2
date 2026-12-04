@@ -19,6 +19,7 @@ mod job_kind;
 mod job_report;
 mod job_retry;
 mod job_run;
+mod job_ticket;
 pub(crate) mod jobs;
 pub(crate) mod managed_completion;
 pub(crate) mod milestones;

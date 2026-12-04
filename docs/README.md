@@ -255,7 +255,8 @@ and client contract, and state transitions (HS2-M78N64). Partial: the core model
 state machine, leases, and local store are shipped in `crates/hotsheet-jobs`
 (HS2-GCHX8V), with the watch monitor and the `job list`, `job show`, and
 `job watch` commands (HS2-5TC1GQ), and the GitHub Actions CI gate watch with its
-`job watch ci` and `job watch gate` commands (HS2-3R9V0R), GitLab, Buildkite,
+`job watch ci` and `job watch gate` commands (HS2-3R9V0R), indexed discovery of a
+unique final-testing ticket for new CLI CI watches (HS2-YRGD70), GitLab, Buildkite,
 CircleCI, Jenkins, Azure Pipelines and Bitbucket Pipelines CI watches (HS2-TPAHYA,
 HS2-17HVNP, HS2-7H0S8R, HS2-JZ1DD2, HS2-BWF72S), the per-controller Jenkins
 newest-100 history option (HS2-X9DETR), validation and deployment runners

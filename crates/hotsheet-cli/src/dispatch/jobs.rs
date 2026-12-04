@@ -13,7 +13,7 @@ use hotsheet_jobs::{
     ChangeWaiter, CiTarget, CiWatchOptions, Clock, GateReading, GateState, GithubActionsSource,
     Job, JobStore, JournalProbe, Monitor, MonitorClaim, MonitorConfig, MonitorControl, MonitorInfo,
     MonitorSlot, NoProbe, SlotState, StoreConfig, SystemClock, TicketLink, UlidSource, Wake,
-    ensure_ci_watch, gate_state, rewatch_ci, wait_for_gate_change,
+    ensure_ci_watch, find_ci_watch, gate_state, rewatch_ci, wait_for_gate_change,
 };
 
 use crate::Cmd;
@@ -97,6 +97,7 @@ pub(crate) enum JobWatchCmd {
         #[command(flatten)]
         target: CiArgs,
         /// The ticket waiting on this gate, as `<connection_id>:<native_id>`.
+        /// When omitted, link the unique indexed final_testing ticket for this commit.
         #[arg(long)]
         ticket: Option<String>,
         /// After a red or cancelled verdict, watch again in a new linked Job that
@@ -430,6 +431,28 @@ fn watch_ci(
     monitor: MonitorArgs,
 ) -> Result<()> {
     let (checkout_id, target) = ci_target(home, args)?;
+    let store = JobStore::at(home);
+    let existing = find_ci_watch(&store, &checkout_id, &target)?;
+    let creates_watch = existing.as_ref().is_none_or(|job| {
+        rewatch
+            && matches!(
+                job.status,
+                hotsheet_jobs::Status::Failed | hotsheet_jobs::Status::Cancelled
+            )
+    });
+    let ticket_candidates = if ticket.is_none() && creates_watch {
+        super::job_ticket::candidates(home, &args.checkout, &args.commit)?
+    } else {
+        Vec::new()
+    };
+    if ticket_candidates.len() > 1 {
+        return print_json(&serde_json::json!({
+            "checkout_id": checkout_id,
+            "job": null,
+            "ticket_candidates": ticket_candidates,
+            "next_step": "Repeat with --ticket <connection_id>:<native_id> to choose a ticket",
+        }));
+    }
     let ticket = ticket
         .map(|qualified| {
             let (connection_id, native_id) = qualified
@@ -441,9 +464,12 @@ fn watch_ci(
                 native_id: native_id.to_owned(),
             })
         })
-        .transpose()?;
+        .transpose()?
+        .or_else(|| match ticket_candidates.as_slice() {
+            [candidate] => Some(candidate.link()),
+            _ => None,
+        });
     let options = CiWatchOptions { ticket, can_cancel };
-    let store = JobStore::at(home);
     let job = if rewatch {
         rewatch_ci(&store, &checkout_id, &target, &options)?
     } else {
@@ -462,6 +488,7 @@ fn watch_ci(
         "job": job_view(&job, store.now_ms())?,
         "gate": gate_json(&reading),
         "monitor": monitor,
+        "ticket_candidates": ticket_candidates,
     }))
 }
 
