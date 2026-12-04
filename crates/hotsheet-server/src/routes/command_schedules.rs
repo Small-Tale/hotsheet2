@@ -125,50 +125,15 @@ fn view(
 }
 
 fn next_runs(schedule: &CommandSchedule, now: Timestamp) -> Result<Vec<String>, ApiError> {
-    if schedule.paused {
-        return Ok(Vec::new());
-    }
-    if schedule.recurrence.kind.is_sub_day() {
-        return sub_day_next_runs(schedule, now);
-    }
-    let zone = TimeZone::get(&schedule.time_zone).map_err(invalid)?;
-    let local_today = zone.to_datetime(now).date();
-    let after = Date::from_calendar_date(
-        local_today.year() as i32,
-        time::Month::try_from(local_today.month() as u8).map_err(invalid)?,
-        local_today.day() as u8,
-    )
-    .map_err(invalid)?
-    .previous_day()
-    .ok_or_else(|| invalid("local date is outside supported range"))?;
-    let through = after
-        .checked_add(Duration::days(366 * 20))
-        .unwrap_or(Date::MAX);
-    let dates = command_schedules::dates_through(&schedule.recurrence, after, through, 8)
-        .map_err(invalid)?;
-    let mut next_runs = Vec::new();
-    for date in dates {
-        let instant = occurrence_instant(schedule, date)?;
-        if instant > now {
-            next_runs.push(instant.to_string());
-            if next_runs.len() == 3 {
-                break;
-            }
-        }
-    }
-    Ok(next_runs)
+    Ok(command_schedules::saving::next_runs(schedule, now, 3)
+        .map_err(invalid)?
+        .into_iter()
+        .map(|instant| instant.to_string())
+        .collect())
 }
 
 fn local_date(zone: &TimeZone, now: Timestamp) -> Result<Date, ApiError> {
     command_schedules::zoned::local_date(zone, now).map_err(invalid)
-}
-
-fn date_before_today(schedule: &CommandSchedule, now: Timestamp) -> Result<String, ApiError> {
-    let zone = TimeZone::get(&schedule.time_zone).map_err(invalid)?;
-    local_date(&zone, now)?
-        .previous_day()
-        .map(|day| day.to_string())
-        .ok_or_else(|| invalid("local date is outside supported range"))
 }
 
 /// HS2-KXKA7X: the schedule's recurrence as the shared host engine reads it.
@@ -207,13 +172,6 @@ fn sub_day_instants(
 }
 
 const SUB_DAY_MARGIN: Duration = command_schedules::zoned::SUB_DAY_MARGIN;
-
-fn sub_day_next_runs(schedule: &CommandSchedule, now: Timestamp) -> Result<Vec<String>, ApiError> {
-    Ok(next_sub_day_instants(schedule, now, 3)?
-        .into_iter()
-        .map(|(_, instant)| instant.to_string())
-        .collect())
-}
 
 fn next_sub_day_instants(
     schedule: &CommandSchedule,
@@ -290,68 +248,10 @@ pub(crate) async fn put(
         paused: input.paused,
         recurrence: input.recurrence,
     };
-    schedule.validate().map_err(invalid)?;
-    let zone = TimeZone::get(&schedule.time_zone).map_err(invalid)?;
-    if zone.is_unknown() {
-        return Err(invalid("unknown time zone"));
-    }
-    let now = Timestamp::now();
-    if schedule.recurrence.kind == command_schedules::RecurrenceKind::Once {
-        let date = command_schedules::parse_date(
-            schedule
-                .recurrence
-                .date
-                .as_deref()
-                .expect("validated once date"),
-        )
-        .map_err(invalid)?;
-        if date < local_date(&zone, now)? {
-            return Err(invalid("one-time schedule date is already past"));
-        }
-    }
-    let initial_cursor = date_before_today(&schedule, now)?;
-    // Sub-day schedules start after the current local minute; they never backfill the
-    // slots that already passed today (HS2-29V4ZG).
-    let initial_time = if schedule.recurrence.kind.is_sub_day() {
-        let local = local_now(&zone, now)?;
-        Some((
-            local.date().to_string(),
-            command_schedules::format_local_time(local.time()),
-        ))
-    } else {
-        None
-    };
-    let initial_date = initial_time
-        .as_ref()
-        .map_or(initial_cursor, |(date, _)| date.clone());
-    let initial_time = initial_time.map(|(_, time)| time);
+    // The same save the CLI's server-less fallback makes (HS2-ZYWCKS).
     let prior = records(&settings)?;
-    let mut next = prior.clone();
-    let record = if let Some(existing) = next
-        .iter_mut()
-        .find(|record| record.schedule.command_id == command_id)
-    {
-        // Editing the same recurrence keeps its occurrence cursor and history. Changing
-        // the rule begins a new schedule generation while preserving visible history.
-        if existing.schedule.recurrence != schedule.recurrence
-            || existing.schedule.local_time != schedule.local_time
-            || existing.schedule.time_zone != schedule.time_zone
-        {
-            existing.last_processed_date = Some(initial_date.clone());
-            existing.last_processed_time = initial_time.clone();
-        }
-        existing.schedule = schedule;
-        existing.clone()
-    } else {
-        let record = ScheduleRecord {
-            schedule,
-            last_processed_date: Some(initial_date),
-            last_processed_time: initial_time,
-            history: Vec::new(),
-        };
-        next.push(record.clone());
-        record
-    };
+    let (next, record) =
+        command_schedules::saving::upsert(&prior, schedule, Timestamp::now()).map_err(invalid)?;
     write_records(&settings, &prior, &next)?;
     state.command_schedule_kick.notify_one();
     emit_changed(&state, &checkout.id, &command_id);

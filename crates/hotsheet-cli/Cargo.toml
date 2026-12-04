@@ -48,6 +48,8 @@ base64.workspace = true
 sha2.workspace = true
 toml.workspace = true
 time.workspace = true
+# Schedule time zones and next runs (HS2-ZYWCKS).
+jiff.workspace = true
 tempfile.workspace = true
 ureq.workspace = true
 hotsheet-http.workspace = true

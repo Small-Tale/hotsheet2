@@ -9,6 +9,7 @@ mod checkout_remove;
 mod claim_process;
 pub(crate) mod claims;
 mod claude_status_line;
+mod command_schedules;
 pub(crate) mod coordination;
 pub(crate) mod groups;
 mod job_ci_rest;

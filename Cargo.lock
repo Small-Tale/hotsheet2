@@ -1138,6 +1138,7 @@ dependencies = [
  "hotsheet-terminals",
  "hotsheet-ticketing",
  "hotsheet-tls",
+ "jiff",
  "libc",
  "predicates",
  "regex",

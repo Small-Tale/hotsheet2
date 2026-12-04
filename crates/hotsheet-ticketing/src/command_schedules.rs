@@ -1028,6 +1028,108 @@ pub mod zoned {
     }
 }
 
+/// HS2-ZYWCKS: saving a schedule, shared by the server's `PUT` route and the CLI's
+/// server-less fallback, so both accept the same schedules and keep the same cursors.
+pub mod saving {
+    use super::zoned::{Zoned, local_date, local_now};
+    use super::{CommandSchedule, RecurrenceKind, ScheduleRecord, format_local_time, parse_date};
+    use jiff::{Timestamp, tz::TimeZone};
+
+    /// Check `schedule` as a save does: its rules, a known time zone, and a one-time date
+    /// that is not already past.
+    pub fn check(schedule: &CommandSchedule, now: Timestamp) -> Result<TimeZone, String> {
+        schedule.validate()?;
+        let zone = TimeZone::get(&schedule.time_zone).map_err(|error| error.to_string())?;
+        if zone.is_unknown() {
+            return Err("unknown time zone".into());
+        }
+        if schedule.recurrence.kind == RecurrenceKind::Once {
+            let date = parse_date(
+                schedule
+                    .recurrence
+                    .date
+                    .as_deref()
+                    .expect("validated once date"),
+            )?;
+            if date < local_date(&zone, now)? {
+                return Err("one-time schedule date is already past".into());
+            }
+        }
+        Ok(zone)
+    }
+
+    /// `records` with `schedule` saved: a new record, or the command's existing one
+    /// replaced. A new schedule, or a changed rule, starts its cursor now: date kinds
+    /// from yesterday's local date, sub-day kinds after the current local minute, so
+    /// nothing already past is backfilled (HS2-29V4ZG). Editing anything else keeps the
+    /// cursor and history. Returns the new list and the saved record.
+    pub fn upsert(
+        records: &[ScheduleRecord],
+        schedule: CommandSchedule,
+        now: Timestamp,
+    ) -> Result<(Vec<ScheduleRecord>, ScheduleRecord), String> {
+        let zone = check(&schedule, now)?;
+        let (initial_date, initial_time) = if schedule.recurrence.kind.is_sub_day() {
+            let local = local_now(&zone, now)?;
+            (
+                local.date().to_string(),
+                Some(format_local_time(local.time())),
+            )
+        } else {
+            let yesterday = local_date(&zone, now)?
+                .previous_day()
+                .ok_or("local date is outside supported range")?;
+            (yesterday.to_string(), None)
+        };
+        let mut next = records.to_vec();
+        let record = if let Some(existing) = next
+            .iter_mut()
+            .find(|record| record.schedule.command_id == schedule.command_id)
+        {
+            if existing.schedule.recurrence != schedule.recurrence
+                || existing.schedule.local_time != schedule.local_time
+                || existing.schedule.time_zone != schedule.time_zone
+            {
+                existing.last_processed_date = Some(initial_date);
+                existing.last_processed_time = initial_time;
+            }
+            existing.schedule = schedule;
+            existing.clone()
+        } else {
+            let record = ScheduleRecord {
+                schedule,
+                last_processed_date: Some(initial_date),
+                last_processed_time: initial_time,
+                history: Vec::new(),
+            };
+            next.push(record.clone());
+            record
+        };
+        Ok((next, record))
+    }
+
+    /// The next `count` run instants of a schedule after `now`; none while paused.
+    pub fn next_runs(
+        schedule: &CommandSchedule,
+        now: Timestamp,
+        count: usize,
+    ) -> Result<Vec<Timestamp>, String> {
+        if schedule.paused {
+            return Ok(Vec::new());
+        }
+        let zoned = Zoned {
+            time_zone: &schedule.time_zone,
+            local_time: &schedule.local_time,
+            recurrence: &schedule.recurrence,
+        };
+        Ok(zoned
+            .next(now, count)?
+            .into_iter()
+            .map(|occurrence| occurrence.instant)
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,303 @@
+//! HS2-ZYWCKS: `hotsheet-cli commands schedule` against real processes in an isolated home:
+//! first with no server (the checkout's settings, same rules), then through a running
+//! `hotsheet-server`, which reads what the CLI wrote. Synthetic names only.
+
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
+use std::path::Path;
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use hotsheet_ticketing::{FsStore, StoreMetadata};
+use serde_json::{Value, json};
+
+struct Server(Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn isolated(binary: &str, home: &Path) -> Command {
+    let mut command = Command::new(workspace_bin::path(binary));
+    command
+        .env("HOTSHEET_HOME", home)
+        .env("HOTSHEET_NATIVE_SECRETS", "deny")
+        .env("HOTSHEET_HOST_HEALTH_SAMPLER", "off")
+        .env("HOTSHEET_AI_TOOL_PROBES", "off")
+        .env_remove("HOTSHEET_SERVER")
+        .env_remove("HOTSHEET_SECRET")
+        .env_remove("HOTSHEET_STORE")
+        .stdin(Stdio::null());
+    command
+}
+
+fn schedule(home: &Path, store: &Path, args: &[&str]) -> Output {
+    isolated("hotsheet-cli", home)
+        .arg("-C")
+        .arg(store)
+        .args(["commands", "schedule"])
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn ok(output: Output) -> (Value, String) {
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "{stderr}");
+    (serde_json::from_slice(&output.stdout).unwrap(), stderr)
+}
+
+fn failed(output: Output) -> String {
+    assert!(!output.status.success());
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+const HOURLY: &[&str] = &[
+    "set",
+    "demo",
+    "review",
+    "--repeats",
+    "hourly",
+    "--every",
+    "37",
+    "--at",
+    "09:00",
+    "--time-zone",
+    "UTC",
+    "--start",
+    "2031-01-01",
+];
+
+#[test]
+fn hs2_zywcks_cli_sets_previews_lists_and_deletes_schedules_with_and_without_a_server() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("home");
+    let store = root.path().join("tickets");
+    let project = root.path().join("demo");
+    std::fs::create_dir_all(project.join(".hotsheet2")).unwrap();
+    FsStore::init_git(&store, &StoreMetadata::new("HS")).unwrap();
+    std::fs::write(
+        project.join(".hotsheet2/settings.json"),
+        json!({
+            "$hotsheetSchema": 1,
+            "commands": [
+                {"id": "review", "kind": "ai", "title": "Review synthetic plan", "prompt": "Review a synthetic plan."},
+                {"id": "build", "kind": "shell", "title": "Build", "command": "true"}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
+        .register(&project, Some("demo"), None, vec![store.clone()])
+        .unwrap();
+    let stored = || -> Value {
+        let text = std::fs::read_to_string(project.join(".hotsheet2/settings.local.json")).unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()["command_schedules"].clone()
+    };
+
+    // No server: the checkout's settings, with the server's validation and cursor.
+    let (saved, note) = ok(schedule(&home, &store, HOURLY));
+    assert!(
+        note.contains("No local Hot Sheet server is running"),
+        "{note}"
+    );
+    assert_eq!(
+        saved["next_runs"],
+        json!([
+            "2031-01-01T09:00:00Z",
+            "2031-01-02T22:00:00Z",
+            "2031-01-04T11:00:00Z"
+        ])
+    );
+    let first = stored();
+    assert_eq!(first[0]["schedule"]["recurrence"]["every"], 37);
+    assert!(first[0]["last_processed_date"].is_string());
+    assert!(first[0]["last_processed_time"].is_string());
+    // The same command again changes nothing.
+    ok(schedule(&home, &store, HOURLY));
+    assert_eq!(stored(), first);
+    let (preview, _) = ok(schedule(
+        &home,
+        &store,
+        &[
+            "preview",
+            "demo",
+            "--repeats",
+            "monthly",
+            "--days",
+            "1,3-5",
+            "--at",
+            "08:00",
+            "--time-zone",
+            "UTC",
+            "--start",
+            "2031-01-01",
+        ],
+    ));
+    assert_eq!(
+        preview["next_runs"],
+        json!([
+            "2031-01-01T08:00:00Z",
+            "2031-01-03T08:00:00Z",
+            "2031-01-04T08:00:00Z"
+        ])
+    );
+    assert!(
+        failed(schedule(
+            &home,
+            &store,
+            &[
+                "set",
+                "demo",
+                "build",
+                "--repeats",
+                "daily",
+                "--at",
+                "09:00",
+                "--time-zone",
+                "UTC"
+            ],
+        ))
+        .contains("schedules require an existing AI command")
+    );
+    assert!(
+        failed(schedule(
+            &home,
+            &store,
+            &[
+                "set",
+                "demo",
+                "review",
+                "--repeats",
+                "hourly",
+                "--every",
+                "8761",
+                "--at",
+                "09:00",
+                "--time-zone",
+                "UTC",
+            ],
+        ))
+        .contains("between 1 and 8760")
+    );
+    assert_eq!(stored(), first);
+
+    // A server anchored on the store reads the same schedule; the CLI now goes through it.
+    let mut server = Server(
+        isolated("hotsheet-server", &home)
+            .arg("-C")
+            .arg(&store)
+            .args(["--bind", "127.0.0.1:0", "--no-terminal-broker"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let listed = loop {
+        assert!(server.0.try_wait().unwrap().is_none(), "server exited");
+        let output = schedule(&home, &store, &["list", "demo"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if output.status.success() && !stderr.contains("No local Hot Sheet server") {
+            break serde_json::from_slice::<Value>(&output.stdout).unwrap();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the CLI never reached the server"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(listed[0]["schedule"]["command_id"], "review");
+    assert_eq!(listed[0]["next_runs"], saved["next_runs"]);
+    assert_eq!(listed[0]["effective_action"], "create_ticket");
+
+    let (monthly, note) = ok(schedule(
+        &home,
+        &store,
+        &[
+            "set",
+            "demo",
+            "review",
+            "--repeats",
+            "monthly",
+            "--days",
+            "1,3-5",
+            "--at",
+            "08:00",
+            "--time-zone",
+            "UTC",
+            "--start",
+            "2031-01-01",
+            "--exclude",
+            "2031-01-03 - 2031-01-04",
+            "--action",
+            "create-ticket",
+        ],
+    ));
+    assert!(!note.contains("No local Hot Sheet server"), "{note}");
+    assert_eq!(
+        monthly["next_runs"],
+        json!([
+            "2031-01-01T08:00:00Z",
+            "2031-01-05T08:00:00Z",
+            "2031-02-01T08:00:00Z"
+        ])
+    );
+    assert_eq!(
+        stored()[0]["schedule"]["recurrence"]["on"],
+        json!({"kind": "day_of_month", "days": [1, 3, 4, 5]})
+    );
+    assert_eq!(
+        stored()[0]["schedule"]["recurrence"]["exclude_dates"],
+        json!(["2031-01-03/2031-01-04"])
+    );
+    let (selected, _) = ok(schedule(
+        &home,
+        &store,
+        &[
+            "preview",
+            "demo",
+            "--repeats",
+            "selected-dates",
+            "--dates",
+            "2031-03-01 - 2031-03-02",
+            "--at",
+            "07:00",
+            "--time-zone",
+            "UTC",
+        ],
+    ));
+    assert_eq!(
+        selected["next_runs"],
+        json!(["2031-03-01T07:00:00Z", "2031-03-02T07:00:00Z"])
+    );
+    assert!(
+        failed(schedule(
+            &home,
+            &store,
+            &[
+                "set",
+                "demo",
+                "review",
+                "--repeats",
+                "hourly",
+                "--every",
+                "8761",
+                "--at",
+                "09:00",
+                "--time-zone",
+                "UTC",
+            ],
+        ))
+        .contains("between 1 and 8760")
+    );
+    ok(schedule(&home, &store, &["delete", "demo", "review"]));
+    assert_eq!(ok(schedule(&home, &store, &["list", "demo"])).0, json!([]));
+    // Deleting again changes nothing.
+    ok(schedule(&home, &store, &["delete", "demo", "review"]));
+}

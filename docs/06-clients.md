@@ -1384,7 +1384,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   starts after the current local minute and never backfills earlier slots. A
   record written through `hotsheet-cli settings set command_schedules` without a
   cursor starts the same way. The scheduler wakes at the next slot's instant.
-  The HTTP API and `settings set` share one validator. For **Create Ticket Only**, the host leaves
+  The HTTP API, `settings set` and `hotsheet-cli commands schedule`
+  (HS2-ZYWCKS, `docs/04-core-server-cli.md`) share one validator. For **Create Ticket Only**, the host leaves
   that ticket queued. For **Auto-Start in a New AI Session**, it creates a distinct
   client-owned session for the occurrence. For **Reuse or Start an AI Session**, it
   uses an idle session in the same checkout and ticket source when its provider,

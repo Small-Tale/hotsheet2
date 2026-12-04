@@ -283,6 +283,7 @@ fn write_private_new(path: &Path, contents: &[u8]) -> Result<()> {
 /// manager so the web client and CLI share history, cancellation, and secret authorization.
 pub(crate) fn cmd_commands(store: &Path, cmd: CommandsCmd) -> Result<()> {
     let (method, route) = match cmd {
+        CommandsCmd::Schedule { cmd } => return super::command_schedules::run(store, *cmd),
         CommandsCmd::List { checkout } => (
             "GET",
             format!("checkouts/{}/commands", urlencoding_component(&checkout)),
@@ -468,6 +469,12 @@ pub(crate) enum CommandsCmd {
     },
     /// Cancel an active run in this checkout.
     Cancel { checkout: String, id: String },
+    /// List, set, preview and delete AI command schedules (HS2-ZYWCKS), through the local
+    /// server when one runs, else the checkout's settings with the same rules.
+    Schedule {
+        #[command(subcommand)]
+        cmd: Box<super::command_schedules::ScheduleCmd>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1131,6 +1138,13 @@ fn store_route(store: &Path, route: &str) -> Result<String> {
         "stores/{}/{route}",
         urlencoding_component(&hotsheet_ticketing::git_connection_id(&opened))
     ))
+}
+
+/// The host serving `store`'s projects, or an error when none runs (HS2-ZYWCKS).
+pub(crate) fn local_project_host(
+    store: &Path,
+) -> Result<hotsheet_cli::external_launch::ServerInstance> {
+    local_host(store, HostScope::Project)
 }
 
 fn local_host(

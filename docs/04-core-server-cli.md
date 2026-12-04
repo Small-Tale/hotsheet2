@@ -2634,6 +2634,22 @@ the checkout-scoped routes. An absent server, unknown checkout or command, and a
 another checkout fail explicitly. Run history is the server's bounded in-memory history
 and ends with that server process.
 
+AI command schedules have their own headless commands (HS2-ZYWCKS):
+
+```sh
+hotsheet commands schedule list web
+hotsheet commands schedule set web review --repeats weekly --weekdays mon,wed --at 09:00 \
+  --time-zone America/New_York --start 2027-01-04 --exclude "2027-12-24 - 2028-01-01"
+hotsheet commands schedule preview web --repeats monthly --days 1,3-5 --at 08:00
+hotsheet commands schedule delete web review
+```
+
+- **Flags.** There is a flag for every field of the Schedule Command dialog: `--repeats`, `--at`, `--time-zone` (default: this machine's zone), `--date`, `--start` (default: today), `--every`, `--weekdays`, `--on day-of-month|last-day|weekday-occurrence`, `--days`, `--occurrence`, `--weekday`, `--month`, `--dates`, `--end`, `--count`, `--exclude`, `--action` and `--paused`. `--dates` and `--exclude` take the dialog's dates and ranges, and `--days` takes `1,3-5`.
+- **Output.** `set` and `preview` print the next three runs.
+- **Idempotency.** Repeating a `set` changes nothing; pass `--start` so a rerun on a later day is identical. A changed rule starts from now and never backfills. Deleting a missing schedule changes nothing.
+- **With a server.** With a server running for `-C`, each command goes through `/checkouts/{reference}/command-schedules`, so the scheduler wakes and open windows update.
+- **Without a server.** `set` and `delete` write the checkout's local `command_schedules` setting directly, and `list` and `preview` compute from the same engine. stderr says so, and a server started later picks the schedules up. Both paths share `command_schedules::saving` for validation and cursors.
+
 The sibling machine-local `command_groups` key is an ordered list of group names the
 command settings editor keeps even while no command is in them (HS2-EZ5KMC), so an empty
 "Add group" group, or a group emptied by deleting or moving its last command, survives a
