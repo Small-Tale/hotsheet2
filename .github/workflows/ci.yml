@@ -111,9 +111,10 @@ jobs:
 
       - name: Install the AVIF decoder
         # These are Ubuntu packages; unrelated runner-image sources can fail independently.
+        # The local gate isolation regression starts an interactive Zsh (HS2-XM6M6M).
         run: |
           sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- update
-          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm
+          sudo apt-get -o Dir::Etc::SourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::SourceParts=- install -y libdav1d-dev meson ninja-build cmake nasm zsh
 
       - name: Format
         run: cargo fmt --all --check
@@ -159,6 +160,9 @@ jobs:
 
       # Every ROOT_TOOLING_TESTS file in scripts/gate-plan.mjs runs here; gate-plan.test.mjs pins it (HS2-E6NFF6).
       - name: Test the quiet test wrapper, the slow-test profiler, and the retried-test summary
+        env:
+          # Keep Ubuntu's global Zsh completion cache out of the disposable checkout (HS2-XM6M6M).
+          skip_global_compinit: '1'
         run: node --test --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/gate-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/integration-batch.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/integration-record.test.mjs scripts/gate-edge-plan.test.mjs scripts/main-integration-window.test.mjs scripts/macos-dev-signing.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs
 
       - name: Test browser shard completeness guard
