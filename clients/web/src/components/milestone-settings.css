@@ -1,0 +1,11 @@
+.milestone-settings {
+  margin-inline: var(--kui-space-xs);
+}
+
+.milestone-settings__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--kui-space-2xs);
+  padding: remify(2px) var(--kui-space-s);
+}

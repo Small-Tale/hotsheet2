@@ -46,6 +46,7 @@ import type {
   MilestoneListing,
   MilestoneSearchListing,
   MilestoneSearchSummary,
+  MilestoneSettingsListing,
   MilestoneSummary,
   MilestoneWrite,
   NoteActor,
@@ -1892,6 +1893,14 @@ export const parseMilestoneListing: ResponseParser<MilestoneListing> = (value) =
     ? parsed
     : { ...parsed, registrySync: parseRegistrySync(body.registry_sync, 'milestone listing') };
 };
+const milestoneSettingsRow = shape<MilestoneSettingsListing['milestones'][number]>('milestone settings row', {
+  id: isString,
+  title: isString,
+});
+export const parseMilestoneSettingsListing = shape<MilestoneSettingsListing>('milestone settings listing', {
+  milestones: listOf(milestoneSettingsRow.check),
+  pinned_ids: listOf(isString),
+});
 export const parseMilestoneWrite = shape<MilestoneWrite>('milestone write', {
   milestone: milestoneSummary.check,
   changed: isBoolean,

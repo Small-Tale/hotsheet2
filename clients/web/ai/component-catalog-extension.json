@@ -1385,6 +1385,29 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "milestone-settings",
+      "name": "MilestoneSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Milestones: reorder the shared project registry and set private viewer pins.",
+      "useWhen": [
+        "Hot Sheet needs to reorder shared project milestones or pin them for the current viewer."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific MilestoneSettings behavior."
+      ],
+      "publicClasses": [
+        "milestone-settings"
+      ],
+      "publicTokens": [],
+      "source": "src/components/milestone-settings.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "minimized-tickets-control",
       "name": "MinimizedTicketsControl",
       "kind": "component",

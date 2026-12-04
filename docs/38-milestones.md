@@ -517,6 +517,12 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   keeps the choice with the draft. It fits beside Priority or uses the full width when
   stacked. A list or column selection gets **Set Milestone…** in its context menu. The bulk
   picker can assign or clear the selected tickets' milestone and supports undo.
+- **Project Settings → Milestones** (HS2-VNQ4AS). The project shares the list order. Each viewer's
+  pins are private to the checkout and never change that order. The independent pin button leads each
+  row. Drag the row body to a marked insertion line, use Alt or Option + Shift + Arrow Up/Down, or
+  open the row's Move Up/Move Down menu. A move applies relative to the named row in the latest saved
+  order. The Settings page restores its values after reload, keeps projects separate, follows shared
+  registry changes through the checkout event stream, and offers Retry when an operation fails.
 - **Project Settings → General** gains the **Time Zone** select (§38.3, HS2-SZF152).
 - **Rows.** No new row element in v1: the shared summary-row contract stays as it is;
   `milestone:` search and the filtered list cover finding members.
@@ -650,5 +656,5 @@ Filed after sign-off; each ticket is a follow-up of HS2-8T71YW and names the app
 | 8   | HS2-6BKPP6 | `hs-milestone:<id>` labels and ticket due dates on GitHub, GitLab and Jira, with live tests; shares label plumbing with HS2-PQ4A2C                                                                                                                              | HS2-A820C1             |
 
 HS2-PX50E8, the earlier single client ticket, is superseded by HS2-NSVKGE and HS2-Y9V4NB.
-HS2-VNQ4AS tracks personal milestone pins and shared ordering, and HS2-HC6CVE applies those pins to ticket views.
+HS2-VNQ4AS adds personal milestone pins and shared ordering in Settings (§38.7). HS2-HC6CVE applies those pins to ticket views.
 HS2-6E0H3X adds integration branch metadata, checkout branch search, and milestone commit reachability (§38.6).

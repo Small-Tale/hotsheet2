@@ -181,6 +181,7 @@ import { createHotSheetShell, PENDING_PROJECT_TAB_PREFIX } from '../features/hot
 import { createInspectorSurface } from '../features/inspector-surface';
 import { createLinkedReaderSubjects } from '../features/linked-reader-subject';
 import { createMilestoneRegistry } from '../features/milestone-registry';
+import { createMilestoneSettings, milestoneSettingsKey } from '../features/milestone-settings';
 import { createMilestoneWorkspace } from '../features/milestone-workspace';
 import { createMinimizedComposer } from '../features/minimized-composer';
 import { createMinimizedDialogs } from '../features/minimized-dialogs';
@@ -265,6 +266,7 @@ import { hostHardwareRows } from '../host-hardware-readings';
 import { createHostHealthResource } from '../host-health-resource';
 import { effectiveSearch, type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { beginInteractionTiming } from '../interaction-performance';
+import { wireMilestoneSettings } from '../interactions/milestone-settings';
 import { wireMilestones } from '../interactions/milestones';
 import type { DetailsFinishTask, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
 import { stringArray, tryParseJson } from '../json-value';
@@ -2457,6 +2459,13 @@ export async function startHotSheetWebClient() {
   });
   const api = () => new Api(project()?.apiPath ?? '');
   const milestoneClient = (target: Project) => new Api(target.apiPath);
+  const milestoneSettings = createMilestoneSettings((target) => new Api(target.apiPath));
+  const settingsMilestoneProject = () =>
+    viewMode.value === 'settings' && settingsCategory() === 'milestones' ? project() : undefined;
+  effect(() => {
+    const current = settingsMilestoneProject();
+    if (current) void milestoneSettings.refresh(current);
+  });
   const milestoneRegistry = createMilestoneRegistry(milestoneClient);
   const milestoneWorkspace = createMilestoneWorkspace({
     project,
@@ -5538,6 +5547,8 @@ export async function startHotSheetWebClient() {
     },
     milestonesChanged: (target) => {
       refreshMilestoneRegistry(target);
+      const current = settingsMilestoneProject();
+      if (current?.id === target.id && current.apiPath === target.apiPath) void milestoneSettings.refresh(current);
       if (project()?.id === target.id && viewMode.value === 'settings' && settingsCategory() === 'project-general') {
         void projectTimeZoneSettings.reconcile(target.id);
         void settingScopes.refresh(target.id, [TIME_ZONE_KEY], true);
@@ -6437,6 +6448,7 @@ export async function startHotSheetWebClient() {
   orchestrationSurfaceRef.current = orchestrationSurface;
   const { settingsWorkspace } = createSettingsSurface({
     settingsCategory: () => settingsCategory(),
+    milestoneSettings: (current) => milestoneSettings.view(current),
     projectGeneral: (projectId) => orchestrationSurface.projectGeneral(projectId),
     orchestration: (current) => orchestrationSurface.orchestration(current),
     pendingPermissionRequest: () => (permissionPopupInSettings() ? permissionPopupSurface('flow') : undefined),
@@ -7894,6 +7906,24 @@ export async function startHotSheetWebClient() {
     },
     cancelMerge: ticketGroupSettings.cancelMerge,
   });
+  const disposeMilestoneSettings = wireMilestoneSettings(appRoot, {
+    projectKey: () => {
+      const current = settingsMilestoneProject();
+      return current && milestoneSettingsKey(current);
+    },
+    pin: (id, pinned) => {
+      const current = settingsMilestoneProject();
+      if (current) milestoneSettings.pin(current, id, pinned);
+    },
+    move: (change) => {
+      const current = settingsMilestoneProject();
+      if (current) milestoneSettings.move(current, change);
+    },
+    retry: () => {
+      const current = settingsMilestoneProject();
+      if (current) milestoneSettings.retry(current);
+    },
+  });
   const disposeMilestones = wireMilestones(document.body, {
     workspace: milestoneWorkspace,
     enter: () => {
@@ -9186,6 +9216,7 @@ export async function startHotSheetWebClient() {
       disposeToolbarVisibility();
       disposeTicketGroupSettings();
       disposeMilestones();
+      disposeMilestoneSettings();
       disposeMilestoneActivation();
       disposeTicketSchedule();
       disposeMilestoneSurface();

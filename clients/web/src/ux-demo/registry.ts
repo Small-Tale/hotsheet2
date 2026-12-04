@@ -34,6 +34,7 @@ import { demoModule as inputDialogs } from './input-dialogs-demo';
 import { demoModule as list } from './list-demo';
 import { demoModule as listHeader } from './list-header-demo';
 import { demoModule as listItem } from './list-item-demo';
+import { demoModule as milestoneSettings } from './milestone-settings-demo';
 import { demoModule as milestones } from './milestones-demo';
 import { demoModule as minimizedTicketsControl } from './minimized-tickets-control-demo';
 import { demoModule as notWorkingDialog } from './not-working-dialog-demo';
@@ -138,6 +139,7 @@ export const demoModules: readonly DemoModule[] = [
   ticketStoreSyncBanner,
   groupRegistrySyncBanner,
   milestones,
+  milestoneSettings,
   ticketGroupSettings,
   confidenceBadge,
   toolbarControlGroup,

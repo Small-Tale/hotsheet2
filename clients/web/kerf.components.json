@@ -9425,6 +9425,73 @@
       }
     },
     {
+      "id": "milestone-settings",
+      "name": "MilestoneSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Milestones: reorder the shared project registry and set private viewer pins.",
+      "source": "src/components/milestone-settings.tsx",
+      "publicExports": [
+        {
+          "name": "MilestoneSettings"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/milestone-settings.tsx",
+        "src/components/milestone-settings.css",
+        "src/interactions/milestone-settings.ts"
+      ],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": ["milestone-settings"],
+        "publicTokens": [],
+        "placeableClasses": ["milestone-settings"]
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/milestone-settings.tsx",
+        "composition": "src/components/milestone-settings.tsx"
+      },
+      "selection": {
+        "useWhen": ["Hot Sheet needs to reorder shared project milestones or pin them for the current viewer."],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific MilestoneSettings behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "accounts-settings",
       "name": "AccountsSettings",
       "kind": "component",

@@ -28,6 +28,7 @@ import { FeatureSettings, type FeatureSettingsProps } from './feature-settings';
 import { GuidanceSettings, type GuidanceSettingsProps } from './guidance-settings';
 import { HostDiskSettings, type HostDiskSettingsProps } from './host-disk-settings';
 import { KeyboardSettings, type KeyboardSettingsProps } from './keyboard-settings';
+import { MilestoneSettings, type MilestoneSettingsProps } from './milestone-settings';
 import { NotificationSettings, type NotificationSettingsProps } from './notification-settings';
 import { OrchestrationSettings, type OrchestrationSettingsProps } from './orchestration-settings';
 import { PermissionRulesSettings, type PermissionRulesSettingsProps } from './permission-rules-settings';
@@ -85,6 +86,7 @@ export interface SettingsWorkspaceProps {
   /** Project Settings → Orchestration, for an Orchestration project (HS2-W27N1D). */
   orchestration?: OrchestrationSettingsProps;
   sources: TicketSourcesSettingsProps;
+  milestones?: MilestoneSettingsProps;
   /** Project Settings › Ticket groups (HS2-GXKX1Q). */
   groups?: TicketGroupSettingsProps;
   accounts: AccountsSettingsProps;
@@ -164,6 +166,7 @@ export function SettingsWorkspace({
   projectTimeZone = {},
   orchestration = {},
   sources,
+  milestones = {},
   groups = {},
   accounts,
   ai,
@@ -195,6 +198,7 @@ export function SettingsWorkspace({
         <List contentWidth="wide" inset="document">
           {category === 'orchestration' && <OrchestrationSettings {...orchestration} />}
           {category === 'sources' && <TicketSourcesSettings {...sources} />}
+          {category === 'milestones' && <MilestoneSettings {...milestones} />}
           {category === 'groups' && <TicketGroupSettings {...groups} />}
           {category === 'accounts' && <AccountsSettings {...accounts} />}
           {category === 'terminal-memory' && <TerminalMemorySettings {...terminalMemory} />}

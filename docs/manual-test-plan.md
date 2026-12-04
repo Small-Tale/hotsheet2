@@ -2206,6 +2206,15 @@ Initialize Git in the same disposable folder, then reopen it. Switch branches th
 Git and confirm the open project shows the new branch. With the milestone inspector open,
 write the same thresholds again, then change them and check for one refresh.
 
+### Project milestone Settings (HS2-VNQ4AS)
+
+Open **Project Settings → Milestones** with at least three synthetic milestones. Check the pinned
+button and row label alignment at 1440, 1100 and 390 px, then return to wide. Pin and unpin a row
+independently of its position. Drag the row body to an adjacent insertion line, use Alt or Option +
+Shift + Arrow Up/Down, and use the row's Move menu on a touch device. Reload and switch checkouts
+and confirm each project's values. While Settings remains open, change the shared order from a
+second session. Confirm both sessions see the order while their authenticated viewer pins stay private.
+
 ### Ticket milestone assignment and due dates (HS2-Y9V4NB)
 
 Open a linked ticket's Timeline and check the milestone title, date, progress, and effective

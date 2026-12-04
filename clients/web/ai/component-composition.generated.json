@@ -4219,6 +4219,76 @@
       }
     },
     {
+      "key": "hotsheet-web:milestone-settings",
+      "package": "hotsheet-web",
+      "id": "milestone-settings",
+      "name": "MilestoneSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Milestones: reorder the shared project registry and set private viewer pins.",
+      "publicExports": [
+        {
+          "name": "MilestoneSettings"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/milestone-settings.tsx",
+        "src/components/milestone-settings.css",
+        "src/interactions/milestone-settings.ts"
+      ],
+      "source": "src/components/milestone-settings.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [
+          "milestone-settings"
+        ],
+        "publicTokens": [],
+        "placeableClasses": [
+          "milestone-settings"
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/milestone-settings.tsx",
+        "composition": "src/components/milestone-settings.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:minimized-tickets-control",
       "package": "hotsheet-web",
       "id": "minimized-tickets-control",
