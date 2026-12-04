@@ -786,6 +786,49 @@ async fn hs2_a820c1_stores_take_ids_and_external_sources_refuse_before_any_reque
 }
 
 #[tokio::test]
+async fn hs2_54pcwk_negated_milestone_title_keeps_unassigned_tickets() {
+    let p = project();
+    let launch = p.milestone("Launch", None).await;
+    let later = p.milestone("Later", None).await;
+    let assigned = p
+        .create(
+            0,
+            "Launch work",
+            json!({ "milestone": launch, "tags": ["ready"] }),
+        )
+        .await;
+    let other = p
+        .create(1, "Later work", json!({ "milestone": later }))
+        .await;
+    let unassigned = p
+        .create(0, "Unassigned work", json!({ "tags": ["ready"] }))
+        .await;
+
+    assert_eq!(
+        p.list("expr=milestone%3ALaunch").await,
+        vec![slug(&assigned)]
+    );
+    let query = "expr=NOT%20milestone%3ALaunch";
+    let page = ok(
+        &p.router,
+        "GET",
+        &format!("{}/tickets?{query}&page_size=10", p.base),
+        None,
+    )
+    .await;
+    assert_eq!(page["expression_applied"], true, "{page}");
+    let mut expected = vec![slug(&other), slug(&unassigned), "acme/repo#42".into()];
+    expected.sort();
+    assert_eq!(slugs(&page), expected);
+
+    assert_eq!(
+        p.list("expr=NOT%20%28milestone%3ALaunch%20OR%20milestone%3ALater%29%20AND%20tag%3Aready")
+            .await,
+        vec![slug(&unassigned)]
+    );
+}
+
+#[tokio::test]
 async fn hs2_95heeq_checkout_expressions_combine_due_dates_and_commit_evidence_before_paging() {
     let p = project();
     let milestone = p.milestone("Synthetic release", Some("2001-01-02")).await;

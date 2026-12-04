@@ -3462,6 +3462,9 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
         if matches!(title, "Login bug" | "Backlog idea") {
             ticket.milestone = Some("01MILESTONE0000000000000001".into());
         }
+        if title == "Archived note" {
+            ticket.milestone = Some("01MILESTONE0000000000000002".into());
+        }
         store.write_ticket(&ticket).unwrap();
     }
     let index = Index::open_in_memory("s1").unwrap();
@@ -3492,6 +3495,12 @@ fn hs2_27qcgc_boolean_expressions_match_the_file_scan() {
         ),
         ("NOT has:milestone AND tag:ui", 1),
         ("has:milestone OR is:archived", 3),
+        // HS2-54PCWK: unassigned rows and rows linked elsewhere both satisfy NOT.
+        ("NOT milestone:01MILESTONE0000000000000001", 4),
+        (
+            "NOT (milestone:01MILESTONE0000000000000001 OR is:archived) AND (tag:ui OR tag:auth)",
+            2,
+        ),
     ] {
         let indexed = index_ids(&index.query(&query(text)).unwrap());
         assert_eq!(indexed, ops_ids(&store, &query(text)), "{text}");

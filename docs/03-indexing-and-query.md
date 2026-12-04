@@ -611,7 +611,9 @@ query(filter, sort, text?, paging) -> TicketRow[]
   `has:milestone`, `due:<date`, `due:<=date`, `due:>date`, `due:>=date`, `due:<=7d` (the
   effective due's deadline instant within N days from now) and `is:overdue` (open, and the
   effective due's deadline instant passed in the project time zone), read through
-  `ViewQuery::with_milestones`. Every list row carries `milestone` and `due_on` when set.
+  `ViewQuery::with_milestones`. Milestone membership is false for unassigned tickets, so
+  `NOT milestone:Launch` includes unassigned tickets and tickets linked to another
+  milestone (HS2-54PCWK). Every list row carries `milestone` and `due_on` when set.
 - **sort:** priority-then-recency (the worklist order), created, updated, title,
   confidence (least confident first, unscored last; `checkout_order::confidence_rank`
   in memory and `coalesce(latest_confidence,255)` in SQL, so keyset pages agree);

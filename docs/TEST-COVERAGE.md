@@ -745,6 +745,11 @@ close and reopen, bounded pages, and commit evidence from Git subjects and a Git
 named by a Refs trailer. `clients/web/tests/milestone-search.spec.ts` asserts that the
 checkout accepted a Boolean milestone and relative due search from the shipped workspace.
 
+HS2-54PCWK adds SQLite and file-scan parity for negated milestone membership, including
+linked, differently linked and unassigned tickets and a compound expression. The checkout
+HTTP test resolves `NOT milestone:Launch` by title, and `clients/web/tests/milestone-search.spec.ts`
+checks that the real search results keep unassigned tickets through viewport changes.
+
 HS2-3VCGG1 moves the TypeScript program build out of the first typed `src/` lint proof in `src/eslint-policy.test.ts`, into the block's shared `beforeAll`. That setup has an explicit 30 s budget, the same as each case. Measured before the change: "HS2-K5E2KF rejects imports of the trailing-task implementation" took 3.2 s idle and 4.8 s under 10 CPU burners, almost all program construction, while the next `src/` proof took 0.2 s. After it: 0.14–0.22 s, idle and loaded. Each proof still runs its own real `lintText`.
 
 HS2-RK20BH makes `tests/ticket-creator-visual.spec.ts` sample a row's surface alpha only from a connected node. A detached row has no computed background, and the canvas then keeps its default opaque black (alpha 255), which is the failure seen after the return to wide. The sampler re-resolves the row until it is connected. The spec passed 8/8 alone and 16/16 alongside the creator-search spec under 6 CPU burners, retries off.

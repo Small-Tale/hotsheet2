@@ -1903,7 +1903,8 @@ fn expression_sql(
                     for id in ids {
                         args.push(Box::new(id.clone()));
                     }
-                    format!("t.milestone_id IN ({placeholders})")
+                    // HS2-54PCWK: an unassigned ticket is not a member, even inside NOT.
+                    format!("(t.milestone_id IS NOT NULL AND t.milestone_id IN ({placeholders}))")
                 }
             }
             T::HasMilestone => "t.milestone_id IS NOT NULL".into(),
