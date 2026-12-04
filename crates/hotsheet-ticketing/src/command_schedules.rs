@@ -90,6 +90,8 @@ pub struct Recurrence {
     pub on: Option<DayRule>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub month: Option<u8>,
+    /// Selected dates: each item a `YYYY-MM-DD` date or an inclusive `start/end` range
+    /// (HS2-63NPWZ, see [`parse_date_list`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dates: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,6 +100,7 @@ pub struct Recurrence {
     pub count: Option<u16>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub include_dates: Vec<String>,
+    /// Dates or inclusive `start/end` ranges to skip (HS2-63NPWZ).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude_dates: Vec<String>,
 }
@@ -268,6 +271,50 @@ pub fn parse_date(raw: &str) -> Result<Date, String> {
     .map_err(|_| format!("invalid date '{raw}'"))
 }
 
+/// The most days one date list may cover once its ranges are expanded: twenty years, the
+/// span the occurrence scan covers (HS2-63NPWZ).
+pub const MAX_LISTED_DAYS: usize = 366 * 20;
+
+/// One date-list item (HS2-63NPWZ): a `YYYY-MM-DD` date, or an inclusive range written as
+/// an ISO 8601 interval, `YYYY-MM-DD/YYYY-MM-DD`. Returns its first and last date. An
+/// inverted range is an error naming the item.
+pub fn parse_date_item(raw: &str) -> Result<(Date, Date), String> {
+    let Some((from, to)) = raw.split_once('/') else {
+        let date = parse_date(raw)?;
+        return Ok((date, date));
+    };
+    let (from, to) = (parse_date(from)?, parse_date(to)?);
+    if to < from {
+        return Err(format!("date range '{raw}' ends before it starts"));
+    }
+    Ok((from, to))
+}
+
+/// Every date a list of dates and inclusive ranges covers (HS2-63NPWZ). Selected dates,
+/// exclude dates and their validation share this one parser, so the server, the
+/// scheduler and the CLI accept the same items. A list may cover at most
+/// [`MAX_LISTED_DAYS`].
+pub fn parse_date_list(values: &[String]) -> Result<std::collections::BTreeSet<Date>, String> {
+    let mut dates = std::collections::BTreeSet::new();
+    for value in values {
+        let (from, to) = parse_date_item(value)?;
+        let mut date = from;
+        loop {
+            dates.insert(date);
+            if dates.len() > MAX_LISTED_DAYS {
+                return Err(format!(
+                    "a date list may cover at most {MAX_LISTED_DAYS} days; '{value}' goes past it"
+                ));
+            }
+            match date.next_day() {
+                Some(next) if next <= to => date = next,
+                _ => break,
+            }
+        }
+    }
+    Ok(dates)
+}
+
 pub fn parse_local_time(raw: &str) -> Result<(u8, u8), String> {
     let mut parts = raw.split(':');
     let hour = parts.next().and_then(|part| part.parse::<u8>().ok());
@@ -337,14 +384,12 @@ impl Recurrence {
                 }
             }
         }
-        for value in self
-            .dates
-            .iter()
-            .chain(&self.include_dates)
-            .chain(&self.exclude_dates)
-        {
+        // Include dates stay single dates; they are no longer offered (HS2-VM4P2M).
+        for value in &self.include_dates {
             parse_date(value)?;
         }
+        parse_date_list(&self.dates)?;
+        parse_date_list(&self.exclude_dates)?;
         if self.weekdays.iter().any(|day| !(1..=7).contains(day)) {
             return Err("weekdays must be Monday=1 through Sunday=7".into());
         }
@@ -474,7 +519,7 @@ pub fn slots_through(
         values.iter().map(|value| parse_date(value)).collect()
     };
     let include = parse_all(&recurrence.include_dates)?;
-    let exclude = parse_all(&recurrence.exclude_dates)?;
+    let exclude = parse_date_list(&recurrence.exclude_dates)?;
     let first = include
         .first()
         .map_or(anchor, |date| date.midnight().min(anchor));
@@ -554,22 +599,14 @@ pub fn dates_through(
         .iter()
         .map(|date| parse_date(date))
         .collect::<Result<_, _>>()?;
-    let exclude: std::collections::HashSet<Date> = recurrence
-        .exclude_dates
-        .iter()
-        .map(|date| parse_date(date))
-        .collect::<Result<_, _>>()?;
-    let selected: std::collections::HashSet<Date> = recurrence
-        .dates
-        .iter()
-        .map(|date| parse_date(date))
-        .collect::<Result<_, _>>()?;
+    let exclude = parse_date_list(&recurrence.exclude_dates)?;
+    let selected = parse_date_list(&recurrence.dates)?;
     let once = recurrence.date.as_deref().map(parse_date).transpose()?;
     let mut result = Vec::new();
     let mut ordinal = 0usize;
     let base_first = match recurrence.kind {
         RecurrenceKind::Once => once.expect("validated once date"),
-        RecurrenceKind::SelectedDates => *selected.iter().min().expect("validated dates"),
+        RecurrenceKind::SelectedDates => *selected.first().expect("validated dates"),
         _ => start.expect("validated start date"),
     };
     let first = include
@@ -1201,6 +1238,132 @@ mod tests {
         )
         .unwrap();
         assert!(slots.is_empty());
+    }
+
+    fn day(raw: &str) -> Date {
+        parse_date(raw).unwrap()
+    }
+
+    fn rendered(dates: &[Date]) -> Vec<String> {
+        dates.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn hs2_63npwz_date_lists_parse_single_dates_and_inclusive_ranges() {
+        assert_eq!(
+            parse_date_item("2027-01-05").unwrap(),
+            (day("2027-01-05"), day("2027-01-05"))
+        );
+        assert_eq!(
+            parse_date_item("2027-01-30/2027-02-02").unwrap(),
+            (day("2027-01-30"), day("2027-02-02"))
+        );
+        // A one-day range is the same as the date.
+        assert_eq!(
+            parse_date_item("2027-01-05/2027-01-05").unwrap(),
+            (day("2027-01-05"), day("2027-01-05"))
+        );
+        let list = parse_date_list(&[
+            "2027-02-10".into(),
+            "2027-01-30/2027-02-02".into(),
+            "2027-02-01".into(),
+        ])
+        .unwrap();
+        assert_eq!(
+            list.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            [
+                "2027-01-30",
+                "2027-01-31",
+                "2027-02-01",
+                "2027-02-02",
+                "2027-02-10"
+            ]
+        );
+        // Leap day inside a range.
+        assert_eq!(
+            parse_date_list(&["2028-02-28/2028-03-01".into()])
+                .unwrap()
+                .len(),
+            3
+        );
+        assert!(parse_date_list(&[]).unwrap().is_empty());
+        // Errors name the bad item.
+        let inverted = parse_date_item("2027-02-02/2027-01-30").unwrap_err();
+        assert!(
+            inverted.contains("'2027-02-02/2027-01-30' ends before it starts"),
+            "{inverted}"
+        );
+        for malformed in [
+            "2027-1-5",
+            "2027-01-30/",
+            "/2027-01-30",
+            "2027-01-30/2027-02-30",
+            "2027-01-30 - 2027-02-02",
+            "2027-01-30/2027-02-02/2027-03-01",
+            "soon",
+        ] {
+            let error = parse_date_item(malformed).unwrap_err();
+            assert!(error.contains("invalid date"), "{malformed}: {error}");
+        }
+        // A list may cover twenty years at most.
+        let error = parse_date_list(&["2000-01-01/2030-01-01".into()]).unwrap_err();
+        assert!(error.contains("at most 7320 days"), "{error}");
+        parse_date_list(&["2000-01-01/2020-01-14".into()]).unwrap();
+    }
+
+    #[test]
+    fn hs2_63npwz_ranges_select_and_exclude_occurrences() {
+        let mut selected = recurrence(RecurrenceKind::SelectedDates, "2027-01-01");
+        selected.start_date = None;
+        selected.every = None;
+        selected.dates = vec!["2027-02-10".into(), "2027-01-30/2027-02-02".into()];
+        selected.validate().unwrap();
+        let dates = dates_through(&selected, day("2027-01-01"), day("2027-03-01"), 10).unwrap();
+        assert_eq!(
+            rendered(&dates),
+            [
+                "2027-01-30",
+                "2027-01-31",
+                "2027-02-01",
+                "2027-02-02",
+                "2027-02-10"
+            ]
+        );
+        let mut daily = recurrence(RecurrenceKind::Daily, "2027-01-01");
+        daily.exclude_dates = vec!["2027-01-03/2027-01-05".into(), "2027-01-07".into()];
+        let dates = dates_through(&daily, day("2026-12-31"), day("2027-03-01"), 4).unwrap();
+        assert_eq!(
+            rendered(&dates),
+            ["2027-01-01", "2027-01-02", "2027-01-06", "2027-01-08"]
+        );
+        let mut hourly = recurrence(RecurrenceKind::Hourly, "2027-01-01");
+        hourly.every = Some(12);
+        hourly.exclude_dates = vec!["2027-01-02/2027-01-03".into()];
+        let slots = slots_through(
+            &hourly,
+            "06:00",
+            at("2026-12-31T00:00"),
+            at("2027-02-01T00:00"),
+            3,
+        )
+        .unwrap();
+        assert_eq!(
+            render(&slots),
+            ["2027-01-01T06:00", "2027-01-01T18:00", "2027-01-04T06:00"]
+        );
+        // Validation refuses a bad item in either list; include dates stay single dates.
+        daily.exclude_dates = vec!["2027-01-05/2027-01-03".into()];
+        assert!(
+            daily
+                .validate()
+                .unwrap_err()
+                .contains("ends before it starts")
+        );
+        selected.dates = vec!["2027-02-30".into()];
+        assert!(selected.validate().unwrap_err().contains("invalid date"));
+        daily.exclude_dates.clear();
+        daily.include_dates = vec!["2027-01-03/2027-01-05".into()];
+        assert!(daily.validate().is_err());
     }
 
     #[test]

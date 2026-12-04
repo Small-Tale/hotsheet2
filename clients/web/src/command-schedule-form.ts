@@ -145,6 +145,39 @@ const listDates = (value: string) =>
     .map((part) => part.trim())
     .filter(Boolean);
 
+const DATE = String.raw`\d{4}-\d{2}-\d{2}`;
+/** A range between two dates: `-`, an en or em dash, `/` or `..`, with or without spaces. */
+const RANGE = new RegExp(String.raw`(${DATE})\s*(?:-|–|—|\/|\.\.)\s*(${DATE})`, 'g');
+
+/**
+ * A date-list field's items (HS2-63NPWZ): dates and inclusive ranges, separated by commas or whitespace. A range
+ * reads `2025-01-01 - 2025-02-01` (or with `/`, `..` or a dash) and is sent as the ISO 8601 interval
+ * `2025-01-01/2025-02-01`, the one form the host's shared parser accepts. The host validates each item and names a
+ * bad one.
+ */
+export function parseDateListField(value: string): string[] {
+  return listDates(value.replace(RANGE, '$1/$2'));
+}
+
+/** Saved date-list items as the field shows them: ranges read `start - end`. */
+export function formatDateListField(items: readonly string[] | undefined): string {
+  return (items ?? []).map((item) => item.replace('/', ' - ')).join(', ');
+}
+
+/** How many days a list of dates and ranges covers, counting each day once (HS2-63NPWZ). */
+export function dateListDayCount(items: readonly string[] | undefined): number {
+  const days = new Set<number>();
+  const day = (raw: string) => Date.parse(`${raw}T00:00:00Z`) / 86_400_000;
+  for (const item of items ?? []) {
+    const [from = '', to = from] = item.split('/');
+    const first = day(from),
+      last = day(to);
+    if (!Number.isFinite(first) || !Number.isFinite(last)) continue;
+    for (let current = first; current <= last && days.size <= 7320; current++) days.add(current);
+  }
+  return days.size;
+}
+
 function localDate() {
   const parts = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(
     new Date(),
@@ -198,12 +231,12 @@ export function scheduleDraftFromView(view: ScheduleView): ScheduleFormDraft {
     day: String(on?.kind === 'day_of_month' ? on.day : 1),
     ordinal: String(on?.kind === 'weekday_ordinal' ? on.ordinal : 1),
     weekday: String(on?.kind === 'weekday_ordinal' ? on.weekday : 1),
-    selectedDates: (recurrence.dates ?? []).join(', '),
+    selectedDates: formatDateListField(recurrence.dates),
     endDate: recurrence.end_date ?? '',
     count: recurrence.count === undefined ? '' : String(recurrence.count),
     includeDates: (recurrence.include_dates ?? []).join(', '),
     keepsIncludeDates: (recurrence.include_dates ?? []).length > 0,
-    excludeDates: (recurrence.exclude_dates ?? []).join(', '),
+    excludeDates: formatDateListField(recurrence.exclude_dates),
     time: schedule.local_time,
     timeZone: schedule.time_zone,
     action: schedule.action ?? COMMAND_DEFAULT_ACTION,
@@ -215,7 +248,7 @@ export function scheduleInputFromDraft(draft: ScheduleFormDraft): ScheduleInput 
   let recurrence: Recurrence;
   if (draft.scheduleType === 'once') recurrence = { kind: 'once', date: draft.date };
   else if (draft.repeats === 'selected_dates')
-    recurrence = { kind: 'selected_dates', dates: listDates(draft.selectedDates) };
+    recurrence = { kind: 'selected_dates', dates: parseDateListField(draft.selectedDates) };
   else {
     recurrence = {
       kind: draft.repeats,
@@ -224,7 +257,7 @@ export function scheduleInputFromDraft(draft: ScheduleFormDraft): ScheduleInput 
       ...(draft.endDate ? { end_date: draft.endDate } : {}),
       ...(draft.count ? { count: Number(draft.count) } : {}),
       ...(draft.includeDates ? { include_dates: listDates(draft.includeDates) } : {}),
-      ...(draft.excludeDates ? { exclude_dates: listDates(draft.excludeDates) } : {}),
+      ...(draft.excludeDates ? { exclude_dates: parseDateListField(draft.excludeDates) } : {}),
     };
     if (draft.repeats === 'weekly') recurrence.weekdays = draft.weekdays;
     if (draft.repeats === 'monthly' || draft.repeats === 'yearly') {
@@ -298,7 +331,7 @@ export function scheduleCadence(view: ScheduleView): string {
       break;
     }
     case 'selected_dates':
-      cadence = `${recurrence.dates?.length ?? 0} selected dates`;
+      cadence = `${dateListDayCount(recurrence.dates)} selected dates`;
       break;
   }
   return `${cadence} at ${time} ${zone}`;

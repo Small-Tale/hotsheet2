@@ -18693,6 +18693,118 @@ test('schedules a weekly AI command on several weekday checkboxes and reads them
   }
 });
 
+test('schedules selected date ranges and excludes a date range from a daily schedule (HS2-63NPWZ)', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
+    writeFileSync(
+      `${server.root}/.hotsheet2/settings.json`,
+      JSON.stringify({
+        $hotsheetSchema: 1,
+        commands: [{ id: 'review', kind: 'ai', title: 'Review synthetic plan', prompt: 'Review a synthetic plan.' }],
+      }),
+    );
+    await mockProject(page);
+    await page.route(
+      /\/__hotsheet\/project-api\/demo-checkout\/(commands|checkouts\/demo-checkout\/command-schedules)(\/.*)?$/,
+      async (route) => {
+        const incoming = new URL(route.request().url());
+        const path = incoming.pathname
+          .replace('/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout', `/checkouts/${server.checkoutId}`)
+          .replace('/__hotsheet/project-api/demo-checkout/commands', `/checkouts/${server.checkoutId}/commands`);
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        });
+        await route.fulfill({ response });
+      },
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
+    const openSchedule = async () => {
+      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
+      await row.locator('[data-action="open-command-schedule"]').click();
+    };
+    const saved = async () =>
+      (
+        await server.request<Array<{ schedule: { recurrence: Record<string, unknown> } }>>(
+          `/checkouts/${server.checkoutId}/command-schedules`,
+        )
+      )[0]?.schedule.recurrence;
+    await openSchedule();
+    const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
+    await dialog.getByRole('radio', { name: 'Repeating' }).check();
+    await dialog.getByRole('combobox', { name: 'Repeats' }).click();
+    await page.getByRole('option', { name: 'Selected Dates', exact: true }).click();
+    const dates = dialog.getByLabel('Dates', { exact: true });
+    await expect(
+      dialog.getByText('Dates or ranges, separated by commas: 2027-01-05, 2027-02-01 - 2027-02-14.'),
+    ).toBeVisible();
+    // An inverted range is refused by name and nothing is saved.
+    await dates.fill('2027-03-05 - 2027-03-01');
+    await dates.blur();
+    await dialog.getByRole('button', { name: 'Create Schedule' }).click();
+    await expect(dialog.getByText(/'2027-03-05\/2027-03-01' ends before it starts/)).toBeVisible();
+    await expect(dialog).toBeVisible();
+    expect(await saved()).toBeUndefined();
+    // A range and a single date: the preview walks every day of the range in order.
+    await dates.fill('2027-03-10, 2027-03-01 - 2027-03-03');
+    await dates.blur();
+    await expect(dialog.getByText(/^Next Run: Mon, Mar 1, 2027/)).toBeVisible();
+    await expect(dialog.getByText(/^Then Tue, Mar 2, 2027.* and Wed, Mar 3, 2027/)).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath('hs2-63npwz-selected-ranges-wide-light.png'),
+      animations: 'disabled',
+    });
+    await dialog.getByRole('button', { name: 'Create Schedule' }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect.poll(saved).toMatchObject({ kind: 'selected_dates', dates: ['2027-03-10', '2027-03-01/2027-03-03'] });
+    // Reloaded, the range reads back with a dash; it becomes a daily schedule that skips a range.
+    await page.reload();
+    await expect(page.getByRole('tab', { name: /demo/ })).toBeVisible();
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    await openSchedule();
+    const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
+    await expect(manage.getByLabel('Dates', { exact: true })).toHaveValue('2027-03-10, 2027-03-01 - 2027-03-03');
+    await manage.getByRole('combobox', { name: 'Repeats' }).click();
+    await page.getByRole('option', { name: 'Daily', exact: true }).click();
+    await manage.getByLabel('Starts', { exact: true }).fill('2027-03-01');
+    await manage.getByLabel('Starts', { exact: true }).blur();
+    await manage.getByLabel('Exclude Dates', { exact: true }).fill('2027-03-02 - 2027-03-04');
+    await manage.getByLabel('Exclude Dates', { exact: true }).blur();
+    await expect(manage.getByText('Optional dates or ranges: 2027-01-05, 2027-02-01 - 2027-02-14.')).toBeVisible();
+    await expect(manage.getByText(/^Next Run: Mon, Mar 1, 2027/)).toBeVisible();
+    await expect(manage.getByText(/^Then Fri, Mar 5, 2027.* and Sat, Mar 6, 2027/)).toBeVisible();
+    for (const [width, height, name] of [
+      [1440, 900, 'wide'],
+      [390, 844, 'phone'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await manage.getByLabel('Exclude Dates', { exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: testInfo.outputPath(`hs2-63npwz-exclude-range-${name}-light.png`),
+        animations: 'disabled',
+      });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await manage.getByRole('button', { name: 'Save Schedule' }).click();
+    await expect(manage).not.toBeVisible();
+    await expect
+      .poll(saved)
+      .toMatchObject({ kind: 'daily', start_date: '2027-03-01', exclude_dates: ['2027-03-02/2027-03-04'] });
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('keeps the include dates of a schedule saved with them and saves them unchanged (HS2-VM4P2M)', async ({
   page,
 }, testInfo) => {

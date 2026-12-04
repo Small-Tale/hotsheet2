@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import {
   COMMAND_DEFAULT_ACTION,
+  dateListDayCount,
   everyBounds,
+  formatDateListField,
   isSubDay,
   MAX_INTERVAL_HOURS,
   MIN_INTERVAL_MINUTES,
   newScheduleDraft,
   occurrenceLabel,
+  parseDateListField,
   scheduleCadence,
   scheduleDraftFromView,
   scheduleInputFromDraft,
@@ -363,5 +366,55 @@ describe('HS2-VM4P2M include dates only on schedules saved with them', () => {
     expect(cleared.keepsIncludeDates).toBe(true);
     expect(markup(cleared)).toContain('Include Dates');
     expect(scheduleInputFromDraft(cleared).recurrence).not.toHaveProperty('include_dates');
+  });
+});
+
+describe('HS2-63NPWZ date ranges in date-list fields', () => {
+  it('sends dates and ranges in every accepted spelling as dates and ISO intervals', () => {
+    expect(
+      parseDateListField(
+        '2027-01-05, 2027-02-01 - 2027-02-14,2027-03-01/2027-03-02 2027-04-01..2027-04-03\n2027-05-01–2027-05-02 2027-06-01-2027-06-02',
+      ),
+    ).toEqual([
+      '2027-01-05',
+      '2027-02-01/2027-02-14',
+      '2027-03-01/2027-03-02',
+      '2027-04-01/2027-04-03',
+      '2027-05-01/2027-05-02',
+      '2027-06-01/2027-06-02',
+    ]);
+    expect(parseDateListField('  ')).toEqual([]);
+    // Malformed items pass through for the host to name.
+    expect(parseDateListField('2027-1-5, soon - later')).toEqual(['2027-1-5', 'soon', '-', 'later']);
+  });
+
+  it('shows saved ranges with a dash, round-trips them and counts the days they cover', () => {
+    expect(formatDateListField(['2027-01-05', '2027-02-01/2027-02-14'])).toBe('2027-01-05, 2027-02-01 - 2027-02-14');
+    expect(formatDateListField(undefined)).toBe('');
+    const view = parseScheduleView({
+      schedule: {
+        command_id: 'cleanup',
+        time_zone: 'UTC',
+        local_time: '08:30',
+        paused: false,
+        recurrence: { kind: 'selected_dates', dates: ['2027-02-10', '2027-01-30/2027-02-02'] },
+      },
+      next_runs: [],
+      history: [],
+    });
+    const draft = scheduleDraftFromView(view);
+    expect(draft.selectedDates).toBe('2027-02-10, 2027-01-30 - 2027-02-02');
+    expect(scheduleInputFromDraft(draft).recurrence.dates).toEqual(['2027-02-10', '2027-01-30/2027-02-02']);
+    const weekly = scheduleInputFromDraft({
+      ...newScheduleDraft(),
+      scheduleType: 'repeating',
+      repeats: 'weekly',
+      excludeDates: '2027-12-24 - 2028-01-01',
+    }).recurrence;
+    expect(weekly.exclude_dates).toEqual(['2027-12-24/2028-01-01']);
+    expect(dateListDayCount(['2027-02-10', '2027-01-30/2027-02-02', '2027-02-01'])).toBe(5);
+    expect(dateListDayCount(['2028-02-28/2028-03-01'])).toBe(3);
+    expect(dateListDayCount(['nonsense'])).toBe(0);
+    expect(scheduleCadence(view)).toContain('5 selected dates');
   });
 });

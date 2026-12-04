@@ -156,7 +156,7 @@ export function ScheduleRecurrenceFields({
             <TextField
               label="Dates"
               name={name('selectedDates')}
-              hint="Separate dates with commas (YYYY-MM-DD)."
+              hint="Dates or ranges, separated by commas: 2027-01-05, 2027-02-01 - 2027-02-14."
               value={draft.selectedDates}
               rootAttributes={root('selectedDates')}
             />
@@ -216,7 +216,7 @@ export function ScheduleRecurrenceFields({
                   label="Exclude Dates"
                   name={name('excludeDates')}
                   value={draft.excludeDates}
-                  hint="Optional YYYY-MM-DD dates, comma separated."
+                  hint="Optional dates or ranges: 2027-01-05, 2027-02-01 - 2027-02-14."
                   rootAttributes={root('excludeDates')}
                 />
               </Grid>

@@ -1334,6 +1334,16 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   fires differently. A schedule saved with include dates keeps the field in the
   form, where it can be edited or cleared; clearing it saves the schedule without
   them, and the field stays until the dialog is reopened.
+  **Date ranges (HS2-63NPWZ).** **Dates** (Selected Dates) and **Exclude
+  Dates** accept single dates and inclusive ranges, separated by commas or
+  spaces: `2027-01-05, 2027-02-01 - 2027-02-14`. The form also accepts `/`,
+  `..` or a dash between the two dates, saves each range as the ISO 8601
+  interval `2027-02-01/2027-02-14`, and shows it back as `start - end`. The
+  model, API and engine store the items as written and expand them through
+  one shared parser, so the CLI accepts the same items. A range that ends
+  before it starts is refused by name, and one list may cover at most
+  7,320 days (twenty years, the occurrence scan's reach). Include dates stay
+  single dates.
   **Weekly days (HS2-22PBR7).** A weekly schedule runs on any set of weekdays,
   chosen with seven checkboxes under **Weekdays** in the dialog and in Triggers….
   With none checked the group asks for at least one day, the preview shows no
