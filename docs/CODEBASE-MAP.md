@@ -1825,7 +1825,8 @@ Ticket groups (HS2-3XNTSD, HS2-9KZSD4, [35-ticket-groups.md](35-ticket-groups.md
   file per group under `<checkout>/.hotsheet2/groups/<id>.json`; `groups/git_sync.rs`
   commits each registry write in the code checkout (`git commit --only`), pushes
   registry-only fast-forwards to the branch's upstream, keeps the upstream overlay
-  (`.hotsheet2/groups-remote.json`) and status (`.hotsheet2/groups-sync.json`), and runs a
+  (`.hotsheet2/groups-remote.json`), deletions of upstream-only entries
+  (`.hotsheet2/groups-removed.json`, HS2-2WFGAS) and status (`.hotsheet2/groups-sync.json`), and runs a
   background burst committer in the server (HS2-9EGWC4); `on_status_change` listeners hear each recorded state change, which the server announces as `group_registry_sync` change events through `AppState::watch_group_registry_sync` (HS2-1CWD0H); the server sync loop's
   `sync_group_registries` retries and pulls each linked checkout. `saved_views.rs` parses
   `group:` and `has:group`. The index (schema 24) stores `group_name` (the raw value) and

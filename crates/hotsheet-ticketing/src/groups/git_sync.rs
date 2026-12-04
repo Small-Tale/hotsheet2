@@ -21,6 +21,10 @@
 //!   the entries that upstream added or renamed and this checkout has not changed. The
 //!   registry reads the overlay while the local file is unchanged; the files themselves
 //!   arrive with the user's next pull.
+//! - **Delete** an entry that so far exists only upstream by recording it in a
+//!   machine-local removal list (HS2-2WFGAS). The registry hides it at once; the next
+//!   commit after the user's pull brings the file deletes and commits it, and a fetch
+//!   that finds upstream no longer has the entry forgets the removal.
 //!
 //! The server commits in the background, coalescing a burst of writes into one commit
 //! ([`enable_background`]); the CLI and MCP commit as each write returns. The server's
@@ -60,6 +64,8 @@ use super::registry::GROUP_REGISTRY_DIR;
 pub const GROUP_SYNC_STATUS_FILE: &str = ".hotsheet2/groups-sync.json";
 /// Machine-local overlay of registry entries the upstream branch changed.
 pub const GROUP_REMOTE_OVERLAY_FILE: &str = ".hotsheet2/groups-remote.json";
+/// Machine-local record of upstream-only entries this checkout deleted (HS2-2WFGAS).
+pub const GROUP_REMOVED_FILE: &str = ".hotsheet2/groups-removed.json";
 /// The commit message when a sync pass commits changes no write announced.
 pub const PENDING_COMMIT_MESSAGE: &str = "Update group registry";
 
@@ -858,6 +864,9 @@ impl Checkout {
                 error.to_string(),
             ))
         })?;
+        if self.kind.has_overlay() {
+            apply_removals(&self.root);
+        }
         let paths = self.changed_paths();
         if paths.is_empty() {
             return Ok(false);
@@ -1088,6 +1097,7 @@ impl Checkout {
     /// computed against, so any later local edit wins.
     fn refresh_overlay(&self, upstream: &Upstream) {
         let theirs = self.entries_at(&upstream.tracking);
+        forget_removals_not_in(&self.root, &theirs);
         let ours = self.entries_at("HEAD");
         let base = stdout(&self.root, &["merge-base", "HEAD", &upstream.tracking])
             .map(|sha| self.entries_at(sha.trim()))
@@ -1163,6 +1173,7 @@ fn remove_overlay(root: &Path) {
 /// The upstream names that apply now: entries whose local file is still exactly as it was
 /// when the overlay was computed.
 pub(crate) fn overlay_names(checkout_root: &Path) -> BTreeMap<String, String> {
+    let removed = removed_entries(checkout_root);
     let Some(overlay) = fs::read(checkout_root.join(GROUP_REMOTE_OVERLAY_FILE))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Overlay>(&bytes).ok())
@@ -1175,8 +1186,122 @@ pub(crate) fn overlay_names(checkout_root: &Path) -> BTreeMap<String, String> {
         .filter(|(id, entry)| {
             is_group_id(id) && fs::read_to_string(entry_path(checkout_root, id)).ok() == entry.local
         })
+        .filter(|(id, _)| !removed.contains_key(id))
         .map(|(id, entry)| (id, entry.name))
         .collect()
+}
+
+// ---- removals of upstream-only entries (HS2-2WFGAS) -----------------------------------
+
+/// Upstream-only entries this checkout deleted, id to the name they had. The registry hides
+/// them until the file arrives with the user's pull and a commit deletes it.
+pub(crate) fn removed_entries(checkout_root: &Path) -> BTreeMap<String, String> {
+    fs::read(checkout_root.join(GROUP_REMOVED_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<BTreeMap<String, String>>(&bytes).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(id, _)| is_group_id(id))
+        .collect()
+}
+
+/// Whether `id` is an entry the upstream branch added that this checkout has no file for,
+/// with its upstream name: the only kind of entry a removal must remember.
+pub(crate) fn upstream_only_name(checkout_root: &Path, id: &str) -> Option<String> {
+    if entry_path(checkout_root, id).exists() {
+        return None;
+    }
+    overlay_names(checkout_root).remove(id)
+}
+
+/// Remember that this checkout deleted the upstream-only entry `id`. Callers hold the
+/// registry lock.
+pub(crate) fn record_removal(checkout_root: &Path, id: &str, name: &str) -> std::io::Result<()> {
+    let mut removed = removed_entries(checkout_root);
+    removed.insert(id.to_string(), name.to_string());
+    write_removals(checkout_root, &removed)
+}
+
+/// Forget a removal because this checkout wrote the entry again. Callers hold the registry
+/// lock.
+pub(crate) fn forget_removal(checkout_root: &Path, id: &str) -> std::io::Result<()> {
+    let mut removed = removed_entries(checkout_root);
+    if removed.remove(id).is_none() {
+        return Ok(());
+    }
+    write_removals(checkout_root, &removed)
+}
+
+fn write_removals(root: &Path, removed: &BTreeMap<String, String>) -> std::io::Result<()> {
+    let path = root.join(GROUP_REMOVED_FILE);
+    if removed.is_empty() {
+        return match fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        };
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut text = serde_json::to_string_pretty(removed).map_err(std::io::Error::from)?;
+    text.push('\n');
+    crate::store::write_file_atomically(&path, text.as_bytes())
+}
+
+/// Delete the files of removed entries that the user's pull has since brought, so the
+/// commit that follows records the deletion, and forget those removals.
+fn apply_removals(root: &Path) {
+    let registry = super::registry::GroupRegistry::for_checkout(root);
+    let applied = registry.locked(|| {
+        let mut removed = removed_entries(root);
+        let before = removed.len();
+        removed.retain(|id, _| {
+            let path = entry_path(root, id);
+            match fs::remove_file(&path) {
+                Ok(()) => false,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+                Err(error) => {
+                    eprintln!("warning: could not delete {}: {error}", path.display());
+                    true
+                }
+            }
+        });
+        if removed.len() != before {
+            write_removals(root, &removed).map_err(|source| {
+                super::registry::GroupRegistryError::Io {
+                    path: root.join(GROUP_REMOVED_FILE),
+                    source,
+                }
+            })?;
+        }
+        Ok(())
+    });
+    if let Err(error) = applied {
+        eprintln!("warning: could not apply group removals: {error}");
+    }
+}
+
+/// Forget removals of entries the upstream branch no longer has and no local file holds:
+/// nothing is left to delete.
+fn forget_removals_not_in(root: &Path, upstream: &BTreeMap<String, String>) {
+    let registry = super::registry::GroupRegistry::for_checkout(root);
+    let forgotten = registry.locked(|| {
+        let mut removed = removed_entries(root);
+        let before = removed.len();
+        removed.retain(|id, _| upstream.contains_key(id) || entry_path(root, id).exists());
+        if removed.len() != before {
+            write_removals(root, &removed).map_err(|source| {
+                super::registry::GroupRegistryError::Io {
+                    path: root.join(GROUP_REMOVED_FILE),
+                    source,
+                }
+            })?;
+        }
+        Ok(())
+    });
+    if let Err(error) = forgotten {
+        eprintln!("warning: could not update group removals: {error}");
+    }
 }
 
 #[cfg(test)]

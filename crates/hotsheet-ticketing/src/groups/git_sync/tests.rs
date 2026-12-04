@@ -635,6 +635,103 @@ fn hs2_9egwc4_a_fresh_clone_sees_upstream_groups_and_then_its_own_pull_clears_th
     assert_eq!(registry.names().unwrap()[&id], "Arrived");
 }
 
+// ---- HS2-2WFGAS: deleting a group this checkout knows only from upstream -----------------
+
+/// Another clone creates a group and publishes it; this checkout, now behind, sees it only
+/// through the overlay.
+fn upstream_only_group(world: &World, mine: &Path, name: &str) -> (PathBuf, String) {
+    let theirs = world.clone(&format!("theirs-{}", name.len()));
+    let (id, _, _) = GroupRegistry::for_checkout(&theirs)
+        .find_or_create(name)
+        .unwrap();
+    assert_eq!(world.remote_log()[0], format!("Create group {name}"));
+    sync_checkout(mine);
+    assert_eq!(
+        GroupRegistry::for_checkout(mine).names().unwrap()[&id],
+        name
+    );
+    assert!(
+        !mine
+            .join(".hotsheet2/groups")
+            .join(format!("{id}.json"))
+            .exists()
+    );
+    (theirs, id)
+}
+
+#[test]
+fn hs2_2wfgas_an_upstream_only_group_deleted_while_behind_stays_gone_and_publishes_after_pull() {
+    let (world, mine) = World::new();
+    let (theirs, id) = upstream_only_group(&world, &mine, "Duplicate");
+    let registry = GroupRegistry::for_checkout(&mine);
+
+    // Deleting it reports the name it had and hides it at once.
+    assert_eq!(registry.remove(&id).unwrap().as_deref(), Some("Duplicate"));
+    assert!(!registry.names().unwrap().contains_key(&id));
+    assert_eq!(registry.name(&id).unwrap(), None);
+    assert_eq!(removed_entries(&mine)[&id], "Duplicate");
+    // Deleting again is a no-op, and a later pass, still behind, does not bring it back.
+    assert_eq!(registry.remove(&id).unwrap(), None);
+    sync_checkout(&mine);
+    assert!(!registry.names().unwrap().contains_key(&id));
+    // Find-or-create by the same name makes a new group rather than reviving it.
+    let (fresh, _, created) = registry.find_or_create("Duplicate").unwrap();
+    assert!(created);
+    assert_ne!(fresh, id);
+    registry.remove(&fresh).unwrap();
+
+    // The user's pull brings the file; it stays hidden until the next commit deletes it.
+    git_in(
+        &mine,
+        &["-c", "core.editor=true", "pull", "-q", "--no-rebase"],
+    );
+    let entry = mine.join(".hotsheet2/groups").join(format!("{id}.json"));
+    assert!(entry.exists());
+    assert!(!registry.names().unwrap().contains_key(&id));
+    sync_checkout(&mine);
+    assert!(!entry.exists());
+    assert!(!mine.join(GROUP_REMOVED_FILE).exists());
+    assert_eq!(git_in(&mine, &["status", "--porcelain"]), "");
+    let tracked = git_in(&mine, &["ls-files", ".hotsheet2/groups"]);
+    assert!(
+        !tracked.contains(&id),
+        "the deletion is committed: {tracked}"
+    );
+
+    // Once published, the other clone loses the group too.
+    if world.remote_head() == git_in(&mine, &["rev-parse", "HEAD"]) {
+        git_in(&theirs, &["pull", "-q", "--ff-only"]);
+        assert!(
+            !GroupRegistry::for_checkout(&theirs)
+                .names()
+                .unwrap()
+                .contains_key(&id)
+        );
+    }
+}
+
+#[test]
+fn hs2_2wfgas_a_removal_is_forgotten_when_upstream_drops_the_entry_or_it_is_named_again() {
+    let (world, mine) = World::new();
+    let (theirs, id) = upstream_only_group(&world, &mine, "Dropped");
+    let registry = GroupRegistry::for_checkout(&mine);
+    registry.remove(&id).unwrap();
+    // The other clone deletes it as well; the next fetch forgets this removal.
+    GroupRegistry::for_checkout(&theirs).remove(&id).unwrap();
+    sync_checkout(&mine);
+    assert!(removed_entries(&mine).is_empty());
+    assert!(!mine.join(GROUP_REMOVED_FILE).exists());
+    assert!(!registry.names().unwrap().contains_key(&id));
+
+    // Naming a removed id again keeps it.
+    let (_, other) = upstream_only_group(&world, &mine, "Named again");
+    registry.remove(&other).unwrap();
+    assert!(!registry.names().unwrap().contains_key(&other));
+    registry.set_name(&other, "Named again").unwrap();
+    assert!(removed_entries(&mine).is_empty());
+    assert_eq!(registry.names().unwrap()[&other], "Named again");
+}
+
 // ---- HS2-NM6E27: concurrent Git work in one repository ----------------------------------
 
 /// Write a new registry entry file directly, as the registry does before it publishes.

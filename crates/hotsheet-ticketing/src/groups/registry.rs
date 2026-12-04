@@ -109,6 +109,11 @@ impl GroupRegistry {
                 names.insert(id.to_string(), name);
             }
         }
+        // HS2-2WFGAS: an upstream entry this checkout deleted stays hidden after the user's
+        // pull brings its file, until the next registry commit deletes that file.
+        for id in super::git_sync::removed_entries(&self.root).keys() {
+            names.remove(id);
+        }
         // HS2-9EGWC4: entries the upstream branch added or renamed and this checkout has not
         // touched, until the user's next pull brings the files themselves.
         names.extend(super::git_sync::overlay_names(&self.root));
@@ -122,6 +127,9 @@ impl GroupRegistry {
         }
         if let Some(name) = super::git_sync::overlay_names(&self.root).remove(id) {
             return Ok(Some(name));
+        }
+        if super::git_sync::removed_entries(&self.root).contains_key(id) {
+            return Ok(None);
         }
         Ok(read_entry_name(&self.entry_path(id)))
     }
@@ -264,6 +272,10 @@ impl GroupRegistry {
             let dir = self.dir();
             fs::create_dir_all(&dir).map_err(io_error(&dir))?;
             self.write_entry(id, &name)?;
+            // Naming the id again keeps it, even if this checkout had deleted it upstream-only.
+            super::git_sync::forget_removal(&self.root, id).map_err(io_error(
+                &self.root.join(super::git_sync::GROUP_REMOVED_FILE),
+            ))?;
             Ok(name)
         })?;
         self.written(&format!("Rename group {id} to {name}"));
@@ -282,7 +294,17 @@ impl GroupRegistry {
             let name = read_entry_name(&path);
             match fs::remove_file(&path) {
                 Ok(()) => Ok(Some(name.unwrap_or_else(|| id.to_string()))),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    // HS2-2WFGAS: an entry another clone created exists here only in the
+                    // upstream overlay until the user pulls; remember the deletion.
+                    let Some(name) = super::git_sync::upstream_only_name(&self.root, id) else {
+                        return Ok(None);
+                    };
+                    super::git_sync::record_removal(&self.root, id, &name).map_err(io_error(
+                        &self.root.join(super::git_sync::GROUP_REMOVED_FILE),
+                    ))?;
+                    Ok(Some(name))
+                }
                 Err(error) => Err(io_error(&path)(error)),
             }
         })?;

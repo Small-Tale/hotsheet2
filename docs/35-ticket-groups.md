@@ -401,6 +401,12 @@ registry count as registry-only commits for the push below.
   manual pull. The branch and working tree are not touched; the files arrive with the
   user's next pull. A local edit always wins over the overlay. The same pass commits
   anything a busy state or a failing hook left behind and retries the push.
+- **Deleting an upstream-only group (HS2-2WFGAS).** Delete and Merge into… can target a
+  group this checkout knows only from the overlay; it has no entry file yet. The deletion
+  is recorded in the machine-local `.hotsheet2/groups-removed.json`, and the group
+  disappears at once. When the user's pull brings the entry file, the next registry commit
+  deletes it and publishes the deletion. If a later fetch finds the upstream no longer has
+  the entry, the record is dropped. Naming that id again forgets the deletion.
 - **Status.** The last attempt is recorded in `.hotsheet2/groups-sync.json` as
   `synced`, `local_only`, `waiting`, `blocked`, or `failed`, with one line of detail; a
   registry Hot Sheet does not publish (no Git, ignored, disabled) has none. `GET /checkouts/{reference}/groups` returns it as `registry_sync`, and so does
