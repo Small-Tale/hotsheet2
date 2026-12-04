@@ -318,6 +318,11 @@ jobs:
   coverage:
     name: coverage (Rust, gated)
     runs-on: ubuntu-latest
+    env:
+      # HS2-3SF6DQ: retain line-number backtraces and source coverage maps while
+      # keeping the binaries and their isolated installed-package copies smaller.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
 
@@ -333,10 +338,13 @@ jobs:
       - name: Install the pinned toolchain + llvm-tools
         run: rustup show && rustup component add llvm-tools-preview
 
-      - name: Cache cargo registry and dependency artifacts
+      # Use a new cache key so this job cannot restore the old build-output cache.
+      - name: Cache coverage dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: coverage
+          shared-key: coverage-registry
+          cache-targets: false
+          cache-bin: false
 
       - name: Report free disk after the cache restore
         run: df -h /
@@ -361,15 +369,18 @@ jobs:
       - name: Collect Rust coverage
         # `-D warnings` breaks coverage instrumentation builds; unset it here. `--no-report`
         # runs the tests + collects profiles once; the report/gate steps reuse them.
-        # The target cache can restore raw profiles and instrumented artifacts from
-        # another checkout. Reused profile names can then merge incompatible data,
-        # and stale coverage binaries can produce mismatched-function reports.
-        # Clean the dedicated coverage target before this run's collection;
-        # ordinary Cargo build artifacts remain cached.
+        # Clean the dedicated target before collection so reused profile names
+        # cannot merge incompatible data from earlier instrumented builds.
         env:
           RUSTFLAGS: ''
         run: |
+          report_capacity() {
+            echo "Rust coverage $1 filesystem capacity"
+            df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          }
+          trap 'report_capacity after || true' EXIT
           cargo llvm-cov clean
+          report_capacity before || true
           dbus-run-session -- bash .github/scripts/with-secret-service.sh cargo llvm-cov nextest --all-features --no-report
 
       - name: Rust coverage lcov (artifact)

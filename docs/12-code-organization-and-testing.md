@@ -1137,8 +1137,12 @@ fast for an idle client. Two rules follow:
   (HS2-EFZZE8). A separate **`coverage` job** collects Rust coverage once
   (`cargo llvm-cov nextest --no-report`), uploads an lcov artifact (a _separate_
   per-language summary, not one merged lcov), and **gates** on a conservative line
-  floor (`report --fail-under-lines`). A scheduled, creds-gated **`Live tier`**
-  workflow (`live.yml`, nightly + manual dispatch) runs the `#[ignore]` live
+  floor (`report --fail-under-lines`). The coverage job builds with debug line
+  tables, excludes workspace build outputs from its dependency cache, and reports
+  filesystem capacity around collection. The cache uses a fresh key so it cannot
+  restore earlier target archives (HS2-3SF6DQ).
+  A scheduled, creds-gated **`Live tier`** workflow (`live.yml`, nightly + manual
+  dispatch) runs the `#[ignore]` live
   codex/claude turns (`HOTSHEET_CODEX_LIVE`/`HOTSHEET_CLAUDE_LIVE`) only on a runner
   flagged `HOTSHEET_LIVE_RUNNER`, keeping the default tier fast. GitHub attachment
   live tests (`crates/hotsheet-extsync/src/github_live_tests.rs`: upload round trip and

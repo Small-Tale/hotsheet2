@@ -500,12 +500,12 @@ test('HS2-MM68CT names the MSVC linker after activating MSVC in every Windows jo
   assert.equal(workflow.split("Where-Object { $_.Source -like '*\\Git\\usr\\bin\\*' }").length - 1, count(point));
 });
 
-test('HS2-CTC6BA bounds the per-commit Rust caches and frees runner disk before restoring them', () => {
+test('HS2-CTC6BA and HS2-3SF6DQ bound Rust caches and free runner disk before restore', () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const job = (id, next) => ci.slice(ci.indexOf(`\n  ${id}:`), ci.indexOf(`\n  ${next}:`));
-  for (const [id, next] of [
-    ['check', 'coverage'],
-    ['coverage', 'browser-full'],
+  for (const [id, next, cacheKey] of [
+    ['check', 'coverage', 'check'],
+    ['coverage', 'browser-full', 'coverage-registry'],
   ]) {
     const body = job(id, next);
     const at = (needle) => {
@@ -515,7 +515,7 @@ test('HS2-CTC6BA bounds the per-commit Rust caches and frees runner disk before 
     };
     // An unbounded actions/cache of `target` reached 8 GB compressed and ran the runner out of disk.
     assert.doesNotMatch(body, /actions\/cache@/, `${id}: cache Rust artifacts only through rust-cache`);
-    assert.match(body, new RegExp(`uses: Swatinem/rust-cache@v2\\n\\s+with:\\n\\s+shared-key: ${id}\\n`));
+    assert.match(body, new RegExp(`uses: Swatinem/rust-cache@v2\\n\\s+with:\\n\\s+shared-key: ${cacheKey}\\n`));
     const free = at('- name: Free runner disk\n        run: bash .github/scripts/free-runner-disk.sh');
     assert.ok(free < at('- name: Install the pinned toolchain'), `${id}: free disk before any install`);
     assert.ok(
@@ -526,6 +526,9 @@ test('HS2-CTC6BA bounds the per-commit Rust caches and frees runner disk before 
     assert.ok(at('uses: Swatinem/rust-cache@v2') < report);
     assert.ok(report < at('- name: Install cargo-'), `${id}: report free disk before the build`);
   }
+  const coverage = job('coverage', 'browser-full');
+  assert.match(coverage, /shared-key: coverage-registry\n\s+cache-targets: false\n\s+cache-bin: false/);
+  assert.match(coverage, /CARGO_PROFILE_DEV_DEBUG: line-tables-only\n\s+CARGO_PROFILE_TEST_DEBUG: line-tables-only/);
   // Browser jobs keep their own small cache and never fall back to another job's key.
   assert.doesNotMatch(ci, /^\s+\$\{\{ runner\.os \}\}-cargo-$/m);
   assert.equal(ci.match(/restore-keys: \$\{\{ runner\.os \}\}-cargo-browser-\n/g)?.length, 2);
