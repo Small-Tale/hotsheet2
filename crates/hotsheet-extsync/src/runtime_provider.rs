@@ -17,6 +17,29 @@ pub fn open_runtime_provider(
     connection: &ProviderConnection,
     token: String,
 ) -> Result<Arc<RuntimeTicketProvider>, ProviderError> {
+    open(host, connection, token, RuntimeTicketProvider::open)
+}
+
+/// Open an approved first-party package against the server's shared supervisor.
+pub fn open_shared_runtime_provider(
+    host: Arc<PluginHost>,
+    connection: &ProviderConnection,
+    token: String,
+) -> Result<Arc<RuntimeTicketProvider>, ProviderError> {
+    open(host, connection, token, RuntimeTicketProvider::open_shared)
+}
+
+fn open(
+    host: Arc<PluginHost>,
+    connection: &ProviderConnection,
+    token: String,
+    configure: impl FnOnce(
+        Arc<PluginHost>,
+        String,
+        Arc<v1::TicketSourceConfigureRequest>,
+        hotsheet_ticketing::ProviderDescriptor,
+    ) -> Result<RuntimeTicketProvider, ProviderError>,
+) -> Result<Arc<RuntimeTicketProvider>, ProviderError> {
     if connection.disabled {
         return Err(ProviderError::Disabled {
             connection_id: connection.id.clone(),
@@ -24,8 +47,7 @@ pub fn open_runtime_provider(
     }
     let descriptor = crate::descriptor(connection)?;
     let configuration = Arc::new(configuration(connection, token));
-    RuntimeTicketProvider::open(host, connection.provider.clone(), configuration, descriptor)
-        .map(Arc::new)
+    configure(host, connection.provider.clone(), configuration, descriptor).map(Arc::new)
 }
 
 fn configuration(

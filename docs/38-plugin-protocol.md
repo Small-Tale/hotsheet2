@@ -252,7 +252,9 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
   - the capabilities;
   - the declared settings and secrets;
   - the provenance: first-party, or third-party (unsigned).
-- **First-party plugins.** Their digests are pinned at build time and need no prompt.
+- **Packaged first-party ticket sources.** The server selects an executable only
+  when its bytes match a machine approval. Discovering resources in the desktop
+  app or standalone install does not grant consent (HS2-2RZVFF).
 - **Signing.** Code signing for third-party plugins is a follow-up.
 - **Secrets.** Secrets stay in the OS keychain (`KeyRegistry`/`SecretStore`).
   - They are sent only inside protocol messages: `Configure`, or a per-call credential
@@ -263,6 +265,16 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
 - **No OS sandbox in v1.** A plugin runs with the user's privileges, like any program
   the user installs. The consent text says so. OS sandboxing (macOS sandbox profiles,
   Linux landlock/seccomp, Windows AppContainer) is a follow-up.
+
+The authenticated host management API lists code-bearing packages and their
+CLI-equivalent disclosure at `GET /plugins`. `POST /plugins/{id}/trust` takes
+the reviewed SHA-256 `digest` and returns a conflict if the bytes changed.
+`POST /plugins/{id}/verify` reports both-transport checks using isolated
+credential-free probes, and `POST /plugins/{id}/reset-circuit` clears an open
+circuit and its backoff. The `code_plugins_changed` event carries no plugin or
+configuration data. Local clients use the existing replay cursor and fetch
+the current list on receipt. The login’s host-access grant is rechecked for
+event delivery (HS2-2RZVFF).
 
 ## 38.8 Capability: `ticket_source`
 
@@ -589,8 +601,14 @@ and then `hotsheet-cli plugin verify <id>` using the CLI in the prefix. Installa
 uses the existing executable disclosure and approval. Configured CLI provider
 commands select the bundled executable only when its digest matches that approval.
 Without a matching approval or runnable package, they use the native provider.
-The standalone server applies the same approval to GitHub, GitLab, and Jira
-ticket-detail and collection reads and owns their plugin process for one request.
+The desktop and standalone server use the same approval and one server-lifetime
+supervisor for opted-in first-party provider reads and writes. A settings or
+credential change retires the old process before a new operation is admitted.
+Already admitted work is pinned to its original generation and any interrupted
+operation returns an error. The server stops its supervised processes on shutdown
+(HS2-2RZVFF). Installed GitHub collection reads fetch current upstream data
+on each request. Native GitHub providers retain their list cache and share the
+machine-wide rate-limit cooldown with installed providers.
 Checkout navigation totals and completion-day counts use the approved package
 when it advertises `summary`. Older packages use the native summary routine.
 Counts are source-wide, independent of the ticket-page filter, and omitted when
@@ -600,7 +618,8 @@ resolves the target and qualifies the returned links.
 GitHub App renewal and its selected-source rechecks happen in the host before that
 process receives the access token. Jira's configured pending-write outbox and
 authenticated GitHub webhook delivery use their native provider paths.
-General routing requires shared process lifecycle and connection replacement.
+The checkout-attached third-party read path still uses its own exact-revision
+admission and process ownership.
 
 `hotsheet-extsync` shrinks to the shared helpers the first-party source plugins use,
 or is folded into them. The policy test from HS2-WXBD02 then pins that host crates

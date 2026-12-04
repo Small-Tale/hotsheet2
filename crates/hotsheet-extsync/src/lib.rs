@@ -25,7 +25,7 @@ pub mod source_connect;
 pub use native_id::unqualified_native_id;
 mod installed_source;
 pub use installed_source::{InstalledSourceSettings, InstalledTicketSources, is_installed_source};
-pub use runtime_provider::open_runtime_provider;
+pub use runtime_provider::{open_runtime_provider, open_shared_runtime_provider};
 
 pub use github::{
     GitHubConfig, GitHubProvider, GitHubTransport, GitHubWebhook, HttpResponse,

@@ -135,9 +135,15 @@ pub(crate) fn event_visible(
     websocket: bool,
     event: &ChangeEvent,
 ) -> bool {
-    event.kind != PAIRING_REQUESTS_EVENT
-        || local
-        || session(state, headers, false, websocket).is_ok_and(|device| device.admin)
+    match event.kind.as_str() {
+        PAIRING_REQUESTS_EVENT => {
+            local || session(state, headers, false, websocket).is_ok_and(|device| device.admin)
+        }
+        crate::code_plugins::STATUS_EVENT => {
+            local || session(state, headers, false, websocket).is_ok_and(|device| device.local)
+        }
+        _ => true,
+    }
 }
 
 /// Drop the events this long-poll subscriber may not receive from one page (HS2-BZHMEV). The
@@ -149,15 +155,22 @@ pub(crate) fn retain_visible_events(
     local: bool,
     events: &mut Vec<ChangeEvent>,
 ) {
-    let Some(gated) = events
-        .iter()
-        .find(|event| event.kind == PAIRING_REQUESTS_EVENT)
-    else {
+    if local
+        || !events.iter().any(|event| {
+            matches!(
+                event.kind.as_str(),
+                PAIRING_REQUESTS_EVENT | crate::code_plugins::STATUS_EVENT
+            )
+        })
+    {
         return;
-    };
-    if !event_visible(state, headers, local, false, gated) {
-        events.retain(|event| event.kind != PAIRING_REQUESTS_EVENT);
     }
+    let device = session(state, headers, false, false).ok();
+    events.retain(|event| match event.kind.as_str() {
+        PAIRING_REQUESTS_EVENT => device.as_ref().is_some_and(|device| device.admin),
+        crate::code_plugins::STATUS_EVENT => device.as_ref().is_some_and(|device| device.local),
+        _ => true,
+    });
 }
 
 /// The session catalog's clock (HS2-4B0KSD), so transition tests can drive time; the wall clock

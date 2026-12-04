@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::AnswerStatus as _;
 
 use super::super::{
-    JIRA_EMAIL, SECRET, TOKEN, collection::install_unary_probe, read_synthetic_request,
+    JIRA_EMAIL, SECRET, TOKEN, collection::install_unary_probe, plugin_pid, read_synthetic_request,
     respond_with_status, serve_read, serve_request, stage_server, start_server,
 };
 use super::{UPLOAD_FILENAME, attachment_issue_for, copy::serve_destination};
@@ -136,6 +136,13 @@ fn hs2_w5zbnh_hosted_copy_and_move_select_approved_providers() {
         assert_eq!(store.list_tickets().unwrap().len(), index + 1);
 
         if mode == "installed" {
+            let previous = plugin_pid(&agent, &url, "jira");
+            fs::write(
+                installed.join("synthetic-revision"),
+                b"new approved destination bytes",
+            )
+            .unwrap();
+            trust.approve("jira", &installed).unwrap();
             fs::remove_dir_all(&jira_data).unwrap();
             let (status, copied) = post(
                 "copy",
@@ -148,6 +155,12 @@ fn hs2_w5zbnh_hosted_copy_and_move_select_approved_providers() {
             assert_eq!(status, 201, "installed destination: {copied}");
             assert_eq!(copied["source"]["native_id"], native_id);
             assert_eq!(copied["destination"]["native_id"], "DEST-44");
+            assert_eq!(copied["destination"]["connection_id"], DESTINATION);
+            assert_ne!(
+                plugin_pid(&agent, &url, "jira"),
+                previous,
+                "the native source uses the newly approved destination process"
+            );
             assert!(
                 jira_data.is_dir(),
                 "the installed destination negotiated independently of the native Git source"

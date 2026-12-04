@@ -512,5 +512,10 @@ fn first_party_provider(
         settings: Value::Object(settings),
         disabled: false,
     };
+    if matches!(kind, FirstPartySource::GitHub) {
+        let config =
+            crate::GitHubConfig::from_connection(&connection, token).map_err(provider_error)?;
+        return Ok(Arc::new(crate::GitHubProvider::for_ticket_source(config)));
+    }
     crate::live_provider(&connection, token).map_err(provider_error)
 }
