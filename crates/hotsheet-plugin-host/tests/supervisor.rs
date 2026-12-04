@@ -454,27 +454,42 @@ fn hs2_xy0vtn_untrusted_or_changed_plugins_do_not_start() {
 
 #[test]
 fn hs2_xy0vtn_handshake_failures_are_reported_and_count_as_crashes() {
-    let cases: [(&[&str], &[&str], &str); 3] = [
+    let cases: [(&[&str], &str, bool); 4] = [
+        (
+            &["--exit-after-hello"],
+            "failed its handshake: the plugin closed its output before the handshake",
+            false,
+        ),
         (
             &["--exit-before-hello"],
-            &["diagnostics"],
-            "failed its handshake",
+            "failed its handshake: it closed its input (",
+            true,
         ),
         (
             &["--capability", "notifier"],
-            &["diagnostics"],
-            "capabilities",
+            "failed its handshake: incompatible plugin: the plugin reported capabilities",
+            false,
         ),
-        (&["--hang-at-hello"], &["diagnostics"], "no answer within"),
+        (
+            &["--hang-at-hello"],
+            "failed its handshake: no answer within 500 ms",
+            false,
+        ),
     ];
-    for (args, capabilities, expected) in cases {
+    for (args, expected, enlarge_hello) in cases {
         let f = fixture();
-        let dir = write_plugin(&f.plugins, ID, args, capabilities);
         let mut config = config(&f);
-        config.handshake_timeout = Duration::from_millis(500);
-        let host = PluginHost::new(config);
-        host.register(&dir).expect("register");
-        host.trust_store().approve(ID, &dir).expect("approve");
+        if args == ["--hang-at-hello"] {
+            config.handshake_timeout = Duration::from_millis(500);
+        }
+        config.backoff_initial = Duration::from_secs(60);
+        config.backoff_max = config.backoff_initial;
+        if enlarge_hello {
+            // HS2-YV7Q0E: the child never reads stdin. The valid hello exceeds the pipe
+            // buffer, so the host cannot finish writing before the child closes its input.
+            config.host_name = "x".repeat(2 << 20);
+        }
+        let host = host_with(&f, config, args);
         let error = echo(&host, "x").expect_err("handshake fails");
         assert_eq!(error.code, code::UNAVAILABLE);
         assert!(
@@ -482,14 +497,25 @@ fn hs2_xy0vtn_handshake_failures_are_reported_and_count_as_crashes() {
             "{args:?}: {}",
             error.message
         );
-        assert!(
-            matches!(
-                host.status(ID),
-                Some(PluginStatus::BackingOff { .. }) | Some(PluginStatus::Stopped)
-            ),
-            "{:?}",
-            host.status(ID)
-        );
+        #[cfg(unix)]
+        if enlarge_hello {
+            let broken_pipe = std::io::Error::from_raw_os_error(libc::EPIPE).to_string();
+            assert!(error.message.contains(&broken_pipe), "{}", error.message);
+        }
+        match host.status(ID) {
+            Some(PluginStatus::BackingOff {
+                retry_in,
+                last_error,
+            }) => {
+                assert!(retry_in > Duration::ZERO, "{args:?}");
+                assert_eq!(last_error, error.message, "{args:?}");
+            }
+            other => panic!("{args:?}: expected recorded handshake backoff, got {other:?}"),
+        }
+        let retry = echo(&host, "too soon").expect_err("failed handshake backs off");
+        assert_eq!(retry.code, code::UNAVAILABLE, "{args:?}");
+        assert!(retry.retry_after_seconds.is_some_and(|seconds| seconds > 0));
+        assert!(retry.message.contains(&error.message), "{}", retry.message);
     }
 }
 
