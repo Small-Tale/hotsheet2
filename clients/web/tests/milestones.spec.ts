@@ -231,8 +231,12 @@ test('refreshes an open milestone when a direct run gate becomes red and clears 
     ] as const) {
       await page.setViewportSize({ width, height });
       if (width === 390) await card.click();
-      await expect(risk).toBeVisible();
-      await risk.scrollIntoViewIfNeeded();
+      // Resizing can replace the inspector while Playwright waits for the old row to settle (HS2-Z89CG3).
+      await expect(async () => {
+        await expect(risk).toBeVisible({ timeout: 1_000 });
+        await risk.scrollIntoViewIfNeeded({ timeout: 1_000 });
+        await expect(risk).toBeInViewport({ ratio: 1, timeout: 1_000 });
+      }).toPass({ timeout: 5_000 });
       await page.screenshot({ path: testInfo.outputPath(`milestone-red-gate-${label}.png`), animations: 'disabled' });
     }
 
