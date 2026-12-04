@@ -20,13 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install the pinned toolchain
         run: rustup show
 
       - name: Cache cargo + target
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
@@ -37,7 +37,7 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-browser-
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -81,7 +81,7 @@ jobs:
     name: fmt · clippy · test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # HS2-CTC6BA: an unbounded cargo + target cache (8 GB compressed) ran the runner out of disk
       # during extraction. Free unused preinstalled toolchains and log free space first.
@@ -135,7 +135,7 @@ jobs:
       # Node side: the migrator + the cross-language conformance test (docs/12 §12.7).
       # Node version is pinned in .nvmrc so CI matches local dev.
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -243,7 +243,7 @@ jobs:
 
       - name: Upload CI test outcome reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: gate-timing-reports
           path: target/ci-timings/
@@ -277,7 +277,7 @@ jobs:
 
       - name: Upload migrator coverage (lcov)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: migrator-coverage-lcov
           path: migrator/coverage/lcov.info
@@ -291,7 +291,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install the pinned toolchain and the Windows GNU standard library
         run: |
@@ -305,9 +305,10 @@ jobs:
           workspaces: '. -> target/windows-cfg-check'
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
 
       - name: Clippy the Windows cfg branches
         run: node scripts/windows-cfg-check.mjs
@@ -319,7 +320,7 @@ jobs:
     name: coverage (Rust, gated)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # HS2-CTC6BA: see the check job; this job's unbounded cache was 7.6 GB compressed.
       - name: Free runner disk
@@ -380,7 +381,7 @@ jobs:
       - name: Upload lcov
         # Upload before the gate so the artifact exists even when the threshold fails.
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: rust-coverage-lcov
           path: lcov.info
@@ -409,7 +410,7 @@ jobs:
         # HS2-BQ86NN: the heaviest four-way shard used 33.5 of its 35 minutes even when green.
         shard: [1, 2, 3, 4, 5]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Configure a git identity (tests create + commit git stores)
         run: |
@@ -420,7 +421,7 @@ jobs:
         run: rustup show
 
       - name: Cache cargo + target
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
@@ -443,7 +444,7 @@ jobs:
         run: cargo build -p hotsheet-cli -p hotsheet-server --bins --features hotsheet-aitools/test-permission-vault
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -461,7 +462,7 @@ jobs:
       # The suite launches only Chromium and WebKit: the Firefox PTY profiler is opt-in and skips
       # at file level unless HOTSHEET_FIREFOX_PTY_PROFILE=1.
       - name: Cache the Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}-chromium-webkit
@@ -513,7 +514,7 @@ jobs:
 
       - name: Upload the shard's blob report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: playwright-blob-${{ matrix.shard }}
           path: clients/web/blob-report
@@ -522,7 +523,7 @@ jobs:
 
       - name: Upload the shard's incremental progress
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: playwright-progress-${{ matrix.shard }}
           path: ${{ runner.temp }}/playwright-progress-${{ matrix.shard }}.jsonl
@@ -536,10 +537,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -550,7 +551,7 @@ jobs:
         run: npm ci
 
       - name: Download the shard blob reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           pattern: playwright-blob-*
           path: clients/web/all-blob-reports
@@ -579,14 +580,14 @@ jobs:
 
       - name: Upload CI browser timing report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: browser-timing-report
           path: clients/web/playwright-report.json
           retention-days: 14
 
       - name: Upload the merged HTML report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: playwright-report-full
           path: clients/web/playwright-report

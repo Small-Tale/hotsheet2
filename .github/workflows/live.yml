@@ -24,7 +24,7 @@ jobs:
     name: live tests (codex / claude, creds-gated)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Configure a git identity
         run: |
