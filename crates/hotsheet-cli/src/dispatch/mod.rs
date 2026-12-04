@@ -14,6 +14,7 @@ pub(crate) mod groups;
 mod job_ci_rest;
 mod job_github;
 mod job_gitlab;
+mod job_ticket;
 pub(crate) mod jobs;
 pub(crate) mod managed_completion;
 pub(crate) mod milestones;

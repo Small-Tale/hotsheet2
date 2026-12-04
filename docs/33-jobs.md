@@ -329,7 +329,17 @@ default does not declare it.
 **Commands.** `hotsheet-cli job watch ci --commit <sha>` starts or finds the
 watch and makes sure the monitor runs; repeating it changes nothing. `--repo`
 defaults to the checkout's `origin` remote. `--ticket <connection_id>:<native_id>`
-links the waiting ticket. `--rewatch` watches again after a `red` or `cancelled`
+links the waiting ticket. Without `--ticket`, the CLI queries the registered
+checkout's linked Git source indexes for Started tickets in `final_testing`
+whose latest valid `CI gate commit: <full sha>` note marker names the watched
+commit (HS2-YRGD70). Exactly one match supplies the qualified ticket link for a
+new watch. Zero matches leave it unlinked. Multiple matches return a null `job`
+and next steps without creating a watch; the JSON `ticket_candidates` array lists
+matching connection ids, ticket ULIDs and slugs so the caller can choose explicitly.
+Non-Git sources are not searched. Source
+identity or index errors are reported rather than silently selecting a partial
+match. An explicit `--ticket` bypasses discovery; repeated calls preserve an
+existing watch's original link. `--rewatch` watches again after a `red` or `cancelled`
 verdict in a new Job that is linked to the old one and ignores the run already
 judged, so a pushed fix or a re-run can turn the gate green; without it, a
 retained verdict is returned unchanged. `job watch gate --commit <sha>` prints the

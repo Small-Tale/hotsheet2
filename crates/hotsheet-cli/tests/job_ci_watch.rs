@@ -380,6 +380,104 @@ fn a_commit_is_watched_to_a_green_gate_through_the_real_http_client() {
     assert_eq!(after["gate"]["state"], json!("green"));
 }
 
+fn waiting_tickets(fx: &Fixture, count: usize) -> (tempfile::TempDir, Vec<String>) {
+    use hotsheet_model::{NoteKind, StartedPhase, Timestamp, Ulid};
+    use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata, ops};
+    let root = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(root.path().join("store"), &StoreMetadata::new("HS")).unwrap();
+    let checkout =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(fx.home.path().join("checkouts.json"))
+            .register(
+                fx.checkout.path(),
+                None,
+                None,
+                vec![store.root().to_owned()],
+            )
+            .unwrap();
+    let mut ids = Vec::new();
+    for _ in 0..count {
+        let now = Timestamp::from_datetime(time::OffsetDateTime::now_utc());
+        let mut ticket = ops::create(
+            &store,
+            Ulid::new(),
+            "HS",
+            now.clone(),
+            NewTicket {
+                title: "Synthetic waiting ticket".into(),
+                ..NewTicket::default()
+            },
+        )
+        .unwrap();
+        ticket.status = hotsheet_model::Status::Started;
+        ticket.started_phase = Some(StartedPhase::FinalTesting);
+        store.write_ticket(&ticket).unwrap();
+        ops::add_note(
+            &store,
+            &ticket.id,
+            Ulid::new(),
+            now,
+            NoteKind::Regular,
+            format!("CI gate commit: {SHA}"),
+        )
+        .unwrap();
+        ids.push(format!(
+            "{}:{}",
+            checkout.sources[0].connection_id, ticket.id
+        ));
+    }
+    (root, ids)
+}
+
+#[test]
+fn hs2_yrgd70_real_cli_links_the_unique_waiter_and_preserves_the_watch() {
+    let fx = Fixture::new();
+    fx.provider.run("in_progress", None);
+    fx.provider
+        .serve(JOBS, json!({"total_count": 0, "jobs": []}));
+    let (_root, ids) = waiting_tickets(&fx, 1);
+    let watch = fx.watch(&[]);
+    let candidate = &watch["ticket_candidates"][0];
+    assert_eq!(
+        format!(
+            "{}:{}",
+            candidate["connection_id"].as_str().unwrap(),
+            candidate["native_id"].as_str().unwrap()
+        ),
+        ids[0]
+    );
+    assert_eq!(watch["job"]["ticket"]["native_id"], candidate["native_id"]);
+    let again = fx.watch(&[]);
+    assert_eq!(watch["job"]["id"], again["job"]["id"]);
+    assert_eq!(watch["job"]["ticket"], again["job"]["ticket"]);
+    std::fs::write(fx.home.path().join("checkouts.json"), "invalid").unwrap();
+    let retained = fx.watch(&[]);
+    assert_eq!(retained["job"]["id"], watch["job"]["id"]);
+    assert_eq!(retained["job"]["ticket"], watch["job"]["ticket"]);
+    fx.provider.run("completed", Some("success"));
+    assert_eq!(fx.gate(&["--wait-seconds", "30"])["state"], "green");
+}
+
+#[test]
+fn hs2_yrgd70_real_cli_lists_ambiguity_and_explicit_ticket_bypasses_discovery() {
+    let fx = Fixture::new();
+    let (_root, ids) = waiting_tickets(&fx, 2);
+    let watch = fx.watch(&[]);
+    assert!(watch["job"].is_null());
+    assert_eq!(watch["ticket_candidates"].as_array().unwrap().len(), 2);
+    assert!(watch["next_step"].as_str().unwrap().contains("--ticket"));
+    assert!(!fx.home.path().join("jobs").exists());
+    let explicit = fx.watch(&["--ticket", &ids[1]]);
+    assert_eq!(
+        explicit["job"]["ticket"]["native_id"],
+        ids[1].split_once(':').unwrap().1
+    );
+    assert_eq!(explicit["ticket_candidates"], json!([]));
+    // Discovery is unnecessary with an explicit qualified id, even if the registry breaks.
+    std::fs::write(fx.home.path().join("checkouts.json"), "invalid").unwrap();
+    let explicit_again = fx.watch(&["--ticket", &ids[1]]);
+    assert_eq!(explicit_again["job"]["id"], explicit["job"]["id"]);
+}
+
 #[test]
 fn hs2_x9detr_a_configured_jenkins_monitor_reads_the_bounded_history_over_http() {
     let credentials = base64::engine::general_purpose::STANDARD.encode(format!("ci-bot:{TOKEN}"));
