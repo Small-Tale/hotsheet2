@@ -382,6 +382,7 @@ import {
 import { followUpLinkAvailability } from '../ticket-follow-up-link';
 import { projectTicketGroupName } from '../ticket-group-state';
 import { clusterTicketsByGroup, ticketGroupValue } from '../ticket-groups';
+import { linkedTicketJobs, ticketJobIndicator, ticketJobsState } from '../ticket-jobs';
 import { parseTicketLinkReference, resolveTicketLink, type TicketLinkMatch } from '../ticket-link-resolution';
 import { milestoneAssignmentChoices, ticketMilestoneFields } from '../ticket-milestone-fields';
 import { waitForTicketMotionSettled } from '../ticket-motion';
@@ -4339,6 +4340,13 @@ export async function startHotSheetWebClient() {
     const value = ticketGroupValue(ticket);
     return value === undefined ? undefined : projectTicketGroupName(project()?.id, value);
   };
+  const jobs = createProjectJobs();
+  const jobsClock = signal(0);
+  const ticketJobs = (projectId: string, ticket: WireTicketRow) => {
+    void jobsClock.value;
+    const state = ticketJobsState(jobs.resources.value[projectId]?.state.value, ticket);
+    return state ? { projectId, state, now: serverClocks.now(projectId) } : undefined;
+  };
   const row = (ticket: WireTicketRow): TicketRowProps => ({
     slug: ticket.slug,
     title: ticket.title,
@@ -4367,6 +4375,7 @@ export async function startHotSheetWebClient() {
     ),
     busy: isTicketActivelyWorkedOn(ticket),
     claimEta: claimEtaPresentation(ticket, claimEtaClock.value),
+    jobs: ticketJobIndicator(linkedTicketJobs(jobs.resources.value[project()?.id ?? '']?.state.value, ticket)),
     phaseEstimate: phaseEstimatePresentation(ticket, claimEtaClock.value),
     agentName: claimHolderName(ticket),
     remoteClaim: ticket.claim_origin === 'remote',
@@ -5371,16 +5380,16 @@ export async function startHotSheetWebClient() {
   );
   const hostGaugesShown = signal(false);
   const pageVisible = signal(document.visibilityState !== 'hidden');
-  const jobs = createProjectJobs();
-  const jobsClock = signal(0);
   const jobsClockTimer = createTurnClock(
     () =>
       pageVisible.value &&
-      (viewMode.value === 'list' || viewMode.value === 'board') &&
-      Boolean(
-        jobs.resources.value[selectedProjectId.value]?.state.value.page?.jobs.some(
-          (job) => job.eta && job.liveness !== 'finished',
-        ),
+      (viewMode.value === 'list' ||
+        viewMode.value === 'board' ||
+        Boolean(selectedTicket.value) ||
+        readerOpen.value ||
+        linkedReaderStack.value.length > 0) &&
+      [selectedProjectId.value, ...linkedReaderStack.value.map((frame) => frame.projectId)].some((id) =>
+        jobs.resources.value[id]?.state.value.page?.jobs.some((job) => job.eta && job.liveness !== 'finished'),
       ),
     () => {
       jobsClock.value++;
@@ -7172,6 +7181,7 @@ export async function startHotSheetWebClient() {
       inspectorTab,
       milestoneFields,
       liveClaimNotice,
+      ticketJobs,
       advisoryClaimNotice,
       newNoteDraft,
       noteDraft,
@@ -7226,6 +7236,7 @@ export async function startHotSheetWebClient() {
     fieldConflictResolution,
     linkedReaderStack,
     liveClaimNotice,
+    ticketJobs,
     advisoryClaimNotice,
     newNoteDraft,
     notes,

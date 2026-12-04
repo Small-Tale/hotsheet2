@@ -656,7 +656,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
   const examples: [string, number][] = [
     ['status-badge', 1],
     ['provider-icon', 2],
-    ['ticket-row', 2],
+    ['ticket-row', 3],
     ['ticket-list', 4],
     ['ticket-board', 3],
     ['ticket-board-column', 1],

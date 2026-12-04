@@ -1,7 +1,7 @@
 import { delegate } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { JOB_ACTIONS } from '../interaction-attrs/jobs';
+import { JOB_ACTIONS, TICKET_JOBS_LINK_ACTION } from '../interaction-attrs/jobs';
 import { jobUrl } from '../job-presentation';
 import type { JobsResource } from '../jobs-resource';
 import { openExternal } from '../open-external';
@@ -12,6 +12,22 @@ export function wireJobs(
   showFailure?: (message: string) => void,
 ) {
   const scope = createScope();
+  // HS2-4VK4BN: the fixed header links into its own existing scroll pane, including a modal reader.
+  scope.add(
+    delegate<HTMLElement>(root, 'click', TICKET_JOBS_LINK_ACTION.selector, (_event, target) => {
+      const key = target.dataset.ticketJobsLink;
+      if (!key) return;
+      for (let parent = target.parentElement; parent && root.contains(parent); parent = parent.parentElement) {
+        const region = Array.from(parent.querySelectorAll<HTMLElement>('[data-ticket-linked-jobs]')).find(
+          (item) => item.dataset.ticketLinkedJobs === key,
+        );
+        if (!region) continue;
+        region.scrollIntoView({ block: 'start' });
+        region.querySelector<HTMLButtonElement>('[data-action="toggle-job"]')?.focus({ preventScroll: true });
+        return;
+      }
+    }),
+  );
   for (const [name, action] of Object.entries(JOB_ACTIONS)) {
     scope.add(
       delegate<HTMLElement>(root, 'click', action.selector, (_event, target) => {

@@ -12367,6 +12367,69 @@
         "avoidWhen": ["Rendering a selectable ticket."],
         "documentation": "../../docs/ux-components.md"
       }
+    },
+    {
+      "id": "ticket-job-indicator",
+      "name": "TicketJobIndicator",
+      "kind": "component",
+      "purpose": "Read-only linked Job count on a ticket summary (HS2-4VK4BN).",
+      "source": "src/components/ticket-job-indicator.tsx",
+      "publicExports": [
+        {
+          "name": "TicketJobIndicator"
+        }
+      ],
+      "sourceLinks": ["src/components/ticket-job-indicator.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "component",
+          "behaviors": ["compact-inline-metadata"]
+        },
+        "layout": {
+          "roles": ["structure"],
+          "geometry": {
+            "margin": "parent",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": ["Name all linked Jobs and keep this indicator non-interactive."]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ticket-job-indicator.tsx",
+        "composition": "src/components/ticket-job-indicator.tsx"
+      },
+      "selection": {
+        "useWhen": ["A ticket has Jobs linked by its qualified provider identity."],
+        "avoidWhen": ["Offering a Job action."],
+        "documentation": "../../docs/ux-components.md"
+      }
     }
   ]
 }

@@ -508,6 +508,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/host-cpu-feed.ts    #   Live CPU long poll (GET /host-health/cpu?after=) with bounded failure backoff for visible Stats, Systems, and sidebar readings
     src/host-hardware-feed.ts #   Selected-host disk, network, and GPU frame contract (GET /host-health/hardware?after=)
     src/host-hardware-readings.ts # Hardware rate formatting and compact/expanded sidebar data projection
+    src/ticket-jobs.ts       # HS2-4VK4BN qualified hosting-ticket Job projection and compact indicator selection
     src/jobs-resource.ts     # HS2-JR20NM coalesced hosting Job snapshots, expanded bounded feeds, epoch/disposal guards and cancel/dismiss actions; no polling
     src/project-jobs.ts      # Browser-project resources keep equal native checkout ids on different hosts isolated
     src/job-presentation.ts  # Pure Job status/progress/ETA, HTTP(S) action URL and hierarchical step labels

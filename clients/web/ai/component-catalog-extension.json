@@ -3816,6 +3816,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "ticket-job-indicator",
+      "name": "TicketJobIndicator",
+      "kind": "component",
+      "purpose": "Read-only linked Job count on a ticket summary (HS2-4VK4BN).",
+      "useWhen": [
+        "A ticket has Jobs linked by its qualified provider identity."
+      ],
+      "avoidWhen": [
+        "Offering a Job action."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/ticket-job-indicator.tsx",
+      "geometry": {
+        "margin": "parent",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "ticket-link-choice-dialog",
       "name": "TicketLinkChoiceDialog",
       "kind": "component",

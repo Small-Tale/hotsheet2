@@ -8,6 +8,7 @@ import { ContentItem } from '@kerfjs/ui/content-item';
 import { foregroundColorVar, pct, rem } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
+import { ProgressRing } from '@kerfjs/ui/progress-ring';
 import { Row } from '@kerfjs/ui/row';
 import { Skeleton } from '@kerfjs/ui/skeleton';
 import { StateBanner } from '@kerfjs/ui/state-banner';
@@ -37,17 +38,21 @@ import type { AttachmentReferenceContext } from '../attachment-references';
 import { type FeatureId, featureOn } from '../feature-areas';
 import type { InlineFeedbackReply } from '../feedback-replies';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
+import { TICKET_JOBS_LINK_ACTION } from '../interaction-attrs/jobs';
+import { jobPresentation } from '../job-presentation';
 import { ticketCloseReasonLabel } from '../ticket-close';
 import { ticketDisplayNumber } from '../ticket-display-number';
 import { ticketFieldConflictPlacement } from '../ticket-field-conflict-placement';
 import type { TicketFieldConflict as TicketFieldConflictState } from '../ticket-field-reconciliation';
 import type { FollowUpLinkAvailability } from '../ticket-follow-up-link';
+import { ticketJobIndicator } from '../ticket-jobs';
 import type { TicketMilestoneFields } from '../ticket-milestone-fields';
 import { isTicketTitleExpanded } from '../ticket-title-disclosure';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
 import { LiveClaimNotice, type LiveClaimNoticeProps } from './active-claim';
 import { AdvisoryClaimNotice, type AdvisoryClaimNoticeProps } from './advisory-claim-notice';
 import { ConfidenceBadge } from './confidence-badge';
+import { JobsList, type JobsListProps } from './jobs-list';
 import type { MarkdownEditorMode } from './markdown-editor';
 import type { NoteCardProps } from './note-card';
 import { inspectorToggle, SidebarPane, type SidebarPanelParts } from './sidebar-panel';
@@ -109,6 +114,7 @@ export interface TicketInspectorProps {
   latestConfidence?: number;
   /** A live claim lease: who is actively working on the ticket and its ETA progress (HS2-QKNQXC). */
   liveClaim?: LiveClaimNoticeProps;
+  jobs?: JobsListProps;
   advisoryClaim?: AdvisoryClaimNoticeProps;
   /** Recent Jira write-behind states for this ticket, including confirmed history. */
   pendingOperations?: readonly ProviderOutboxOperation[];
@@ -230,6 +236,7 @@ export function ticketInspectorPanel({
   closeReason,
   latestConfidence,
   liveClaim,
+  jobs,
   advisoryClaim,
   pendingOperations = [],
   duplicateTarget,
@@ -273,6 +280,9 @@ export function ticketInspectorPanel({
   contentLoading = false,
 }: TicketInspectorProps): SidebarPanelParts {
   const activeTab = shownInspectorTab(requestedTab);
+  const jobIndicator = ticketJobIndicator(jobs?.state.page?.jobs ?? []);
+  const jobView = jobIndicator && jobPresentation(jobIndicator.leading, jobs?.now ?? 0);
+  const jobsTarget = jobs && `${jobs.projectId}:${slug}:${presentation}`;
   // HS2-3TSEAX: the card sits beneath the field it resolves so it never shifts the clicked control.
   const conflictPlacement = fieldConflict
     ? ticketFieldConflictPlacement(fieldConflict.key, { infoShown: activeTab === 'info' && !contentLoading })
@@ -443,6 +453,27 @@ export function ticketInspectorPanel({
         </div>
       )}
       {liveClaim && <LiveClaimNotice {...liveClaim} />}
+      {jobIndicator && jobView && (
+        <Button
+          size="compact"
+          emphasis="plain"
+          fill
+          action={TICKET_JOBS_LINK_ACTION.value}
+          ariaLabel={`Show ${jobIndicator.count === 1 ? 'Job' : 'Jobs'} for ${slug}`}
+          title={jobIndicator.label}
+          rootAttributes={{ 'data-ticket-jobs-link': jobsTarget }}
+          icon={<ProgressRing size="small" label={jobIndicator.label} value={jobView.value} tone={jobView.tone} />}
+        >
+          {[
+            `${jobIndicator.count} ${jobIndicator.count === 1 ? 'Job' : 'Jobs'}`,
+            jobView.status,
+            jobView.percent,
+            jobView.eta,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </Button>
+      )}
       {advisoryClaim && (
         <div class="ticket-inspector__notice">
           <AdvisoryClaimNotice {...advisoryClaim} />
@@ -541,6 +572,11 @@ export function ticketInspectorPanel({
   );
   const content = (
     <div class="ticket-inspector__body" data-component="ticket-inspector-body" {...identity} {...loadingAttributes}>
+      {jobs && (
+        <div data-ticket-linked-jobs={jobsTarget}>
+          <JobsList {...jobs} />
+        </div>
+      )}
       {activeTab === 'info' && pendingOperations.length > 0 && (
         <ContentItem appearance="warning" ariaLabel="Jira Sync Status" className="ticket-inspector__outbox">
           <List gap="xs">

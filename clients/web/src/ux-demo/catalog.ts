@@ -126,6 +126,7 @@ export const demoCatalog: DemoCategory[] = [
           cataloged('ticket-list', ['ticket-row', 'ticket-page-more', 'jobs-list']),
           cataloged('jobs-list', ['job-summary']),
           cataloged('job-summary', ['summary-row', 'progress-ring', 'progress-bar', 'button']),
+          cataloged('ticket-job-indicator', ['badge']),
           cataloged('ticket-group', ['list-header', 'ticket-row']),
           cataloged('ticket-page-more'),
           cataloged('ticket-row', ['status-badge', 'confidence-badge', 'tag-chip', 'loading-spinner']),

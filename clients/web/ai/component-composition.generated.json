@@ -11565,6 +11565,74 @@
       }
     },
     {
+      "key": "hotsheet-web:ticket-job-indicator",
+      "package": "hotsheet-web",
+      "id": "ticket-job-indicator",
+      "name": "TicketJobIndicator",
+      "kind": "component",
+      "purpose": "Read-only linked Job count on a ticket summary (HS2-4VK4BN).",
+      "publicExports": [
+        {
+          "name": "TicketJobIndicator"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/ticket-job-indicator.tsx"
+      ],
+      "source": "src/components/ticket-job-indicator.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "component",
+        "behaviors": [
+          "compact-inline-metadata"
+        ]
+      },
+      "layout": {
+        "roles": [
+          "structure"
+        ],
+        "geometry": {
+          "margin": "parent",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Name all linked Jobs and keep this indicator non-interactive."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/ticket-job-indicator.tsx",
+        "composition": "src/components/ticket-job-indicator.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:ticket-link-choice-dialog",
       "package": "hotsheet-web",
       "id": "ticket-link-choice-dialog",

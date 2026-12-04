@@ -13,6 +13,7 @@ import { featureOn } from '../feature-areas';
 import { SEARCH_AND_COMPOSER_ACTIONS } from '../interaction-attrs/search-and-composer';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { ticketDisplayNumber } from '../ticket-display-number';
+import type { TicketJobIndicatorPresentation } from '../ticket-jobs';
 import { ActiveClaimIndicator, ClaimEta } from './active-claim';
 import {
   categoryAbbreviation,
@@ -25,6 +26,7 @@ import { PhaseEstimate } from './phase-estimate';
 import { priorityPresentation, type TicketPriority } from './priority-presentation';
 import { BlockedBadge, StatusBadge, type TicketStatus } from './status-badge';
 import { TagChip } from './tag-chip';
+import { TicketJobIndicator } from './ticket-job-indicator';
 import { TicketSourceIcon, type TicketSourceIdentity } from './ticket-source-icon';
 
 export type { TicketPriority } from './priority-presentation';
@@ -79,6 +81,7 @@ export interface TicketRowProps {
   claimEta?: ClaimEtaPresentation;
   /** Estimated time left in the current testing phase, beside the phase chip (HS2-YDGM04). */
   phaseEstimate?: PhaseEstimatePresentation;
+  jobs?: TicketJobIndicatorPresentation;
   updatedLabel?: string;
   /**
    * Derived AI completion confidence (0-100) of a completed/verified ticket (HS2-A0Q6G6).
@@ -366,6 +369,7 @@ export function TicketRow(raw: TicketRowProps) {
                 provisional={props.claimStanding === 'provisional'}
               />
             )}
+            {props.jobs && <TicketJobIndicator indicator={props.jobs} />}
             {needsReview && (
               <span class="ticket-list-row__feedback" role="img" aria-label="Needs review" title="Needs review">
                 <Badge tone="warning" appearance="outline" size="compact" ariaHidden>

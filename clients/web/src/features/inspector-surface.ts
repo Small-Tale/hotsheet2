@@ -23,6 +23,7 @@ import {
 import type { AttachmentReferenceContext } from '../attachment-references';
 import type { LiveClaimNoticeProps } from '../components/active-claim';
 import type { AdvisoryClaimNoticeProps } from '../components/advisory-claim-notice';
+import type { JobsListProps } from '../components/jobs-list';
 import { type MarkdownEditorMode } from '../components/markdown-editor';
 import type { NotWorkingSurface } from '../components/reader-overlay-surfaces';
 import { type TicketStatus } from '../components/status-badge';
@@ -90,6 +91,7 @@ export interface InspectorSurfaceDependencies {
     capabilities?: Capabilities,
   ) => TicketMilestoneFields;
   liveClaimNotice: (ticket: WireTicketRow) => LiveClaimNoticeProps | undefined;
+  ticketJobs?: (projectId: string, ticket: WireTicketRow) => JobsListProps | undefined;
   advisoryClaimNotice: (ticket: WireTicketRow) => AdvisoryClaimNoticeProps | undefined;
   newNoteDraft: Signal<string>;
   noteDraft: Signal<string>;
@@ -172,6 +174,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
     inspectorTab,
     milestoneFields,
     liveClaimNotice,
+    ticketJobs,
     advisoryClaimNotice,
     newNoteDraft,
     noteDraft,
@@ -247,6 +250,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
       source,
       title: ticket.title,
       liveClaim: liveClaimNotice(ticket),
+      jobs: ticketJobs?.(current.id, ticket),
       advisoryClaim: advisoryClaimNotice(ticket),
       pendingOperations: pendingOperationsFor(ticket),
       titleEditing: titleEditingSurface.value === 'inspector',
@@ -334,6 +338,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
       source: defaultProviders.value[current.id]?.sources.find((source) => source.connectionId === row.connection_id),
       title: row.title,
       liveClaim: liveClaimNotice(row),
+      jobs: ticketJobs?.(current.id, row),
       canUpdate,
       canAddNotes: capabilities?.notes ?? true,
       status: status(row.status),

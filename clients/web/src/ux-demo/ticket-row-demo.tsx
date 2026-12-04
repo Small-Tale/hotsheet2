@@ -14,9 +14,11 @@ import type { TicketStatus } from '../components/status-badge';
 import { type TicketPriority, TicketRow } from '../components/ticket-row';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { aiCreatorLabel } from '../ticket-creator';
+import { ticketJobIndicator } from '../ticket-jobs';
 import { DemoEvent } from './components/demo-event';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
+import { demoJob } from './jobs-fixtures';
 import { syncSettingsControls } from './settings-controls';
 
 /** Claim ETA states the demo exposes (HS2-XQMDQB). */
@@ -201,6 +203,17 @@ export function TicketRowDemo() {
             aiCreatorLabel: aiCreatorLabel(TICKET_ROW_CREATOR[ticketRowSettings.creator.value]),
           })}
         </div>
+      </CatalogExample>
+      <CatalogExample label="Linked Jobs" viewport={{ width: 'full' }}>
+        <TicketRow
+          slug="HS2-JOBDEMO"
+          title="Synthetic linked Job ticket"
+          status="started"
+          priority="default"
+          category="task"
+          tags={[]}
+          jobs={ticketJobIndicator([demoJob()])}
+        />
       </CatalogExample>
       {/* The shared row shell's danger presentation (HS2-1FH8BG): a danger rail and a selection wiggle
           around CorruptTicketRow's diagnostic content; Selected drives both rows. */}
