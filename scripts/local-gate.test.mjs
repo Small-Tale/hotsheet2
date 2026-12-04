@@ -32,6 +32,8 @@ import {
   exportedComponents,
   forwardedDataComponentProps,
   jsxPropLiterals,
+  LIFECYCLE_BINDINGS,
+  markedTitles,
   ownHooks,
   routeHooks,
   specimenInventoryTitles,
@@ -2872,4 +2874,58 @@ test('HS2-FXY4M2 CI First caps browser files after the floor and names the defer
     }),
     'Browser cases (HS2-FXY4M2): 0 changed-spec, 1 changed-module and 2 budgeted case(s) planned in 10ms of the 0ms left after the floor; 1 kept over budget by 10ms:\n  tests/x.spec.ts --grep one; 0 deferred to CI',
   );
+});
+
+test('HS2-5XX64Y a hookless startup change selects the provider cases bound to it', () => {
+  const sources = new Map([
+    [web('src/features/project-lifecycle.ts'), 'export const reveal = () => undefined;\n'],
+    [web('src/app/runtime.tsx'), "import { reveal } from '../features/project-lifecycle';\n"],
+  ]);
+  const specs = new Map([
+    [
+      web('tests/providers.spec.ts'),
+      [
+        "test('keeps the selection while it opens (HS2-CN0CS7, HS2-A3J61P)', async () => {});",
+        'test(',
+        "  'a wrapped startup title (HS2-CN0CS7)',",
+        '  async () => {},',
+        ');',
+        "test('an unrelated case', async () => {});",
+      ].join('\n'),
+    ],
+  ]);
+  for (const path of ['src/features/project-lifecycle.ts', 'src/app/runtime.tsx']) {
+    const index = exerciseIndex([web(path)], { sources, specs });
+    assert.deepEqual(index.providerTitles, [
+      'a wrapped startup title (HS2-CN0CS7)',
+      'keeps the selection while it opens (HS2-CN0CS7, HS2-A3J61P)',
+    ]);
+    assert.equal(index.providerWhole, false);
+    assert.ok(index.reasons.some((reason) => reason.startsWith('HS2-5XX64Y')));
+  }
+  // An unbound hookless module still selects nothing.
+  assert.deepEqual(exerciseIndex([web('src/other.ts')], { sources, specs }).providerTitles, []);
+  // A marker that no longer resolves runs the whole spec rather than nothing.
+  const renamed = new Map([[web('tests/providers.spec.ts'), "test('an unrelated case', async () => {});"]]);
+  const fallback = exerciseIndex([web('src/app/runtime.tsx')], { sources, specs: renamed });
+  assert.deepEqual(fallback.files, ['tests/providers.spec.ts']);
+});
+
+test('HS2-5XX64Y the HS2-A3J61P change selects the HS2-CN0CS7 startup case in the real repo', () => {
+  for (const path of ['src/app/runtime.tsx', 'src/features/project-lifecycle.ts', 'src/remote-tab-reveal.ts']) {
+    const index = exerciseIndexForRepo(repoRoot, [web(path)]);
+    assert.ok(
+      index.providerTitles.some((title) => title.includes('HS2-CN0CS7')),
+      `${path} selects the HS2-CN0CS7 provider case`,
+    );
+  }
+});
+
+test('HS2-5XX64Y every lifecycle binding names real paths and markers that resolve in its spec', () => {
+  for (const binding of LIFECYCLE_BINDINGS) {
+    for (const path of binding.paths) assert.ok(existsSync(join(repoRoot, path)), `${path} exists`);
+    const spec = readFileSync(join(repoRoot, 'clients/web', binding.spec), 'utf8');
+    for (const marker of binding.markers)
+      assert.ok(markedTitles(spec, marker).length > 0, `${marker} names a test in ${binding.spec}`);
+  }
 });

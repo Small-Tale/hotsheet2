@@ -239,6 +239,17 @@ group keeps its coverage. Edits that keep the count, aggregators and test files 
 requirement. Measured on 2026-11-07, the planning check took about 20 ms and the inventory test
 ran in 9.2 s in Chromium, including Vite startup.
 
+**Startup lifecycle bindings (HS2-5XX64Y).** Startup and activation code lives in the composition
+root `app/runtime.tsx` and in controller modules with no class or route hooks, such as
+`features/project-lifecycle.ts` and `remote-tab-reveal.ts`. Neither the hook match nor the walk to
+shipped parents reaches the browser cases that drive it. HS2-A3J61P changed
+`revealRemoteTabWhenIdle`, its gate never selected the HS2-CN0CS7 provider case, and the next
+ticket's gate found the break. `LIFECYCLE_BINDINGS` in `scripts/gate-browser-exercise.mjs` binds
+those paths to the ticket markers in the titles of the cases that drive them. The titles are found
+in the spec, so renaming a test needs no edit. The cases join the same ranked, budgeted provider
+selection. A marker that no longer resolves selects the whole spec, and a policy test in
+`scripts/local-gate.test.mjs` requires every bound path to exist and every marker to resolve.
+
 **Catalog-walking tests (HS2-1DF5PQ).** Some browser tests render every catalog entry without
 naming one. The phone audit `touch-field-font.spec.ts` › `every UX demo keeps its editable text
 fields at 16px or larger` walks the catalog through `flattenCatalog` from `/src/ux-demo/catalog.ts`.

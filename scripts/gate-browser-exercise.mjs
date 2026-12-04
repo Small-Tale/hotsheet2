@@ -300,6 +300,39 @@ export function catalogWalkingTitles(source) {
   }
   return { titles: [...titles].sort(), unresolved };
 }
+/**
+ * HS2-5XX64Y escape: startup and activation code lives in the composition root and in controller
+ * modules with no class or route hooks, so neither the hook match nor the walk to shipped parents
+ * reaches the browser cases that drive it. HS2-A3J61P changed `revealRemoteTabWhenIdle` and was
+ * pushed without running the HS2-CN0CS7 provider case. Each binding names those paths and the ticket
+ * markers in the titles of the cases that drive them; the titles are found in the spec, so a renamed
+ * test needs no edit here. A marker that no longer resolves selects the whole spec.
+ */
+export const LIFECYCLE_BINDINGS = [
+  {
+    paths: [
+      'clients/web/src/app/runtime.tsx',
+      'clients/web/src/features/project-lifecycle.ts',
+      'clients/web/src/remote-tab-reveal.ts',
+    ],
+    spec: 'tests/providers.spec.ts',
+    markers: ['HS2-CN0CS7'],
+  },
+];
+
+/** The titles of the top-level tests whose title contains `marker`. */
+export function markedTitles(source, marker) {
+  const lines = source.split('\n');
+  const titles = new Set();
+  for (const [index, line] of lines.entries()) {
+    const quoted =
+      TEST_TITLE.exec(line)?.[1] ??
+      (TEST_OPEN.test(line) ? /^\s*'((?:\\.|[^'\\])*)'/.exec(lines[index + 1] ?? '')?.[1] : undefined);
+    if (quoted !== undefined && quoted.includes(marker)) titles.add(quoted.replace(/\\(.)/g, '$1'));
+  }
+  return [...titles].sort();
+}
+
 /** The catalog aggregators import every demo; walking through them would reach every entry. */
 const DEMO_AGGREGATOR = /^clients\/web\/src\/ux-demo\/(?:registry|catalog|main)\.tsx?$/;
 
@@ -423,6 +456,20 @@ export function exerciseIndex(changes, { sources, specs }) {
         `HS2-1DF5PQ: ${demoSources.slice(0, 3).join(', ')}${demoSources.length > 3 ? `, +${demoSources.length - 3}` : ''} renders in the catalog walk of ${file}`,
       );
     }
+  for (const binding of LIFECYCLE_BINDINGS) {
+    const hit = binding.paths.filter((path) => changes.includes(path));
+    if (!hit.length) continue;
+    const text = specs.get(`${WEB}/${binding.spec}`) ?? '';
+    const titles = binding.markers.flatMap((marker) => markedTitles(text, marker));
+    const resolved = binding.markers.every((marker) => markedTitles(text, marker).length);
+    if (!resolved) result.files.add(binding.spec);
+    else if (binding.spec === 'tests/providers.spec.ts') for (const title of titles) result.providerTitles.add(title);
+    else if (binding.spec === DEMO_SPEC) for (const title of titles) result.demoTitles.add(title);
+    else result.scopedTitles.set(binding.spec, new Set([...(result.scopedTitles.get(binding.spec) ?? []), ...titles]));
+    result.reasons.push(
+      `HS2-5XX64Y: ${hit.join(', ')} drives the startup cases ${binding.markers.join(', ')} in ${binding.spec}${resolved ? '' : ' (a marker no longer resolves, so the whole spec runs)'}`,
+    );
+  }
   for (const changed of changes) {
     if (!SOURCE.test(changed) || isTest(changed) || !sources.has(changed)) continue;
     // A stylesheet speaks for its component module when one sits beside it.
