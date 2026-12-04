@@ -91,7 +91,7 @@ describe('active ticket work', () => {
         ],
         now,
       ),
-    ).toEqual({ upNextCount: 2, activeTicketCount: 1 });
+    ).toEqual({ upNextCount: 2, activeTicketCount: 1, remoteActiveTicketCount: 0 });
   });
 
   it('decrements an exact aggregate when a cached claim expires without losing uncached active work', () => {
@@ -128,6 +128,17 @@ describe('active ticket work', () => {
       active: 3,
     });
     expect(applyKnownActiveTicketExpiries(counts, [claimed], now, now)).toBe(counts);
+    // HS2-J5HH6J: remote expiry changes both aggregates, preserving local activity.
+    const mixed = { ...counts, remote_active: 2 };
+    const remote = { ...claimed, claim_origin: 'remote' as const };
+    expect(projectTabTicketState([claimed, remote], now)).toEqual({
+      upNextCount: 2,
+      activeTicketCount: 2,
+      remoteActiveTicketCount: 1,
+    });
+    const expiredRemote = applyKnownActiveTicketExpiries(mixed, [remote], now, Date.parse('2026-09-02T12:01:00Z'));
+    expect(expiredRemote).toEqual({ ...mixed, active: 3, remote_active: 1 });
+    expect(expiredRemote.active - expiredRemote.remote_active!).toBe(mixed.active - mixed.remote_active);
   });
 });
 

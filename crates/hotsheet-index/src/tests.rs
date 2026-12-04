@@ -3602,3 +3602,47 @@ fn hs2_95heeq_checkout_due_and_commit_expressions_match_file_queries() {
         assert_eq!(indexed.len(), expected, "{text} in {zone}");
     }
 }
+
+#[test]
+fn hs2_j5hh6j_summary_counts_remote_claims_without_changing_total_activity() {
+    let (_d, store, ix) = seeded();
+    let id = ulid("01ARZ3NDEKTSV4RRFFQ69G5FB0");
+    let now = "2026-11-01T00:00:00Z";
+    ops::claim(
+        &store,
+        &id,
+        &Timestamp::new(now),
+        Timestamp::new("2099-11-01T00:30:00Z"),
+        "w1",
+        None,
+    )
+    .unwrap();
+    let local = hotsheet_ticketing::claim_host::local_host_id();
+    let mut ticket = store.read_ticket(&id).unwrap();
+    for (host, expected) in [
+        (local.clone(), 0),
+        (Some("OTHERHOST".into()), 1),
+        (None, 0),
+        (local, 0),
+    ] {
+        ticket.claim_host = host;
+        store.write_ticket(&ticket).unwrap();
+        ix.rebuild_from_store(&store).unwrap();
+        let indexed = ix.summary(now, &[]).unwrap();
+        let mut scanned = hotsheet_ticketing::ProviderTicketSummary::default();
+        scanned.add_ticket(&hotsheet_ticketing::ApiTicket::from(&ticket), now, &[]);
+        assert_eq!((indexed.active, indexed.remote_active), (1, expected));
+        assert_eq!((scanned.active, scanned.remote_active), (1, expected));
+    }
+    ticket.claim_host = Some("OTHERHOST".into());
+    ticket.claim_lease_expires_at = Some(Timestamp::new(now));
+    store.write_ticket(&ticket).unwrap();
+    ix.rebuild_from_store(&store).unwrap();
+    let expired = ix.summary(now, &[]).unwrap();
+    assert_eq!((expired.active, expired.remote_active), (0, 0));
+    ticket.claimed_by = None;
+    store.write_ticket(&ticket).unwrap();
+    ix.rebuild_from_store(&store).unwrap();
+    let released = ix.summary(now, &[]).unwrap();
+    assert_eq!((released.active, released.remote_active), (0, 0));
+}

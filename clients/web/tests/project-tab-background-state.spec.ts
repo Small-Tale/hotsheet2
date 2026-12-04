@@ -41,6 +41,7 @@ const row = (id: string, project: string, upNext = true) => ({
   up_next: upNext,
 });
 type FixtureTicket = ReturnType<typeof row> & {
+  claim_origin?: 'local' | 'remote';
   claimed_by?: string;
   worker_label?: string;
   claim_lease_expires_at?: string;
@@ -65,6 +66,12 @@ const ticketPage = (tickets: FixtureTicket[]) => {
       open: tickets.length,
       up_next: tickets.filter((ticket) => ticket.up_next).length,
       active,
+      remote_active: tickets.filter(
+        (ticket) =>
+          ticket.claim_origin === 'remote' &&
+          ticket.claimed_by &&
+          Date.parse(ticket.claim_lease_expires_at ?? '') > Date.now(),
+      ).length,
       started: tickets.filter((ticket) => ticket.status === 'started').length,
       completed_today: 0,
       completion_trend: [],
@@ -289,4 +296,42 @@ test('refreshes non-active project tab counts and live-work state while preservi
   await expect(betaTab.locator('.project-tab__work')).toHaveAttribute('aria-label', '1 Up Next ticket');
   await expect(betaTab.locator('.project-tab__activity-ring')).toHaveCount(0);
   await expect(alphaTab.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('HS2-J5HH6J remote claims do not increase the local tab ring', async ({ page }) => {
+  const fixture = await installProjects(page);
+  await openBothProjects(page);
+  const tab = page.locator('[data-tab-kind="project"][data-project-id="beta-project"]');
+  const claim = (id: string, origin: 'local' | 'remote'): FixtureTicket => ({
+    ...row(id, 'Beta'),
+    claimed_by: id,
+    claim_origin: origin,
+    claim_lease_expires_at: '2099-09-11T12:00:00Z',
+  });
+  fixture.rows[projects.beta.id] = [claim('BETA01', 'local'), claim('BETA02', 'remote')];
+  await fixture.emit(projects.beta.id, 'claimed');
+  await expect(tab.locator('.project-tab__activity-ring')).toHaveAttribute('data-segments', '1');
+  await expect(tab.locator('.project-tab__work')).toHaveAttribute('aria-label', '2 Up Next tickets, 1 active ticket');
+  for (const [name, width] of [
+    ['wide', 2048],
+    ['medium', 1100],
+    ['narrow', 700],
+    ['wide-return', 2048],
+  ] as const) {
+    await page.setViewportSize({ width, height: 1152 });
+    if (width >= 1100) await expect(tab.locator('.project-tab__activity-ring')).toHaveAttribute('data-segments', '1');
+    await page.screenshot({ animations: 'disabled', path: `target/visual-captures/hs2-j5hh6j-${name}.png` });
+  }
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ animations: 'disabled', path: 'target/visual-captures/hs2-j5hh6j-dark.png' });
+  fixture.rows[projects.beta.id] = [claim('BETA01', 'remote'), claim('BETA02', 'remote')];
+  await fixture.emit(projects.beta.id, 'claimed');
+  await expect(tab.locator('.project-tab__activity-ring')).toHaveCount(0);
+  await expect(tab.locator('.project-tab__work-count')).toHaveText('2');
+  fixture.rows[projects.beta.id] = [claim('BETA01', 'local'), claim('BETA02', 'local')];
+  await fixture.emit(projects.beta.id, 'claimed');
+  await expect(tab.locator('.project-tab__activity-ring')).toHaveAttribute('data-segments', '2');
+  fixture.rows[projects.beta.id] = [row('BETA01', 'Beta')];
+  await fixture.emit(projects.beta.id, 'released');
+  await expect(tab.locator('.project-tab__activity-ring')).toHaveCount(0);
 });

@@ -210,6 +210,8 @@ pub struct TicketSummary {
     pub open: u64,
     pub up_next: u64,
     pub active: u64,
+    /// Live claims on another host, excluded from this host’s tab ring (HS2-J5HH6J).
+    pub remote_active: u64,
     pub started: u64,
     pub verified: u64,
     pub completed_today: u64,
@@ -306,26 +308,39 @@ impl Index {
              COALESCE(SUM(status = 'started'),0),
              COALESCE(SUM(status = 'verified'),0),
              COALESCE(SUM(status IS NOT 'moved' AND completed_at >= ?3 AND completed_at < ?4),0),
-             COALESCE(SUM(status = 'deleted'),0)
+             COALESCE(SUM(status = 'deleted'),0),
+             COALESCE(SUM(claimed_by IS NOT NULL AND claim_lease_expires_at > ?2
+                          AND status IN ('not_started','started') AND claim_host IS NOT NULL
+                          AND claim_host IS NOT ?5),0)
              FROM tickets WHERE store_id = ?1",
         )?;
         let mut summary = statement
-            .query_row(params![self.store_id, now, today, tomorrow], |row| {
-                Ok(TicketSummary {
-                    total: row.get(0)?,
-                    queued: row.get(1)?,
-                    backlog: row.get(2)?,
-                    archive: row.get(3)?,
-                    trash: row.get(10)?,
-                    open: row.get(4)?,
-                    up_next: row.get(5)?,
-                    active: row.get(6)?,
-                    started: row.get(7)?,
-                    verified: row.get(8)?,
-                    completed_today: row.get(9)?,
-                    completion_trend: Vec::new(),
-                })
-            })
+            .query_row(
+                params![
+                    self.store_id,
+                    now,
+                    today,
+                    tomorrow,
+                    hotsheet_ticketing::claim_host::local_host_id()
+                ],
+                |row| {
+                    Ok(TicketSummary {
+                        total: row.get(0)?,
+                        queued: row.get(1)?,
+                        backlog: row.get(2)?,
+                        archive: row.get(3)?,
+                        trash: row.get(10)?,
+                        open: row.get(4)?,
+                        up_next: row.get(5)?,
+                        active: row.get(6)?,
+                        remote_active: row.get(11)?,
+                        started: row.get(7)?,
+                        verified: row.get(8)?,
+                        completed_today: row.get(9)?,
+                        completion_trend: Vec::new(),
+                    })
+                },
+            )
             .map_err(IndexError::from)?;
         drop(statement);
         if day_starts.len() >= 2 {

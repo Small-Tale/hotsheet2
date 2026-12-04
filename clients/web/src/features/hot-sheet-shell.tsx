@@ -468,7 +468,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             ? { attention: true, attentionLabel: 'An AI session needs your attention' }
             : {}),
           upNextCount: counts.up_next,
-          activeTicketCount: counts.active,
+          activeTicketCount: Math.max(0, counts.active - (counts.remote_active ?? 0)),
           countsPartial: partialSourcesByProject.value[item.id] ?? false,
           dropTarget: projectTabDropKind(item.id),
           operation:

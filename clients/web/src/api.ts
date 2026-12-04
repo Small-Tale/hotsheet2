@@ -993,6 +993,8 @@ export interface CheckoutTicketCounts {
   open: number;
   up_next: number;
   active: number;
+  /** Claims on other hosts; absent on older servers (HS2-J5HH6J). */
+  remote_active?: number;
   started: number;
   verified?: number;
   completed_today: number;

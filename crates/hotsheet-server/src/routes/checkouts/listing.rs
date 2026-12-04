@@ -126,6 +126,7 @@ fn index_summary(summary: TicketSummary) -> hotsheet_ticketing::ProviderTicketSu
         open: summary.open,
         up_next: summary.up_next,
         active: summary.active,
+        remote_active: summary.remote_active,
         started: summary.started,
         verified: summary.verified,
         completed_today: summary.completed_today,

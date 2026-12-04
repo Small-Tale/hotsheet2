@@ -1,5 +1,7 @@
 # Feature Coverage Matrix
 
+HS2-J5HH6J: `hs2_j5hh6j_summary_counts_remote_claims_without_changing_total_activity` checks index/provider parity across host changes and expiry/release; `active-ticket-work.test.ts` checks cached remote expiry; `project-tab-background-state.spec.ts` exercises mixed/remote-only/local-only/released claims through the shipped app shell.
+
 The long-poll regression (HS2-7N9VWN) in
 `crates/hotsheet-server/src/routes/store_scoped.rs # hs2_7n9vwn_poll_replays_a_change_published_after_its_wait`
 publishes a synthetic event after a zero or positive timeout and after shutdown

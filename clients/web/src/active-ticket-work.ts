@@ -31,14 +31,18 @@ export function claimExpiryWakeDelay(nextExpiry: number, now = Date.now()): numb
 export function projectTabTicketState(
   tickets: readonly TicketRow[],
   now = Date.now(),
-): { upNextCount: number; activeTicketCount: number } {
+): { upNextCount: number; activeTicketCount: number; remoteActiveTicketCount: number } {
   let upNextCount = 0;
   let activeTicketCount = 0;
+  let remoteActiveTicketCount = 0;
   for (const ticket of tickets) {
     if (isUpNextTicket(ticket)) upNextCount += 1;
-    if (isTicketActivelyWorkedOn(ticket, now)) activeTicketCount += 1;
+    if (isTicketActivelyWorkedOn(ticket, now)) {
+      activeTicketCount += 1;
+      if (ticket.claim_origin === 'remote') remoteActiveTicketCount += 1;
+    }
   }
-  return { upNextCount, activeTicketCount };
+  return { upNextCount, activeTicketCount, remoteActiveTicketCount };
 }
 
 /** Keep an authoritative aggregate honest when known cached claims expire without a server event. */
@@ -48,9 +52,21 @@ export function applyKnownActiveTicketExpiries(
   before: number,
   now: number,
 ): CheckoutTicketCounts {
-  const previous = projectTabTicketState(tickets, before).activeTicketCount,
-    current = projectTabTicketState(tickets, now).activeTicketCount;
-  return current === previous ? counts : { ...counts, active: Math.max(0, counts.active + current - previous) };
+  const previous = projectTabTicketState(tickets, before),
+    current = projectTabTicketState(tickets, now);
+  if (current.activeTicketCount === previous.activeTicketCount) return counts;
+  return {
+    ...counts,
+    active: Math.max(0, counts.active + current.activeTicketCount - previous.activeTicketCount),
+    ...(counts.remote_active === undefined
+      ? {}
+      : {
+          remote_active: Math.max(
+            0,
+            counts.remote_active + current.remoteActiveTicketCount - previous.remoteActiveTicketCount,
+          ),
+        }),
+  };
 }
 
 /**

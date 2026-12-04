@@ -4435,6 +4435,7 @@ export async function startHotSheetWebClient() {
       open: rows.filter(isOpenTicket).length,
       up_next: work.upNextCount,
       active: work.activeTicketCount,
+      remote_active: work.remoteActiveTicketCount,
       started: rows.filter((ticket) => ticket.status === 'started').length,
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
       completed_today: carry ? carry.completedToday : (completionTrend.at(-1) ?? 0),

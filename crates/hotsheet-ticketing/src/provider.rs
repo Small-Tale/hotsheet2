@@ -674,6 +674,8 @@ pub struct ProviderTicketSummary {
     pub open: u64,
     pub up_next: u64,
     pub active: u64,
+    /// Live claims on another host, excluded from this host’s tab ring (HS2-J5HH6J).
+    pub remote_active: u64,
     pub started: u64,
     pub verified: u64,
     pub completed_today: u64,
@@ -726,6 +728,9 @@ impl ProviderTicketSummary {
             && matches!(ticket.status, Status::NotStarted | Status::Started)
         {
             self.active += 1;
+            if ticket.claim_origin == Some(crate::claim_host::ClaimOrigin::Remote) {
+                self.remote_active += 1;
+            }
         }
         if let Some(completed) = ticket.completed_at.as_deref() {
             if day_starts

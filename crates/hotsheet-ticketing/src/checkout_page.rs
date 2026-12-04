@@ -405,6 +405,9 @@ pub struct CheckoutTicketCounts {
     pub open: u64,
     pub up_next: u64,
     pub active: u64,
+    /// Live claims on another host, excluded from this host’s tab ring (HS2-J5HH6J).
+    #[serde(default)]
+    pub remote_active: u64,
     pub started: u64,
     pub verified: u64,
     pub completed_today: u64,
@@ -431,6 +434,7 @@ impl CheckoutTicketCounts {
         self.open += summary.open;
         self.up_next += summary.up_next;
         self.active += summary.active;
+        self.remote_active += summary.remote_active;
         self.started += summary.started;
         self.verified += summary.verified;
         self.completed_today += summary.completed_today;
@@ -867,17 +871,23 @@ mod tests {
         let mut counts = CheckoutTicketCounts::for_days(&days);
         counts.add(ProviderTicketSummary {
             total: 2,
+            active: 2,
+            remote_active: 1,
             open: 1,
             completion_trend: vec![1, 0],
             ..Default::default()
         });
         counts.add(ProviderTicketSummary {
             total: 3,
+            active: 3,
+            remote_active: 2,
             trash: 1,
             completion_trend: vec![0, 2, 5],
             ..Default::default()
         });
         assert_eq!(counts.total, 5);
+        // HS2-J5HH6J: aggregate both counts across sources without changing total activity.
+        assert_eq!((counts.active, counts.remote_active), (5, 3));
         assert_eq!(counts.open, 1);
         assert_eq!(counts.trash, 1);
         assert_eq!(counts.completion_trend, [1, 2, 5]);

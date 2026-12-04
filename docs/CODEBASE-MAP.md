@@ -1,5 +1,7 @@
 # Codebase Map
 
+Checkout summaries expose `remote_active` alongside total `active`; indexed and provider summaries classify claims relative to the serving host. `active-ticket-work.ts` maintains both during cached expiry, and `hot-sheet-shell.tsx` subtracts remote activity for tab rings only (HS2-J5HH6J).
+
 Provider subscription readings are defined in `crates/hotsheet-ticketing/src/provider_usage.rs`.
 `crates/hotsheet-aitools/src/provider_usage.rs` maps sanitized provider values, and
 `codex/allowance.rs` handles the read/update RPC sequence. The server cache and live
