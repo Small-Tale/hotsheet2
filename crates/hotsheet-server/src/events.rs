@@ -497,16 +497,16 @@ impl AppState {
         }
     }
 
-    /// HS2-WSZ6HY: share the effective-zone observation with the repository monitor,
-    /// so the hosted write announces promptly and its filesystem echo stays silent.
-    pub(crate) fn announce_project_time_zone_changed(
+    /// Share the effective settings observation with the checkout monitor, so a hosted
+    /// write announces promptly and its filesystem echo stays silent (HS2-WSZ6HY, HS2-ZAF8AV).
+    pub(crate) fn announce_milestone_settings_changed(
         &self,
         checkout: &hotsheet_ticketing::checkouts::Checkout,
     ) {
         let watch = self.repository_watchers.with_lock(|watchers| {
             watchers
                 .get(&checkout.id)
-                .and_then(|watch| watch.time_zone.clone())
+                .and_then(|watch| watch.milestone_settings.clone())
         });
         if let Some(watch) = watch {
             watch.refresh();

@@ -222,14 +222,30 @@ impl AppState {
         checkout: &hotsheet_ticketing::checkouts::Checkout,
     ) {
         let mut watchers = self.repository_watchers.lock_or_recover();
-        if watchers.contains_key(&checkout.id) {
+        let current = watchers.get(&checkout.id);
+        if current.is_some_and(|watch| watch.watches_git) {
             return;
         }
         let root = std::path::PathBuf::from(&checkout.root);
-        if hotsheet_ticketing::repository_status::snapshot(&root).is_err() {
+        use hotsheet_ticketing::repository_status::{RepositoryStatusError, snapshot};
+        let has_repository = match snapshot(&root) {
+            Ok(_) => true,
+            Err(RepositoryStatusError::NotRepository) => false,
+            Err(_) => return,
+        };
+        if !has_repository && current.is_some() {
             return;
         }
-        match spawn_repository_watcher(checkout, self.events.clone(), self.event_log.clone()) {
+        // A checkout can acquire Git between opens. Both monitors share the effective
+        // settings snapshot until the old folder monitor stops (HS2-ZAF8AV).
+        let milestone_settings = current.and_then(|watch| watch.milestone_settings.clone());
+        match spawn_repository_watcher(
+            checkout,
+            self.events.clone(),
+            self.event_log.clone(),
+            has_repository,
+            milestone_settings,
+        ) {
             Ok(handle) => {
                 watchers.insert(checkout.id.clone(), handle);
             }

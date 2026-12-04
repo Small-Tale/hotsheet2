@@ -293,6 +293,15 @@ or by writing `{"scope":"shared","value":{"stale_hours":24}}` to
 `PUT /checkouts/{ref}/settings/milestone_rollup_thresholds`. A malformed shared setting
 falls back to the built-in thresholds when calculating roll-ups.
 
+An open Milestones workspace refreshes its roll-ups when the effective thresholds change
+(HS2-ZAF8AV). Hosted writes, standalone CLI writes, and Git updates to shared settings
+all use the checkout-scoped `milestones_changed` replay event. The server compares the
+normalized thresholds and the time zone together, so a change to both in one file write
+refreshes the workspace once. Equivalent settings and repeated resets leave it alone.
+Local folder checkouts also observe the shared settings file. Reopening a folder after
+Git initialization enables repository and registry notifications without replaying
+settings changes the server has already observed.
+
 A milestone is not a ticket, so it has no notes or FEEDBACK NEEDED of its own; questions
 about a milestone go on one of its tickets.
 
