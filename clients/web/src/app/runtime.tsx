@@ -5483,6 +5483,12 @@ export async function startHotSheetWebClient() {
       orchestrationSurfaceRef.current?.changed(target);
       orchestrationView.sessionsChanged(target.id);
     },
+    milestonesChanged: (target) => {
+      if (project()?.id === target.id && viewMode.value === 'settings' && settingsCategory() === 'project-general') {
+        void projectTimeZoneSettings.reconcile(target.id);
+        void settingScopes.refresh(target.id, [TIME_ZONE_KEY], true);
+      }
+    },
     reloadTicketGroups: (target) =>
       Promise.all([
         ticketGroups.reloadGroups(target),

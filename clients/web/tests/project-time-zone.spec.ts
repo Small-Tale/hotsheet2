@@ -1,30 +1,31 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket, TimeZoneSettings } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 /**
  * HS2-SZF152: Project Settings › General › Time Zone in the real app against a private real server. The
  * select starts at UTC, a choice saves the shared `time_zone` at once and survives a reload, a zone the
  * server refuses restores the saved one with the server's message under the control, a headless
- * `hotsheet-cli settings set time_zone` shows when the page is opened again, and a hand-edited unknown name
+ * `hotsheet-cli settings set time_zone` updates the open region (HS2-S39PG2), and a hand-edited unknown name
  * reads as UTC with the diagnostic. Synthetic tickets only. The captures are the ticket's after images at
  * wide, medium, narrow and back to wide in both color schemes.
  */
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
+const execute = promisify(execFile);
 const captures = join('target', 'visual-captures', 'hs2-szf152');
 mkdirSync(captures, { recursive: true });
 
 async function openProject(page: Page, server: Server) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
-  await page.routeWebSocket(/.*/, (route) => {
-    void route.close();
-  });
+  await routeProjectChangeSocket(page, server, server.checkoutId);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
     route.fulfill({
       status: 201,
@@ -70,7 +71,7 @@ async function settle(page: Page): Promise<void> {
 /** Open Project Settings › General and return its region once the zone has been read. */
 async function openGeneral(page: Page): Promise<Locator> {
   const nav = page.getByRole('navigation', { name: 'Project Settings' });
-  // Visiting another category first makes a second visit re-read the setting.
+  // Explicitly enter General so its first read is part of the test.
   await nav.getByRole('button', { name: 'Lifecycle', exact: true }).click();
   await nav.getByRole('button', { name: 'General', exact: true }).click();
   const general = page.getByRole('region', { name: 'General Settings' });
@@ -94,14 +95,23 @@ async function choose(page: Page, select: Locator, name: string) {
 }
 
 for (const scheme of ['light', 'dark'] as const)
-  test(`HS2-SZF152 the project Time Zone select saves the shared zone, survives reload, and shows refusals (${scheme})`, async ({
+  test(`HS2-SZF152 HS2-S39PG2 the project Time Zone select saves and follows the shared zone (${scheme})`, async ({
     page,
     browserName,
   }) => {
     test.setTimeout(180_000);
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width: 1440, height: 1000 });
-    const server = await realTicketServer();
+    const server = await realTicketServer({
+      seed: async ({ env, root }) => {
+        const gitEnv = withoutGitRepositoryEnv(env);
+        await execute('git', ['init', '--quiet', '--initial-branch=main'], { cwd: root, env: gitEnv });
+        await execute('git', ['commit', '--quiet', '--allow-empty', '-m', 'Synthetic base'], {
+          cwd: root,
+          env: gitEnv,
+        });
+      },
+    });
     try {
       await server.request<FullTicket>(`/checkouts/${server.checkoutId}/tickets`, 'POST', {
         title: 'Persist column widths per view',
@@ -163,13 +173,17 @@ for (const scheme of ['light', 'dark'] as const)
       await expect(general.getByText('is not a known time zone')).toHaveCount(0);
       await expect(select).not.toHaveAttribute('aria-invalid', 'true');
 
-      // A headless change shows the next time the page is opened.
-      execFileSync(server.cli, ['-C', server.store, 'settings', 'set', 'time_zone', 'Asia/Kolkata'], {
+      // Another client saves while General stays open.
+      await server.request<TimeZoneSettings>(`/checkouts/${server.checkoutId}/time-zone-settings`, 'PUT', {
+        time_zone: 'Pacific/Auckland',
+      });
+      await expect(select).toContainText('Pacific/Auckland (UTC');
+
+      // A standalone CLI write reaches the same open Select through the checkout change feed.
+      await execute(server.cli, ['-C', server.store, 'settings', 'set', 'time_zone', 'Asia/Kolkata'], {
         env: server.env,
         cwd: server.root,
       });
-      general = await openGeneral(page);
-      select = general.getByRole('combobox', { name: 'Time Zone' });
       await expect(select).toContainText('Asia/Kolkata (UTC+05:30)');
 
       // The captures: a chosen zone at each width, then the open list at the narrow width.
@@ -205,8 +219,6 @@ for (const scheme of ['light', 'dark'] as const)
         join(server.root, '.hotsheet2', 'settings.json'),
         JSON.stringify({ $hotsheetSchema: 1, time_zone: 'Mars/Olympus_Mons' }),
       );
-      general = await openGeneral(page);
-      select = general.getByRole('combobox', { name: 'Time Zone' });
       await expect(select).toContainText('UTC');
       await expect(general.getByText('"Mars/Olympus_Mons" in .hotsheet2/settings.json')).toBeVisible();
       await page.screenshot({ path: join(captures, `hs2-szf152-diagnostic-1440-${scheme}-${browserName}.png`) });

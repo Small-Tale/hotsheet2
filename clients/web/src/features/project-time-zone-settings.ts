@@ -33,34 +33,53 @@ export const PROJECT_TIME_ZONE_SELECT = `[data-component="project-time-zone-sett
  */
 export function createProjectTimeZoneSettings({ client, saved: onSaved }: ProjectTimeZoneSettingsDependencies) {
   const states = signal<Record<string, ProjectTimeZoneState>>({});
-  const generations = new Map<string, number>();
+  const generations = new Map<string, symbol>();
+  const pendingSaves = new Map<string, { count: number; invalidated: boolean }>();
 
   function patch(projectId: string, next: ProjectTimeZoneState) {
     states.value = { ...states.value, [projectId]: { ...states.value[projectId], ...next } };
   }
   function begin(projectId: string) {
-    const generation = (generations.get(projectId) ?? 0) + 1;
+    const generation = Symbol();
     generations.set(projectId, generation);
     return () => generations.get(projectId) === generation;
   }
 
-  async function refresh(projectId: string, quiet = false) {
+  async function read(projectId: string, quiet: boolean, background: boolean) {
     const api = client(projectId, quiet);
     if (!api) return;
     const current = begin(projectId);
-    patch(projectId, { loading: true });
+    if (!background) patch(projectId, { loading: true });
     try {
       const settings = await api.timeZoneSettings(projectId);
       if (!current()) return;
+      const state = states.value[projectId] ?? {};
+      const sameZone = state.timeZone === settings.time_zone && state.diagnostic === (settings.diagnostic ?? '');
       patch(projectId, {
         timeZone: settings.time_zone,
         diagnostic: settings.diagnostic ?? '',
-        message: '',
+        message: background && sameZone ? (state.message ?? '') : '',
         loading: false,
       });
     } catch (reason) {
-      if (current()) patch(projectId, { message: failureMessage(reason), loading: false });
+      if (current()) {
+        const state = states.value[projectId] ?? {};
+        const message = background && state.timeZone !== undefined ? state.message : failureMessage(reason);
+        patch(projectId, { message, loading: false });
+      }
     }
+  }
+
+  const refresh = (projectId: string, quiet = false) => read(projectId, quiet, false);
+
+  /** A change event may arrive before the save response. Reconcile once those writes settle. */
+  async function reconcile(projectId: string) {
+    const pending = pendingSaves.get(projectId);
+    if (pending) {
+      pending.invalidated = true;
+      return;
+    }
+    await read(projectId, true, true);
   }
 
   async function save(projectId: string, timeZone: string) {
@@ -69,6 +88,9 @@ export function createProjectTimeZoneSettings({ client, saved: onSaved }: Projec
     if (!api || (timeZone === state.timeZone && !state.diagnostic && !state.message)) return;
     const current = begin(projectId);
     const previous = state.timeZone;
+    const pending = pendingSaves.get(projectId) ?? { count: 0, invalidated: false };
+    pending.count++;
+    pendingSaves.set(projectId, pending);
     patch(projectId, { timeZone, message: '', loading: false });
     try {
       const saved = await api.saveTimeZoneSettings(projectId, timeZone);
@@ -76,6 +98,12 @@ export function createProjectTimeZoneSettings({ client, saved: onSaved }: Projec
       onSaved?.(projectId);
     } catch (reason) {
       if (current()) patch(projectId, { timeZone: previous, message: failureMessage(reason) });
+    } finally {
+      pending.count--;
+      if (pending.count === 0 && pendingSaves.get(projectId) === pending) {
+        pendingSaves.delete(projectId);
+        if (pending.invalidated) void reconcile(projectId);
+      }
     }
   }
 
@@ -91,10 +119,11 @@ export function createProjectTimeZoneSettings({ client, saved: onSaved }: Projec
 
   function reset() {
     generations.clear();
+    pendingSaves.clear();
     states.value = {};
   }
 
-  return { states, refresh, save, view, reset };
+  return { states, refresh, reconcile, save, view, reset };
 }
 
 export type ProjectTimeZoneSettings = ReturnType<typeof createProjectTimeZoneSettings>;

@@ -1465,7 +1465,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   zone, labeled with the zone name and its current offset, holding the shared `time_zone` every
   due date ends in ([38](38-milestones.md) §38.3). A choice saves at once; a refused zone restores
   the saved one with the server's reason under the control, and a hand-edited unknown name shows
-  as UTC with its diagnostic. Then the former Column view settings: **Group new tickets
+  as UTC with its diagnostic. An open General view follows effective time-zone changes from other clients,
+  the standalone CLI, or Git through the checkout change feed (HS2-S39PG2). Then the former Column view settings: **Group new tickets
   automatically** (HS2-FN018Q) and **Hide Verified column**. For an Orchestration project, **Orchestration** follows it
   with the projects it orchestrates (a tree: a project with several sites is a group of its
   home site and other sites, open until a person closes it, remembered per browser;

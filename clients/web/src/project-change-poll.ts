@@ -1,4 +1,5 @@
 import type { Api, ChangeEvent, PollResponse } from './api';
+import { parseRemoteProjectId } from './remote-projects/identity';
 
 const TICKET_CHANGE_KINDS = new Set([
   'attachment_added',
@@ -147,6 +148,12 @@ export const containsGroupRegistrySyncChange = (response: PollResponse, checkout
     (event) =>
       (event.kind === 'group_registry_sync' || event.kind === 'group_registry_changed') && event.id === checkoutId,
   );
+
+/** The checkout's milestone registry or effective time zone changed (HS2-S39PG2). */
+export function containsMilestonesChange(response: PollResponse, projectId: string): boolean {
+  const checkoutId = parseRemoteProjectId(projectId)?.checkoutId ?? projectId;
+  return response.events.some((event) => event.kind === 'milestones_changed' && event.id === checkoutId);
+}
 
 const abortableWait = (milliseconds: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {

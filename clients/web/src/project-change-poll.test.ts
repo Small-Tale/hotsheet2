@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PollResponse } from './api';
 import {
   containsGroupRegistrySyncChange,
+  containsMilestonesChange,
   containsRepositoryChange,
   containsRepositorySizeChange,
   containsTicketChange,
@@ -10,6 +11,7 @@ import {
   createProjectChangeWake,
   startProjectChangeStream,
 } from './project-change-poll';
+import { remoteProjectId } from './remote-projects/identity';
 
 const response = (cursor: number, kind?: string, overflow = false): PollResponse => ({
   cursor,
@@ -96,6 +98,18 @@ describe('project change long polling', () => {
     expect(containsGroupRegistrySyncChange(renamed, 'checkout-one')).toBe(true);
     expect(containsGroupRegistrySyncChange(renamed, 'checkout-two')).toBe(false);
     expect(containsTicketChange(renamed)).toBe(false);
+  });
+
+  it('scopes milestone and time-zone invalidations to local and remote checkouts (HS2-S39PG2)', () => {
+    const changed = response(8, 'milestones_changed');
+    changed.events[0].id = 'checkout-one';
+    const remote = (checkoutId: string) => remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', checkoutId);
+    expect(containsMilestonesChange(changed, 'checkout-one')).toBe(true);
+    expect(containsMilestonesChange(changed, remote('checkout-one'))).toBe(true);
+    expect(containsMilestonesChange(changed, remote('checkout-two'))).toBe(false);
+    expect(containsMilestonesChange(changed, 'checkout-two')).toBe(false);
+    expect(containsMilestonesChange(response(9, 'updated'), '01')).toBe(false);
+    expect(containsTicketChange(changed)).toBe(false);
   });
 
   it('handshakes, coalesces batches, ignores unrelated events, and refreshes overflow', async () => {

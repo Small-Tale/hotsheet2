@@ -1899,7 +1899,7 @@ GitHub repository; never a customer project.
 
 ## Project Time Zone setting (HS2-SZF152)
 
-Automated: `clients/web/tests/project-time-zone.spec.ts` (persist, reload, refusal, headless change,
+Automated: `clients/web/tests/project-time-zone.spec.ts` (persist, reload, refusal, live hosted and headless changes,
 hand-edited value, captures at 1440, 1100, 390 and 1440 px in both schemes). This checks the parts a
 spec does not: the real desktop app and type-ahead in a long list.
 

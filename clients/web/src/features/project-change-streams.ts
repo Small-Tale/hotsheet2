@@ -23,6 +23,7 @@ import type { LocalTicketChangeAcknowledgements } from '../local-ticket-changes'
 import { parsePermissionResolution } from '../permission-notifications';
 import {
   containsGroupRegistrySyncChange,
+  containsMilestonesChange,
   containsOrchestrationChange,
   containsRepositoryChange,
   containsRepositorySizeChange,
@@ -86,6 +87,8 @@ export interface ProjectChangeStreamsDependencies {
   loadTicketStoreSync?: (target: Project) => Promise<unknown>;
   /** Reread a project's group list and registry status after a `group_registry_sync` event (HS2-1CWD0H). */
   reloadTicketGroups?: (target: Project) => Promise<unknown>;
+  /** Reread visible milestone or deadline state on checkout invalidation or stream resync (HS2-S39PG2). */
+  milestonesChanged?: (target: Project) => void;
   /**
    * HS2-W27N1D: the project's orchestration changed (`orchestration_changed`), a session an
    * orchestrator started changed (`orchestration_session`), or the stream resynchronized. Settings
@@ -321,6 +324,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     orchestrationChanged,
     providerQueue,
     reloadTicketGroups,
+    milestonesChanged,
     liveStates,
     remoteLiveStates,
     hostHealth,
@@ -470,6 +474,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             if (reason === 'initial') handshakeGap.handshake(cursor);
             onStreamHealth?.(current.id, true);
             if (reason !== 'initial') orchestrationChanged?.(current);
+            milestonesChanged?.(current);
             providerQueue?.resync(current.id);
             await Promise.all([
               refreshPermissions(current.id),
@@ -608,6 +613,8 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void loadTicketStoreSync(current);
             if (orchestrationChanged && containsOrchestrationChange(response, current.id))
               orchestrationChanged(current);
+            if (!response.overflow && milestonesChanged && containsMilestonesChange(response, current.id))
+              milestonesChanged(current);
             // The group registry's publication state changed, for example the server's
             // background commit or a sync pass failed or recovered: reread the group list and
             // its registry status so the banner follows without polling (HS2-1CWD0H). A rename,

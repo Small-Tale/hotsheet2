@@ -95,6 +95,52 @@ describe('project time zone settings controller (HS2-SZF152)', () => {
     expect(settings.view('p')).toMatchObject({ timeZone: 'Asia/Kolkata', message: '' });
   });
 
+  it('reconciles an invalidation once after in-flight saves finish (HS2-S39PG2)', async () => {
+    const { client, reads, saves } = deferredClient();
+    const settings = createProjectTimeZoneSettings({ client: () => client });
+    const loaded = settings.refresh('p');
+    reads[0].resolve({ time_zone: 'UTC' });
+    await loaded;
+
+    const first = settings.save('p', 'Asia/Tokyo');
+    await settings.reconcile('p');
+    const second = settings.save('p', 'Europe/Berlin');
+    await settings.reconcile('p');
+    saves[1].resolve({ time_zone: 'Europe/Berlin' });
+    await second;
+    expect(reads).toHaveLength(1);
+    expect(settings.view('p')).toMatchObject({ timeZone: 'Europe/Berlin', loading: false });
+
+    saves[0].resolve({ time_zone: 'Asia/Tokyo' });
+    await first;
+    expect(reads).toHaveLength(2);
+    reads[1].resolve({ time_zone: 'Asia/Kolkata' });
+    await Promise.resolve();
+    expect(settings.view('p')).toMatchObject({ timeZone: 'Asia/Kolkata', loading: false });
+  });
+
+  it('preserves a refusal across an unrelated milestone event (HS2-S39PG2)', async () => {
+    const { client, reads, saves } = deferredClient();
+    const settings = createProjectTimeZoneSettings({ client: () => client });
+    const loaded = settings.refresh('p');
+    reads[0].resolve({ time_zone: 'UTC' });
+    await loaded;
+
+    const refused = settings.save('p', 'Europe/Berlin');
+    saves[0].reject(new Error('Read-only settings'));
+    await refused;
+    const unchanged = settings.reconcile('p');
+    expect(settings.view('p').loading).toBe(false);
+    reads[1].resolve({ time_zone: 'UTC' });
+    await unchanged;
+    expect(settings.view('p').message).toBe('Read-only settings');
+
+    const changed = settings.reconcile('p');
+    reads[2].resolve({ time_zone: 'Asia/Tokyo' });
+    await changed;
+    expect(settings.view('p')).toMatchObject({ timeZone: 'Asia/Tokyo', message: '', loading: false });
+  });
+
   it('names a hand-edited bad value until a zone is chosen, and keeps projects apart', async () => {
     const { client, reads, saves } = deferredClient();
     const settings = createProjectTimeZoneSettings({ client: () => client });

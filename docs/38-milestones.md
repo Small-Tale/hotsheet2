@@ -220,7 +220,8 @@ Rules for the link, whatever the source:
   checkout-scoped settings route `GET`/`PUT /checkouts/{ref}/time-zone-settings` (HS2-SZF152). A
   hand-edited unknown name is named by `settings get time_zone` (stderr), the route's
   `invalid_value` and `diagnostic`, and the select's error text. `milestones --json` and MCP `hotsheet_milestones` `list`
-  report the zone in effect.
+  report the zone in effect. An open General region follows effective-zone changes from other clients,
+  the standalone CLI, or a Git update through the checkout's replayable milestone change feed (HS2-S39PG2).
 - **Not retroactive.** Changing the zone changes no stored date; every deadline instant is
   recomputed when next read.
 
