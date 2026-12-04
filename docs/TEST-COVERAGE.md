@@ -6920,3 +6920,10 @@ Linux runtime evidence comes from the `glassbox-linux-verify` Docker image (real
   fixture's `emit` and the drive mock's permission events use them.
 - `clients/web/src/eslint-policy.test.ts`: `hs2_gm6a8w_permission_events_use_typed_builders` allows
   `permission_*` and terminal nudge kind literals only inside the builders.
+
+### Ticketing dependency boundary (HS2-FR0PAE)
+
+The locked Cargo metadata test in `crates/hotsheet-ticketing/tests/dependency_boundary.rs`
+checks declared normal, build, development and target-specific edges from the
+ticketing crate through its workspace dependencies. It rejects plugin, AI-tool
+and terminal dependencies anywhere in that chain.
