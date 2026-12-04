@@ -780,3 +780,140 @@ fn hs2_ya5s82_the_monitor_reads_and_records_a_wanted_pipelines_repository() {
         vec![("jenkins".to_owned(), "job/x".to_owned())]
     );
 }
+
+fn unknown_watcher(fx: &Fixture, api: &FakeBuildkite, host: &FakeBuildkite) -> Monitor {
+    let mut monitor = Monitor::new(
+        fx.store.clone(),
+        "monitor-a",
+        MonitorConfig {
+            poll_ms: 1,
+            max_poll_ms: 1,
+            ..MonitorConfig::default()
+        },
+    );
+    monitor.register(Box::new(
+        BuildkiteSource::new(api.clone()).with_hosts(
+            RepositoryHosts::new()
+                .with_github(host.clone())
+                .with_gitlab("gitlab.example.test", host.clone()),
+        ),
+    ));
+    monitor
+}
+
+#[test]
+fn hs2_qypnpd_unknown_deadline_survives_unchanged_results_and_monitor_restart() {
+    for (restart, gitlab_status) in [
+        (false, None),
+        (true, None),
+        (false, Some(400)),
+        (true, Some(404)),
+    ] {
+        let fx = fixture();
+        let api = FakeBuildkite::default();
+        let host = FakeBuildkite::default();
+        pipeline_repository(&api, "https://github.com/acme/widgets");
+        api.builds(vec![]);
+        branch_builds(&api, vec![build(50, NEWER, "passed", json!([]))]);
+        host.serve(
+            &format!("repos/acme/widgets/compare/{SHA}...{NEWER}?per_page=1"),
+            404,
+            json!({"message":"Not Found"}),
+        );
+        if let Some(status) = gitlab_status {
+            pipeline_repository(&api, "https://gitlab.example.test/acme/widgets");
+            host.serve(&format!("projects/acme%2Fwidgets/repository/merge_base?refs%5B%5D={SHA}&refs%5B%5D={NEWER}"), status, json!({"message":"Commit not found"}));
+        }
+        let job =
+            ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+        let deadline = job.created_ms + hotsheet_jobs::UNKNOWN_COMMIT_LIMIT_MS;
+        fx.clock.set(deadline - 2);
+        let mut monitor = unknown_watcher(&fx, &api, &host);
+        monitor.tick().unwrap();
+        fx.clock.set(deadline - 1);
+        monitor.tick().unwrap();
+        assert_eq!(gate(&fx), GateState::Pending);
+        if restart {
+            monitor.release_all();
+            drop(monitor);
+            monitor = unknown_watcher(&fx, &api, &host);
+        }
+        fx.clock.set(deadline);
+        monitor.tick().unwrap();
+        let done = fx.get(&job.id);
+        assert_eq!(done.status, Status::Failed);
+        assert_eq!(done.outcome.unwrap().refs["gate"], "unknown");
+        assert!(gate_state(&fx.store, CHECKOUT, &target()).unwrap().ended);
+        let reads = compares(&host);
+        step(&fx, &mut monitor);
+        assert_eq!(compares(&host), reads, "terminal watches stop polling");
+    }
+}
+
+#[test]
+fn hs2_qypnpd_unknown_can_recover_before_deadline() {
+    let fx = fixture();
+    let api = FakeBuildkite::default();
+    let host = FakeBuildkite::default();
+    pipeline_repository(&api, "https://github.com/acme/widgets");
+    api.builds(vec![]);
+    branch_builds(&api, vec![build(50, NEWER, "passed", json!([]))]);
+    let job = ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+    fx.clock
+        .set(job.created_ms + hotsheet_jobs::UNKNOWN_COMMIT_LIMIT_MS - 2);
+    let mut monitor = unknown_watcher(&fx, &api, &host);
+    monitor.tick().unwrap(); // Unknown: the host's default 404.
+    compare(&host, NEWER, "ahead");
+    fx.clock
+        .set(job.created_ms + hotsheet_jobs::UNKNOWN_COMMIT_LIMIT_MS - 1);
+    monitor.tick().unwrap();
+    assert!(matches!(gate(&fx), GateState::Green { .. }));
+}
+
+#[test]
+fn hs2_qypnpd_non_unknown_evidence_does_not_expire() {
+    for case in ["empty", "older", "transient", "exact-only", "covered"] {
+        let fx = fixture();
+        let api = FakeBuildkite::default();
+        let host = FakeBuildkite::default();
+        pipeline_repository(
+            &api,
+            if case == "exact-only" {
+                "https://bitbucket.org/acme/widgets"
+            } else {
+                "https://github.com/acme/widgets"
+            },
+        );
+        api.builds(if case == "covered" {
+            vec![build(49, SHA, "running", json!([]))]
+        } else {
+            vec![]
+        });
+        branch_builds(
+            &api,
+            if case == "empty" {
+                vec![]
+            } else {
+                vec![build(50, NEWER, "passed", json!([]))]
+            },
+        );
+        if case == "older" {
+            compare(&host, NEWER, "behind");
+        }
+        if case == "transient" {
+            host.serve(
+                &format!("repos/acme/widgets/compare/{SHA}...{NEWER}?per_page=1"),
+                503,
+                json!({"message":"Unavailable"}),
+            );
+        }
+        let job =
+            ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+        fx.clock
+            .set(job.created_ms + hotsheet_jobs::UNKNOWN_COMMIT_LIMIT_MS);
+        let mut monitor = unknown_watcher(&fx, &api, &host);
+        monitor.tick().unwrap();
+        assert_eq!(gate(&fx), GateState::Pending, "{case}");
+        assert!(!fx.get(&job.id).status.is_finished(), "{case}");
+    }
+}

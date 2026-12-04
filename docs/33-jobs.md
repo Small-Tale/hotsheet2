@@ -488,7 +488,13 @@ and the gate is never superseded.
   on another line with nothing covering supersedes the gate (`gate` `superseded`). At
   most five lookups per poll; a walk left unfinished is neither green nor superseded
   and is judged again next poll. Answers are kept, except an unknown commit (GitHub
-  404, GitLab 400/404), which is asked again. A repository elsewhere (Bitbucket,
+  404, GitLab 400/404), which is asked again. If no run covers the commit and the
+  host still explicitly reports it unknown at least 30 minutes after Job creation,
+  the pending watch fails with gate `unknown` and stops polling (HS2-QYPNPD). The
+  deadline survives monitor restart and unchanged list responses; recovery
+  before it can still produce a covering verdict. Empty lists, known older heads,
+  exhausted lookup budgets, transient errors and exact-only hosts do not trigger
+  this timeout. A repository elsewhere (Bitbucket,
   GitHub Enterprise, another host) or a 403 on the pipeline or project read keeps
   exact coverage; 404 ends the watch, and 429 or server errors on any of these reads
   (and 401/403 from the repository host) are retried. Cancel reaches only the

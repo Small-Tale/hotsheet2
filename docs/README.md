@@ -259,7 +259,8 @@ state machine, leases, and local store are shipped in `crates/hotsheet-jobs`
 unique final-testing ticket for new CLI CI watches (HS2-YRGD70), GitLab, Buildkite,
 CircleCI, Jenkins, Azure Pipelines and Bitbucket Pipelines CI watches (HS2-TPAHYA,
 HS2-17HVNP, HS2-7H0S8R, HS2-JZ1DD2, HS2-BWF72S), the per-controller Jenkins
-newest-100 history option (HS2-X9DETR), validation and deployment runners
+newest-100 history option (HS2-X9DETR), bounded explicit unknown-commit waits
+for Buildkite and CircleCI repository ancestry (HS2-QYPNPD), validation and deployment runners
 (HS2-BWAPSX), exact runner launch identities and journal-backed reconciliation of
 expired owned Jobs (HS2-X6Q8ZJ), headless reported/owned Job commands with bounded
 output and process-tree cancellation (HS2-V4Q2MA), and file watchers with change
@@ -274,8 +275,7 @@ scrolling Job details (HS2-4VK4BN), plus one named Workers System column per mou
 Owned test-runner kinds, bounded nextest/Vitest/Playwright progress and explicit
 check.sh Job plan/ETA reporting are implemented (HS2-YD292M). Project-command
 integration, ticket result summaries and notifications remain follow-ups.
-GitLab unknown-commit watches stop after 30 minutes (HS2-9XRYV2); the equivalent
-Buildkite/CircleCI repository-host deadline remains HS2-QYPNPD.
+GitLab unknown-commit watches stop after 30 minutes (HS2-9XRYV2).
 
 **Development strategies:** [34-development-strategies.md](34-development-strategies.md)
 defines the versioned shared project policy and the Ticket Assured, Steady Main,

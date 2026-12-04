@@ -27,10 +27,12 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::ancestry::{HostRepository, MAX_RELATIONS_PER_POLL, RepositoryHosts, walk};
+use crate::ancestry::{
+    HostRepository, MAX_RELATIONS_PER_POLL, RepositoryHosts, unknown_commit_outcome, walk,
+};
 use crate::github::{
     ApiMethod, ApiRequest, ApiResponse, CIRCLECI_KIND, CiProvider, CiTarget, GithubApi, RunFloor,
-    clean, query_value, transient,
+    UNKNOWN_COMMIT_LIMIT_MS, clean, query_value, transient,
 };
 use crate::model::{Job, Outcome};
 use crate::monitor::{CancelReply, Observation, Observed, Poll, WatchError, WatchSource};
@@ -307,7 +309,7 @@ impl<A: GithubApi> WatchSource for CircleciSource<A> {
         }))
     }
 
-    fn poll(&mut self, job: &Job, _now_ms: u64) -> Result<Poll, WatchError> {
+    fn poll(&mut self, job: &Job, now_ms: u64) -> Result<Poll, WatchError> {
         let (target, floor) = job
             .external
             .as_ref()
@@ -335,6 +337,7 @@ impl<A: GithubApi> WatchSource for CircleciSource<A> {
             .collect();
         listed.sort_by_key(|pipeline| std::cmp::Reverse(pipeline.number));
         let mut unfinished = false;
+        let mut commit_unknown = false;
         let mut diverged_first = false;
         let covering: Vec<usize> = match self.repository(&project)? {
             None => (0..listed.len())
@@ -349,6 +352,7 @@ impl<A: GithubApi> WatchSource for CircleciSource<A> {
                     hosts.relation(&repository, &target.sha, head, &mut budget)
                 })?;
                 unfinished = found.unfinished;
+                commit_unknown = found.commit_unknown;
                 diverged_first = found.diverged_first;
                 let mut covering = found.covering;
                 // The commit's own pipelines always cover it.
@@ -411,6 +415,16 @@ impl<A: GithubApi> WatchSource for CircleciSource<A> {
             None if diverged_first => (Verdict::Superseded, None),
             None => (Verdict::Waiting, None),
         };
+        // Evaluate age before the unchanged-observation shortcut, including cached lists.
+        if state_verdict == Verdict::Waiting
+            && current.is_none()
+            && commit_unknown
+            && now_ms.saturating_sub(job.created_ms) >= UNKNOWN_COMMIT_LIMIT_MS
+        {
+            return Ok(Poll::Observed(Box::new(Observation::new(
+                Observed::Failed(unknown_commit_outcome(&target)),
+            ))));
+        }
         // The counted workflows' jobs are the Job's steps.
         let mut steps = Vec::new();
         let mut running_step = None;
