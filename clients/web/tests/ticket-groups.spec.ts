@@ -1560,6 +1560,85 @@ test('HS2-VFYSQK HS2-1CWD0H warns in the project shell while the group registry 
   }
 });
 
+test('HS2-HPP3GV clears the group warning after a group-only publish over unpublished code', async ({ page }) => {
+  test.setTimeout(180_000);
+  let git!: (...args: string[]) => string;
+  let remote = '';
+  let localHead = '';
+  let staged = '';
+  const server = await realTicketServer({
+    autoCommit: true,
+    seed({ root, env }) {
+      git = (...args) =>
+        execFileSync('git', ['-C', root, ...args], {
+          encoding: 'utf8',
+          env: withoutGitRepositoryEnv(env),
+          stdio: 'pipe',
+        }).trim();
+      git('init', '-q', '-b', 'main');
+      git('config', 'user.name', 'Synthetic author');
+      git('config', 'user.email', 'synthetic@example.test');
+      git('config', 'core.hooksPath', join(root, '.git', 'hooks'));
+      remote = join(root, '.git', 'registry-remote.git');
+      git('init', '-q', '--bare', '-b', 'main', remote);
+      writeFileSync(join(root, 'README.md'), 'Published fixture\n');
+      git('add', '--', 'README.md');
+      git('commit', '-qm', 'Published fixture');
+      git('remote', 'add', 'origin', remote);
+      git('push', '-qu', 'origin', 'main');
+      writeFileSync(join(root, 'README.md'), 'Unpublished code\n');
+      git('commit', '-qam', 'Unpublished code');
+      localHead = git('rev-parse', 'HEAD');
+      writeFileSync(join(root, 'README.md'), 'An unrelated staged edit\n');
+      git('add', '--', 'README.md');
+      staged = git('diff', '--cached');
+      writeFileSync(join(root, 'README.md'), 'An additional worktree edit\n');
+      git('remote', 'set-url', 'origin', join(root, '.git', 'offline.git'));
+      return Promise.resolve();
+    },
+  });
+  try {
+    await seed(server);
+    await expect.poll(() => registrySyncState(server), { timeout: 30_000 }).toBe('failed');
+    await open(page, server);
+    const banner = page.locator('.app-shell__banner [data-component="group-registry-sync-banner"]');
+    await expect(banner).toContainText('Could not fetch the upstream branch');
+    await showView(page, 'Columns View');
+    const shots = join('target', 'visual-captures', 'hs2-hpp3gv');
+    mkdirSync(shots, { recursive: true });
+    await page.screenshot({ path: join(shots, 'offline-wide-1440.png'), animations: 'disabled' });
+
+    git('remote', 'set-url', 'origin', remote);
+    const recovered = await server.request<{ id: string }>(`/checkouts/${server.checkoutId}/groups`, 'POST', {
+      name: 'Recovered online',
+    });
+    await expect(banner).toHaveCount(0, { timeout: 30_000 });
+    expect(await registrySyncState(server)).toBe('synced');
+    expect(git('rev-parse', 'HEAD')).toBe(localHead);
+    expect(git('diff', '--cached')).toBe(staged);
+    expect(git('--git-dir', remote, 'show', 'refs/heads/main:README.md')).toBe('Published fixture');
+    expect(git('--git-dir', remote, 'show', `refs/heads/main:.hotsheet2/groups/${recovered.id}.json`)).toContain(
+      'Recovered online',
+    );
+
+    for (const [label, width] of [
+      ['wide', 1440],
+      ['medium', 900],
+      ['narrow', 420],
+      ['wide-again', 1440],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await settle(page);
+      await expect(banner, label).toHaveCount(0);
+      await expect(board(page).locator('[data-ticket-slug]').first()).toBeVisible();
+      await page.screenshot({ path: join(shots, `published-${label}-${width}.png`), animations: 'disabled' });
+    }
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await server.stop();
+  }
+});
+
 test('HS2-GXKX1Q manages every group from Project Settings: new, rename, view, merge into, and delete', async ({
   page,
 }) => {

@@ -1850,8 +1850,10 @@ Ticket groups (HS2-3XNTSD, HS2-9KZSD4, [35-ticket-groups.md](35-ticket-groups.md
   directory and implements name resolution, list, create, rename, ungroup, merge, and the
   explicit migration; `groups/registry.rs` is the project group registry, one committed
   file per group under `<checkout>/.hotsheet2/groups/<id>.json`; `groups/git_sync.rs`
-  commits each registry write in the code checkout (`git commit --only`), pushes
-  registry-only fast-forwards to the branch's upstream, keeps the upstream overlay
+  commits registry writes in the code checkout (`git commit --only`) and pushes
+  registry-only fast-forwards to the branch's upstream. Its `projection.rs` publishes
+  pending group entries on the upstream tip using a detached temporary index when the
+  local branch cannot publish independently (HS2-HPP3GV). It keeps the upstream overlay
   (`.hotsheet2/groups-remote.json`), deletions of upstream-only entries
   (`.hotsheet2/groups-removed.json`, HS2-2WFGAS) and status (`.hotsheet2/groups-sync.json`), and runs a
   background burst committer in the server (HS2-9EGWC4); `on_status_change` listeners hear each recorded state change, which the server announces as `group_registry_sync` change events through `AppState::watch_group_registry_sync` (HS2-1CWD0H); the server sync loop's

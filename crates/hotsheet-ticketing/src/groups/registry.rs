@@ -90,7 +90,10 @@ impl GroupRegistry {
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok(super::git_sync::overlay_names(&self.root));
+                return Ok(super::git_sync::overlay_entries(&self.root)
+                    .into_iter()
+                    .filter_map(|(id, name)| name.map(|name| (id, name)))
+                    .collect());
             }
             Err(error) => return Err(io_error(&dir)(error)),
         };
@@ -116,7 +119,13 @@ impl GroupRegistry {
         }
         // HS2-9EGWC4: entries the upstream branch added or renamed and this checkout has not
         // touched, until the user's next pull brings the files themselves.
-        names.extend(super::git_sync::overlay_names(&self.root));
+        for (id, name) in super::git_sync::overlay_entries(&self.root) {
+            if let Some(name) = name {
+                names.insert(id, name);
+            } else {
+                names.remove(&id);
+            }
+        }
         Ok(names)
     }
 
@@ -125,8 +134,8 @@ impl GroupRegistry {
         if !is_group_id(id) {
             return Ok(None);
         }
-        if let Some(name) = super::git_sync::overlay_names(&self.root).remove(id) {
-            return Ok(Some(name));
+        if let Some(name) = super::git_sync::overlay_entries(&self.root).remove(id) {
+            return Ok(name);
         }
         if super::git_sync::removed_entries(&self.root).contains_key(id) {
             return Ok(None);
@@ -293,17 +302,18 @@ impl GroupRegistry {
         let removed = self.locked(|| {
             let name = read_entry_name(&path);
             match fs::remove_file(&path) {
-                Ok(()) => Ok(Some(name.unwrap_or_else(|| id.to_string()))),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    // HS2-2WFGAS: an entry another clone created exists here only in the
-                    // upstream overlay until the user pulls; remember the deletion.
-                    let Some(name) = super::git_sync::upstream_only_name(&self.root, id) else {
-                        return Ok(None);
-                    };
-                    super::git_sync::record_removal(&self.root, id, &name).map_err(io_error(
+                Ok(()) => {
+                    super::git_sync::forget_removal(&self.root, id).map_err(io_error(
                         &self.root.join(super::git_sync::GROUP_REMOVED_FILE),
                     ))?;
-                    Ok(Some(name))
+                    Ok(Some(name.unwrap_or_else(|| id.to_string())))
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    // This entry exists only in the upstream overlay. Hold the
+                    // observed branch and blob until publication confirms deletion.
+                    super::git_sync::record_upstream_removal(&self.root, id).map_err(io_error(
+                        &self.root.join(super::git_sync::GROUP_REMOVED_FILE),
+                    ))
                 }
                 Err(error) => Err(io_error(&path)(error)),
             }

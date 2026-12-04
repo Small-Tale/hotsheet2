@@ -377,16 +377,22 @@ registry count as registry-only commits for the push below.
   The server commits in the background and coalesces a burst of writes into one commit,
   such as `Create group Alpha (+2 more)`. The CLI and MCP commit as each write returns.
 
-- **Push.** The commit is pushed to the current branch's upstream, with the repository's
-  hooks, never forced and never with `--no-verify`, and only as a fast-forward that
-  publishes registry commits alone. It stays local, and the sync status says why, when
-  the branch has no upstream, is behind its upstream, or has other unpublished commits or
-  a merge (those are the user's to publish). A refused push or a failing hook also leaves
-  it local. `git pull --rebase` drops a local registry commit that the upstream already
-  has; `git merge --ff-only` cannot fast-forward past it. Whether Hot Sheet should
-  republish such a stranded commit itself is `HS2-TM7XSX`.
-- **Commits land on the checked-out branch**, including a feature branch or a worktree's
-  branch. They reach `main` when that branch does.
+- **Publish.** When the current branch has a registry-only fast-forward, Hot Sheet pushes
+  that commit to its upstream. A branch without an upstream keeps its commits locally.
+  When the upstream has advanced or the local branch includes unpublished code or a
+  merge, Hot Sheet publishes the pending group entries in a separate fast-forward
+  commit based on the upstream tip (HS2-HPP3GV). It uses a temporary index and runs
+  the repository's hooks. The publisher leaves the checked-out branch, index and
+  worktree in place. It verifies the changed files after the commit hooks and pushes
+  the exact inspected commit. Unrelated upstream edits stay in place, and simultaneous
+  incompatible edits to the same entry stop publication with the entry id in status.
+- **Retry.** A lost remote ref race retries from a freshly fetched tip. A failing
+  hook or unreachable remote leaves the local group edit available for the next
+  write or sync pass. The checkout remembers the local values that were published so
+  a repeat sync can recognize an already applied edit. A local registry commit left
+  by an earlier attempt still belongs to the local branch, and `git pull --rebase`
+  can later drop its equivalent published change. Projected group publication leaves
+  milestone registry publication on its existing branch-based path.
 - **Waiting states.** A write never fails because of Git. When the checkout is mid
   merge, rebase, cherry-pick, or revert, or `HEAD` is detached, the write is left
   uncommitted and committed by the next write or sync pass. A checkout that is not a Git
@@ -408,15 +414,21 @@ registry count as registry-only commits for the push below.
   the upstream added or renamed, and that this checkout has not changed since the two
   histories split, are read from a machine-local overlay
   (`.hotsheet2/groups-remote.json`) so groups created in another clone appear without a
-  manual pull. The branch and working tree are not touched; the files arrive with the
-  user's next pull. A local edit always wins over the overlay. The same pass commits
-  anything a busy state or a failing hook left behind and retries the push.
+  manual pull. The branch and working tree stay in place and the files arrive with the
+  user's next pull. The overlay applies only to its recorded branch and upstream,
+  and local edits take precedence. After a successful
+  group-only push, later upstream changes to an entry, including deletion, can be
+  shown through the overlay while its acknowledged local file remains in place. The
+  same pass retries publication for changes a busy state or a failing hook deferred.
 - **Deleting an upstream-only group (HS2-2WFGAS).** Delete and Merge into… can target a
   group this checkout knows only from the overlay; it has no entry file yet. The deletion
   is recorded in the machine-local `.hotsheet2/groups-removed.json`, and the group
-  disappears at once. When the user's pull brings the entry file, the next registry commit
-  deletes it and publishes the deletion. If a later fetch finds the upstream no longer has
-  the entry, the record is dropped. Naming that id again forgets the deletion.
+  disappears at once. A group-only commit can publish that deletion directly from the
+  latest upstream history. Deletion records are tied to the branch, upstream and
+  exact entry that the user saw. If that entry changes, the deletion stays pending
+  and the remote keeps the newer entry. A confirmed deletion removes its pending
+  record. Older records without a branch remain held until the user repeats the
+  deletion on its intended branch or explicitly names the entry again.
 - **Status.** The last attempt is recorded in `.hotsheet2/groups-sync.json` as
   `synced`, `local_only`, `waiting`, `blocked`, or `failed`, with one line of detail; a
   registry Hot Sheet does not publish (no Git, ignored, disabled) has none. `GET /checkouts/{reference}/groups` returns it as `registry_sync`, and so does

@@ -12,19 +12,19 @@
 //!   when the checkout is not a Git work tree, the registry is ignored, autocommit is
 //!   disabled (`HOTSHEET_NO_AUTOCOMMIT`), `HEAD` is detached, or Git is mid merge, rebase,
 //!   cherry-pick, or revert.
-//! - **Push** the current branch to its upstream only as a fast-forward that publishes
-//!   registry commits alone: never when the branch is behind, when an unpublished commit is
-//!   a merge, or when any unpublished commit touches another file (that is the user's work
-//!   to publish). Never force. A refusal or a failing hook leaves the commit local and
-//!   records a visible status.
+//! - **Push** the current branch when it can fast-forward its upstream with registry
+//!   changes alone. When the branches diverge or local history has unpublished code,
+//!   project only group entries onto the upstream using a detached temporary index
+//!   (HS2-HPP3GV). Remote rejection or a failing hook leaves the edit available locally
+//!   and records a visible status.
 //! - **Pull** by fetching the upstream branch and recording, in a machine-local overlay,
 //!   the entries that upstream added or renamed and this checkout has not changed. The
 //!   registry reads the overlay while the local file is unchanged; the files themselves
 //!   arrive with the user's next pull.
 //! - **Delete** an entry that so far exists only upstream by recording it in a
-//!   machine-local removal list (HS2-2WFGAS). The registry hides it at once; the next
-//!   commit after the user's pull brings the file deletes and commits it, and a fetch
-//!   that finds upstream no longer has the entry forgets the removal.
+//!   machine-local removal list (HS2-2WFGAS). The registry hides it at once, and the
+//!   group-only publisher removes it directly upstream. After a pull or fetch confirms
+//!   the entry is gone on both sides, the checkout forgets the removal.
 //!
 //! The server commits in the background, coalescing a burst of writes into one commit
 //! ([`enable_background`]); the CLI and MCP commit as each write returns. The server's
@@ -34,12 +34,12 @@
 //!
 //! The milestone registry (HS2-9PYNCN, docs/38 §38.2) shares this machinery: each
 //! step takes a [`RegistryKind`] naming the registry's directory, status file, and wording.
-//! Group and milestone commits both count as registry-only commits for the push check, so
-//! publishing one never waits behind the other. Only the group registry keeps a remote overlay.
+//! Both kinds of commits count toward the registry-only fast-forward path. Only groups
+//! use an upstream overlay and the independent publisher.
 //!
-//! Concurrency (HS2-NM6E27): every commit step, from the background committer, the sync
-//! loop, or a CLI or MCP write, holds the per-repository Git transaction lock the ticket
-//! store's autocommit and sync also take. Hot Sheet's own reads (repository status, the
+//! Concurrency (HS2-NM6E27): commits on the current branch hold the per-repository
+//! transaction lock shared by the ticket store and sync. The independent publisher
+//! keeps its receipt in a separate worktree lock. Hot Sheet's own reads (repository status, the
 //! checkout watcher, code review) run without Git's optional locks
 //! ([`crate::git::command`]), so a `git status` never holds `index.lock` against a commit.
 //! A lock another program holds (the user's Git, an editor) is retried with bounded backoff
@@ -56,8 +56,11 @@ use std::time::{Duration, Instant, SystemTime};
 
 use hotsheet_model::is_group_id;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::registry::GROUP_REGISTRY_DIR;
+
+mod projection;
 
 /// Machine-local status of the last publication attempt, beside the registry lock.
 /// `.hotsheet2/*` stays ignored, so it is never committed.
@@ -217,6 +220,16 @@ pub fn read_status_of(kind: RegistryKind, checkout_root: &Path) -> Option<Regist
 }
 
 fn record_status(kind: RegistryKind, checkout_root: &Path, status: &mut RegistrySyncStatus) {
+    if kind == RegistryKind::Groups
+        && matches!(
+            status.state,
+            RegistrySyncState::Synced | RegistrySyncState::LocalOnly
+        )
+        && read_removals(checkout_root).is_ok_and(|state| !state.unscoped.is_empty())
+    {
+        status.state = RegistrySyncState::Blocked;
+        status.detail = "an older group deletion has no recorded branch; repeat it on the intended branch to publish it".into();
+    }
     status.at = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default();
@@ -348,17 +361,7 @@ pub fn publish_registry(
 ) -> RegistrySyncStatus {
     let mut status = match Checkout::open(kind, checkout_root) {
         Err(status) => status,
-        Ok(checkout) => {
-            let committed = checkout.commit(message.unwrap_or(kind.pending_message()));
-            match committed {
-                Err(status) => status,
-                Ok(committed) => {
-                    let mut status = checkout.push();
-                    status.committed = committed;
-                    status
-                }
-            }
-        }
+        Ok(checkout) => checkout.commit_and_push(message.unwrap_or(kind.pending_message()), None),
     };
     record_status(kind, checkout_root, &mut status);
     status
@@ -377,27 +380,23 @@ pub fn sync_registry(kind: RegistryKind, checkout_root: &Path) -> RegistrySyncSt
     let mut status = match Checkout::open(kind, checkout_root) {
         Err(status) => status,
         Ok(checkout) => {
-            let committed = checkout.commit(kind.pending_message());
-            // Pull even when the commit failed (a refusing hook must not hide other
-            // clones' groups). Offline is not fatal: the overlay keeps its last view and
-            // the push reports the failure.
-            if kind.has_overlay() {
+            // Pull before deciding how to publish groups, even if an earlier attempt
+            // failed. Other clones' groups should remain visible during recovery.
+            let fetched = if kind.has_overlay() {
                 if let Some(upstream) = checkout.upstream() {
-                    if checkout.fetch(&upstream) {
+                    let fetched = checkout.fetch(&upstream);
+                    if fetched {
                         checkout.refresh_overlay(&upstream);
                     }
+                    Some(fetched)
                 } else {
                     remove_overlay(checkout_root);
+                    None
                 }
-            }
-            match committed {
-                Err(status) => status,
-                Ok(committed) => {
-                    let mut status = checkout.push();
-                    status.committed = committed;
-                    status
-                }
-            }
+            } else {
+                None
+            };
+            checkout.commit_and_push(kind.pending_message(), fetched)
         }
     };
     record_status(kind, checkout_root, &mut status);
@@ -651,6 +650,47 @@ struct Upstream {
     remote_ref: String,
     /// The local remote-tracking ref (`refs/remotes/origin/main`).
     tracking: String,
+    endpoints: String,
+}
+
+impl Upstream {
+    fn for_checkout(root: &Path) -> Option<Self> {
+        let branch = stdout(root, &["symbolic-ref", "-q", "HEAD"])?
+            .trim()
+            .to_string();
+        let format = "%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)";
+        let line = stdout(
+            root,
+            &["for-each-ref", &format!("--format={format}"), &branch],
+        )?;
+        let mut fields = line.trim_end_matches('\n').split('\0');
+        let (tracking, remote, remote_ref) = (fields.next()?, fields.next()?, fields.next()?);
+        if tracking.is_empty() || remote.is_empty() || remote == "." || remote_ref.is_empty() {
+            return None;
+        }
+        let fetch = stdout(root, &["remote", "get-url", remote])?;
+        let push = stdout(root, &["remote", "get-url", "--push", remote])?;
+        // A remote can be rebound to a different repository under the same name.
+        // Keep only the fingerprint because URLs can include credentials.
+        let mut endpoints = Sha256::new();
+        endpoints.update(fetch.as_bytes());
+        endpoints.update([0]);
+        endpoints.update(push.as_bytes());
+        Some(Self {
+            branch,
+            remote: remote.to_owned(),
+            remote_ref: remote_ref.to_owned(),
+            tracking: tracking.to_owned(),
+            endpoints: format!("{:x}", endpoints.finalize()),
+        })
+    }
+
+    fn scope(&self) -> String {
+        format!(
+            "{}\n{}\n{}\n{}",
+            self.branch, self.remote, self.remote_ref, self.endpoints
+        )
+    }
 }
 
 /// A checkout whose registry can be committed now.
@@ -709,6 +749,27 @@ fn tail(output: &Output) -> String {
 }
 
 impl Checkout {
+    fn commit_and_push(&self, message: &str, fetched: Option<bool>) -> RegistrySyncStatus {
+        if self.kind == RegistryKind::Groups {
+            if let Some(result) = projection::publish(self, message, fetched, false) {
+                return result;
+            }
+        }
+        match self.commit(message) {
+            Err(status) => status,
+            Ok(committed) => {
+                let mut status = self.push();
+                if self.kind == RegistryKind::Groups && status.state == RegistrySyncState::Blocked {
+                    if let Some(projected) = projection::publish(self, message, None, true) {
+                        status = projected;
+                    }
+                }
+                status.committed |= committed;
+                status
+            }
+        }
+    }
+
     /// The checkout, when its registry can be committed right now; otherwise the status
     /// that explains why not.
     fn open(kind: RegistryKind, root: &Path) -> Result<Self, RegistrySyncStatus> {
@@ -864,9 +925,6 @@ impl Checkout {
                 error.to_string(),
             ))
         })?;
-        if self.kind.has_overlay() {
-            apply_removals(&self.root);
-        }
         let paths = self.changed_paths();
         if paths.is_empty() {
             return Ok(false);
@@ -905,30 +963,7 @@ impl Checkout {
 
     /// The checked-out branch's upstream on a remote, if it has one.
     fn upstream(&self) -> Option<Upstream> {
-        let branch = stdout(&self.root, &["symbolic-ref", "-q", "HEAD"])?
-            .trim()
-            .to_string();
-        let format = "%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)";
-        let line = stdout(
-            &self.root,
-            &["for-each-ref", &format!("--format={format}"), &branch],
-        )?;
-        let mut fields = line.trim_end_matches('\n').split('\0');
-        let (Some(tracking), Some(remote), Some(remote_ref)) =
-            (fields.next(), fields.next(), fields.next())
-        else {
-            return None;
-        };
-        // `.` is a local branch, not a remote; an empty field means no upstream.
-        if tracking.is_empty() || remote.is_empty() || remote == "." || remote_ref.is_empty() {
-            return None;
-        }
-        Some(Upstream {
-            branch,
-            remote: remote.to_string(),
-            remote_ref: remote_ref.to_string(),
-            tracking: tracking.to_string(),
-        })
+        Upstream::for_checkout(&self.root)
     }
 
     /// Fetch the upstream branch into its remote-tracking ref. Returns whether it worked.
@@ -961,7 +996,18 @@ impl Checkout {
                 "committed locally; the branch has no upstream to push to",
             );
         };
-        let range = format!("{}..HEAD", upstream.tracking);
+        let resolve = |reference| {
+            stdout(&self.root, &["rev-parse", "--verify", reference])
+                .map(|sha| sha.trim().to_owned())
+        };
+        let (Some(local), Some(remote)) = (resolve(&upstream.branch), resolve(&upstream.tracking))
+        else {
+            return RegistrySyncStatus::new(
+                Waiting,
+                "waiting for the upstream and local commits before publishing",
+            );
+        };
+        let range = format!("{remote}..{local}");
         let Some(ahead) = stdout(&self.root, &["rev-list", &range]) else {
             return RegistrySyncStatus::new(
                 Waiting,
@@ -974,12 +1020,18 @@ impl Checkout {
         if ahead.trim().is_empty() {
             return RegistrySyncStatus::new(Synced, format!("the {noun} is published"));
         }
-        let merges = stdout(&self.root, &["rev-list", "--merges", &range]).unwrap_or_default();
-        let touched = stdout(
-            &self.root,
-            &["log", "--format=", "--name-only", "--no-renames", &range],
-        )
-        .unwrap_or_default();
+        let (Some(merges), Some(touched)) = (
+            stdout(&self.root, &["rev-list", "--merges", &range]),
+            stdout(
+                &self.root,
+                &["log", "--format=", "--name-only", "--no-renames", &range],
+            ),
+        ) else {
+            return RegistrySyncStatus::new(
+                Failed,
+                "could not verify the registry commits before publishing",
+            );
+        };
         if !merges.trim().is_empty() || !self.only_registry_paths(&touched) {
             return RegistrySyncStatus::new(
                 Blocked,
@@ -989,17 +1041,10 @@ impl Checkout {
                 ),
             );
         }
-        let behind = stdout(
+        if !succeeds(
             &self.root,
-            &[
-                "rev-list",
-                "--count",
-                &format!("HEAD..{}", upstream.tracking),
-            ],
-        )
-        .and_then(|count| count.trim().parse::<u64>().ok())
-        .unwrap_or(0);
-        if behind > 0 {
+            &["merge-base", "--is-ancestor", &remote, &local],
+        ) {
             return RegistrySyncStatus::new(
                 Blocked,
                 format!(
@@ -1007,8 +1052,21 @@ impl Checkout {
                 ),
             );
         }
-        let refspec = format!("{}:{}", upstream.branch, upstream.remote_ref);
-        let args = ["push", "--quiet", "--porcelain", &upstream.remote, &refspec];
+        self.push_verified(&upstream, &local, ahead.lines().count())
+    }
+
+    fn push_verified(&self, upstream: &Upstream, local: &str, count: usize) -> RegistrySyncStatus {
+        use RegistrySyncState::{Blocked, Failed, Synced, Waiting};
+        let noun = self.kind.noun();
+        let refspec = format!("{local}:{}", upstream.remote_ref);
+        let args = [
+            "push",
+            "--quiet",
+            "--porcelain",
+            "--no-follow-tags",
+            &upstream.remote,
+            &refspec,
+        ];
         // Another publish or sync pass in this checkout may push the same commits at the
         // same moment; the slower push then loses the remote's ref lock. A retry reads the
         // remote again and either pushes or finds the commits published (HS2-NM6E27).
@@ -1018,6 +1076,15 @@ impl Checkout {
             if retry > 0 {
                 std::thread::sleep(delay);
                 delay = (delay * 2).min(LOCK_RETRY_MAX_DELAY);
+            }
+            if !self
+                .upstream()
+                .is_some_and(|active| active.scope() == upstream.scope())
+            {
+                return RegistrySyncStatus::new(
+                    Waiting,
+                    "the checked-out branch or upstream changed before publication",
+                );
             }
             let Some(attempt) = run(&self.root, &args) else {
                 return RegistrySyncStatus::new(Failed, "could not run git push");
@@ -1037,7 +1104,6 @@ impl Checkout {
             return RegistrySyncStatus::new(Failed, "could not run git push");
         };
         if output.status.success() {
-            let count = ahead.lines().count();
             return RegistrySyncStatus::new(
                 Synced,
                 format!(
@@ -1062,6 +1128,10 @@ impl Checkout {
 
     /// The registry entry blobs of `rev`, id to object id.
     fn entries_at(&self, rev: &str) -> BTreeMap<String, String> {
+        self.read_entries_at(rev).unwrap_or_default()
+    }
+
+    fn read_entries_at(&self, rev: &str) -> Option<BTreeMap<String, String>> {
         let listing = stdout(
             &self.root,
             &[
@@ -1071,43 +1141,57 @@ impl Checkout {
                 "--",
                 &format!("{GROUP_REGISTRY_DIR}/"),
             ],
+        )?;
+        Some(
+            listing
+                .split('\0')
+                .filter_map(|entry| {
+                    let (meta, path) = entry.split_once('\t')?;
+                    let mut meta = meta.split(' ');
+                    let (_, Some("blob"), Some(object)) = (meta.next(), meta.next(), meta.next())
+                    else {
+                        return None;
+                    };
+                    let id = Path::new(path)
+                        .file_name()?
+                        .to_str()?
+                        .strip_suffix(".json")
+                        .filter(|id| is_group_id(id))?;
+                    Some((id.to_string(), object.to_string()))
+                })
+                .collect(),
         )
-        .unwrap_or_default();
-        listing
-            .split('\0')
-            .filter_map(|entry| {
-                let (meta, path) = entry.split_once('\t')?;
-                let mut meta = meta.split(' ');
-                let (_, Some("blob"), Some(object)) = (meta.next(), meta.next(), meta.next())
-                else {
-                    return None;
-                };
-                let id = Path::new(path)
-                    .file_name()?
-                    .to_str()?
-                    .strip_suffix(".json")
-                    .filter(|id| is_group_id(id))?;
-                Some((id.to_string(), object.to_string()))
-            })
-            .collect()
     }
 
     /// Record the entries the upstream added or renamed that this checkout has not
     /// changed since the two histories split. Each keeps the local file text it was
     /// computed against, so any later local edit wins.
     fn refresh_overlay(&self, upstream: &Upstream) {
-        let theirs = self.entries_at(&upstream.tracking);
-        forget_removals_not_in(&self.root, &theirs);
+        let Some(tip) = stdout(&self.root, &["rev-parse", "--verify", &upstream.tracking])
+            .map(|sha| sha.trim().to_owned())
+        else {
+            return;
+        };
+        let Some(theirs) = self.read_entries_at(&tip) else {
+            return;
+        };
+        forget_removals_not_in(&self.root, upstream, &theirs);
         let ours = self.entries_at("HEAD");
         let base = stdout(&self.root, &["merge-base", "HEAD", &upstream.tracking])
             .map(|sha| self.entries_at(sha.trim()))
             .unwrap_or_default();
+        let acknowledged = projection::acknowledged(self, upstream);
+        let edited = self.changed_paths();
         let mut entries = BTreeMap::new();
         for (id, object) in &theirs {
             let mine = ours.get(id);
             // Unchanged upstream, or changed here since the split (ours wins, as a merge
             // would ask the user).
-            if mine == Some(object) || mine != base.get(id) {
+            if !acknowledged.contains(id)
+                && (mine == Some(object)
+                    || mine != base.get(id)
+                    || edited.contains(&format!("{GROUP_REGISTRY_DIR}/{id}.json")))
+            {
                 continue;
             }
             let Some(name) = stdout(&self.root, &["cat-file", "blob", object])
@@ -1119,23 +1203,56 @@ impl Checkout {
                 continue;
             };
             let local = fs::read_to_string(entry_path(&self.root, id)).ok();
-            entries.insert(id.clone(), OverlayEntry { name, local });
+            entries.insert(
+                id.clone(),
+                OverlayEntry {
+                    name: Some(name),
+                    blob: Some(object.clone()),
+                    local,
+                },
+            );
         }
-        write_overlay(&self.root, &Overlay { entries });
+        for id in acknowledged {
+            if !theirs.contains_key(&id) {
+                let local = fs::read_to_string(entry_path(&self.root, &id)).ok();
+                if local.is_some() {
+                    entries.insert(
+                        id,
+                        OverlayEntry {
+                            name: None,
+                            blob: None,
+                            local,
+                        },
+                    );
+                }
+            }
+        }
+        write_overlay(
+            &self.root,
+            &Overlay {
+                scope: upstream.scope(),
+                tip,
+                entries,
+            },
+        );
     }
 }
 
 // ---- remote overlay ---------------------------------------------------------------------
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct Overlay {
+    scope: String,
+    tip: String,
     entries: BTreeMap<String, OverlayEntry>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 struct OverlayEntry {
-    /// The upstream name.
-    name: String,
+    /// The upstream name, or a confirmed deletion of a projected local entry.
+    name: Option<String>,
+    /// The exact upstream entry; a later same-name edit can still change its contents.
+    blob: Option<String>,
     /// The local file text when the overlay was computed (`None`: no local file).
     local: Option<String>,
 }
@@ -1170,16 +1287,23 @@ fn remove_overlay(root: &Path) {
     let _ = fs::remove_file(root.join(GROUP_REMOTE_OVERLAY_FILE));
 }
 
-/// The upstream names that apply now: entries whose local file is still exactly as it was
-/// when the overlay was computed.
-pub(crate) fn overlay_names(checkout_root: &Path) -> BTreeMap<String, String> {
-    let removed = removed_entries(checkout_root);
-    let Some(overlay) = fs::read(checkout_root.join(GROUP_REMOTE_OVERLAY_FILE))
+fn read_overlay(root: &Path) -> Option<Overlay> {
+    let overlay: Overlay = fs::read(root.join(GROUP_REMOTE_OVERLAY_FILE))
         .ok()
-        .and_then(|bytes| serde_json::from_slice::<Overlay>(&bytes).ok())
-    else {
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())?;
+    let scope = Upstream::for_checkout(root)?.scope();
+    (overlay.scope == scope).then_some(overlay)
+}
+
+/// Overlay names apply to the observed branch and to unchanged local files.
+pub(crate) fn overlay_entries(checkout_root: &Path) -> BTreeMap<String, Option<String>> {
+    let Some(overlay) = read_overlay(checkout_root) else {
         return BTreeMap::new();
     };
+    let removed = read_removals(checkout_root)
+        .ok()
+        .and_then(|mut state| state.branches.remove(&overlay.scope))
+        .unwrap_or_default();
     overlay
         .entries
         .into_iter()
@@ -1193,48 +1317,114 @@ pub(crate) fn overlay_names(checkout_root: &Path) -> BTreeMap<String, String> {
 
 // ---- removals of upstream-only entries (HS2-2WFGAS) -----------------------------------
 
-/// Upstream-only entries this checkout deleted, id to the name they had. The registry hides
-/// them until the file arrives with the user's pull and a commit deletes it.
-pub(crate) fn removed_entries(checkout_root: &Path) -> BTreeMap<String, String> {
-    fs::read(checkout_root.join(GROUP_REMOVED_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<BTreeMap<String, String>>(&bytes).ok())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|(id, _)| is_group_id(id))
-        .collect()
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct PendingRemoval {
+    name: String,
+    blob: String,
+    tip: String,
 }
 
-/// Whether `id` is an entry the upstream branch added that this checkout has no file for,
-/// with its upstream name: the only kind of entry a removal must remember.
-pub(crate) fn upstream_only_name(checkout_root: &Path, id: &str) -> Option<String> {
-    if entry_path(checkout_root, id).exists() {
-        return None;
+type PendingRemovals = BTreeMap<String, PendingRemoval>;
+
+#[derive(Default, Deserialize, Serialize)]
+struct RemovalState {
+    branches: BTreeMap<String, PendingRemovals>,
+    #[serde(default)]
+    unscoped: BTreeMap<String, String>,
+}
+
+fn read_removals(root: &Path) -> std::io::Result<RemovalState> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Scoped(RemovalState),
+        Legacy(BTreeMap<String, String>),
     }
-    overlay_names(checkout_root).remove(id)
+
+    match fs::read(root.join(GROUP_REMOVED_FILE)) {
+        Ok(bytes) => match serde_json::from_slice(&bytes).map_err(std::io::Error::other)? {
+            Stored::Scoped(scoped) => Ok(scoped),
+            Stored::Legacy(unscoped) => Ok(RemovalState {
+                unscoped,
+                ..RemovalState::default()
+            }),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(RemovalState::default()),
+        Err(error) => Err(error),
+    }
 }
 
-/// Remember that this checkout deleted the upstream-only entry `id`. Callers hold the
-/// registry lock.
-pub(crate) fn record_removal(checkout_root: &Path, id: &str, name: &str) -> std::io::Result<()> {
-    let mut removed = removed_entries(checkout_root);
-    removed.insert(id.to_string(), name.to_string());
-    write_removals(checkout_root, &removed)
+fn pending_removals(root: &Path, upstream: &Upstream) -> std::io::Result<PendingRemovals> {
+    let mut pending = read_removals(root)?
+        .branches
+        .remove(&upstream.scope())
+        .unwrap_or_default();
+    pending.retain(|id, _| is_group_id(id));
+    Ok(pending)
+}
+
+pub(crate) fn removed_entries(root: &Path) -> PendingRemovals {
+    if !root.join(GROUP_REMOVED_FILE).exists() {
+        return PendingRemovals::new();
+    }
+    Upstream::for_checkout(root)
+        .and_then(|upstream| pending_removals(root, &upstream).ok())
+        .unwrap_or_default()
+}
+
+/// Record the exact upstream entry from the branch shown in the overlay. Callers hold
+/// the registry lock and have already checked that the local file is absent.
+pub(crate) fn record_upstream_removal(root: &Path, id: &str) -> std::io::Result<Option<String>> {
+    let Some(mut overlay) = read_overlay(root) else {
+        return Ok(None);
+    };
+    let Some(OverlayEntry {
+        name: Some(name),
+        blob: Some(blob),
+        local: None,
+    }) = overlay.entries.remove(id)
+    else {
+        return Ok(None);
+    };
+    let mut state = read_removals(root)?;
+    let pending = state.branches.entry(overlay.scope).or_default();
+    if pending.contains_key(id) {
+        return Ok(None);
+    }
+    pending.insert(
+        id.to_owned(),
+        PendingRemoval {
+            name: name.clone(),
+            blob,
+            tip: overlay.tip,
+        },
+    );
+    state.unscoped.remove(id);
+    write_removals(root, &mut state)?;
+    Ok(Some(name))
 }
 
 /// Forget a removal because this checkout wrote the entry again. Callers hold the registry
 /// lock.
 pub(crate) fn forget_removal(checkout_root: &Path, id: &str) -> std::io::Result<()> {
-    let mut removed = removed_entries(checkout_root);
-    if removed.remove(id).is_none() {
+    if !checkout_root.join(GROUP_REMOVED_FILE).exists() {
         return Ok(());
     }
-    write_removals(checkout_root, &removed)
+    let mut state = read_removals(checkout_root)?;
+    let removed = Upstream::for_checkout(checkout_root)
+        .and_then(|upstream| state.branches.get_mut(&upstream.scope()))
+        .and_then(|entries| entries.remove(id));
+    if removed.is_some() || state.unscoped.contains_key(id) {
+        state.unscoped.remove(id);
+        write_removals(checkout_root, &mut state)?;
+    }
+    Ok(())
 }
 
-fn write_removals(root: &Path, removed: &BTreeMap<String, String>) -> std::io::Result<()> {
+fn write_removals(root: &Path, removed: &mut RemovalState) -> std::io::Result<()> {
     let path = root.join(GROUP_REMOVED_FILE);
-    if removed.is_empty() {
+    removed.branches.retain(|_, entries| !entries.is_empty());
+    if removed.branches.is_empty() && removed.unscoped.is_empty() {
         return match fs::remove_file(&path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
@@ -1248,60 +1438,38 @@ fn write_removals(root: &Path, removed: &BTreeMap<String, String>) -> std::io::R
     crate::store::write_file_atomically(&path, text.as_bytes())
 }
 
-/// Delete the files of removed entries that the user's pull has since brought, so the
-/// commit that follows records the deletion, and forget those removals.
-fn apply_removals(root: &Path) {
-    let registry = super::registry::GroupRegistry::for_checkout(root);
-    let applied = registry.locked(|| {
-        let mut removed = removed_entries(root);
-        let before = removed.len();
-        removed.retain(|id, _| {
-            let path = entry_path(root, id);
-            match fs::remove_file(&path) {
-                Ok(()) => false,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-                Err(error) => {
-                    eprintln!("warning: could not delete {}: {error}", path.display());
-                    true
-                }
-            }
-        });
-        if removed.len() != before {
-            write_removals(root, &removed).map_err(|source| {
-                super::registry::GroupRegistryError::Io {
-                    path: root.join(GROUP_REMOVED_FILE),
-                    source,
-                }
-            })?;
-        }
-        Ok(())
-    });
-    if let Err(error) = applied {
-        eprintln!("warning: could not apply group removals: {error}");
+/// Forget removals of entries the upstream branch no longer has and no local file holds:
+/// nothing is left to delete.
+fn forget_removals_not_in(root: &Path, upstream: &Upstream, entries: &BTreeMap<String, String>) {
+    if let Err(error) = clear_removals(root, upstream, |id, _| {
+        !entries.contains_key(id) && !entry_path(root, id).exists()
+    }) {
+        eprintln!("warning: could not update group removals: {error}");
     }
 }
 
-/// Forget removals of entries the upstream branch no longer has and no local file holds:
-/// nothing is left to delete.
-fn forget_removals_not_in(root: &Path, upstream: &BTreeMap<String, String>) {
+fn clear_removals(
+    root: &Path,
+    upstream: &Upstream,
+    applied: impl Fn(&str, &PendingRemoval) -> bool,
+) -> Result<(), super::registry::GroupRegistryError> {
     let registry = super::registry::GroupRegistry::for_checkout(root);
-    let forgotten = registry.locked(|| {
-        let mut removed = removed_entries(root);
-        let before = removed.len();
-        removed.retain(|id, _| upstream.contains_key(id) || entry_path(root, id).exists());
-        if removed.len() != before {
-            write_removals(root, &removed).map_err(|source| {
-                super::registry::GroupRegistryError::Io {
-                    path: root.join(GROUP_REMOVED_FILE),
-                    source,
-                }
-            })?;
+    let path = root.join(GROUP_REMOVED_FILE);
+    let io = |source| super::registry::GroupRegistryError::Io {
+        path: path.clone(),
+        source,
+    };
+    registry.locked(|| {
+        let mut state = read_removals(root).map_err(io)?;
+        if let Some(removed) = state.branches.get_mut(&upstream.scope()) {
+            let before = removed.len();
+            removed.retain(|id, intent| !applied(id, intent));
+            if removed.len() != before {
+                write_removals(root, &mut state).map_err(io)?;
+            }
         }
         Ok(())
-    });
-    if let Err(error) = forgotten {
-        eprintln!("warning: could not update group removals: {error}");
-    }
+    })
 }
 
 #[cfg(test)]

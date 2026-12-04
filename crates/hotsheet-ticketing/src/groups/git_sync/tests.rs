@@ -176,34 +176,78 @@ fn hs2_9egwc4_no_upstream_keeps_the_commit_local() {
 }
 
 #[test]
-fn hs2_9egwc4_other_unpublished_commits_block_the_push() {
+fn hs2_hpp3gv_publishes_only_groups_without_touching_head_index_or_worktree() {
     let (world, root) = World::new();
     write(&root, "README.md", "my unpublished work\n");
     git_in(&root, &["commit", "-q", "-am", "Work in progress"]);
-    let before = world.remote_head();
-    GroupRegistry::for_checkout(&root)
+    write(&root, "README.md", "staged change\n");
+    git_in(&root, &["add", "README.md"]);
+    write(&root, "README.md", "staged then edited\n");
+    write(&root, "untracked.txt", "untracked edit\n");
+    #[cfg(unix)]
+    install_scope_checking_pre_commit_hook(&root);
+    let remote_before = world.remote_head();
+    let head_before = git_in(&root, &["rev-parse", "HEAD"]);
+    let index = root.join(".git").join("index");
+    let index_before = fs::read(&index).unwrap();
+    let (id, _, _) = GroupRegistry::for_checkout(&root)
         .find_or_create("Sprint")
         .unwrap();
+    let path = format!(".hotsheet2/groups/{id}.json");
+    let remote_after = world.remote_head();
+    assert_ne!(remote_before, remote_after);
     assert_eq!(
-        world.remote_head(),
-        before,
-        "the user's commit was not pushed"
+        git_in(&world.remote, &["rev-parse", &format!("{remote_after}^")]),
+        remote_before
+    );
+    assert_eq!(
+        git_in(
+            &world.remote,
+            &["show", "--format=", "--name-only", &remote_after]
+        ),
+        path
+    );
+    assert!(!world.remote_log().contains(&"Work in progress".to_owned()));
+    assert_eq!(git_in(&root, &["rev-parse", "HEAD"]), head_before);
+    assert_eq!(fs::read(&index).unwrap(), index_before);
+    assert_eq!(
+        fs::read_to_string(root.join("README.md")).unwrap(),
+        "staged then edited\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("untracked.txt")).unwrap(),
+        "untracked edit\n"
     );
     let status = read_status(&root).unwrap();
-    assert_eq!(status.state, RegistrySyncState::Blocked, "{status:?}");
-    assert!(status.state.needs_attention());
-    // Once the user publishes their work, the next pass publishes the registry too.
-    git_in(&root, &["push", "-q"]);
-    assert_eq!(sync_checkout(&root).state, RegistrySyncState::Synced);
-    assert_eq!(ahead(&root), 0);
+    assert_eq!(status.state, RegistrySyncState::Synced, "{status:?}");
+    let repeated = sync_checkout(&root);
+    assert_eq!(repeated.state, RegistrySyncState::Synced);
+    assert!(!repeated.committed);
+    assert_eq!(world.remote_head(), remote_after);
+}
+
+/// This hook checks Git's executable shell-hook behavior on Unix. The transaction
+/// and index assertions in the calling test run on every supported platform.
+#[cfg(unix)]
+fn install_scope_checking_pre_commit_hook(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let hooks = root.join(".git").join("hooks");
+    git_in(root, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
+    write(
+        &hooks,
+        "pre-commit",
+        "#!/bin/sh\npaths=$(git diff --cached --name-only)\ncase \"$paths\" in .hotsheet2/groups/*.json) ;; *) echo \"unexpected hook scope\" >&2; exit 1 ;; esac\n",
+    );
+    fs::set_permissions(hooks.join("pre-commit"), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[test]
-fn hs2_9egwc4_an_unpublished_merge_blocks_the_push() {
+fn hs2_hpp3gv_does_not_push_an_unpublished_merge_commit() {
     let (world, root) = World::new();
     git_in(&root, &["checkout", "-q", "-b", "side"]);
     let registry = GroupRegistry::for_checkout(&root);
-    registry.find_or_create("Side").unwrap();
+    let (side, _, _) = registry.find_or_create("Side").unwrap();
     git_in(&root, &["checkout", "-q", "main"]);
     registry.find_or_create("Main").unwrap();
     let before = world.remote_head();
@@ -212,12 +256,58 @@ fn hs2_9egwc4_an_unpublished_merge_blocks_the_push() {
         &root,
         &["merge", "-q", "--no-ff", "-m", "Merge side", "side"],
     );
-    assert_eq!(sync_checkout(&root).state, RegistrySyncState::Blocked);
-    assert_eq!(world.remote_head(), before);
+    let local_merge = git_in(&root, &["rev-parse", "HEAD"]);
+    assert_eq!(sync_checkout(&root).state, RegistrySyncState::Synced);
+    assert_eq!(git_in(&root, &["rev-parse", "HEAD"]), local_merge);
+    assert_eq!(
+        git_in(&world.remote, &["rev-parse", "refs/heads/main^"]),
+        before
+    );
+    assert_eq!(
+        git_in(
+            &world.remote,
+            &["show", "--format=", "--name-only", "refs/heads/main"]
+        ),
+        format!(".hotsheet2/groups/{side}.json")
+    );
+    assert!(!world.remote_log().contains(&"Merge side".to_owned()));
 }
 
 #[test]
-fn hs2_9egwc4_behind_or_moved_upstream_leaves_the_commit_local() {
+fn hs2_hpp3gv_fast_forward_sends_only_the_inspected_oid_and_no_tags() {
+    let (world, root) = World::new();
+    let path = ".hotsheet2/groups/0123456789.json";
+    write(&root, path, "{\"name\":\"Reviewed group\"}\n");
+    git_in(&root, &["add", path]);
+    git_in(&root, &["commit", "-q", "-m", "Reviewed group"]);
+    let reviewed = git_in(&root, &["rev-parse", "HEAD"]);
+    let checkout = Checkout::open(RegistryKind::Groups, &root).unwrap();
+    let upstream = checkout.upstream().unwrap();
+
+    git_in(&root, &["config", "push.followTags", "true"]);
+    git_in(&root, &["tag", "-a", "fixture-tag", "-m", "fixture"]);
+    write(&root, "README.md", "unpublished local edit\n");
+    git_in(&root, &["commit", "-q", "-am", "Leave this code local"]);
+    let newer = git_in(&root, &["rev-parse", "HEAD"]);
+    let initial_remote = world.remote_head();
+    git_in(&root, &["checkout", "-q", "-b", "unrelated"]);
+    assert_eq!(
+        checkout.push_verified(&upstream, &reviewed, 1).state,
+        RegistrySyncState::Waiting
+    );
+    assert_eq!(world.remote_head(), initial_remote);
+    git_in(&root, &["checkout", "-q", "main"]);
+    assert_eq!(
+        checkout.push_verified(&upstream, &reviewed, 1).state,
+        RegistrySyncState::Synced
+    );
+    assert_eq!(world.remote_head(), reviewed);
+    assert_eq!(git_in(&world.remote, &["tag", "--list"]), "");
+    assert_eq!(git_in(&root, &["rev-parse", "HEAD"]), newer);
+}
+
+#[test]
+fn hs2_hpp3gv_retries_a_stranded_group_commit_against_the_new_upstream() {
     let (world, root) = World::new();
     let other = world.clone("two");
     write(&other, "lib.rs", "theirs\n");
@@ -226,23 +316,178 @@ fn hs2_9egwc4_behind_or_moved_upstream_leaves_the_commit_local() {
     git_in(&other, &["push", "-q"]);
     let theirs = world.remote_head();
 
-    // Not fetched yet: the push itself is refused as non-fast-forward.
+    // A previous write made a local commit while the remote was unreachable.
+    let missing = world.dir.path().join("offline.git");
+    git_in(
+        &root,
+        &["remote", "set-url", "origin", missing.to_str().unwrap()],
+    );
     GroupRegistry::for_checkout(&root)
         .find_or_create("Sprint")
         .unwrap();
     let status = read_status(&root).unwrap();
-    assert_eq!(status.state, RegistrySyncState::Blocked, "{status:?}");
-    assert!(status.detail.contains("upstream moved"), "{status:?}");
+    assert_eq!(status.state, RegistrySyncState::Failed, "{status:?}");
+    assert!(status.committed);
     assert_eq!(world.remote_head(), theirs);
-    // After a fetch it is known to be behind, and nothing is pushed.
+    git_in(
+        &root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            world.remote.to_str().unwrap(),
+        ],
+    );
+    // The automatic pass independently publishes the registry change over their code.
+    let local = git_in(&root, &["rev-parse", "HEAD"]);
     let status = sync_checkout(&root);
-    assert_eq!(status.state, RegistrySyncState::Blocked, "{status:?}");
-    assert!(status.detail.contains("behind"), "{status:?}");
-    assert_eq!(world.remote_head(), theirs);
-    // The user's pull --rebase brings it back to a fast-forward.
-    git_in(&root, &["pull", "-q", "--rebase"]);
+    assert_eq!(status.state, RegistrySyncState::Synced, "{status:?}");
+    assert_eq!(git_in(&root, &["rev-parse", "HEAD"]), local);
+    assert_eq!(
+        git_in(&world.remote, &["rev-parse", "refs/heads/main^"]),
+        theirs
+    );
+    assert_eq!(
+        git_in(&world.remote, &["show", "refs/heads/main:lib.rs"]),
+        "theirs"
+    );
+    let latest = world.remote_head();
     assert_eq!(sync_checkout(&root).state, RegistrySyncState::Synced);
-    assert_eq!(world.remote_log()[0], "Create group Sprint");
+    assert_eq!(world.remote_head(), latest);
+}
+
+#[test]
+fn hs2_hpp3gv_recovers_the_first_write_after_a_remote_advance() {
+    let (world, root) = World::new();
+    let peer = world.clone("peer");
+    write(&peer, "README.md", "further upstream work\n");
+    git_in(&peer, &["commit", "-q", "-am", "Remote code"]);
+    git_in(&peer, &["push", "-q"]);
+    let parent = world.remote_head();
+    assert_ne!(git_in(&root, &["rev-parse", "origin/main"]), parent);
+    GroupRegistry::for_checkout(&root)
+        .find_or_create("Sprint")
+        .unwrap();
+    let status = read_status(&root).unwrap();
+    assert_eq!(status.state, RegistrySyncState::Synced, "{status:?}");
+    assert!(status.committed);
+    assert_eq!(
+        git_in(&world.remote, &["rev-parse", "refs/heads/main^"]),
+        parent
+    );
+    assert_eq!(
+        git_in(&world.remote, &["show", "refs/heads/main:README.md"]),
+        "further upstream work"
+    );
+}
+
+#[test]
+fn hs2_hpp3gv_offline_group_write_publishes_once_after_reconnect() {
+    let (world, root) = World::new();
+    write(&root, "README.md", "private code\n");
+    git_in(&root, &["commit", "-q", "-am", "Private code"]);
+    let head = git_in(&root, &["rev-parse", "HEAD"]);
+    let before = world.remote_head();
+    let missing = world.dir.path().join("offline.git");
+    git_in(
+        &root,
+        &["remote", "set-url", "origin", missing.to_str().unwrap()],
+    );
+    let registry = GroupRegistry::for_checkout(&root);
+    let (id, _, _) = registry.find_or_create("Offline group").unwrap();
+    assert_eq!(
+        registry.name(&id).unwrap().as_deref(),
+        Some("Offline group")
+    );
+    assert_eq!(read_status(&root).unwrap().state, RegistrySyncState::Failed);
+    assert_eq!(world.remote_head(), before);
+    git_in(
+        &root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            world.remote.to_str().unwrap(),
+        ],
+    );
+    let status = sync_checkout(&root);
+    assert_eq!(status.state, RegistrySyncState::Synced, "{status:?}");
+    assert!(status.committed);
+    let pushed = world.remote_head();
+    assert_ne!(pushed, before);
+    assert_eq!(git_in(&root, &["rev-parse", "HEAD"]), head);
+    assert!(!sync_checkout(&root).committed);
+    assert_eq!(world.remote_head(), pushed);
+    git_in(
+        &root,
+        &["remote", "set-url", "origin", missing.to_str().unwrap()],
+    );
+    let offline_with_no_pending_change = sync_checkout(&root);
+    assert_eq!(
+        offline_with_no_pending_change.state,
+        RegistrySyncState::Synced,
+        "{offline_with_no_pending_change:?}"
+    );
+    assert!(!offline_with_no_pending_change.committed);
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_hpp3gv_rebuilds_after_another_group_wins_the_remote_ref_race() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (world, mine) = World::new();
+    let peer = world.clone("peer");
+    let peer_path = ".hotsheet2/groups/0123456789.json";
+    write(&peer, peer_path, "{\"name\":\"Peer group\"}\n");
+    git_in(&peer, &["add", peer_path]);
+    git_in(&peer, &["commit", "-q", "-m", "Peer group before race"]);
+    let peer_commit = git_in(&peer, &["rev-parse", "HEAD"]);
+    write(&mine, "README.md", "unpublished code\n");
+    git_in(&mine, &["commit", "-q", "-am", "Local code"]);
+    let local = git_in(&mine, &["rev-parse", "HEAD"]);
+    let hooks = mine.join(".git").join("hooks");
+    git_in(
+        &mine,
+        &["config", "core.hooksPath", hooks.to_str().unwrap()],
+    );
+    // The peer pushes after the first push has negotiated with the remote.
+    // In the retry the sentinel prevents the hook from moving the ref twice.
+    write(
+        &mine,
+        ".git/hooks/pre-push",
+        &format!(
+            "#!/bin/sh\nset -eu\nif [ ! -f \"$0.once\" ]; then\n  touch \"$0.once\"\n  unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX\n  git -C '{}' push --quiet\nfi\n",
+            peer.display()
+        ),
+    );
+    fs::set_permissions(hooks.join("pre-push"), fs::Permissions::from_mode(0o755)).unwrap();
+    let registry = GroupRegistry::for_checkout(&mine);
+    let (id, _, _) = registry.find_or_create("Local group").unwrap();
+    let status = read_status(&mine).unwrap();
+    assert_eq!(status.state, RegistrySyncState::Synced, "{status:?}");
+    assert!(hooks.join("pre-push.once").exists());
+    assert_eq!(
+        git_in(&world.remote, &["rev-parse", "refs/heads/main^"]),
+        peer_commit
+    );
+    assert_eq!(git_in(&mine, &["rev-parse", "HEAD"]), local);
+    let published = git_in(
+        &world.remote,
+        &[
+            "ls-tree",
+            "-r",
+            "--name-only",
+            "refs/heads/main",
+            ".hotsheet2/groups",
+        ],
+    );
+    assert!(published.lines().any(|path| path == peer_path));
+    assert!(
+        published
+            .lines()
+            .any(|path| path == format!(".hotsheet2/groups/{id}.json"))
+    );
 }
 
 #[test]
@@ -568,41 +813,61 @@ fn hs2_9egwc4_upstream_changes_arrive_through_the_overlay_and_local_edits_win() 
         (created.clone(), "From elsewhere".into(), false)
     );
 
-    // A local rename wins over the overlay at once, and is committed (locally: the branch
-    // is behind, so it waits for the user's pull).
+    // A conflicting local rename wins for this checkout, while publication preserves
+    // the upstream version and leaves the local branch and file available for resolution.
+    let remote_before = world.remote_head();
     registry.set_name(&shared, "Ours").unwrap();
     assert_eq!(registry.names().unwrap()[&shared], "Ours");
     assert_eq!(
         read_status(&mine).unwrap().state,
         RegistrySyncState::Blocked
     );
-    // A later pass does not resurrect the upstream name over the committed local change.
-    sync_checkout(&mine);
+    let retry = sync_checkout(&mine);
+    assert_eq!(retry.state, RegistrySyncState::Blocked);
+    assert!(retry.detail.contains("also changed upstream"), "{retry:?}");
     assert_eq!(registry.names().unwrap()[&shared], "Ours");
     assert_eq!(registry.names().unwrap()[&created], "From elsewhere");
+    assert_eq!(git_in(&mine, &["rev-parse", "HEAD"]), head);
+    assert_eq!(world.remote_head(), remote_before);
+}
 
-    // The user's pull brings the files; the overlay empties and the push goes out.
-    git_in(
-        &mine,
-        &[
-            "-c",
-            "core.editor=true",
-            "pull",
-            "-q",
-            "--no-rebase",
-            "-X",
-            "ours",
-        ],
-    );
-    let status = sync_checkout(&mine);
+#[test]
+fn hs2_hpp3gv_preserves_independent_remote_groups_and_shows_later_edits() {
+    let (world, mine) = World::new();
+    let theirs = world.clone("two");
+    write(&mine, "README.md", "unpublished code\n");
+    git_in(&mine, &["commit", "-q", "-am", "Local code"]);
+    let local = GroupRegistry::for_checkout(&mine);
+    let remote = GroupRegistry::for_checkout(&theirs);
+    let (remote_id, _, _) = remote.find_or_create("Elsewhere").unwrap();
+    let remote_before = world.remote_head();
+    let (local_id, _, _) = local.find_or_create("Mine").unwrap();
+    assert_eq!(read_status(&mine).unwrap().state, RegistrySyncState::Synced);
     assert_eq!(
-        status.state,
-        RegistrySyncState::Blocked,
-        "a merge is never auto-pushed"
+        git_in(&world.remote, &["rev-parse", "refs/heads/main^"]),
+        remote_before
     );
-    assert!(!mine.join(GROUP_REMOTE_OVERLAY_FILE).exists());
-    assert_eq!(registry.names().unwrap()[&created], "From elsewhere");
-    assert_eq!(registry.names().unwrap()[&shared], "Ours");
+    assert_eq!(local.names().unwrap()[&remote_id], "Elsewhere");
+
+    git_in(&theirs, &["pull", "-q", "--ff-only"]);
+    remote.set_name(&local_id, "Renamed elsewhere").unwrap();
+    let renamed = world.remote_head();
+    assert_eq!(sync_checkout(&mine).state, RegistrySyncState::Synced);
+    assert_eq!(
+        local.name(&local_id).unwrap().as_deref(),
+        Some("Renamed elsewhere")
+    );
+    assert_eq!(world.remote_head(), renamed);
+    remote.remove(&local_id).unwrap();
+    let removed = world.remote_head();
+    assert_eq!(sync_checkout(&mine).state, RegistrySyncState::Synced);
+    assert_eq!(local.name(&local_id).unwrap(), None);
+    assert!(!local.names().unwrap().contains_key(&local_id));
+    assert!(
+        entry_path(&mine, &local_id).exists(),
+        "the local worktree was untouched"
+    );
+    assert_eq!(world.remote_head(), removed);
 }
 
 #[test]
@@ -660,7 +925,7 @@ fn upstream_only_group(world: &World, mine: &Path, name: &str) -> (PathBuf, Stri
 }
 
 #[test]
-fn hs2_2wfgas_an_upstream_only_group_deleted_while_behind_stays_gone_and_publishes_after_pull() {
+fn hs2_hpp3gv_an_upstream_only_group_deletes_without_pulling() {
     let (world, mine) = World::new();
     let (theirs, id) = upstream_only_group(&world, &mine, "Duplicate");
     let registry = GroupRegistry::for_checkout(&mine);
@@ -669,7 +934,10 @@ fn hs2_2wfgas_an_upstream_only_group_deleted_while_behind_stays_gone_and_publish
     assert_eq!(registry.remove(&id).unwrap().as_deref(), Some("Duplicate"));
     assert!(!registry.names().unwrap().contains_key(&id));
     assert_eq!(registry.name(&id).unwrap(), None);
-    assert_eq!(removed_entries(&mine)[&id], "Duplicate");
+    let status = read_status(&mine).unwrap();
+    assert_eq!(status.state, RegistrySyncState::Synced, "{status:?}");
+    assert!(status.committed);
+    assert!(removed_entries(&mine).is_empty());
     // Deleting again is a no-op, and a later pass, still behind, does not bring it back.
     assert_eq!(registry.remove(&id).unwrap(), None);
     sync_checkout(&mine);
@@ -680,15 +948,8 @@ fn hs2_2wfgas_an_upstream_only_group_deleted_while_behind_stays_gone_and_publish
     assert_ne!(fresh, id);
     registry.remove(&fresh).unwrap();
 
-    // The user's pull brings the file; it stays hidden until the next commit deletes it.
-    git_in(
-        &mine,
-        &["-c", "core.editor=true", "pull", "-q", "--no-rebase"],
-    );
+    git_in(&mine, &["pull", "-q", "--ff-only"]);
     let entry = mine.join(".hotsheet2/groups").join(format!("{id}.json"));
-    assert!(entry.exists());
-    assert!(!registry.names().unwrap().contains_key(&id));
-    sync_checkout(&mine);
     assert!(!entry.exists());
     assert!(!mine.join(GROUP_REMOVED_FILE).exists());
     assert_eq!(git_in(&mine, &["status", "--porcelain"]), "");
@@ -699,15 +960,192 @@ fn hs2_2wfgas_an_upstream_only_group_deleted_while_behind_stays_gone_and_publish
     );
 
     // Once published, the other clone loses the group too.
-    if world.remote_head() == git_in(&mine, &["rev-parse", "HEAD"]) {
-        git_in(&theirs, &["pull", "-q", "--ff-only"]);
-        assert!(
-            !GroupRegistry::for_checkout(&theirs)
-                .names()
-                .unwrap()
-                .contains_key(&id)
-        );
-    }
+    git_in(&theirs, &["pull", "-q", "--ff-only"]);
+    assert!(
+        !GroupRegistry::for_checkout(&theirs)
+            .names()
+            .unwrap()
+            .contains_key(&id)
+    );
+}
+
+#[test]
+fn hs2_hpp3gv_pending_upstream_removal_never_crosses_a_branch_switch() {
+    let (world, mine) = World::new();
+    let (theirs, id) = upstream_only_group(&world, &mine, "Two branches");
+    git_in(
+        &theirs,
+        &["push", "-q", "origin", "HEAD:refs/heads/peer-branch"],
+    );
+    git_in(&mine, &["fetch", "-q", "origin"]);
+    let offline = world.dir.path().join("offline.git");
+    fs::rename(&world.remote, &offline).unwrap();
+    let registry = GroupRegistry::for_checkout(&mine);
+    assert_eq!(
+        registry.remove(&id).unwrap().as_deref(),
+        Some("Two branches")
+    );
+    assert!(removed_entries(&mine).contains_key(&id));
+    assert_eq!(read_status(&mine).unwrap().state, RegistrySyncState::Failed);
+
+    git_in(&mine, &["checkout", "-q", "-b", "peer-branch"]);
+    git_in(
+        &mine,
+        &["branch", "--set-upstream-to", "origin/peer-branch"],
+    );
+    assert!(!removed_entries(&mine).contains_key(&id));
+    assert_eq!(
+        registry.name(&id).unwrap(),
+        None,
+        "cached main names stay on main"
+    );
+    fs::rename(offline, &world.remote).unwrap();
+    let peer = git_in(&world.remote, &["rev-parse", "refs/heads/peer-branch"]);
+    assert_eq!(sync_checkout(&mine).state, RegistrySyncState::Synced);
+    assert_eq!(registry.name(&id).unwrap().as_deref(), Some("Two branches"));
+    assert_eq!(
+        git_in(&world.remote, &["rev-parse", "refs/heads/peer-branch"]),
+        peer
+    );
+
+    git_in(&mine, &["checkout", "-q", "main"]);
+    assert!(removed_entries(&mine).contains_key(&id));
+    let status = sync_checkout(&mine);
+    assert_eq!(status.state, RegistrySyncState::Synced, "{status:?}");
+    assert!(status.committed);
+    assert!(removed_entries(&mine).is_empty());
+    assert_eq!(registry.name(&id).unwrap(), None);
+    assert_eq!(
+        git_in(&world.remote, &["rev-parse", "refs/heads/peer-branch"]),
+        peer
+    );
+}
+
+#[test]
+fn hs2_hpp3gv_pending_upstream_removal_refuses_a_same_name_entry_edit() {
+    let (world, mine) = World::new();
+    let (theirs, id) = upstream_only_group(&world, &mine, "Settled name");
+    let offline = world.dir.path().join("offline.git");
+    fs::rename(&world.remote, &offline).unwrap();
+    let registry = GroupRegistry::for_checkout(&mine);
+    assert_eq!(
+        registry.remove(&id).unwrap().as_deref(),
+        Some("Settled name")
+    );
+    fs::rename(offline, &world.remote).unwrap();
+
+    let path = format!(".hotsheet2/groups/{id}.json");
+    write(
+        &theirs,
+        &path,
+        "{\"name\":\"Settled name\",\"future_field\":true}\n",
+    );
+    git_in(&theirs, &["commit", "-q", "-am", "Edit the same group"]);
+    git_in(&theirs, &["push", "-q"]);
+    let peer = world.remote_head();
+    let result = sync_checkout(&mine);
+    assert_eq!(result.state, RegistrySyncState::Blocked, "{result:?}");
+    assert!(
+        result.detail.contains("also changed upstream"),
+        "{result:?}"
+    );
+    assert!(removed_entries(&mine).contains_key(&id));
+    assert_eq!(world.remote_head(), peer);
+}
+
+#[test]
+fn hs2_hpp3gv_pending_removal_preserves_an_identical_blob_restored_upstream() {
+    let (world, mine) = World::new();
+    let (theirs, id) = upstream_only_group(&world, &mine, "Restored group");
+    let offline = world.dir.path().join("offline.git");
+    fs::rename(&world.remote, &offline).unwrap();
+    let registry = GroupRegistry::for_checkout(&mine);
+    assert_eq!(
+        registry.remove(&id).unwrap().as_deref(),
+        Some("Restored group")
+    );
+    fs::rename(offline, &world.remote).unwrap();
+
+    let path = format!(".hotsheet2/groups/{id}.json");
+    let original = fs::read(theirs.join(&path)).unwrap();
+    GroupRegistry::for_checkout(&theirs).remove(&id).unwrap();
+    fs::write(theirs.join(&path), original).unwrap();
+    git_in(&theirs, &["add", &path]);
+    git_in(
+        &theirs,
+        &["commit", "-q", "-m", "Restore the same group entry"],
+    );
+    git_in(&theirs, &["push", "-q"]);
+    let restored = world.remote_head();
+    assert_eq!(sync_checkout(&mine).state, RegistrySyncState::Blocked);
+    assert!(removed_entries(&mine).contains_key(&id));
+    assert_eq!(world.remote_head(), restored);
+}
+
+#[test]
+fn hs2_hpp3gv_restored_group_can_be_explicitly_deleted_again() {
+    let (world, mine) = World::new();
+    let registry = GroupRegistry::for_checkout(&mine);
+    let (id, _, _) = registry.find_or_create("Restorable group").unwrap();
+    let path = format!(".hotsheet2/groups/{id}.json");
+    let original = fs::read(mine.join(&path)).unwrap();
+    let peer = world.clone("peer");
+    write(&mine, "README.md", "unpublished change\n");
+    git_in(&mine, &["commit", "-q", "-am", "Leave this local"]);
+    assert_eq!(
+        registry.remove(&id).unwrap().as_deref(),
+        Some("Restorable group")
+    );
+    assert_eq!(read_status(&mine).unwrap().state, RegistrySyncState::Synced);
+    git_in(&peer, &["pull", "-q", "--ff-only"]);
+    fs::create_dir_all(peer.join(GROUP_REGISTRY_DIR)).unwrap();
+    fs::write(peer.join(&path), original).unwrap();
+    git_in(&peer, &["add", &path]);
+    git_in(&peer, &["commit", "-q", "-m", "Restore the group"]);
+    git_in(&peer, &["push", "-q"]);
+    assert_eq!(sync_checkout(&mine).state, RegistrySyncState::Synced);
+    assert_eq!(
+        registry.name(&id).unwrap().as_deref(),
+        Some("Restorable group")
+    );
+
+    assert_eq!(
+        registry.remove(&id).unwrap().as_deref(),
+        Some("Restorable group")
+    );
+    let status = read_status(&mine).unwrap();
+    assert_eq!(status.state, RegistrySyncState::Synced, "{status:?}");
+    assert!(status.committed);
+    assert_eq!(
+        git_in(&world.remote, &["ls-tree", "refs/heads/main", "--", &path]),
+        ""
+    );
+}
+
+#[test]
+fn hs2_hpp3gv_legacy_deletion_is_held_until_an_explicit_retry() {
+    let (world, mine) = World::new();
+    let (_theirs, id) = upstream_only_group(&world, &mine, "Legacy held");
+    write(
+        &mine,
+        GROUP_REMOVED_FILE,
+        &format!("{{\"{id}\":\"Legacy held\"}}\n"),
+    );
+    let original = world.remote_head();
+    let registry = GroupRegistry::for_checkout(&mine);
+    let held = sync_checkout(&mine);
+    assert_eq!(held.state, RegistrySyncState::Blocked, "{held:?}");
+    assert!(held.detail.contains("no recorded branch"));
+    assert_eq!(registry.name(&id).unwrap().as_deref(), Some("Legacy held"));
+    assert_eq!(world.remote_head(), original);
+
+    assert_eq!(
+        registry.remove(&id).unwrap().as_deref(),
+        Some("Legacy held")
+    );
+    assert_eq!(read_status(&mine).unwrap().state, RegistrySyncState::Synced);
+    assert_ne!(world.remote_head(), original);
+    assert!(!mine.join(GROUP_REMOVED_FILE).exists());
 }
 
 #[test]
