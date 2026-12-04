@@ -77,8 +77,9 @@ fn hs2_hts89s_an_orphaned_step_group_is_stopped_and_nothing_else_is() {
         process_started(std::process::id()).unwrap(),
     );
 
+    // Single-process fixtures replace the shell so the reaped PID owns their output pipes (HS2-N3KV4M).
     // 1. Its host is gone and its leader is the recorded process: stopped.
-    let mut orphan = group("sleep 30", &root);
+    let mut orphan = group("exec sleep 30", &root);
     record(
         &registry,
         checkout,
@@ -119,7 +120,7 @@ fn hs2_hts89s_an_orphaned_step_group_is_stopped_and_nothing_else_is() {
         },
     );
     // 3. The pid now names a process that started at another time: not the step's.
-    let mut stranger = group("sleep 30", &root);
+    let mut stranger = group("exec sleep 30", &root);
     record(
         &registry,
         checkout,
@@ -132,7 +133,7 @@ fn hs2_hts89s_an_orphaned_step_group_is_stopped_and_nothing_else_is() {
         },
     );
     // 4. Its host still runs (this process): left to it.
-    let mut hosted = group("sleep 30", &root);
+    let mut hosted = group("exec sleep 30", &root);
     record(
         &registry,
         checkout,

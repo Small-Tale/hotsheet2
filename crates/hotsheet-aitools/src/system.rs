@@ -226,7 +226,8 @@ mod tests {
         let spawner = TrackedSystemSpawner(Some(context(home.path())));
         let mut completed = spawner.spawn(&spec("exit 0", home.path())).unwrap();
         assert_eq!(completed.wait(), 0);
-        let mut killed = spawner.spawn(&spec("sleep 30", home.path())).unwrap();
+        // Keep the sleeper at the recorded PID so killing it closes its inherited pipes (HS2-N3KV4M).
+        let mut killed = spawner.spawn(&spec("exec sleep 30", home.path())).unwrap();
         killed.kill();
         let records = ProcessJournal::at(home.path()).list().unwrap();
         assert_eq!(records.len(), 2);
