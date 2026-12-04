@@ -525,8 +525,25 @@ fn stop_cancels_a_held_permission_hook_with_503_and_exits_cleanly() {
 
 #[test]
 fn stop_cancels_an_idle_long_poll() {
-    let mut server = Server::start(60_000);
+    let mut server = Server::start_inner(
+        60_000,
+        true,
+        Stdio::piped(),
+        None,
+        None,
+        None,
+        Some("hotsheet_server::routes::store_scoped=trace"),
+    );
     let info = server.ready();
+    // HS2-G0VRXP: publish the fixture's initial live-state snapshot before the cursor.
+    hotsheet_http::agent()
+        .get(&format!("{}/live-state", info.url))
+        .header("x-hotsheet-secret", info.secret.expose())
+        .call()
+        .unwrap()
+        .into_body()
+        .read_to_string()
+        .unwrap();
     let cursor = hotsheet_http::agent()
         .get(&format!("{}/ws/poll", info.url))
         .header("x-hotsheet-secret", info.secret.expose())
@@ -560,12 +577,36 @@ fn stop_cancels_an_idle_long_poll() {
                 })
         })
     };
-    // Let the poll reach its wait before stopping.
-    std::thread::sleep(Duration::from_millis(300));
+    let (wake, updates) = std::sync::mpsc::channel();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        let _ = wake.send(event);
+    })
+    .unwrap();
+    watcher
+        .watch(&server.log, RecursiveMode::NonRecursive)
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !server.log().contains("caught-up change poll is waiting") {
+        updates
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap_or_else(|error| {
+                panic!(
+                    "long poll did not reach its wait: {error}: {}",
+                    server.log()
+                )
+            })
+            .unwrap();
+    }
+    assert!(
+        !poll.is_finished(),
+        "the caught-up poll should still be waiting"
+    );
+
     let stopped = Instant::now();
     server.sigterm();
     let reply: serde_json::Value = serde_json::from_str(&poll.join().unwrap().unwrap()).unwrap();
     assert_eq!(reply["events"], json!([]));
+    assert_eq!(reply["cursor"], cursor);
     assert!(
         stopped.elapsed() < Duration::from_secs(5),
         "long poll held the stop for {:?}",

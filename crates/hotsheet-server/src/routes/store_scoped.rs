@@ -585,6 +585,7 @@ pub(crate) async fn poll_events(
     );
     // A stopping server ends the wait early with the ordinary empty "timeout" reply, so a
     // long poll never holds the shutdown drain open (HS2-W1KJR4).
+    tracing::trace!("caught-up change poll is waiting");
     let next = tokio::select! {
         received = tokio::time::timeout(wait, rx.recv()) => received.map_err(|_| ()),
         () = state.stopping() => Err(()),
