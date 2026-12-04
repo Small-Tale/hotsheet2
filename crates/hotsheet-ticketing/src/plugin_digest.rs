@@ -6,10 +6,11 @@ use std::path::Path;
 
 /// Plugin directories larger than this are refused rather than hashed.
 const DIGEST_MAX_FILES: usize = 2000;
-/// First-party ticket-source packages ship one statically linked executable; a Linux
-/// debug build of the GitLab source exceeds 64 MiB once linked against the full provider
-/// stack, so the bound is 256 MiB (HS2-2Y677N). It still refuses pathological trees.
-const DIGEST_MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// First-party ticket-source packages ship one statically linked executable. A Linux debug
+/// build of the GitLab source embeds its DWARF and exceeds 256 MiB once linked against the
+/// full provider stack, so the bound is 1 GiB (HS2-2Y677N). Files are streamed into the
+/// hash, so the bound limits hashing work, not memory; it still refuses runaway trees.
+const DIGEST_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// SHA-256 over every file in a plugin directory: sorted relative paths, each with its
 /// length and bytes; a symlink contributes its target text. Any added, removed, renamed,
@@ -52,26 +53,40 @@ fn digest_within(dir: &Path, max_bytes: u64) -> Result<String, String> {
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        let bytes = if symlink {
-            std::fs::read_link(&path)
-                .map_err(|e| format!("{}: {e}", path.display()))?
-                .to_string_lossy()
-                .into_owned()
-                .into_bytes()
-        } else {
-            std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?
-        };
-        total += bytes.len() as u64;
-        if total > max_bytes {
-            return Err(format!(
-                "{} is larger than {max_bytes} bytes",
-                dir.display()
-            ));
-        }
+        let too_large = || format!("{} is larger than {max_bytes} bytes", dir.display());
+        let unreadable = |e: std::io::Error| format!("{}: {e}", path.display());
         hasher.update(relative.as_bytes());
         hasher.update([0, u8::from(symlink)]);
-        hasher.update((bytes.len() as u64).to_le_bytes());
-        hasher.update(&bytes);
+        if symlink {
+            let target = std::fs::read_link(&path)
+                .map_err(unreadable)?
+                .to_string_lossy()
+                .into_owned()
+                .into_bytes();
+            total += target.len() as u64;
+            if total > max_bytes {
+                return Err(too_large());
+            }
+            hasher.update((target.len() as u64).to_le_bytes());
+            hasher.update(&target);
+            continue;
+        }
+        // Stream the file: the digest is unchanged, but a large executable is never held in
+        // memory whole (HS2-2Y677N). The length is checked against the bound before reading
+        // and must match the bytes read, so a file that changes mid-hash is refused.
+        let mut file = std::fs::File::open(&path).map_err(unreadable)?;
+        let length = file.metadata().map_err(unreadable)?.len();
+        total += length;
+        if total > max_bytes {
+            return Err(too_large());
+        }
+        hasher.update(length.to_le_bytes());
+        let read = std::io::copy(&mut std::io::Read::take(&mut file, length), &mut hasher)
+            .map_err(unreadable)?;
+        if read != length || std::io::Read::read(&mut file, &mut [0u8; 1]).map_err(unreadable)? != 0
+        {
+            return Err(format!("{} changed while it was hashed", path.display()));
+        }
     }
     Ok(hasher
         .finalize()
@@ -98,5 +113,24 @@ mod tests {
         );
         let refused = digest_within(dir.path(), 9).unwrap_err();
         assert!(refused.ends_with("is larger than 9 bytes"), "{refused}");
+    }
+
+    #[test]
+    fn hs2_2y677n_streaming_keeps_the_whole_file_digest() {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir().unwrap();
+        let bytes: Vec<u8> = (0..200_000u32).map(|n| (n % 251) as u8).collect();
+        std::fs::write(dir.path().join("exe"), &bytes).unwrap();
+        let mut expected = Sha256::new();
+        expected.update(b"exe");
+        expected.update([0, 0]);
+        expected.update((bytes.len() as u64).to_le_bytes());
+        expected.update(&bytes);
+        let expected: String = expected
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(plugin_digest(dir.path()).unwrap(), expected);
     }
 }
