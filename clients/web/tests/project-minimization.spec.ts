@@ -11,11 +11,12 @@ import { printThenEcho } from './terminal-fixture-command';
 const execute = promisify(execFile);
 
 /**
- * HS2-7DWS3S: the open Restore Project menu keeps the popup inset, so its heading and rows (and the
- * current-row highlight) sit inside the border instead of running edge to edge.
+ * HS2-7DWS3S, HS2-W68526: an open strip menu (Restore Project, or the phone's project actions)
+ * keeps the popup inset, so its heading and rows (and the current-row highlight) sit inside the
+ * border instead of running edge to edge.
  */
-async function expectRestoreMenuInset(page: Page) {
-  const menu = page.locator('[data-minimized-projects="true"] [role="menu"]');
+async function expectMenuInset(page: Page, root = '[data-minimized-projects="true"]') {
+  const menu = page.locator(`${root} [role="menu"]`);
   await expect(menu).toBeVisible();
   const inset = await menu.evaluate((element) => {
     const style = getComputedStyle(element),
@@ -60,7 +61,7 @@ test('HS2-4Q9DVS minimizes selected and background desktop tabs, then restores i
   await expect(strip.locator('[data-project-id="second"]')).toHaveCount(1);
   await strip.getByRole('button', { name: 'Minimized Projects' }).click();
   await expect(page.getByRole('menuitem', { name: 'demo' })).toBeVisible();
-  await expectRestoreMenuInset(page);
+  await expectMenuInset(page);
   await page.screenshot({ path: testInfo.outputPath('HS2-4Q9DVS-restore-menu-wide.png'), animations: 'disabled' });
   await page.getByRole('menuitem', { name: 'demo' }).click();
   await expect(strip.locator('[data-tab-kind="project"]')).toHaveCount(2);
@@ -98,7 +99,15 @@ test('HS2-4Q9DVS phone actions and reload preserve a minimized project', async (
   await openDemoProject(page);
   const phone = page.locator('.project-tab-bar--mobile');
   await phone.getByRole('button', { name: 'demo Project Actions' }).click();
+  await expectMenuInset(page, '[data-mobile-project-actions]');
   await page.screenshot({ path: testInfo.outputPath('HS2-4Q9DVS-phone-actions-narrow.png'), animations: 'disabled' });
+  await phone.getByRole('menuitem', { name: 'Minimize Tab' }).hover();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({
+    path: testInfo.outputPath('HS2-W68526-phone-actions-highlight-dark-narrow.png'),
+    animations: 'disabled',
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
   await phone.getByRole('menuitem', { name: 'Minimize Tab' }).click();
   await expect(phone.getByRole('button', { name: 'Minimized Projects' })).toBeVisible();
   await page.reload();
