@@ -502,3 +502,67 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     }
     files
 }
+
+#[test]
+fn hs2_tf6azt_retry_restarts_monitor_and_preserves_the_judged_run_floor() {
+    let fx = Fixture::new();
+    fx.provider.run("completed", Some("failure"));
+    fx.provider
+        .serve(JOBS, json!({"total_count": 0, "jobs": []}));
+    let first = fx.watch(&["--no-cancel", "--ticket", "synthetic:ticket"]);
+    let id = first["job"]["id"].as_str().unwrap();
+    let failed = fx.until_job(id, "failed verdict", |job| job.status == Status::Failed);
+    fx.json(&["job", "watch", "stop"]);
+    let checkout = fx.checkout.path().to_str().unwrap();
+    let retried = fx.json(&["job", "retry", id, "--checkout", checkout]);
+    let new_id = retried["id"].as_str().unwrap();
+    assert_ne!(new_id, id);
+    assert_eq!(retried["retry_of"], id);
+    assert_eq!(retried["capabilities"]["cancel"], false);
+    assert_eq!(retried["ticket"]["native_id"], "ticket");
+    let waiting = fx.until_job(new_id, "old run ignored", |job| {
+        job.status == Status::Waiting
+    });
+    let (_, floor) = CiTarget::parse(waiting.external.as_ref().unwrap()).unwrap();
+    let floor = floor.unwrap();
+    assert_eq!((floor.run_id, floor.attempt), (9, 1));
+    assert_eq!(
+        fx.json(&["job", "retry", id, "--checkout", checkout])["id"],
+        new_id
+    );
+    assert!(
+        !fx.cli(&["job", "retry", new_id, "--checkout", checkout])
+            .status
+            .success()
+    );
+
+    fx.provider.serve(
+        RUNS,
+        json!({"total_count": 1, "workflow_runs": [{
+            "id": 9, "name": "CI", "head_branch": "main", "head_sha": SHA, "event": "push",
+            "status": "completed", "conclusion": "success", "run_attempt": 2,
+            "html_url": "https://github.example.test/acme/widgets/actions/runs/9",
+            "created_at": "2026-11-01T10:09:00Z", "updated_at": "2026-11-01T10:10:30Z"
+        }]}),
+    );
+    let green = fx.gate(&["--wait-seconds", "30"]);
+    assert_eq!(green["state"], "green");
+    assert_eq!(green["run"]["attempt"], 2);
+    assert_eq!(fx.store.get(&fx.checkout_id, id).unwrap(), failed);
+    assert!(
+        !fx.cli(&["job", "retry", new_id, "--checkout", checkout])
+            .status
+            .success()
+    );
+    assert_eq!(
+        fx.json(&["job", "retry", id, "--checkout", checkout])["id"],
+        new_id
+    );
+    assert_eq!(fx.store.list(&fx.checkout_id).unwrap().jobs.len(), 2);
+    assert!(
+        fx.provider
+            .seen()
+            .iter()
+            .all(|request| request.method == "GET")
+    );
+}

@@ -64,6 +64,8 @@ pub(crate) enum JobCmd {
     Cancel(super::job_report::JobRef),
     /// Remove a finished Job from local history.
     Dismiss(super::job_report::JobRef),
+    /// Retry a supported finished Job in a new producer invocation.
+    Retry(super::job_report::JobRef),
     /// Run an owned command, capturing output and supporting whole-tree cancellation.
     Run(super::job_run::RunArgs),
     /// The machine's watch monitor: one background process that observes external
@@ -210,6 +212,7 @@ pub(super) fn run(cmd: Cmd, _ctx: &Ctx) -> Result<()> {
         JobCmd::Tail(args) => super::job_report::tail(&home, args),
         JobCmd::Cancel(args) => super::job_report::cancel(&home, args),
         JobCmd::Dismiss(args) => super::job_report::dismiss(&home, args),
+        JobCmd::Retry(args) => super::job_retry::retry(&home, args),
         JobCmd::Run(args) => super::job_run::run(&home, args),
         JobCmd::List { checkout } => list(&home, &checkout),
         JobCmd::Show {

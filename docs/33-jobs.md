@@ -6,7 +6,8 @@ the `job list`, `job show`, and `job watch` commands (HS2-5TC1GQ, §33.8) and th
 GitHub Actions CI watch (HS2-3R9V0R, §33.9), and the headless reported/owned
 commands (HS2-V4Q2MA, §33.13), and authenticated REST with native change-stream
 invalidations (HS2-WPFWS8, §33.14), and MCP reporting/inspection (HS2-B2PAVJ,
-§33.15). The specialized producers, retry CLI, result summary, notification, and client surfaces remain design only and
+§33.15), and capability-aware CLI retry (HS2-TF6AZT, §33.13). The specialized
+producers, result summary, notification, and client surfaces remain design only and
 are tracked by the tickets in §33.6
 (design: HS2-M78N64, from HS2-46YX92 annotation #1).
 
@@ -700,7 +701,34 @@ for a successful command; failed launches, command failure and cancellation
 return a nonzero exit status.
 Outcome refs contain the exit code when available, never command arguments
 or captured output. Specialized test parsers remain HS2-YD292M.
-Capability-aware headless retry is tracked separately by HS2-TF6AZT.
+**Retry (HS2-TF6AZT).** `job retry <id> [--checkout <checkout>]` checks the
+producer's declared capability and terminal state before starting work. An owned
+command opts in with `job run --retryable ...`; ordinary commands do not retain a
+replay recipe and refuse retry. Opt-in stores versioned argv and the absolute
+invoking directory in owner-only `command-retry.json`, outside public snapshots,
+feeds, and ticket outcomes. Limits are 128 arguments, 32 KiB argument bytes and
+64 KiB encoded recipe. Environment variables are never saved: retry uses the
+current caller's environment and the original directory. Programs and directory
+contents may have changed since the original run. Arguments can contain sensitive
+values, so opt in only when retaining them locally is appropriate.
+
+Owned retry creates a new linked Job and runs it in the foreground through the
+same process-tree ownership, capture, cancellation and journal boundary. The
+original outcome and lease remain immutable; late messages cannot affect the new
+Job. Each explicit owned retry is a separate invocation, including concurrent or
+repeated requests. A missing or incompatible recipe refuses before Job creation;
+a launch failure finishes the new Job as failed. Legacy Jobs, reported producers
+and unknown kinds have no inferred executable restart contract.
+
+For supported CI watches, retry means rewatch after failure or cancellation,
+never dispatch an external workflow. It retains the ticket, cancellation policy
+and judged run floor (§33.9), and starts the shared monitor. Repeated requests
+reuse an existing active or successful newer watch. A newer failed/cancelled
+verdict must be retried by its own id. Retry ancestry distinguishes predecessors
+even when Jobs share a timestamp; an unrelated same-time verdict refuses rather
+than guessing ULID creation order. A malformed ancestry cycle also refuses.
+Active, successful and lost watches cannot be directly retried; lost watches
+reattach through the monitor.
 
 ## 33.10 File watchers and change waiters (HS2-N1QDZW)
 

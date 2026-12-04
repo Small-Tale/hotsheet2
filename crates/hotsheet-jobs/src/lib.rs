@@ -70,7 +70,8 @@ pub use bitbucket::BitbucketPipelinesSource;
 pub use buildkite::BuildkiteSource;
 pub use ci::{
     CiArtifact, CiOutcome, CiRun, CiWatchOptions, GateReading, GateState, ci_outcome,
-    ensure_ci_watch, find_ci_watch, gate_of, gate_state, rewatch_ci, wait_for_gate_change,
+    ensure_ci_watch, find_ci_watch, gate_of, gate_state, retry_ci_watch, rewatch_ci,
+    wait_for_gate_change,
 };
 pub use circleci::CircleciSource;
 pub use clock::{Clock, IdSource, ManualClock, SequenceIds, SystemClock, UlidSource};

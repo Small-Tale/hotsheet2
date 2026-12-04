@@ -645,3 +645,245 @@ mod processes {
         );
     }
 }
+
+fn last_snapshot(output: &Output) -> Value {
+    serde_json::from_slice(
+        output
+            .stdout
+            .split(|byte| *byte == b'\n')
+            .rfind(|line| !line.is_empty())
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn hs2_tf6azt_owned_retry_links_fresh_producers_and_preserves_old_outcomes() {
+    let fx = Fixture::new();
+    let mut args = vec![
+        "job",
+        "run",
+        "--retryable",
+        "--title",
+        "Synthetic retry",
+        "--",
+    ];
+    if cfg!(windows) {
+        args.extend(["cmd", "/C", "echo synthetic-replay"]);
+    } else {
+        args.extend(["sh", "-c", "echo synthetic-replay"]);
+    }
+    let first = fx.cli(&args);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let old = last_snapshot(&first);
+    let old_id = old["id"].as_str().unwrap();
+    assert_eq!(old["capabilities"]["retry"], true);
+    let before = fx.store.get(&fx.checkout_id, old_id).unwrap();
+    let recipe = fx
+        .store
+        .checkout_dir(&fx.checkout_id)
+        .unwrap()
+        .join(old_id)
+        .join("command-retry.json");
+    assert!(recipe.is_file());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&recipe).unwrap().permissions().mode() & 0o077,
+            0
+        );
+    }
+    assert!(!old.to_string().contains("synthetic-replay"));
+    for parent in [old_id.to_owned(), old_id.to_owned()] {
+        let output = fx.cli(&["job", "retry", &parent]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let new = last_snapshot(&output);
+        assert_ne!(new["id"], old["id"]);
+        assert_eq!(new["retry_of"], old["id"]);
+        assert_eq!(new["status"], "succeeded");
+        assert_eq!(new["capabilities"]["retry"], true);
+        let late = fx.cli(&[
+            "job",
+            "feed",
+            old_id,
+            "late synthetic output",
+            "--owner",
+            before.lease.as_ref().unwrap().owner.as_str(),
+            "--generation",
+            "1",
+        ]);
+        assert!(!late.status.success());
+        assert_eq!(fx.store.get(&fx.checkout_id, old_id).unwrap(), before);
+    }
+}
+
+#[test]
+fn hs2_tf6azt_retry_refuses_missing_invalid_and_unregistered_recipes() {
+    let fx = Fixture::new();
+    let first = fx.cli(&[
+        "job",
+        "run",
+        "--retryable",
+        "--title",
+        "Synthetic missing",
+        "--",
+        "missing-synthetic-retry-program",
+    ]);
+    let old = last_snapshot(&first);
+    let id = old["id"].as_str().unwrap();
+    let recipe = fx
+        .store
+        .checkout_dir(&fx.checkout_id)
+        .unwrap()
+        .join(id)
+        .join("command-retry.json");
+    let count = fx.store.list(&fx.checkout_id).unwrap().jobs.len();
+    for bytes in [
+        b"synthetic-private-argument-not-json".to_vec(),
+        vec![b'x'; 65_537],
+    ] {
+        std::fs::write(&recipe, bytes).unwrap();
+        let output = fx.cli(&["job", "retry", id]);
+        assert!(!output.status.success());
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("synthetic-private-argument"));
+        assert_eq!(fx.store.list(&fx.checkout_id).unwrap().jobs.len(), count);
+    }
+    std::fs::remove_file(recipe).unwrap();
+    assert!(!fx.cli(&["job", "retry", id]).status.success());
+    assert_eq!(fx.store.list(&fx.checkout_id).unwrap().jobs.len(), count);
+    let reported = fx.start(&[]);
+    let reported_id = reported["id"].as_str().unwrap();
+    assert!(!fx.cli(&["job", "retry", reported_id]).status.success());
+    fx.accepted(&reported, "finish", &["--status", "failed"]);
+    assert!(!fx.cli(&["job", "retry", reported_id]).status.success());
+    let ordinary = fx.cli(&[
+        "job",
+        "run",
+        "--title",
+        "Synthetic ordinary",
+        "--",
+        "missing-synthetic-retry-program",
+    ]);
+    let ordinary = last_snapshot(&ordinary);
+    assert_eq!(ordinary["capabilities"]["retry"], false);
+    assert!(
+        !fx.cli(&["job", "retry", ordinary["id"].as_str().unwrap()])
+            .status
+            .success()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_tf6azt_retry_uses_saved_directory_and_new_invocation_environment() {
+    let fx = Fixture::new();
+    let first = fx
+        .command(&[
+            "job",
+            "run",
+            "--retryable",
+            "--title",
+            "Synthetic cwd",
+            "--",
+            "sh",
+            "-c",
+            "printf '%s' \"$SYNTHETIC_REPLAY_VALUE\" > replay-result; exit 7",
+        ])
+        .env("SYNTHETIC_REPLAY_VALUE", "first")
+        .output()
+        .unwrap();
+    assert!(!first.status.success());
+    let old = last_snapshot(&first);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let output = fx
+        .command(&[
+            "job",
+            "retry",
+            old["id"].as_str().unwrap(),
+            "--checkout",
+            fx.checkout.path().to_str().unwrap(),
+        ])
+        .current_dir(elsewhere.path())
+        .env("SYNTHETIC_REPLAY_VALUE", "second")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let new = last_snapshot(&output);
+    assert_eq!(new["status"], "failed");
+    assert_eq!(new["retry_of"], old["id"]);
+    assert_eq!(
+        std::fs::read_to_string(fx.checkout.path().join("replay-result")).unwrap(),
+        "second"
+    );
+    assert!(!elsewhere.path().join("replay-result").exists());
+}
+
+#[test]
+fn hs2_tf6azt_declared_capability_does_not_invent_a_producer_contract() {
+    use hotsheet_jobs::{
+        Acquire, ActiveStatus, Capabilities, FinalStatus, JobKind, NewJob, Outcome, ProducerFamily,
+    };
+    let fx = Fixture::new();
+    for (family, name) in [
+        (ProducerFamily::Reported, "reported"),
+        (ProducerFamily::Owned, "unknown"),
+        (ProducerFamily::Watch, "unknown"),
+    ] {
+        let job = fx
+            .store
+            .create(NewJob {
+                checkout_id: fx.checkout_id.clone(),
+                kind: JobKind {
+                    family,
+                    name: name.into(),
+                },
+                job_key: "synthetic".into(),
+                title: "Synthetic capability".into(),
+                capabilities: Capabilities {
+                    retry: true,
+                    ..Capabilities::default()
+                },
+                ticket: None,
+                external: None,
+                retry_of: None,
+                url: None,
+            })
+            .unwrap();
+        let before = fx.store.list(&fx.checkout_id).unwrap().jobs.len();
+        assert!(!fx.cli(&["job", "retry", &job.id]).status.success());
+        let (_, token) = fx
+            .store
+            .acquire(
+                &fx.checkout_id,
+                &job.id,
+                Acquire {
+                    owner: "synthetic".into(),
+                    status: ActiveStatus::Running,
+                    launch_id: None,
+                    external: None,
+                },
+            )
+            .unwrap();
+        assert!(!fx.cli(&["job", "retry", &job.id]).status.success());
+        fx.store
+            .finish(
+                &fx.checkout_id,
+                &job.id,
+                &token,
+                FinalStatus::Failed,
+                Outcome::default(),
+            )
+            .unwrap();
+        assert!(!fx.cli(&["job", "retry", &job.id]).status.success());
+        assert_eq!(fx.store.list(&fx.checkout_id).unwrap().jobs.len(), before);
+    }
+}
