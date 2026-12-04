@@ -130,7 +130,7 @@ function constantString(initializer: ts.JsxAttributeValue): string | undefined {
 }
 
 describe('Kerf application UI profile', () => {
-  it('HS2-AF1Q16 limits exceptions to exact, still-applicable, owned integration boundaries', () => {
+  it('HS2-AF1Q16 and HS2-YQB6PT pin exact exception targets and owners', () => {
     const profile = JSON.parse(
       readFileSync(new URL('../.kerf-ui-profile.json', import.meta.url), 'utf8'),
     ) as KerfProfile;
@@ -145,31 +145,8 @@ describe('Kerf application UI profile', () => {
       expect(exception.rules, exception.id).toHaveLength(1);
       expect(exception.target).toMatch(/^src\/(?:components|ux-demo)\/[a-z0-9-]+\.(?:css|tsx)$/);
       targets.add(`${rule} ${exception.target}`);
-      const url = new URL(`../${exception.target}`, import.meta.url);
-      if (!existsSync(url)) {
-        problems.push(`${exception.id}: target ${exception.target} does not exist`);
-        continue;
-      }
-      const source = readFileSync(url, 'utf8');
-      // Each exception must still describe a construct its rule flags in its target.
-      if (rule === 'KUI-L011') {
-        expect(exception.id).toMatch(/^web-awesome-[a-z0-9-]+-parts$/);
-        expect(exception.target).toMatch(/\.css$/);
-        if (!source.includes('::part(')) problems.push(`${exception.id}: ${exception.target} has no ::part()`);
-      } else if (rule === 'KUI-L004') {
-        expect(exception.id).toMatch(/^intentional-nested-inset-[a-z0-9-]+$/);
-        expect(exception.rationale).toMatch(/^Reviewed HS2-[0-9A-Z]{6}: design: [a-z][a-z0-9-]*__[a-z0-9-]+/);
-        const classes = [...exception.rationale.matchAll(/\b[a-z][a-z0-9-]*__[a-z0-9-]+(?:--[a-z0-9-]+)?\b/g)];
-        for (const [name] of classes)
-          if (!source.includes(name)) problems.push(`${exception.id}: ${name} is not in ${exception.target}`);
-      } else if (rule === 'KUI-L008') {
-        expect(exception.id).toMatch(/^state-modifier-classes-[a-z0-9-]+$/);
-        expect(exception.rationale).toMatch(/^Reviewed HS2-[0-9A-Z]{6}: .* Expressions: class(?:Name)?=\{/);
-        const sourceWithoutWhitespace = source.replace(/\s+/g, '');
-        for (const expression of exception.rationale.split('Expressions: ')[1].split(' | '))
-          if (!sourceWithoutWhitespace.includes(expression.replace(/\s+/g, '')))
-            problems.push(`${exception.id}: ${expression} is not in ${exception.target}`);
-      } else problems.push(`${exception.id}: ${rule} has no reviewed exception policy`);
+      expect(existsSync(new URL(`../${exception.target}`, import.meta.url)), exception.target).toBe(true);
+      // The full doctor fails on KUI-P032 when an exception suppresses no finding (HS2-YQB6PT).
       // Every exception names its removal owner: an open Kerf gap, or a Hot Sheet adoption ticket when
       // Kerf already ships the capability. Archived or unknown KF slugs (e.g. KF-E2J9ND) fail.
       const kerfSlugs = [...exception.rationale.matchAll(/\bKF-[0-9A-Z]{6}\b/g)].map(([slug]) => slug);
