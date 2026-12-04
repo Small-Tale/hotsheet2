@@ -1,5 +1,7 @@
 //! HS2-PJQ0MQ: exercise the first-party plugin executables through their trusted host.
 
+#[path = "../../test-support/stage_bin.rs"]
+mod stage_bin;
 #[path = "ticket_source_dispatch/upgrade.rs"]
 mod upgrade;
 #[path = "../../test-support/workspace_bin.rs"]
@@ -482,7 +484,7 @@ fn start_trusted(root: &std::path::Path, name: &str, transport: Transport) -> Ar
     std::fs::create_dir_all(&bin).expect("plugin directory");
     let executable = workspace_bin::path(&format!("hs-ticket-source-{name}"));
     let file = executable.file_name().expect("binary file name");
-    std::fs::copy(&executable, bin.join(file)).expect("copy binary");
+    stage_bin::stage(&executable, &bin.join(file)).expect("copy binary");
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("bundled")
         .join(name)

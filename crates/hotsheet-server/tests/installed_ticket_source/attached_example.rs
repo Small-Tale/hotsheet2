@@ -176,7 +176,7 @@ fn hs2_wthn4k_installed_sdk_example_tracks_checkout_enable_and_approval() {
 fn stage_sample(package: &Path) {
     fs::create_dir(package).expect("create sample source directory");
     let executable = workspace_bin::path("hs-example-ticket-source");
-    fs::copy(&executable, package.join(executable.file_name().unwrap()))
+    super::stage_bin::stage(&executable, &package.join(executable.file_name().unwrap()))
         .expect("stage SDK example executable");
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hotsheet-ticket-source-sdk/example/manifest.toml");

@@ -43,6 +43,8 @@ mod note_append;
 mod purge;
 #[path = "installed_ticket_source/restore.rs"]
 mod restore;
+#[path = "../../test-support/stage_bin.rs"]
+mod stage_bin;
 #[path = "installed_ticket_source/timed_update.rs"]
 mod timed_update;
 #[path = "../../test-support/workspace_bin.rs"]
@@ -197,15 +199,15 @@ fn stage_server(root: &Path) -> (PathBuf, PathBuf) {
     fs::create_dir_all(&bin).expect("create package bin");
     let built = workspace_bin::path("hotsheet-server");
     let server = bin.join(built.file_name().expect("server binary name"));
-    fs::copy(&built, &server).expect("stage server binary");
+    stage_bin::stage(&built, &server).expect("stage server binary");
     let resources = prefix.join("share/hotsheet2/ticket-sources");
     for id in ["github", "gitlab", "jira"] {
         let provider = workspace_bin::path(&format!("hs-ticket-source-{id}"));
         let dest = resources.join(id);
         fs::create_dir_all(dest.join("bin")).expect("create provider bin");
-        fs::copy(
+        stage_bin::stage(
             &provider,
-            dest.join("bin").join(provider.file_name().unwrap()),
+            &dest.join("bin").join(provider.file_name().unwrap()),
         )
         .expect("stage provider executable");
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))

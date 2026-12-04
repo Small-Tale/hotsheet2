@@ -262,7 +262,8 @@ pub(super) fn install_unary_probe(package: &Path, id: &str) {
     let probe = workspace_bin::path("hs-plugin-diagnostics");
     let executable = probe.file_name().unwrap();
     fs::create_dir_all(package.join("bin")).expect("create unary fixture directory");
-    fs::copy(&probe, package.join("bin").join(executable)).expect("stage unary fixture executable");
+    super::stage_bin::stage(&probe, &package.join("bin").join(executable))
+        .expect("stage unary fixture executable");
     fs::write(package.join("manifest.toml"), format!(
         "id = \"{id}\"\ndisplay_name = \"Synthetic unary plugin\"\nversion = \"0.0.0\"\nprotocol = {{ min = 1, max = 1 }}\ncapabilities = [\"ticket_source\"]\n\n[executable]\nprogram = \"bin/{}\"\nargs = [\"--ticket-source-probe\"]\n",
         executable.to_string_lossy(),

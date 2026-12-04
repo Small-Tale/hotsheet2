@@ -5,6 +5,8 @@
 
 #[path = "plugin_code_bearing/packaged_ticket_source.rs"]
 mod packaged_ticket_source;
+#[path = "../../test-support/stage_bin.rs"]
+mod stage_bin;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -40,7 +42,7 @@ fn source_plugin(root: &Path, capability: &str) -> PathBuf {
         .expect("name")
         .to_string_lossy()
         .into_owned();
-    std::fs::copy(&exe, src.join("bin").join(&name)).expect("copy binary");
+    stage_bin::stage(&exe, &src.join("bin").join(&name)).expect("copy binary");
     std::fs::write(
         src.join("manifest.toml"),
         format!(
@@ -173,9 +175,9 @@ fn hs2_0m14ys_installed_ticket_source_passes_read_only_conformance() {
     let package = root.path().join("sample");
     std::fs::create_dir(&package).expect("package directory");
     let binary = workspace_bin::path("hs-example-ticket-source");
-    std::fs::copy(
+    stage_bin::stage(
         &binary,
-        package.join(binary.file_name().expect("binary name")),
+        &package.join(binary.file_name().expect("binary name")),
     )
     .expect("copy binary");
     std::fs::write(

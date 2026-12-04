@@ -10,7 +10,7 @@ use std::time::Duration;
 use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, ProviderConnection, StoreMetadata};
 use serde_json::{Value, json};
 
-use super::workspace_bin;
+use super::{stage_bin, workspace_bin};
 
 const TOKEN: &str = "synthetic-cli-token";
 
@@ -23,7 +23,7 @@ fn hs2_5p32mr_installed_cli_reads_through_exactly_approved_provider_bytes() {
     fs::create_dir_all(&bin).expect("create native root");
     let real_cli = workspace_bin::path("hotsheet-cli");
     let cli = bin.join(real_cli.file_name().expect("native binary name"));
-    fs::copy(&real_cli, &cli).expect("install native binary");
+    stage_bin::stage(&real_cli, &cli).expect("install native binary");
 
     let foreign = root.join("separate-source");
     let real_provider = workspace_bin::path("hs-ticket-source-gitlab");
@@ -32,7 +32,8 @@ fn hs2_5p32mr_installed_cli_reads_through_exactly_approved_provider_bytes() {
         .join("../hotsheet-extsync/bundled/gitlab/manifest.toml");
     for dir in [&bundled, &foreign] {
         fs::create_dir_all(dir.join("bin")).expect("create package directory");
-        fs::copy(&real_provider, dir.join("bin").join(program)).expect("stage provider executable");
+        stage_bin::stage(&real_provider, &dir.join("bin").join(program))
+            .expect("stage provider executable");
         fs::copy(&manifest, dir.join("manifest.toml")).expect("stage manifest");
     }
     fs::write(foreign.join("README.md"), "separately installed package").expect("change digest");
