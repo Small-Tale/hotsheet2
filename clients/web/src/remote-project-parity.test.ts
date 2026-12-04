@@ -239,6 +239,68 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
+  it('HS2-W2BV3V serves attachment media bytes to local and remote tabs, including an image GET', async () => {
+    const created = (await (
+      await hook(`/checkouts/${host.checkoutId}/tickets`, 'POST', {
+        title: 'Synthetic media fixture',
+        category: 'task',
+      })
+    ).json()) as { qualified_id: string };
+    const qid = created.qualified_id;
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const upload = await fetch(
+      `${host.url}/checkouts/${host.checkoutId}/tickets/${encodeURIComponent(qid)}/attachments`,
+      {
+        method: 'POST',
+        headers: {
+          'x-hotsheet-secret': host.secret,
+          'content-type': 'image/png',
+          'x-hotsheet-filename': 'dot.png',
+          'x-hotsheet-filename-encoding': 'percent',
+        },
+        body: png,
+      },
+    );
+    expect(upload.status).toBeLessThan(300);
+    const uploaded = (await upload.json()) as {
+      attachments?: { id: string }[];
+      ticket?: { attachments: { id: string }[] };
+    };
+    const attachment = (uploaded.ticket ?? uploaded).attachments!.at(-1)!;
+    const media = (id: string) =>
+      `/checkouts/${encodeURIComponent(id)}/tickets/${encodeURIComponent(qid)}/attachments/${encodeURIComponent(attachment.id)}`;
+    for (const id of [localId, remoteId]) {
+      const response = await browser(id, media(id));
+      expect(response.status, id).toBe(200);
+      expect(response.headers.get('content-type'), id).toBe('image/png');
+      expect(Buffer.from(await response.arrayBuffer()).equals(png), id).toBe(true);
+    }
+    // The browser's own `<img>` GET through the bridge route: no secret header, only its cookies.
+    const { createDevApp } = await import('./dev-server');
+    const bridge = createDevApp(true);
+    for (const id of [localId, remoteId]) {
+      const response = await bridge.request(
+        `http://127.0.0.1:5173/__hotsheet/project-api/${encodeURIComponent(id)}${media(id)}`,
+        {
+          headers: {
+            accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+            'sec-fetch-dest': 'image',
+            'sec-fetch-mode': 'no-cors',
+            'sec-fetch-site': 'same-origin',
+            referer: 'http://127.0.0.1:5173/',
+            cookie: 'hotsheet_ui=1',
+          },
+        },
+      );
+      expect(response.status, id).toBe(200);
+      expect(response.headers.get('content-type'), id).toBe('image/png');
+      expect(Buffer.from(await response.arrayBuffer()).equals(png), id).toBe(true);
+    }
+  });
+
   for (const tab of ['local', 'remote'] as const)
     it(`queues or routes client-drive feedback replies from a ${tab} tab (HS2-2RVHHX)`, async () => {
       const projectId = tab === 'local' ? localId : remoteId;

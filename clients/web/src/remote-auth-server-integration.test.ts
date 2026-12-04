@@ -1,12 +1,12 @@
 import { once } from 'node:events';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { chromium, type Page, type WebSocketRoute } from '@playwright/test';
+import { chromium, type Page, webkit, type WebSocketRoute } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
@@ -103,6 +103,64 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
     await rm(home, { recursive: true, force: true, maxRetries: 5 });
     await rm(workspace, { recursive: true, force: true, maxRetries: 5 });
   }, 120_000);
+
+  it('HS2-W2BV3V WebKit shows attachment media in the shipped app through a paired remote session', async () => {
+    const env = { env: { ...process.env, HOTSHEET_HOME: home } };
+    const created = await execFileAsync(cli, ['-C', store, 'new', 'Synthetic gallery', '--category', 'task'], env);
+    const slug = /[A-Z0-9]+-[A-Z0-9]{6}/.exec(created.stdout)![0];
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    for (const name of ['one.png', 'two.png', 'three.png']) {
+      const file = join(workspace, name);
+      await writeFile(file, png);
+      await execFileAsync(cli, ['-C', store, 'attach', slug, file], env);
+    }
+    const browser = await webkit.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      const statuses: number[] = [];
+      const failures: string[] = [];
+      page.on('response', (response) => {
+        if (response.url().includes('/attachments/')) statuses.push(response.status());
+      });
+      page.on('requestfailed', (request) => {
+        if (request.url().includes('/attachments/')) failures.push(request.failure()?.errorText ?? 'failed');
+      });
+      await page.goto(origin);
+      await page.getByRole('textbox', { name: 'Device name' }).fill('Synthetic WebKit');
+      await page.getByRole('button', { name: 'Request Access' }).click();
+      const id = await page.locator('.remote-auth-screen__request code').first().textContent();
+      await execFileAsync(cli, ['-C', store, 'remote', 'sessions', 'approve', id!, '--role', 'read_write'], env);
+      await page.getByRole('button', { name: 'Continue After Approval' }).click();
+      await page.getByText('Open a Hot Sheet Project').waitFor({ timeout: 20_000 });
+      await page.getByRole('button', { name: 'Open Project' }).click();
+      await page.locator(`[data-checkout-root="${checkoutRoot}"]`).click();
+      await page.getByText('Open a Hot Sheet Project').waitFor({ state: 'detached', timeout: 20_000 });
+      await page.getByText('Synthetic gallery').first().dblclick();
+      await page
+        .getByRole('tab', { name: /Attachments/ })
+        .last()
+        .click();
+      // Every gallery image decodes: a broken image reports a zero natural width.
+      const decoded = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll('img')]
+            .filter((img) => img.src.includes('/attachments/'))
+            .map((img) => img.complete && img.naturalWidth > 0),
+        );
+      await expect
+        .poll(async () => (await decoded()).filter(Boolean).length, { timeout: 20_000 })
+        .toBeGreaterThanOrEqual(3);
+      expect((await decoded()).every(Boolean)).toBe(true);
+      expect(failures).toEqual([]);
+      expect(statuses.length).toBeGreaterThanOrEqual(3);
+      expect(statuses.every((status) => status === 200)).toBe(true);
+    } finally {
+      await browser.close();
+    }
+  }, 180_000);
 
   it('requires host approval, forwards only the session, and revokes both host paths', async () => {
     const bridge = createDevApp();
