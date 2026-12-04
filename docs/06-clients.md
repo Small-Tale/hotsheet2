@@ -1327,6 +1327,13 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   a restart or delivery retry cannot create a second ticket for it. The local
   schedule API lists the next three instants and recent outcomes; a draft can
   request the same preview without saving.
+  **Include dates (HS2-VM4P2M).** The dialog and Triggers… no longer offer
+  **Include Dates** for repeating schedules; the **Selected Dates** repeat covers
+  running on specific dates. Existing data is not migrated: the model, HTTP API,
+  CLI and engine still accept and honor `include_dates`, so no saved schedule
+  fires differently. A schedule saved with include dates keeps the field in the
+  form, where it can be edited or cleared; clearing it saves the schedule without
+  them, and the field stays until the dialog is reopened.
   **Weekly days (HS2-22PBR7).** A weekly schedule runs on any set of weekdays,
   chosen with seven checkboxes under **Weekdays** in the dialog and in Triggers….
   With none checked the group asks for at least one day, the preview shows no

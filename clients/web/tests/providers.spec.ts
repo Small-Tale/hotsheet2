@@ -18605,6 +18605,9 @@ test('schedules a weekly AI command on several weekday checkboxes and reads them
     const weekdays = dialog.getByRole('group', { name: 'Weekdays', exact: true });
     const day = (name: string) => weekdays.getByRole('checkbox', { name, exact: true });
     await expect(day('Monday')).toBeChecked();
+    // A new schedule is not offered include dates; Selected Dates covers specific dates (HS2-VM4P2M).
+    await expect(dialog.getByLabel('Include Dates', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByLabel('Exclude Dates', { exact: true })).toBeVisible();
     // Wednesday by pointer; Friday by keyboard, which keeps focus on the box through the re-render.
     await day('Wednesday').click();
     await expect(day('Wednesday')).toBeChecked();
@@ -18685,6 +18688,80 @@ test('schedules a weekly AI command on several weekday checkboxes and reads them
     });
     await page.emulateMedia({ colorScheme: 'light' });
     await manage.getByRole('button', { name: 'Cancel' }).click();
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('keeps the include dates of a schedule saved with them and saves them unchanged (HS2-VM4P2M)', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
+    writeFileSync(
+      `${server.root}/.hotsheet2/settings.json`,
+      JSON.stringify({
+        $hotsheetSchema: 1,
+        commands: [{ id: 'review', kind: 'ai', title: 'Review synthetic plan', prompt: 'Review a synthetic plan.' }],
+      }),
+    );
+    const recurrence = {
+      kind: 'weekly',
+      start_date: '2027-01-04',
+      every: 1,
+      weekdays: [1],
+      include_dates: ['2027-01-09'],
+      exclude_dates: ['2027-01-11'],
+    };
+    await server.request(`/checkouts/${server.checkoutId}/command-schedules/review`, 'PUT', {
+      time_zone: 'UTC',
+      local_time: '09:00',
+      paused: false,
+      recurrence,
+    });
+    await mockProject(page);
+    await page.route(
+      /\/__hotsheet\/project-api\/demo-checkout\/(commands|checkouts\/demo-checkout\/command-schedules)(\/.*)?$/,
+      async (route) => {
+        const incoming = new URL(route.request().url());
+        const path = incoming.pathname
+          .replace('/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout', `/checkouts/${server.checkoutId}`)
+          .replace('/__hotsheet/project-api/demo-checkout/commands', `/checkouts/${server.checkoutId}/commands`);
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        });
+        await route.fulfill({ response });
+      },
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
+    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
+    await row.locator('[data-action="open-command-schedule"]').click();
+    const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
+    const include = manage.getByLabel('Include Dates', { exact: true });
+    await expect(include).toHaveValue('2027-01-09');
+    await expect(manage.getByLabel('Exclude Dates', { exact: true })).toHaveValue('2027-01-11');
+    await page.screenshot({
+      path: testInfo.outputPath('hs2-vm4p2m-kept-include-dates-wide-light.png'),
+      animations: 'disabled',
+    });
+    // Clearing the field keeps it in place while editing.
+    await include.fill('');
+    await expect(include).toBeVisible();
+    await include.fill('2027-01-09');
+    await manage.getByRole('button', { name: 'Save Schedule' }).click();
+    await expect(manage).not.toBeVisible();
+    const saved = await server.request<Array<{ schedule: { recurrence: unknown } }>>(
+      `/checkouts/${server.checkoutId}/command-schedules`,
+    );
+    expect(saved[0]?.schedule.recurrence).toEqual(recurrence);
   } finally {
     await server.stop(page);
   }

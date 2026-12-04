@@ -316,3 +316,47 @@ describe('HS2-SEEMXR one field change for both schedule forms', () => {
     expect(again.repeats).toBe('daily');
   });
 });
+
+describe('HS2-VM4P2M include dates only on schedules saved with them', () => {
+  const weekly = (include_dates?: string[]) =>
+    parseScheduleView({
+      schedule: {
+        command_id: 'cleanup',
+        time_zone: 'UTC',
+        local_time: '08:30',
+        paused: false,
+        recurrence: {
+          kind: 'weekly',
+          start_date: '2027-01-04',
+          every: 1,
+          weekdays: [1],
+          ...(include_dates ? { include_dates } : {}),
+        },
+      },
+      next_runs: [],
+      history: [],
+    });
+  const markup = (draft: ReturnType<typeof newScheduleDraft>) => String(CommandScheduleDialog({ draft }));
+
+  it('leaves the field out of a new repeating schedule and of a saved one without include dates', () => {
+    const draft = { ...newScheduleDraft(), scheduleType: 'repeating' as const };
+    expect(draft.keepsIncludeDates).toBe(false);
+    expect(markup(draft)).not.toContain('Include Dates');
+    expect(markup(draft)).toContain('Exclude Dates');
+    const saved = scheduleDraftFromView(weekly());
+    expect(saved.keepsIncludeDates).toBe(false);
+    expect(markup(saved)).not.toContain('Include Dates');
+    expect(scheduleInputFromDraft(saved).recurrence).not.toHaveProperty('include_dates');
+  });
+
+  it('keeps and saves the include dates of a schedule saved with them, and clearing them keeps the field', () => {
+    const saved = scheduleDraftFromView(weekly(['2027-01-09', '2027-01-16']));
+    expect(saved.keepsIncludeDates).toBe(true);
+    expect(markup(saved)).toContain('Include Dates');
+    expect(scheduleInputFromDraft(saved).recurrence.include_dates).toEqual(['2027-01-09', '2027-01-16']);
+    const cleared = withScheduleField(saved, 'includeDates', '');
+    expect(cleared.keepsIncludeDates).toBe(true);
+    expect(markup(cleared)).toContain('Include Dates');
+    expect(scheduleInputFromDraft(cleared).recurrence).not.toHaveProperty('include_dates');
+  });
+});

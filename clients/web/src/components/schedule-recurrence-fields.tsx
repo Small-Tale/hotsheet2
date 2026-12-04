@@ -60,8 +60,8 @@ export interface ScheduleRecurrenceFieldsProps {
 
 /**
  * The full recurrence of a schedule: one time or repeating; every few minutes, hourly, daily, weekly on several
- * weekdays, monthly and yearly by day rule, or selected dates; start, end, run count, included and excluded dates;
- * time and time zone. The command-schedule dialog and the Triggers… setup share it (HS2-SEEMXR); each field is
+ * weekdays, monthly and yearly by day rule, or selected dates; start, end, run count, excluded dates (and included
+ * dates on a schedule saved with them); time and time zone. The command-schedule dialog and the Triggers… setup share it (HS2-SEEMXR); each field is
  * named by its draft key, and `withScheduleField` applies a change.
  */
 export function ScheduleRecurrenceFields({
@@ -202,13 +202,16 @@ export function ScheduleRecurrenceFields({
                 />
               </Grid>
               <Grid minColumnWidth={px(144)} gap="m">
-                <TextField
-                  label="Include Dates"
-                  name={name('includeDates')}
-                  value={draft.includeDates}
-                  hint="Optional YYYY-MM-DD dates, comma separated."
-                  rootAttributes={root('includeDates')}
-                />
+                {/* Only a schedule saved with include dates keeps the field; Selected Dates covers new ones (HS2-VM4P2M). */}
+                {draft.keepsIncludeDates && (
+                  <TextField
+                    label="Include Dates"
+                    name={name('includeDates')}
+                    value={draft.includeDates}
+                    hint="Optional YYYY-MM-DD dates, comma separated."
+                    rootAttributes={root('includeDates')}
+                  />
+                )}
                 <TextField
                   label="Exclude Dates"
                   name={name('excludeDates')}

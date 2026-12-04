@@ -120,6 +120,11 @@ export interface ScheduleFormDraft {
   endDate: string;
   count: string;
   includeDates: string;
+  /**
+   * The form no longer offers include dates; the separate Selected Dates repeat covers specific dates (HS2-VM4P2M).
+   * A schedule saved with some keeps the field, so editing it never drops them. Fixed when the draft is read.
+   */
+  keepsIncludeDates: boolean;
   excludeDates: string;
   time: string;
   timeZone: string;
@@ -163,6 +168,7 @@ export function newScheduleDraft(): ScheduleFormDraft {
     endDate: '',
     count: '',
     includeDates: '',
+    keepsIncludeDates: false,
     excludeDates: '',
     time: '09:00',
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
@@ -193,6 +199,7 @@ export function scheduleDraftFromView(view: ScheduleView): ScheduleFormDraft {
     endDate: recurrence.end_date ?? '',
     count: recurrence.count === undefined ? '' : String(recurrence.count),
     includeDates: (recurrence.include_dates ?? []).join(', '),
+    keepsIncludeDates: (recurrence.include_dates ?? []).length > 0,
     excludeDates: (recurrence.exclude_dates ?? []).join(', '),
     time: schedule.local_time,
     timeZone: schedule.time_zone,

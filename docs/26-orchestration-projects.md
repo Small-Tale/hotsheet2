@@ -8572,7 +8572,7 @@ and form mapping in `clients/web/src/orchestration-triggers.ts`):
 - **New Trigger** and **Edit…** show the setup on the left (**When**: On a Schedule,
   with the command-schedule dialog's own recurrence fields (HS2-SEEMXR: the shared
   `ScheduleRecurrenceFields`, so one time, selected dates, several weekdays, monthly
-  and yearly day rules, an end date, a run count, included and excluded dates, the time
+  and yearly day rules, an end date, a run count, excluded dates (and included dates on a schedule saved with them, HS2-VM4P2M), the time
   and the time zone, each read back by Edit…), or On a Project Event with the project, the
   event and its branch, workflow, repository, tag or category; **What Runs**: the
   template with each input fixed or filled from the event, a fixed value in Use
