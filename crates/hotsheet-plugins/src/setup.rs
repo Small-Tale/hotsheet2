@@ -8870,4 +8870,92 @@ args = []
         );
         assert_eq!(rest.len(), GUIDANCE_SECTIONS.len() - 1);
     }
+
+    /// HS2-JVJR0S: the published `SetupNotice` contract lists every kind the enum
+    /// serializes, each with exactly its fields. The exhaustive match makes a new
+    /// variant fail to compile until it has a sample here.
+    #[test]
+    fn hs2_jvjr0s_setup_notice_contract_matches_every_variant() {
+        fn sample_kind(notice: &SetupNotice) -> &'static str {
+            match notice {
+                SetupNotice::CodexHooksChanged { .. } => "codex_hooks_changed",
+                SetupNotice::BundledGuidanceBlocked { .. } => "bundled_guidance_blocked",
+                SetupNotice::SharedMcpWithoutLocalLayer { .. } => "shared_mcp_without_local_layer",
+                SetupNotice::McpLocalOverrideSkipped { .. } => "mcp_local_override_skipped",
+                SetupNotice::CodexInstructionBudgetLow { .. } => "codex_instruction_budget_low",
+            }
+        }
+        let samples = [
+            SetupNotice::CodexHooksChanged { path: "p".into() },
+            SetupNotice::BundledGuidanceBlocked {
+                path: "p".into(),
+                section: "s".into(),
+                installed_version: 1,
+                bundled_version: 2,
+            },
+            SetupNotice::SharedMcpWithoutLocalLayer {
+                tool: "t".into(),
+                path: "p".into(),
+            },
+            SetupNotice::McpLocalOverrideSkipped {
+                tool: "t".into(),
+                path: "p".into(),
+                local_path: "l".into(),
+                reason: "r".into(),
+            },
+            SetupNotice::CodexInstructionBudgetLow {
+                path: "p".into(),
+                value: 1,
+                needed: 2,
+            },
+        ];
+
+        let contract: serde_yaml::Value =
+            serde_yaml::from_str(include_str!("../../../docs/contracts/v1/openapi.yaml"))
+                .expect("contract parses");
+        let variants = contract["components"]["schemas"]["SetupNotice"]["oneOf"]
+            .as_sequence()
+            .expect("SetupNotice is a oneOf");
+        let mut published: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for variant in variants {
+            let kind = variant["properties"]["kind"]["const"]
+                .as_str()
+                .expect("each variant has a const kind")
+                .to_string();
+            let mut fields: Vec<String> = variant["properties"]
+                .as_mapping()
+                .expect("properties")
+                .keys()
+                .map(|key| key.as_str().expect("string key").to_string())
+                .collect();
+            fields.sort();
+            let mut required: Vec<String> = variant["required"]
+                .as_sequence()
+                .expect("required")
+                .iter()
+                .map(|key| key.as_str().expect("string field").to_string())
+                .collect();
+            required.sort();
+            assert_eq!(
+                required, fields,
+                "{kind}: every published field is required"
+            );
+            assert!(
+                published.insert(kind.clone(), fields).is_none(),
+                "{kind} published twice"
+            );
+        }
+
+        let mut serialized: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for notice in &samples {
+            let value = serde_json::to_value(notice).expect("notice serializes");
+            let kind = value["kind"].as_str().expect("tagged kind").to_string();
+            assert_eq!(kind, sample_kind(notice));
+            let mut fields: Vec<String> =
+                value.as_object().expect("object").keys().cloned().collect();
+            fields.sort();
+            serialized.insert(kind, fields);
+        }
+        assert_eq!(published, serialized);
+    }
 }

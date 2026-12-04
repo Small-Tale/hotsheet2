@@ -38871,6 +38871,38 @@ components:
             bundled_version:
               type: integer
           additionalProperties: false
+        - type: object
+          required:
+            - kind
+            - tool
+            - path
+          properties:
+            kind:
+              const: shared_mcp_without_local_layer
+            tool:
+              type: string
+            path:
+              type: string
+          additionalProperties: false
+        - type: object
+          required:
+            - kind
+            - tool
+            - path
+            - local_path
+            - reason
+          properties:
+            kind:
+              const: mcp_local_override_skipped
+            tool:
+              type: string
+            path:
+              type: string
+            local_path:
+              type: string
+            reason:
+              type: string
+          additionalProperties: false
     SetupReport:
       type: object
       required:
