@@ -58,6 +58,8 @@ export interface ProjectLiveSummary {
   /** The worst work-state word without Waiting on you, which has its own chip and row. */
   activity: LiveWord;
   tokensPerMinute: number;
+  /** Real per-minute token buckets, oldest first, for the compact AI usage trend. */
+  tokenTrend: number[];
   tokensPeakPerMinute: number;
   ticketsUpdatedPerHour: number;
   ticketsPeakPerHour: number;
@@ -99,10 +101,19 @@ export function projectLiveSummary(states: readonly LiveStoreState[], nowMs: num
   const activity = worstLiveWord(states.map((state) => ({ ...state, state: state.activity.word })));
   const activityAge = progressAgeForWord(states, activity, nowMs, (state) => state.activity.word);
   const ciRuns = shownRightNowCis(states, nowMs);
+  const currentMinute = Math.floor(nowMs / MINUTE_MS) * MINUTE_MS;
+  const tokenTrend = Array.from({ length: 6 }, (_, index) => {
+    const start = currentMinute - (5 - index) * MINUTE_MS;
+    return states.reduce(
+      (sum, state) => sum + (state.rates.tokens.minutes.find((minute) => minute.start_ms === start)?.tokens ?? 0),
+      0,
+    );
+  });
   return {
     state: worstLiveWord(states),
     activity,
     tokensPerMinute: states.reduce((sum, state) => sum + tokensPerMinute(state, nowMs), 0),
+    tokenTrend,
     tokensPeakPerMinute: aggregate.tokensPeakPerMinute,
     ticketsUpdatedPerHour: states.reduce((sum, state) => sum + ticketsUpdatedPerHour(state, nowMs), 0),
     ticketsPeakPerHour: aggregate.ticketsPeakPerHour,

@@ -183,23 +183,27 @@ The original request on HS2-CT5EWR. Mocks: `m4-standby-all-clear-desktop`,
 - **Rendering.** The display is a manual-popover `<dialog>`. The top-layer watcher keeps it above
   every surface, including an open modal.
 
-## 34.6 Project sidebar Live section (HS2-F788GW shipped; HS2-6B9S7P design only)
+## 34.6 Project sidebar resources and Host Stats (HS2-NJE8DW)
 
-A **Live** section under the completion chart. Mocks: `r3-project-sidebar-compact-{light,dark}` (compact,
-the default) and `m1-project-sidebar-live-{light,dark}` (expanded).
+The project sidebar is a controlled Kerf `PagedView` with **Project** and **Host Stats** pages. The
+selected page is remembered per project and viewer. Host Stats is available only after the selected
+host has reported resource readings; otherwise Project remains the sole page. The approved design is
+recorded on HS2-J1N15C, including its final annotation: the host/update metadata shares the Resources
+header's left edge.
 
-- **Compact:** one line with two bare gauges (blue tokens/min, green tickets updated/h), then icon chips:
-  Needs you count, ETA overrun, `main` CI. Chips appear only when non-trivial; the queue runway chip was
+- **Project page:** the completion chart is a passive summary. A combined CPU, GPU, RAM, and AI
+  resource card follows it. CPU and GPU are 0–100% gauges; RAM is a vertical level; AI is a real
+  per-minute token trend and current tokens/min rate. Ticket activity gauges are not resource gauges
+  and no longer appear there (HS2-JS0ZQW). Live-state and CI chips remain actionable, and their
+  compact/expanded details remain independent of the Project/Host Stats page choice. Chips appear only when non-trivial; the queue runway chip was
   removed (HS2-5A83MR, TWD45K #6). A
   likely-critical callout (for example disk, §34.8) keeps its full width, 16px below the gauges and badges in
-  both modes (HS2-0EQMZZ, the Kerf `List` `m` gap; several callouts stay 8px apart).
-- **Expanded:** the two gauges centred horizontally (HS2-80SWPT, through the Kerf `Row` `hAlign` prop), then the detailed rows of `m1`: work state and last-progress age, Needs you, overdue ETA, `main`
-  CI, and a machine warning only past a threshold. The queue runway row was removed (HS2-5A83MR, TWD45K #5). The section has no
-  header bar (HS2-9J6PPR, TWD45K #1/#2): clicking anywhere on its gauges, chips, or rows switches modes.
-  That content is one native button, so Tab and Enter or Space reach it too, and its accessible name
-  states the mode it switches to ("Show live details" or "Show compact live summary") followed by the
-  work-state sentence. Gauge and chip hover titles still show. The choice persists per viewer. Host
-  callouts are not part of the toggle.
+  the Project page (HS2-0EQMZZ, the Kerf `List` `m` gap; several callouts stay 8px apart).
+- **Host Stats page:** repeats the resource card at a roomier scale, then shows one storage card per
+  included, present disk with free/total capacity, a compact usage bar, and fixed columns for read/write
+  throughput and operations. Network uses directional icons and fixed Interface/Down/Up columns;
+  interfaces whose real RX and TX rates are both zero are omitted (HS2-36NG1C, HS2-CS9NXD,
+  HS2-TB428B). Missing or stale values remain unavailable rather than becoming zero.
 - **Needs-you action (HS2-15TCAN).** In compact mode the Needs-you count is its own Kerf action
   `Chip` beside the toggle, not part of it: clicking it, or pressing Enter or Space on it, opens the
   ticket search across All Tickets with `is:waiting-on-you`, the Started tickets waiting on a

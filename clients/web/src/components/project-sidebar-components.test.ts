@@ -481,7 +481,7 @@ describe('ProjectSidebar component slice', () => {
     // (HS2-302C76): the content's m gap and block inset, the summary's inline inset, and the footer inset.
     expect(markup).toContain('<section class="kui-pane__content kui-content" aria-label="Project sidebar">');
     expect(markup).toMatch(
-      /aria-label="Project sidebar"><div class="kui-list" data-component="list"[^>]*data-control-insets="tb" style="--_kui-list-gap:var\(--kui-space-m\)">/,
+      /aria-label="Project sidebar"><div id="project-sidebar-pages"[^>]*data-component="paged-view"[^>]*>[\s\S]*?<div class="kui-list" data-component="list"[^>]*data-control-insets="tb" style="--_kui-list-gap:var\(--kui-space-m\)">/,
     );
     expect(markup).toMatch(/<footer class="kui-pane__footer"><div class="kui-list"[^>]*data-control-insets="trbl"/);
     const css = readFileSync(new URL('./project-sidebar.css', import.meta.url), 'utf8');
@@ -497,6 +497,51 @@ describe('ProjectSidebar component slice', () => {
     // gutter; the app adds no rule on the pane header toolbar (HS2-PKPGGZ).
     expect(css).not.toContain('.kui-toolbar');
     expect(css).not.toMatch(/\.project-sidebar \{/);
+  });
+
+  it('offers the approved controlled Host Stats page only when host readings exist', () => {
+    const common = {
+      completedToday: 1,
+      inProgress: 2,
+      completionTrend: [0, 1],
+      branch: 'main',
+      unpushed: 0,
+      uncommitted: 0,
+      views: [],
+      selectedViewId: 'all',
+      commandGroupLabel: 'Commands',
+      commands: [],
+      commandGroupExpanded: true,
+      driveRunning: false,
+      driveTool: 'codex',
+      openCount: 1,
+      upNextCount: 1,
+      activeCount: 1,
+    };
+    const withoutHost = String(ProjectSidebar(common));
+    expect(withoutHost).not.toContain('data-paged-view-page="host-stats"');
+    const withHost = String(
+      ProjectSidebar({
+        ...common,
+        page: 'host-stats',
+        live: {
+          callouts: [],
+          hostIsRemote: false,
+          expanded: false,
+          host: {
+            hostName: 'Studio',
+            cpu: { status: 'live', percent: 42, valueText: '42%' },
+            memory: { status: 'live', percent: 66, valueText: '66%' },
+            cpuTrend: [],
+          },
+        },
+      }),
+    );
+    expect(withHost).toContain('data-page="host-stats"');
+    expect(withHost).toContain('data-paged-view-page="host-stats"');
+    expect(withHost).toContain('data-host-resource-summary="compact"');
+    expect(withHost).toContain('data-host-stats-page=""');
+    expect(withHost).toContain('Studio · updated just now');
   });
 
   it('omits the command section when the project has no commands', () => {

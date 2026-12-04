@@ -11,7 +11,7 @@ import { createSidebarSurface, type SidebarSurfaceDependencies } from './sidebar
 const current = { id: 'p1', apiPath: '/api/p1', root: '/p1', stores: [] } as unknown as Project;
 const read = <T>(value: T) => ({ value });
 
-function sidebar(mode: WorkspaceViewMode, overrides: Partial<SidebarSurfaceDependencies> = {}) {
+function sidebarSurface(mode: WorkspaceViewMode, overrides: Partial<SidebarSurfaceDependencies> = {}) {
   const counts = { queued: 3, backlog: 1, archive: 2, open: 4, completed_today: 1, started: 2 } as CheckoutTicketCounts;
   return createSidebarSurface({
     viewMode: read(mode),
@@ -55,7 +55,11 @@ function sidebar(mode: WorkspaceViewMode, overrides: Partial<SidebarSurfaceDepen
     commandIcon: () => 'terminal',
     aiToolLabel: (tool) => tool.toUpperCase(),
     ...overrides,
-  }).sidebarSurfaceProps();
+  });
+}
+
+function sidebar(mode: WorkspaceViewMode, overrides: Partial<SidebarSurfaceDependencies> = {}) {
+  return sidebarSurface(mode, overrides).sidebarSurfaceProps();
 }
 
 describe('sidebar surface projection (HS2-BSSWGV)', () => {
@@ -97,6 +101,24 @@ describe('sidebar surface projection (HS2-BSSWGV)', () => {
     if (props.kind !== 'project') throw new Error('expected the project sidebar');
     expect(props.sidebar.branch).toBe('No git branch');
     expect(props.sidebar.views.at(-1)).toMatchObject({ id: 'errors', count: 1, attention: true });
+  });
+
+  it('controls and remembers the Host Stats page per project', () => {
+    const values = new Map<string, string>([['hotsheet.project.p1.sidebar-page', 'host-stats']]);
+    const surface = sidebarSurface('list', {
+      storage: {
+        getItem: (key) => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, value),
+      },
+    });
+    const initial = surface.sidebarSurfaceProps();
+    if (initial.kind !== 'project') throw new Error('expected the project sidebar');
+    expect(initial.sidebar.page).toBe('host-stats');
+    surface.selectProjectSidebarPage('project');
+    const changed = surface.sidebarSurfaceProps();
+    if (changed.kind !== 'project') throw new Error('expected the project sidebar');
+    expect(changed.sidebar.page).toBe('project');
+    expect(values.get('hotsheet.project.p1.sidebar-page')).toBe('project');
   });
 });
 

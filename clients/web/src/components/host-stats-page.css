@@ -1,0 +1,8 @@
+.host-stats-page__readings,
+.host-stats-page__network-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  column-gap: var(--kui-space-xs);
+  row-gap: var(--kui-space-2xs);
+  align-items: baseline;
+}

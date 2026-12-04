@@ -397,6 +397,16 @@ covers anything past the button's end. The demo's Unread chat messages setting s
   the latest recorded CPU trend when available. The catalog includes current and stale or
   unavailable readings.
 
+- `HostResourceSummary` — **shipped** (HS2-JS0ZQW, `components/host-resource-summary.tsx`). One
+  non-interactive framed Kerf `ContentItem` showing the host's CPU, GPU, RAM, and AI usage: four
+  columns on the Project sidebar page and two on Host Stats. Unavailable readings say so instead of
+  showing zero. The catalog includes both layouts and stale or unavailable readings.
+
+- `HostStatsPage` — **shipped** (HS2-NJE8DW, `components/host-stats-page.tsx`). The project
+  sidebar's second `PagedView` page: Resources, a capacity card per present disk (HS2-TB428B), and
+  active network interfaces in a fixed Interface/Down/Up grid (HS2-36NG1C, HS2-CS9NXD), in one
+  scroll surface. The catalog includes a local host and stale or unavailable readings.
+
 - `GridSidebarGauges` — **demo built** (`components/grid-sidebar-gauges.tsx`, HS2-E1AQE8; mock
   `r4-grid-sidebar-page2`): the workspace grid sidebar's gauge-page body. Two medium bare
   `GlanceGauge`s (blue tokens/min, green tickets updated/h, each on its own 24-hour peak, or with

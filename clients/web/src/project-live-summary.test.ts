@@ -47,6 +47,7 @@ describe('projectLiveSummary (HS2-F788GW)', () => {
       state: 'active',
       activity: 'active',
       tokensPerMinute: 1600,
+      tokenTrend: [0, 1600, 1600, 1600, 1600, 1600],
       tokensPeakPerMinute: 6200,
       ticketsUpdatedPerHour: 14,
       ticketsPeakPerHour: 22,
