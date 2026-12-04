@@ -1328,8 +1328,11 @@ MCP Job tool definitions, routing and serverless parity live in
   the extra local projects a machine server auto-hosts at startup. See
   `server::multistore::configured_store_paths` (HS2-87).
 - **Export interchange:** `hotsheet-export.json` (`exportVersion`, `project`,
-  `tickets[]`) — [07](07-migration.md) §7.2.1; produced by the migrator, consumed by
-  `hotsheet-cli import` (`import.rs::ExportFile`).
+  `settings`, `tickets[]`) — [07](07-migration.md) §7.2.1. The migrator writes it.
+  `import.rs::ExportFile::read_supported` validates version 1 for ordinary import and
+  legacy attachment recovery. `import_settings` only copies `categories` and
+  `customViews` from HS1 to shared settings and reports other key names
+  (HS2-FA37RS). Typed custom commands migrate separately to local settings.
 - **Pending HS1 attachment imports:** `hotsheet-hs1-import-pending/<ticket-ulid>.json`
   in the destination store — version 1 contains `attachments` (the original export
   descriptors) and `completed` (verified attachment ULIDs). `import.rs::PendingImport`

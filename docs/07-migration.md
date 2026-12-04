@@ -147,6 +147,17 @@ settings directory. For `custom_commands` only, the exporter resolves the shared
 rules (including hidden items, overrides, child additions, and orphan-group survival).
 Other machine-local HS1 settings remain excluded.
 
+Ordinary import and attachment recovery require `exportVersion: 1`. Re-export with the
+current migrator if the version is missing or unsupported (HS2-FA37RS).
+
+Only the portable HS1 `categories` and `customViews` keys carry forward to shared
+settings. This applies to both the export bundle and unmarked live HS1 settings.
+Migration reports keys excluded from shared settings by name on stderr. These
+diagnostics contain no setting values and do not request an import retry.
+Store identity and typed local commands follow their existing paths, including the
+legacy AI tool choice used when translating commands. Existing HS2 settings remain
+available on retry.
+
 The imported shared settings and typed local commands are written back to the original
 code project's `.hotsheet2/settings.json` and `settings.local.json`, carrying HS2's
 `$hotsheetSchema` marker without sharing HS1's directory. Post-import cleanup still
@@ -175,6 +186,9 @@ For each ticket:
   (each note gets a ULID id, §2.6); map HS1 `completed`/`verified` to a `completed`
   close outcome and `archive`/soft-delete to `obsolete`, carrying the best available
   close timestamp and clearing `up_next` for every inactive status ([02](02-ticket-storage.md) §2.6a).
+- Unknown explicit statuses fall back to Not Started and unknown explicit priorities
+  fall back to Default. The import reports each unmapped value and its count in the
+  export through diagnostics and migration progress (HS2-FA37RS).
 - Never write an empty or unparseable timestamp (HS2-K7JG39). A ticket whose
   `created_at` is null, absent (a schema without the column), or not RFC 3339 is
   still imported rather than refused: its creation time becomes the earliest valid

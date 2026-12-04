@@ -10,9 +10,7 @@ use hotsheet_ticketing::{FsStore, StoreError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::import::{
-    ExportAttachment, ExportFile, SUPPORTED_EXPORT_VERSION, attachment_id, import_id,
-};
+use crate::import::{ExportAttachment, ExportFile, attachment_id, import_id};
 
 pub const OMISSIONS_FILE: &str = "hotsheet-hs1-attachment-omissions.json";
 
@@ -92,14 +90,6 @@ impl Omissions {
     }
 }
 
-fn export(path: &Path) -> Result<ExportFile> {
-    let value: ExportFile = serde_json::from_slice(&std::fs::read(path)?)?;
-    if value.export_version != SUPPORTED_EXPORT_VERSION {
-        bail!("attachment recovery requires exportVersion {SUPPORTED_EXPORT_VERSION}");
-    }
-    Ok(value)
-}
-
 fn source_path(base: &Path, attachment: &ExportAttachment) -> Result<PathBuf> {
     // The same containment rule as ordinary import (HS2-N250VD).
     crate::import::contained_attachment_source(base, &attachment.stored_path)
@@ -162,8 +152,8 @@ fn approval_matches(
 
 /// Compare a portable export to an existing store without changing files, Git, or proofs.
 pub fn diagnose(store_path: &Path, export_path: &Path) -> Result<Vec<AttachmentDiagnostic>> {
+    let export = ExportFile::read_supported(export_path)?;
     let store = FsStore::open_without_maintenance(store_path)?;
-    let export = export(export_path)?;
     let base = export_path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -299,7 +289,7 @@ pub fn recover(
         }
     }
     let store = FsStore::open_without_maintenance(store_path)?.with_deferred_push();
-    let export = export(export_path)?;
+    let export = ExportFile::read_supported(export_path)?;
     let base = export_path
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
@@ -436,7 +426,7 @@ mod tests {
         std::fs::create_dir_all(directory.path().join("attachments")).unwrap();
         std::fs::write(directory.path().join("attachments/first.png"), b"FIRST").unwrap();
         std::fs::write(directory.path().join("attachments/second.png"), b"SECOND").unwrap();
-        let export = export(&file).unwrap();
+        let export = ExportFile::read_supported(&file).unwrap();
         crate::import::import(&store, &export, directory.path()).unwrap();
         let id = import_id(&export.project, &export.tickets[0], 0);
         Fixture {

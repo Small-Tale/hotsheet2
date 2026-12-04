@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { PGlite as PGliteOld } from 'pglite-old';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -543,6 +543,32 @@ async function makeDatadir(EngineClass, ddl, seed) {
 }
 
 describe('cross-version export', () => {
+  it('HS2-FA37RS reports malformed settings files without printing their contents', async () => {
+    const hs = await makeDatadir(
+      PGlite,
+      `${OLD_TICKETS_DDL}
+       create table ticket_blocked_by (ticket_id int, blocks_on_ticket_id int);`,
+      "insert into tickets (ticket_number, title, status) values ('HS-1', 'Synthetic ticket', 'not_started');",
+    );
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      writeFileSync(join(hs, 'settings.json'), 'SYNTHETIC-MALFORMED-SHARED');
+      writeFileSync(join(hs, 'settings.local.json'), 'SYNTHETIC-MALFORMED-LOCAL');
+      const observed = [];
+      const result = await exportDatadir(hs, null, (event) => observed.push(event));
+      expect(result.settings).toEqual({});
+      const reported = observed.filter((event) => event.phase === 'warning').map((event) => event.warning);
+      expect(reported).toEqual([
+        'warning: could not read settings.json',
+        'warning: could not read settings.local.json',
+      ]);
+      expect(warning.mock.calls).toEqual(reported.map((message) => [message]));
+    } finally {
+      warning.mockRestore();
+      rmSync(hs, { recursive: true, force: true });
+    }
+  }, 30000);
+
   it('bundled engine reads an OLD (0.3.x / v0.17.x) datadir — older schema, tables in template1', async () => {
     // Written by the old PGLite (0.3.x, which defaults its working DB to template1
     // and predates ticket_blocked_by). The bundled 0.4.x engine opens it directly.

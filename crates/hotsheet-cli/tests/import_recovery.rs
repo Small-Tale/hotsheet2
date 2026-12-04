@@ -55,6 +55,75 @@ fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
 }
 
 #[test]
+fn hs2_fa37rs_cli_commits_only_portable_settings_without_logging_values() {
+    let (_root, store, file) = fixture();
+    let mut export: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    export["project"]["name"] = serde_json::json!("SYNTHETIC-PROJECT-VALUE");
+    export["settings"] = serde_json::json!({
+        "categories": ["bug"],
+        "customViews": {"mine": {"tag": "me"}},
+        "authToken": "SYNTHETIC-TOKEN-VALUE",
+        "other_legacy_key": {"password": "SYNTHETIC-PASSWORD-VALUE"},
+        "name\nwith-control": "SYNTHETIC-CONTROL-VALUE",
+    });
+    export["settings"][format!("{}tail-marker", "x".repeat(80))] =
+        serde_json::json!("SYNTHETIC-LONG-KEY-VALUE");
+    std::fs::write(&file, serde_json::to_vec(&export).unwrap()).unwrap();
+    cli(&store)
+        .arg("import")
+        .arg(&file)
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(r#""authToken" was not copied"#))
+        .stderr(predicate::str::contains(
+            r#""other_legacy_key" was not copied"#,
+        ))
+        .stderr(predicate::str::contains(
+            r#""name\nwith-control" was not copied"#,
+        ))
+        .stderr(predicate::str::contains("(truncated)"))
+        .stderr(predicate::str::contains("tail-marker").not())
+        .stderr(predicate::str::contains("SYNTHETIC").not())
+        .stdout(predicate::str::contains("SYNTHETIC").not());
+    let committed = git(&store, &["show", "HEAD:hotsheet-settings.json"]);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&committed).unwrap(),
+        serde_json::json!({
+            "$hotsheetSchema": 1,
+            "categories": ["bug"],
+            "customViews": {"mine": {"tag": "me"}},
+        })
+    );
+}
+
+#[test]
+fn hs2_fa37rs_import_and_recovery_refuse_unsupported_exports_before_writing() {
+    let (_root, store, file) = fixture();
+    for (contents, diagnostic) in [
+        (r#"{"exportVersion":9}"#, "unsupported HS1 export version 9"),
+        (r#"{}"#, "unsupported HS1 export version 0"),
+        (
+            r#"{"exportVersion":"SYNTHETIC-INVALID-VALUE","settings":{"token":"SYNTHETIC-SECRET"}}"#,
+            "parsing HS1 export",
+        ),
+    ] {
+        std::fs::write(&file, contents).unwrap();
+        for flags in [&[][..], &["--diagnose-attachments"][..]] {
+            cli(&store)
+                .arg("import")
+                .arg(&file)
+                .args(flags)
+                .assert()
+                .failure()
+                .stderr(predicate::str::contains(diagnostic))
+                .stderr(predicate::str::contains("SYNTHETIC").not());
+            assert!(!store.exists());
+        }
+    }
+}
+
+#[test]
 fn cli_diagnoses_without_writes_and_repairs_only_selected_legacy_payloads() {
     let (_root, store_path, file) = fixture();
     cli(&store_path).arg("import").arg(&file).assert().success();

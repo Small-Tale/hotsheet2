@@ -218,8 +218,9 @@ export async function exportDatadir(hotsheetDir, outPath, observe = () => {}) {
         ticketPrefix: settings.ticketPrefix ?? null,
         sourceRoot: path.resolve(hotsheetDir, '..'),
       };
-    } catch (err) {
-      reportWarning(observe, `warning: could not read settings.json (${err.message})`);
+    } catch {
+      settings = {};
+      reportWarning(observe, 'warning: could not read settings.json');
     }
   }
 
@@ -234,8 +235,8 @@ export async function exportDatadir(hotsheetDir, outPath, observe = () => {}) {
       if (Object.hasOwn(local, 'custom_commands')) {
         settings.custom_commands = resolveCustomCommands(settings.custom_commands, local.custom_commands);
       }
-    } catch (err) {
-      reportWarning(observe, `warning: could not read settings.local.json (${err.message})`);
+    } catch {
+      reportWarning(observe, 'warning: could not read settings.local.json');
     }
   }
 

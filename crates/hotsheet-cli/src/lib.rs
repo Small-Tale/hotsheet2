@@ -105,7 +105,7 @@ use anyhow::{Context, Result, bail};
 use hotsheet_ticketing::store_git::StoreGitOwner;
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 
-use crate::import::{ExportFile, ImportSummary, SUPPORTED_EXPORT_VERSION, import_with_progress};
+use crate::import::{ExportFile, ImportSummary, import_with_progress};
 
 /// The per-machine link file a code repo drops to point at its **standalone** ticket store
 /// (`docs/02` §2.8, HS2-5CXKZ0). Gitignored — the store path is absolute + machine-local.
@@ -295,21 +295,7 @@ pub fn run_import_with_progress(
     prefix: &str,
     observe: migration_progress::ProgressObserver<'_>,
 ) -> Result<ImportSummary> {
-    let text = std::fs::read_to_string(export_file)
-        .with_context(|| format!("reading export {}", export_file.display()))?;
-    let export: ExportFile = serde_json::from_str(&text)
-        .with_context(|| format!("parsing {}", export_file.display()))?;
-
-    if export.export_version != SUPPORTED_EXPORT_VERSION {
-        eprintln!(
-            "warning: export version {} differs from supported {SUPPORTED_EXPORT_VERSION}; \
-             importing on a best-effort basis",
-            export.export_version
-        );
-    }
-    if let Some(name) = &export.project.name {
-        eprintln!("Importing project '{name}'…");
-    }
+    let export = ExportFile::read_supported(export_file)?;
 
     // Create the store on first import, preferring the export's own prefix.
     let init_prefix = export.project.ticket_prefix.as_deref().unwrap_or(prefix);

@@ -35,7 +35,9 @@ pairing requests on Settings and Devices with a notice (HS2-BZHMEV, shipped). Se
 
 Remote devices can read Hot Sheet 1 migration status and Details. Host access
 enables import, backup, cleanup, registration repair, and Git ticket repository
-setup (HS2-14RX3G). See [client behavior](06-clients.md) §6.
+setup (HS2-14RX3G). See [client behavior](06-clients.md) §6. The importer carries
+forward allowlisted HS1 shared settings and uses the same legacy export version
+check as recovery (HS2-FA37RS). See [migration](07-migration.md) §7.2.
 
 **Phone terminal keys (HS2-RS96EJ):** the expanded key group uses an ellipsis control labelled More terminal keys
 because it includes Shift and clipboard actions as well as function and navigation

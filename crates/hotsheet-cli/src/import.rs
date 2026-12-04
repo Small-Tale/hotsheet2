@@ -5,11 +5,11 @@
 //! Idempotent without retaining HS1 fields: source identity deterministically mints
 //! each destination ULID, so a repeat import recognizes the same ticket by its HS2 id.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use hotsheet_model::{
     AttachmentMetadata, CloseReason, Note, NoteKind, Priority, Status, Ticket, Timestamp, Ulid,
     derive_slug,
@@ -18,8 +18,10 @@ use hotsheet_ticketing::{
     FsStore, Scope, Settings, StoreError,
     commands::{CommandDefinition, CommandKind},
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
+
+use crate::migration_progress::{MigrationProgress, ProgressObserver};
 
 /// The export-file `exportVersion` this importer understands (`docs/07` §7.2.1).
 pub const SUPPORTED_EXPORT_VERSION: u32 = 1;
@@ -36,6 +38,39 @@ pub struct ExportFile {
     pub settings: Map<String, Value>,
     #[serde(default)]
     pub tickets: Vec<ExportTicket>,
+}
+
+impl ExportFile {
+    pub(crate) fn read_supported(path: &Path) -> Result<Self> {
+        let export: Self = read_legacy_json(path, "HS1 export")?;
+        export.require_supported_version()?;
+        Ok(export)
+    }
+
+    fn require_supported_version(&self) -> Result<()> {
+        if self.export_version != SUPPORTED_EXPORT_VERSION {
+            bail!(
+                "unsupported HS1 export version {}; expected exportVersion {SUPPORTED_EXPORT_VERSION}. Re-export with the current migrator",
+                self.export_version
+            );
+        }
+        Ok(())
+    }
+}
+
+fn read_legacy_json<T: DeserializeOwned>(path: &Path, label: &str) -> Result<T> {
+    let bytes =
+        std::fs::read(path).with_context(|| format!("reading {label} from {}", path.display()))?;
+    // A deserialize error can quote a string from the source. Keep filenames and
+    // coordinates for troubleshooting without echoing any legacy values.
+    serde_json::from_slice(&bytes).map_err(|error| {
+        anyhow!(
+            "parsing {label} from {} at line {} column {}",
+            path.display(),
+            error.line(),
+            error.column()
+        )
+    })
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -239,13 +274,33 @@ pub fn import_with_progress(
     store: &FsStore,
     export: &ExportFile,
     base_dir: &Path,
-    observe: crate::migration_progress::ProgressObserver<'_>,
+    observe: ProgressObserver<'_>,
 ) -> Result<ImportSummary> {
-    use crate::migration_progress::MigrationProgress;
+    export.require_supported_version()?;
     // Import writes checkpoints and settings even when there are no ticket writes.
     // Admit the workflow before either path can mutate a stale checkout (HS2-YCEQNT).
     store.with_ticket_transaction(|| Ok::<(), StoreError>(()))?;
     validate_attachment_paths(export)?;
+    warn_unmapped_values(
+        "status",
+        "Not Started",
+        export
+            .tickets
+            .iter()
+            .filter_map(|ticket| ticket.status.as_deref())
+            .filter(|value| parse_status(value).is_none()),
+        observe,
+    );
+    warn_unmapped_values(
+        "priority",
+        "Default",
+        export
+            .tickets
+            .iter()
+            .filter_map(|ticket| ticket.priority.as_deref())
+            .filter(|value| parse_priority(value).is_none()),
+        observe,
+    );
     let total = export.tickets.len() as u64;
     observe(MigrationProgress::measured(
         "import_tickets",
@@ -316,11 +371,7 @@ pub fn import_with_progress(
             store.write_ticket(&ticket)?;
             summary.written += 1;
             for warning in warnings {
-                eprintln!("{warning}");
-                observe(MigrationProgress {
-                    warning: Some(warning),
-                    ..MigrationProgress::phase("warning")
-                });
+                report_warning(observe, warning);
             }
         }
         summary.attachments += copy_attachments(store, base_dir, id, &mut pending, observe)?;
@@ -339,10 +390,10 @@ pub fn import_with_progress(
     Ok(summary)
 }
 
-/// Carry forward HS1's project settings that are still meaningful as shared HS2
-/// settings. Identity fields initialize the store itself and are not duplicated.
-/// `custom_commands` is translated separately into HS2's typed, machine-local
-/// `commands` setting; every other JSON value keeps its original key.
+/// HS2-FA37RS: carry forward only the legacy keys with existing shared
+/// compatibility. Identity and typed local commands have their own import paths.
+const PORTABLE_HS1_SHARED_SETTINGS: &[&str] = &["categories", "customViews"];
+
 fn import_settings(store: &FsStore, export: &ExportFile) -> Result<()> {
     let project_root = export
         .project
@@ -355,11 +406,16 @@ fn import_settings(store: &FsStore, export: &ExportFile) -> Result<()> {
         .unwrap_or_else(|| Settings::new(store.root()));
     let local_was_hs2 = settings.is_schema_marked(Scope::Local)?;
     let mut shared = settings.map(Scope::Shared)?;
+    let mut skipped = BTreeSet::new();
     let shared_source_exists = if let Some(root) = project_root {
         let current = root.join(".hotsheet2/settings.json");
         let hs1 = root.join(".hotsheet/settings.json");
         if !current.is_file() && hs1.is_file() && !settings.is_schema_marked(Scope::Shared)? {
-            shared = read_hs1_settings_map(&hs1)?;
+            let legacy: Value = read_legacy_json(&hs1, "HS1 settings")?;
+            shared.clear();
+            if let Value::Object(legacy) = legacy {
+                copy_portable_settings(&legacy, &mut shared, &mut skipped);
+            }
         }
         current.is_file() || hs1.is_file()
     } else {
@@ -368,10 +424,14 @@ fn import_settings(store: &FsStore, export: &ExportFile) -> Result<()> {
     for source_only_key in ["appName", "ticketPrefix", "custom_commands"] {
         shared.remove(source_only_key);
     }
-    for (key, value) in &export.settings {
-        if key != "appName" && key != "ticketPrefix" && key != "custom_commands" {
-            shared.insert(key.clone(), value.clone());
-        }
+    copy_portable_settings(&export.settings, &mut shared, &mut skipped);
+    for key in skipped {
+        // Excluding legacy settings is an import policy decision. A typed
+        // warning would invite the app to retry a successful import.
+        eprintln!(
+            "warning: HS1 setting {} was not copied to shared settings",
+            diagnostic_label(&key)
+        );
     }
     if shared_source_exists || !shared.is_empty() {
         settings.replace_scope(Scope::Shared, &shared)?;
@@ -380,16 +440,18 @@ fn import_settings(store: &FsStore, export: &ExportFile) -> Result<()> {
     Ok(())
 }
 
-/// The explicit HS1 import is the one boundary allowed to interpret unmarked files in
-/// HS1's directory. Normal HS2 settings reads deliberately ignore this path.
-fn read_hs1_settings_map(path: &Path) -> Result<Map<String, Value>> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading HS1 settings from {}", path.display()))?;
-    let value: Value = serde_json::from_str(&text)
-        .with_context(|| format!("parsing HS1 settings from {}", path.display()))?;
-    let mut map = value.as_object().cloned().unwrap_or_default();
-    map.remove("$hotsheetSchema");
-    Ok(map)
+fn copy_portable_settings(
+    legacy: &Map<String, Value>,
+    shared: &mut Map<String, Value>,
+    skipped: &mut BTreeSet<String>,
+) {
+    for (key, value) in legacy {
+        if PORTABLE_HS1_SHARED_SETTINGS.contains(&key.as_str()) {
+            shared.insert(key.clone(), value.clone());
+        } else {
+            skipped.insert(key.clone());
+        }
+    }
 }
 
 /// Translate HS1's ordered command tree into the flat typed HS2 command list.
@@ -461,7 +523,7 @@ fn decode_hs1_commands(value: &Value) -> Result<Vec<Hs1CommandItem>> {
     if !value.is_array() {
         return Ok(Vec::new());
     }
-    serde_json::from_value(value).context("parsing HS1 custom_commands")
+    serde_json::from_value(value).map_err(|_| anyhow!("invalid HS1 custom_commands entries"))
 }
 
 fn convert_hs1_commands(
@@ -544,7 +606,7 @@ fn convert_hs1_commands(
             }
             Hs1CommandItem::Group(group) => {
                 if group.kind != "group" {
-                    bail!("unsupported HS1 custom command item type '{}'", group.kind);
+                    bail!("unsupported HS1 custom command item type");
                 }
                 for (child_index, command) in group.children.iter().enumerate() {
                     if let Some(definition) = hs1_command_definition(
@@ -943,8 +1005,16 @@ fn build_ticket(
     // Retain the HS1 ticket number so legacy references (in titles/details/notes across the
     // migrated project) resolve and search against the new ticket (HS2-4H2ZR1).
     t.legacy_number = src.ticket_number.clone();
-    t.priority = parse_priority(src.priority.as_deref());
-    t.status = parse_status(src.status.as_deref());
+    t.priority = src
+        .priority
+        .as_deref()
+        .and_then(parse_priority)
+        .unwrap_or(Priority::Default);
+    t.status = src
+        .status
+        .as_deref()
+        .and_then(parse_status)
+        .unwrap_or(Status::NotStarted);
     t.up_next = src.up_next;
     t.tags = src.tags.clone();
     t.details = src.details.clone().unwrap_or_default();
@@ -1030,27 +1100,68 @@ fn build_ticket(
     (t, times.warnings)
 }
 
-fn parse_priority(s: Option<&str>) -> Priority {
+fn parse_priority(s: &str) -> Option<Priority> {
     match s {
-        Some("highest") => Priority::Highest,
-        Some("high") => Priority::High,
-        Some("low") => Priority::Low,
-        Some("lowest") => Priority::Lowest,
-        _ => Priority::Default,
+        "highest" => Some(Priority::Highest),
+        "high" => Some(Priority::High),
+        "default" => Some(Priority::Default),
+        "low" => Some(Priority::Low),
+        "lowest" => Some(Priority::Lowest),
+        _ => None,
     }
 }
 
-fn parse_status(s: Option<&str>) -> Status {
+fn parse_status(s: &str) -> Option<Status> {
     match s {
-        Some("started") => Status::Started,
-        Some("completed") => Status::Completed,
-        Some("verified") => Status::Verified,
-        Some("backlog") => Status::Backlog,
-        Some("archive") => Status::Archive,
-        Some("deleted") => Status::Deleted,
-        Some("moved") => Status::Moved,
-        _ => Status::NotStarted,
+        "not_started" => Some(Status::NotStarted),
+        "started" => Some(Status::Started),
+        "completed" => Some(Status::Completed),
+        "verified" => Some(Status::Verified),
+        "backlog" => Some(Status::Backlog),
+        "archive" => Some(Status::Archive),
+        "deleted" => Some(Status::Deleted),
+        "moved" => Some(Status::Moved),
+        _ => None,
     }
+}
+
+fn warn_unmapped_values<'a>(
+    field: &str,
+    fallback: &str,
+    values: impl Iterator<Item = &'a str>,
+    observe: ProgressObserver<'_>,
+) {
+    let mut counts = BTreeMap::new();
+    for value in values {
+        *counts.entry(value).or_insert(0_u64) += 1;
+    }
+    for (value, count) in counts {
+        report_warning(
+            observe,
+            format!(
+                "warning: unmapped HS1 {field} {} ({count}); using {fallback}",
+                diagnostic_label(value)
+            ),
+        );
+    }
+}
+
+fn diagnostic_label(value: &str) -> String {
+    let mut chars = value.chars();
+    let label: String = chars.by_ref().take(80).collect();
+    if chars.next().is_some() {
+        format!("{label:?} (truncated)")
+    } else {
+        format!("{label:?}")
+    }
+}
+
+fn report_warning(observe: ProgressObserver<'_>, warning: String) {
+    eprintln!("{warning}");
+    observe(MigrationProgress {
+        warning: Some(warning),
+        ..MigrationProgress::phase("warning")
+    });
 }
 
 #[cfg(test)]
@@ -1685,7 +1796,7 @@ mod tests {
     }
 
     #[test]
-    fn imports_non_identity_hs1_settings_as_shared_project_settings() {
+    fn hs2_fa37rs_only_imports_portable_shared_settings_without_retry_warnings() {
         let (_dir, store) = temp_store();
         let mut export = export_json();
         export
@@ -1701,8 +1812,20 @@ mod tests {
             "customViews".into(),
             serde_json::json!({"mine": {"tag": "me"}}),
         );
+        export.settings.insert(
+            "api_token".into(),
+            serde_json::json!("SYNTHETIC-EXPORTED-TOKEN"),
+        );
+        export.settings.insert(
+            "name\nwith-control".into(),
+            serde_json::json!("SYNTHETIC-CONTROL-VALUE"),
+        );
+        export.settings.insert(
+            format!("{}tail-marker", "x".repeat(80)),
+            serde_json::json!("SYNTHETIC-LONG-KEY-VALUE"),
+        );
 
-        import(&store, &export, Path::new(".")).unwrap();
+        assert!(warnings(&import_observed(&store, &export)).is_empty());
 
         let migrated = Settings::new(store.root()).map(Scope::Shared).unwrap();
         assert_eq!(
@@ -1715,16 +1838,17 @@ mod tests {
         );
         assert!(!migrated.contains_key("appName"));
         assert!(!migrated.contains_key("ticketPrefix"));
+        assert_eq!(migrated.len(), 2);
     }
 
     #[test]
-    fn live_hs1_project_import_reuses_project_settings_paths_and_marks_them_hs2() {
+    fn hs2_fa37rs_filters_live_settings_and_preserves_existing_hs2_settings_on_retry() {
         let (_store_dir, store) = temp_store();
         let project = tempfile::tempdir().unwrap();
         std::fs::create_dir(project.path().join(".hotsheet")).unwrap();
         std::fs::write(
             project.path().join(".hotsheet/settings.json"),
-            r#"{"appName":"Old","ticketPrefix":"OLD","user_key":7}"#,
+            r#"{"appName":"Old","ticketPrefix":"OLD","user_key":"SYNTHETIC-LIVE-TOKEN","categories":["legacy"],"customViews":{"mine":{"tag":"me"}}}"#,
         )
         .unwrap();
         std::fs::write(
@@ -1738,31 +1862,98 @@ mod tests {
             .settings
             .insert("categories".into(), serde_json::json!(["bug", "task"]));
         export.settings.insert(
+            "user_key".into(),
+            serde_json::json!("SYNTHETIC-EXPORTED-KEY"),
+        );
+        export.settings.insert(
             "custom_commands".into(),
             serde_json::json!([{"id":"check","name":"Check","prompt":"true","target":"shell"}]),
         );
 
-        import(&store, &export, Path::new(".")).unwrap();
+        assert!(warnings(&import_observed(&store, &export)).is_empty());
 
         let shared: serde_json::Value = serde_json::from_slice(
             &std::fs::read(project.path().join(".hotsheet2/settings.json")).unwrap(),
         )
         .unwrap();
         assert_eq!(shared["$hotsheetSchema"], 1);
-        assert_eq!(shared["user_key"], 7);
+        assert!(shared.get("user_key").is_none());
         assert_eq!(shared["categories"], serde_json::json!(["bug", "task"]));
+        assert_eq!(
+            shared["customViews"],
+            serde_json::json!({"mine": {"tag": "me"}})
+        );
         assert!(shared.get("appName").is_none());
         assert!(shared.get("ticketPrefix").is_none());
-        let local: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(project.path().join(".hotsheet2/settings.local.json")).unwrap(),
-        )
-        .unwrap();
+        let local_path = project.path().join(".hotsheet2/settings.local.json");
+        let local_contents = std::fs::read(&local_path).unwrap();
+        let local: serde_json::Value = serde_json::from_slice(&local_contents).unwrap();
         assert_eq!(local["$hotsheetSchema"], 1);
         assert_eq!(local["commands"][0]["title"], "Check");
         assert!(local.get("custom_commands").is_none());
         assert!(local.get("hs1_only_machine_value").is_none());
         assert!(!store.root().join(".hotsheet2/settings.json").exists());
         assert!(!store.root().join("hotsheet-settings.json").exists());
+
+        let current = Settings::for_project(project.path());
+        current
+            .set("hs2_project_option", serde_json::json!(true), Scope::Shared)
+            .unwrap();
+        import(&store, &export, Path::new(".")).unwrap();
+        assert_eq!(
+            current.get("hs2_project_option", Scope::Shared).unwrap(),
+            Some(serde_json::json!(true))
+        );
+        assert_eq!(std::fs::read(local_path).unwrap(), local_contents);
+    }
+
+    #[test]
+    fn hs2_fa37rs_counts_unmapped_values_and_keeps_default_results() {
+        let (_dir, store) = temp_store();
+        let tickets: Vec<Value> = [
+            (Some("unmapped\nstate"), Some("urgent")),
+            (Some("unmapped\nstate"), Some("urgent")),
+            (Some("other"), Some("default")),
+            (Some("not_started"), None),
+            (None, Some("lowest")),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (status, priority))| {
+            serde_json::json!({
+                "ticket_number": format!("HS-{}", index + 1),
+                "title": "Synthetic ticket",
+                "status": status,
+                "priority": priority,
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z"
+            })
+        })
+        .collect();
+        let export = serde_json::from_value(serde_json::json!({
+            "exportVersion": 1,
+            "tickets": tickets
+        }))
+        .unwrap();
+        assert_eq!(
+            warnings(&import_observed(&store, &export)),
+            [
+                r#"warning: unmapped HS1 status "other" (1); using Not Started"#,
+                r#"warning: unmapped HS1 status "unmapped\nstate" (2); using Not Started"#,
+                r#"warning: unmapped HS1 priority "urgent" (2); using Default"#,
+            ],
+        );
+        for ticket in store.list_tickets().unwrap() {
+            assert_eq!(ticket.status, Status::NotStarted);
+            assert_eq!(
+                ticket.priority,
+                if ticket.legacy_number.as_deref() == Some("HS-5") {
+                    Priority::Lowest
+                } else {
+                    Priority::Default
+                },
+            );
+        }
     }
 
     #[test]
