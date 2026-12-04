@@ -58,7 +58,7 @@ export interface AnnouncerOverlayProps {
   voices?: readonly string[];
   /** Speech rate (HS2-PRCC6V). */
   rate?: number;
-  /** The server's milestone AI switches (HS2-G3HJZH). */
+  /** The server's Highlights AI switches (HS2-G3HJZH). */
   ai?: AnnouncerAiSettings;
   presentation?: AnnouncerPresentation;
   /** The docked section's height, as the device last stored it. */
@@ -220,7 +220,7 @@ export function AnnouncerOverlay({
                     icons: {
                       voice: <LucideIcon icon={AudioLines} name="audio-lines" />,
                       speed: <LucideIcon icon={Gauge} name="gauge" />,
-                      milestones: <LucideIcon icon={Milestone} name="milestone" />,
+                      highlights: <LucideIcon icon={Milestone} name="milestone" />,
                       clear: <LucideIcon icon={ListX} name="list-x" />,
                     },
                   })}

@@ -61,7 +61,7 @@ describe('announcer editorial levels (HS2-RKYCTP)', () => {
     expect(level(command(0, text))).toBe(expected);
   });
 
-  it('raises failures, milestones, and high importance and keeps routine kinds routine', () => {
+  it('raises failures, highlights, and high importance and keeps routine kinds routine', () => {
     expect(level(command(0, 'ls missing', { detail: { command: 'ls missing', exit_code: 1 } }))).toBe('headline');
     expect(level(command(0, 'ls', { detail: { command: 'ls', exit_code: 0 } }))).toBe('routine');
     expect(level(command(0, 'ls', { importance: 'high' }))).toBe('headline');
@@ -283,20 +283,20 @@ describe('live narration says headlines, not minutiae (HS2-G3HJZH)', () => {
   });
 });
 
-describe('announcer ticket milestones (HS2-G3HJZH)', () => {
-  const milestone = (seconds: number, kind: string, speak: boolean) =>
+describe('announcer ticket highlights (HS2-G3HJZH)', () => {
+  const highlight = (seconds: number, kind: string, speak: boolean) =>
     step(seconds, 'plan', 'Started **HS2-QXVHPB** Code organization. Initial thoughts: files are long', {
       importance: speak ? 'high' : 'normal',
       detail: {
-        milestone: kind,
+        highlight: kind,
         spoken: 'I started investigating a ticket focusing on Code organization (QXVHPB).',
         speak,
       },
     });
 
-  it('tells a milestone on its own, shown structured and said as the server worded it', () => {
+  it('tells a highlight on its own, shown structured and said as the server worded it', () => {
     const entries = editAnnouncerReel(
-      [command(0, 'rg -n alpha src'), milestone(1, 'initial_thoughts', true), command(2, 'rg -n beta src')],
+      [command(0, 'rg -n alpha src'), highlight(1, 'initial_thoughts', true), command(2, 'rg -n beta src')],
       settledLater,
     );
     expect(entries.map((entry) => entry.level)).toEqual(['routine', 'headline', 'routine']);
@@ -306,13 +306,13 @@ describe('announcer ticket milestones (HS2-G3HJZH)', () => {
     expect(announcerSpeaks(told)).toBe(true);
   });
 
-  it('says a milestone only when the server selected it, whatever its importance', () => {
-    const [quiet] = editAnnouncerReel([milestone(0, 'started', false)], settledLater);
+  it('says a highlight only when the server selected it, whatever its importance', () => {
+    const [quiet] = editAnnouncerReel([highlight(0, 'started', false)], settledLater);
     expect(quiet.level).toBe('headline');
     expect(announcerSpeaks(quiet)).toBe(false);
   });
 
-  it('leaves ticket commands, builds and installs to the milestones unless they fail', () => {
+  it('leaves ticket commands, builds and installs to the highlights unless they fail', () => {
     const entries = editAnnouncerReel(
       [
         command(0, 'hotsheet-cli claim HS2-AAAAAA'),

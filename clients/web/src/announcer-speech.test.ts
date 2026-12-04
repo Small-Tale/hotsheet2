@@ -308,13 +308,13 @@ describe('announcer speech says how a command ended (HS2-RKYCTP)', () => {
     expect(step('edit', 'claude edited a file')).toEqual({ phrase: 'edited a file', category: 'edit', files: [] });
     expect(step('tool_call', 'claude called Grep', { name: 'Grep' }).category).toBe('search');
     expect(step('tool_call', 'Fetched the notes', { name: 'WebFetch' })).toEqual({ phrase: '', category: 'other' });
-    expect(step('turn_end', 'claude finished a turn').category).toBe('milestone');
-    expect(step('permission', 'claude is asking permission').category).toBe('milestone');
+    expect(step('turn_end', 'claude finished a turn').category).toBe('highlight');
+    expect(step('permission', 'claude is asking permission').category).toBe('highlight');
     expect(step('note', 'synthetic note')).toEqual({ phrase: 'left a note', category: 'other' });
     expect(step('summary', 'dropped 4 events').category).toBe('other');
     expect(toolCallIntent('mcp__hotsheet__hotsheet_claim').category).toBe('ticket');
     expect(toolCallIntent('mcp__hotsheet__hotsheet_get').category).toBe('ticket-work');
-    expect(toolCallIntent('Task').category).toBe('milestone');
+    expect(toolCallIntent('Task').category).toBe('highlight');
     expect(toolCallIntent('Read').category).toBe('read');
   });
 });
@@ -355,14 +355,14 @@ describe('the agent speaks for itself (HS2-G3HJZH)', () => {
   });
 });
 
-describe('announcer speech for ticket milestones (HS2-G3HJZH)', () => {
+describe('announcer speech for ticket highlights (HS2-G3HJZH)', () => {
   it('says the line the server worded, not the structured summary', () => {
     expect(
       announcerSpokenText({
         tool: 'claude',
         kind: 'blocked',
         summary: '**HS2-QXVHPB** Colors needs your answer: Which accent',
-        detail: { milestone: 'question', spoken: 'I have a question about Colors (QXVHPB).', speak: true },
+        detail: { highlight: 'question', spoken: 'I have a question about Colors (QXVHPB).', speak: true },
       }),
     ).toBe('I have a question about Colors (QXVHPB).');
   });

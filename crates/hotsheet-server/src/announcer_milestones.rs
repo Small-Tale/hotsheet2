@@ -1,4 +1,4 @@
-//! Ticket milestones into the announcer's activity stream (HS2-G3HJZH, `docs/15` §15.6.1).
+//! Ticket highlights into the announcer's activity stream (HS2-G3HJZH, `docs/15` §15.6.1).
 //!
 //! One subscriber watches the change bus for ticket writes, from this server or from the CLI and
 //! MCP through the store watcher, compares each changed ticket with what it saw before
@@ -106,9 +106,9 @@ pub fn spawn_announcer_milestones_with(
     let (queued, pending) = mpsc::channel::<(String, String)>();
     let worker = state.clone();
     std::thread::Builder::new()
-        .name("hotsheet-announcer-milestones".into())
+        .name("hotsheet-announcer-highlights".into())
         .spawn(move || Worker::new(worker, ai, timing).run(&pending, startup_stores, started_at))
-        .expect("spawn the announcer milestone worker");
+        .expect("spawn the announcer highlight worker");
     tokio::spawn(async move {
         loop {
             match events.recv().await {
@@ -121,7 +121,7 @@ pub fn spawn_announcer_milestones_with(
                     }
                 }
                 Err(RecvError::Lagged(skipped)) => {
-                    tracing::warn!(skipped, "announcer milestones fell behind the change bus");
+                    tracing::warn!(skipped, "announcer highlights fell behind the change bus");
                 }
                 Err(RecvError::Closed) => break,
             }
@@ -225,7 +225,7 @@ impl Worker {
         let rows = match rows {
             Ok(rows) => rows,
             Err(error) => {
-                tracing::warn!(store, %error, "announcer milestones could not seed a store");
+                tracing::warn!(store, %error, "announcer highlights could not seed a store");
                 return;
             }
         };
@@ -353,7 +353,7 @@ impl Worker {
                 .unwrap_or_default();
             let event = milestone_event(&m, &decision, Ulid::new().to_string(), ts);
             if let Err(error) = self.state.record_activity(&entry.store, event) {
-                tracing::warn!(%error, "announcer milestone could not be recorded");
+                tracing::warn!(%error, "announcer highlight could not be recorded");
             }
         }
     }

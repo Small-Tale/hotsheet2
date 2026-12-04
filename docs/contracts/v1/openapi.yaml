@@ -16279,7 +16279,7 @@ paths:
       operationId: get_announcer_settings
       responses:
         '200':
-          description: The machine-wide announcer milestone switches (HS2-G3HJZH); both default to on.
+          description: The machine-wide Announcer Highlights switches (HS2-G3HJZH); both default to on.
           content:
             application/json:
               schema:

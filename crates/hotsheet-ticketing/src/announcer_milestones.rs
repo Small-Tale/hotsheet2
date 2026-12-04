@@ -1,4 +1,4 @@
-//! Ticket milestones for the Announcer (HS2-G3HJZH, `docs/15` §15.6.1).
+//! Ticket highlights for the Announcer (HS2-G3HJZH, `docs/15` §15.6.1).
 //!
 //! The activity stream carries what a tool did, step by step; what a person wants to hear is what
 //! the work reached: "I started investigating a ticket focusing on … (QXVHPB). My initial thoughts
@@ -754,7 +754,7 @@ impl Decision {
     }
 }
 
-/// The activity event a decided milestone is recorded as. The shown `summary` is the structured
+/// The activity event a decided highlight is recorded as. The shown `summary` is the structured
 /// line; `detail.spoken` is what the announcer says, and `detail.speak` whether live narration
 /// says it at all.
 pub fn milestone_event(
@@ -773,8 +773,11 @@ pub fn milestone_event(
     } else {
         Importance::Low
     };
+    let highlight = m.kind.as_str();
     event.detail = json!({
-        "milestone": m.kind.as_str(),
+        "highlight": highlight,
+        // HS2-HR13S8: older browsers read the same event through this alias.
+        "milestone": highlight,
         "candidate": m.id,
         "slug": m.slug,
         "title": m.title,

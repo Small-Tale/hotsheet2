@@ -1,4 +1,4 @@
-//! HS2-G3HJZH: ticket writes through the real change bus become recorded announcer milestones,
+//! HS2-G3HJZH: ticket writes through the real change bus become recorded announcer highlights,
 //! decided by a scripted model or by the rules, never by a real one.
 
 use std::sync::Mutex;
@@ -231,7 +231,8 @@ async fn hs2_g3hjzh_ai_notes_are_recorded_with_rules_and_templates() {
         event.ticket.as_deref(),
         Some(ticket.id.to_string().as_str())
     );
-    assert_eq!(event.detail["milestone"], "initial_thoughts");
+    assert_eq!(event.detail["highlight"], "initial_thoughts");
+    assert_eq!(event.detail["highlight"], event.detail["milestone"]);
     assert_eq!(event.detail["scored_by"], "rules");
     assert_eq!(event.detail["worded_by"], "template");
     assert_eq!(event.detail["speak"], true);
@@ -281,7 +282,7 @@ async fn hs2_g3hjzh_a_model_scores_and_words_one_coalesced_batch() {
         prompts: Mutex::default(),
         reply: Box::new(|task, prompt| {
             let items: Vec<serde_json::Value> =
-                serde_json::from_str(prompt.split("Milestones:\n").nth(1).unwrap()).unwrap();
+                serde_json::from_str(prompt.split("Highlights:\n").nth(1).unwrap()).unwrap();
             let payload = match task {
                 AiTask::Classify => json!({"scores": items
                     .iter()

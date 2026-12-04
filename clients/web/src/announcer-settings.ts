@@ -100,9 +100,9 @@ export function announcerSettingsMenu({
   voice: string;
   rate: number;
   hasHistory: boolean;
-  /** The server's machine-wide milestone switches (HS2-G3HJZH); undefined until read or when unavailable. */
+  /** The server's machine-wide Highlights switches (HS2-G3HJZH); undefined until read or when unavailable. */
   ai?: AnnouncerAiSettings;
-  icons: { voice: SafeHtml; speed: SafeHtml; milestones: SafeHtml; clear: SafeHtml };
+  icons: { voice: SafeHtml; speed: SafeHtml; highlights: SafeHtml; clear: SafeHtml };
 }): PopupMenuEntry[] {
   const choice = (setting: string, value: string, label: string, checked: boolean): PopupMenuEntry => ({
     label,
@@ -139,9 +139,9 @@ export function announcerSettingsMenu({
       ),
     },
     {
-      // HS2-G3HJZH: ticket milestones are scored and worded by the person's AI tool unless turned off.
-      label: 'Milestones',
-      icon: icons.milestones,
+      // HS2-G3HJZH: ticket highlights are scored and worded by the person's AI tool unless turned off.
+      label: 'Highlights',
+      icon: icons.highlights,
       submenu: [
         aiSwitch('ai-importance', 'AI importance', ai?.ai_importance),
         aiSwitch('ai-rewrite', 'AI wording', ai?.ai_rewrite),

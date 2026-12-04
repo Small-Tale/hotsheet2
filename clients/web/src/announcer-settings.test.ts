@@ -20,7 +20,7 @@ const memory = (initial?: string) => {
   };
 };
 
-const icons = { voice: 'V' as never, speed: 'S' as never, milestones: 'M' as never, clear: 'C' as never };
+const icons = { voice: 'V' as never, speed: 'S' as never, highlights: 'M' as never, clear: 'C' as never };
 const items = (entries: readonly PopupMenuEntry[]) =>
   entries.filter((entry): entry is PopupMenuItem => entry.kind !== 'heading' && entry.kind !== 'divider');
 const checked = (entries: readonly PopupMenuEntry[]) =>
@@ -101,7 +101,7 @@ describe('announcer settings menu (HS2-PRCC6V)', () => {
 
   it('offers voice, speed, and clear history, each with an icon', () => {
     const top = items(menu());
-    expect(top.map((entry) => entry.label)).toEqual(['Voice', 'Speed', 'Milestones', 'Clear history']);
+    expect(top.map((entry) => entry.label)).toEqual(['Voice', 'Speed', 'Highlights', 'Clear history']);
     expect(top.every((entry) => entry.icon)).toBe(true);
   });
 
@@ -148,8 +148,8 @@ describe('announcer settings menu (HS2-PRCC6V)', () => {
   });
 });
 
-describe('announcer milestone switches (HS2-G3HJZH)', () => {
-  const milestones = (ai?: { ai_importance: boolean; ai_rewrite: boolean }) =>
+describe('announcer Highlights switches (HS2-G3HJZH)', () => {
+  const highlights = (ai?: { ai_importance: boolean; ai_rewrite: boolean }) =>
     items(
       announcerSettingsMenu({
         providers: [],
@@ -161,10 +161,10 @@ describe('announcer milestone switches (HS2-G3HJZH)', () => {
         ai,
         icons,
       }),
-    ).find((entry) => entry.label === 'Milestones');
+    ).find((entry) => entry.label === 'Highlights');
 
   it('checks each server switch and carries the value it changes to', () => {
-    const switches = items(milestones({ ai_importance: true, ai_rewrite: false })?.submenu ?? []);
+    const switches = items(highlights({ ai_importance: true, ai_rewrite: false })?.submenu ?? []);
     expect(switches.map((entry) => entry.label)).toEqual(['AI importance', 'AI wording']);
     expect(checked(switches)).toEqual(['AI importance']);
     expect(switches.map((entry) => entry.attributes)).toEqual([
@@ -175,7 +175,7 @@ describe('announcer milestone switches (HS2-G3HJZH)', () => {
   });
 
   it('disables the switches until the server answers', () => {
-    const switches = items(milestones()?.submenu ?? []);
+    const switches = items(highlights()?.submenu ?? []);
     expect(checked(switches)).toEqual([]);
     for (const entry of switches)
       expect(entry).toMatchObject({ disabled: true, disabledReason: 'Server settings are unavailable' });

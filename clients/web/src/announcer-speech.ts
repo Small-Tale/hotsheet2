@@ -1,4 +1,4 @@
-import { ticketMilestone } from './announcer-milestone';
+import { ticketHighlight } from './announcer-highlight';
 import type { ActivityEvent } from './api';
 
 /**
@@ -16,7 +16,7 @@ export type StepCategory =
   | 'check'
   | 'build'
   | 'install'
-  | 'milestone'
+  | 'highlight'
   | 'edit'
   | 'run'
   | 'web'
@@ -37,7 +37,7 @@ const CATEGORY_ORDER: readonly StepCategory[] = [
   'check',
   'build',
   'install',
-  'milestone',
+  'highlight',
   'edit',
   'run',
   'web',
@@ -61,7 +61,7 @@ export const HEADLINE_CATEGORIES: ReadonlySet<StepCategory> = new Set<StepCatego
   'check',
   'build',
   'install',
-  'milestone',
+  'highlight',
 ]);
 
 /** One thing a step did: a spoken phrase (no agent name, no period) and what it was about. */
@@ -91,9 +91,9 @@ type SpeakableEvent = Pick<ActivityEvent, 'tool' | 'kind' | 'summary' | 'detail'
  * keeps the tool's name.
  */
 export function announcerSpokenText(event: SpeakableEvent): string {
-  // A ticket milestone is said as the server worded it, already in the first person (HS2-G3HJZH).
-  const milestone = ticketMilestone(event);
-  if (milestone) return milestone.spoken;
+  // A ticket highlight is said as the server worded it, already in the first person (HS2-G3HJZH).
+  const highlight = ticketHighlight(event);
+  if (highlight) return highlight.spoken;
   if (event.kind === 'command') {
     const step = announcerStep(event);
     return `I ${withOutcome(step)}.`;
@@ -137,10 +137,10 @@ const isDefaultToolCall = (event: SpeakableEvent) =>
   event.kind === 'tool_call' && /^\S+ (?:called \S+|used a tool)$/.test(event.summary.trim());
 
 /** Kinds that mark a turn's shape or need the person: always worth saying (`docs/15` §15.2). */
-const MILESTONE_KINDS = new Set(['turn_end', 'blocked', 'permission', 'decision', 'plan', 'ticket_status']);
+const HIGHLIGHT_KINDS = new Set(['turn_end', 'blocked', 'permission', 'decision', 'plan', 'ticket_status']);
 
 /** The intent of any activity event (HS2-RKYCTP): commands and tool calls by what they do, edits by
- * file, turn milestones as milestones, and anything else as `other`. */
+ * file, turn highlights as highlights, and anything else as `other`. */
 export function announcerStep(event: SpeakableEvent): AnnouncedStep {
   if (event.kind === 'command') {
     const intent = commandIntent(commandText(event));
@@ -158,7 +158,7 @@ export function announcerStep(event: SpeakableEvent): AnnouncedStep {
     const name = path ? basename(path) : undefined;
     return { phrase: name ? `edited ${name}` : 'edited a file', category: 'edit', files: name ? [name] : [] };
   }
-  if (MILESTONE_KINDS.has(event.kind)) return { phrase: '', category: 'milestone' };
+  if (HIGHLIGHT_KINDS.has(event.kind)) return { phrase: '', category: 'highlight' };
   if (event.kind === 'note') return { phrase: 'left a note', category: 'other' };
   return { phrase: '', category: 'other' };
 }
@@ -704,11 +704,11 @@ const BUILT_IN_TOOLS: Readonly<Record<string, [string, StepCategory]>> = {
   webfetch: ['read a web page', 'web'],
   websearch: ['searched the web', 'web'],
   'web search': ['searched the web', 'web'],
-  task: ['started a sub-agent', 'milestone'],
-  agent: ['started a sub-agent', 'milestone'],
+  task: ['started a sub-agent', 'highlight'],
+  agent: ['started a sub-agent', 'highlight'],
   todowrite: ['updated its task list', 'other'],
-  askuserquestion: ['asked you a question', 'milestone'],
-  exitplanmode: ['finished planning', 'milestone'],
+  askuserquestion: ['asked you a question', 'highlight'],
+  exitplanmode: ['finished planning', 'highlight'],
   'image view': ['looked at an image', 'read'],
 };
 

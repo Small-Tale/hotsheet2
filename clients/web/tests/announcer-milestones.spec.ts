@@ -10,11 +10,11 @@ import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 /**
- * HS2-G3HJZH: ticket milestones reach the shipped announcer from a real server. A headless `hotsheet-cli`
+ * HS2-G3HJZH: ticket highlights reach the shipped announcer from a real server. A headless `hotsheet-cli`
  * write by an AI actor (a `## Preliminary thoughts` note, then a `feedback_needed` question) is seen by
- * the server's store watcher, turned into a milestone with the rule score and template line (installed AI
+ * the server's store watcher, turned into a highlight with the rule score and template line (installed AI
  * tools are never run in tests), recorded, and pushed over the live stream; live narration says it in the
- * first person after the project's name. A person's note is shown nowhere. The Milestones submenu writes
+ * first person after the project's name. A person's note is shown nowhere. The Highlights submenu writes
  * the server's machine-wide switches. Synthetic tickets only.
  */
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
@@ -99,7 +99,7 @@ async function cliNote(
   );
 }
 
-test('HS2-G3HJZH says ticket milestones from a real server in the first person', async ({ page }) => {
+test('HS2-G3HJZH says ticket highlights from a real server in the first person (HS2-HR13S8)', async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {
     const spoken: string[] = [];
@@ -179,7 +179,7 @@ test('HS2-G3HJZH says ticket milestones from a real server in the first person',
     }
     await page.emulateMedia({ colorScheme: 'light' });
 
-    // A person's note is never a first-person milestone; the agent's question is said next.
+    // A person's note is never a first-person highlight; the agent's question is said next.
     await cliNote(server, ticket.slug, 'A person writes here.', 'A person note', { role: 'human' });
     await cliNote(server, ticket.slug, 'FEEDBACK NEEDED\n\nWhich accent?', 'Which accent color', {
       kind: 'feedback_needed',
@@ -202,30 +202,46 @@ test('HS2-G3HJZH says ticket milestones from a real server in the first person',
     await page.screenshot({ path: join(captures, 'question-wide-dark.png') });
     await page.emulateMedia({ colorScheme: 'light' });
 
-    // The Milestones switches are the server's machine-wide settings.
-    await overlay.getByRole('button', { name: 'Announcer Settings' }).click();
-    await page.getByRole('menuitem', { name: 'Milestones', exact: true }).click();
+    // The Highlights switches are the server's machine-wide settings.
+    const settings = overlay.getByRole('button', { name: 'Announcer Settings' });
+    const highlights = page.getByRole('menuitem', { name: 'Highlights', exact: true });
     const wording = page.getByRole('menuitemcheckbox', { name: 'AI wording', exact: true });
-    await expect(wording).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByRole('menuitemcheckbox', { name: 'AI importance', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await settle(page);
-    await page.screenshot({ path: join(captures, 'milestones-menu-wide-light.png') });
+    const importance = page.getByRole('menuitemcheckbox', { name: 'AI importance', exact: true });
+    for (const [label, width, height, scheme] of [
+      ['wide', 1440, 900, 'light'],
+      ['medium', 1000, 900, 'dark'],
+      ['phone', 390, 844, 'dark'],
+      ['returned-wide', 1440, 900, 'light'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: scheme });
+      await settings.click();
+      await expect(highlights).toBeVisible();
+      await settle(page);
+      await page.screenshot({ path: join(captures, `highlights-entry-${label}.png`) });
+      await highlights.click();
+      await expect(wording).toHaveAttribute('aria-checked', 'true');
+      await expect(importance).toHaveAttribute('aria-checked', 'true');
+      await settle(page);
+      await page.screenshot({ path: join(captures, `highlights-switches-${label}.png`) });
+      if (label !== 'returned-wide') {
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+      }
+    }
     await wording.click();
     await expect
       .poll(() => server.request<{ ai_importance: boolean; ai_rewrite: boolean }>('/announcer/settings'))
       .toEqual({ ai_importance: true, ai_rewrite: false });
-    // Reopened, the menu reads the stored switch back.
-    await overlay.getByRole('button', { name: 'Announcer Settings' }).click();
-    await page.getByRole('menuitem', { name: 'Milestones', exact: true }).click();
-    await expect(page.getByRole('menuitemcheckbox', { name: 'AI wording', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'false',
-    );
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    // Reopened, the menu reads the stored switch back and can toggle the other switch independently.
+    await settings.click();
+    await highlights.click();
+    await expect(wording).toHaveAttribute('aria-checked', 'false');
+    await expect(importance).toHaveAttribute('aria-checked', 'true');
+    await importance.click();
+    await expect
+      .poll(() => server.request<{ ai_importance: boolean; ai_rewrite: boolean }>('/announcer/settings'))
+      .toEqual({ ai_importance: false, ai_rewrite: false });
   } finally {
     await server.stop(page);
   }

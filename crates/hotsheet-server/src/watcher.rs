@@ -2642,7 +2642,7 @@ pub(crate) fn handle_path_change(target: &WatchTarget, path: &FsPath) -> bool {
         // HS2-G3HJZH: the CLI and serverless MCP update the shared index right after their own
         // write, so their write often reaches this watcher already indexed. It is still a change
         // this server did not make (its own writes are local echoes above): announce the ticket,
-        // or ticket-level subscribers (notifications, announcer milestones) never hear of it.
+        // or ticket-level subscribers (notifications, Announcer Highlights) never hear of it.
         // A write usually arrives as several file events (and rescans): announce each distinct
         // content of a ticket once, so one CLI note is one `changed`, not three.
         let fresh = target.external_announcements.with_lock(|announced| {

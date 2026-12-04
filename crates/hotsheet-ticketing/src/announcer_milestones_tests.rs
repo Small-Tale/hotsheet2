@@ -561,7 +561,9 @@ fn hs2_g3hjzh_events_carry_the_structured_and_spoken_lines() {
     assert_eq!(event.ticket.as_deref(), Some("01TICKET"));
     assert_eq!(event.importance, Importance::High);
     assert_eq!(event.summary, shown_line(&m));
-    assert_eq!(event.detail["milestone"], "question");
+    assert_eq!(event.detail["highlight"], "question");
+    assert_eq!(event.detail["milestone"], event.detail["highlight"]);
+    assert_eq!(event.detail["candidate"], m.id);
     assert_eq!(event.detail["speak"], true);
     assert_eq!(event.detail["spoken"], decision.spoken);
     assert_eq!(event.detail["scored_by"], "rules");

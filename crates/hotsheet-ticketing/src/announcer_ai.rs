@@ -1,20 +1,20 @@
-//! AI importance and wording for announcer milestones (HS2-G3HJZH, `docs/15` §15.6.1).
+//! AI importance and wording for announcer highlights (HS2-G3HJZH, `docs/15` §15.6.1).
 //!
 //! The maintainer's answer on HS2-G3HJZH asked for templates over structured ticket data as the
-//! source, an LLM rewriting each milestone into conversational speech, and "some kind of AI
+//! source, an LLM rewriting each highlight into conversational speech, and "some kind of AI
 //! importance / interestingness criteria … maybe using some kind of lighter AI classifier". This
 //! module is that contract, independent of how a model is reached:
 //!
-//! - **Classify:** one prompt per batch (at most [`MAX_BATCH`] milestones) asks for a 0–100 score
-//!   per milestone id; a milestone at or above [`SPEAK_THRESHOLD`] is said.
-//! - **Rewrite:** one prompt per batch of the milestones that will be said asks for one first-person
+//! - **Classify:** one prompt per batch (at most [`MAX_BATCH`] highlights) asks for a 0–100 score
+//!   per highlight id; a highlight at or above [`SPEAK_THRESHOLD`] is said.
+//! - **Rewrite:** one prompt per batch of the highlights that will be said asks for one first-person
 //!   line each; a line is kept only if [`accept_line`] passes it, else the template stands.
-//! - **Facts only:** a prompt carries each milestone's kind, short slug, title, note summary, and
+//! - **Facts only:** a prompt carries each highlight's kind, short slug, title, note summary, and
 //!   follow-up slugs and titles. Never a note body, ticket details, paths, or commands.
 //! - **Bounded:** [`AiBudget`] caps calls per hour and pauses after a failure; [`DecisionCache`]
-//!   remembers each milestone id's score and line, so a re-observed write never asks again. Any
+//!   remembers each highlight id's score and line, so a re-observed write never asks again. Any
 //!   failure, timeout, unusable reply, budget refusal, or missing tool falls back to
-//!   [`rule_score`] and the template line, per milestone.
+//!   [`rule_score`] and the template line, per highlight.
 //!
 //! The model is reached through the injectable [`MilestoneAi`] trait; the server's live adapter
 //! runs the person's signed-in AI CLI, and tests pass a scripted fake.
@@ -29,7 +29,7 @@ use crate::announcer_milestones::{
     Decision, Milestone, SPEAK_THRESHOLD, coalesce, rule_score, short_slug, spoken_line,
 };
 
-/// Milestones described in one prompt at most.
+/// Highlights described in one prompt at most.
 pub const MAX_BATCH: usize = 8;
 /// Characters of an individual ticket fact sent to the optional model.
 const MAX_PROMPT_FACT_CHARS: usize = 200;
@@ -43,7 +43,7 @@ pub const MAX_REPLY_BYTES: usize = 256 * 1024;
 pub const MAX_CALLS_PER_HOUR: usize = 30;
 /// After a failed call, AI is not asked again for this long.
 pub const FAILURE_BACKOFF: Duration = Duration::from_secs(10 * 60);
-/// Milestone ids whose decisions are remembered.
+/// Highlight ids whose decisions are remembered.
 pub const CACHE_LIMIT: usize = 512;
 
 /// Which question a prompt asks.
@@ -77,7 +77,7 @@ impl AiTask {
     pub fn system_prompt(self) -> &'static str {
         match self {
             Self::Classify => {
-                "You score work milestones for a spoken announcer. Reply only with the requested JSON."
+                "You score work highlights for a spoken announcer. Reply only with the requested JSON."
             }
             Self::Rewrite => {
                 "You write short spoken status lines for an AI agent's own work. Reply only with the requested JSON."
@@ -116,7 +116,7 @@ fn prompt_excerpt(text: &str, limit: usize) -> &str {
     excerpt.rsplit_once(' ').map_or(excerpt, |(head, _)| head)
 }
 
-/// The facts a prompt may carry about one milestone.
+/// The facts a prompt may carry about one highlight.
 fn facts(m: &Milestone) -> Value {
     let mut value = json!({
         "id": m.id,
@@ -147,18 +147,18 @@ pub fn classify_prompt(batch: &[Milestone]) -> String {
     let items: Vec<Value> = batch.iter().map(facts).collect();
     format!(
         "A person listens to an announcer while AI agents work on their tickets. Score how worth \
-         saying aloud each milestone is, from 0 to 100.\n\
+         saying aloud each highlight is, from 0 to 100.\n\
          - 70-100: a question the person must answer, a block, a completion, a failure (tests, \
          checks, CI, builds), initial thoughts on a newly started ticket, a decision that created \
          follow-up tickets.\n\
          - 40-69: substantive progress or a result worth knowing.\n\
          - 0-39: routine bookkeeping, a bare start, a phase change with nothing new.\n\
-         Return every id exactly once.\n\nMilestones:\n{}",
+         Return every id exactly once.\n\nHighlights:\n{}",
         serde_json::to_string_pretty(&items).unwrap_or_default()
     )
 }
 
-/// The rewrite prompt for one batch of milestones that will be said, each with its template.
+/// The rewrite prompt for one batch of highlights that will be said, each with its template.
 pub fn rewrite_prompt(batch: &[(Milestone, String)]) -> String {
     let items: Vec<Value> = batch
         .iter()
@@ -169,13 +169,13 @@ pub fn rewrite_prompt(batch: &[(Milestone, String)]) -> String {
         })
         .collect();
     format!(
-        "Rewrite each milestone as one or two short conversational sentences that the AI agent \
+        "Rewrite each highlight as one or two short conversational sentences that the AI agent \
          says aloud about its own work, in the first person (\"I\", \"my\"). Example: \"I started \
          investigating a ticket focusing on code organization and documentation (QXVHPB). My \
          initial thoughts are that several files are over our 1000-line limit. Deeper evaluation \
          is ongoing.\" Keep each ticket's short id in parentheses exactly as given. Use only the \
          facts given and invent nothing. No Markdown, no project name, no surrounding quotes. \
-         Return every id exactly once.\n\nMilestones:\n{}",
+         Return every id exactly once.\n\nHighlights:\n{}",
         serde_json::to_string_pretty(&items).unwrap_or_default()
     )
 }
@@ -234,7 +234,7 @@ pub fn parse_scores(reply: &str, batch: &[Milestone]) -> Result<HashMap<String, 
         }
     }
     if scores.is_empty() {
-        return Err("reply scored none of the milestones".into());
+        return Err("reply scored none of the highlights".into());
     }
     Ok(scores)
 }
@@ -353,7 +353,7 @@ impl AiBudget {
     }
 }
 
-/// Remembered scores and lines by milestone id, least recently inserted forgotten first.
+/// Remembered scores and lines by highlight id, least recently inserted forgotten first.
 #[derive(Debug, Default)]
 pub struct DecisionCache {
     order: VecDeque<String>,
@@ -409,7 +409,7 @@ impl Decider {
         }
     }
 
-    /// Coalesce a batch and decide every milestone in it. `ai` is `None` when no model can be
+    /// Coalesce a batch and decide every highlight in it. `ai` is `None` when no model can be
     /// reached (no tool, the Announcer feature off, or a test process).
     pub fn decide(
         &mut self,
