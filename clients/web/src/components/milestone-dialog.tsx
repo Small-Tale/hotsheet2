@@ -162,7 +162,9 @@ export function MilestoneDialog({
               assignment.
             </Text>
           )}
-          {Boolean(state.error) && <StateBanner title="Milestone Change Failed" detail={state.error} tone="danger" />}
+          {Boolean(state.error) && (
+            <StateBanner title="Milestone Change Failed" copyLayout="stacked" detail={state.error} tone="danger" />
+          )}
           <Row hAlign="right" vAlign="middle" gap="xs" wrap>
             {kind === 'edit' && milestone?.state === 'open' && (
               <>

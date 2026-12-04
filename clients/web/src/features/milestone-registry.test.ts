@@ -1,3 +1,4 @@
+import { effect } from 'kerfjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { MilestoneListing } from '../api';
@@ -63,5 +64,42 @@ describe('milestone registry (HS2-NSVKGE)', () => {
     expect(registry.error(b.id)).toBeUndefined();
     expect(registry.listing(a.id)).toEqual(listing('UTC'));
     expect(registry.listing(b.id)).toEqual(listing('Asia/Tokyo'));
+  });
+
+  it('HS2-N21NBG keeps the stored state for an unchanged answer or failure and replaces it after a change', async () => {
+    const checkoutMilestones = vi
+      .fn()
+      .mockResolvedValueOnce(listing('UTC'))
+      .mockResolvedValueOnce(listing('UTC'))
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce(listing('UTC'))
+      .mockResolvedValueOnce(listing('Asia/Tokyo'));
+    const registry = createMilestoneRegistry(() => ({ checkoutMilestones }));
+    const current = project('a');
+    let reads = 0;
+    const dispose = effect(() => {
+      registry.listing(current.id);
+      reads += 1;
+    });
+    await registry.refresh(current);
+    expect(reads).toBe(2);
+    await registry.refresh(current);
+    // The same answer leaves the stored state in place, so nothing reading it re-renders.
+    expect(reads).toBe(2);
+    await registry.refresh(current);
+    expect(registry.error(current.id)).toBe('unavailable');
+    expect(reads).toBe(3);
+    await registry.refresh(current);
+    // A repeated failure keeps the stored state too.
+    expect(reads).toBe(3);
+    expect(registry.error(current.id)).toBe('unavailable');
+    // An equal listing after an error still clears the error.
+    await registry.refresh(current);
+    expect(registry.error(current.id)).toBeUndefined();
+    expect(registry.listing(current.id)).toEqual(listing('UTC'));
+    await registry.refresh(current);
+    expect(registry.listing(current.id)).toEqual(listing('Asia/Tokyo'));
+    dispose();
   });
 });

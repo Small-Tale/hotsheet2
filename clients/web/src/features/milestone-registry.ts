@@ -14,7 +14,11 @@ export function createMilestoneRegistry(client: (project: Project) => Pick<Api, 
   const invalidated = new Set<string>();
   const listing = (projectId: string) => states.value[projectId]?.listing;
   const error = (projectId: string) => states.value[projectId]?.error;
+  // Ticket change events reread the registry while a milestone surface is open. An answer equal to the
+  // stored state (the same listing, or the same failure) keeps it, so open popups and the composer do
+  // not re-render (HS2-N21NBG).
   const save = (projectId: string, state: RegistryState) => {
+    if (JSON.stringify(states.peek()[projectId]) === JSON.stringify(state)) return;
     states.value = { ...states.peek(), [projectId]: state };
   };
 

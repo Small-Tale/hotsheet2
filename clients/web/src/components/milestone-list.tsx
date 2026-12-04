@@ -142,6 +142,7 @@ export function MilestoneList({
         {Boolean(error) && (
           <StateBanner
             title="Couldn’t Load Milestones"
+            copyLayout="stacked"
             detail={error}
             tone="danger"
             action={
@@ -152,7 +153,7 @@ export function MilestoneList({
           />
         )}
         {Boolean(operationError) && (
-          <StateBanner title="Milestone Change Failed" detail={operationError} tone="danger" />
+          <StateBanner title="Milestone Change Failed" copyLayout="stacked" detail={operationError} tone="danger" />
         )}
         {registrySyncNeedsAttention(publication) && (
           <StateBanner

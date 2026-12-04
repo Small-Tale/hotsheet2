@@ -138,6 +138,7 @@ function milestoneCommitRows(report: MilestoneCommitPage | undefined, loading: b
         <StateBanner
           tone="warning"
           title="Some Commit Evidence Is Unavailable"
+          copyLayout="stacked"
           detail={
             report.history_truncated
               ? 'The local history is shallow or exceeded the scan limit.'

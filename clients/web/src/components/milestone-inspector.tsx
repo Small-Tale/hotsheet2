@@ -196,7 +196,12 @@ export function milestoneInspectorPanel(milestone?: MilestoneSummary): SidebarPa
           />
         )}
         {milestone.conflict && (
-          <StateBanner title="Milestone File Is Conflicted" detail={milestone.conflict.detail} tone="warning" />
+          <StateBanner
+            title="Milestone File Is Conflicted"
+            copyLayout="stacked"
+            detail={milestone.conflict.detail}
+            tone="warning"
+          />
         )}
         {state === 'unknown' && (
           <StateBanner title="Milestone Is Missing from This Project’s Registry" tone="warning" />
