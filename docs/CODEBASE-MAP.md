@@ -224,7 +224,7 @@ The numbered requirements docs (source of truth for behavior; status in
 - [31-advisory-reviews.md](31-advisory-reviews.md) — Frozen handoff advisory reviews (HS2-E20S6K)
 - [32-notifier-plugins.md](32-notifier-plugins.md) — Notifier plugins: capabilities, rendering, built-ins, external protocol, rules, router, CLI/REST (HS2-R5HTZN)
 - [33-ci-failure-attribution.md](33-ci-failure-attribution.md) — CI failure attribution for batch runs (HS2-HAHX20)
-- [33-jobs.md](33-jobs.md) — Jobs: local records for long-running work, state machine, producers, storage, and client surfaces (HS2-M78N64); core crate (HS2-GCHX8V), `job list/show/watch` CLI (HS2-5TC1GQ), reporting/owned commands in CLI `dispatch/job_report.rs` and `job_run.rs` (HS2-V4Q2MA), and CI watches for GitHub, GitLab, Buildkite, CircleCI, Jenkins, Azure and Bitbucket shipped
+- [33-jobs.md](33-jobs.md) — Jobs: local records for long-running work, state machine, producers, storage, and client surfaces (HS2-M78N64); core crate (HS2-GCHX8V), `job list/show/watch` CLI (HS2-5TC1GQ), reporting/owned commands in CLI `dispatch/job_report.rs` and `job_run.rs` (HS2-V4Q2MA), private command recipes and producer-specific retry in `dispatch/job_retry.rs` (HS2-TF6AZT), and CI watches for GitHub, GitLab, Buildkite, CircleCI, Jenkins, Azure and Bitbucket shipped
 - [34-development-strategies.md](34-development-strategies.md) — Development and testing strategies, CI First, batch and CI-staged integration (HS2-F9062F)
 - [34-glance-surfaces.md](34-glance-surfaces.md) — Glance surfaces: standby, sidebar live state, Stats Right now, away digest (design only, HS2-3AA1N7)
 - [35-ticket-groups.md](35-ticket-groups.md) — Ticket groups (HS2-3XNTSD)

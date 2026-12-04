@@ -6,6 +6,7 @@
 //! The watch only makes progress while the machine's monitor runs. A caller that creates
 //! a watch makes sure of that with [`crate::ensure_monitor_running`].
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use crate::error::JobError;
@@ -192,6 +193,74 @@ pub fn rewatch_ci(
         .map(|(job, _)| job)
 }
 
+/// Retry one specific failed/cancelled verdict (HS2-TF6AZT). The checkout-locked
+/// search also accepts newer verdicts, so a concurrent finish cannot cause an old
+/// request to replay a newer failure or lose its run floor.
+pub fn retry_ci_watch(store: &JobStore, checkout_id: &str, id: &str) -> Result<Job, JobError> {
+    let old = store.get(checkout_id, id)?;
+    if !old.capabilities.retry || old.kind.family != ProducerFamily::Watch {
+        return Err(JobError::Unsupported("CI retry"));
+    }
+    if !matches!(old.status, Status::Failed | Status::Cancelled) {
+        return Err(JobError::Unsupported(
+            "retry without a failed or cancelled CI verdict",
+        ));
+    }
+    let (target, earlier) = old
+        .external
+        .as_ref()
+        .and_then(CiTarget::parse)
+        .ok_or(JobError::Invalid("external"))?;
+    if old.kind.name != target.provider.kind() {
+        return Err(JobError::ExternalMismatch);
+    }
+    let options = CiWatchOptions {
+        ticket: old.ticket.clone(),
+        can_cancel: old.capabilities.cancel,
+    };
+    let floor = earlier.max(run_of(&old));
+    let ancestors = retry_ancestors(store, &old)?;
+    let new = new_job(checkout_id, &target, &options, floor, Some(old.id.clone()));
+    let (job, created) = store.find_or_create(new, |job| {
+        watches(job, &target)
+            && !ancestors.contains(&job.id)
+            && (!matches!(job.status, Status::Failed | Status::Cancelled)
+                || job.created_ms >= old.created_ms
+                || job.retry_of.as_deref() == Some(old.id.as_str())
+                || job
+                    .external
+                    .as_ref()
+                    .and_then(CiTarget::parse)
+                    .and_then(|(_, earlier)| earlier)
+                    .max(run_of(job))
+                    > floor)
+    })?;
+    if !created && matches!(job.status, Status::Failed | Status::Cancelled) {
+        return Err(JobError::Unsupported(
+            "newer or same-time CI verdict exists; retry that Job",
+        ));
+    }
+    Ok(job)
+}
+
+/// Terminal ancestry is immutable. Missing pruned ancestors stop the walk; a
+/// malformed cycle refuses instead of guessing an execution order (HS2-TF6AZT).
+fn retry_ancestors(store: &JobStore, job: &Job) -> Result<BTreeSet<String>, JobError> {
+    let mut seen = BTreeSet::from([job.id.clone()]);
+    let mut parent = job.retry_of.clone();
+    while let Some(id) = parent {
+        if !seen.insert(id.clone()) {
+            return Err(JobError::Invalid("retry_of"));
+        }
+        match store.get(&job.checkout_id, &id) {
+            Ok(previous) => parent = previous.retry_of,
+            Err(JobError::NotFound) => break,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(seen)
+}
+
 fn run_of(job: &Job) -> Option<RunFloor> {
     let refs = &job.outcome.as_ref()?.refs;
     Some(RunFloor {
@@ -296,4 +365,108 @@ pub fn ci_outcome(job: &Job) -> Option<CiOutcome> {
             .and_then(|outcome| outcome.summary.clone()),
         finished_ms: job.finished_ms?,
     })
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+    use crate::{Acquire, ActiveStatus, FinalStatus, Outcome};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct DescendingIds(AtomicU64);
+
+    impl crate::IdSource for DescendingIds {
+        fn next_id(&self, now_ms: u64) -> String {
+            ulid::Ulid::from_parts(now_ms, u128::from(self.0.fetch_sub(1, Ordering::SeqCst)))
+                .to_string()
+        }
+    }
+
+    fn fail(store: &JobStore, job: &Job, run: &str) -> Job {
+        let (_, token) = store
+            .acquire(
+                &job.checkout_id,
+                &job.id,
+                Acquire {
+                    owner: "synthetic-monitor".into(),
+                    status: ActiveStatus::Running,
+                    launch_id: None,
+                    external: job.external.clone(),
+                },
+            )
+            .unwrap();
+        store
+            .finish(
+                &job.checkout_id,
+                &job.id,
+                &token,
+                FinalStatus::Failed,
+                Outcome {
+                    summary: None,
+                    refs: [
+                        ("run_id".into(), run.into()),
+                        ("run_attempt".into(), "1".into()),
+                    ]
+                    .into(),
+                },
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn hs2_tf6azt_specific_ci_retry_never_replays_a_newer_verdict() {
+        let home = tempfile::tempdir().unwrap();
+        // ULID randomness is not a creation-order tie breaker (HS2-TF6AZT).
+        let store = JobStore::with(
+            home.path(),
+            Arc::new(crate::ManualClock::at(1_000)),
+            Arc::new(DescendingIds(AtomicU64::new(100))),
+            crate::StoreConfig::default(),
+        );
+        let target = CiTarget::new("acme/widgets", &"1".repeat(40), "CI", "main").unwrap();
+        let old = ensure_ci_watch(
+            &store,
+            "synthetic-checkout",
+            &target,
+            &CiWatchOptions::default(),
+        )
+        .unwrap();
+        let old = fail(&store, &old, "9");
+        let next = retry_ci_watch(&store, &old.checkout_id, &old.id).unwrap();
+        assert_eq!(
+            retry_ci_watch(&store, &old.checkout_id, &old.id)
+                .unwrap()
+                .id,
+            next.id
+        );
+        let next = fail(&store, &next, "10");
+        assert!(retry_ci_watch(&store, &old.checkout_id, &old.id).is_err());
+        assert_eq!(store.list(&old.checkout_id).unwrap().jobs.len(), 2);
+        let last = retry_ci_watch(&store, &next.checkout_id, &next.id).unwrap();
+        assert_eq!(last.retry_of.as_deref(), Some(next.id.as_str()));
+        assert_eq!(
+            CiTarget::parse(last.external.as_ref().unwrap())
+                .unwrap()
+                .1
+                .unwrap()
+                .run_id,
+            10
+        );
+        assert_eq!(store.get(&old.checkout_id, &old.id).unwrap(), old);
+        let last = fail(&store, &last, "11");
+        let newest = retry_ci_watch(&store, &last.checkout_id, &last.id).unwrap();
+        assert_eq!(newest.retry_of.as_deref(), Some(last.id.as_str()));
+
+        let mut malformed = old.clone();
+        malformed.retry_of = Some(old.id.clone());
+        assert!(retry_ancestors(&store, &malformed).is_err());
+        let missing = ulid::Ulid::from_parts(1_000, 1).to_string();
+        malformed.retry_of = Some(missing.clone());
+        assert!(
+            retry_ancestors(&store, &malformed)
+                .unwrap()
+                .contains(&missing)
+        );
+    }
 }

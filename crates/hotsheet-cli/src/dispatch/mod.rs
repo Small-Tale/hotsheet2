@@ -16,6 +16,7 @@ mod job_ci_rest;
 mod job_github;
 mod job_gitlab;
 mod job_report;
+mod job_retry;
 mod job_run;
 pub(crate) mod jobs;
 pub(crate) mod managed_completion;
