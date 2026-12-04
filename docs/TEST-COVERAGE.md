@@ -2182,7 +2182,9 @@ receipt. `HS2-TVASVW` covers the direct-poll fallback's connection use.
 HS2-E9AWV8 covers the first versioned client transport contract. The route
 inventory check in `clients/web/tests/contracts.spec.ts` compares every server
 router path and method to OpenAPI, then validates compatibility, ticket, row,
-and replay responses from a real server against the core schemas. HS2-3KNAPN
+and replay responses from a real server against the core schemas. HS2-W2GFD7
+checks calendar dates, offset-bearing timestamps and numeric integers through
+the same validator used by the real-server checks. HS2-3KNAPN
 adds real `/checkouts/{reference}/workers` (default and `include_past`) and
 `/integration-strategies` responses from a seeded throwaway coordination pool:
 worker preferences with a refused request, unmatched tickets, an expired past

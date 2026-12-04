@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 
 import { expect, test } from '@playwright/test';
 import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
 import WebSocket from 'ws';
 import YAML from 'yaml';
 
@@ -20,6 +21,31 @@ function contract(name: string): Record<string, unknown> {
     readFileSync(fileURLToPath(new URL(`../../../docs/contracts/v1/${name}`, import.meta.url)), 'utf8'),
   ) as Record<string, unknown>;
 }
+
+function contractValidator(allErrors = false) {
+  const ajv = new Ajv2020({ strict: false, allErrors });
+  addFormats(ajv, ['date', 'date-time', 'int64']);
+  return ajv;
+}
+
+test('HS2-W2GFD7 enforces the declared browser contract formats', () => {
+  const ajv = contractValidator();
+  const date = ajv.compile({ type: 'string', format: 'date' });
+  expect(date('2028-02-29')).toBe(true);
+  expect(date('2027-02-29')).toBe(false);
+  expect(date('2028-02-29T10:00:00Z')).toBe(false);
+
+  const dateTime = ajv.compile({ type: 'string', format: 'date-time' });
+  expect(dateTime('2028-02-29T10:00:00.123+02:00')).toBe(true);
+  expect(dateTime('2027-02-29T10:00:00Z')).toBe(false);
+  expect(dateTime('2028-02-29T10:00:00')).toBe(false);
+
+  const int64 = ajv.compile({ type: 'number', format: 'int64' });
+  expect(int64(Number.MAX_SAFE_INTEGER)).toBe(true);
+  expect(int64(-1)).toBe(true);
+  expect(int64(1.5)).toBe(false);
+  expect(int64('42')).toBe(false);
+});
 
 test('all HTTP routes have concrete, compilable OpenAPI schemas', () => {
   const openapi = YAML.parse(
@@ -45,7 +71,7 @@ test('all HTTP routes have concrete, compilable OpenAPI schemas', () => {
       expect(operation.responses, `${method.toUpperCase()} ${path}`).toBeDefined();
       expect(operation['x-hotsheet-contract-depth'], `${method.toUpperCase()} ${path}`).toBeUndefined();
     }
-  const ajv = new Ajv2020({ strict: false });
+  const ajv = contractValidator();
   for (const [name, value] of Object.entries(openapi.components.schemas))
     expect(() => ajv.compile({ ...value, components: openapi.components }), name).not.toThrow();
 });
@@ -90,7 +116,7 @@ test('client contracts accept real ticket and replay responses', async () => {
   );
   expect(new Set(ids).size).toBe(ids.length);
 
-  const ajv = new Ajv2020({ strict: false });
+  const ajv = contractValidator();
   for (const [name, value] of Object.entries(openapi.components.schemas))
     expect(() => ajv.compile({ ...value, components: openapi.components }), name).not.toThrow();
   ajv.addSchema(contract('change-event.schema.json'));
@@ -331,7 +357,7 @@ test('HS2-3KNAPN real worker view and integration strategy responses match the O
     paths: Record<string, { get: { responses: Record<string, { content: Record<string, { schema: object }> }> } }>;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const validator = (path: string) =>
     ajv.compile({
       ...openapi.paths[path].get.responses['200'].content['application/json'].schema,
@@ -616,7 +642,7 @@ test('HS2-ZR8B4N real provisional and lost claim standings match the OpenAPI con
   const openapi = YAML.parse(
     readFileSync(fileURLToPath(new URL('../../../docs/contracts/v1/openapi.yaml', import.meta.url)), 'utf8'),
   ) as { components: { schemas: Record<string, object> } };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const schema = (name: string) => ajv.compile({ ...openapi.components.schemas[name], components: openapi.components });
   const ticketSchema = schema('Ticket'),
     rowSchema = schema('TicketRow');
@@ -701,7 +727,7 @@ test('HS2-FMHH9Y real resource-claim responses match the OpenAPI contract', asyn
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: number, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[String(status)].content['application/json'].schema,
@@ -799,7 +825,7 @@ test('HS2-J8PRTV real target capacity and admission responses match the OpenAPI 
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -869,7 +895,7 @@ test('HS2-W27N1D real project type and orchestration project responses match the
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -934,7 +960,7 @@ test('HS2-GDJXGZ real orchestration session and hosted target session responses 
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -1047,7 +1073,7 @@ test('HS2-WN0MXZ real hosted validation responses match the OpenAPI contract', a
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -1130,7 +1156,7 @@ test('HS2-WDQZ37 real hosted target gate responses match the OpenAPI contract', 
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -1200,7 +1226,7 @@ test('HS2-G3VAK4 real hosted target deployment responses match the OpenAPI contr
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -1260,7 +1286,7 @@ test('HS2-WBREDM real run reconciliation and control responses match the OpenAPI
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -1409,7 +1435,7 @@ test('HS2-42TARA and HS2-2CR7H3 real readiness plan responses match the OpenAPI 
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -1659,7 +1685,7 @@ test('HS2-JSF985 real provisional work responses match the OpenAPI contract', as
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -1874,7 +1900,7 @@ test('HS2-ECWG50 real scheduler responses match the OpenAPI contract', async () 
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
@@ -2050,7 +2076,7 @@ test('HS2-2FG91X real resource requirement and contention responses match the Op
     >;
     components: object;
   };
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const ajv = contractValidator(true);
   const matches = (path: string, method: string, status: string, value: unknown) => {
     const validate = ajv.compile({
       ...openapi.paths[path][method].responses[status].content['application/json'].schema,
