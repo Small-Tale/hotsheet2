@@ -2491,7 +2491,7 @@ key's feature-route side effects from the new effective value: the Trash "apply 
 and the time-zone baseline and change announcement.
 
 Admitting a key therefore means auditing its feature route first. The first entries are
-`auto_group_new_tickets`, `trash_cleanup_days` and `time_zone`. `project_type` goes through
+`auto_group_new_tickets`, `trash_cleanup_days`, `time_zone` and `milestone_rollup_thresholds`. `project_type` goes through
 orchestration logic and is not listed. HS2-KGAA88 admits the other keys as each settings
 view adopts the chip. The CLI's `settings get|set --scope` remains the headless path for
 any key.

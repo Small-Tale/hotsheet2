@@ -38,6 +38,27 @@ pub const AUTO_GROUP_NEW_TICKETS_SETTING: &str = "auto_group_new_tickets";
 /// New tickets are grouped automatically unless a project turns it off (HS2-FN018Q).
 pub const DEFAULT_AUTO_GROUP_NEW_TICKETS: bool = true;
 
+fn parse_milestone_rollup_thresholds(
+    value: Value,
+) -> Result<crate::milestone_rollup::RollupThresholds, SettingsError> {
+    use crate::milestone_rollup::{RollupThresholds, THRESHOLDS_SETTING};
+    if !value.is_object() {
+        return Err(invalid_value(THRESHOLDS_SETTING, "expected a JSON object"));
+    }
+    let thresholds: RollupThresholds =
+        serde_json::from_value(value).map_err(|source| SettingsError::Invalid {
+            key: THRESHOLDS_SETTING.into(),
+            source,
+        })?;
+    if thresholds.confidence_floor > 100 || thresholds.due_soon_percent > 100 {
+        return Err(invalid_value(
+            THRESHOLDS_SETTING,
+            "confidence_floor and due_soon_percent must be between 0 and 100",
+        ));
+    }
+    Ok(thresholds)
+}
+
 fn invalid_value(key: &str, message: &str) -> SettingsError {
     SettingsError::Invalid {
         key: key.into(),
@@ -497,6 +518,11 @@ impl Settings {
         if key == TRASH_CLEANUP_DAYS_SETTING {
             parse_trash_cleanup_days(value.clone())?;
         }
+        if key == crate::milestone_rollup::THRESHOLDS_SETTING {
+            let spec = crate::settings_registry::require(key)?;
+            crate::settings_registry::require_scope(spec, scope)?;
+            parse_milestone_rollup_thresholds(value.clone())?;
+        }
         if key == AUTO_GROUP_NEW_TICKETS_SETTING {
             parse_auto_group_new_tickets(value.clone())?;
         }
@@ -549,6 +575,16 @@ impl Settings {
             }
         }
         Ok(())
+    }
+
+    /// Milestone risk and health thresholds are shared by every clone.
+    pub fn milestone_rollup_thresholds(
+        &self,
+    ) -> Result<crate::milestone_rollup::RollupThresholds, SettingsError> {
+        self.get(crate::milestone_rollup::THRESHOLDS_SETTING, Scope::Shared)?
+            .map(parse_milestone_rollup_thresholds)
+            .transpose()
+            .map(|value| value.unwrap_or_default())
     }
 
     /// Effective Trash retention, defaulting to 30 days when the project has no value.

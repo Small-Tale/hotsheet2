@@ -9,15 +9,18 @@
 use std::collections::HashSet;
 
 use jiff::tz::TimeZone;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::milestones::{CloseReason, Milestone, MilestoneState};
 use crate::project_time_zone::{deadline_instant_ms, is_due_within, is_overdue};
 use crate::wire::TicketRow;
 
-/// Signal thresholds (docs/38 §38.4). v1 uses the documented defaults; making them project
-/// settings is HS2-G07KZX.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Shared project setting for milestone risk and health thresholds (HS2-G07KZX).
+pub const THRESHOLDS_SETTING: &str = "milestone_rollup_thresholds";
+
+/// Signal thresholds (docs/38 §38.4). Omitted fields use the built-in defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct RollupThresholds {
     /// A started member with no live claim and no update for this long is `stale`.
     pub stale_hours: u32,

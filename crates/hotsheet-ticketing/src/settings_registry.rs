@@ -51,6 +51,11 @@ pub const REGISTRY: &[SettingSpec] = &[
         scopes: SHARED_ONLY,
         default_scope: Scope::Shared,
     },
+    SettingSpec {
+        key: crate::milestone_rollup::THRESHOLDS_SETTING,
+        scopes: SHARED_ONLY,
+        default_scope: Scope::Shared,
+    },
 ];
 
 /// The registered spec for `key`, if any.

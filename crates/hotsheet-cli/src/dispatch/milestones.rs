@@ -136,18 +136,27 @@ fn project_stores(store: &FsStore) -> Vec<FsStore> {
 
 /// The project time zone in effect (UTC without a checkout).
 fn clock_for(store: &FsStore) -> RollupClock {
-    let zone = checkout_root(store)
-        .and_then(|root| {
-            hotsheet_ticketing::project_time_zone::project_time_zone(
-                &hotsheet_ticketing::Settings::for_project(root),
-            )
-            .ok()
+    let settings = checkout_root(store).map(hotsheet_ticketing::Settings::for_project);
+    let zone = settings
+        .as_ref()
+        .and_then(|settings| {
+            hotsheet_ticketing::project_time_zone::project_time_zone(settings).ok()
         })
         .unwrap_or_else(hotsheet_ticketing::project_time_zone::ProjectTimeZone::utc);
+    let thresholds = settings
+        .map(|settings| {
+            settings
+                .milestone_rollup_thresholds()
+                .unwrap_or_else(|error| {
+                    eprintln!("warning: {error}; using default milestone roll-up thresholds");
+                    Default::default()
+                })
+        })
+        .unwrap_or_default();
     if let Some(diagnostic) = zone.diagnostic() {
         eprintln!("warning: {diagnostic}");
     }
-    RollupClock::now(zone)
+    RollupClock::now(zone, thresholds)
 }
 
 /// Resolve the milestone a ticket write names (HS2-A820C1): an id or, inside a checkout, a

@@ -245,8 +245,7 @@ long and still ends at local midnight.
 ## 38.4 Progress, risk and clarity
 
 **Shipped (HS2-A820C1)**: `hotsheet_ticketing::milestone_rollup::milestone_rollup`, served by
-every list and show, and by the close response's `open_members`. v1 uses the default
-thresholds below; making them project settings is HS2-G07KZX. The `red_gate` signal is
+every list and show, and by the close response's `open_members`. HS2-G07KZX makes the roll-up thresholds shared project settings. The `red_gate` signal is
 computed from a set of members the caller passes; feeding it from orchestration runs is
 HS2-DXZRHA, so it does not appear yet. Tickets closed as `works_as_designed` count as
 dropped with the three reasons below.
@@ -277,6 +276,15 @@ archived as completed). `percent = finished / members`, an integer floor; 0 memb
 | Risk    | `overdue`         | Open, and its effective due is past (§38.3)                                                       |
 | Clarity | `feedback_needed` | It has an open FEEDBACK NEEDED request                                                            |
 | Clarity | `no_details`      | Open, and its body is empty                                                                       |
+
+Set `milestone_rollup_thresholds` in shared project settings to override any of
+`stale_hours`, `confidence_floor`, `due_soon_days`, or `due_soon_percent`.
+Omitted fields use the defaults (48, 70, 7, and 80). Hours and days accept nonnegative
+whole numbers. Confidence and progress accept whole percentages from 0 to 100.
+Set the object with `hotsheet-cli settings set milestone_rollup_thresholds '{"stale_hours":24}'`
+or by writing `{"scope":"shared","value":{"stale_hours":24}}` to
+`PUT /checkouts/{ref}/settings/milestone_rollup_thresholds`. A malformed shared setting
+falls back to the built-in thresholds when calculating roll-ups.
 
 A milestone is not a ticket, so it has no notes or FEEDBACK NEEDED of its own; questions
 about a milestone go on one of its tickets.

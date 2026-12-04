@@ -1615,6 +1615,17 @@ pub(crate) fn cmd_settings(store: &Path, cwd: &Path, cmd: SettingsCmd) -> Result
                 println!("{}", zone.name);
                 return Ok(());
             }
+            if key == hotsheet_ticketing::milestone_rollup::THRESHOLDS_SETTING {
+                if let Some(scope) = requested_scope {
+                    let spec = hotsheet_ticketing::settings_registry::require(&key)?;
+                    hotsheet_ticketing::settings_registry::require_scope(spec, scope)?;
+                }
+                println!(
+                    "{}",
+                    serde_json::to_string(&settings.milestone_rollup_thresholds()?)?
+                );
+                return Ok(());
+            }
             if key == hotsheet_ticketing::permission_automation::SETTING
                 && !matches!(requested_scope, None | Some(Scope::Local))
             {

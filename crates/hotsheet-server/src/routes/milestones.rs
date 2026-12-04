@@ -170,7 +170,13 @@ fn clock(state: &AppState, reference: &str) -> Result<RollupClock, ApiError> {
     let (_, settings) = crate::routes::project_tools::checkout_settings(state, reference)?;
     let zone = hotsheet_ticketing::project_time_zone::project_time_zone(&settings)
         .unwrap_or_else(|_| hotsheet_ticketing::project_time_zone::ProjectTimeZone::utc());
-    Ok(RollupClock::now(zone))
+    let thresholds = settings
+        .milestone_rollup_thresholds()
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "using default milestone roll-up thresholds");
+            Default::default()
+        });
+    Ok(RollupClock::now(zone, thresholds))
 }
 
 /// Index and announce each store's rewritten tickets, then the registry change.

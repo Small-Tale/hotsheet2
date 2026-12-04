@@ -129,12 +129,12 @@ pub struct RollupClock {
 }
 
 impl RollupClock {
-    /// The project zone at the current instant, with the default thresholds.
-    pub fn now(zone: ProjectTimeZone) -> Self {
+    /// The project zone at the current instant, with its configured thresholds.
+    pub fn now(zone: ProjectTimeZone, thresholds: RollupThresholds) -> Self {
         Self {
             zone,
             now_ms: jiff::Timestamp::now().as_millisecond(),
-            thresholds: RollupThresholds::default(),
+            thresholds,
         }
     }
 }

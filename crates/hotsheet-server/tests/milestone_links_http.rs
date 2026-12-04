@@ -434,6 +434,91 @@ async fn hs2_a820c1_checkout_links_resolve_titles_keep_updated_at_and_announce_m
 }
 
 #[tokio::test]
+async fn hs2_g07kzx_shared_settings_change_rollups_and_reset_to_defaults() {
+    let p = project();
+    let router = &p.router;
+    let setting = format!("{}/settings/milestone_rollup_thresholds", p.base);
+    let id = p.milestone("Thresholds", Some("2099-01-01")).await;
+    let milestone = format!("{}/milestones/{id}", p.base);
+    let started = p.create(0, "In progress", json!({ "milestone": id })).await;
+    p.patch(&started, json!({ "status": "started" })).await;
+    let done = p.create(1, "Finished", json!({ "milestone": id })).await;
+    p.patch(
+        &done,
+        json!({
+            "status": "completed", "note": "## Confidence\n75",
+            "note_confidence": 75, "actor_role": "ai", "actor_id": "test", "no_commit": true
+        }),
+    )
+    .await;
+
+    let read = || ok(router, "GET", &milestone, None);
+    let write = |thresholds| {
+        ok(
+            router,
+            "PUT",
+            &setting,
+            Some(json!({ "scope": "shared", "value": thresholds })),
+        )
+    };
+    let initial = read().await;
+    assert_eq!(initial["rollup"]["risk"], json!([]));
+    assert_eq!(initial["rollup"]["progress"]["percent"], 50);
+    assert_eq!(initial["rollup"]["health"], "on_track");
+
+    write(json!({ "stale_hours": 0, "confidence_floor": 76 })).await;
+    let changed = read().await;
+    let risk = changed["rollup"]["risk"].as_array().unwrap();
+    assert!(risk.iter().any(|signal| signal["code"] == "stale"));
+    assert!(risk.iter().any(|signal| signal["code"] == "low_confidence"));
+
+    for floor in [49, 50, 51] {
+        write(json!({
+            "confidence_floor": 75,
+            "due_soon_days": u32::MAX,
+            "due_soon_percent": floor
+        }))
+        .await;
+        let shown = read().await;
+        assert_eq!(shown["rollup"]["risk"], json!([]));
+        assert_eq!(
+            shown["rollup"]["health"],
+            if floor > 50 { "at_risk" } else { "on_track" }
+        );
+    }
+
+    for value in [
+        json!([48, 70, 7, 80]),
+        json!({ "stale_hours": -1 }),
+        json!({ "due_soon_days": 1.5 }),
+        json!({ "confidence_floor": 101 }),
+        json!({ "due_soon_percent": 101 }),
+        json!({ "unknown": 10 }),
+    ] {
+        let (status, _) = send(
+            router,
+            "PUT",
+            &setting,
+            Some(json!({ "scope": "shared", "value": value })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    refused(
+        router,
+        "PUT",
+        &setting,
+        Some(json!({ "scope": "local", "value": {} })),
+        StatusCode::BAD_REQUEST,
+        "scope_not_allowed",
+    )
+    .await;
+    assert_eq!(read().await["rollup"]["health"], "at_risk");
+    ok(router, "DELETE", &format!("{setting}?scope=shared"), None).await;
+    assert_eq!(read().await["rollup"], initial["rollup"]);
+}
+
+#[tokio::test]
 async fn hs2_a820c1_rollups_close_move_open_and_delete_through_the_routes() {
     let p = project();
     let router = &p.router;

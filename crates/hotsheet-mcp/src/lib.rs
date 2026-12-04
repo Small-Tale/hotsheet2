@@ -2237,12 +2237,13 @@ mod core_backend {
                 let registry = MilestoneRegistry::for_checkout(Path::new(&checkout.root));
                 let store_refs: Vec<&FsStore> = stores.iter().collect();
                 let members = || ProjectMembers::scan(&store_refs);
-                let zone =
-                    hotsheet_ticketing::project_time_zone::project_time_zone(&checkout.settings())
-                        .unwrap_or_else(|_| {
-                            hotsheet_ticketing::project_time_zone::ProjectTimeZone::utc()
-                        });
-                let clock = RollupClock::now(zone);
+                let settings = checkout.settings();
+                let zone = hotsheet_ticketing::project_time_zone::project_time_zone(&settings)
+                    .unwrap_or_else(|_| {
+                        hotsheet_ticketing::project_time_zone::ProjectTimeZone::utc()
+                    });
+                let thresholds = settings.milestone_rollup_thresholds().unwrap_or_default();
+                let clock = RollupClock::now(zone, thresholds);
                 let write = |write: MilestoneWrite| {
                     Ok(to_value(&MilestoneWriteResult::of(
                         write,
