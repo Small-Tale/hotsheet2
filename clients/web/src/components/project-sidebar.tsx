@@ -228,25 +228,24 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
       )}
     </List>
   );
-  const pages = [
-    { id: 'project', label: 'Project', content: projectContent },
-    ...(props.live?.host
-      ? [
-          {
-            id: 'host-stats',
-            label: 'Host Stats',
-            content: <HostStatsPage readings={props.live.host} summary={props.live.summary} />,
-          },
-        ]
-      : []),
-  ];
-  const content = (
+  const host = props.live?.host;
+  // With one page, the Pane content owns scrolling and its fixed chrome follows it (HS2-4F4EBG).
+  const content = host?.hasReport ? (
     <PagedView
       id={PROJECT_SIDEBAR_PAGED_VIEW_ID}
       label="Project sidebar pages"
-      page={props.live?.host ? parseProjectSidebarPage(props.page) : 'project'}
-      pages={pages}
+      page={parseProjectSidebarPage(props.page)}
+      pages={[
+        { id: 'project', label: 'Project', content: projectContent },
+        {
+          id: 'host-stats',
+          label: 'Host Stats',
+          content: <HostStatsPage readings={host} summary={props.live?.summary} />,
+        },
+      ]}
     />
+  ) : (
+    projectContent
   );
   return {
     label: 'Project sidebar',

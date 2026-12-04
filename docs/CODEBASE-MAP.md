@@ -218,7 +218,7 @@ The numbered requirements docs (source of truth for behavior; status in
 - [33-ci-failure-attribution.md](33-ci-failure-attribution.md) — CI failure attribution for batch runs (HS2-HAHX20)
 - [33-jobs.md](33-jobs.md) — Jobs: local records for long-running work, state machine, producers, storage, and client surfaces (HS2-M78N64); core crate (HS2-GCHX8V), `job list/show/watch` CLI (HS2-5TC1GQ) and CI watches for GitHub, GitLab, Buildkite, CircleCI, Jenkins, Azure and Bitbucket shipped
 - [34-development-strategies.md](34-development-strategies.md) — Development and testing strategies, CI First, batch and CI-staged integration (HS2-F9062F)
-- [34-glance-surfaces.md](34-glance-surfaces.md) — Glance surfaces: standby, sidebar live state, Stats Right now, away digest (design only, HS2-3AA1N7)
+- [34-glance-surfaces.md](34-glance-surfaces.md) — Glance surfaces: standby, sidebar live state, Stats Right now, away digest (design only, HS2-3AA1N7). The web client projects selected-host report availability in `clients/web/src/host-gauges.ts` and uses it to enable the Host Stats page in `clients/web/src/components/project-sidebar.tsx` (HS2-4F4EBG).
 - [35-ticket-groups.md](35-ticket-groups.md) — Ticket groups (HS2-3XNTSD)
 - [36-resource-claims.md](36-resource-claims.md) — Resource claims: leases with fencing and renewal tokens, backend contract, local machine backend, CLI/MCP/REST surfaces and the token-only route (HS2-H3WPPY, HS2-FMHH9Y)
 - [37-remote-change-notifications.md](37-remote-change-notifications.md) — Remote-change notifications: inbound hints that a Git remote advanced, adapter contract, connections and bindings, router and hub (HS2-8X2S08, HS2-BWJWWX)

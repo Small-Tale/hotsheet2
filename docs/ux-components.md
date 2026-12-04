@@ -3433,6 +3433,9 @@ HS2-TAZJ0V wires Kerf's `wireScrollDividers()` once, page-lifetime, at the produ
 (`clients/web/src/app/runtime.tsx`). Kerf toolbars draw no divider by default; with the wiring each
 Pane header gains its bottom divider (`data-scroll-divider` containing `b`) only while content is
 scrolled beneath it, and each footer its top divider (`t`) only while content continues past it.
+While the selected host has yet to report, the Project sidebar places its Project list directly
+in the Pane's scrollable content slot (HS2-4F4EBG). Once a report makes both sidebar pages
+available, Kerf PagedView owns their scrolling and the saved page preference applies.
 HS2-8R25B6 upgraded to 5.0.0-beta.66: `WorkbenchPanel` is now a union of a static panel and a
 `navStack` navigation panel (`KF-WW33YJ`), so the shell's rails are typed `WorkbenchStaticPanel`. It
 also ships `KF-SCS4RH` (Toolbar zone focus rings stay unclipped) and `KF-6P4NAV` (the form-field

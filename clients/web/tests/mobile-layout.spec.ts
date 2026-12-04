@@ -1,8 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import type { HostCpuFrame } from '../src/host-cpu-feed';
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { capabilities, DEFAULT_TERMINALS, openDemoProject, project, ticket } from './mobile-project-fixture';
+import { showProjectSidebarAt } from './project-sidebar-layout';
 
 type ToastEntranceWindow = Window & {
   __toastEntrance: Promise<{ top: number; viewportHeight: number; coversTop: boolean }[]>;
@@ -1571,6 +1573,85 @@ test('pane chrome draws scroll dividers only while content scrolls beneath it (H
     node.scrollTo({ top: 0 });
   });
   await expect(header).not.toHaveAttribute('data-scroll-divider', /b/);
+});
+
+test('keeps the Project Pane until the selected host reports and remembers Host Stats (HS2-4F4EBG)', async ({
+  page,
+}, testInfo) => {
+  const pageKey = 'hotsheet.project.demo-checkout.sidebar-page';
+  const cpuEndpoint = /\/host-health\/cpu\?/u;
+  const noReport = { status: 404, json: { error: 'Host statistics unavailable' } };
+  const now = Date.now();
+  let reporting = false;
+  let publishStale!: () => void;
+  const nextSample = new Promise<void>((resolve) => {
+    publishStale = resolve;
+  });
+  await page.clock.setFixedTime(now);
+  await page.setViewportSize({ width: 390, height: 420 });
+  await openDemoProject(page);
+  await page.evaluate((key) => {
+    localStorage.setItem(key, 'host-stats');
+  }, pageKey);
+  await page.route(cpuEndpoint, async (route) => {
+    if (!reporting) return route.fulfill(noReport);
+    const after = new URL(route.request().url()).searchParams.get('after');
+    if (after === '2') return route.fulfill({ status: 503, json: { error: 'Host disconnected' } });
+    if (after === '1') await nextSample;
+    const stale = after === '1';
+    const frame: HostCpuFrame = {
+      seq: stale ? 2 : 1,
+      status: 'live',
+      sampled_at: new Date(now - (stale ? 60_000 : 0)).toISOString(),
+      busy_percent: 42,
+      core_percent: [42],
+      interval_ms: 2_000,
+    };
+    return route.fulfill({ json: frame });
+  });
+
+  const sidebar = page.locator('#app-left-rail [data-component="pane"]').first(),
+    content = sidebar.locator('> .kui-pane__content'),
+    footer = sidebar.locator('> .kui-pane__footer'),
+    pager = sidebar.locator('#project-sidebar-pages'),
+    compact = content.locator('[data-host-resource-summary="compact"]'),
+    hostStats = sidebar.locator('[data-host-stats-page]');
+  try {
+    const request = page.waitForResponse((response) => cpuEndpoint.test(response.url()) && response.status() === 404);
+    await showProjectSidebarAt(page, 390, 420);
+    await request;
+    await expect(pager).toHaveCount(0);
+    await expect(compact).toBeVisible();
+    await expect(footer).toHaveAttribute('data-scroll-divider', /t/u);
+    await footer.screenshot({ path: testInfo.outputPath('project-pane-phone-footer-divider.png') });
+
+    reporting = true;
+    await expect(pager).toHaveAttribute('data-page', 'host-stats');
+    await expect(hostStats.getByRole('region', { name: 'CPU: 42%', exact: true })).toBeVisible();
+    await sidebar.screenshot({ path: testInfo.outputPath('host-stats-first-report-phone.png') });
+    for (const [label, width] of [
+      ['wide', 1440],
+      ['medium', 1024],
+      ['phone', 390],
+      ['wide-return', 1440],
+    ] as const) {
+      await showProjectSidebarAt(page, width);
+      await expect(pager).toHaveAttribute('data-page', 'host-stats');
+      await expect(hostStats.getByRole('region', { name: 'CPU: 42%', exact: true })).toBeVisible();
+      await sidebar.screenshot({ path: testInfo.outputPath(`host-stats-report-${label}.png`) });
+    }
+    publishStale();
+    await expect(hostStats.getByRole('region', { name: 'CPU: Unavailable', exact: true })).toBeVisible();
+    await expect(pager).toHaveAttribute('data-page', 'host-stats');
+
+    reporting = false;
+    await page.reload();
+    await expect(compact).toBeVisible();
+    await expect(pager).toHaveCount(0);
+    expect(await page.evaluate((key) => localStorage.getItem(key), pageKey)).toBe('host-stats');
+  } finally {
+    publishStale();
+  }
 });
 
 test('opening project statistics on a phone leaves the UI interactive, with no stranded scrim (HS2-S2XQP8)', async ({
