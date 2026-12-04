@@ -1,7 +1,7 @@
 //! Jobs (`docs/33-jobs.md`): read the machine-local Job store and run the watch monitor
 //! (HS2-5TC1GQ), including the GitHub Actions CI gate of a commit (HS2-3R9V0R). None of
 //! this needs a server or a ticket store. Reporting, running, cancelling and tailing
-//! commands belong to HS2-V4Q2MA.
+//! commands are implemented by HS2-V4Q2MA.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -30,6 +30,7 @@ const EVENT_SETTLE: Duration = Duration::from_millis(25);
 pub(crate) enum JobCmd {
     /// List a checkout's Jobs as JSON, after turning expired producers into `lost` and
     /// applying retention. Reads the machine-local Job store; no server is needed.
+    #[command(visible_alias = "ls")]
     List {
         /// Checkout id, alias, or path (default: the current directory).
         #[arg(long, default_value = ".")]
@@ -47,6 +48,24 @@ pub(crate) enum JobCmd {
         #[arg(long, default_value_t = 200, value_parser = clap::value_parser!(u32).range(1..=1000))]
         feed_limit: u32,
     },
+    /// Start a reported Job and return its lease owner and generation.
+    Start(super::job_report::StartArgs),
+    /// Add or replace one step, preserving the rest of the tree.
+    Step(super::job_report::StepArgs),
+    /// Update an existing step's measured progress.
+    Progress(super::job_report::ProgressArgs),
+    /// Append local detail to a Job's bounded feed.
+    Feed(super::job_report::FeedArgs),
+    /// Finish a reported Job with an immutable outcome.
+    Finish(super::job_report::FinishArgs),
+    /// Read feed pages after a cursor, optionally following local file changes.
+    Tail(super::job_report::TailArgs),
+    /// Request supported cancellation; an owned producer confirms after exit.
+    Cancel(super::job_report::JobRef),
+    /// Remove a finished Job from local history.
+    Dismiss(super::job_report::JobRef),
+    /// Run an owned command, capturing output and supporting whole-tree cancellation.
+    Run(super::job_run::RunArgs),
     /// The machine's watch monitor: one background process that observes external
     /// operations such as CI runs for every watch Job and reports them as Jobs.
     Watch {
@@ -183,6 +202,15 @@ pub(super) fn run(cmd: Cmd, _ctx: &Ctx) -> Result<()> {
     };
     let home = hotsheet_plugins::hotsheet_home();
     match cmd {
+        JobCmd::Start(args) => super::job_report::start(&home, args),
+        JobCmd::Step(args) => super::job_report::step(&home, args),
+        JobCmd::Progress(args) => super::job_report::progress(&home, args),
+        JobCmd::Feed(args) => super::job_report::feed(&home, args),
+        JobCmd::Finish(args) => super::job_report::finish(&home, args),
+        JobCmd::Tail(args) => super::job_report::tail(&home, args),
+        JobCmd::Cancel(args) => super::job_report::cancel(&home, args),
+        JobCmd::Dismiss(args) => super::job_report::dismiss(&home, args),
+        JobCmd::Run(args) => super::job_run::run(&home, args),
         JobCmd::List { checkout } => list(&home, &checkout),
         JobCmd::Show {
             id,
@@ -239,7 +267,7 @@ pub(super) fn run(cmd: Cmd, _ctx: &Ctx) -> Result<()> {
     }
 }
 
-fn print_json(value: &serde_json::Value) -> Result<()> {
+pub(super) fn print_json(value: &serde_json::Value) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
 }
@@ -264,7 +292,7 @@ pub(crate) fn resolve_checkout_id(home: &Path, reference: &str) -> Result<String
 }
 
 /// The stored Job plus what a reader would otherwise have to derive.
-fn job_view(job: &Job, now_ms: u64) -> Result<serde_json::Value> {
+pub(super) fn job_view(job: &Job, now_ms: u64) -> Result<serde_json::Value> {
     let mut view = serde_json::to_value(job)?;
     if let Some(fields) = view.as_object_mut() {
         fields.insert(

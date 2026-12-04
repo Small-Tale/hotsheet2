@@ -24,7 +24,7 @@ use crate::model::{
 };
 use crate::probe::{OwnerProbe, OwnerState};
 use crate::state::check_transition;
-use crate::steps::{Step, validate_steps};
+use crate::steps::{FlatStep, Step, tree_from_flat, validate_steps};
 
 const MAX_JOB_BYTES: u64 = 1024 * 1024;
 const MAX_HISTORY_BYTES: u64 = 256 * 1024;
@@ -115,6 +115,16 @@ pub struct JobUpdate {
     pub url: Option<String>,
     /// A cancel request could not be honored: clears the request and records why.
     pub cancel_failed: Option<String>,
+}
+
+/// An atomic progress edit of an existing step (HS2-V4Q2MA).
+#[derive(Clone, Debug)]
+pub struct ProgressReport {
+    pub step_id: String,
+    pub done: u64,
+    pub total: Change<u64>,
+    pub unit: Change<String>,
+    pub report_seq: Option<u64>,
 }
 
 /// Jobs of one checkout, oldest first, plus directories that could not be read.
@@ -441,6 +451,38 @@ impl JobStore {
         self.update(checkout_id, job_id, token, JobUpdate::default())
     }
 
+    /// HS2-V4Q2MA: an owned producer takes its lease before starting work, then binds
+    /// the actual child's journal identity once. No later launch may replace it.
+    pub fn attach_launch(
+        &self,
+        checkout_id: &str,
+        job_id: &str,
+        token: &LeaseToken,
+        launch_id: &str,
+    ) -> Result<Job, JobError> {
+        model::token("lease.launch_id", launch_id)?;
+        self.mutate(checkout_id, job_id, |job, now| {
+            verify_token(job, token)?;
+            if job.kind.family != ProducerFamily::Owned {
+                return Err(JobError::Unsupported("attach_launch"));
+            }
+            if !job.status.is_active() {
+                return Err(JobError::NotActive(job.status));
+            }
+            let lease = job.lease.as_mut().ok_or(JobError::Corrupt)?;
+            if let Some(existing) = &lease.launch_id {
+                return if existing == launch_id {
+                    Ok(Saved::Unchanged)
+                } else {
+                    Err(JobError::Invalid("lease.launch_id"))
+                };
+            }
+            lease.launch_id = Some(launch_id.to_owned());
+            lease.expires_ms = now.saturating_add(self.config.lease_ms);
+            Ok(Saved::Changed)
+        })
+    }
+
     /// Report progress inside the current lease and renew it. May move between `running`
     /// and `waiting`; anything else about status needs `finish` or `confirm_cancel`.
     pub fn update(
@@ -450,20 +492,88 @@ impl JobStore {
         token: &LeaseToken,
         update: JobUpdate,
     ) -> Result<Job, JobError> {
-        if update.feed.len() > MAX_FEED_BATCH {
-            return Err(JobError::Invalid("feed"));
-        }
-        if let Some(steps) = &update.steps {
-            validate_steps(steps)?;
-        }
-        model::optional_text(
-            "cancel_failed",
-            update.cancel_failed.as_deref(),
-            MAX_SUMMARY,
-        )?;
+        self.update_with(checkout_id, job_id, token, |_| Ok(update))
+    }
+
+    /// Add or replace one parent-linked step without losing concurrent sibling edits.
+    pub fn report_step(
+        &self,
+        checkout_id: &str,
+        job_id: &str,
+        token: &LeaseToken,
+        step: FlatStep,
+        report_seq: Option<u64>,
+    ) -> Result<Job, JobError> {
+        self.update_with(checkout_id, job_id, token, |job| {
+            let mut flat = flatten_steps(&job.steps);
+            if let Some(existing) = flat.iter_mut().find(|existing| existing.id == step.id) {
+                *existing = step;
+            } else {
+                flat.push(step);
+            }
+            Ok(JobUpdate {
+                steps: Some(tree_from_flat(flat)?),
+                report_seq,
+                ..JobUpdate::default()
+            })
+        })
+    }
+
+    /// Update measured progress under the same lock as lease and sequence validation.
+    pub fn report_progress(
+        &self,
+        checkout_id: &str,
+        job_id: &str,
+        token: &LeaseToken,
+        report: ProgressReport,
+    ) -> Result<Job, JobError> {
+        self.update_with(checkout_id, job_id, token, |job| {
+            let mut flat = flatten_steps(&job.steps);
+            let step = flat
+                .iter_mut()
+                .find(|step| step.id == report.step_id)
+                .ok_or(JobError::Invalid("steps.id"))?;
+            step.done = Some(report.done);
+            match report.total {
+                Change::Keep => {}
+                Change::Clear => step.total = None,
+                Change::Set(total) => step.total = Some(total),
+            }
+            match report.unit {
+                Change::Keep => {}
+                Change::Clear => step.unit = None,
+                Change::Set(unit) => step.unit = Some(unit),
+            }
+            Ok(JobUpdate {
+                steps: Some(tree_from_flat(flat)?),
+                report_seq: report.report_seq,
+                ..JobUpdate::default()
+            })
+        })
+    }
+
+    fn update_with(
+        &self,
+        checkout_id: &str,
+        job_id: &str,
+        token: &LeaseToken,
+        build: impl FnOnce(&Job) -> Result<JobUpdate, JobError>,
+    ) -> Result<Job, JobError> {
         let feed_path = self.feed_path(checkout_id, job_id)?;
         self.mutate(checkout_id, job_id, |job, now| {
             verify_token(job, token)?;
+            let update = build(job)?;
+            if update.feed.len() > MAX_FEED_BATCH {
+                return Err(JobError::Invalid("feed"));
+            }
+            if let Some(steps) = &update.steps {
+                validate_steps(steps)?;
+            }
+            model::optional_text(
+                "cancel_failed",
+                update.cancel_failed.as_deref(),
+                MAX_SUMMARY,
+            )?;
             if !job.status.is_active() {
                 return Err(JobError::NotActive(job.status));
             }
@@ -999,6 +1109,27 @@ pub fn stopped_watching_outcome() -> Outcome {
         summary: Some("Stopped watching; the external operation was not cancelled".into()),
         refs: BTreeMap::from([("cancel".to_owned(), "stopped_watching".to_owned())]),
     }
+}
+
+fn flatten_steps(steps: &[Step]) -> Vec<FlatStep> {
+    fn append(steps: &[Step], parent: Option<&str>, flat: &mut Vec<FlatStep>) {
+        for step in steps {
+            flat.push(FlatStep {
+                id: step.id.clone(),
+                parent: parent.map(str::to_owned),
+                label: step.label.clone(),
+                status: step.status,
+                done: step.done,
+                total: step.total,
+                unit: step.unit.clone(),
+                weight: step.weight,
+            });
+            append(&step.children, Some(&step.id), flat);
+        }
+    }
+    let mut flat = Vec::new();
+    append(steps, None, &mut flat);
+    flat
 }
 
 fn verify_token(job: &Job, token: &LeaseToken) -> Result<(), JobError> {

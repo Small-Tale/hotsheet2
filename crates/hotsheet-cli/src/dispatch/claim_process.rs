@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::io;
-use std::process::{Child, ExitStatus};
+use std::process::{Child, ChildStderr, ChildStdout, ExitStatus, Stdio};
 
 #[cfg(windows)]
 use anyhow::bail;
@@ -21,13 +21,38 @@ pub(super) struct GuardedChild {
 
 impl GuardedChild {
     pub(super) fn spawn(command: &[OsString]) -> Result<Self> {
+        Self::spawn_with_output(command, false)
+    }
+
+    /// HS2-V4Q2MA: keep the same ownership boundary while capturing Job output.
+    pub(super) fn spawn_with_output(command: &[OsString], capture: bool) -> Result<Self> {
+        Self::spawn_in(command, capture, None)
+    }
+
+    pub(super) fn spawn_in(
+        command: &[OsString],
+        capture: bool,
+        cwd: Option<&std::path::Path>,
+    ) -> Result<Self> {
         command.first().context("guarded command is required")?;
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
             let program = &command[0];
-            let mut launch = git::launch(program);
+            // HS2-V4Q2MA: a hook can name a relative program in its registration
+            // directory. Resolve it before changing cwd to retain posix_spawn.
+            let mut launch =
+                git::launch_resolved(program, std::env::var_os("PATH").as_deref(), cwd);
+            if let Some(cwd) = cwd {
+                launch.current_dir(cwd);
+            }
             launch.args(&command[1..]).process_group(0);
+            if capture {
+                launch
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+            }
             let child = launch
                 .spawn()
                 .with_context(|| format!("could not start guarded command {program:?}"))?;
@@ -43,6 +68,15 @@ impl GuardedChild {
             let job = Job::new().context("could not create guarded process job")?;
             let gate = StartGate::new().context("could not create guarded start gate")?;
             let mut launch = git::launch(std::env::current_exe()?);
+            if let Some(cwd) = cwd {
+                launch.current_dir(cwd);
+            }
+            if capture {
+                launch
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped());
+            }
             let mut child = launch
                 .arg("claim-run-child")
                 .arg("--")
@@ -71,6 +105,14 @@ impl GuardedChild {
 
     pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         self.child.try_wait()
+    }
+
+    pub(super) fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    pub(super) fn take_output(&mut self) -> (Option<ChildStdout>, Option<ChildStderr>) {
+        (self.child.stdout.take(), self.child.stderr.take())
     }
 
     /// Stop the entire owned tree, including descendants that inherited stdio.
