@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
@@ -146,6 +146,88 @@ test('mobile floating controls stay inside the dynamic viewport and safe area (H
   const zoomBottom = await zoom.evaluate((node) => innerHeight - node.getBoundingClientRect().bottom);
   expect(zoomBottom).toBeCloseTo(64, 0);
   await page.screenshot({ path: 'target/visual-captures/hs2-43n9zb-mobile-floating-controls.png', fullPage: true });
+});
+
+/** Scroll the production workspace to its end and compare the last target with the actual floating toolbar. */
+async function expectWorkspaceEndClearsRestore(page: Page, target: Locator) {
+  const workspace = page.getByRole('region', { name: 'Ticket Workspace' }),
+    restore = page.getByRole('toolbar', { name: 'Terminal Drawer Controls' });
+  await expect(restore).toBeVisible();
+  await workspace.evaluate((node) => (node.scrollTop = node.scrollHeight));
+  await expect
+    .poll(async () => {
+      const [targetBox, restoreBox] = await Promise.all([target.boundingBox(), restore.boundingBox()]);
+      return targetBox && restoreBox ? restoreBox.y - (targetBox.y + targetBox.height) : -Infinity;
+    })
+    .toBeGreaterThanOrEqual(0);
+}
+
+test('HS2-FW9CJT clears the terminal restore corner when the phone list just fits', async ({ page, browserName }) => {
+  const tickets = Array.from({ length: 6 }, (_value, index) =>
+    ticket(
+      `HS2-M${index + 1}`,
+      'started',
+      `Synthetic ticket ${index + 1} with a longer title that wraps onto the next line`,
+    ),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openDemoProject(page, true, tickets.length, DEFAULT_TERMINALS, undefined, {
+    tickets,
+    openExtras: { codexHooksChanged: '.codex/hooks.json' },
+  });
+  await expect(page.getByText('Review Updated Codex Hooks')).toBeVisible();
+  const workspace = page.getByRole('region', { name: 'Ticket Workspace' }),
+    lastRow = workspace.getByRole('option').last(),
+    restore = page.getByRole('toolbar', { name: 'Terminal Drawer Controls' });
+  await expect(workspace.getByRole('option')).toHaveCount(tickets.length);
+  await expectWorkspaceEndClearsRestore(page, lastRow);
+  await page.screenshot({
+    path: test.info().outputPath(`hs2-fw9cjt-${browserName}-list-light-390.png`),
+    animations: 'disabled',
+  });
+
+  await restore.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect(workspace).toHaveAttribute('data-bottom-edge', 'false');
+  await expect(workspace).toHaveCSS('scroll-padding-bottom', 'auto');
+  await page.getByRole('button', { name: 'Hide Terminal Drawer' }).click();
+  await expect(workspace).toHaveAttribute('data-bottom-edge', 'true');
+  await expectWorkspaceEndClearsRestore(page, lastRow);
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  for (const width of [1100, 1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await expectWorkspaceEndClearsRestore(page, lastRow);
+    await page.screenshot({
+      path: test.info().outputPath(`hs2-fw9cjt-${browserName}-list-dark-${width}.png`),
+      animations: 'disabled',
+    });
+  }
+});
+
+test('HS2-FW9CJT makes the last collapsed group menu reachable after scrolling on a phone', async ({
+  page,
+  browserName,
+}) => {
+  const tickets = Array.from({ length: 15 }, (_value, index) => ({
+    ...ticket(`HS2-M${index + 1}`, 'started', `Synthetic grouped-list ticket ${index + 1}`),
+    ...(index === 0 ? { group: 'Release planning' } : {}),
+  }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openDemoProject(page, true, tickets.length, DEFAULT_TERMINALS, undefined, { tickets });
+  const frame = page.getByRole('group', { name: 'Release planning group' }),
+    toggle = frame.getByRole('button', { name: /Release planning, 1 ticket/ }),
+    overflow = frame.getByRole('button', { name: 'Release planning Group Actions' });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(frame).toHaveJSProperty('nextElementSibling', null);
+  await expectWorkspaceEndClearsRestore(page, frame);
+  await page.screenshot({
+    path: test.info().outputPath(`hs2-fw9cjt-${browserName}-group-dark-390.png`),
+    animations: 'disabled',
+  });
+  await overflow.click();
+  await expect(page.getByRole('menuitem', { name: 'Select All in Group' })).toBeVisible();
 });
 
 test('gives a focused mobile terminal the visual viewport until explicit exit (HS2-GMTQZM)', async ({
@@ -396,13 +478,15 @@ test('mobile side panels cover the terminal drawer and pad interactive content i
 test('mobile ticket scrollers reach the screen bottom and inset their content for the home indicator (HS2-4A29RR)', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 390, height: 843 });
   await openDemoProject(page, true, 30);
   await expect(page.locator('[data-ticket-slug="HS2-M1"]')).toBeVisible();
   await page.evaluate(() => {
     document.documentElement.style.setProperty('--hotsheet-safe-area-top', '47px');
     document.documentElement.style.setProperty('--hotsheet-safe-area-bottom', '34px');
   });
+  // The simulated safe-area change accompanies a viewport resize, triggering Workbench measurement.
+  await page.setViewportSize({ width: 390, height: 844 });
   const geometry = (selector: string) =>
     page
       .locator(selector)
@@ -446,11 +530,16 @@ test('mobile ticket scrollers reach the screen bottom and inset their content fo
   for (const component of ['server-busy-bars', 'server-busy-message'])
     await expect(page.locator(`[data-component="${component}"]`)).toHaveCSS('top', '47px');
   // The list scroller reaches the bottom edge with the inset inside its padding and scroll padding.
-  expect(await geometry('.app-shell__workspace')).toMatchObject({
-    bottom: 844,
-    paddingBottom: '45.2px',
-    scrollPaddingBottom: '34px',
-  });
+  const restore = page.getByRole('toolbar', { name: 'Terminal Drawer Controls' });
+  await expect(restore).toBeVisible();
+  const listBottomClearance = Math.ceil(844 - (await restore.boundingBox())!.y);
+  await expect
+    .poll(() => geometry('.app-shell__workspace'))
+    .toMatchObject({
+      bottom: 844,
+      paddingBottom: `${11.2 + listBottomClearance}px`,
+      scrollPaddingBottom: `${listBottomClearance}px`,
+    });
   await page.locator('.app-shell__workspace').evaluate((node) => {
     node.scrollTop = node.scrollHeight;
   });

@@ -98,6 +98,8 @@ export async function openDemoProject(
     pollDown?: () => boolean;
     /** Extra fields of the `projects/open` answer, such as banner triggers (HS2-YCB15Z). */
     openExtras?: Record<string, unknown>;
+    /** Override the started ticket rows for layout cases with long titles or groups. */
+    tickets?: readonly (ReturnType<typeof ticket> & { group?: string })[];
     /** The `GET /feature-settings` answer; every feature area is on when omitted (HS2-4TKASN). */
     featureSettings?: unknown;
   } = {},
@@ -159,26 +161,30 @@ export async function openDemoProject(
           concurrency_token: 't1',
         },
       });
-    if (path.endsWith('/tickets'))
+    if (path.endsWith('/tickets')) {
+      const items =
+        populated.tickets ??
+        Array.from({ length: ticketCount }, (_, index) =>
+          ticket(`HS2-M${index + 1}`, 'started', index === 0 ? firstTicketTitle : undefined),
+        );
       return route.fulfill({
         json: {
-          items: Array.from({ length: ticketCount }, (_, index) =>
-            ticket(`HS2-M${index + 1}`, 'started', index === 0 ? firstTicketTitle : undefined),
-          ),
+          items,
           counts: {
-            total: ticketCount,
-            queued: ticketCount,
+            total: items.length,
+            queued: items.length,
             backlog: 0,
             archive: 0,
-            open: ticketCount,
+            open: items.length,
             up_next: 0,
             active: 0,
-            started: ticketCount,
+            started: items.length,
             completed_today: 0,
             completion_trend: [0, 0, 0, 0, 0, 0, 0],
           },
         },
       });
+    }
     if (path.endsWith('/repository/init') && request.method() === 'POST') {
       repositoryInitialized = true;
       return route.fulfill({ json: { ...CLEAN_REPOSITORY, initialized: true } });
