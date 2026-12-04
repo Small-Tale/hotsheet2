@@ -1725,8 +1725,10 @@ against one store. The CLI finds the registry by walking up from the working dir
 a checkout linked to the store (its `.hotsheet2/store` link, or a registered checkout);
 outside one it takes ids only. MCP `hotsheet_create`, `hotsheet_update`, and
 `hotsheet_batch` take `group`, `hotsheet_query` takes `group` and `has_group`, and
-`hotsheet_groups` (`action: list | create | rename | ungroup | merge | migrate`) calls the
-routes above, with or without a running server ([05](05-ai-tool-plugins.md)).
+`hotsheet_groups` (`action: list | create | rename | ungroup | merge | delete | migrate`) calls
+these routes with or without a running server ([05](05-ai-tool-plugins.md)).
+`all: true`, `remove_source: true`, and `delete` require a checkout without a
+connection override (HS2-7Y4J3E).
 
 `blocked_reason` is an independently presence-aware nullable update field and the single
 source of truth for whether a ticket is blocked: omission

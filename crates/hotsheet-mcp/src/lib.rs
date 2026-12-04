@@ -185,10 +185,12 @@ fn base_tools_list() -> Value {
         },
         {
             "name": "hotsheet_groups",
-            "description": "Ticket groups: a ticket belongs to at most one group, stored as a group id; the project's group registry (under the code checkout) names each id. A group is listed while at least one ticket outside Trash names it. Names need a checkout: without one, groups are listed as ids under placeholders and only ids are accepted. action=list returns {registry,groups:[{id,name,count,named,legacy,duplicate}]} (named=false: placeholder for an id this project does not name; legacy: an unmigrated name value; duplicate: another group has the same name); action=create makes (or finds) the group `name` and returns {id,name,created}; action=rename renames `group` to `to` as a registry edit and returns {id,name,updated} (fails when `to` is another listed group); action=ungroup clears `group` from every member and returns {updated}; action=merge moves every member of `from` into `into` and returns {id,name,updated}; action=migrate rewrites tickets that still store a group name to registry ids and returns {created,reused,updated}. A group is named by its id or by its name (case and spacing do not matter; a duplicated name needs the id). Put one ticket in a group with hotsheet_update's group field.",
+            "description": "Ticket groups: a ticket belongs to at most one group, stored as a group id; the project's group registry (under the code checkout) names each id. A group is listed while at least one ticket outside Trash names it; with a checkout, all=true also lists empty registry groups. Names need a checkout: without one, groups are listed as ids under placeholders and only ids are accepted. action=list returns {registry,groups:[{id,name,count,named,legacy,duplicate}]} (named=false: placeholder for an id this project does not name; legacy: an unmigrated name value; duplicate: another group has the same name); action=create makes (or finds) the group `name` and returns {id,name,created}; action=rename renames `group` to `to` as a registry edit and returns {id,name,updated} (fails when `to` is another listed group); action=ungroup clears `group` from every member and returns {updated}; action=merge moves every member of `from` into `into` and returns {id,name,updated}, keeping the source entry unless remove_source=true; action=delete unassigns every member and removes the registry entry, returning {name,updated}; action=migrate rewrites tickets that still store a group name to registry ids and returns {created,reused,updated}. all=true, remove_source=true, and delete require a checkout without a connection override. A group is named by its id or by its name (case and spacing do not matter; a duplicated name needs the id). Put one ticket in a group with hotsheet_update's group field.",
             "inputSchema": { "type": "object", "properties": {
-                "action": { "type": "string", "enum": ["list", "create", "rename", "ungroup", "merge", "migrate"], "description": "defaults to list" },
-                "group": str_prop("rename/ungroup: the group's id or name"),
+                "action": { "type": "string", "enum": ["list", "create", "rename", "ungroup", "merge", "delete", "migrate"], "description": "defaults to list" },
+                "all": { "type": "boolean", "description": "list with a checkout: include groups with no members" },
+                "remove_source": { "type": "boolean", "description": "merge with a checkout: also remove the empty source registry entry" },
+                "group": str_prop("rename/ungroup/delete: the group's id or name"),
                 "to": str_prop("rename: the new name (at most 120 characters, no line breaks)"),
                 "name": str_prop("create: the group's name"),
                 "from": str_prop("merge: the group whose members move (id or name)"),
@@ -1581,29 +1583,51 @@ fn batch_update(args: &Value, backend: &dyn Backend) -> Result<Value, String> {
     Ok(json!({"updated": updated, "errors": errors}))
 }
 
-/// `hotsheet_groups` (HS2-PDSHNN, HS2-8CDFKR, HS2-9KZSD4): list, create, rename,
-/// ungroup, merge, or migrate through the same routes the clients use, scoped like every
-/// other ticket tool.
+/// Group actions share the server routes used by other clients, including full
+/// registry listing, merge with source removal, and deletion (HS2-7Y4J3E).
 fn groups_tool(args: &Value, backend: &dyn Backend) -> Result<Value, String> {
     let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
-    let mut body = serde_json::Map::new();
     let (suffix, fields): (&str, &[&str]) = match action {
-        "list" => {
-            return backend
-                .get(&checkout_route(args, "/groups"), &[])
-                .map_err(be_msg);
-        }
+        "list" => ("/groups", &[]),
         "create" => ("/groups", &["name"]),
         "rename" => ("/groups/rename", &["group", "to"]),
         "ungroup" => ("/groups/ungroup", &["group"]),
         "merge" => ("/groups/merge", &["from", "into"]),
+        "delete" => ("/groups/delete", &["group"]),
         "migrate" => ("/groups/migrate", &[]),
         other => {
             return Err(format!(
-                "unknown action '{other}' (list, create, rename, ungroup, merge, or migrate)"
+                "unknown action '{other}' (list, create, rename, ungroup, merge, delete, or migrate)"
             ));
         }
     };
+    let flag = |name: &str| {
+        args.get(name).map_or(Ok(false), |value| {
+            value
+                .as_bool()
+                .ok_or_else(|| format!("{name} must be a boolean"))
+        })
+    };
+    let all = action == "list" && flag("all")?;
+    let remove_source = action == "merge" && flag("remove_source")?;
+    let path = checkout_route(args, suffix);
+    if (all || remove_source || action == "delete") && !path.starts_with("/checkouts/") {
+        return Err(format!(
+            "group action '{action}' requires a checkout without a connection override"
+        ));
+    }
+    if action == "list" {
+        let query = if all {
+            vec![("all".to_owned(), "true".to_owned())]
+        } else {
+            Vec::new()
+        };
+        return backend.get(&path, &query).map_err(be_msg);
+    }
+    let mut body = serde_json::Map::new();
+    if remove_source {
+        body.insert("remove_source".into(), Value::Bool(true));
+    }
     for field in fields {
         // The pre-registry argument names stay accepted: rename `from`, ungroup `name`.
         let alias = match (action, *field) {
@@ -1616,7 +1640,7 @@ fn groups_tool(args: &Value, backend: &dyn Backend) -> Result<Value, String> {
         body.insert((*field).into(), value.into());
     }
     backend
-        .send("POST", &checkout_route(args, suffix), &Value::Object(body))
+        .send("POST", &path, &Value::Object(body))
         .map_err(be_msg)
 }
 
@@ -2195,9 +2219,9 @@ mod core_backend {
         }
 
         /// The stores a group route addresses, the project registry (a checkout only),
-        /// and its action tail (`""`, `"/rename"`, `"/ungroup"`, `"/merge"`,
-        /// `"/migrate"`), or `None` when `path` is not a group route. A checkout is one
-        /// namespace across its git stores, named by its registry, as on the server
+        /// and its action tail, or `None` when `path` is not a group route.
+        /// Deletion is checkout-only. A checkout is one namespace across its Git
+        /// stores, named by its registry, as on the server
         /// (HS2-PDSHNN, HS2-9KZSD4).
         fn group_scope<'p>(&self, path: &'p str) -> Result<Option<GroupScope<'p>>, BackendError> {
             let tail = |rest: &'p str| {
@@ -2209,7 +2233,7 @@ mod core_backend {
             if let Some((reference, rest)) = path
                 .strip_prefix("/checkouts/")
                 .and_then(|rest| rest.split_once("/groups"))
-                && let Some(rest) = tail(rest)
+                && let Some(rest) = tail(rest).or_else(|| (rest == "/delete").then_some(rest))
             {
                 let (checkout, stores) = self.checkout_context(reference, false)?;
                 let registry = hotsheet_ticketing::groups::GroupRegistry::for_checkout(Path::new(
@@ -3069,8 +3093,15 @@ mod core_backend {
             // Ticket groups (HS2-PDSHNN, HS2-9KZSD4): the server's `GET …/groups` shape.
             if let Some((stores, registry, "")) = self.group_scope(path)? {
                 let directory = group_directory(&stores)?;
-                let groups = hotsheet_ticketing::groups::list_groups(&directory, registry.as_ref())
-                    .map_err(group_err)?;
+                let all = query
+                    .iter()
+                    .any(|(key, value)| key == "all" && value == "true");
+                let list = if all {
+                    hotsheet_ticketing::groups::list_all_groups
+                } else {
+                    hotsheet_ticketing::groups::list_groups
+                };
+                let groups = list(&directory, registry.as_ref()).map_err(group_err)?;
                 return Ok(serde_json::json!({
                     "registry": registry.is_some(),
                     "groups": groups,
@@ -3509,7 +3540,7 @@ mod core_backend {
                 return answer;
             }
             // Ticket groups (HS2-8CDFKR, HS2-9KZSD4): the server's create, rename,
-            // ungroup, merge, and migrate routes, through the same workflows.
+            // ungroup, merge, delete, and migrate routes, through the same workflows.
             if method == "POST"
                 && let Some((stores, registry, action)) = self.group_scope(path)?
             {
@@ -3558,17 +3589,31 @@ mod core_backend {
                         registry.as_ref(),
                         &group_field("group", "name")?,
                     ),
-                    _ => groups::merge_groups(
-                        &refs,
-                        &directory,
-                        registry.as_ref(),
-                        &field("from")?,
-                        &field("into")?,
-                    ),
+                    "/delete" => {
+                        groups::delete_group(&refs, &directory, registry.as_ref(), &field("group")?)
+                    }
+                    _ => {
+                        let merge = if body.get("remove_source") == Some(&Value::Bool(true)) {
+                            groups::merge_groups_removing
+                        } else {
+                            groups::merge_groups
+                        };
+                        merge(
+                            &refs,
+                            &directory,
+                            registry.as_ref(),
+                            &field("from")?,
+                            &field("into")?,
+                        )
+                    }
                 }
                 .map_err(group_err)?;
                 return Ok(match action {
                     "/ungroup" => serde_json::json!({ "updated": outcome.updated }),
+                    "/delete" => serde_json::json!({
+                        "name": outcome.name.unwrap_or_default(),
+                        "updated": outcome.updated,
+                    }),
                     _ => serde_json::json!({
                         "id": outcome.id,
                         "name": outcome.name,

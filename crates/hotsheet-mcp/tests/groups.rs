@@ -1,6 +1,6 @@
 //! Ticket groups over MCP (HS2-PDSHNN, HS2-44W3TP, HS2-8CDFKR, HS2-9KZSD4): the `group`
 //! field on create/update/batch, the `group`/`has_group` query filters, and
-//! `hotsheet_groups` (list, create, rename, ungroup, merge, migrate), both serverless
+//! `hotsheet_groups` (list, create, rename, ungroup, merge, delete, migrate), both serverless
 //! (real stores and a checkout's group registry) and forwarded to a server (the routes it
 //! must call).
 
@@ -369,6 +369,71 @@ fn hs2_9kzsd4_serverless_checkout_names_groups_through_its_registry() {
         json!({ "updated": 4 })
     );
     assert_eq!(groups(&backend), json!({ "registry": true, "groups": [] }));
+
+    // HS2-7Y4J3E: the plain merge kept its source, even after ungrouping every member.
+    let all_groups = || {
+        call(
+            &backend,
+            "hotsheet_groups",
+            json!({ "checkout": checkout.id, "all": true }),
+        )["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|group| {
+                (
+                    group["id"].as_str().unwrap().to_owned(),
+                    group["count"].as_u64().unwrap(),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    assert_eq!(
+        all_groups(),
+        [(migrated.clone(), 0), (sprint.clone(), 0)]
+            .into_iter()
+            .collect()
+    );
+    let first = create(
+        &store_roots[0],
+        "move sourced from the first store",
+        Some("Sprint 2"),
+    );
+    let second = create(
+        &store_roots[1],
+        "move sourced from the second store",
+        Some("Sprint 2"),
+    );
+    assert_eq!(first["group"], sprint);
+    assert_eq!(second["group"], sprint);
+    assert_eq!(
+        call(
+            &backend,
+            "hotsheet_groups",
+            json!({ "checkout": checkout.id, "action": "merge", "from": sprint, "into": migrated, "remove_source": true })
+        ),
+        json!({ "id": migrated, "name": "Old Name", "updated": 2 })
+    );
+    assert_eq!(all_groups(), [(migrated.clone(), 2)].into_iter().collect());
+    assert_eq!(
+        call(
+            &backend,
+            "hotsheet_groups",
+            json!({ "checkout": checkout.id, "action": "delete", "group": migrated })
+        ),
+        json!({ "name": "Old Name", "updated": 2 })
+    );
+    assert!(all_groups().is_empty());
+    for original in [first, second] {
+        let current = call(
+            &backend,
+            "hotsheet_get",
+            json!({ "checkout": checkout.id, "id": original["slug"] }),
+        );
+        assert_eq!(current["slug"], original["slug"], "{current}");
+        assert_eq!(current["group"], Value::Null);
+    }
+
     // A connection the serverless backend does not host refuses explicitly.
     let foreign = call(
         &backend,
@@ -491,6 +556,80 @@ fn hs2_pdshnn_group_tools_forward_the_server_routes() {
 }
 
 #[test]
+fn hs2_7y4j3e_registry_options_validate_scope_and_forward_existing_routes() {
+    let backend = Recording::default();
+    for (arguments, error) in [
+        (
+            json!({ "checkout": "project", "all": "true" }),
+            "all must be a boolean",
+        ),
+        (
+            json!({ "checkout": "project", "action": "merge", "from": "A", "into": "B", "remove_source": 1 }),
+            "remove_source must be a boolean",
+        ),
+        (json!({ "all": true }), "requires a checkout"),
+        (
+            json!({ "checkout": "project", "connection": "git-main", "all": true }),
+            "requires a checkout",
+        ),
+        (
+            json!({ "connection": "git-main", "action": "merge", "from": "A", "into": "B", "remove_source": true }),
+            "requires a checkout",
+        ),
+        (
+            json!({ "action": "delete", "group": "A" }),
+            "requires a checkout",
+        ),
+        (
+            json!({ "checkout": "project", "connection": "git-main", "action": "delete", "group": "A" }),
+            "requires a checkout",
+        ),
+        (
+            json!({ "checkout": "project", "action": "delete" }),
+            "missing required argument 'group'",
+        ),
+    ] {
+        let result = call(&backend, "hotsheet_groups", arguments);
+        assert!(
+            result["error"].as_str().unwrap().contains(error),
+            "{result}"
+        );
+    }
+    assert!(
+        backend.calls.borrow().is_empty(),
+        "invalid arguments never reach a backend"
+    );
+
+    for arguments in [
+        json!({ "checkout": "project", "all": true }),
+        json!({ "checkout": "project", "action": "merge", "from": "A", "into": "B", "remove_source": true }),
+        json!({ "checkout": "project", "action": "delete", "group": "B" }),
+    ] {
+        let result = call(&backend, "hotsheet_groups", arguments);
+        assert!(result.get("error").is_none(), "{result}");
+    }
+    let calls = backend.calls.borrow();
+    assert_eq!(calls[0], "GET /checkouts/project/groups all=true");
+    let actor = json!({ "role": "human", "id": "mcp-test" });
+    for (index, route, body) in [
+        (
+            1,
+            "POST /checkouts/project/groups/merge ",
+            json!({ "from": "A", "into": "B", "remove_source": true, "actor": actor }),
+        ),
+        (
+            2,
+            "POST /checkouts/project/groups/delete ",
+            json!({ "group": "B", "actor": actor }),
+        ),
+    ] {
+        let actual: Value =
+            serde_json::from_str(calls[index].strip_prefix(route).unwrap()).unwrap();
+        assert_eq!(actual, body);
+    }
+}
+
+#[test]
 fn hs2_pdshnn_tool_list_describes_groups() {
     let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
     let reply = handle_message(&request, &Recording::default()).unwrap();
@@ -504,8 +643,13 @@ fn hs2_pdshnn_tool_list_describes_groups() {
     let groups = tool("hotsheet_groups");
     assert_eq!(
         groups["inputSchema"]["properties"]["action"]["enum"],
-        json!(["list", "create", "rename", "ungroup", "merge", "migrate"])
+        json!([
+            "list", "create", "rename", "ungroup", "merge", "delete", "migrate"
+        ])
     );
+    for name in ["all", "remove_source"] {
+        assert_eq!(groups["inputSchema"]["properties"][name]["type"], "boolean");
+    }
     for name in [
         "group",
         "from",

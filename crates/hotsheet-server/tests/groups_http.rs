@@ -847,6 +847,114 @@ async fn hs2_gxkx1q_a_checkout_lists_every_group_deletes_and_merges_removing_the
 }
 
 #[tokio::test]
+async fn hs2_7y4j3e_mcp_group_registry_operations_through_http() {
+    let project = project();
+    let base = format!("/checkouts/{}", project.checkout);
+    let create_in = |source: usize, title: &'static str, group: &'static str| {
+        let uri = format!("{base}/tickets?source={}", project.git[source]);
+        let router = project.router.clone();
+        async move { create(&router, &uri, title, Some(group)).await }
+    };
+    let older = create_in(0, "older member", "Older").await;
+    let first = create_in(0, "first moving member", "Move").await;
+    let second = create_in(1, "second moving member", "Move").await;
+    let originals = [older, first, second];
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let router = project.router.clone();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let checkout = project.checkout.clone();
+    let proof = tokio::task::spawn_blocking(move || {
+        let backend = hotsheet_mcp::HttpBackend::new(&origin, SECRET);
+        let groups = |mut args: Value| {
+            args["checkout"] = json!(checkout);
+            args["actor_role"] = json!("human");
+            args["actor_id"] = json!("group-mcp-fixture");
+            let reply = hotsheet_mcp::handle_message(
+                &json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "hotsheet_groups", "arguments": args}
+                }),
+                &backend,
+            )
+            .unwrap();
+            assert_eq!(reply["result"]["isError"], false, "{reply}");
+            serde_json::from_str::<Value>(reply["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap()
+        };
+        let counts = |result: Value| {
+            result["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| {
+                    (
+                        entry["name"].as_str().unwrap().to_owned(),
+                        entry["count"].as_u64().unwrap(),
+                    )
+                })
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let target = groups(json!({ "action": "create", "name": "Destination" }))["id"].clone();
+        assert!(!counts(groups(json!({}))).contains_key("Destination"));
+        assert_eq!(counts(groups(json!({ "all": true })))["Destination"], 0);
+        let older = groups(json!({ "action": "list" }))["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|group| group["name"] == "Older")
+            .unwrap()["id"]
+            .clone();
+        assert_eq!(
+            groups(json!({ "action": "merge", "from": older, "into": target }))["updated"],
+            1
+        );
+        assert_eq!(counts(groups(json!({ "all": true })))["Older"], 0);
+        assert_eq!(
+            groups(
+                json!({ "action": "merge", "from": "Move", "into": target, "remove_source": true })
+            ),
+            json!({ "id": target, "name": "Destination", "updated": 2 })
+        );
+        assert_eq!(
+            counts(groups(json!({ "all": true }))),
+            [("Destination".to_owned(), 3), ("Older".to_owned(), 0)]
+                .into_iter()
+                .collect()
+        );
+        assert_eq!(
+            groups(json!({ "action": "delete", "group": older })),
+            json!({ "name": "Older", "updated": 0 })
+        );
+        assert_eq!(
+            groups(json!({ "action": "delete", "group": target })),
+            json!({ "name": "Destination", "updated": 3 })
+        );
+        assert!(counts(groups(json!({ "all": true }))).is_empty());
+    })
+    .await;
+    server.abort();
+    proof.unwrap();
+
+    let rows = ok(&project.router, "GET", &format!("{base}/tickets"), None).await;
+    let rows = rows
+        .as_array()
+        .or_else(|| rows["items"].as_array())
+        .unwrap();
+    for original in &originals {
+        let slug = &ticket(original)["slug"];
+        let current = rows
+            .iter()
+            .map(ticket)
+            .find(|row| &row["slug"] == slug)
+            .unwrap_or_else(|| panic!("missing ticket {slug}"));
+        assert!(current["group"].is_null(), "{current}");
+    }
+    assert_eq!(*project.transport.writes.lock().unwrap(), 0);
+}
+
+#[tokio::test]
 async fn hs2_9kzsd4_the_checkout_migration_is_explicit_and_idempotent() {
     let project = project_with(|stores| {
         // Pre-registry name values, mixed spellings, across both stores and Trash.

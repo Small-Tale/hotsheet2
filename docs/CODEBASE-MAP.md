@@ -1864,8 +1864,9 @@ Ticket groups (HS2-3XNTSD, HS2-9KZSD4, [35-ticket-groups.md](35-ticket-groups.md
 /checkouts/{ref}/groups` (create) and `/groups/migrate` (the checkout routes share one
   namespace across a project's Git stores and alone have a registry).
   `crates/hotsheet-cli/src/dispatch/groups.rs` provides `groups` and `group
-create|rename|ungroup|merge|migrate` and finds the registry from the working directory;
-  the MCP tool is `hotsheet_groups`.
+create|rename|ungroup|merge|delete|migrate` and finds the registry from the working directory;
+  `hotsheet_groups` in `crates/hotsheet-mcp/src/lib.rs` uses the same checkout group
+  routes, including full list and merge with source removal (HS2-7Y4J3E).
   `ProviderCapabilities.groups` is true for Markdown/Git only. The web client's real-app
   coverage is `clients/web/tests/ticket-groups.spec.ts`. Bulk board moves register the
   per-project sequencer's pending promise with `src/ticket-operations.ts` before Undo can
