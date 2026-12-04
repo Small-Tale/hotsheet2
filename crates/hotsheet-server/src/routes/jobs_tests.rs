@@ -576,3 +576,98 @@ async fn hs2_wpfws8_real_socket_native_push_reconnect_idle_and_restart() {
     );
     restarted.begin_stopping();
 }
+
+async fn mcp_job_call(base: &str, checkout: &str, action: &str, args: Value) -> Value {
+    let base = base.to_owned();
+    let checkout = checkout.to_owned();
+    let name = format!("hotsheet_job_{action}");
+    tokio::task::spawn_blocking(move || {
+        let backend = hotsheet_mcp::HttpBackend::new(base, SECRET);
+        let response = hotsheet_mcp::handle_message_for_checkout(
+            &json!({
+                "jsonrpc":"2.0", "id":1, "method":"tools/call",
+                "params":{"name":name,"arguments":args}
+            }),
+            &backend,
+            Some(&checkout),
+        )
+        .unwrap();
+        assert_ne!(response["result"]["isError"], true, "{response}");
+        serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn hs2_b2pavj_http_mcp_reports_on_the_host_and_read_only_cannot_report() {
+    let fx = Fixture::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let router = fx.router.clone();
+    let _server = Serving(tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    }));
+    let job = mcp_job_call(
+        &base,
+        &fx.checkout,
+        "start",
+        json!({
+            "title":"Synthetic HTTP producer", "job_key":"synthetic-http",
+            "ticket":{"connection_id":"synthetic-source","native_id":"synthetic-ticket"}
+        }),
+    )
+    .await;
+    let id = &job["id"];
+    let token = &job["producer_token"];
+    assert_eq!(
+        fx.store()
+            .get(&fx.checkout, id.as_str().unwrap())
+            .unwrap()
+            .title,
+        "Synthetic HTTP producer"
+    );
+    mcp_job_call(&base, &fx.checkout, "step", json!({"id":id,"producer_token":token,"step":{"id":"tests","label":"Synthetic tests","status":"active","weight":1,"total":2},"report_seq":1})).await;
+    mcp_job_call(
+        &base,
+        &fx.checkout,
+        "progress",
+        json!({"id":id,"producer_token":token,"step":"tests","done":1,"report_seq":2}),
+    )
+    .await;
+    mcp_job_call(&base, &fx.checkout, "feed", json!({"id":id,"producer_token":token,"text":"synthetic detail","stream":"info","report_seq":3})).await;
+    let read = mcp_job_call(&base, &fx.checkout, "get", json!({"id":id,"after":0})).await;
+    assert_eq!(read["job"]["steps"][0]["done"], 1);
+    assert_eq!(read["feed"]["entries"][0]["text"], "synthetic detail");
+    assert_eq!(
+        mcp_job_call(&base, &fx.checkout, "list", json!({})).await["jobs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let (_, cookie, csrf) = browser(&fx, "read_only").await;
+    let (status, _, _) = request(
+        &fx.router,
+        "POST",
+        &fx.route("/report"),
+        &[
+            ("cookie", cookie.as_str()),
+            ("x-hotsheet-csrf", csrf.as_str()),
+        ],
+        Some(json!({"action":"finish","id":id,"producer_token":token,"status":"failed"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        mcp_job_call(
+            &base,
+            &fx.checkout,
+            "finish",
+            json!({"id":id,"producer_token":token,"status":"succeeded"})
+        )
+        .await["status"],
+        "succeeded"
+    );
+    assert_eq!(fx.store().list(&fx.checkout).unwrap().jobs.len(), 1);
+}

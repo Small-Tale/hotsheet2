@@ -21321,6 +21321,73 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/jobs/report:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: report_job
+      description:
+        Start or report progress, steps, feed or outcome for a Job on this hosting checkout. Authenticated write;
+        browser CSRF and read-only device restrictions apply.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobReport'
+      responses:
+        '200':
+          description: Reported Job accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobReportResult'
+        '400':
+          description: Report refused or host unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Report refused or host unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Report refused or host unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Report refused or host unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: Report refused or host unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          description: Report refused or host unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Report refused or host unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -43390,3 +43457,226 @@ components:
           type: boolean
           enum:
             - true
+    JobReport:
+      oneOf:
+        - type: object
+          properties:
+            title: &a29
+              type: string
+            job_key: *a29
+            ticket:
+              anyOf:
+                - type: object
+                  properties:
+                    connection_id: *a29
+                    native_id: *a29
+                  required:
+                    - connection_id
+                    - native_id
+                  additionalProperties: false
+                - type: 'null'
+            pid:
+              anyOf:
+                - type: integer
+                  minimum: 1
+                - type: 'null'
+            launch_id:
+              anyOf:
+                - *a29
+                - type: 'null'
+            cancel_hook:
+              anyOf:
+                - type: array
+                  minItems: 1
+                  maxItems: 128
+                  items: *a29
+                - type: 'null'
+            cancel_timeout_seconds:
+              type: integer
+              minimum: 1
+              maximum: 300
+              default: 30
+            action:
+              type: string
+              enum:
+                - start
+            actor:
+              $ref: '#/components/schemas/Actor'
+          required:
+            - action
+            - title
+            - job_key
+          additionalProperties: false
+        - type: object
+          properties:
+            id: *a29
+            producer_token: &a31
+              type: object
+              properties:
+                owner: *a29
+                generation: &a30
+                  type: integer
+                  minimum: 0
+              required:
+                - owner
+                - generation
+              additionalProperties: false
+            report_seq: &a32
+              anyOf:
+                - *a30
+                - type: 'null'
+            step:
+              type: object
+              properties:
+                id: *a29
+                label: *a29
+                parent:
+                  anyOf:
+                    - *a29
+                    - type: 'null'
+                status:
+                  type: string
+                  enum:
+                    - pending
+                    - active
+                    - succeeded
+                    - failed
+                    - cancelled
+                    - skipped
+                done:
+                  anyOf:
+                    - *a30
+                    - type: 'null'
+                total:
+                  anyOf:
+                    - *a30
+                    - type: 'null'
+                unit:
+                  anyOf:
+                    - *a29
+                    - type: 'null'
+                weight:
+                  type: integer
+                  minimum: 1
+              required:
+                - id
+                - label
+                - status
+                - weight
+              additionalProperties: false
+            action:
+              type: string
+              enum:
+                - step
+            actor:
+              $ref: '#/components/schemas/Actor'
+          required:
+            - action
+            - id
+            - producer_token
+            - step
+          additionalProperties: false
+        - type: object
+          properties:
+            id: *a29
+            producer_token: *a31
+            report_seq: *a32
+            step: *a29
+            done: *a30
+            total:
+              anyOf:
+                - *a30
+                - type: 'null'
+            clear_total:
+              type: boolean
+              default: false
+            unit:
+              anyOf:
+                - *a29
+                - type: 'null'
+            action:
+              type: string
+              enum:
+                - progress
+            actor:
+              $ref: '#/components/schemas/Actor'
+          required:
+            - action
+            - id
+            - producer_token
+            - step
+            - done
+          additionalProperties: false
+        - type: object
+          properties:
+            id: *a29
+            producer_token: *a31
+            report_seq: *a32
+            text: *a29
+            stream:
+              type: string
+              enum:
+                - out
+                - err
+                - info
+            action:
+              type: string
+              enum:
+                - feed
+            actor:
+              $ref: '#/components/schemas/Actor'
+          required:
+            - action
+            - id
+            - producer_token
+            - text
+            - stream
+          additionalProperties: false
+        - type: object
+          properties:
+            id: *a29
+            producer_token: *a31
+            status:
+              type: string
+              enum:
+                - succeeded
+                - failed
+                - cancelled
+            summary:
+              anyOf:
+                - *a29
+                - type: 'null'
+            action:
+              type: string
+              enum:
+                - finish
+            actor:
+              $ref: '#/components/schemas/Actor'
+          required:
+            - action
+            - id
+            - producer_token
+            - status
+          additionalProperties: false
+      description:
+        Reported-producer mutation. Start returns producer_token; later reports require that token. Hook argv is private
+        and executes in the hosting checkout. Feed text is at most 1 MiB. A stale report_seq or producer generation is
+        refused.
+    JobReportResult:
+      allOf:
+        - $ref: '#/components/schemas/JobView'
+        - type: object
+          properties:
+            producer_token:
+              type: object
+              properties:
+                owner:
+                  type: string
+                generation:
+                  type: integer
+                  minimum: 0
+              required:
+                - owner
+                - generation
+              additionalProperties: false
+      description: Updated Job snapshot. Start additionally returns producer_token.

@@ -10,6 +10,7 @@
 //! - [`HttpBackend`] — proxies a running `hotsheet-server` over HTTP, for
 //!   index-backed reads + instant broadcast when a server is up.
 
+mod job_tools;
 mod orchestration_tools;
 pub mod presence;
 mod remote_tools;
@@ -126,6 +127,10 @@ fn initialize_result() -> Value {
 
 fn tools_list() -> Value {
     let mut tools = base_tools_list();
+    tools["tools"]
+        .as_array_mut()
+        .expect("tool inventory")
+        .extend(job_tools::definitions());
     for tool in tools["tools"].as_array_mut().into_iter().flatten() {
         let mutating = tool["name"]
             .as_str()
@@ -714,6 +719,12 @@ fn render_result(value: &Value) -> String {
 
 /// Tools that change state; each accepts `actor_role` / `actor_id` (HS2-RD4M29).
 const MUTATING_TOOLS: &[&str] = &[
+    "hotsheet_job_start",
+    "hotsheet_job_step",
+    "hotsheet_job_progress",
+    "hotsheet_job_feed",
+    "hotsheet_job_finish",
+    "hotsheet_job_cancel",
     "hotsheet_remotes",
     "hotsheet_targets",
     "hotsheet_resource_claim",
@@ -833,6 +844,7 @@ fn dispatch(name: &str, args: &Value, backend: &dyn Backend) -> Result<Value, St
 
 fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Value, String> {
     match name {
+        name if name.starts_with("hotsheet_job_") => job_tools::dispatch(name, args, backend),
         "hotsheet_remotes" => remote_tools::dispatch(args, backend),
         "hotsheet_targets" => orchestration_tools::dispatch(args, backend),
         "hotsheet_resource_claim" => resource_claim_tools::dispatch(args, backend),
@@ -2979,6 +2991,15 @@ mod core_backend {
             hotsheet_cli::sync_kick::kick_after_writes(home, stores)
         }
         fn get(&self, path: &str, query: &[(String, String)]) -> Result<Value, BackendError> {
+            if let Some(result) = crate::job_tools::local_request(
+                &self.checkout_registry,
+                "GET",
+                path,
+                query,
+                &Value::Null,
+            ) {
+                return result;
+            }
             if path == "/host-health/provider-usage" {
                 let unavailable = || BackendError {
                     status: Some(503),
@@ -3458,6 +3479,11 @@ mod core_backend {
 
     impl CoreBackend {
         fn route(&self, method: &str, path: &str, body: &Value) -> Result<Value, BackendError> {
+            if let Some(result) =
+                crate::job_tools::local_request(&self.checkout_registry, method, path, &[], body)
+            {
+                return result;
+            }
             if let Some((reference, operation)) = crate::speculation_path(path) {
                 return self.speculation(method, reference, operation, body.clone());
             }

@@ -226,3 +226,37 @@ pub(crate) async fn dismiss_job(
     })
     .await
 }
+
+/// HS2-B2PAVJ: typed reporting on the same authenticated write boundary as cancellation.
+pub(crate) async fn report_job(
+    State(state): State<AppState>,
+    Path(reference): Path<String>,
+    Json(mut body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    // ActorBackend adds attribution shared by ticket mutations; Jobs carry no ticket note.
+    if let Some(object) = body.as_object_mut() {
+        object.remove("actor");
+    }
+    let report = serde_json::from_value(body).map_err(|_| {
+        ApiError::new(StatusCode::BAD_REQUEST, "Invalid Job report").with_code("job_invalid")
+    })?;
+    blocking(move || {
+        let (checkout, _) = context(&state, &reference)?;
+        let record = state
+            .checkout_registry
+            .resolve(&checkout)
+            .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "Checkout not found"))?;
+        hotsheet_cli::job_reporting::report(
+            state.machine_home(),
+            &checkout,
+            std::path::Path::new(&record.root),
+            report,
+        )
+        .map_err(|error| match error.downcast::<JobError>() {
+            Ok(error) => job_error(error),
+            Err(_) => ApiError::new(StatusCode::BAD_REQUEST, "Job report rejected")
+                .with_code("job_invalid"),
+        })
+    })
+    .await
+}

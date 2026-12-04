@@ -5,7 +5,8 @@ shipped in `crates/hotsheet-jobs` (HS2-GCHX8V, §33.7), with the watch monitor a
 the `job list`, `job show`, and `job watch` commands (HS2-5TC1GQ, §33.8) and the
 GitHub Actions CI watch (HS2-3R9V0R, §33.9), and the headless reported/owned
 commands (HS2-V4Q2MA, §33.13), and authenticated REST with native change-stream
-invalidations (HS2-WPFWS8, §33.14). The specialized producers, retry CLI, MCP, result summary, notification, and client surfaces remain design only and
+invalidations (HS2-WPFWS8, §33.14), and MCP reporting/inspection (HS2-B2PAVJ,
+§33.15). The specialized producers, retry CLI, result summary, notification, and client surfaces remain design only and
 are tracked by the tickets in §33.6
 (design: HS2-M78N64, from HS2-46YX92 annotation #1).
 
@@ -834,3 +835,42 @@ CLI; an uncertain prior attempt is never replayed. Owned Jobs receive a durable
 cancel request for their owning producer. Watch Jobs reuse the shared detached
 monitor startup. Dismissal removes only terminal Jobs. Error responses use fixed
 codes and messages without exposing local control paths or hook arguments.
+
+## 33.15 MCP reporting and inspection (HS2-B2PAVJ)
+
+The shim exposes `hotsheet_job_start`, `hotsheet_job_step`,
+`hotsheet_job_progress`, `hotsheet_job_feed`, `hotsheet_job_finish`,
+`hotsheet_job_list`, `hotsheet_job_get`, and `hotsheet_job_cancel`. Each targets
+an explicit checkout id, alias or path, or the launched checkout default.
+Serverless calls use that checkout's machine-local JobStore; an HTTP-backed shim
+calls the hosting server and never falls back to the caller's machine.
+
+Start requires `title` and `job_key`, optionally the spawning ticket's qualified
+`{connection_id, native_id}`. It creates a reported Job and returns
+`producer_token: {owner, generation}`. Step, progress, feed and finish require
+that token; step/progress/feed optionally carry a strictly increasing
+`report_seq`. The store rejects stale generations, stale report sequences and
+reports after completion. Step accepts one flat step with optional parent;
+progress preserves omitted total/unit and supports `clear_total`. Feed accepts
+up to 1 MiB of text, split into bounded lines, and `out`, `err` or `info` stream.
+Finish accepts succeeded, failed or cancellation confirmation and an optional
+summary. Summaries and feed must not copy customer content.
+
+List returns snapshots and unreadable records. Serverless lists have no server
+replay cursor or epoch. Get optionally accepts `after` plus `limit` (1–1000) and
+then returns `{job, feed}` with retention-gap information. Cancel uses the same
+capability-aware private hook/owned request/shared monitor workflow as REST.
+
+Start may register an informational hosting-machine `pid`, an existing unended
+hosting-machine `launch_id`, and a private `cancel_hook` argv. The hook executes
+in the hosting checkout, with a 1–300 second bound (default 30), and must succeed
+only when cancellation is confirmed. No hook means no cancellation capability.
+Hook arguments are not returned in Job snapshots or errors. This is explicit
+command registration by a caller with write authority, not PID-based ownership.
+
+`POST /checkouts/{reference}/jobs/report` accepts the typed `start`, `step`,
+`progress`, `feed` and `finish` actions behind the server's existing write,
+revocation and browser CSRF checks. It and serverless MCP share the same reporting
+workflow. CLI and MCP use the same atomic store operations and private control
+format. These tools report work; they do not add a second CI monitor or launch a
+specialized test runner.

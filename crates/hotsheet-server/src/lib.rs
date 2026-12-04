@@ -1831,6 +1831,10 @@ pub fn app(state: AppState) -> Router {
     let protected = Router::new()
         .route("/checkouts/{reference}/jobs", get(routes::jobs::list_jobs))
         .route(
+            "/checkouts/{reference}/jobs/report",
+            post(routes::jobs::report_job),
+        )
+        .route(
             "/checkouts/{reference}/jobs/{id}",
             get(routes::jobs::get_job),
         )
