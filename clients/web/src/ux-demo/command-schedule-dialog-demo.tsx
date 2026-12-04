@@ -23,6 +23,7 @@ const preview = signal(samplePreview);
 const showSkippedRun = attr('data-action', 'demo-command-schedule-skipped');
 const showHourly = attr('data-action', 'demo-command-schedule-hourly');
 const hourlyPreview = ['2027-02-15T01:00:00Z', '2027-02-15T02:00:00Z', '2027-02-15T03:00:00Z'];
+const showTimeRange = attr('data-action', 'demo-command-schedule-time-range');
 
 /** Deterministic synthetic schedule; the dialog and its controls are production components. */
 export function CommandScheduleDialogDemo() {
@@ -37,6 +38,7 @@ export function CommandScheduleDialogDemo() {
         </Button>
         {saved.value ? <Button action={showSkippedRun.value}>Show Skipped Run</Button> : null}
         <Button action={showHourly.value}>Show Hourly</Button>
+        <Button action={showTimeRange.value}>Show Set Time Range</Button>
       </div>
       <CommandScheduleDialog
         commandTitle="Review Architecture"
@@ -105,6 +107,22 @@ export const demoModule: DemoModule = {
         // HS2-29V4ZG: a sub-day draft shows the minute floor and the hourly preview.
         draft.value = withRepeats({ ...draft.value, scheduleType: 'repeating' }, 'hourly');
         preview.value = hourlyPreview;
+      }),
+    );
+    scope.add(
+      delegate(root, 'click', showTimeRange.selector, () => {
+        // HS2-ZRRBCP: a weekly schedule whose collapsed Time Range summary names every value that is not a default.
+        draft.value = {
+          ...withRepeats({ ...draft.value, scheduleType: 'repeating' }, 'weekly'),
+          startDate: '2027-02-15',
+          time: '02:00',
+          endDate: '2027-06-30',
+          count: '12',
+          excludeDates: '2027-04-05 - 2027-04-09',
+          timeZone: 'UTC',
+          openedStart: '',
+        };
+        preview.value = samplePreview;
       }),
     );
     scope.add(

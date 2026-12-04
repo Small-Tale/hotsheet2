@@ -15,7 +15,9 @@ import {
   parseDayListField,
   scheduleCadence,
   scheduleDraftFromView,
+  type ScheduleFormDraft,
   scheduleInputFromDraft,
+  timeRangeSummary,
   withRepeats,
   withScheduleField,
 } from './command-schedule-form';
@@ -463,5 +465,80 @@ describe('HS2-GRZ1MD several days of the month', () => {
     expect(scheduleDraftFromView(several).day).toBe('1, 3-5');
     expect(scheduleCadence(several)).toBe('Yearly March on days 1, 3-5 at 08:30 UTC');
     expect(scheduleCadence(view({ kind: 'day_of_month', day: 15 }, 1))).toBe('Yearly January on day 15 at 08:30 UTC');
+  });
+});
+
+describe('HS2-ZRRBCP a repeating schedule starts now and never ends', () => {
+  const opened = new Date(2026, 11, 5, 7, 42, 30);
+  const repeating = (kind: ScheduleFormDraft['repeats']) => ({
+    ...newScheduleDraft(opened),
+    scheduleType: 'repeating' as const,
+    repeats: kind,
+  });
+
+  it('defaults Starts and the start time to the moment the form opened, with no end or run limit', () => {
+    const draft = newScheduleDraft(opened);
+    expect(draft).toMatchObject({ startDate: '2026-12-05', date: '2026-12-05', time: '07:42', endDate: '', count: '' });
+    expect(draft.openedStart).toBe('2026-12-05 07:42');
+    const recurrence = scheduleInputFromDraft(repeating('daily')).recurrence;
+    expect(recurrence).toMatchObject({ kind: 'daily', start_date: '2026-12-05', every: 1 });
+    expect(recurrence).not.toHaveProperty('end_date');
+    expect(recurrence).not.toHaveProperty('count');
+    expect(scheduleInputFromDraft(repeating('hourly')).local_time).toBe('07:42');
+  });
+
+  it('summarizes the collapsed Time Range with every value that is not a default', () => {
+    const draft = repeating('daily');
+    expect(timeRangeSummary(draft, '2026')).toBe('Starts now · never ends');
+    // Editing the start or start time is no longer "now"; a saved schedule never is.
+    expect(timeRangeSummary(withScheduleField(draft, 'time', '09:00'), '2026')).toBe(
+      'From Dec 5 at 09:00 · never ends',
+    );
+    expect(timeRangeSummary({ ...draft, openedStart: '' }, '2026')).toBe('From Dec 5 at 07:42 · never ends');
+    const full = {
+      ...draft,
+      startDate: '2027-01-04',
+      endDate: '2027-03-31',
+      count: '1',
+      excludeDates: '2027-02-01 - 2027-02-03, 2027-02-10',
+      timeZone: draft.timeZone === 'UTC' ? 'Pacific/Kiritimati' : 'UTC',
+    };
+    expect(timeRangeSummary(full, '2026')).toBe(
+      `From Jan 4, 2027 at 07:42 · ends Mar 31, 2027 · max 1 run · 4 excluded dates · ${full.timeZone}`,
+    );
+    expect(timeRangeSummary({ ...full, count: '3', excludeDates: '2027-02-01' }, '2027')).toContain(
+      'From Jan 4 at 07:42 · ends Mar 31 · max 3 runs · 1 excluded date',
+    );
+    // A saved schedule's include dates are counted too, so they are never hidden.
+    expect(
+      timeRangeSummary({ ...draft, keepsIncludeDates: true, includeDates: '2027-01-01, 2027-01-02' }, '2026'),
+    ).toBe('Starts now · never ends · 2 included dates');
+  });
+
+  it('puts Repeats and Every first and the range fields in a collapsed Time Range for every repeating kind', () => {
+    for (const kind of ['minutely', 'hourly', 'daily', 'weekly', 'monthly', 'yearly'] as const) {
+      const markup = String(CommandScheduleDialog({ draft: repeating(kind) }));
+      const details = markup.indexOf('<details');
+      expect(details, kind).toBeGreaterThan(markup.indexOf('Repeats'));
+      expect(details, kind).toBeGreaterThan(markup.indexOf(everyBounds(kind).label));
+      expect(markup.slice(details, markup.indexOf('>', details)), kind).not.toMatch(/\sopen/);
+      expect(markup, kind).toContain('Starts now · never ends');
+      const range = markup.slice(details, markup.indexOf('</details>'));
+      for (const label of ['Starts', 'Start Time', 'Ends On', 'Time Zone', 'Max Runs', 'Exclude Dates'])
+        expect(range, `${kind} ${label}`).toContain(label);
+      expect(markup, kind).not.toContain('After Runs');
+      expect(markup, kind).not.toContain('First Run');
+      // The Action follows the Time Range.
+      expect(markup.indexOf('</details>'), kind).toBeLessThan(markup.lastIndexOf('Action'));
+    }
+  });
+
+  it('keeps the run time and zone in view for one-time and selected-date schedules', () => {
+    for (const draft of [newScheduleDraft(opened), repeating('selected_dates')]) {
+      const markup = String(CommandScheduleDialog({ draft }));
+      expect(markup).not.toContain('<details');
+      expect(markup).toContain('Time (24-hour)');
+      expect(markup).toContain('Time Zone');
+    }
   });
 });

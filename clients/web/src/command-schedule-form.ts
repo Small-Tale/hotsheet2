@@ -57,7 +57,7 @@ export function withRepeats(draft: ScheduleFormDraft, repeats: ScheduleFormDraft
 }
 
 /** The recurrence fields' names, as each draft key and as the shared fields name them (HS2-SEEMXR). */
-export type ScheduleField = Exclude<keyof ScheduleFormDraft, 'action' | 'paused'>;
+export type ScheduleField = Exclude<keyof ScheduleFormDraft, 'action' | 'paused' | 'openedStart'>;
 
 const SCHEDULE_TYPES = new Set(['once', 'repeating']);
 const REPEAT_KINDS = new Set(['minutely', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'selected_dates']);
@@ -134,6 +134,11 @@ export interface ScheduleFormDraft {
   /** `command_default` inherits the command's action and saves no override (HS2-17Y2EC). */
   action: ScheduleAction | typeof COMMAND_DEFAULT_ACTION;
   paused: boolean;
+  /**
+   * `YYYY-MM-DD HH:mm` when a new schedule's form opened, the start it defaults to (HS2-ZRRBCP); empty for a saved
+   * schedule. While Starts and the start time still equal it, the Time Range summary reads "Starts now".
+   */
+  openedStart: string;
 }
 
 /** The schedule Action choice that follows the command's own action (HS2-17Y2EC). */
@@ -220,16 +225,29 @@ export function dateListDayCount(items: readonly string[] | undefined): number {
   return days.size;
 }
 
-function localDate() {
-  const parts = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(
-    new Date(),
-  );
+/** The viewer's local date and minute, `YYYY-MM-DD` and `HH:mm`. */
+function localDateTime(now: Date) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
   const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
+  return { date: `${part('year')}-${part('month')}-${part('day')}`, time: `${part('hour')}:${part('minute')}` };
 }
 
-export function newScheduleDraft(): ScheduleFormDraft {
-  const today = localDate();
+/** The viewer's time zone, a new schedule's default. */
+export const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+/**
+ * A new schedule starts now and never ends (HS2-ZRRBCP): Starts and the start time are the moment the form opened, in
+ * the viewer's zone, and Ends On and Max Runs are empty.
+ */
+export function newScheduleDraft(now: Date = new Date()): ScheduleFormDraft {
+  const { date: today, time } = localDateTime(now);
   return {
     scheduleType: 'once',
     repeats: 'daily',
@@ -248,10 +266,11 @@ export function newScheduleDraft(): ScheduleFormDraft {
     includeDates: '',
     keepsIncludeDates: false,
     excludeDates: '',
-    time: '09:00',
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    time,
+    timeZone: localTimeZone(),
     action: COMMAND_DEFAULT_ACTION,
     paused: false,
+    openedStart: `${today} ${time}`,
   };
 }
 
@@ -283,7 +302,44 @@ export function scheduleDraftFromView(view: ScheduleView): ScheduleFormDraft {
     timeZone: schedule.time_zone,
     action: schedule.action ?? COMMAND_DEFAULT_ACTION,
     paused: schedule.paused,
+    openedStart: '',
   };
+}
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** A `YYYY-MM-DD` date as "Dec 31", with the year when it is not `currentYear`; other text unchanged. */
+function shortDate(value: string, currentYear: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const instant = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(instant.getTime())) return value;
+  return new Intl.DateTimeFormat('en', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+    ...(value.startsWith(`${currentYear}-`) ? {} : { year: 'numeric' }),
+  }).format(instant);
+}
+
+/**
+ * The collapsed Time Range group's summary (HS2-ZRRBCP): the start, the end, and every other value that differs from a
+ * new schedule's default, so a set value is never hidden. A start still at the moment the form opened reads "Starts now".
+ */
+export function timeRangeSummary(draft: ScheduleFormDraft, currentYear = String(new Date().getFullYear())): string {
+  const parts = [
+    draft.openedStart && draft.openedStart === `${draft.startDate} ${draft.time}`
+      ? 'Starts now'
+      : `From ${shortDate(draft.startDate, currentYear)} at ${draft.time}`,
+    draft.endDate ? `ends ${shortDate(draft.endDate, currentYear)}` : 'never ends',
+  ];
+  const count = Number(draft.count);
+  if (draft.count.trim() && Number.isFinite(count)) parts.push(`max ${plural(count, 'run', 'runs')}`);
+  const excluded = dateListDayCount(parseDateListField(draft.excludeDates));
+  if (excluded > 0) parts.push(plural(excluded, 'excluded date', 'excluded dates'));
+  const included = listDates(draft.includeDates).length;
+  if (draft.keepsIncludeDates && included > 0) parts.push(plural(included, 'included date', 'included dates'));
+  if (draft.timeZone !== localTimeZone()) parts.push(draft.timeZone);
+  return parts.join(' · ');
 }
 
 export function scheduleInputFromDraft(draft: ScheduleFormDraft): ScheduleInput {

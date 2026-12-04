@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { openMockedProject } from './open-mocked-project';
 import { resizeTo, syntheticTool } from './orchestration-real-fixtures';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { openTimeRange } from './schedule-time-range';
 
 /**
  * HS2-KXKA7X: Triggers… through the real shell against a real server. The project orchestrates itself ("Self");
@@ -348,9 +349,10 @@ test('HS2-SEEMXR Triggers… schedules with every recurrence field the command s
     await expect(friday).toBeChecked();
     await expect(friday).toBeFocused();
     await expect(weekdays.getByRole('checkbox', { name: 'Monday', exact: true })).toBeChecked();
+    await openTimeRange(dialog);
     await dialog.getByLabel('Ends On', { exact: true }).fill('2027-03-01');
     await dialog.getByLabel('Exclude Dates', { exact: true }).fill('2026-12-25');
-    await dialog.getByLabel('Time (24-hour)', { exact: true }).fill('06:30');
+    await dialog.getByLabel('Start Time', { exact: true }).fill('06:30');
     await choose(page, dialog, 'Time Zone', 'UTC');
     await captureSizes(page, 'schedule-setup', async () => {
       await expect(dialog.locator('[data-trigger-setup="new"]')).toBeVisible();
@@ -381,6 +383,7 @@ test('HS2-SEEMXR Triggers… schedules with every recurrence field the command s
       await expect(
         dialog.getByRole('group', { name: 'Weekdays', exact: true }).getByRole('checkbox', { name: day, exact: true }),
       ).toBeChecked({ checked });
+    await openTimeRange(dialog);
     await expect(dialog.getByLabel('Ends On', { exact: true })).toHaveValue('2027-03-01');
     await expect(dialog.getByLabel('Exclude Dates', { exact: true })).toHaveValue('2026-12-25');
     // One time, then saved: nothing of the weekly rule is carried over.

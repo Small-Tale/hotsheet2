@@ -25,6 +25,7 @@ import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
 import { permissionSidecarTest } from './permission-sidecar-timing';
+import { openTimeRange } from './schedule-time-range';
 import {
   backOnPhone,
   openTicketOnPhone,
@@ -18714,6 +18715,7 @@ test('schedules a weekly AI command on several weekday checkboxes and reads them
     const day = (name: string) => weekdays.getByRole('checkbox', { name, exact: true });
     await expect(day('Monday')).toBeChecked();
     // A new schedule is not offered include dates; Selected Dates covers specific dates (HS2-VM4P2M).
+    await openTimeRange(dialog);
     await expect(dialog.getByLabel('Include Dates', { exact: true })).toHaveCount(0);
     await expect(dialog.getByLabel('Exclude Dates', { exact: true })).toBeVisible();
     // Wednesday by pointer; Friday by keyboard, which keeps focus on the box through the re-render.
@@ -18795,6 +18797,132 @@ test('schedules a weekly AI command on several weekday checkboxes and reads them
       animations: 'disabled',
     });
     await page.emulateMedia({ colorScheme: 'light' });
+    await manage.getByRole('button', { name: 'Cancel' }).click();
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('starts a repeating schedule now and never ends it, with a collapsed Time Range (HS2-ZRRBCP)', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
+    writeFileSync(
+      `${server.root}/.hotsheet2/settings.json`,
+      JSON.stringify({
+        $hotsheetSchema: 1,
+        commands: [{ id: 'review', kind: 'ai', title: 'Review synthetic plan', prompt: 'Review a synthetic plan.' }],
+      }),
+    );
+    await mockProject(page);
+    await page.route(
+      /\/__hotsheet\/project-api\/demo-checkout\/(commands|checkouts\/demo-checkout\/command-schedules)(\/.*)?$/,
+      async (route) => {
+        const incoming = new URL(route.request().url());
+        const path = incoming.pathname
+          .replace('/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout', `/checkouts/${server.checkoutId}`)
+          .replace('/__hotsheet/project-api/demo-checkout/commands', `/checkouts/${server.checkoutId}/commands`);
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        });
+        await route.fulfill({ response });
+      },
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
+    const openSchedule = async () => {
+      await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
+      await row.locator('[data-action="open-command-schedule"]').click();
+    };
+    await openSchedule();
+    const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
+    await dialog.getByRole('radio', { name: 'Repeating' }).check();
+    const range = dialog.locator('[data-schedule-time-range]');
+    const summary = range.locator('summary');
+    // Every repeating kind needs only Repeats, Every and its own fields; the range starts collapsed and summarized.
+    for (const [kind, every] of [
+      ['Every Few Minutes', 'Every (Minutes)'],
+      ['Hourly', 'Every (Hours)'],
+      ['Weekly', 'Every (Weeks)'],
+      ['Monthly', 'Every (Months)'],
+      ['Yearly', 'Every (Years)'],
+      ['Daily', 'Every (Days)'],
+    ] as const) {
+      await dialog.getByRole('combobox', { name: 'Repeats' }).click();
+      await page.getByRole('option', { name: kind, exact: true }).click();
+      await expect(dialog.getByRole('spinbutton', { name: every })).toBeVisible();
+      await expect(range, kind).not.toHaveAttribute('open');
+      await expect(summary, kind).toContainText('Time Range');
+      await expect(summary, kind).toContainText('Starts now · never ends');
+      for (const label of ['Starts', 'Start Time', 'Ends On', 'Max Runs', 'Exclude Dates'])
+        await expect(dialog.getByLabel(label, { exact: true }), `${kind} ${label}`).toBeHidden();
+    }
+    const capture = async (name: string) => {
+      await page.screenshot({ path: testInfo.outputPath(`hs2-zrrbcp-${name}.png`), animations: 'disabled' });
+    };
+    for (const [width, height, name] of [
+      [1440, 900, 'wide'],
+      [900, 900, 'medium'],
+      [390, 844, 'phone'],
+      [1440, 900, 'wide-again'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(summary).toBeVisible();
+      await capture(`collapsed-${name}-light`);
+    }
+    // Opened, the range holds the defaults: today and the minute the form opened, no end and no run limit.
+    await openTimeRange(dialog);
+    const starts = dialog.getByLabel('Starts', { exact: true });
+    await expect(starts).not.toHaveValue('');
+    await expect(dialog.getByLabel('Start Time', { exact: true })).toHaveValue(/^\d{2}:\d{2}$/);
+    await expect(dialog.getByLabel('Ends On', { exact: true })).toHaveValue('');
+    await expect(dialog.getByLabel('Max Runs', { exact: true })).toHaveValue('');
+    await expect(dialog.getByText('Empty never ends.')).toBeVisible();
+    await capture('open-wide-light');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await capture('open-wide-dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    const today = await starts.inputValue();
+    // A set value is named in the summary, so it is never hidden when the range is collapsed again.
+    await dialog.getByLabel('Max Runs', { exact: true }).fill('3');
+    await dialog.getByLabel('Max Runs', { exact: true }).blur();
+    await expect(summary).toContainText('Starts now · never ends · max 3 runs');
+    await summary.click();
+    await expect(range).not.toHaveAttribute('open');
+    await expect(summary).toContainText('max 3 runs');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await capture('collapsed-set-phone-light');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await dialog.getByRole('button', { name: 'Create Schedule' }).click();
+    await expect(dialog).not.toBeVisible();
+    const saved = () =>
+      server.request<
+        Array<{
+          schedule: { local_time: string; recurrence: { kind: string; start_date?: string; end_date?: string } };
+        }>
+      >(`/checkouts/${server.checkoutId}/command-schedules`);
+    await expect
+      .poll(async () => (await saved())[0]?.schedule.recurrence)
+      .toMatchObject({
+        kind: 'daily',
+        start_date: today,
+        count: 3,
+      });
+    expect((await saved())[0]?.schedule.recurrence).not.toHaveProperty('end_date');
+    // Editing a saved schedule summarizes its start as a date, not "now".
+    await openSchedule();
+    const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
+    await expect(manage.locator('[data-schedule-time-range] summary')).toContainText(
+      /From \w{3} \d{1,2} at \d{2}:\d{2} · never ends · max 3 runs/,
+    );
     await manage.getByRole('button', { name: 'Cancel' }).click();
   } finally {
     await server.stop(page);
@@ -18884,6 +19012,7 @@ test('schedules selected date ranges and excludes a date range from a daily sche
     await expect(manage.getByLabel('Dates', { exact: true })).toHaveValue('2027-03-10, 2027-03-01 - 2027-03-03');
     await manage.getByRole('combobox', { name: 'Repeats' }).click();
     await page.getByRole('option', { name: 'Daily', exact: true }).click();
+    await openTimeRange(manage);
     await manage.getByLabel('Starts', { exact: true }).fill('2027-03-01');
     await manage.getByLabel('Starts', { exact: true }).blur();
     await manage.getByLabel('Exclude Dates', { exact: true }).fill('2027-03-02 - 2027-03-04');
@@ -18963,6 +19092,7 @@ test('runs monthly and yearly schedules (HS2-GRZ1MD, HS2-ECNDXG)', async ({ brow
     await dialog.getByRole('radio', { name: 'Repeating' }).check();
     await dialog.getByRole('combobox', { name: 'Repeats' }).click();
     await page.getByRole('option', { name: 'Monthly', exact: true }).click();
+    await openTimeRange(dialog);
     await dialog.getByLabel('Starts', { exact: true }).fill('2027-01-01');
     await dialog.getByLabel('Starts', { exact: true }).blur();
     const days = dialog.getByLabel('Days', { exact: true });
@@ -19096,6 +19226,9 @@ test('keeps the include dates of a schedule saved with them and saves them uncha
     await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
     await row.locator('[data-action="open-command-schedule"]').click();
     const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
+    // A saved schedule's include dates are named in the collapsed Time Range's summary and kept inside it.
+    await expect(manage.locator('[data-schedule-time-range] summary')).toContainText('1 included date');
+    await openTimeRange(manage);
     const include = manage.getByLabel('Include Dates', { exact: true });
     await expect(include).toHaveValue('2027-01-09');
     await expect(manage.getByLabel('Exclude Dates', { exact: true })).toHaveValue('2027-01-11');
@@ -19189,9 +19322,10 @@ test('schedules an hourly AI command, previews it, edits it to minutes, and relo
       await expect(dialog.getByRole('spinbutton', { name: label })).toHaveValue('1');
       if (kind === 'Daily') await capture('daily-every-days-wide-light');
     }
-    await expect(dialog.getByLabel('First Run', { exact: true })).toBeVisible();
-    await dialog.getByLabel('First Run', { exact: true }).fill('00:15');
-    await dialog.getByLabel('First Run', { exact: true }).press('Tab');
+    await openTimeRange(dialog);
+    await expect(dialog.getByLabel('Start Time', { exact: true })).toBeVisible();
+    await dialog.getByLabel('Start Time', { exact: true }).fill('00:15');
+    await dialog.getByLabel('Start Time', { exact: true }).press('Tab');
     // The live preview lists three upcoming runs, one hour apart.
     const hourlyPreview = dialog.getByText(/Then .*:15 and .*:15\./);
     await expect(hourlyPreview).toBeVisible();
@@ -19245,7 +19379,8 @@ test('schedules an hourly AI command, previews it, edits it to minutes, and relo
     const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
     await expect(manage).toBeVisible();
     await expect(manage.getByRole('combobox', { name: 'Repeats' })).toContainText('Hourly');
-    await expect(manage.getByLabel('First Run', { exact: true })).toHaveValue('00:15');
+    await openTimeRange(manage);
+    await expect(manage.getByLabel('Start Time', { exact: true })).toHaveValue('00:15');
     await manage.getByRole('combobox', { name: 'Repeats' }).click();
     await page.getByRole('option', { name: 'Every Few Minutes' }).click();
     // Switching keeps Every above the floor and states the floor.

@@ -1331,6 +1331,19 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   a restart or delivery retry cannot create a second ticket for it. The local
   schedule API lists the next three instants and recent outcomes; a draft can
   request the same preview without saving.
+  **Starts now, never ends (HS2-ZRRBCP).** A new repeating schedule needs only
+  **Repeats**, **Every** and its kind's own fields (Weekdays, Month, On, Days).
+  It starts when the form opened (**Starts** and **Start Time** default to that
+  date and minute in the viewer's zone, for every kind) and never ends (**Ends
+  On** is empty, inclusive when set, and **Max Runs** is empty). Starts, Start
+  Time, Ends On, Time Zone, Max Runs and Exclude Dates sit in a **Time Range**
+  disclosure, collapsed on every open, whose summary names every value that is
+  not a default: "Starts now · never ends", or for example "From Feb 15, 2027 at
+  02:00 · ends Jun 30, 2027 · max 12 runs · 5 excluded dates · UTC". A
+  daily-or-coarser schedule runs at its Start Time each day. One-time and
+  Selected Dates schedules keep **Time (24-hour)** and **Time Zone** in view.
+  The model is unchanged; the server's preview, which the dialog shows, decides
+  the first run from the saved start.
   **Include dates (HS2-VM4P2M).** The dialog and Triggers… no longer offer
   **Include Dates** for repeating schedules; the **Selected Dates** repeat covers
   running on specific dates. Existing data is not migrated: the model, HTTP API,
@@ -1367,7 +1380,7 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   `hourly` every 1 to 8760 hours (HS2-REAA6X: 37 or 1000 hours work, and a year
   keeps the next three runs inside the host's twenty-year search). Occurrences lie
   on the local wall-clock grid that starts at the start date and time
-  (`local_time`, shown as **First Run**) and continues across midnight and days, so
+  (`local_time`, shown as **Start Time**) and continues across midnight and days, so
   a step across a daylight-saving change keeps its local time. The end date is
   inclusive. `count` counts grid occurrences from the first one. An include date
   adds that date's grid slots, even before the start; on an interval over a day a
