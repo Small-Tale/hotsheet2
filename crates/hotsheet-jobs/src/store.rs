@@ -793,6 +793,67 @@ impl JobStore {
             return Ok(Reconciled::default());
         }
         let _lock = self.lock(checkout_id)?;
+        self.reconcile_locked(checkout_id, probe)
+    }
+
+    /// Reconcile without waiting behind a producer (HS2-MY5648). `None` means the
+    /// checkout is busy; a background observer should schedule a bounded retry.
+    pub fn try_reconcile(
+        &self,
+        checkout_id: &str,
+        probe: &dyn OwnerProbe,
+    ) -> Result<Option<Reconciled>, JobError> {
+        model::checkout_token(checkout_id)?;
+        let dir = self.root.join(checkout_id);
+        if !dir.is_dir() {
+            return Ok(Some(Reconciled::default()));
+        }
+        let file = match crate::lock::open_lock_file(&dir.join(".lock")) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(Some(Reconciled::default()));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let Some(_lock) = DirLock::try_acquire(file)? else {
+            return Ok(None);
+        };
+        self.reconcile_locked(checkout_id, probe).map(Some)
+    }
+
+    /// The next time this snapshot needs liveness or retention reconciliation.
+    /// Past deadlines are intentional: a snapshot may race a preceding sweep.
+    /// Confirmed live owners have no loss deadline after expiry (HS2-MY5648).
+    pub fn maintenance_deadline(&self, job: &Job, probe: &dyn OwnerProbe) -> Option<u64> {
+        if job.status.is_active() {
+            let expires = job.lease.as_ref().map_or(0, |lease| lease.expires_ms);
+            if expires > self.now_ms() {
+                return Some(expires);
+            }
+            return match probe.owner_state(job) {
+                OwnerState::Alive => None,
+                OwnerState::Gone => Some(expires),
+                OwnerState::Unknown => Some(expires.saturating_add(self.config.lost_after_ms)),
+            };
+        }
+        self.retention_deadline(job)
+    }
+
+    fn retention_deadline(&self, job: &Job) -> Option<u64> {
+        let window = match job.status {
+            Status::Succeeded | Status::Cancelled => self.config.retain_succeeded_ms,
+            Status::Failed | Status::Lost => self.config.retain_failed_ms,
+            _ => return None,
+        };
+        job.finished_ms
+            .map(|finished| finished.saturating_add(window))
+    }
+
+    fn reconcile_locked(
+        &self,
+        checkout_id: &str,
+        probe: &dyn OwnerProbe,
+    ) -> Result<Reconciled, JobError> {
         let now = self.clock.now_ms();
         let mut result = Reconciled::default();
         for id in self.job_ids(checkout_id)? {
@@ -1020,14 +1081,7 @@ impl JobStore {
             let job_dir = dir.join(&id);
             remove_temp_files(&job_dir)?;
             let expired = match self.load(checkout_id, &id) {
-                Ok(job) => job.finished_ms.is_some_and(|finished| {
-                    let window = match job.status {
-                        Status::Succeeded | Status::Cancelled => self.config.retain_succeeded_ms,
-                        Status::Failed | Status::Lost => self.config.retain_failed_ms,
-                        _ => u64::MAX,
-                    };
-                    job.status.is_finished() && now >= finished.saturating_add(window)
-                }),
+                Ok(job) => self.retention_deadline(&job).is_some_and(|at| now >= at),
                 // A newer Hot Sheet owns this record. Leave it alone.
                 Err(JobError::UnsupportedVersion(_)) => false,
                 Err(JobError::Corrupt | JobError::NotFound) => true,

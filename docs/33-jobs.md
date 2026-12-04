@@ -842,8 +842,8 @@ process-journal evidence; a journal read failure never infers ownership from a
 PID. Feed reads accept `after` (default zero) and `limit` (default 200, range
 1–1000), returning the retained cursor page and any compaction gap.
 
-One native recursive watcher observes the hosting home's `jobs` directory. It
-compares checkout revisions and publishes `jobs_changed` invalidations on the
+One native watcher observes the hosting home's `jobs` and `processes` directories.
+It compares checkout/Job revisions and derived liveness, publishing `jobs_changed` invalidations on the
 existing replay ring. The event's `store` is the checkout id; `id` and `slug` are
 empty. Events contain no feed text or private cancellation control. A client
 refreshes the relevant snapshot/feed on a change, using WebSocket replay or
@@ -853,9 +853,25 @@ A changed server epoch requires a fresh snapshot. No idle network poll is added.
 
 The watcher canonicalizes its registered path, rescans at native readiness and
 refused starts, retries through the shared watcher's bounded backoff, suppresses
-duplicate revisions, and stops publishing during server shutdown. Snapshot
-requests also reconcile a delayed native delivery. Read-time liveness derivation
-does not itself create a periodic server timer.
+duplicate snapshots, and stops publishing during server shutdown. Snapshot
+requests also reconcile a delayed native delivery.
+
+HS2-MY5648 adds one hosting-side deadline worker. It wakes at lease expiry,
+unknown-owner grace expiry, and terminal retention deadlines using the same
+store policy as reconciliation. Expiry emits an invalidation even when only
+derived liveness changed. Each pass reads fresh exact process-journal evidence;
+journal failure means unknown ownership, never PID inference. Native journal
+writes can confirm an expired owner ended before its grace deadline. Renewal and
+watch reattachment replace obsolete deadlines. Busy checkout locks are retried
+locally without blocking another producer or shutdown. The worker waits when no
+deadline exists; while waiting for one, a bounded clock-only recheck accommodates
+wall-clock changes and wake. It issues no network requests.
+
+Private producer-control and retry-recipe staging uses `.private-job-` files
+(HS2-2PZ38N). These writers do not hold the core snapshot lock, so reconciliation
+must not treat them as abandoned `.tmp` snapshots. Whole-Job retention removes
+abandoned private staging along with the Job; private arguments and hooks remain
+outside public snapshots and events.
 
 Cancellation respects the producer capability. Reported Jobs execute their
 registered private hook through the same bounded, serialized control used by the

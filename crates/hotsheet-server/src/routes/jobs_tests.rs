@@ -452,6 +452,207 @@ impl Drop for Serving {
     }
 }
 
+#[tokio::test]
+async fn hs2_my5648_real_idle_socket_receives_deadlines_and_journal_changes_without_polling() {
+    use futures_util::StreamExt;
+    use hotsheet_jobs::watch::PathWatcher;
+    use hotsheet_jobs::{Clock, Liveness, ManualClock, SequenceIds, Status, SystemClock};
+    use hotsheet_process_journal::{ExitReason, LaunchMeta, ProcessJournal, Purpose};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    async fn next(
+        socket: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    ) -> Value {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let message = socket.next().await.unwrap().unwrap();
+                if let Ok(text) = message.to_text()
+                    && let Ok(event) = serde_json::from_str::<Value>(text)
+                    && event["kind"] == "jobs_changed"
+                {
+                    return event;
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+
+    let fx = Fixture::new();
+    fx.state.job_watch.stop();
+    let clock = Arc::new(ManualClock::at(SystemClock.now_ms()));
+    let store = JobStore::with(
+        &fx.home,
+        clock.clone(),
+        Arc::new(SequenceIds::default()),
+        StoreConfig {
+            lease_ms: 1_000,
+            lost_after_ms: 2_000,
+            retain_failed_ms: 4_000,
+            ..StoreConfig::default()
+        },
+    );
+    fx.state
+        .job_watch
+        .ensure_store(
+            &fx.home,
+            &fx.state.event_log,
+            &fx.state.events,
+            Box::new(PathWatcher::start),
+            store.clone(),
+        )
+        .unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let count = requests.clone();
+    let router = fx.router.clone().layer(axum::middleware::from_fn(
+        move |request: axum::extract::Request, next: axum::middleware::Next| {
+            count.fetch_add(1, Ordering::SeqCst);
+            next.run(request)
+        },
+    ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let _server = Serving(tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    }));
+    let base = format!("http://{address}");
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
+        "ws://{address}/ws/sync?secret={SECRET}&checkout={}",
+        fx.checkout
+    ))
+    .await
+    .unwrap();
+    let job = fx.create(false);
+    let (job, _) = store
+        .acquire(
+            &fx.checkout,
+            &job.id,
+            Acquire {
+                owner: "synthetic".into(),
+                status: ActiveStatus::Running,
+                launch_id: None,
+                external: None,
+            },
+        )
+        .unwrap();
+    next(&mut socket).await;
+    // An explicit initial snapshot settles any overlapping native write delivery.
+    let initial = http_get(format!("{base}{}", fx.route(""))).await;
+    let cursor = initial["cursor"].as_u64().unwrap();
+    let before = requests.load(Ordering::SeqCst);
+    let revision = store.revision(&fx.checkout).unwrap();
+    clock.advance(1_000);
+    fx.state.job_watch.wake_deadlines();
+    let event = loop {
+        let event = next(&mut socket).await;
+        if event["cursor"].as_u64().unwrap() > cursor {
+            break event;
+        }
+    };
+    assert_eq!(event["store"], fx.checkout);
+    assert!(event.get("message").is_none());
+    assert_eq!(
+        store
+            .get(&fx.checkout, &job.id)
+            .unwrap()
+            .liveness(store.now_ms()),
+        Liveness::Stalled
+    );
+    assert_eq!(store.revision(&fx.checkout).unwrap(), revision);
+    clock.advance(2_000);
+    fx.state.job_watch.wake_deadlines();
+    next(&mut socket).await;
+    assert_eq!(
+        store.get(&fx.checkout, &job.id).unwrap().status,
+        Status::Lost
+    );
+    clock.advance(4_000);
+    fx.state.job_watch.wake_deadlines();
+    next(&mut socket).await;
+    assert!(store.list(&fx.checkout).unwrap().jobs.is_empty());
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        before,
+        "deadlines issue no HTTP requests"
+    );
+    assert!(
+        http_get(format!("{base}{}", fx.route(""))).await["jobs"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let journal = ProcessJournal::at(&fx.home);
+    let launch = journal
+        .start(LaunchMeta {
+            pid: 1,
+            supervisor_pid: 1,
+            supervisor: "synthetic".into(),
+            purpose: Purpose::CliExternal,
+            project_id: None,
+            session_id: None,
+            binary_revision: None,
+        })
+        .unwrap();
+    let request = NewJob {
+        checkout_id: fx.checkout.clone(),
+        title: "Synthetic owned Job".into(),
+        job_key: "synthetic-owned".into(),
+        kind: JobKind {
+            family: ProducerFamily::Owned,
+            name: "synthetic".into(),
+        },
+        capabilities: Capabilities::default(),
+        ticket: None,
+        external: None,
+        retry_of: None,
+        url: None,
+    };
+    let job = store.create(request).unwrap();
+    let (job, _) = store
+        .acquire(
+            &fx.checkout,
+            &job.id,
+            Acquire {
+                owner: "synthetic-owned".into(),
+                status: ActiveStatus::Running,
+                launch_id: Some(launch.launch_id.clone()),
+                external: None,
+            },
+        )
+        .unwrap();
+    next(&mut socket).await;
+    let initial = http_get(format!("{base}{}", fx.route(""))).await;
+    let cursor = initial["cursor"].as_u64().unwrap();
+    let before = requests.load(Ordering::SeqCst);
+    clock.advance(1_000);
+    fx.state.job_watch.wake_deadlines();
+    loop {
+        if next(&mut socket).await["cursor"].as_u64().unwrap() > cursor {
+            break;
+        }
+    }
+    assert_eq!(
+        store.get(&fx.checkout, &job.id).unwrap().status,
+        Status::Running
+    );
+    journal
+        .finish(&launch.launch_id, ExitReason::Completed)
+        .unwrap();
+    next(&mut socket).await;
+    assert_eq!(
+        store.get(&fx.checkout, &job.id).unwrap().status,
+        Status::Lost
+    );
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        before,
+        "journal delivery issues no HTTP requests"
+    );
+}
+
 async fn http_get(url: String) -> Value {
     tokio::task::spawn_blocking(move || {
         let mut response = hotsheet_http::run(

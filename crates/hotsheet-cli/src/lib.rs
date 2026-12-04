@@ -20,6 +20,7 @@ mod import_completion;
 pub mod import_recovery;
 mod import_timestamps;
 pub mod job_control;
+pub mod job_files;
 pub mod job_process;
 pub mod job_reporting;
 pub mod merge_pending;
