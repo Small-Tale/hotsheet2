@@ -12,7 +12,7 @@ import { ProgressBar } from '@kerfjs/ui/progress-bar';
 import { Row } from '@kerfjs/ui/row';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
-import { Ban, CircleHelp, Flag, FlagOff, Pencil, RotateCcw, TriangleAlert } from 'lucide';
+import { Ban, CircleHelp, CloudAlert, Flag, FlagOff, Pencil, RotateCcw, TriangleAlert } from 'lucide';
 
 import type { MilestoneListing, MilestoneSummary } from '../api';
 import { contextMenuAnchor } from '../context-menu-position';
@@ -25,6 +25,7 @@ import {
   splitMilestones,
   uniqueSignalTickets,
 } from '../milestone-display';
+import { registrySyncNeedsAttention, registrySyncSentence } from '../registry-sync-display';
 
 export type MilestoneContext = { id: string; x: number; y: number };
 
@@ -133,7 +134,8 @@ export function MilestoneList({
   contextMenu,
 }: MilestoneListProps) {
   const { open, closed } = splitMilestones(listing?.milestones ?? []),
-    menuItem = contextMenu && listing?.milestones.find(({ id }) => id === contextMenu.id);
+    menuItem = contextMenu && listing?.milestones.find(({ id }) => id === contextMenu.id),
+    publication = listing?.registrySync;
   return (
     <section class="milestone-list" aria-label="Milestones">
       <List gap="m">
@@ -151,6 +153,22 @@ export function MilestoneList({
         )}
         {Boolean(operationError) && (
           <StateBanner title="Milestone Change Failed" detail={operationError} tone="danger" />
+        )}
+        {registrySyncNeedsAttention(publication) && (
+          <StateBanner
+            title="Milestone Publication Needs Attention"
+            copyLayout="stacked"
+            detail={[
+              registrySyncSentence(publication.detail),
+              'Local milestone changes become visible to other clones after publishing.',
+              publication.state === 'failed' ? 'Hot Sheet retries on its next sync.' : undefined,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            tone="warning"
+            icon={<LucideIcon icon={CloudAlert} name="cloud-alert" />}
+            rootAttributes={{ 'data-milestone-registry-sync': publication.state }}
+          />
         )}
         {!listing && !error && <StateBanner title="Loading Milestones…" tone="neutral" />}
         {listing && open.length === 0 && <EmptyState title="No Open Milestones" />}

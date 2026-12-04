@@ -23,6 +23,7 @@ import type { LocalTicketChangeAcknowledgements } from '../local-ticket-changes'
 import { parsePermissionResolution } from '../permission-notifications';
 import {
   containsGroupRegistrySyncChange,
+  containsMilestoneRegistrySyncChange,
   containsMilestonesChange,
   containsOrchestrationChange,
   containsRepositoryChange,
@@ -615,8 +616,11 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void loadTicketStoreSync(current);
             if (orchestrationChanged && containsOrchestrationChange(response, current.id))
               orchestrationChanged(current);
-            if (!response.overflow && milestonesChanged && containsMilestonesChange(response, current.id))
-              milestonesChanged(current);
+            if (!response.overflow) {
+              if (milestonesChanged && containsMilestonesChange(response, current.id)) milestonesChanged(current);
+              else if (containsMilestoneRegistrySyncChange(response, current.id))
+                dependencies.refreshMilestoneRegistry?.(current);
+            }
             // The group registry's publication state changed, for example the server's
             // background commit or a sync pass failed or recovered: reread the group list and
             // its registry status so the banner follows without polling (HS2-1CWD0H). A rename,

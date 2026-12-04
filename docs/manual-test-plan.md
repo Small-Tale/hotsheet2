@@ -2190,6 +2190,10 @@ and move them to another open milestone. Delete after confirmation and check tha
 With the Milestones view open, change a member and rename the milestone through the CLI. Check
 that the roll-up and title update through the existing change stream.
 
+On a disposable Git checkout, have a hook refuse publishing a milestone. Check that the warning
+appears above the Milestones list at wide, medium, and phone widths. Clear the refusal and verify
+the warning disappears when publication recovers.
+
 ### Ticket milestone assignment and due dates (HS2-Y9V4NB)
 
 Open a linked ticket's Timeline and check the milestone title, date, progress, and effective

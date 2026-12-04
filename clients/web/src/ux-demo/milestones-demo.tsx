@@ -167,19 +167,37 @@ function reset() {
 function MilestoneWorkspaceDemo() {
   const active = workspace.selectedMilestone(project.id);
   return (
-    <CatalogExample label="Milestone Workspace" viewport={{ width: 'full' }}>
-      <List gap="m">
+    <>
+      <CatalogExample label="Milestone Workspace" viewport={{ width: 'full' }}>
+        <List gap="m">
+          <MilestoneList
+            listing={listing.value}
+            selectedId={active?.id}
+            closedExpanded={workspace.closedExpanded.value}
+            contextMenu={workspace.contextMenu.value}
+          />
+          {active && <SidebarPane side="right" parts={milestoneInspectorPanel(active)} />}
+          <MilestoneDialog state={workspace.dialog.value} milestones={listing.value.milestones} />
+          <DemoEvent>{event.value}</DemoEvent>
+        </List>
+      </CatalogExample>
+      <CatalogExample label="Publication Failure" viewport={{ width: 'full' }}>
         <MilestoneList
-          listing={listing.value}
-          selectedId={active?.id}
-          closedExpanded={workspace.closedExpanded.value}
-          contextMenu={workspace.contextMenu.value}
+          closedExpanded={false}
+          listing={{
+            registry: true,
+            time_zone: 'UTC',
+            milestones: [],
+            registrySync: {
+              state: 'failed',
+              detail: 'the synthetic upstream refused the registry',
+              committed: true,
+              at: '',
+            },
+          }}
         />
-        {active && <SidebarPane side="right" parts={milestoneInspectorPanel(active)} />}
-        <MilestoneDialog state={workspace.dialog.value} milestones={listing.value.milestones} />
-        <DemoEvent>{event.value}</DemoEvent>
-      </List>
-    </CatalogExample>
+      </CatalogExample>
+    </>
   );
 }
 

@@ -616,8 +616,8 @@ export const GROUP_REGISTRY_SYNC_STATES = [
 ] as const;
 export type GroupRegistrySyncState = (typeof GROUP_REGISTRY_SYNC_STATES)[number];
 
-/** The group registry's last publication attempt (HS2-9EGWC4, HS2-VFYSQK). */
-export interface GroupRegistrySync {
+/** The last Git publication attempt for a project registry. */
+export interface RegistrySyncStatus {
   state: GroupRegistrySyncState;
   /** One line for people: what happened or what is needed. */
   detail: string;
@@ -627,6 +627,8 @@ export interface GroupRegistrySync {
   at: string;
 }
 
+export type GroupRegistrySync = RegistrySyncStatus;
+
 /** The group list: whether names come from a registry, the groups, and the registry's publication status. */
 export interface CheckoutGroupList {
   registry: boolean;
@@ -635,8 +637,8 @@ export interface CheckoutGroupList {
   registrySync?: GroupRegistrySync;
 }
 
-function parseGroupRegistrySync(value: unknown): GroupRegistrySync {
-  const sync = record(value, 'group list');
+function parseRegistrySync(value: unknown, what: string): RegistrySyncStatus {
+  const sync = record(value, what);
   if (
     typeof sync.state !== 'string' ||
     !(GROUP_REGISTRY_SYNC_STATES as readonly string[]).includes(sync.state) ||
@@ -644,7 +646,7 @@ function parseGroupRegistrySync(value: unknown): GroupRegistrySync {
     (sync.committed !== undefined && typeof sync.committed !== 'boolean') ||
     (sync.at !== undefined && typeof sync.at !== 'string')
   )
-    invalid('group list');
+    invalid(what);
   return {
     state: sync.state as GroupRegistrySyncState,
     detail: sync.detail,
@@ -665,7 +667,7 @@ export const parseGroupList: ResponseParser<CheckoutGroupList> = (value) => {
   const registrySync =
     body.registry_sync === undefined || body.registry_sync === null
       ? undefined
-      : parseGroupRegistrySync(body.registry_sync);
+      : parseRegistrySync(body.registry_sync, 'group list');
   const groups = (body.groups as unknown[]).map((entry): CheckoutGroupSummary => {
     const group = record(entry, 'group list');
     if (typeof group.name !== 'string' || typeof group.count !== 'number') invalid('group list');
@@ -1860,11 +1862,18 @@ const milestoneSummary = shape<MilestoneSummary>(
     conflict: shape('milestone conflict', { file: isString, detail: isString }).check,
   },
 );
-export const parseMilestoneListing = shape<MilestoneListing>('milestone listing', {
+const milestoneListing = shape<MilestoneListing>('milestone listing', {
   registry: isBoolean,
   time_zone: isString,
   milestones: listOf(milestoneSummary.check),
 });
+export const parseMilestoneListing: ResponseParser<MilestoneListing> = (value) => {
+  const parsed = milestoneListing(value);
+  const body = record(value, 'milestone listing');
+  return body.registry_sync === undefined || body.registry_sync === null
+    ? parsed
+    : { ...parsed, registrySync: parseRegistrySync(body.registry_sync, 'milestone listing') };
+};
 export const parseMilestoneWrite = shape<MilestoneWrite>('milestone write', {
   milestone: milestoneSummary.check,
   changed: isBoolean,

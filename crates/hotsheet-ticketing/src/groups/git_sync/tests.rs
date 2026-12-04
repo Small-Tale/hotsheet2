@@ -993,3 +993,44 @@ fn hs2_9pyncn_background_bursts_coalesce_per_registry() {
         RegistrySyncState::Synced
     );
 }
+
+#[test]
+fn hs2_bxkwb4_milestone_publication_observes_only_its_own_state_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join(".hotsheet2")).unwrap();
+    let heard: Arc<Mutex<Vec<Option<RegistrySyncState>>>> = Arc::default();
+    let listener = {
+        let heard = Arc::clone(&heard);
+        let working_root = root.to_path_buf();
+        on_registry_status_change(RegistryKind::Milestones, move |changed, state| {
+            if changed == working_root {
+                heard.lock().unwrap().push(state);
+            }
+        })
+    };
+    let record = |kind, state| {
+        record_status(
+            kind,
+            root,
+            &mut RegistrySyncStatus::new(state, "synthetic outcome"),
+        );
+    };
+    record(RegistryKind::Groups, RegistrySyncState::Failed);
+    record(RegistryKind::Milestones, RegistrySyncState::Failed);
+    record(RegistryKind::Milestones, RegistrySyncState::Failed);
+    record(RegistryKind::Milestones, RegistrySyncState::Synced);
+    record(RegistryKind::Milestones, RegistrySyncState::Untracked);
+    record(RegistryKind::Milestones, RegistrySyncState::Untracked);
+    drop(listener);
+    record(RegistryKind::Milestones, RegistrySyncState::Failed);
+
+    assert_eq!(
+        *heard.lock().unwrap(),
+        [
+            Some(RegistrySyncState::Failed),
+            Some(RegistrySyncState::Synced),
+            None
+        ]
+    );
+}

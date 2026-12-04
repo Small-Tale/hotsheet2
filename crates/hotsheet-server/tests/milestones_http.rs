@@ -366,3 +366,71 @@ async fn hs2_9pyncn_the_sync_loop_commits_a_milestone_change_a_busy_state_left_b
     let listed = ok(&p.router, "GET", &p.base, None).await;
     assert_eq!(listed["registry_sync"]["state"], "synced", "{listed}");
 }
+
+/// Only publication state changes emit the checkout event. A retry of the same rejection
+/// stays quiet, and a sync pass can recover without a new milestone edit (HS2-BXKWB4).
+#[cfg(unix)]
+#[tokio::test]
+async fn hs2_bxkwb4_milestone_publication_changes_are_replayable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = project();
+    let hooks = project.root.join(".git").join("milestone-test-hooks");
+    std::fs::create_dir(&hooks).unwrap();
+    run_git(
+        &project.root,
+        &["config", "core.hooksPath", hooks.to_str().unwrap()],
+    );
+    let hook = hooks.join("pre-push");
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let observer = project.state.watch_milestone_registry_sync();
+    let (_, cursor) = project.changed_events(0).await;
+
+    async fn publication_events(project: &Project, cursor: u64) -> (Vec<String>, u64) {
+        let polled = ok(
+            &project.router,
+            "GET",
+            &format!("/ws/poll?since={cursor}&timeout_ms=0"),
+            None,
+        )
+        .await;
+        let events = polled["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["kind"] == "milestone_registry_sync")
+            .map(|event| {
+                assert_eq!(event["store"], project.checkout_id(), "{event}");
+                assert_eq!(event["id"], project.checkout_id(), "{event}");
+                assert!(event["message"].is_null(), "{event}");
+                event["slug"].as_str().unwrap().to_owned()
+            })
+            .collect();
+        (events, polled["cursor"].as_u64().unwrap())
+    }
+
+    ok(
+        &project.router,
+        "POST",
+        &project.base,
+        Some(json!({"title": "Public Beta"})),
+    )
+    .await;
+    let (events, cursor) = publication_events(&project, cursor).await;
+    assert_eq!(events, ["failed"]);
+
+    hotsheet_server::sync_loop::sync_group_registries(&project.state);
+    let (events, cursor) = publication_events(&project, cursor).await;
+    assert!(events.is_empty(), "{events:?}");
+
+    std::fs::remove_file(hook).unwrap();
+    hotsheet_server::sync_loop::sync_group_registries(&project.state);
+    hotsheet_server::sync_loop::sync_group_registries(&project.state);
+    let (events, _) = publication_events(&project, cursor).await;
+    assert_eq!(events, ["synced"]);
+
+    let listed = ok(&project.router, "GET", &project.base, None).await;
+    assert_eq!(listed["registry_sync"]["state"], "synced", "{listed}");
+    drop(observer);
+}

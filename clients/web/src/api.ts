@@ -155,6 +155,7 @@ import {
   parseTrashPurgePreview,
   parseTrashSettings,
   parseTtsVoices,
+  type RegistrySyncStatus,
   type ResponseParser,
 } from './server-response-parsers';
 import { parseStandbySettings, type StandbySettingsView } from './standby';
@@ -1853,6 +1854,7 @@ export interface MilestoneSummary extends MilestoneSearchSummary {
 
 export interface MilestoneListing extends MilestoneSearchListing {
   milestones: MilestoneSummary[];
+  registrySync?: RegistrySyncStatus;
 }
 
 export interface MilestoneWrite {

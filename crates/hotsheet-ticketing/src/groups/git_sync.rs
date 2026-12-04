@@ -28,7 +28,7 @@
 //! [`on_status_change`] tells a process when a recorded state changes, so the server can
 //! announce it to open clients (HS2-1CWD0H).
 //!
-//! The milestone registry (HS2-9PYNCN, docs/38 §38.2) shares this machinery unchanged: each
+//! The milestone registry (HS2-9PYNCN, docs/38 §38.2) shares this machinery: each
 //! step takes a [`RegistryKind`] naming the registry's directory, status file, and wording.
 //! Group and milestone commits both count as registry-only commits for the push check, so
 //! publishing one never waits behind the other. Only the group registry keeps a remote overlay.
@@ -236,10 +236,8 @@ fn record_status(kind: RegistryKind, checkout_root: &Path, status: &mut Registry
         }
         Some(status.state)
     };
-    // The listeners announce `group_registry_sync`; a milestone status has no event of its
-    // own yet (HS2-9PYNCN follow-up) and is read with the milestone list.
-    if before != after && kind == RegistryKind::Groups {
-        notify_status_change(checkout_root, after);
+    if before != after {
+        notify_status_change(kind, checkout_root, after);
     }
 }
 
@@ -252,7 +250,13 @@ static RECORDING: Mutex<()> = Mutex::new(());
 /// is no status to show) whenever a recorded publication state changes.
 type StatusListenerFn = dyn Fn(&Path, Option<RegistrySyncState>) + Send + Sync;
 
-static LISTENERS: Mutex<Vec<(u64, Arc<StatusListenerFn>)>> = Mutex::new(Vec::new());
+struct RegisteredStatusListener {
+    id: u64,
+    kind: RegistryKind,
+    notify: Arc<StatusListenerFn>,
+}
+
+static LISTENERS: Mutex<Vec<RegisteredStatusListener>> = Mutex::new(Vec::new());
 static NEXT_LISTENER: AtomicU64 = AtomicU64::new(0);
 
 /// A registered status-change listener; dropping it unregisters the listener.
@@ -264,31 +268,47 @@ impl Drop for StatusListener {
         LISTENERS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(id, _)| *id != self.0);
+            .retain(|listener| listener.id != self.0);
     }
 }
 
-/// Call `listener` whenever a registry's recorded publication state changes in this
-/// process: after a write's commit (in the background committer or inline) or a sync pass.
-/// A repeat of the same state never calls it. It runs on the thread that recorded the
-/// status, so it must be quick and must not wait on registry work.
+/// Listen for ticket group publication state changes in this process (HS2-1CWD0H).
 pub fn on_status_change(
+    listener: impl Fn(&Path, Option<RegistrySyncState>) + Send + Sync + 'static,
+) -> StatusListener {
+    on_registry_status_change(RegistryKind::Groups, listener)
+}
+
+/// Listen for one registry's recorded publication state changes in this process (HS2-BXKWB4).
+/// Repeated states emit nothing. Callbacks run on the recording thread and must not wait on
+/// registry work.
+pub fn on_registry_status_change(
+    kind: RegistryKind,
     listener: impl Fn(&Path, Option<RegistrySyncState>) + Send + Sync + 'static,
 ) -> StatusListener {
     let id = NEXT_LISTENER.fetch_add(1, Ordering::Relaxed);
     LISTENERS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push((id, Arc::new(listener)));
+        .push(RegisteredStatusListener {
+            id,
+            kind,
+            notify: Arc::new(listener),
+        });
     StatusListener(id)
 }
 
-fn notify_status_change(checkout_root: &Path, state: Option<RegistrySyncState>) {
+fn notify_status_change(
+    kind: RegistryKind,
+    checkout_root: &Path,
+    state: Option<RegistrySyncState>,
+) {
     let listeners: Vec<Arc<StatusListenerFn>> = LISTENERS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
-        .map(|(_, listener)| Arc::clone(listener))
+        .filter(|listener| listener.kind == kind)
+        .map(|listener| Arc::clone(&listener.notify))
         .collect();
     for listener in listeners {
         listener(checkout_root, state);

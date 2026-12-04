@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PollResponse } from './api';
 import {
   containsGroupRegistrySyncChange,
+  containsMilestoneRegistrySyncChange,
   containsMilestonesChange,
   containsRepositoryChange,
   containsRepositorySizeChange,
@@ -90,6 +91,19 @@ describe('project change long polling', () => {
     expect(containsTicketStoreSyncChange(changed, 'checkout-one')).toBe(false);
     expect(containsGroupRegistrySyncChange(response(6, 'ticket_store_sync'), '01')).toBe(false);
     expect(containsTicketChange(changed)).toBe(false);
+  });
+
+  it('scopes milestone publication changes without invalidating ticket or group reads (HS2-BXKWB4)', () => {
+    const changed = response(6, 'milestone_registry_sync');
+    changed.events[0].id = 'checkout-one';
+    expect(containsMilestoneRegistrySyncChange(changed, 'checkout-one')).toBe(true);
+    expect(containsMilestoneRegistrySyncChange(changed, 'checkout-two')).toBe(false);
+    const remote = (checkoutId: string) => remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', checkoutId);
+    expect(containsMilestoneRegistrySyncChange(changed, remote('checkout-one'))).toBe(true);
+    expect(containsMilestoneRegistrySyncChange(changed, remote('checkout-two'))).toBe(false);
+    expect(containsGroupRegistrySyncChange(changed, 'checkout-one')).toBe(false);
+    expect(containsTicketChange(changed)).toBe(false);
+    expect(containsMilestoneRegistrySyncChange(response(7, 'milestones_changed'), '01')).toBe(false);
   });
 
   it('rereads groups when the registry entries change, scoped to their checkout (HS2-70JS8B)', () => {

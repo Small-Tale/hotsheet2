@@ -9,6 +9,7 @@ use hotsheet_index::{Index, IndexError, hash_bytes};
 use hotsheet_model::{Ticket, Ulid, parse_file, to_file_string};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::FsStore;
+use hotsheet_ticketing::groups::git_sync::{self, RegistryKind, RegistrySyncState};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path as FsPath;
@@ -421,8 +422,21 @@ impl AppState {
     pub fn announce_group_registry_sync(
         &self,
         checkout_root: &FsPath,
-        state: Option<hotsheet_ticketing::groups::git_sync::RegistrySyncState>,
+        state: Option<RegistrySyncState>,
     ) {
+        self.announce_registry_sync(RegistryKind::Groups, checkout_root, state);
+    }
+
+    fn announce_registry_sync(
+        &self,
+        registry: RegistryKind,
+        checkout_root: &FsPath,
+        state: Option<RegistrySyncState>,
+    ) {
+        let kind = match registry {
+            RegistryKind::Groups => "group_registry_sync",
+            RegistryKind::Milestones => "milestone_registry_sync",
+        };
         let Ok(checkouts) = self.checkout_registry.list() else {
             return;
         };
@@ -435,7 +449,7 @@ impl AppState {
                 live: None,
                 cursor: None,
                 store: checkout.id.clone(),
-                kind: "group_registry_sync".into(),
+                kind: kind.into(),
                 id: checkout.id,
                 slug: slug.into(),
                 message: None,
@@ -505,12 +519,19 @@ impl AppState {
     /// ([`Self::announce_group_registry_sync`]) until the returned guard drops (HS2-1CWD0H).
     /// The server holds it for its run; the changes come from the background committer about
     /// 400 ms after a group write, from an inline publish, and from sync-loop passes.
-    pub fn watch_group_registry_sync(
-        &self,
-    ) -> hotsheet_ticketing::groups::git_sync::StatusListener {
+    pub fn watch_group_registry_sync(&self) -> git_sync::StatusListener {
         let state = self.clone();
-        hotsheet_ticketing::groups::git_sync::on_status_change(move |root, sync| {
+        git_sync::on_status_change(move |root, sync| {
             state.announce_group_registry_sync(root, sync);
+        })
+    }
+
+    /// Keep a replayable milestone-publication listener during the server run (HS2-BXKWB4).
+    /// The event carries the checkout and publication state so the listing can be read again.
+    pub fn watch_milestone_registry_sync(&self) -> git_sync::StatusListener {
+        let state = self.clone();
+        git_sync::on_registry_status_change(RegistryKind::Milestones, move |root, sync| {
+            state.announce_registry_sync(RegistryKind::Milestones, root, sync);
         })
     }
 

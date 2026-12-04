@@ -101,8 +101,11 @@ machine-local status file (`.hotsheet2/milestones-sync.json` for milestones), re
 registry-only together, so neither blocks the other's push. The server's sync pass commits and
 pushes the milestone registry after the group pass fetched. The group registry's remote
 overlay has no milestone counterpart: a pulled milestone file is read when the user's pull
-brings it, and the checkout watcher announces it. A milestone publication state change has no
-change event of its own yet (HS2-BXKWB4).
+brings it, and the checkout watcher announces it. When a recorded publication state changes,
+the server emits one replayable `milestone_registry_sync` event (HS2-BXKWB4). The event uses
+the checkout id as `store` and `id`, and the new state or `none` as `slug`.
+The Milestones view rereads its listing on that event and warns while publication is blocked
+or failed. The warning clears when the source reports another state.
 
 Registry writes are committed and pushed by Hot Sheet the same way as the group registry
 (docs/35 §35.7), sharing its machinery:

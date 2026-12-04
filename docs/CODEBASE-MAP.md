@@ -1829,7 +1829,9 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   `milestones/git_tests.rs` (publication, two clones). It publishes through
   `groups/git_sync.rs`, whose `RegistryKind` (groups, milestones) names each registry's
   directory, status file (`.hotsheet2/milestones-sync.json`) and wording; only groups keep
-  a remote overlay, and status listeners fire for groups only (HS2-BXKWB4).
+  a remote overlay. Publication status listeners publish checkout-scoped events for both
+  registries. `milestone_registry_sync` refreshes the Milestones view's publication warning
+  (HS2-BXKWB4).
 - Milestones workspace (HS2-NSVKGE): `clients/web/src/features/milestone-registry.ts` refreshes
   checkout-scoped roll-ups, `features/milestone-workspace.ts` owns selection and management writes,
   and `components/milestone-{list,inspector,dialog}.tsx` render the shipped Workbench. The
