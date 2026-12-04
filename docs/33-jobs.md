@@ -435,6 +435,14 @@ Job kind and external system are `gitlab-ci`.
   `gitlab_token` as `GITLAB_TOKEN`, `glab` or `null`, never the token. The API root is
   `HOTSHEET_GITLAB_API_URL` (default `https://gitlab.com/api/v4`), HTTPS except
   loopback HTTP for tests.
+- **Unknown commits (HS2-9XRYV2).** A merge-base 400/404 is retried rather than
+  cached. If no pipeline covers the commit and that response still occurs at least
+  30 minutes after Job creation, the watch fails with gate `unknown` and summary
+  `<short sha> is not known to <repo> after 30 minutes`. The deadline survives
+  monitor restarts and unchanged pipeline responses. Empty lists, known older
+  commits, deferred lookups and transient failures do not establish an unknown
+  commit. Buildkite and CircleCI can observe the same response through their
+  repository host, but their equivalent deadline is tracked in HS2-QYPNPD.
 
 ## 33.11a Buildkite and CircleCI watches as shipped (HS2-17HVNP)
 

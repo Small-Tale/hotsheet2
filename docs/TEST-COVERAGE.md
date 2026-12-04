@@ -161,6 +161,12 @@ release and immediate resume across stop and start, and the read commands. The
 process tests passed 20 consecutive runs with retries disabled. Fixtures use
 synthetic data only.
 
+HS2-9XRYV2: `hotsheet-jobs/tests/gitlab.rs` drives the real monitor and store with
+synthetic GitLab responses: merge-base 400/404 expires at 30 minutes despite an
+unchanged pipeline list; restart preserves the deadline; terminal Jobs stop
+polling; ancestry can recover before the deadline; empty lists, known older
+commits and transient failures remain pending. No live GitLab request is made.
+
 HS2-GCHX8V: `hotsheet-jobs` unit tests compare the transition function with the
 `docs/33-jobs.md` §33.2 table for every source, target, and producer family, and
 cover step validation and weighted rollup, parent-linked step cycles, feed cursor

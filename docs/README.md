@@ -273,6 +273,8 @@ scrolling Job details (HS2-4VK4BN), plus one named Workers System column per mou
 Owned test-runner kinds, bounded nextest/Vitest/Playwright progress and explicit
 check.sh Job plan/ETA reporting are implemented (HS2-YD292M). Project-command
 integration, ticket result summaries and notifications remain follow-ups.
+GitLab unknown-commit watches stop after 30 minutes (HS2-9XRYV2); the equivalent
+Buildkite/CircleCI repository-host deadline remains HS2-QYPNPD.
 
 **Development strategies:** [34-development-strategies.md](34-development-strategies.md)
 defines the versioned shared project policy and the Ticket Assured, Steady Main,
