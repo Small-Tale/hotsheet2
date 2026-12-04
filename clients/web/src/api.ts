@@ -89,6 +89,7 @@ import {
   parseLiveStoreState,
   parseLiveTokenTotal,
   parseMessageConnectionReceipt,
+  parseMilestoneSearchListing,
   parseNoteDoctorReport,
   parseNotificationChannel,
   parseNotificationChannelRemoval,
@@ -877,6 +878,10 @@ export interface TicketRow {
   blocked_reason?: string;
   /** The ticket's group name (HS2-PDSHNN); absent or null when ungrouped. */
   group?: string | null;
+  /** The ticket's milestone id (HS2-A820C1); absent when unlinked. */
+  milestone?: string;
+  /** The ticket's own `YYYY-MM-DD` due date (HS2-A820C1); absent when unset. */
+  due_on?: string;
   claimed_by?: string;
   claim_lease_expires_at?: string;
   /** The live claim holder's estimated completion time (HS2-DQQ0AX). */
@@ -942,6 +947,12 @@ export interface CheckoutTicketQuery {
   is?: string;
   /** A category id, from a `type:` search term (HS2-Q5RDD1). */
   category?: string;
+  /** A milestone id or title, from a `milestone:` search term (HS2-SV5CM3). */
+  milestone?: string;
+  /** Only tickets with (`true`) or without (`false`) a milestone (HS2-SV5CM3). */
+  has_milestone?: boolean;
+  /** Only tickets whose effective due date is on or before this `YYYY-MM-DD` date (HS2-SV5CM3). */
+  due_before?: string;
   /** A Boolean search the server evaluates in every source (HS2-27QCGC). */
   expr?: string;
   blocked?: boolean;
@@ -1773,6 +1784,23 @@ export interface TimeZoneSettings {
   time_zone: string;
   invalid_value?: unknown;
   diagnostic?: string;
+}
+/**
+ * One milestone of `GET /checkouts/{c}/milestones` (HS2-9PYNCN, docs/38 §38.2) as ticket search reads it
+ * (HS2-SV5CM3): its id, title, date and state. `named` is false for a placeholder title.
+ */
+export interface MilestoneSearchSummary {
+  id: string;
+  title: string;
+  due_on?: string;
+  state: 'open' | 'closed' | 'conflicted' | 'unknown';
+  named: boolean;
+}
+/** The checkout's milestones and the project time zone their due dates use (docs/38 §38.3). */
+export interface MilestoneSearchListing {
+  registry: boolean;
+  time_zone: string;
+  milestones: MilestoneSearchSummary[];
 }
 /** A core settings layer (HS2-Y3D3SW): every project on this machine, committed with the project, or this checkout only. */
 export type SettingScope = 'global' | 'shared' | 'local';
@@ -3742,6 +3770,9 @@ export class Api {
       `/checkouts/${encodeURIComponent(checkoutId)}/settings/${encodeURIComponent(key)}?scope=${scope}`,
       { method: 'DELETE' },
     );
+  /** The checkout's milestones, closed ones included, for `milestone:` and `due:` search (HS2-SV5CM3). */
+  milestoneSearchListing = (checkoutId: string) =>
+    this.parsed(parseMilestoneSearchListing, `/checkouts/${encodeURIComponent(checkoutId)}/milestones?all=true`);
   timeZoneSettings = (checkoutId: string) =>
     this.parsed(parseTimeZoneSettings, `/checkouts/${encodeURIComponent(checkoutId)}/time-zone-settings`);
   saveTimeZoneSettings = (checkoutId: string, timeZone: string) =>

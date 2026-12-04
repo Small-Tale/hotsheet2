@@ -292,3 +292,60 @@ describe('HS2-2GCMY1 one is: vocabulary', () => {
     expect([...list.matchAll(/"([^"]+)"/g)].map((match) => match[1])).toEqual([...SEARCH_LIFECYCLES]);
   });
 });
+
+describe('milestone and due search terms (HS2-SV5CM3)', () => {
+  it('parses milestone:, has:milestone, due: and is:overdue chips', () => {
+    expect(tokenFromRaw('milestone:"1.0  Stable"')).toMatchObject({
+      kind: 'milestone',
+      value: '1.0  Stable',
+      raw: 'milestone:"1.0  Stable"',
+    });
+    expect(tokenFromRaw('MILESTONE:01M8Z61P9Y')).toMatchObject({ kind: 'milestone', value: '01M8Z61P9Y' });
+    expect(tokenFromRaw('milestone:""')).toBeUndefined();
+    expect(tokenFromRaw('has:milestone')).toMatchObject({ kind: 'has', value: 'milestone' });
+    expect(tokenFromRaw('IS:Overdue')).toMatchObject({ kind: 'overdue', raw: 'is:overdue' });
+    expect(tokenFromRaw('due:<=2026-12-01')).toMatchObject({
+      kind: 'due',
+      value: '<=2026-12-01',
+      bound: { op: '<=', date: '2026-12-01' },
+    });
+    expect(tokenFromRaw('due:>7D')).toMatchObject({ kind: 'due', value: '>7d', bound: { op: '>', days: 7 } });
+    // Like the server's `due_term`: a comparison is required and the date must be real.
+    expect(tokenFromRaw('due:2026-12-01')).toBeUndefined();
+    expect(tokenFromRaw('due:<=2026-02-30')).toBeUndefined();
+    expect(tokenFromRaw('due:<soon')).toBeUndefined();
+    expect(consumeSearchToken('login due:>=2026-12-01 ')).toMatchObject({
+      text: 'login',
+      token: { kind: 'due', value: '>=2026-12-01' },
+    });
+    expect(consumeSearchTokens('milestone:"1.0 Stable" is:overdue', true).tokens.map((token) => token.kind)).toEqual([
+      'milestone',
+      'overdue',
+    ]);
+  });
+
+  it('pushes milestone, has:milestone and inclusive due bounds to the index', () => {
+    const tokens = [
+      'milestone:beta',
+      'milestone:"1.0 Stable"',
+      'has:milestone',
+      'due:<2026-12-01',
+      'due:<=2026-12-05',
+    ].map((raw) => tokenFromRaw(raw)!);
+    expect(tokenQuery(tokens)).toEqual({
+      milestone: '1.0 Stable',
+      has_milestone: true,
+      // `<2026-12-01` is on or before the day before; the earliest bound applies.
+      due_before: '2026-11-30',
+    });
+    // Day counts and lower bounds need the local evaluator, so they send no index filter.
+    expect(tokenQuery(['due:<=7d', 'due:>2026-12-01', 'is:overdue'].map((raw) => tokenFromRaw(raw)!))).toEqual({});
+  });
+
+  it('keeps due: and is:overdue chips in the evaluated search text', () => {
+    const tokens = ['milestone:beta', 'due:<=7d', 'is:overdue'].map((raw) => tokenFromRaw(raw)!);
+    expect(effectiveSearch('login', tokens).text).toBe('login due:<=7d is:overdue');
+    expect(usesAdvancedSearchExpression('login due:<=7d')).toBe(true);
+    expect(toTokenSearchToken(tokens[0]).accessibleLabel).toBe('milestone beta');
+  });
+});

@@ -359,8 +359,8 @@ reopen return `{ milestone, changed, open_members }`. Delete and move-open retur
 `{ milestone, to?, updated, changed }`. `due_before` (and the CLI `--due-before`) is
 inclusive, like the other `*_before` list bounds. Roll-ups read members from the Git sources
 of the reading checkout (the server from its indexes, the CLI and the serverless MCP backend
-from the stores' files); external sources have no members until HS2-6BKPP6. Client search
-parity for the new terms is HS2-SV5CM3.
+from the stores' files); external sources have no members until HS2-6BKPP6. The web search
+field reads the new terms too (HS2-SV5CM3; see below).
 
 | Operation                     | CLI                                                                                        | MCP                                                         | HTTP                                                    |
 | ----------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------- |
@@ -386,6 +386,17 @@ parity for the new terms is HS2-SV5CM3.
 
 **Search** (saved views and the search field): `milestone:"Toolchain 2.0"` or
 `milestone:7K3M9P2QXA`, `has:milestone`, `due:<2026-12-01`, `due:<=7d`, `is:overdue`.
+In the web client (HS2-SV5CM3) each is a chip:
+
+- `milestone:` completes the checkout's named milestone titles from
+  `GET /checkouts/{ref}/milestones?all=true`.
+- A search without Boolean operators sends `milestone=`, `has_milestone=true` and, for
+  `due:<=date` or `due:<date` (the day before), the inclusive `due_before=`.
+- Day-count and lower `due:` bounds, `is:overdue`, and Boolean expressions the server refuses
+  are evaluated in the client over the candidate pages.
+- The client computes the effective due from the row's `due_on` and its open or conflicted
+  milestone's date. The deadline is the end of that day in the listing's `time_zone`. Without
+  the listing a title matches nothing and the zone is UTC, as on the server.
 
 **Index.** Two columns, `milestone_id` and the ticket's own `due_on` (schema 27); the index
 rebuilds on the schema bump (docs/03 §3.2). `Index::milestone_members` feeds the roll-up. The

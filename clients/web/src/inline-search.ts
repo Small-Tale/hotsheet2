@@ -1,6 +1,6 @@
 export type SearchDateField = 'created' | 'completed' | 'started' | 'verified' | 'archived' | 'updated';
 export type SearchDateDirection = 'before' | 'after';
-export type SearchPresence = 'attachment' | 'media-annotation' | 'commit' | 'group';
+export type SearchPresence = 'attachment' | 'media-annotation' | 'commit' | 'group' | 'milestone';
 /**
  * Every supported `is:` search value, the one source the chip tokenizer, the Boolean evaluator,
  * advanced-expression detection, and the syntax help derive from (HS2-2GCMY1). The server's
@@ -45,11 +45,21 @@ type InlineSearchTokenValue =
   | { kind: 'group'; value: string; raw: string; label: string }
   /** `type:bug` (alias `category:`, HS2-Q5RDD1): the ticket's category id. */
   | { kind: 'type'; value: string; raw: string; label: string }
+  /** `milestone:<id or "title">` (HS2-SV5CM3): a milestone id, or a named milestone's title. */
+  | { kind: 'milestone'; value: string; raw: string; label: string }
+  /** `due:<=2026-12-01`, `due:>7d` (HS2-SV5CM3): a bound on the effective due date; `value` is the bound. */
+  | { kind: 'due'; value: string; bound: SearchDueBound; raw: string; label: string }
+  /** `is:overdue` (HS2-SV5CM3): open work whose effective due date has passed in the project zone. */
+  | { kind: 'overdue'; value: 'overdue'; raw: string; label: string }
   | { kind: 'has'; value: SearchPresence; raw: string; label: string }
   | { kind: 'attachment'; value: string; raw: string; label: string }
   | { kind: 'is'; value: SearchLifecycle; raw: string; label: string }
   | { kind: 'date'; value: string; field: SearchDateField; direction: SearchDateDirection; raw: string; label: string };
 export type InlineSearchToken = InlineSearchTokenValue & { offset?: number };
+/** A `due:` comparison, as `saved_views.rs` `due_term` reads it (HS2-A820C1). */
+export type SearchDueOp = '<' | '<=' | '>' | '>=';
+/** A `due:` bound: a calendar date, or a number of days from now compared by deadline instant. */
+export type SearchDueBound = { op: SearchDueOp; date: string } | { op: SearchDueOp; days: number };
 export type InlineSearchPart = { kind: 'text'; value: string } | { kind: 'token'; token: InlineSearchToken };
 
 /** Kerf `SearchFieldToken` shape (kept structural to avoid a runtime import in the model). */
@@ -69,7 +79,7 @@ export function toTokenSearchToken(token: InlineSearchToken): TokenSearchTokenLi
     value: token.raw,
     label: token.label,
     offset: token.offset,
-    accessibleLabel: token.label.replace(/^(tag|group|type):/, '$1 '),
+    accessibleLabel: token.label.replace(/^(tag|group|type|milestone):/, '$1 '),
   };
 }
 
@@ -246,14 +256,60 @@ export function ticketTypeKey(value: string): string {
     .replace(/[\s-]+/gu, '_');
 }
 
+const DUE_COMPARISON = /^(<=|>=|<|>)\s*(\S+)$/;
+
+/** A `due:` bound (HS2-SV5CM3): `<`, `<=`, `>` or `>=`, then a real `YYYY-MM-DD` date or `Nd`. */
+export function parseDueBound(input: string): SearchDueBound | undefined {
+  const comparison = DUE_COMPARISON.exec(input.trim());
+  if (!comparison) return undefined;
+  const op = comparison[1] as SearchDueOp,
+    days = /^(\d+)d$/i.exec(comparison[2]);
+  if (days) return { op, days: Number(days[1]) };
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(comparison[2]);
+  if (!parts) return undefined;
+  const [year, month, day] = [Number(parts[1]), Number(parts[2]), Number(parts[3])],
+    date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined;
+  return { op, date: parts[0] };
+}
+
+/** The canonical text of a `due:` bound, the chip's value. */
+export function dueBoundText(bound: SearchDueBound): string {
+  return 'days' in bound ? `${bound.op}${bound.days}d` : `${bound.op}${bound.date}`;
+}
+
+/**
+ * The inclusive `due_before` date the index filters for a bound, when it can: `<=date` as is and
+ * `<date` as the day before. Day-count and lower bounds need the local evaluator.
+ */
+export function storeDueBefore(bound: SearchDueBound): string | undefined {
+  if ('days' in bound) return undefined;
+  if (bound.op === '<=') return bound.date;
+  if (bound.op !== '<') return undefined;
+  const date = new Date(`${bound.date}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
 export function tokenFromRaw(raw: string): InlineSearchToken | undefined {
   const source = raw.trim();
+  // HS2-SV5CM3: `is:overdue` reads due dates, not the lifecycle, so it is its own kind and the
+  // `is:` list keeps its parity with `lifecycle.rs`.
+  if (/^is:overdue$/i.test(source))
+    return { kind: 'overdue', value: 'overdue', raw: 'is:overdue', label: 'is:overdue' };
+  const due = source.match(/^due:(.+)$/i);
+  if (due) {
+    const bound = parseDueBound(unquote(due[1].trim()));
+    if (!bound) return undefined;
+    const value = dueBoundText(bound);
+    return { kind: 'due', value, bound, raw: `due:${value}`, label: `due:${value}` };
+  }
   const lifecycle = source.match(new RegExp(`^is:(${SEARCH_LIFECYCLE_PATTERN})$`, 'i'));
   if (lifecycle) {
     const value = lifecycle[1].toLowerCase() as SearchLifecycle;
     return { kind: 'is', value, raw: `is:${value}`, label: `is:${value}` };
   }
-  const presence = source.match(/^has:(attachment|media-annotation|commit|group)$/i);
+  const presence = source.match(/^has:(attachment|media-annotation|commit|group|milestone)$/i);
   if (presence) {
     const value = presence[1].toLowerCase() as SearchPresence;
     return { kind: 'has', value, raw: `has:${value}`, label: `has ${value.replace('-', ' ')}` };
@@ -273,6 +329,13 @@ export function tokenFromRaw(raw: string): InlineSearchToken | undefined {
   if (type) {
     const value = ticketTypeKey(unquote(type[1]));
     return value ? { kind: 'type', value, raw: `type:${value}`, label: `type:${value}` } : undefined;
+  }
+  const milestone = source.match(/^milestone:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
+  if (milestone) {
+    const value = unquote(milestone[1]).trim();
+    return value
+      ? { kind: 'milestone', value, raw: `milestone:${quoteIfNeeded(value)}`, label: `milestone:${value}` }
+      : undefined;
   }
   const attachment = source.match(/^attachment:("(?:\\.|[^"])*"|[^"\s]\S*)$/i);
   if (attachment) {
@@ -307,7 +370,7 @@ export function consumeSearchToken(input: string, force = false): { text: string
   const trimmed = input.trimEnd();
   const starts = [
     ...trimmed.matchAll(
-      /(?:^|\s)(is:|tag:|group:|type:|category:|has:|attachment:|(?:created|completed|started|verified|archived|updated)-(?:before|after):)/gi,
+      /(?:^|\s)(is:|tag:|group:|type:|category:|milestone:|due:|has:|attachment:|(?:created|completed|started|verified|archived|updated)-(?:before|after):)/gi,
     ),
   ];
   const start = starts.at(-1)?.index;
@@ -324,7 +387,7 @@ export function consumeSearchTokens(
   force = false,
 ): { text: string; tokens: InlineSearchToken[]; removed: ReadonlyArray<{ start: number; end: number }> } {
   const pattern =
-      /(?:^|[\s(])((?:is|tag|group|type|category|has|attachment):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*)|(?:created|completed|started|verified|archived|updated)-(?:before|after):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*(?:\s+ago)?))(?=$|[\s)])/gi,
+      /(?:^|[\s(])((?:is|tag|group|type|category|milestone|due|has|attachment):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*)|(?:created|completed|started|verified|archived|updated)-(?:before|after):(?:"(?:\\.|[^"])*"|[^"\s()][^\s()]*(?:\s+ago)?))(?=$|[\s)])/gi,
     result: InlineSearchToken[] = [],
     removed: Array<{ start: number; end: number }> = [];
   let text = '',
@@ -406,7 +469,11 @@ export function effectiveSearch(input: string, tokens: readonly InlineSearchToke
         : [...tokens];
   const ordered = orderedSearchText(text, next, () => true),
     advanced = /(?:^|[\s(])(?:AND|OR|NOT)(?=$|[\s)])|[()]/i.test(ordered);
-  return { text: advanced ? ordered : orderedSearchText(text, next, (token) => token.kind === 'is'), tokens: next };
+  // `is:`, `due:` and `is:overdue` chips stay in the text: the store strips what its index
+  // evaluates (`storeSearchText`) and the rest reaches the local evaluator (HS2-SV5CM3).
+  const evaluated = (token: InlineSearchToken) =>
+    token.kind === 'is' || token.kind === 'due' || token.kind === 'overdue';
+  return { text: advanced ? ordered : orderedSearchText(text, next, evaluated), tokens: next };
 }
 
 export function tokenQuery(tokens: readonly InlineSearchToken[]) {
@@ -420,6 +487,18 @@ export function tokenQuery(tokens: readonly InlineSearchToken[]) {
     query.has_media_annotation = true;
   if (tokens.some((token) => token.kind === 'has' && token.value === 'commit')) query.has_commit = true;
   if (tokens.some((token) => token.kind === 'has' && token.value === 'group')) query.has_group = true;
+  if (tokens.some((token) => token.kind === 'has' && token.value === 'milestone')) query.has_milestone = true;
+  // HS2-SV5CM3: one milestone filter applies at a time, like `group:`; the last chip wins.
+  const milestone = [...tokens]
+    .reverse()
+    .find((token): token is Extract<InlineSearchToken, { kind: 'milestone' }> => token.kind === 'milestone');
+  if (milestone) query.milestone = milestone.value;
+  // The index takes an inclusive date bound; the earliest of several applies.
+  const dueBefore = tokens
+    .flatMap((token) => (token.kind === 'due' ? [storeDueBefore(token.bound)] : []))
+    .filter((date): date is string => date !== undefined)
+    .sort()[0];
+  if (dueBefore) query.due_before = dueBefore;
   const group = [...tokens]
     .reverse()
     .find((token): token is Extract<InlineSearchToken, { kind: 'group' }> => token.kind === 'group');

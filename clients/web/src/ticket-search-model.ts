@@ -53,6 +53,8 @@ export interface TicketSearchModelOptions {
   readonly groups?: () => readonly string[];
   /** Category ids a `type:` prefix completes; the built-in categories when omitted (HS2-Q5RDD1). */
   readonly types?: () => readonly string[];
+  /** Milestone titles a `milestone:` prefix completes (HS2-SV5CM3); none when omitted. */
+  readonly milestones?: () => readonly string[];
   readonly initial?: SearchFieldValue;
   /** Runs after Kerf's managed clear, for app state that belongs to the field (open help, errors). */
   readonly onClear?: () => void;
@@ -63,6 +65,7 @@ export function ticketSearchRules(
   tags: () => readonly string[],
   groups: () => readonly string[] = () => [],
   types: () => readonly string[] = defaultSearchTypes,
+  milestones: () => readonly string[] = () => [],
 ): SearchFieldRule[] {
   return [
     {
@@ -111,7 +114,28 @@ export function ticketSearchRules(
       },
     },
     { name: 'category', parse: parseAs('type', 'category'), label: (value) => `type:${value}` },
-    { name: 'is', parse: parseAs('is', 'is') },
+    // HS2-SV5CM3: `milestone:` completes the checkout's milestone titles and also takes an id.
+    {
+      name: 'milestone',
+      parse: parseAs('milestone', 'milestone'),
+      label: (value) => `milestone:${value}`,
+      suggest: (input) => {
+        const prefix = input.replace(/^"/, '').trim().toLowerCase();
+        return milestones()
+          .filter((title) => title.toLowerCase().startsWith(prefix))
+          .slice(0, TICKET_SEARCH_TAG_SUGGESTION_LIMIT)
+          .map((title) => ({ value: title, label: `milestone:${quoteTag(title)}` }));
+      },
+    },
+    { name: 'due', parse: parseAs('due', 'due'), label: (value) => `due:${value}` },
+    // `is:overdue` is its own token kind (HS2-SV5CM3) but shares the `is:` prefix.
+    {
+      name: 'is',
+      parse: (input) => {
+        const token = tokenFromRaw(`is:${input}`);
+        return token?.kind === 'is' || token?.kind === 'overdue' ? token.value : undefined;
+      },
+    },
     {
       name: 'has',
       parse: parseAs('has', 'has'),
@@ -136,10 +160,11 @@ export function createTicketSearchModel({
   tags,
   groups,
   types,
+  milestones,
   initial,
   onClear,
 }: TicketSearchModelOptions): SearchFieldModel {
-  const model = createSearchFieldModel({ rules: ticketSearchRules(tags, groups, types), initial });
+  const model = createSearchFieldModel({ rules: ticketSearchRules(tags, groups, types, milestones), initial });
   const normalized = (value: SearchFieldValue): SearchFieldValue => ({
     ...value,
     query: quoteRelativeDates(value.query),

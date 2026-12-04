@@ -536,6 +536,7 @@ test('offers tag completion, the date helper, and syntax help inside the saved-v
     'Tags',
     'Groups',
     'Types',
+    'Milestones',
     'Content',
     'Workflow',
     'Dates',

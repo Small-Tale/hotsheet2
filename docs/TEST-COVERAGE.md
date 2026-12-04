@@ -2352,6 +2352,14 @@ HS2-Q5RDD1 covers `type:` search:
 - HS2-APWTGW adds a second real-checkout test: `is:needs-review is:started group:orchestration tag:synthetic-search` sends one structured, uncursored Queue page whose answer is the single matching ticket, with Backlog and Archive counts empty and four decoys (each failing one predicate) absent from the list.
 - HS2-PGFFR4 adds unknown types: `saved_views.rs # hs2_pgffr4_unknown_types_match_nothing`, parser and evaluator cases, and the real-checkout spec searches `type:nosuch` (a chip, an indexed `category=nosuch` request, no rows) and `type:nosuch OR type:feature`.
 
+HS2-SV5CM3 covers client milestone and due search:
+
+- `milestone-due.test.ts` checks deadline instants in UTC, a negative and a half-hour zone, a daylight-saving day, an unknown zone and invalid dates.
+- `inline-search.test.ts` checks chip parsing, the `milestone`, `has_milestone` and `due_before` pushdown, and the evaluated text.
+- `advanced-search.test.ts` checks title and id matching, the effective due, `due:` dates and day counts, `is:overdue` and the store/local split.
+- `ticket-search-model.test.ts` checks title completion and the `due` and `is` rules. `saved-views.test.ts` checks a saved view's terms.
+- `tests/milestone-search.spec.ts` runs a real checkout with two milestones. It covers title completion, each term with its request shape, a Boolean fallback, and an `is:overdue` saved view, with wide, medium, phone and returned-wide captures.
+
 HS2-VGPV7R covers indexed `is:` search states:
 
 - `lifecycle.rs` unit tests check parsing, the 400 path for client-only states, and each state's definition.

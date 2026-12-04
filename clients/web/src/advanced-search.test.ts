@@ -4,13 +4,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   collectMatchingSearchPages,
+  effectiveDueOn,
   filterAdvancedSearchResults,
   matchesSearchExpression,
   needsLocalSearchEvaluation,
+  type SearchMilestoneContext,
   storeSearchText,
   structuredSearchTerms,
   usesAdvancedSearchExpression,
   usesBooleanSearchExpression,
+  usesMilestoneSearchContext,
 } from './advanced-search';
 import type { TicketRow } from './api';
 import { STORE_SEARCH_LIFECYCLES } from './inline-search';
@@ -277,5 +280,101 @@ describe('group search terms (HS2-44W3TP)', () => {
     expect(matchesSearchExpression(unknown, 'group:"Group 8B4N0R3SYB" AND is:started')).toBe(true);
     expect(matchesSearchExpression(unknown, 'group:"sprint one" AND is:started')).toBe(false);
     projectTicketGroups.value = {};
+  });
+});
+
+describe('milestone and due search evaluation (HS2-SV5CM3)', () => {
+  const context: SearchMilestoneContext = {
+    timeZone: 'America/Los_Angeles',
+    milestones: [
+      { id: '0000000001', title: '1.0  Stable', due_on: '2026-12-10', state: 'open', named: true },
+      { id: '0000000002', title: 'Shipped', due_on: '2026-11-01', state: 'closed', named: true },
+      { id: '0000000003', title: 'Milestone 0000000003', state: 'unknown', named: false },
+    ],
+  };
+  const now = Date.parse('2026-12-04T12:00:00Z');
+
+  it('matches milestone: by id or a named title, and has:milestone by presence', () => {
+    const linked = row('HS2-ONE', 'started', { milestone: '0000000001' }),
+      placeholder = row('HS2-TWO', 'started', { milestone: '0000000003' }),
+      bare = row('HS2-BARE');
+    expect(matchesSearchExpression(linked, 'milestone:"1.0 stable"', now, undefined, context)).toBe(true);
+    expect(matchesSearchExpression(linked, 'milestone:0000000001', now)).toBe(true);
+    // Without the listing a title matches nothing, as on the server.
+    expect(matchesSearchExpression(linked, 'milestone:"1.0 Stable"', now)).toBe(false);
+    // A placeholder title is not a name.
+    expect(matchesSearchExpression(placeholder, 'milestone:"Milestone 0000000003"', now, undefined, context)).toBe(
+      false,
+    );
+    expect(matchesSearchExpression(placeholder, 'has:milestone', now)).toBe(true);
+    expect(matchesSearchExpression(bare, 'has:milestone', now)).toBe(false);
+    expect(matchesSearchExpression(bare, 'NOT has:milestone OR milestone:nothing', now)).toBe(true);
+  });
+
+  it('reads the earlier of the own date and an open milestone date', () => {
+    expect(effectiveDueOn({ due_on: '2026-12-20', milestone: '0000000001' }, context)).toBe('2026-12-10');
+    expect(effectiveDueOn({ due_on: '2026-12-05', milestone: '0000000001' }, context)).toBe('2026-12-05');
+    // A closed milestone lends no date; an invalid own date is ignored.
+    expect(effectiveDueOn({ milestone: '0000000002' }, context)).toBeUndefined();
+    expect(effectiveDueOn({ due_on: '2026-13-01', milestone: '0000000001' }, context)).toBe('2026-12-10');
+    expect(effectiveDueOn({ milestone: '0000000001' })).toBeUndefined();
+  });
+
+  it('compares due: dates and day counts against the deadline in the project zone', () => {
+    const lent = row('HS2-LENT', 'started', { milestone: '0000000001' }),
+      own = row('HS2-OWN', 'started', { due_on: '2026-12-04' }),
+      none = row('HS2-NONE', 'started');
+    const match = (ticket: TicketRow, query: string) => matchesSearchExpression(ticket, query, now, undefined, context);
+    expect(match(lent, 'due:<=2026-12-10')).toBe(true);
+    expect(match(lent, 'due:<2026-12-10')).toBe(false);
+    expect(match(lent, 'due:>2026-12-09')).toBe(true);
+    expect(match(lent, 'due:>=2026-12-11')).toBe(false);
+    // Dec 4 ends at 08:00 UTC on Dec 5 in Los Angeles: within one day of noon UTC on Dec 4.
+    expect(match(own, 'due:<=1d')).toBe(true);
+    expect(match(own, 'due:<=0d')).toBe(false);
+    expect(match(lent, 'due:<=5d')).toBe(false);
+    expect(match(lent, 'due:>5d')).toBe(true);
+    expect(match(none, 'due:<=2026-12-31')).toBe(false);
+    expect(match(none, 'NOT due:<=2026-12-31')).toBe(true);
+  });
+
+  it('finds open work past its deadline with is:overdue', () => {
+    const late = row('HS2-LATE', 'started', { due_on: '2026-12-03' }),
+      today = row('HS2-TODAY', 'not_started', { due_on: '2026-12-04' }),
+      backlog = row('HS2-BACK', 'backlog', { due_on: '2026-11-01' }),
+      done = row('HS2-DONE', 'completed', { due_on: '2026-11-01' }),
+      closed = row('HS2-CLOSED', 'backlog', { due_on: '2026-11-01', close_reason: 'not_planned' });
+    const overdue = (ticket: TicketRow, at = now) =>
+      matchesSearchExpression(ticket, 'is:overdue', at, undefined, context);
+    // Dec 3 ends at 07:59:59.999 UTC on Dec 4 in Los Angeles.
+    expect(overdue(late)).toBe(true);
+    expect(overdue(late, Date.parse('2026-12-04T07:59:59Z'))).toBe(false);
+    expect(overdue(today)).toBe(false);
+    expect(overdue(backlog)).toBe(true);
+    expect(overdue(done)).toBe(false);
+    expect(overdue(closed)).toBe(false);
+  });
+
+  it('sends inclusive due bounds to the index and keeps the rest local', () => {
+    expect(storeSearchText('login due:<=2026-12-01')).toBe('login');
+    expect(storeSearchText('due:<2026-12-01 is:started')).toBe('');
+    expect(storeSearchText('login due:<=7d')).toBeUndefined();
+    expect(storeSearchText('due:>2026-12-01')).toBeUndefined();
+    expect(storeSearchText('login is:overdue')).toBeUndefined();
+    // A malformed bound is ordinary text.
+    expect(storeSearchText('due:soon')).toBe('due:soon');
+    expect(needsLocalSearchEvaluation('due:<=2026-12-01')).toBe(false);
+    expect(needsLocalSearchEvaluation('is:overdue')).toBe(true);
+    expect(usesMilestoneSearchContext('milestone:beta')).toBe(true);
+    expect(usesMilestoneSearchContext('is:overdue OR tag:x')).toBe(true);
+    expect(usesMilestoneSearchContext('has:milestone')).toBe(false);
+    // `has:milestone` reads the row, so Boolean evaluation needs no membership query for it.
+    expect(structuredSearchTerms('has:milestone OR has:attachment').map((term) => term.raw)).toEqual([
+      'has:attachment',
+    ]);
+    const rows = [row('HS2-A', 'started', { due_on: '2026-12-01' }), row('HS2-B', 'started')];
+    expect(filterAdvancedSearchResults(rows, 'is:overdue', undefined, context).map((each) => each.slug)).toEqual([
+      'HS2-A',
+    ]);
   });
 });

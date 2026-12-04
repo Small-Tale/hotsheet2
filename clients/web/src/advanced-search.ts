@@ -1,13 +1,17 @@
 import { isTicketActivelyWorkedOn } from './active-ticket-work';
-import type { TicketRow } from './api';
+import type { MilestoneSearchSummary, TicketRow } from './api';
 import {
   type InlineSearchToken,
+  parseDueBound,
   SEARCH_LIFECYCLE_PATTERN,
+  type SearchDueBound,
   type SearchLifecycle,
   STORE_SEARCH_LIFECYCLES,
+  storeDueBefore,
   ticketTypeKey,
   tokenFromRaw,
 } from './inline-search';
+import { dueDeadlineMs } from './milestone-due';
 import { ticketGroupMatchesSearch } from './ticket-group-state';
 import { ticketGroupValue } from './ticket-groups';
 
@@ -54,6 +58,59 @@ const lifecyclePredicates: Record<SearchLifecycle, (ticket: TicketRow, now: numb
   backlogged: hasStatus('backlog'),
   archived: hasStatus('archive'),
 };
+/**
+ * What `milestone:` titles, `due:` and `is:overdue` read beyond the row (HS2-SV5CM3): the checkout's
+ * milestones and the project time zone, from `GET /checkouts/{c}/milestones`. Without it a title
+ * matches nothing, only a ticket's own due date counts, and the zone is UTC, as on the server.
+ */
+export interface SearchMilestoneContext {
+  readonly milestones: readonly MilestoneSearchSummary[];
+  readonly timeZone: string;
+}
+const VALID_DUE = /^\d{4}-\d{2}-\d{2}$/;
+const validDue = (value: string | undefined) =>
+  value !== undefined && VALID_DUE.test(value) && dueDeadlineMs(value, 'UTC') !== undefined ? value : undefined;
+const milestoneTitleKey = (title: string) => title.trim().split(/\s+/u).join(' ').toLowerCase();
+/**
+ * The ticket's effective due date: the earlier of its own date and its milestone's while that milestone
+ * is open or conflicted (`milestone_rollup.rs` `effective_due_on`, docs/38 §38.3).
+ */
+export function effectiveDueOn(
+  ticket: Pick<TicketRow, 'due_on' | 'milestone'>,
+  context?: SearchMilestoneContext,
+): string | undefined {
+  const own = validDue(ticket.due_on),
+    milestone = ticket.milestone ? context?.milestones.find((each) => each.id === ticket.milestone) : undefined,
+    lent =
+      milestone && (milestone.state === 'open' || milestone.state === 'conflicted')
+        ? validDue(milestone.due_on)
+        : undefined;
+  return own && lent ? (own < lent ? own : lent) : (own ?? lent);
+}
+const compareDue = (op: SearchDueBound['op'], order: number) =>
+  op === '<' ? order < 0 : op === '<=' ? order <= 0 : op === '>' ? order > 0 : order >= 0;
+function dueMatches(ticket: TicketRow, bound: SearchDueBound, now: number, context?: SearchMilestoneContext) {
+  const due = effectiveDueOn(ticket, context);
+  if (!due) return false;
+  if (!('days' in bound)) return compareDue(bound.op, due < bound.date ? -1 : due > bound.date ? 1 : 0);
+  const deadline = dueDeadlineMs(due, context?.timeZone ?? 'UTC');
+  if (deadline === undefined) return false;
+  const limit = now + bound.days * 86_400_000;
+  return compareDue(bound.op, Math.sign(deadline - limit));
+}
+/** `is:overdue`: open work as the roll-up counts it, whose effective due deadline has passed. */
+function isOverdue(ticket: TicketRow, now: number, context?: SearchMilestoneContext) {
+  if (!['not_started', 'started', 'backlog'].includes(ticket.status ?? '') || ticket.close_reason) return false;
+  const due = effectiveDueOn(ticket, context),
+    deadline = due ? dueDeadlineMs(due, context?.timeZone ?? 'UTC') : undefined;
+  return deadline !== undefined && now > deadline;
+}
+function milestoneMatches(ticket: TicketRow, value: string, context?: SearchMilestoneContext) {
+  if (!ticket.milestone) return false;
+  if (ticket.milestone === value) return true;
+  const milestone = context?.milestones.find((each) => each.id === ticket.milestone);
+  return Boolean(milestone?.named && milestoneTitleKey(milestone.title) === milestoneTitleKey(value));
+}
 const lifecyclePattern = new RegExp(`^is:(${SEARCH_LIFECYCLE_PATTERN})$`, 'i'),
   advancedLifecyclePattern = new RegExp(`(?:^|\\s)is:(?:${SEARCH_LIFECYCLE_PATTERN})(?=$|\\s|\\))`, 'i');
 
@@ -182,7 +239,7 @@ function ticketContains(ticket: TicketRow, value: string) {
     ].some((field) => normalized(field).includes(needle))
   );
 }
-function matchesTerm(ticket: TicketRow, value: string, now: number) {
+function matchesTerm(ticket: TicketRow, value: string, now: number, context?: SearchMilestoneContext) {
   const tag = value.match(/^tag:("(?:\\.|[^"])*"|\S+)$/i);
   if (tag) {
     const raw = tag[1],
@@ -198,9 +255,14 @@ function matchesTerm(ticket: TicketRow, value: string, now: number) {
     return ticketGroupMatchesSearch(ticketGroupValue(ticket), name);
   }
   if (/^has:group$/i.test(value)) return ticketGroupValue(ticket) !== undefined;
+  const token = tokenFromRaw(value);
   // HS2-Q5RDD1: `type:` (alias `category:`) compares the row's category id.
-  const type = tokenFromRaw(value);
-  if (type?.kind === 'type') return ticketTypeKey(ticket.category ?? '') === type.value;
+  if (token?.kind === 'type') return ticketTypeKey(ticket.category ?? '') === token.value;
+  // HS2-SV5CM3: milestone and due terms read the row's milestone id and due dates.
+  if (token?.kind === 'milestone') return milestoneMatches(ticket, token.value, context);
+  if (token?.kind === 'has' && token.value === 'milestone') return Boolean(ticket.milestone);
+  if (token?.kind === 'due') return dueMatches(ticket, token.bound, now, context);
+  if (token?.kind === 'overdue') return isOverdue(ticket, now, context);
   if (!/^is:./i.test(value)) return ticketContains(ticket, value);
   const state = lifecyclePattern.exec(value)?.[1].toLowerCase() as SearchLifecycle | undefined;
   return state ? lifecyclePredicates[state](ticket, now) : false;
@@ -208,7 +270,7 @@ function matchesTerm(ticket: TicketRow, value: string, now: number) {
 type StructuredTerm = Extract<InlineSearchToken, { kind: 'has' | 'attachment' | 'date' | 'is' }>;
 function structuredTerm(value: string): StructuredTerm | undefined {
   const token = tokenFromRaw(value);
-  if (token?.kind === 'has' && token.value === 'group') return undefined;
+  if (token?.kind === 'has' && (token.value === 'group' || token.value === 'milestone')) return undefined;
   if (token?.kind === 'is' && token.value === 'waiting-on-you') return token;
   return token?.kind === 'has' || token?.kind === 'attachment' || token?.kind === 'date' ? token : undefined;
 }
@@ -234,33 +296,35 @@ function evaluateSearchExpression(
   expression: SearchExpression,
   now: number,
   resolve?: StructuredTermResolver,
+  context?: SearchMilestoneContext,
 ): boolean {
+  const evaluate = (node: SearchExpression) => evaluateSearchExpression(ticket, node, now, resolve, context);
   switch (expression.kind) {
     case 'term':
       if (resolve) {
         const term = structuredTerm(expression.value);
         if (term) return resolve(ticket, term);
       }
-      return matchesTerm(ticket, expression.value, now);
+      return matchesTerm(ticket, expression.value, now, context);
     case 'not':
-      return !evaluateSearchExpression(ticket, expression.value, now, resolve);
+      return !evaluate(expression.value);
     case 'and':
-      return (
-        evaluateSearchExpression(ticket, expression.left, now, resolve) &&
-        evaluateSearchExpression(ticket, expression.right, now, resolve)
-      );
+      return evaluate(expression.left) && evaluate(expression.right);
     case 'or':
-      return (
-        evaluateSearchExpression(ticket, expression.left, now, resolve) ||
-        evaluateSearchExpression(ticket, expression.right, now, resolve)
-      );
+      return evaluate(expression.left) || evaluate(expression.right);
   }
 }
 export function usesBooleanSearchExpression(query: string) {
   return /(?:^|[\s(])(?:AND|OR|NOT)(?=$|[\s)])|[()]/i.test(query);
 }
+/** `is:overdue` and `due:` terms, which only the local evaluator reads in full (HS2-SV5CM3). */
+const dueTermPattern = /(?:^|[\s(])(?:is:overdue|due:\S+)(?=$|[\s)])/i;
 export function usesAdvancedSearchExpression(query: string) {
-  return usesBooleanSearchExpression(query) || advancedLifecyclePattern.test(query);
+  return usesBooleanSearchExpression(query) || advancedLifecyclePattern.test(query) || dueTermPattern.test(query);
+}
+/** Whether a search reads milestone titles or due dates, so the evaluator needs the milestone listing. */
+export function usesMilestoneSearchContext(query: string) {
+  return /(?:^|[\s(])(?:milestone:\S|due:\S|is:overdue(?=$|[\s)]))/i.test(query);
 }
 /**
  * HS2-VGPV7R: the text the server still has to match once every `is:` term runs in its
@@ -278,8 +342,14 @@ export function storeSearchText(query: string): string | undefined {
     states = [...query.matchAll(terms)].map((match) => match[2].toLowerCase());
   // A known value the store cannot evaluate needs the local evaluator; an unknown one is plain text.
   if (states.some((state) => lifecyclePattern.test(`is:${state}`) && !isStoreLifecycle(state))) return undefined;
+  // HS2-SV5CM3: `is:overdue` and a `due:` bound the index cannot take (`due_before` is inclusive) stay local.
+  if (/(^|\s)is:overdue(?=\s|$)/i.test(query)) return undefined;
+  const dues = /(^|\s)due:(\S+)(?=\s|$)/gi,
+    bounds = [...query.matchAll(dues)].map((match) => parseDueBound(match[2]));
+  if (bounds.some((bound) => bound && storeDueBefore(bound) === undefined)) return undefined;
   return query
     .replace(terms, (match, lead: string, value: string) => (isStoreLifecycle(value.toLowerCase()) ? lead : match))
+    .replace(dues, (match, lead: string, value: string) => (parseDueBound(value) ? lead : match))
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -289,9 +359,12 @@ export function matchesSearchExpression(
   query: string,
   now = Date.now(),
   resolve?: StructuredTermResolver,
+  context?: SearchMilestoneContext,
 ) {
   const expression = parseSearchExpression(query);
-  return expression ? evaluateSearchExpression(ticket, expression, now, resolve) : ticketContains(ticket, query);
+  return expression
+    ? evaluateSearchExpression(ticket, expression, now, resolve, context)
+    : ticketContains(ticket, query);
 }
 export async function collectMatchingSearchPages<T>(
   first: { items: T[]; next_cursor?: string },
@@ -313,8 +386,13 @@ export async function collectMatchingSearchPages<T>(
   return undefined;
 }
 /** Inline search filters only expressions the provider cannot represent directly. */
-export function filterAdvancedSearchResults(rows: TicketRow[], query: string, resolve?: StructuredTermResolver) {
+export function filterAdvancedSearchResults(
+  rows: TicketRow[],
+  query: string,
+  resolve?: StructuredTermResolver,
+  context?: SearchMilestoneContext,
+) {
   const advanced = usesAdvancedSearchExpression(query);
   const now = Date.now();
-  return rows.filter((ticket) => !advanced || matchesSearchExpression(ticket, query, now, resolve));
+  return rows.filter((ticket) => !advanced || matchesSearchExpression(ticket, query, now, resolve, context));
 }

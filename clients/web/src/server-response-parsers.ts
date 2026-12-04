@@ -41,6 +41,8 @@ import type {
   LiveStoreState,
   LiveTokenTotal,
   MessageConnectionReceipt,
+  MilestoneSearchListing,
+  MilestoneSearchSummary,
   NoteActor,
   NoteDoctorReport,
   NotificationChannel,
@@ -909,6 +911,8 @@ const rowOptional: Record<string, Check> = {
   needs_review: isBoolean,
   tags: isStringArray,
   blocked_by: isStringArray,
+  milestone: isString,
+  due_on: isString,
   follow_ups: listOf(projectTicketRef.check),
   orchestration_links: listOf(orchestrationLink.check),
   claim_count: isNumber,
@@ -1785,6 +1789,17 @@ export const parseSettingsProvenance: ResponseParser<{ settings: SettingProvenan
   return body as unknown as { settings: SettingProvenance[] };
 };
 /** The project time zone in effect (HS2-SZF152). */
+const milestoneSearchSummary = shape<MilestoneSearchSummary>(
+  'milestone',
+  { id: isString, title: isString, state: isString, named: isBoolean },
+  { due_on: isString },
+);
+/** `GET /checkouts/{c}/milestones` as ticket search reads it (HS2-SV5CM3). */
+export const parseMilestoneSearchListing = shape<MilestoneSearchListing>(
+  'milestone listing',
+  { registry: isBoolean, time_zone: isString, milestones: listOf(milestoneSearchSummary.check) },
+  {},
+);
 export const parseTimeZoneSettings: ResponseParser<TimeZoneSettings> = (value) => {
   const what = 'time zone settings',
     body = record(value, what);

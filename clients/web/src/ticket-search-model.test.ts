@@ -162,3 +162,35 @@ describe('type: search rules (HS2-Q5RDD1)', () => {
     expect(rule('category').parse!('requirement change')).toBe('requirement_change');
   });
 });
+
+describe('milestone and due search rules (HS2-SV5CM3)', () => {
+  const rules = ticketSearchRules(
+    () => [],
+    () => [],
+    undefined,
+    () => ['1.0 Stable', 'Beta'],
+  );
+  const rule = (name: string) => rules.find((item) => item.name === name)!;
+  const state = { query: '', tokens: [] } as unknown as Parameters<NonNullable<ReturnType<typeof rule>['suggest']>>[1];
+  it('completes milestone titles by prefix, quoting titles with spaces', () => {
+    expect(rule('milestone').suggest!('1.', state)).toEqual([{ value: '1.0 Stable', label: 'milestone:"1.0 Stable"' }]);
+    expect(rule('milestone').suggest!('"b', state)).toEqual([{ value: 'Beta', label: 'milestone:Beta' }]);
+    expect(rule('milestone').parse!('01M8Z61P9Y')).toBe('01M8Z61P9Y');
+  });
+  it('parses due bounds and is:overdue through the shared parser', () => {
+    expect(rule('due').parse!('<=7D')).toBe('<=7d');
+    expect(rule('due').parse!('2026-12-01')).toBeUndefined();
+    expect(rule('is').parse!('overdue')).toBe('overdue');
+    expect(rule('is').parse!('started')).toBe('started');
+    expect(rule('is').parse!('nope')).toBeUndefined();
+  });
+  it('commits typed milestone and due chips in a managed model', () => {
+    const model = createTicketSearchModel({ tags: () => [] });
+    model.edit({ query: 'milestone:"1.0 Stable" due:<=2026-12-01 is:overdue ', tokens: [] });
+    expect(inlineSearchTokens(model.state.value).map((token) => token.raw)).toEqual([
+      'milestone:"1.0 Stable"',
+      'due:<=2026-12-01',
+      'is:overdue',
+    ]);
+  });
+});

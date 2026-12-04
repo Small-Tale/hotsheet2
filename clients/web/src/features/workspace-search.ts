@@ -4,12 +4,15 @@ import {
   collectMatchingSearchPages,
   filterAdvancedSearchResults,
   matchesHostedWaitingTicket,
+  matchesSearchExpression,
   needsLocalSearchEvaluation,
+  type SearchMilestoneContext,
   storeSearchText,
   structuredSearchTerms,
   type StructuredTermResolver,
   usesAdvancedSearchExpression,
   usesBooleanSearchExpression,
+  usesMilestoneSearchContext,
 } from '../advanced-search';
 import {
   Api,
@@ -169,6 +172,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     tags: () => availableSearchTags(),
     groups: () => availableSearchGroups(),
     types: () => availableSearchTypes(),
+    milestones: () => availableSearchMilestones(),
     onClear: () => {
       searchHelpOpen.value = false;
     },
@@ -220,6 +224,29 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     const active = activeWorkspaceSort();
     return { ...query, sort: active.sort, direction: active.sortDirection };
   }
+  /**
+   * HS2-SV5CM3: the checkout's milestones and project time zone, read for a search that names a
+   * milestone or a due date and kept for `milestone:` completion. An older host without the listing
+   * leaves titles unmatched and due dates in UTC, as the server would.
+   */
+  let searchMilestones: { projectId: string; context: SearchMilestoneContext } | undefined,
+    searchMilestonesLoading: string | undefined;
+  async function loadSearchMilestones(client: Api, current: Project) {
+    try {
+      const listing = await client.milestoneSearchListing(current.id);
+      searchMilestones = {
+        projectId: current.id,
+        context: { milestones: listing.milestones, timeZone: listing.time_zone },
+      };
+    } catch {
+      searchMilestones = { projectId: current.id, context: { milestones: [], timeZone: 'UTC' } };
+    }
+    return searchMilestones.context;
+  }
+  const milestoneContext = () =>
+    searchMilestones && searchMilestones.projectId === project()?.id ? searchMilestones.context : undefined;
+  const readsMilestones = (effective: EffectiveTicketSearch) =>
+    usesMilestoneSearchContext(effective.text) || effective.tokens.some((token) => token.kind === 'milestone');
   function matchedSearchRows(
     rows: WireTicketRow[],
     effective: EffectiveTicketSearch,
@@ -227,9 +254,10 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
   ) {
     // HS2-VGPV7R: a search the index evaluated whole returns only matches; compact rows lack
     // the details and notes the local text evaluator would need.
-    const advanced = needsLocalSearchEvaluation(effective.text),
+    const context = milestoneContext(),
+      advanced = needsLocalSearchEvaluation(effective.text),
       boolean = usesBooleanSearchExpression(effective.text),
-      matched = advanced ? filterAdvancedSearchResults(rows, effective.text, resolve) : rows,
+      matched = advanced ? filterAdvancedSearchResults(rows, effective.text, resolve, context) : rows,
       tags = effective.tokens
         .filter((token): token is Extract<InlineSearchToken, { kind: 'tag' }> => token.kind === 'tag')
         .map((token) => token.value.toLowerCase());
@@ -237,11 +265,15 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     // HS2-44W3TP: group filters also apply locally, so a provider that ignores them cannot widen the result.
     const group = [...effective.tokens].reverse().find((token) => token.kind === 'group')?.value,
       grouped = effective.tokens.some((token) => token.kind === 'has' && token.value === 'group'),
-      type = [...effective.tokens].reverse().find((token) => token.kind === 'type')?.value;
+      type = [...effective.tokens].reverse().find((token) => token.kind === 'type')?.value,
+      milestone = [...effective.tokens].reverse().find((token) => token.kind === 'milestone')?.raw,
+      withMilestone = effective.tokens.some((token) => token.kind === 'has' && token.value === 'milestone');
     return matched.filter((ticket) => {
       const name = ticketGroupValue(ticket);
       return (
         (type === undefined || ticketTypeKey(ticket.category ?? '') === type) &&
+        (milestone === undefined || matchesSearchExpression(ticket, milestone, Date.now(), undefined, context)) &&
+        (!withMilestone || Boolean(ticket.milestone)) &&
         tags.every((tag) => ticket.tags.some((value) => value.toLowerCase() === tag)) &&
         (group === undefined || ticketGroupMatchesSearch(name, group)) &&
         (!grouped || name !== undefined)
@@ -502,8 +534,9 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       };
     sidebarSearchCounts.value = countSidebar ? countState : undefined;
     try {
-      const client = new Api(current.apiPath),
-        { page, query } = await searchPage(client, current.id, 200, undefined, searchRequest(effective, scope)),
+      const client = new Api(current.apiPath);
+      if (readsMilestones(effective) || readsMilestones(barEffective)) await loadSearchMilestones(client, current);
+      const { page, query } = await searchPage(client, current.id, 200, undefined, searchRequest(effective, scope)),
         boolean = usesBooleanSearchExpression(effective.text),
         // HS2-27QCGC: a page every source filtered by the expression needs no local walk.
         serverEvaluated = page.expression_applied === true,
@@ -599,6 +632,24 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     const types = new Set(DEFAULT_TICKET_CATEGORIES.map((category) => category.value));
     for (const ticket of tickets.value) if (ticket.category) types.add(ticketTypeKey(ticket.category));
     return [...types].sort();
+  }
+  /**
+   * `milestone:` completion: the checkout's named milestone titles (HS2-SV5CM3). The first `milestone:`
+   * keystroke starts the listing read; the titles complete from the next keystroke on.
+   */
+  function availableSearchMilestones() {
+    const current = project();
+    if (!current) return [];
+    const context = milestoneContext();
+    if (!context && searchMilestonesLoading !== current.id) {
+      searchMilestonesLoading = current.id;
+      void loadSearchMilestones(new Api(current.apiPath), current).finally(() => {
+        searchMilestonesLoading = undefined;
+      });
+    }
+    return [
+      ...new Set((context?.milestones ?? []).filter((milestone) => milestone.named).map((each) => each.title)),
+    ].sort((a, b) => a.localeCompare(b));
   }
   function focusWorkspaceSearch(offset?: number) {
     restoreInlineSearchCaret(document, '[data-search-field-editor="workspace-search"]', offset);

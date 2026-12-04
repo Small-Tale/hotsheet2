@@ -47,3 +47,12 @@ describe('saved views', () => {
     expect(customViewSearch(view, 'NOT tag:done').text).toBe('(is:needs-review) AND (NOT tag:done)');
   });
 });
+
+describe('saved views with milestone and due terms (HS2-SV5CM3)', () => {
+  it('keeps due and overdue terms in the evaluated text and milestone chips as filters', () => {
+    const view = { id: 'late', name: 'Late', query: 'milestone:"1.0 Stable" due:<=7d is:overdue' };
+    const search = customViewSearch(view, '');
+    expect(search.tokens.map((token) => token.raw)).toEqual(['milestone:"1.0 Stable"', 'due:<=7d', 'is:overdue']);
+    expect(search.text).toBe('due:<=7d is:overdue');
+  });
+});

@@ -6166,6 +6166,11 @@ evaluates the expression over all candidate pages, as before.
 `type:bug` (alias `category:`) filters by ticket category. It completes the built-in
 categories plus any custom category on a loaded ticket, and composes with `is:` states
 in the same indexed request (HS2-Q5RDD1).
+`milestone:`, `has:milestone`, `due:` and `is:overdue` follow docs/38 §38.6 (HS2-SV5CM3).
+`milestone:` completes titles from the checkout's milestone listing. The index takes
+`milestone`, `has_milestone` and inclusive `due_before` filters. Other due bounds and
+`is:overdue` are evaluated locally against the effective due date in the project time zone.
+Search help lists them under Milestones.
 Use `is:waiting-on-you` for the Live sidebar's narrower set of Started tickets
 with unanswered feedback in the project's hosted Git stores (HS2-15TCAN).
 Combined searches use that same source membership for the term.
