@@ -133,8 +133,10 @@ async function mockBulkProject(page: Page, { conflictFirst = false }: { conflict
     if (path.endsWith('/batch') && request.method() === 'POST') {
       const updates = request.postDataJSON().updates as Array<{ id: string; status: string; expected_token?: string }>;
       batches.push(updates);
-      if (conflictFirst && batches.length === 1)
+      if (conflictFirst && batches.length === 1) {
+        await verifiedResponse;
         return route.fulfill({ status: 409, json: { error: 'Ticket modified concurrently by another client.' } });
+      }
       const stale = updates.find(
         (update) => rows.find((row) => row.id === update.id)?.updated_at !== update.expected_token,
       );
@@ -289,19 +291,34 @@ test('finishes queued bulk changes for their owning project after a project swit
   await verifiedFirst.click({ button: 'right' });
   await menu.locator('[data-context-action="Archive ticket"]').click();
   await page.getByRole('tab', { name: 'Other project' }).click();
-  await expect(page.locator('[data-ticket-slug="HS2-OTHER1"]')).toBeVisible();
+  const other = page.locator('[data-ticket-slug="HS2-OTHER1"]');
+  await other.focus();
+  await expect(other).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
   mock.releaseVerified();
   await expect.poll(() => mock.batches.length).toBe(2);
   await expect.poll(() => mock.getRows().map((row) => row.status)).toEqual(['archive', 'archive']);
   await expect(page.getByRole('alert').filter({ hasText: 'selected project changed' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Bulk status demo' }).click();
   await page.locator('[data-action="select-view"][data-item-id="archive"]').click();
-  await expect(page.locator('[data-ticket-slug="HS2-FAST01"]')).toBeVisible();
+  const archived = page.locator('[data-ticket-slug="HS2-FAST01"]');
+  await expect(archived).toBeVisible();
   await expect(page.locator('[data-ticket-slug="HS2-FAST02"]')).toBeVisible();
+  await archived.focus();
+  await expect(archived).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => mock.getRows().map((row) => row.status)).toEqual(['verified', 'verified']);
+  await expect
+    .poll(() => mock.batches.map((batch) => batch.map((row) => row.status)))
+    .toEqual([
+      ['verified', 'verified'],
+      ['archive', 'archive'],
+      ['verified', 'verified'],
+    ]);
 });
 
 test('rolls a genuine external atomic conflict back to the prior status', async ({ page }) => {
-  await mockBulkProject(page, { conflictFirst: true });
+  const mock = await mockBulkProject(page, { conflictFirst: true });
   await openBulkProject(page);
   const first = page.locator('[data-column-id="completed"] [data-ticket-slug="HS2-FAST01"]'),
     second = page.locator('[data-column-id="completed"] [data-ticket-slug="HS2-FAST02"]'),
@@ -310,10 +327,22 @@ test('rolls a genuine external atomic conflict back to the prior status', async 
   await second.click({ modifiers: ['Meta'] });
   await first.click({ button: 'right' });
   await menu.locator('[data-context-action="Verify ticket"]').click();
+  try {
+    await expect.poll(() => mock.batches.length).toBe(1);
+    const optimistic = page.locator('[data-column-id="verified"] [data-ticket-slug="HS2-FAST01"]');
+    await expect(menu).toBeHidden();
+    await optimistic.click();
+    await expect(optimistic).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+z');
+  } finally {
+    mock.releaseVerified();
+  }
   await expect(page.getByRole('alert')).toContainText('modified concurrently');
   await expect(page.locator('[data-column-id="completed"] [data-ticket-slug="HS2-FAST01"]')).toBeVisible();
   await expect(page.locator('[data-column-id="completed"] [data-ticket-slug="HS2-FAST02"]')).toBeVisible();
   await expect(page.locator('[data-column-id="verified"] [data-ticket-slug^="HS2-FAST"]')).toHaveCount(0);
+  expect(mock.getRows().map((row) => row.status)).toEqual(['completed', 'completed']);
+  expect(mock.batches).toHaveLength(1);
 });
 
 test('keeps archived tickets hidden when a refresh was already in flight (HS2-913HFN)', async ({ page }) => {

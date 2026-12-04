@@ -256,6 +256,8 @@ keyboard path is the menu's Select All in Group.
 column can be dragged by its frame or header onto another status column. All of the
 group's members in that column move there and stay grouped, including a collapsed group's
 hidden members. The move is one undoable batch status change.
+Undo waits for that move's pending reply and restores the members whose status changed.
+Redo repeats the move. Both shortcuts act on the active project (HS2-T2NN73).
 
 - A drag that starts on a ticket row is still that ticket's drag.
 - Dropping a group on its own column changes nothing.

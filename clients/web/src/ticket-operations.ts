@@ -33,7 +33,7 @@ export class TicketHistory {
   executeMany(operations: Array<{ slug: string; patch: TicketPatch }>): Promise<boolean> {
     // Apply immediately (optimistic UI must not wait), but track it so a following undo/redo waits for the
     // transaction to be recorded instead of silently finding an empty stack (HS2-K90QHF).
-    return this.track(this.executeNow(operations));
+    return this.trackMutation(this.executeNow(operations));
   }
   private async executeNow(operations: Array<{ slug: string; patch: TicketPatch }>): Promise<boolean> {
     const changes = operations.flatMap(({ slug, patch }) => {
@@ -62,12 +62,13 @@ export class TicketHistory {
     this.redoStack = [];
   }
   undo(): Promise<boolean> {
-    return this.track(this.pending.then(() => this.move(this.undoStack, this.redoStack, true)));
+    return this.trackMutation(this.pending.then(() => this.move(this.undoStack, this.redoStack, true)));
   }
   redo(): Promise<boolean> {
-    return this.track(this.pending.then(() => this.move(this.redoStack, this.undoStack, false)));
+    return this.trackMutation(this.pending.then(() => this.move(this.redoStack, this.undoStack, false)));
   }
-  private track(operation: Promise<boolean>): Promise<boolean> {
+  /** Track an already-started operation so later history moves see its outcome. */
+  trackMutation(operation: Promise<boolean>): Promise<boolean> {
     const previous = this.pending;
     this.pending = Promise.all([previous, operation.catch(() => false)]);
     return operation;
