@@ -1339,11 +1339,14 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   With none checked the group asks for at least one day, the preview shows no
   runs, and the server refuses to save ("weekly requires weekdays").
   **Sub-day repeats (HS2-29V4ZG).** `minutely` repeats every 5 to 1440 minutes and
-  `hourly` every 1 to 24 hours. Occurrences lie on the local wall-clock grid that
-  starts at the start date and time (`local_time`, shown as **First Run**) and
-  continues across midnight. The end date is inclusive. `count` counts grid
-  occurrences from the first one. An include date adds that date's grid slots,
-  even before the start; an exclude date drops every slot on its date. The
+  `hourly` every 1 to 8760 hours (HS2-REAA6X: 37 or 1000 hours work, and a year
+  keeps the next three runs inside the host's twenty-year search). Occurrences lie
+  on the local wall-clock grid that starts at the start date and time
+  (`local_time`, shown as **First Run**) and continues across midnight and days, so
+  a step across a daylight-saving change keeps its local time. The end date is
+  inclusive. `count` counts grid occurrences from the first one. An include date
+  adds that date's grid slots, even before the start; on an interval over a day a
+  date may hold none. An exclude date drops every slot on its date. The
   five-minute floor bounds a runaway schedule to 288 evaluations a day, matches
   common cron-service floors, and leaves time for an AI session to work; the
   dialog states it under **Every**. A sub-day occurrence's identity is its local

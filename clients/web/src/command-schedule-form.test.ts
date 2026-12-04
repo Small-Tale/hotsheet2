@@ -4,6 +4,7 @@ import {
   COMMAND_DEFAULT_ACTION,
   everyBounds,
   isSubDay,
+  MAX_INTERVAL_HOURS,
   MIN_INTERVAL_MINUTES,
   newScheduleDraft,
   occurrenceLabel,
@@ -188,12 +189,16 @@ describe('HS2-29V4ZG sub-day command schedules', () => {
       label: 'Every (Minutes)',
       hint: 'Minimum 5 minutes.',
     });
-    expect(everyBounds('hourly')).toMatchObject({ min: 1, max: 24 });
+    // Any interval up to a year, with no 1-to-24 hint (HS2-REAA6X).
+    expect(everyBounds('hourly')).toEqual({ min: 1, max: MAX_INTERVAL_HOURS, label: 'Every (Hours)' });
+    expect(MAX_INTERVAL_HOURS).toBe(8760);
     expect(everyBounds('daily')).toEqual({ min: 1, max: 365, label: 'Every (Days)' });
     const daily = { ...newScheduleDraft(), scheduleType: 'repeating' as const };
     const minutes = withRepeats(daily, 'minutely');
     expect(minutes).toMatchObject({ repeats: 'minutely', every: '15' });
-    expect(withRepeats({ ...minutes, every: '90' }, 'hourly').every).toBe('24');
+    expect(withRepeats({ ...minutes, every: '90' }, 'hourly').every).toBe('90');
+    expect(withRepeats({ ...minutes, every: '1440' }, 'hourly').every).toBe('1440');
+    expect(withRepeats({ ...minutes, every: '9000' }, 'hourly').every).toBe(String(MAX_INTERVAL_HOURS));
     expect(withRepeats({ ...minutes, every: '30' }, 'minutely').every).toBe('30');
     expect(withRepeats({ ...minutes, every: '' }, 'daily').every).toBe('1');
     expect(withRepeats({ ...minutes, every: 'x' }, 'hourly').every).toBe('1');

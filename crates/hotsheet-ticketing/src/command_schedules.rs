@@ -15,8 +15,11 @@ pub const HISTORY_LIMIT: usize = 50;
 pub const MIN_INTERVAL_MINUTES: u16 = 5;
 /// A minute interval may span at most one day; longer cadences use Daily or Hourly.
 pub const MAX_INTERVAL_MINUTES: u16 = 1440;
-/// An hour interval may span at most one day, so every date has a slot to include.
-pub const MAX_INTERVAL_HOURS: u16 = 24;
+/// An hour interval may span days (HS2-REAA6X): 37 or 1000 hours run on the same wall-clock
+/// grid. The bound is a year, like a date kind's `every`, so the next three runs always fall
+/// inside the host's twenty-year search. An include date adds the grid slots that fall on
+/// it, so on an interval over a day it may add none.
+pub const MAX_INTERVAL_HOURS: u16 = 8760;
 
 /// What running an AI command does once its ticket exists. A command carries an optional
 /// default and a schedule an optional override (HS2-17Y2EC).
@@ -1201,6 +1204,95 @@ mod tests {
     }
 
     #[test]
+    fn hs2_reaa6x_hourly_intervals_span_days_on_the_wall_clock_grid() {
+        let mut hourly = recurrence(RecurrenceKind::Hourly, "2026-11-25");
+        hourly.every = Some(37);
+        let slots = slots_through(
+            &hourly,
+            "09:00",
+            at("2026-11-25T00:00"),
+            at("2026-12-31T00:00"),
+            4,
+        )
+        .unwrap();
+        assert_eq!(
+            render(&slots),
+            [
+                "2026-11-25T09:00",
+                "2026-11-26T22:00",
+                "2026-11-28T11:00",
+                "2026-11-30T00:00"
+            ]
+        );
+        // A window long after the anchor lands on the grid, not on the window start.
+        hourly.every = Some(1000);
+        let slots = slots_through(
+            &hourly,
+            "09:00",
+            at("2027-06-01T00:00"),
+            at("2030-01-01T00:00"),
+            2,
+        )
+        .unwrap();
+        assert_eq!(render(&slots), ["2027-06-21T17:00", "2027-08-02T09:00"]);
+        // An include date adds only the grid slots that fall on it, which may be none;
+        // an exclude date drops the one slot on it; count counts grid occurrences.
+        hourly.every = Some(37);
+        hourly.include_dates = vec!["2026-11-24".into()];
+        hourly.exclude_dates = vec!["2026-11-26".into()];
+        hourly.count = Some(3);
+        let slots = slots_through(
+            &hourly,
+            "09:00",
+            at("2026-11-20T00:00"),
+            at("2026-12-31T00:00"),
+            10,
+        )
+        .unwrap();
+        assert_eq!(
+            render(&slots),
+            ["2026-11-25T09:00", "2026-11-28T11:00", "2026-11-30T00:00"]
+        );
+    }
+
+    #[test]
+    fn hs2_reaa6x_long_hourly_intervals_resolve_across_daylight_saving_changes() {
+        let mut hourly = recurrence(RecurrenceKind::Hourly, "2026-03-07");
+        hourly.every = Some(37);
+        let zoned = zoned::Zoned {
+            time_zone: "America/New_York",
+            local_time: "12:00",
+            recurrence: &hourly,
+        };
+        let now = "2026-03-07T00:00:00Z".parse::<jiff::Timestamp>().unwrap();
+        let runs = |zoned: &zoned::Zoned<'_>, count| {
+            zoned
+                .next(now, count)
+                .unwrap()
+                .into_iter()
+                .map(|occurrence| format!("{} {}", occurrence.key, occurrence.instant))
+                .collect::<Vec<_>>()
+        };
+        // The grid counts wall-clock hours, so the step across spring forward lasts 36
+        // elapsed hours and the following runs keep their local times in EDT.
+        let spring = runs(&zoned, 3);
+        assert_eq!(spring.len(), 3, "{spring:?}");
+        assert!(spring[0].ends_with("2026-03-07T17:00:00Z"), "{spring:?}");
+        assert!(spring[1].ends_with("2026-03-09T05:00:00Z"), "{spring:?}");
+        assert!(spring[2].ends_with("2026-03-10T18:00:00Z"), "{spring:?}");
+        // The largest interval still yields three runs inside the host's search.
+        hourly.every = Some(MAX_INTERVAL_HOURS);
+        let zoned = zoned::Zoned {
+            time_zone: "America/New_York",
+            local_time: "12:00",
+            recurrence: &hourly,
+        };
+        let yearly = runs(&zoned, 3);
+        assert_eq!(yearly.len(), 3, "{yearly:?}");
+        assert!(yearly[2].ends_with("2028-03-06T17:00:00Z"), "{yearly:?}");
+    }
+
+    #[test]
     fn hs2_29v4zg_minimum_interval_and_kind_validation() {
         let mut minutely = recurrence(RecurrenceKind::Minutely, "2026-11-25");
         minutely.every = Some(MIN_INTERVAL_MINUTES - 1);
@@ -1215,8 +1307,19 @@ mod tests {
         minutely.every = Some(MAX_INTERVAL_MINUTES + 1);
         assert!(minutely.validate().is_err());
         let mut hourly = recurrence(RecurrenceKind::Hourly, "2026-11-25");
-        hourly.every = Some(25);
-        assert!(hourly.validate().unwrap_err().contains("between 1 and 24"));
+        hourly.every = Some(MAX_INTERVAL_HOURS + 1);
+        assert!(
+            hourly
+                .validate()
+                .unwrap_err()
+                .contains("between 1 and 8760")
+        );
+        for every in [25, 37, 99, 1000, MAX_INTERVAL_HOURS] {
+            hourly.every = Some(every);
+            hourly.validate().unwrap();
+        }
+        hourly.every = Some(0);
+        assert!(hourly.validate().is_err());
         hourly.every = None;
         assert!(hourly.validate().is_err());
         hourly.every = Some(1);

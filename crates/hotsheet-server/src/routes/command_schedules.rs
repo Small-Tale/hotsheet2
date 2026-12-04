@@ -3823,6 +3823,40 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+        // HS2-REAA6X: an hour interval spans days up to a year; past it is refused.
+        let preview = router
+            .clone()
+            .oneshot(request(
+                "POST",
+                format!("/checkouts/{checkout}/command-schedules/preview"),
+                input("hourly", 37),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(preview.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(preview.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let runs: Vec<Timestamp> =
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()["next_runs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|run| run.as_str().unwrap().parse().unwrap())
+                .collect();
+        assert_eq!(runs.len(), 3);
+        assert_eq!(runs[1].as_second() - runs[0].as_second(), 37 * 3600);
+        assert_eq!(runs[2].as_second() - runs[1].as_second(), 37 * 3600);
+        let too_long = router
+            .clone()
+            .oneshot(request(
+                "PUT",
+                format!("/checkouts/{checkout}/command-schedules/daily-summary"),
+                input("hourly", 8761),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(too_long.status(), StatusCode::BAD_REQUEST);
         let saved = router
             .oneshot(request(
                 "PUT",

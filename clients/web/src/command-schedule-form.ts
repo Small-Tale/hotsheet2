@@ -10,6 +10,9 @@ import type {
 /** The host's floor for sub-day repeats (HS2-29V4ZG); mirrors `MIN_INTERVAL_MINUTES`. */
 export const MIN_INTERVAL_MINUTES = 5;
 
+/** The host's hourly ceiling, a year (HS2-REAA6X); mirrors `MAX_INTERVAL_HOURS`. */
+export const MAX_INTERVAL_HOURS = 8760;
+
 export interface EveryBounds {
   min: number;
   max: number;
@@ -26,7 +29,7 @@ export function everyBounds(repeats: Exclude<RecurrenceKind, 'once'>): EveryBoun
       label: 'Every (Minutes)',
       hint: `Minimum ${MIN_INTERVAL_MINUTES} minutes.`,
     };
-  if (repeats === 'hourly') return { min: 1, max: 24, label: 'Every (Hours)', hint: '1 to 24 hours.' };
+  if (repeats === 'hourly') return { min: 1, max: MAX_INTERVAL_HOURS, label: 'Every (Hours)' };
   return { min: 1, max: 365, label: CALENDAR_EVERY_LABELS[repeats] };
 }
 

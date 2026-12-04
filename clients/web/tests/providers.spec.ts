@@ -18862,6 +18862,20 @@ test('schedules an hourly AI command, previews it, edits it to minutes, and relo
     await expect(hourlyPreview).toBeInViewport();
     await capture('hourly-dialog-wide-dark');
     await page.emulateMedia({ colorScheme: 'light' });
+    // HS2-REAA6X: an hour interval may span days; the 1-to-24 hint is gone and the preview steps 37 hours.
+    const everyHours = dialog.getByRole('spinbutton', { name: 'Every (Hours)' });
+    await expect(dialog.getByText('1 to 24 hours.')).toHaveCount(0);
+    await everyHours.fill('37');
+    await everyHours.press('Tab');
+    const longPreview = dialog.getByText(/^Then .*\b(\d\d):15 and .*\b(\d\d):15/);
+    await expect(longPreview).toBeVisible();
+    const [, first, second] = /\b(\d\d):15 and .*\b(\d\d):15/.exec((await longPreview.textContent()) ?? '') ?? [];
+    expect((Number(second) - Number(first) + 24) % 24).toBe(13);
+    await longPreview.scrollIntoViewIfNeeded();
+    await capture('hourly-37-dialog-wide-light');
+    await everyHours.fill('1');
+    await everyHours.press('Tab');
+    await expect(hourlyPreview).toBeVisible();
     await dialog.getByRole('button', { name: 'Create Schedule' }).click();
     await expect(dialog).not.toBeVisible();
     await expect.poll(async () => (await saved())[0]?.schedule.recurrence).toMatchObject({ kind: 'hourly', every: 1 });
