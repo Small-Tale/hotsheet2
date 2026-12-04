@@ -12,6 +12,7 @@ import { Bot, CircleHelp, UserRound } from 'lucide';
 
 import type { TicketRow as WireTicketRow } from '../api';
 import { VIEWS_AND_SAVED_VIEWS_TARGETS } from '../interaction-attrs/views-and-saved-views';
+import type { SystemJobColumn } from '../system-jobs';
 import { provisionalLines } from '../worker-provisional';
 import {
   integrationStrategyLabel,
@@ -29,6 +30,7 @@ import {
   workerTicketOperationKey,
   type WorkerView,
 } from '../worker-view-model';
+import { JobsList } from './jobs-list';
 import { ProviderQueuePreview, type ProviderQueuePreviewProps } from './provider-queue-preview';
 import { TicketRow, type TicketRowProps } from './ticket-row';
 
@@ -44,6 +46,7 @@ export interface WorkerColumnsProps {
   sources: readonly WorkerCoverageSource[] | undefined;
   layout: 'grid' | 'paged';
   providerQueue?: ProviderQueuePreviewProps;
+  systems?: readonly SystemJobColumn[];
 }
 
 const sourceCount = (count: number) => `${count} ${count === 1 ? 'source' : 'sources'}`;
@@ -189,6 +192,7 @@ export function WorkerColumns({
   sources,
   layout,
   providerQueue,
+  systems = [],
 }: WorkerColumnsProps) {
   // HS2-KX87JC: do not render stale availability from a source that failed after its last snapshot.
   const failedSources = new Set(sourceErrors.map((error) => error.connectionId)),
@@ -210,8 +214,7 @@ export function WorkerColumns({
       data-worker-view="true"
       data-layout={layout}
       {...VIEWS_AND_SAVED_VIEWS_TARGETS.ticketSelectionRoot.attrs}
-      role="listbox"
-      aria-multiselectable="false"
+      role="group"
       aria-label="Project Workers"
     >
       {(coverageIncomplete || cadenceViews.length > 0) && (
@@ -254,8 +257,50 @@ export function WorkerColumns({
           })}
         </div>
       )}
-      {workers.length > 0 ? (
+      {workers.length > 0 || systems.length > 0 ? (
         <ColumnTrack layout={layout === 'grid' ? 'scroll' : 'paged'} minColumnWidth={px(250)} peek={px(24)}>
+          {systems.map((system) => (
+            <List
+              fill
+              landmark="region"
+              ariaLabel={`${system.label} System Column`}
+              rootAttributes={{
+                'data-system-column': system.id,
+                'data-column-id': `system:${system.id}`,
+                'data-key': `system:${system.id}`,
+              }}
+            >
+              <Text variant="h2" size="medium">
+                {system.label} System
+              </Text>
+              <List
+                scrollable
+                flex="auto"
+                scrollClearance="block-end"
+                gap="m"
+                rootAttributes={{ 'data-system-scroll-owner': system.id, 'data-key': `system-scroll:${system.id}` }}
+              >
+                {system.projects.map((project) => (
+                  <List gap="xs" rootAttributes={{ 'data-key': `system-project:${project.projectId}` }}>
+                    {system.projects.length > 1 && (
+                      <Text variant="h3" size="compact" tone="quiet">
+                        {project.name}
+                      </Text>
+                    )}
+                    <JobsList {...project} presentation="card" />
+                    {!project.state.loading &&
+                      !project.state.error &&
+                      !project.state.page?.jobs.length &&
+                      !project.state.page?.unreadable.length && (
+                        <Text variant="p" tone="quiet" size="compact">
+                          No Jobs
+                        </Text>
+                      )}
+                  </List>
+                ))}
+              </List>
+            </List>
+          ))}
           {workers.map((worker) => {
             const groups = workerGroups(worker, Date.now() / 1000, details);
             return (
@@ -270,7 +315,8 @@ export function WorkerColumns({
                   class="worker-columns__tickets"
                   data-key={`worker-scroll:${worker.id}`}
                   data-ticket-scroll-owner={`worker:${worker.id}`}
-                  role="group"
+                  role="listbox"
+                  aria-multiselectable="false"
                   aria-label={`${worker.label} tickets`}
                 >
                   {groups.length === 0 && (

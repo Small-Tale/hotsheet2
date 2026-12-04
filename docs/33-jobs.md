@@ -8,8 +8,9 @@ commands (HS2-V4Q2MA, §33.13), and authenticated REST with native change-stream
 invalidations (HS2-WPFWS8, §33.14), and MCP reporting/inspection (HS2-B2PAVJ,
 §33.15), and capability-aware CLI retry (HS2-TF6AZT, §33.13). List/Started Job
 summaries (HS2-JR20NM) and linked ticket indicators/header links (HS2-4VK4BN)
-are implemented in the web client (§33.5). Specialized producers, result summaries,
-notifications, and Workers System columns remain design only and
+and Workers System columns (HS2-3Y8HQF) are implemented in the web client (§33.5).
+Specialized producers, result summaries,
+notifications remain design only and
 are tracked by the tickets in §33.6
 (design: HS2-M78N64, from HS2-46YX92 annotation #1).
 
@@ -169,6 +170,21 @@ existing content pane. Expanded steps and bounded output stay in scrolling
 content, including pushed phone readers, so they cannot grow the fixed header.
 All placements share expansion and hosting-resource updates without polling.
 Dismissal or retention removes the link when no linked Jobs remain.
+
+### Workers System columns (HS2-3Y8HQF)
+
+Workers shows one named System column for each host with projects mounted in the
+client, before its worker columns. Local projects share This Computer; remote
+projects group by their reviewed binding identity, never by checkout ids or
+human labels. Multiple open projects on one host retain named sections and their
+own Job resources. Closing a project removes its section; closing its last
+project removes that System column.
+
+Each System column uses the shared Job summary and capability actions, one
+vertical scroller and the existing responsive column track. Jobs remain outside
+ticket listboxes and appear even when there are no workers. Loading, failed reads
+and empty Job snapshots remain distinct. Existing native streams refresh all
+mounted resources; this adds no discovery or polling.
 
 ## 33.6 Implementation boundaries
 

@@ -50,8 +50,8 @@ import { resetTagChipDemo, tagChipSettings } from './tag-chip-demo';
 import { resetTicketRowDemo, ticketRowSettings } from './ticket-row-demo';
 import {
   composerMultipleSources,
-  inspectorLiveClaim,
   inspectorJobs,
+  inspectorLiveClaim,
   QuickTicketComposerSettings,
   resetQuickTicketComposerDemo,
   resetTicketInspectorDemo,

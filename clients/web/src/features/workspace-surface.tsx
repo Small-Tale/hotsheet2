@@ -19,6 +19,7 @@ import { type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { type Project } from '../interactions/types';
 import type { PermissionHistoryItem, PermissionItem } from '../permission-notifications';
 import { BOARD_COLUMN_PAGE_SIZE } from '../project-ticket-refresh';
+import type { SystemJobColumn } from '../system-jobs';
 import { ticketBoardGroups, ticketBoardGroupTotal } from '../ticket-board-layout';
 import { columnTicketDropKey, isTicketDropTarget } from '../ticket-drop-target';
 import { customTicketViewKey, type TicketScope, type TicketView } from '../ticket-views';
@@ -78,6 +79,7 @@ export interface WorkspaceSurfaceDependencies {
   orchestrationView: () => OrchestrationTimelineViewProps;
   milestoneView?: (projectId: string) => MilestoneListProps;
   jobs?: () => JobsListProps | undefined;
+  systemJobs?: () => readonly SystemJobColumn[];
 }
 
 /**
@@ -202,6 +204,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
             sources: workerSources.value,
             layout: viewportMobile.value ? 'paged' : 'grid',
             providerQueue: providerQueue?.(),
+            systems: dependencies.systemJobs?.(),
           },
         };
       case 'milestones':

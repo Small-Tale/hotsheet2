@@ -9,6 +9,7 @@ import {
   VIEWS_AND_SAVED_VIEWS_TARGETS,
 } from '../interaction-attrs/views-and-saved-views';
 import type { WorkerCoverageSource, WorkerRow, WorkerTicket, WorkerView } from '../worker-view-model';
+import { demoJobsProps } from './jobs-demo';
 import { collectionTickets } from './ticket-collections-demo';
 
 const demoQueueSource = { connectionId: 'github-small-tale-hotsheet2', name: 'GitHub Small-Tale/hotsheet2' };
@@ -179,6 +180,20 @@ export function DemoWorkerColumns({
   };
   return (
     <WorkerColumns
+      systems={
+        demoJobsProps()
+          ? [
+              { id: 'local', label: 'This Computer', projects: [{ ...demoJobsProps()!, name: 'Synthetic project' }] },
+              {
+                id: 'demo-remote',
+                label: 'Synthetic workstation',
+                projects: [
+                  { projectId: 'demo-remote', name: 'Remote project', state: { loading: false, details: {} }, now: 0 },
+                ],
+              },
+            ]
+          : []
+      }
       views={[view]}
       details={details}
       ticketRow={(row) => originals.find((item) => item.slug === row.slug)!}

@@ -8,6 +8,7 @@ import { TicketBoard } from './ticket-board';
 import { collectionSelectAll } from './ticket-collection-interactions';
 import { TicketList } from './ticket-list';
 import type { TicketRowProps } from './ticket-row';
+import { WorkerColumns } from './worker-columns';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -161,4 +162,60 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
       expect(markup).toContain('aria-label="Jobs"');
     },
   );
+});
+
+describe('HS2-3Y8HQF System Jobs through the Workers parent', () => {
+  it('routes identical Job ids to their host and keeps actions outside ticket selection', async () => {
+    const job = demoJob();
+    const create = () => {
+      const cancelJob = vi.fn().mockResolvedValue(job);
+      const resource = createJobsResource('project', job.checkout_id, {
+        jobs: async () => ({ checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] }),
+        jobFeed: async () => ({ cursor: 0, entries: [] }),
+        cancelJob,
+        dismissJob: async () => undefined,
+      });
+      return { resource, cancelJob };
+    };
+    const local = create(),
+      remote = create();
+    await Promise.all([local.resource.refresh(), remote.resource.refresh()]);
+    remote.resource.toggle(job.id);
+    const host = document.createElement('main');
+    document.body.append(host);
+    host.innerHTML = String(
+      WorkerColumns({
+        views: [],
+        details: {},
+        ticketRow: () => ticket,
+        loading: false,
+        sourceErrors: [],
+        sources: [],
+        layout: 'grid',
+        systems: [
+          {
+            id: 'local',
+            label: 'Local',
+            projects: [{ name: 'Project', projectId: 'local-project', state: local.resource.state.peek(), now: 0 }],
+          },
+          {
+            id: 'remote',
+            label: 'Remote',
+            projects: [{ name: 'Project', projectId: 'remote-project', state: remote.resource.state.peek(), now: 0 }],
+          },
+        ],
+      }),
+    );
+    const stop = wireJobs(host, (id) => (id === 'local-project' ? local.resource : remote.resource));
+    const summary = host.querySelector('[data-system-column="remote"] [data-job-id]')!;
+    expect(summary.closest('[role="listbox"]')).toBeNull();
+    summary.querySelector<HTMLButtonElement>('[data-action="cancel-job"]')!.click();
+    await Promise.resolve();
+    expect(remote.cancelJob).toHaveBeenCalledWith(job.checkout_id, job.id);
+    expect(local.cancelJob).not.toHaveBeenCalled();
+    expect(host.querySelectorAll('[data-worker-column]')).toHaveLength(0);
+    stop();
+    local.resource.dispose();
+    remote.resource.dispose();
+  });
 });
