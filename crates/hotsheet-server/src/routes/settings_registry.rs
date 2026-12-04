@@ -15,6 +15,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use hotsheet_ticketing::milestone_rollup::{RollupThresholds, THRESHOLDS_SETTING};
 use hotsheet_ticketing::settings_registry::{
     self, SettingProvenance, SettingSpec, UNKNOWN_SETTING,
 };
@@ -108,6 +109,7 @@ pub(crate) async fn get_checkout_settings(
 enum Before {
     None,
     TimeZone(Option<String>),
+    MilestoneThresholds(RollupThresholds),
 }
 
 fn before_write(
@@ -123,6 +125,12 @@ fn before_write(
             project_time_zone::project_time_zone(settings)
                 .ok()
                 .map(|zone| zone.name),
+        );
+    }
+    if key == THRESHOLDS_SETTING {
+        state.watch_checkout_repository(checkout);
+        return Before::MilestoneThresholds(
+            settings.milestone_rollup_thresholds().unwrap_or_default(),
         );
     }
     Before::None
@@ -142,14 +150,20 @@ fn after_write(
         let days = settings.trash_cleanup_days().map_err(settings_error)?;
         crate::routes::checkout_tickets::purge_checkout_trash_past(state, reference, days)?;
     }
-    if let Before::TimeZone(before) = before {
-        // HS2-QY5YRN: deadline readers follow the announced zone change.
-        let after = project_time_zone::project_time_zone(settings)
-            .map_err(settings_error)?
-            .name;
-        if before.as_deref() != Some(after.as_str()) {
-            state.announce_project_time_zone_changed(checkout);
+    let changed = match before {
+        Before::TimeZone(before) => {
+            let after = project_time_zone::project_time_zone(settings)
+                .map_err(settings_error)?
+                .name;
+            before.as_deref() != Some(after.as_str())
         }
+        Before::MilestoneThresholds(before) => {
+            before != settings.milestone_rollup_thresholds().unwrap_or_default()
+        }
+        Before::None => false,
+    };
+    if changed {
+        state.announce_milestone_settings_changed(checkout);
     }
     Ok(())
 }
