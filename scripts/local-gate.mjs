@@ -153,6 +153,8 @@ export function instrumentedCommand(command, report, env = {}) {
 
 function instrumentedRunner(stage, repo, report) {
   const env = withoutGitRepositoryEnv(process.env);
+  // HS2-DKES52: the caller's store can resolve the ticket profile. Stages use their fixtures.
+  delete env.HOTSHEET_STORE;
   if (report?.kind === 'playwright') env.PLAYWRIGHT_JSON_OUTPUT_NAME = report.path;
   let command = instrumentedCommand(stage.command, report, env);
   if (report?.kind === 'nextest') {
@@ -165,7 +167,8 @@ function instrumentedRunner(stage, repo, report) {
     // Pin Cargo's resolved paths after any interactive shell startup changes.
     command = `export CARGO_TARGET_DIR=${quote(target)} CARGO_BUILD_BUILD_DIR=${quote(build)}\n${command}`;
   }
-  return spawnSync('zsh', ['-ic', command], {
+  // Interactive startup can export its own locator. Clear it again before the stage.
+  return spawnSync('zsh', ['-ic', `unset HOTSHEET_STORE\n${command}`], {
     cwd: join(repo, stage.cwd),
     stdio: 'inherit',
     env,

@@ -7495,6 +7495,7 @@ fn setup_registers_a_source_free_code_project_without_a_server() {
     Command::new(workspace_bin::path("hotsheet-cli"))
         .current_dir(project.path())
         .env("HOTSHEET_HOME", home.path())
+        .env_remove("HOTSHEET_STORE") // HS2-DKES52: this setup fixture has no ticket source.
         .args([
             "setup",
             "claude",

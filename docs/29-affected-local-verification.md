@@ -513,6 +513,10 @@ local performance bounds as a replacement for covering CI.
 
 The exact-input receipt records the ticket profile, budget, tier, selected and deferred commands.
 
+The gate can use the caller’s `HOTSHEET_STORE` while resolving a ticket profile. It clears the
+locator before launching each stage and again after interactive shell startup. Stage fixtures
+select their own stores, including when a failed case is rerun (HS2-DKES52).
+
 For Cargo-consuming stages, including smoke and real fixture builds, the local
 gate binds the resolved target and intermediate build directories to the
 canonical Git worktree (HS2-XTEMXF). Cargo configuration and environment

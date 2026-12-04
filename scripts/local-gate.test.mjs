@@ -88,6 +88,41 @@ function fixture(t) {
   };
 }
 
+test('HS2-DKES52 store selection stays in the gate process and out of its stage shell', (t) => {
+  const f = fixture(t);
+  f.put('.zshrc', 'export HOTSHEET_STAGE_SAW_AMBIENT_STORE="$HOTSHEET_STORE"\nexport HOTSHEET_STORE=shell-store\n');
+  f.put(
+    'scripts/assert-isolated-stage.mjs',
+    `
+    import assert from 'node:assert/strict';
+    assert.equal(process.env.HOTSHEET_STAGE_SAW_AMBIENT_STORE, '', 'the shell startup inherited the planner store');
+    assert.equal(process.env.HOTSHEET_STORE, undefined, 'the stage inherited a store from shell startup');
+  `,
+  );
+  f.put(
+    'scripts/gate-smoke.json',
+    JSON.stringify({
+      stages: [{ cwd: '.', command: 'node scripts/assert-isolated-stage.mjs', reason: 'exercise stage isolation' }],
+    }),
+  );
+  f.git('add', '--', '.zshrc', 'scripts/assert-isolated-stage.mjs', 'scripts/gate-smoke.json');
+  f.git('commit', '--quiet', '-m', 'synthetic stage isolation');
+  const source = `
+    import assert from 'node:assert/strict';
+    import { runGate } from ${JSON.stringify(new URL('./local-gate.mjs', import.meta.url).href)};
+    assert.equal(process.env.HOTSHEET_STORE, 'planning-store');
+    const status = runGate({ repo: process.argv[1], smoke: true, cargoOutputs: null, versions: [['fixture', '1']] });
+    assert.equal(status, 0);
+    assert.equal(process.env.HOTSHEET_STORE, 'planning-store');
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', source, f.repo], {
+    cwd: f.repo,
+    env: { ...withoutGitRepositoryEnv(process.env), ZDOTDIR: f.repo, HOTSHEET_STORE: 'planning-store' },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+});
+
 function cargoOutputFixture(t) {
   const first = fixture(t);
   first.put('scripts/gate-smoke.json', JSON.stringify({
