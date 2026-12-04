@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use assert_cmd::Command;
+use hotsheet_ticketing::{checkout_removal::registry_is_temporary, checkouts::CheckoutRegistry};
 use predicates::str::contains;
 use serde_json::Value;
 
@@ -303,22 +304,56 @@ fn hs2_x4rz73_an_open_project_or_unreachable_server_refuses_removal() {
         .stdout(contains("nothing to remove"));
 }
 
+/// HS2-23SABM: put the positive prune fixture outside OS temporary roots while
+/// allowing Git admin and Cargo output directories to follow a temporary clone.
+fn prune_fixture_home() -> tempfile::TempDir {
+    let git_admin = std::env::current_dir().ok().and_then(|checkout| {
+        hotsheet_ticketing::git::absolute_git_dir(&checkout)
+            .ok()
+            .flatten()
+    });
+    let test_target = std::env::current_exe()
+        .ok()
+        .and_then(|executable| executable.parent().map(Path::to_path_buf));
+    let candidates = [
+        ("Git admin directory", git_admin),
+        ("Cargo test target directory", test_target),
+        ("OS user profile", std::env::home_dir()),
+    ];
+    let mut rejected = Vec::new();
+    for (name, parent) in candidates {
+        let Some(parent) = parent else {
+            rejected.push(format!("{name} was unavailable"));
+            continue;
+        };
+        if registry_is_temporary(&CheckoutRegistry::new(parent.as_path())) {
+            rejected.push(format!("{name} was under an OS temporary root"));
+            continue;
+        }
+        match tempfile::Builder::new()
+            .prefix(".hs2-prune-fixture-")
+            .tempdir_in(parent)
+        {
+            Ok(directory) => return directory,
+            Err(error) => rejected.push(format!("{name} could not create a fixture: {error}")),
+        }
+    }
+    panic!(
+        "HS2-23SABM: no writable non-temporary checkout registry fixture parent: {}",
+        rejected.join("; ")
+    );
+}
+
 /// HS2-HM0Y6X headless E2E: `checkout prune` unregisters abandoned temporary checkouts and
-/// deletes only their generated worklist skeleton. The home sits under the Git
-/// administrative directory, independent of both the Cargo target and a linked
-/// worktree's location, so it is not mistaken for an OS-temporary registry.
+/// deletes only their generated worklist skeleton.
 #[test]
 fn hs2_hm0y6x_prune_unregisters_abandoned_temporary_checkouts() {
-    let git_dir = hotsheet_ticketing::git::absolute_git_dir(Path::new(env!("CARGO_MANIFEST_DIR")))
-        .unwrap()
-        .unwrap();
-    let home_root = tempfile::tempdir_in(git_dir).unwrap();
+    let home_root = prune_fixture_home();
     let home = home_root.path().join("home");
-    let registry =
-        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"));
+    let registry = CheckoutRegistry::new(home.join("checkouts.json"));
     assert!(
-        !hotsheet_ticketing::checkout_removal::registry_is_temporary(&registry),
-        "HS2-J6DJNH: the fixture registry must be outside OS temporary roots"
+        !registry_is_temporary(&registry),
+        "HS2-23SABM: the fixture registry must be outside OS temporary roots"
     );
     let scratch = tempfile::tempdir().unwrap();
     let store = scratch.path().join("app.hs2");
