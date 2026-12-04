@@ -1,0 +1,10 @@
+id = "playwright"
+display_name = "Playwright"
+family = "owned"
+parser = "progress-v1"
+job_key = "playwright"
+
+[capabilities]
+cancel = true
+retry = true
+open_url = false

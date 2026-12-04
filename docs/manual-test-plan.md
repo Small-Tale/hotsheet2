@@ -2284,3 +2284,17 @@ stream reconnection without periodic Jobs reads. Inspect wide, medium and narrow
 columns, horizontal phone paging, return to wide, and both color schemes. Keyboard
 focus and action buttons must remain reachable in the column scroller. Worker
 ticket selection and coverage information must still work beside System columns.
+
+## Test-runner Job protocols (HS2-YD292M)
+
+Use an isolated machine home and the rebuilt CLI with the runner commands in
+docs/33 section 33.16. Exercise installed nextest JSON-plus version 0.1, the Vitest
+reporter and the Playwright reporter with synthetic passing, failing, skipped and
+retried cases. Confirm suite counts and progress, ordinary output in the bounded
+feed, terminal outcome from process exit and fresh state on explicit retry.
+Nextest's `#2` retry suffix and repeated suite boundaries must not inflate counts.
+Cancel an active run and confirm its owned process tree ends. Run a clean synthetic
+gate through `check.sh --job`, then reuse its receipt: selected checks must appear
+up front, reused checks complete, deferred checks skip and changed plans refuse.
+ETA requires complete receipt timing estimates or sufficient comparable Job
+history. Unknown/truncated protocol data must never create a successful step.

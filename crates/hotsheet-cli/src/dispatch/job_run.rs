@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, bail};
 use clap::Args;
 use hotsheet_jobs::{
-    Acquire, ActiveStatus, ChangeWaiter, FeedLine, FeedStream, FinalStatus, JobStore, JobUpdate,
-    Outcome, ProducerFamily,
+    Acquire, ActiveStatus, ChangeWaiter, FeedLine, FeedStream, FinalStatus, JobStore, Outcome,
+    ProducerFamily,
 };
 use hotsheet_process_journal::{ExitReason, LaunchMeta, ProcessJournal, Purpose};
 
@@ -21,8 +21,11 @@ use super::claim_process::GuardedChild;
 pub(crate) struct RunArgs {
     #[arg(long)]
     title: String,
-    #[arg(long, default_value = "command")]
-    job_key: String,
+    #[arg(long)]
+    job_key: Option<String>,
+    /// Parse a declared test-runner protocol while retaining owned-process cancellation.
+    #[arg(long, value_parser = ["check", "nextest", "vitest", "playwright"])]
+    kind: Option<String>,
     #[arg(long, default_value = ".")]
     checkout: String,
     #[arg(long)]
@@ -119,6 +122,15 @@ fn take_lines(
 pub(super) fn run(home: &Path, args: RunArgs) -> Result<()> {
     let checkout = super::jobs::resolve_checkout_id(home, &args.checkout)?;
     let store = JobStore::at(home);
+    let kind = args
+        .kind
+        .as_deref()
+        .map(super::job_kind::manifest)
+        .transpose()?;
+    let key = args.job_key.unwrap_or_else(|| {
+        kind.as_ref()
+            .map_or_else(|| "command".into(), |kind| kind.key(&args.command))
+    });
     let recipe = super::job_retry::CommandRecipe::new(
         args.command,
         std::env::current_dir()?,
@@ -127,11 +139,15 @@ pub(super) fn run(home: &Path, args: RunArgs) -> Result<()> {
     let mut new = super::job_report::new_job(
         checkout.clone(),
         args.title,
-        args.job_key,
+        key,
         super::job_report::ticket_link(args.ticket.as_deref())?,
         ProducerFamily::Owned,
         true,
     );
+    if let Some(kind) = kind {
+        new.kind.name = kind.id;
+        new.capabilities = kind.capabilities;
+    }
     new.capabilities.retry = args.retryable;
     let job = store.create(new)?;
     execute(home, &store, job, recipe, args.retryable)
@@ -145,6 +161,13 @@ pub(super) fn execute(
     retryable: bool,
 ) -> Result<()> {
     let checkout = job.checkout_id.clone();
+    let mut progress = if job.kind.name == "command" {
+        None
+    } else {
+        Some(super::job_kind::Progress::new(&super::job_kind::manifest(
+            &job.kind.name,
+        )?))
+    };
     // HS2-TF6AZT: even a queued cancellation must retain its opted-in recipe.
     // A registration failure still becomes a failed outcome after acquiring ownership.
     let registered = if retryable {
@@ -222,17 +245,20 @@ pub(super) fn execute(
     let mut status = None;
     let mut cancelled = false;
     loop {
-        let feed = take_lines(&receiver, &mut ended, &mut capture_failed);
-        if !feed.is_empty() || renewed.elapsed() >= Duration::from_secs(20) {
-            store.update(
-                &checkout,
-                &job.id,
-                &token,
-                JobUpdate {
-                    feed,
-                    ..JobUpdate::default()
-                },
-            )?;
+        let mut feed = take_lines(&receiver, &mut ended, &mut capture_failed);
+        if let Some(progress) = &mut progress {
+            feed.retain(|line| !progress.line(&line.text));
+        }
+        let progress_update = progress
+            .as_mut()
+            .and_then(super::job_kind::Progress::update);
+        if !feed.is_empty()
+            || progress_update.is_some()
+            || renewed.elapsed() >= Duration::from_secs(20)
+        {
+            let mut update = progress_update.unwrap_or_default();
+            update.feed = feed;
+            store.update(&checkout, &job.id, &token, update)?;
             renewed = Instant::now();
         }
         if stopped_at.is_none() {
@@ -278,6 +304,12 @@ pub(super) fn execute(
         refs,
     };
     let success = status.is_some_and(|status| status.success());
+    if let Some(progress) = &mut progress {
+        progress.finish(success, cancelled);
+        if let Some(update) = progress.update() {
+            store.update(&checkout, &job.id, &token, update)?;
+        }
+    }
     let finished = if cancelled {
         store.confirm_cancel(&checkout, &job.id, &token, outcome)?
     } else {

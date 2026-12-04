@@ -15,6 +15,7 @@ pub(crate) mod groups;
 mod job_ci_rest;
 mod job_github;
 mod job_gitlab;
+mod job_kind;
 mod job_report;
 mod job_retry;
 mod job_run;

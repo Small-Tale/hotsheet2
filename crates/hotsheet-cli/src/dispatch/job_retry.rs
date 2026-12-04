@@ -104,7 +104,9 @@ pub(super) fn retry(home: &Path, args: super::job_report::JobRef) -> Result<()> 
         bail!("only finished Jobs can be retried");
     }
     match old.kind.family {
-        ProducerFamily::Owned if old.kind.name == "command" => {
+        ProducerFamily::Owned
+            if old.kind.name == "command" || super::job_kind::manifest(&old.kind.name).is_ok() =>
+        {
             let recipe = CommandRecipe::load(&store, &checkout, &old.id)?;
             let job = store.retry(&checkout, &old.id)?;
             super::job_run::execute(home, &store, job, recipe, true)

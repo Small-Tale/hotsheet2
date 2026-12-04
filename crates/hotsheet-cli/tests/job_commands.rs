@@ -658,6 +658,78 @@ fn last_snapshot(output: &Output) -> Value {
 }
 
 #[test]
+fn hs2_yd292m_synthetic_runner_child() {
+    if std::env::var_os("HOTSHEET_SYNTHETIC_JOB_RUNNER").is_none() {
+        return;
+    }
+    println!();
+    for seq in [1, 3, 2, 3] {
+        println!(
+            "HOTSHEET_JOB_V1 {}",
+            json!({
+                "id": "synthetic-suite", "label": "Synthetic suite", "seq": seq,
+                "status": if seq == 3 { "succeeded" } else { "active" },
+                "total": 2, "passed": if seq == 3 { 2 } else { 1 }
+            })
+        );
+    }
+    println!("synthetic ordinary output");
+}
+
+#[test]
+fn hs2_yd292m_real_owned_runner_parses_and_retries_a_fresh_specialization() {
+    let fx = Fixture::new();
+    let executable = std::env::current_exe().unwrap();
+    let output = fx
+        .command(&[
+            "job",
+            "run",
+            "--title",
+            "Synthetic test run",
+            "--kind",
+            "vitest",
+            "--retryable",
+            "--",
+            executable.to_str().unwrap(),
+            "--exact",
+            "hs2_yd292m_synthetic_runner_child",
+            "--nocapture",
+        ])
+        .env("HOTSHEET_SYNTHETIC_JOB_RUNNER", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let old = last_snapshot(&output);
+    assert_eq!(old["kind"]["name"], "vitest");
+    assert!(old["job_key"].as_str().unwrap().starts_with("vitest@"));
+    assert_eq!(old["steps"][0]["done"], 2);
+    assert_eq!(old["latest"]["passed"], "2");
+    let id = old["id"].as_str().unwrap();
+    let feed = fx.json(&["job", "tail", id]);
+    assert!(!feed.to_string().contains("HOTSHEET_JOB_V1"));
+    assert!(feed.to_string().contains("synthetic ordinary output"));
+    let retry = fx
+        .command(&["job", "retry", id])
+        .env("HOTSHEET_SYNTHETIC_JOB_RUNNER", "1")
+        .output()
+        .unwrap();
+    assert!(
+        retry.status.success(),
+        "{}",
+        String::from_utf8_lossy(&retry.stderr)
+    );
+    let fresh = last_snapshot(&retry);
+    assert_eq!(fresh["retry_of"], old["id"]);
+    assert_eq!(fresh["job_key"], old["job_key"]);
+    assert_eq!(fresh["latest"]["passed"], "2");
+    assert_ne!(fresh["id"], old["id"]);
+}
+
+#[test]
 fn hs2_tf6azt_owned_retry_links_fresh_producers_and_preserves_old_outcomes() {
     let fx = Fixture::new();
     let mut args = vec![
