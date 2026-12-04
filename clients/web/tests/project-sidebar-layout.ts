@@ -60,6 +60,7 @@ export async function setLeftRail(
   const wanted = toggle(open ? 'Hide' : 'Show'),
     action = toggle(open ? 'Show' : 'Hide');
   await expect(async () => {
+    // Sub-budget action cap (HS2-4DCFMG): let the next toPass attempt recheck the sidebar if this toggle disappears.
     if (!(await wanted.isVisible())) await action.click({ timeout: 2_000 });
     await expect(wanted).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 15_000 });
