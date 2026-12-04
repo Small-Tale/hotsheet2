@@ -265,7 +265,8 @@ output and process-tree cancellation (HS2-V4Q2MA), and file watchers with change
 waiters (HS2-N1QDZW), plus authenticated server REST and native change-stream
 replay (HS2-WPFWS8) and MCP reported-Job tools with serverless/HTTP parity
 (HS2-B2PAVJ) and capability-aware CLI retry for opted-in owned commands and CI
-watches (HS2-TF6AZT). Specialized producers, the ticket
+watches (HS2-TF6AZT), idle hosting-side liveness/loss/retention deadlines
+(HS2-MY5648), and maintenance-safe private producer staging (HS2-2PZ38N). Specialized producers, the ticket
 result summary, notification, and client implementations remain follow-ups.
 
 **Development strategies:** [34-development-strategies.md](34-development-strategies.md)

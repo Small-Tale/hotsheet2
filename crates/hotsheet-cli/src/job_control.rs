@@ -70,7 +70,7 @@ fn control_path(store: &JobStore, checkout: &str, id: &str) -> Result<PathBuf> {
 
 fn save_control(path: &Path, control: &ReportedControl) -> Result<()> {
     let mut temp =
-        tempfile::NamedTempFile::new_in(path.parent().context("control directory missing")?)?;
+        crate::job_files::private_job_temp(path.parent().context("control directory missing")?)?;
     serde_json::to_writer(&mut temp, control)?;
     temp.flush()?;
     temp.as_file().sync_all()?;

@@ -2,13 +2,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
-use hotsheet_jobs::JobStore;
 use hotsheet_jobs::watch::{
     BackgroundWatcher, PathWatcher, RecursiveMode, StartStream, WatchStatus,
 };
+use hotsheet_jobs::{JobStore, JournalProbe, Liveness, Unreadable};
+use hotsheet_process_journal::ProcessJournal;
 use hotsheet_sync::LockExt;
 use tokio::sync::broadcast;
 
@@ -21,23 +23,88 @@ pub(crate) const CHANGE_KIND: &str = "jobs_changed";
 mod tests;
 
 struct Snapshot {
+    home: PathBuf,
     store: JobStore,
-    seen: Mutex<BTreeMap<String, u64>>,
+    seen: Mutex<BTreeMap<String, Fingerprint>>,
     alive: AtomicBool,
+    observed_ms: AtomicU64,
+    deadline: Mutex<Option<u64>>,
+    wake: Condvar,
     log: Arc<Mutex<EventLog>>,
     events: broadcast::Sender<ChangeEvent>,
 }
 
+#[derive(Eq, PartialEq)]
+struct Fingerprint {
+    revision: u64,
+    jobs: Vec<(String, u64, Liveness)>,
+    unreadable: Vec<Unreadable>,
+}
+
+struct Scan {
+    at_ms: u64,
+    seen: BTreeMap<String, Fingerprint>,
+    deadline: Option<u64>,
+}
+
+fn earlier(current: &mut Option<u64>, next: Option<u64>) {
+    if let Some(next) = next {
+        *current = Some(current.map_or(next, |current| current.min(next)));
+    }
+}
+
 impl Snapshot {
-    fn read(store: &JobStore) -> io::Result<BTreeMap<String, u64>> {
-        let mut revisions = BTreeMap::new();
+    fn read(store: &JobStore, home: &Path, maintain: bool) -> io::Result<Scan> {
+        let mut scan = Scan {
+            at_ms: store.now_ms(),
+            seen: BTreeMap::new(),
+            deadline: None,
+        };
+        // A damaged journal cannot establish that an owner ended. The default
+        // probe preserves unknown ownership and its existing grace (HS2-MY5648).
+        let probe = JournalProbe::load(&ProcessJournal::at(home)).unwrap_or_default();
         for checkout in store.checkouts().map_err(io::Error::other)? {
+            let busy = maintain
+                && store
+                    .try_reconcile(&checkout, &probe)
+                    .map_err(io::Error::other)?
+                    .is_none();
+            if busy {
+                earlier(&mut scan.deadline, Some(store.now_ms().saturating_add(100)));
+            }
             let revision = store.revision(&checkout).map_err(io::Error::other)?;
-            if revision > 0 {
-                revisions.insert(checkout, revision);
+            let listing = store.list(&checkout).map_err(io::Error::other)?;
+            let jobs = listing
+                .jobs
+                .into_iter()
+                .map(|job| {
+                    let liveness = job.liveness(scan.at_ms);
+                    if !busy {
+                        earlier(&mut scan.deadline, store.maintenance_deadline(&job, &probe));
+                        // The lease may expire while this scan reads files. Do
+                        // not skip the derived stalled transition (HS2-MY5648).
+                        if liveness == Liveness::Live {
+                            earlier(
+                                &mut scan.deadline,
+                                job.lease.as_ref().map(|lease| lease.expires_ms),
+                            );
+                        }
+                    }
+                    (job.id, job.revision, liveness)
+                })
+                .collect::<Vec<_>>();
+            if revision > 0 || !jobs.is_empty() || !listing.unreadable.is_empty() {
+                scan.seen.insert(
+                    checkout,
+                    Fingerprint {
+                        revision,
+                        jobs,
+                        unreadable: listing.unreadable,
+                    },
+                );
             }
         }
-        Ok(revisions)
+        Ok(scan)
     }
 
     fn reconcile(&self) {
@@ -45,20 +112,25 @@ impl Snapshot {
         if !self.alive.load(Ordering::Acquire) {
             return;
         }
-        let next = match Self::read(&self.store) {
+        let next = match Self::read(&self.store, &self.home, true) {
             Ok(next) => next,
             Err(_) => {
                 tracing::warn!(code = "jobs_watch_read_failed", "Job change scan failed");
+                let now = self.store.now_ms();
+                self.observed_ms.store(now, Ordering::Release);
+                self.schedule(Some(now.saturating_add(30_000)));
                 return;
             }
         };
         let changed: BTreeSet<_> = seen
             .keys()
-            .chain(next.keys())
-            .filter(|key| seen.get(*key) != next.get(*key))
+            .chain(next.seen.keys())
+            .filter(|key| seen.get(*key) != next.seen.get(*key))
             .cloned()
             .collect();
-        *seen = next;
+        *seen = next.seen;
+        self.observed_ms.store(next.at_ms, Ordering::Release);
+        self.schedule(next.deadline);
         for checkout in changed {
             emit_change(
                 &self.log,
@@ -79,20 +151,73 @@ impl Snapshot {
             );
         }
     }
+
+    fn schedule(&self, deadline: Option<u64>) {
+        *self.deadline.lock_or_recover() = deadline;
+        self.wake.notify_all();
+    }
+
+    fn deadlines(&self) {
+        let mut deadline = self.deadline.lock_or_recover();
+        while self.alive.load(Ordering::Acquire) {
+            let now = self.store.now_ms();
+            if now < self.observed_ms.load(Ordering::Acquire) {
+                // Rollback can turn derived stalled liveness back into live
+                // before the scheduled grace deadline (HS2-MY5648).
+                drop(deadline);
+                self.reconcile();
+                deadline = self.deadline.lock_or_recover();
+                continue;
+            }
+            match *deadline {
+                Some(at) if at <= self.store.now_ms() => {
+                    drop(deadline);
+                    self.reconcile();
+                    deadline = self.deadline.lock_or_recover();
+                }
+                Some(at) => {
+                    // Only re-read the clock on this cap, not files or the
+                    // network: wall-clock changes and wake cannot postpone a
+                    // due deadline for an entire retention window (HS2-MY5648).
+                    let wait =
+                        Duration::from_millis(at.saturating_sub(self.store.now_ms()).min(60_000));
+                    deadline = self
+                        .wake
+                        .wait_timeout(deadline, wait)
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .0;
+                }
+                None => {
+                    deadline = self
+                        .wake
+                        .wait(deadline)
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                }
+            }
+        }
+    }
 }
 
 struct Watch {
     home: PathBuf,
     snapshot: Arc<Snapshot>,
     _watcher: BackgroundWatcher,
+    timer: Option<std::thread::JoinHandle<()>>,
     #[cfg(test)]
     live: Arc<tokio::sync::Notify>,
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        let _guard = self.snapshot.seen.lock_or_recover();
-        self.snapshot.alive.store(false, Ordering::Release);
+        {
+            let _guard = self.snapshot.seen.lock_or_recover();
+            let _deadline = self.snapshot.deadline.lock_or_recover();
+            self.snapshot.alive.store(false, Ordering::Release);
+            self.snapshot.wake.notify_all();
+        }
+        if let Some(timer) = self.timer.take() {
+            let _ = timer.join();
+        }
     }
 }
 
@@ -118,6 +243,17 @@ impl JobWatch {
         events: &broadcast::Sender<ChangeEvent>,
         start: StartStream,
     ) -> io::Result<()> {
+        self.ensure_store(home, log, events, start, JobStore::at(home))
+    }
+
+    pub(crate) fn ensure_store(
+        &self,
+        home: &Path,
+        log: &Arc<Mutex<EventLog>>,
+        events: &broadcast::Sender<ChangeEvent>,
+        start: StartStream,
+        store: JobStore,
+    ) -> io::Result<()> {
         let mut current = self.current.lock_or_recover();
         if let Some(watch) = current.as_ref().filter(|watch| watch.home == home) {
             // A request also covers a delayed platform delivery; this is not a poll.
@@ -134,14 +270,27 @@ impl JobWatch {
         }
         directory.create(&root)?;
         let root = hotsheet_sync::paths::canonicalize(&root)?;
-        let store = JobStore::at(home);
+        let processes = home.join("processes");
+        // Refused journal registration uses the watcher's existing bounded
+        // recovery; a bad journal never disables deadline reconciliation.
+        let _ = directory.create(&processes);
+        let processes = hotsheet_sync::paths::canonicalize(&processes).unwrap_or(processes);
+        let baseline = Snapshot::read(&store, home, false)?;
         let snapshot = Arc::new(Snapshot {
-            seen: Mutex::new(Snapshot::read(&store)?),
+            home: home.into(),
+            seen: Mutex::new(baseline.seen),
+            observed_ms: AtomicU64::new(baseline.at_ms),
+            deadline: Mutex::new(baseline.deadline),
+            wake: Condvar::new(),
             store,
             alive: AtomicBool::new(true),
             log: log.clone(),
             events: events.clone(),
         });
+        let timed = snapshot.clone();
+        let timer = std::thread::Builder::new()
+            .name("hotsheet-job-deadlines".into())
+            .spawn(move || timed.deadlines())?;
         let changes = snapshot.clone();
         let status = snapshot.clone();
         #[cfg(test)]
@@ -149,7 +298,10 @@ impl JobWatch {
         #[cfg(test)]
         let ready = live.clone();
         let watcher = BackgroundWatcher::start_with(
-            &[(&root, RecursiveMode::Recursive)],
+            &[
+                (&root, RecursiveMode::Recursive),
+                (&processes, RecursiveMode::Recursive),
+            ],
             move |_| changes.reconcile(),
             move |state| {
                 // Cover writes before readiness, lost events and refused starts.
@@ -168,6 +320,7 @@ impl JobWatch {
             home: home.into(),
             snapshot,
             _watcher: watcher,
+            timer: Some(timer),
             #[cfg(test)]
             live,
         });
@@ -176,5 +329,13 @@ impl JobWatch {
 
     pub(crate) fn stop(&self) {
         self.current.lock_or_recover().take();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wake_deadlines(&self) {
+        if let Some(watch) = self.current.lock_or_recover().as_ref() {
+            let _deadline = watch.snapshot.deadline.lock_or_recover();
+            watch.snapshot.wake.notify_all();
+        }
     }
 }

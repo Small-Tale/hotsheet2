@@ -55,8 +55,9 @@ impl CommandRecipe {
             bail!("owned Job retry recipe exceeds limit");
         }
         let path = recipe_path(store, checkout, id)?;
-        let mut temp =
-            tempfile::NamedTempFile::new_in(path.parent().context("Job directory missing")?)?;
+        let mut temp = hotsheet_cli::job_files::private_job_temp(
+            path.parent().context("Job directory missing")?,
+        )?;
         temp.write_all(&bytes)?;
         temp.flush()?;
         temp.as_file().sync_all()?;

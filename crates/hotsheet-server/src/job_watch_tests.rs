@@ -3,6 +3,9 @@ use hotsheet_jobs::watch::InProcessStream;
 use hotsheet_jobs::{Capabilities, JobKind, NewJob, ProducerFamily};
 use std::time::Duration;
 
+#[path = "job_deadline_tests.rs"]
+mod deadlines;
+
 struct Fixture {
     home: tempfile::TempDir,
     watch: JobWatch,
