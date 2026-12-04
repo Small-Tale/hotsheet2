@@ -22,6 +22,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc2822;
 
 use crate::github_attachments::{self, AttachmentMarker, GitHubAttachmentRepository};
+use crate::github_rate_limit::GitHubRateLimitState;
 use crate::http_failure::{self, ProviderHttpPolicy};
 use crate::note_trailer;
 use hotsheet_ticketing::wire::ApiAttachment;
@@ -474,7 +475,7 @@ pub struct GitHubProvider {
     config: GitHubConfig,
     transport: Arc<dyn GitHubTransport>,
     issues_cache: Option<IssueListCache>,
-    rate_limited_until: Option<Arc<Mutex<Option<Instant>>>>,
+    rate_limit: Option<GitHubRateLimitState>,
 }
 
 type IssueListCache = Arc<Mutex<Option<IssueSnapshot>>>;
@@ -495,7 +496,7 @@ impl GitHubProvider {
             config,
             transport,
             issues_cache: None,
-            rate_limited_until: None,
+            rate_limit: None,
         }
     }
 
@@ -507,7 +508,10 @@ impl GitHubProvider {
     /// by host integration tests.
     pub fn with_live_read_state(mut self) -> Self {
         self.issues_cache = Some(Arc::new(Mutex::new(None)));
-        self.rate_limited_until = Some(Arc::new(Mutex::new(None)));
+        self.rate_limit = Some(GitHubRateLimitState::machine(
+            &self.config.api_base,
+            self.config.token.expose(),
+        ));
         self
     }
 
@@ -534,19 +538,15 @@ impl GitHubProvider {
         url: &str,
         body: Option<&Value>,
     ) -> Result<HttpResponse, ProviderError> {
-        if let Some(cooldown) = &self.rate_limited_until {
-            {
-                let mut until = cooldown.lock_or_recover();
-                if let Some(remaining) =
-                    until.and_then(|deadline| deadline.checked_duration_since(Instant::now()))
-                {
-                    return Err(ProviderError::RateLimited {
-                        connection_id: self.config.connection_id.clone(),
-                        retry_after_seconds: Some(remaining.as_secs().max(1)),
-                    });
-                }
-                *until = None;
-            }
+        if let Some(remaining) = self
+            .rate_limit
+            .as_ref()
+            .and_then(GitHubRateLimitState::remaining)
+        {
+            return Err(ProviderError::RateLimited {
+                connection_id: self.config.connection_id.clone(),
+                retry_after_seconds: Some(remaining),
+            });
         }
         let headers = [
             ("Accept", "application/vnd.github+json".into()),
@@ -584,12 +584,8 @@ impl GitHubProvider {
                 retry_after_seconds,
                 ..
             }) => {
-                if let Some(cooldown) = &self.rate_limited_until {
-                    let mut until = cooldown.lock_or_recover();
-                    *until = Some(
-                        Instant::now()
-                            + Duration::from_secs(retry_after_seconds.unwrap_or(60).max(1)),
-                    );
+                if let Some(cooldown) = &self.rate_limit {
+                    let _ = cooldown.record(retry_after_seconds.unwrap_or(60).max(1));
                 }
                 Err(ProviderError::RateLimited {
                     connection_id: self.config.connection_id.clone(),
@@ -3856,7 +3852,12 @@ mod tests {
         ]);
         let mut provider = provider(transport.clone());
         provider.issues_cache = Some(Arc::new(Mutex::new(None)));
-        provider.rate_limited_until = Some(Arc::new(Mutex::new(None)));
+        let home = tempfile::tempdir().unwrap();
+        provider.rate_limit = Some(GitHubRateLimitState::at(
+            home.path(),
+            &provider.config.api_base,
+            provider.config.token.expose(),
+        ));
 
         assert_eq!(provider.query(&TicketQuery::default()).unwrap().len(), 1);
         assert_eq!(provider.query(&TicketQuery::default()).unwrap().len(), 1);
@@ -3883,16 +3884,64 @@ mod tests {
             Err(ProviderError::RateLimited { .. })
         ));
         assert_eq!(transport.requests.lock_or_recover().len(), 4);
-        *provider
-            .rate_limited_until
-            .as_ref()
-            .unwrap()
-            .lock_or_recover() = None;
+        provider.rate_limit = Some(GitHubRateLimitState::at(
+            home.path(),
+            "https://another-api.test",
+            provider.config.token.expose(),
+        ));
         assert_eq!(
             provider.query(&TicketQuery::default()).unwrap()[0].title,
             "three"
         );
         assert_eq!(transport.requests.lock_or_recover().len(), 5);
+    }
+
+    #[test]
+    fn hs2_4ehxxd_one_connection_cools_another_with_the_same_host_and_token() {
+        let home = tempfile::tempdir().unwrap();
+        let limited_transport =
+            FakeTransport::with(vec![response(429, json!({"message":"rate limited"}))]);
+        let mut first = provider(limited_transport.clone());
+        first.config.connection_id = "github-one".into();
+        first.rate_limit = Some(GitHubRateLimitState::at(
+            home.path(),
+            &first.config.api_base,
+            first.config.token.expose(),
+        ));
+        assert!(matches!(
+            first.query(&TicketQuery::default()),
+            Err(ProviderError::RateLimited { .. })
+        ));
+
+        let blocked_transport = FakeTransport::with(vec![response(200, json!([]))]);
+        let mut second = provider(blocked_transport.clone());
+        second.config.connection_id = "github-two".into();
+        second.rate_limit = Some(GitHubRateLimitState::at(
+            home.path(),
+            &second.config.api_base,
+            second.config.token.expose(),
+        ));
+        assert!(matches!(
+            second.query(&TicketQuery::default()),
+            Err(ProviderError::RateLimited { .. })
+        ));
+        assert!(blocked_transport.requests.lock_or_recover().is_empty());
+
+        let independent_transport = FakeTransport::with(vec![response(200, json!([]))]);
+        let mut independent = provider(independent_transport.clone());
+        independent.config.token = SecretString::from("token-b");
+        independent.rate_limit = Some(GitHubRateLimitState::at(
+            home.path(),
+            &independent.config.api_base,
+            independent.config.token.expose(),
+        ));
+        assert!(
+            independent
+                .query(&TicketQuery::default())
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(independent_transport.requests.lock_or_recover().len(), 1);
     }
 
     #[test]
@@ -4034,7 +4083,12 @@ mod tests {
         ]);
         let mut provider = provider(transport.clone());
         provider.issues_cache = Some(Arc::new(Mutex::new(None)));
-        provider.rate_limited_until = Some(Arc::new(Mutex::new(None)));
+        let home = tempfile::tempdir().unwrap();
+        provider.rate_limit = Some(GitHubRateLimitState::at(
+            home.path(),
+            &provider.config.api_base,
+            provider.config.token.expose(),
+        ));
         assert_eq!(provider.query(&TicketQuery::default()).unwrap().len(), 1);
         provider
             .issues_cache
@@ -4065,11 +4119,11 @@ mod tests {
             Err(ProviderError::RateLimited { .. })
         ));
         assert_eq!(transport.requests.lock_or_recover().len(), 3);
-        *provider
-            .rate_limited_until
-            .as_ref()
-            .unwrap()
-            .lock_or_recover() = None;
+        provider.rate_limit = Some(GitHubRateLimitState::at(
+            home.path(),
+            "https://another-api.test",
+            provider.config.token.expose(),
+        ));
         let refreshed = provider.query(&TicketQuery::default()).unwrap();
         assert_eq!(refreshed.len(), 2);
         assert_eq!(refreshed[0].title, "one edited");

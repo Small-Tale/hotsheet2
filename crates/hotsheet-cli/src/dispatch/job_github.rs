@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use hotsheet_extsync::github::{GitHubTransport, UreqGitHubTransport};
+use hotsheet_extsync::github_rate_limit::{GitHubRateLimitState, delay_seconds};
 use hotsheet_jobs::{
     ApiMethod, ApiRequest, ApiResponse, ApiUnavailable, Clock, GithubApi, SystemClock,
 };
@@ -125,6 +126,15 @@ impl GithubApi for UreqGithubApi {
         };
         let base = self.base.clone().ok_or(unavailable)?;
         let token = self.token().ok_or(unavailable)?;
+        let cooldown = GitHubRateLimitState::at(&self.home, &base, token.expose());
+        if let Some(seconds) = cooldown.remaining() {
+            return Ok(ApiResponse {
+                status: 429,
+                etag: None,
+                retry_after_ms: Some(seconds.saturating_mul(1000)),
+                body: r#"{"message":"GitHub rate limit cooldown is active"}"#.into(),
+            });
+        }
         let mut headers = vec![
             ("Authorization", format!("Bearer {}", token.expose())),
             ("Accept", "application/vnd.github+json".to_owned()),
@@ -151,14 +161,23 @@ impl GithubApi for UreqGithubApi {
             // The token was revoked or expired; resolve it again on the next request.
             self.token = None;
         }
+        let now_ms = SystemClock.now_ms();
+        let shared_delay = delay_seconds(
+            response.status,
+            &response.headers,
+            &response.body,
+            now_ms / 1000,
+        )
+        .map(|seconds| seconds.min(MAX_RETRY_AFTER_MS / 1000));
+        if let Some(seconds) = shared_delay {
+            let _ = cooldown.record(seconds);
+        }
         Ok(ApiResponse {
             status: response.status,
             etag: response.headers.get("etag").cloned(),
-            retry_after_ms: retry_after_ms(
-                response.status,
-                &response.headers,
-                SystemClock.now_ms(),
-            ),
+            retry_after_ms: shared_delay
+                .map(|seconds| seconds.saturating_mul(1000))
+                .or_else(|| retry_after_ms(response.status, &response.headers, now_ms)),
             body: response.body,
         })
     }
@@ -229,6 +248,29 @@ mod tests {
             ("x-ratelimit-reset", "100"),
         ]);
         assert_eq!(retry_after_ms(403, &left, 40_000), None);
+    }
+
+    #[test]
+    fn hs2_4ehxxd_the_cli_honors_a_saved_deadline_without_a_network_call() {
+        let home = tempfile::tempdir().unwrap();
+        let base = "http://127.0.0.1:1";
+        let token = "synthetic-token";
+        GitHubRateLimitState::at(home.path(), base, token)
+            .record(30)
+            .unwrap();
+        let mut api = UreqGithubApi::new(home.path());
+        api.base = Some(base.into());
+        api.token = Some(hotsheet_sync::secret::SecretString::from(token));
+        let response = api
+            .send(&ApiRequest {
+                method: ApiMethod::Get,
+                path: "repos/example/project/actions/runs".into(),
+                if_none_match: None,
+                body: None,
+            })
+            .expect("the saved cooldown returns a local response");
+        assert_eq!(response.status, 429);
+        assert!(response.retry_after_ms.is_some_and(|delay| delay >= 1_000));
     }
 
     #[test]

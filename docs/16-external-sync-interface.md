@@ -480,10 +480,17 @@ refreshes request only issues updated since the prior GitHub response's `Date` (
 the last second), then merge them by issue number. If that header is absent, the newest
 cached issue update supplies the cursor. It performs a full walk every 15 minutes
 to remove externally deleted issues, and invalidates the snapshot after successful writes.
-After a GitHub rate-limit response, the adapter
-honors `Retry-After` or the reset time (60 seconds when neither is supplied) before
-trying the remote again. These bounded read states reduce duplicate and sustained page
-requests without changing GitHub's authority for tickets (HS2-190BAS, HS2-F9NSAJ).
+After a GitHub rate-limit response, Hot Sheet records one absolute deadline per API host
+and token hash under `${HOTSHEET_HOME}/provider-rate-limits/github/`. Server connections,
+first-party ticket-source plugin processes, transfer registries, token-authenticated account
+reads, the GitHub Actions watcher, and later CLI processes consult that same deadline before
+network access. The document contains only a version and deadline; the filename is a one-way
+host/token digest. Separate tokens remain independent, an expired deadline is removed, and a
+damaged or unwritable advisory file fails open. `Retry-After` or the reset time sets the wait,
+with 60 seconds when neither is supplied. OAuth device polling before a token exists keeps its
+protocol-owned interval and `slow_down` behavior. These bounded read states reduce duplicate
+and sustained requests without changing GitHub's authority for tickets (HS2-190BAS,
+HS2-F9NSAJ, HS2-4EHXXD).
 
 Cross-provider operations are explicit compositions, not background synchronization
 and not assumed atomic transactions. Copying a ticket asks the destination provider

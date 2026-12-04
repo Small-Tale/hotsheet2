@@ -7,6 +7,7 @@ use hotsheet_sync::secret::SecretString;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::github_rate_limit::{GitHubRateLimitState, delay_seconds};
 use crate::{GitHubTransport, UreqGitHubTransport};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -84,11 +85,14 @@ pub struct GitHubDeviceClient {
     client_id: String,
     web_base: Result<String, String>,
     transport: Arc<dyn GitHubTransport>,
+    rate_limit_home: Option<std::path::PathBuf>,
 }
 
 impl GitHubDeviceClient {
     pub fn live(client_id: impl Into<String>, web_base: impl Into<String>) -> Self {
-        Self::new(client_id, web_base, Arc::new(UreqGitHubTransport))
+        let mut client = Self::new(client_id, web_base, Arc::new(UreqGitHubTransport));
+        client.rate_limit_home = Some(hotsheet_ticketing::machine_home::hotsheet_home());
+        client
     }
 
     pub fn new(
@@ -101,6 +105,7 @@ impl GitHubDeviceClient {
             client_id: client_id.into(),
             web_base: crate::github_app_config::normalize_web_base(&web_base),
             transport,
+            rate_limit_home: None,
         }
     }
 
@@ -312,10 +317,29 @@ impl GitHubDeviceClient {
         url: &str,
         headers: &[(&str, String)],
     ) -> Result<(Value, Option<String>), GitHubDeviceError> {
+        let cooldown = self.authenticated_cooldown(headers);
+        if let Some(seconds) = cooldown.as_ref().and_then(GitHubRateLimitState::remaining) {
+            return Err(GitHubDeviceError::Http {
+                status: 429,
+                message: format!("GitHub rate limit cooldown is active; retry in {seconds}s"),
+            });
+        }
         let response = self
             .transport
             .request("GET", url, headers, None)
             .map_err(GitHubDeviceError::Transport)?;
+        if let Some(seconds) = delay_seconds(
+            response.status,
+            &response.headers,
+            &response.body,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+        ) && let Some(cooldown) = &cooldown
+        {
+            let _ = cooldown.record(seconds);
+        }
         let value: Value = serde_json::from_str(&response.body)
             .map_err(|error| GitHubDeviceError::Invalid(error.to_string()))?;
         if !(200..300).contains(&response.status) {
@@ -342,6 +366,20 @@ impl GitHubDeviceClient {
             .get("link")
             .and_then(|link| crate::github::next_link(link));
         Ok((value, next))
+    }
+
+    fn authenticated_cooldown(&self, headers: &[(&str, String)]) -> Option<GitHubRateLimitState> {
+        let home = self.rate_limit_home.as_deref()?;
+        let token = headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("authorization"))?
+            .1
+            .strip_prefix("Bearer ")?;
+        Some(GitHubRateLimitState::at(
+            home,
+            &self.api_base().ok()?,
+            token,
+        ))
     }
 }
 
@@ -405,6 +443,30 @@ mod tests {
         }
         let client = GitHubDeviceClient::new("client", "https://ghe.test", Arc::new(UserResponse));
         assert_eq!(client.current_login("secret-token").unwrap(), "alice");
+    }
+
+    #[test]
+    fn hs2_4ehxxd_an_account_read_cools_later_authenticated_reads() {
+        let fake = Arc::new(Fake {
+            responses: Mutex::new(VecDeque::from([HttpResponse {
+                status: 429,
+                headers: HashMap::from([("retry-after".into(), "30".into())]),
+                body: json!({"message":"rate limited"}).to_string(),
+            }])),
+            requests: Mutex::new(vec![]),
+        });
+        let home = tempfile::tempdir().unwrap();
+        let mut client = GitHubDeviceClient::new("client", "https://github.test", fake.clone());
+        client.rate_limit_home = Some(home.path().to_owned());
+        assert!(matches!(
+            client.current_login("synthetic-token"),
+            Err(GitHubDeviceError::Http { status: 429, .. })
+        ));
+        assert!(matches!(
+            client.installed_repositories("synthetic-token"),
+            Err(GitHubDeviceError::Http { status: 429, .. })
+        ));
+        assert_eq!(fake.requests.lock_or_recover().len(), 1);
     }
 
     #[test]

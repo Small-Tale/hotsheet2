@@ -22,15 +22,7 @@ impl ProviderHttpPolicy {
 
     fn rate_limited_403(self, response: &HttpResponse) -> bool {
         match self {
-            Self::GitHub => {
-                response
-                    .headers
-                    .get("x-ratelimit-remaining")
-                    .map(String::as_str)
-                    == Some("0")
-                    || response.headers.contains_key("retry-after")
-                    || response.body.to_ascii_lowercase().contains("rate limit")
-            }
+            Self::GitHub => false,
             Self::GitLab => {
                 response.headers.contains_key("retry-after")
                     || response
@@ -69,12 +61,26 @@ pub(crate) fn classify_status(
         return Ok(response);
     }
 
-    let rate_limited =
-        response.status == 429 || (response.status == 403 && policy.rate_limited_403(&response));
+    let github_delay = (policy == ProviderHttpPolicy::GitHub)
+        .then(|| {
+            crate::github_rate_limit::delay_seconds(
+                response.status,
+                &response.headers,
+                &response.body,
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+            )
+        })
+        .flatten();
+    let rate_limited = github_delay.is_some()
+        || response.status == 429
+        || (response.status == 403 && policy.rate_limited_403(&response));
     if rate_limited {
         return Err(ProviderError::RateLimited {
             connection_id: connection_id.into(),
-            retry_after_seconds: retry_after_seconds(policy, &response),
+            retry_after_seconds: github_delay.or_else(|| retry_after_seconds(policy, &response)),
         });
     }
 
