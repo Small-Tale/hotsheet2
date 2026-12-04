@@ -134,8 +134,14 @@ once more when loaded tickets name an id it has no name for; it never polls.
   the column, board, or list (HS2-3SJ5G8): a collapsed group carries its members'
   slugs for that, the selection count and batch actions include them, and the range
   anchor stays on the first drawn row. Collapsing or expanding a group, or opening
-  its menu, keeps the selection, so an expanded group shows its selected members. The
-  group toggle is a button with `aria-expanded`.
+  its menu, keeps the selection. The group toggle is a button with `aria-expanded`.
+- **Group selection appearance (HS2-CZ3723).** When every member of a list group or
+  one column’s group is selected, the frame carries the selection highlight and its
+  rows retain `aria-selected`. A collapsed group counts its hidden members. A partly
+  selected collapsed group shows a dashed selection border, while an expanded one
+  highlights the selected rows. The group's accessible description reports all or
+  how many of its members are selected. Kerf `SunkenPanel` and `SummaryRow` own the
+  selection paint (KF-G0MCNH).
 - **Pagination.** A group shows the members that are loaded. When a later page
   loads another member, it joins the group where the group already sits. A column's
   "N of M loaded" count is unchanged by grouping.

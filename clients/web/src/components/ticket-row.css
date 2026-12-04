@@ -12,8 +12,9 @@
 .ticket-row[data-row-quiet-ai-surface='true'] {
   --kui-color-surface: color-mix(in srgb, var(--wa-color-surface-default) 50%, transparent);
 }
-.ticket-list-row-container[data-row-presentation='list'][data-row-selected='true']
-  + .ticket-list-row-container[data-row-presentation='list'][data-row-selected='true'] {
+/* HS2-CZ3723: join only row-painted borders. Group-painted rows have no selection seam. */
+.ticket-list-row-container[data-row-presentation='list'][data-row-painted-selected='true']
+  + .ticket-list-row-container[data-row-presentation='list'][data-row-painted-selected='true'] {
   position: relative;
   margin-top: var(--hs-selected-row-overlap);
 }

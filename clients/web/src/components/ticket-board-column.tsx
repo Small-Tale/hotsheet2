@@ -7,7 +7,7 @@ import { Text } from '@kerfjs/ui/text';
 import { boardColumnStatus } from '../board-pagination';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { columnTicketDropKey } from '../ticket-drop-target';
-import { ticketGroupSegments } from '../ticket-groups';
+import { selectedTicketGroupCount, ticketGroupSegments } from '../ticket-groups';
 import { TicketGroup } from './ticket-group';
 import { TicketPageMore } from './ticket-page-more';
 import { TicketRow, type TicketRowProps } from './ticket-row';
@@ -83,12 +83,18 @@ export function TicketBoardColumn({
       >
         {/* Each column gathers only its own members of a group, where the group's first ticket in
             this column sorts, so one group can appear in several columns (HS2-HV8S4Y). */}
-        {ticketGroupSegments(tickets).map((segment) =>
-          segment.kind === 'group' ? (
+        {ticketGroupSegments(tickets).map((segment) => {
+          if (segment.kind === 'ungrouped') {
+            return segment.items.map((ticket) => <TicketRow {...ticket} presentation="column" />);
+          }
+          const selectedCount = selectedTicketGroupCount(segment.items),
+            selectionPresentation = selectedCount === segment.items.length ? 'group' : undefined;
+          return (
             <TicketGroup
               group={segment.group}
               name={segment.name}
               count={segment.items.length}
+              selectedCount={selectedCount}
               scope={id}
               presentation="column"
               collapsed={collapsedGroups.includes(segment.key)}
@@ -97,13 +103,11 @@ export function TicketBoardColumn({
               draggable={boardColumnStatus(id) !== undefined}
             >
               {segment.items.map((ticket) => (
-                <TicketRow {...ticket} presentation="column" />
+                <TicketRow {...ticket} presentation="column" selectionPresentation={selectionPresentation} />
               ))}
             </TicketGroup>
-          ) : (
-            segment.items.map((ticket) => <TicketRow {...ticket} presentation="column" />)
-          ),
-        )}
+          );
+        })}
         {continuation ? (
           <TicketPageMore loading={continuation.loading} />
         ) : (

@@ -18,6 +18,8 @@ export interface TicketGroupProps {
   name: string;
   /** How many of the group's tickets this container holds (one column's share on the board). */
   count: number;
+  /** Selected members in this container, including the ones a collapsed group hides. */
+  selectedCount?: number;
   /** Which collection the container sits in: `list`, or a board column id. */
   scope: string;
   presentation?: TicketRowPresentation;
@@ -49,6 +51,7 @@ export function TicketGroup({
   group,
   name,
   count,
+  selectedCount = 0,
   scope,
   presentation = 'list',
   collapsed = false,
@@ -58,7 +61,10 @@ export function TicketGroup({
   children,
 }: TicketGroupProps) {
   const key = ticketGroupKey(group),
-    region = ticketGroupDomId(scope, group);
+    region = ticketGroupDomId(scope, group),
+    description = `${region}-selection`;
+  const allSelected = selectedCount > 0 && selectedCount === count;
+  const selection = allSelected ? 'all' : collapsed && selectedCount > 0 ? 'some' : 'none';
   return (
     <div
       class="ticket-group"
@@ -74,8 +80,9 @@ export function TicketGroup({
       draggable={draggable ? 'true' : undefined}
       role="group"
       aria-label={`${name} group`}
+      aria-describedby={selectedCount > 0 ? description : undefined}
     >
-      <SunkenPanel outlined={dropTarget}>
+      <SunkenPanel outlined={dropTarget} selection={selection}>
         <ListHeader
           label={name}
           size="m"
@@ -99,6 +106,11 @@ export function TicketGroup({
           </div>
         )}
       </SunkenPanel>
+      {selectedCount > 0 && (
+        <span id={description} hidden>
+          {allSelected ? 'All tickets selected' : `${selectedCount} of ${count} tickets selected`}
+        </span>
+      )}
     </div>
   );
 }

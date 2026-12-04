@@ -7,7 +7,7 @@ import { Text } from '@kerfjs/ui/text';
 import type { CorruptTicket } from '../api';
 import { TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';
 import { VIEWS_AND_SAVED_VIEWS_TARGETS } from '../interaction-attrs/views-and-saved-views';
-import { ticketGroupSegments } from '../ticket-groups';
+import { selectedTicketGroupCount, ticketGroupSegments } from '../ticket-groups';
 import { corruptTicketKey, type CorruptTicketRecoveryState, CorruptTicketRow } from './corrupt-ticket-row';
 import { TicketEmptyState, type TicketEmptyStateProps } from './ticket-empty-state';
 import { TicketGroup } from './ticket-group';
@@ -51,9 +51,14 @@ export function TicketList({
   // surface shows behind a group's rounded corners (HS2-WZ3JGZ).
   const segments = ticketGroupSegments(tickets),
     grouped = segments.some((segment) => segment.kind === 'group'),
-    rows = (items: TicketRowProps[]) =>
+    rows = (items: TicketRowProps[], selectionPresentation?: TicketRowProps['selectionPresentation']) =>
       items.map((ticket, index) => (
-        <TicketRow {...ticket} presentation="list" listEdge={listEdge(index, items.length)} />
+        <TicketRow
+          {...ticket}
+          presentation="list"
+          listEdge={listEdge(index, items.length)}
+          selectionPresentation={selectionPresentation}
+        />
       ));
   const loadingMore = totalCount > tickets.length;
   const loadingRow = (
@@ -96,22 +101,27 @@ export function TicketList({
       >
         {grouped ? (
           <>
-            {segments.map((segment) =>
-              segment.kind === 'group' ? (
-                <TicketGroup
-                  group={segment.group}
-                  name={segment.name}
-                  count={segment.items.length}
-                  scope="list"
-                  collapsed={collapsedGroups.includes(segment.key)}
-                  dropTarget={dropGroup === segment.key}
-                  memberSlugs={segment.items.map((ticket) => ticket.slug)}
-                >
-                  <List gap="none" rootAttributes={{ role: 'none' }}>
-                    {rows(segment.items)}
-                  </List>
-                </TicketGroup>
-              ) : (
+            {segments.map((segment) => {
+              if (segment.kind === 'group') {
+                const selectedCount = selectedTicketGroupCount(segment.items);
+                return (
+                  <TicketGroup
+                    group={segment.group}
+                    name={segment.name}
+                    count={segment.items.length}
+                    selectedCount={selectedCount}
+                    scope="list"
+                    collapsed={collapsedGroups.includes(segment.key)}
+                    dropTarget={dropGroup === segment.key}
+                    memberSlugs={segment.items.map((ticket) => ticket.slug)}
+                  >
+                    <List gap="none" rootAttributes={{ role: 'none' }}>
+                      {rows(segment.items, selectedCount === segment.items.length ? 'group' : undefined)}
+                    </List>
+                  </TicketGroup>
+                );
+              }
+              return (
                 <div
                   class="ticket-list__segment"
                   data-key={`ticket-list-segment:${segment.items[0].qualifiedId ?? segment.items[0].slug}`}
@@ -120,8 +130,8 @@ export function TicketList({
                     {rows(segment.items)}
                   </List>
                 </div>
-              ),
-            )}
+              );
+            })}
             {loadingMore && loadingRow}
           </>
         ) : (

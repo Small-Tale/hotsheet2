@@ -73,6 +73,22 @@ describe('TicketGroup (HS2-WZ3JGZ, HS2-HV8S4Y)', () => {
     expect(list).not.toMatch(/data-outlined="true"/);
   });
 
+  it('HS2-CZ3723 carries full and collapsed partial selection on the frame without replacing the drop outline', () => {
+    const props = { group: 'Sprint', name: 'Sprint', count: 3, scope: 'list' };
+    const full = String(TicketGroup({ ...props, selectedCount: 3, dropTarget: true }));
+    const partial = String(TicketGroup({ ...props, selectedCount: 1, collapsed: true }));
+    const expanded = String(TicketGroup({ ...props, selectedCount: 1 }));
+    const empty = String(TicketGroup({ ...props, count: 0, collapsed: true }));
+
+    expect(full).toMatch(/data-component="sunken-panel"[^>]*data-outlined="true"[^>]*data-selection="all"/);
+    expect(full).toMatch(/aria-describedby="([^"]+)"[^]*id="\1" hidden>All tickets selected/);
+    expect(partial).toContain('data-selection="some"');
+    expect(partial).toMatch(/aria-describedby="([^"]+)"[^]*id="\1" hidden>1 of 3 tickets selected/);
+    expect(expanded).toContain('1 of 3 tickets selected');
+    expect(expanded).not.toContain('data-selection=');
+    expect(empty).not.toMatch(/data-selection=|aria-describedby=/);
+  });
+
   it('identifies an id group by its id and shows its display name (HS2-9KZSD4)', () => {
     const markup = String(TicketGroup({ group: '7K3M9P2QXA', name: 'Sprint', count: 2, scope: 'list' })),
       twin = String(TicketGroup({ group: '8B4N0R3SYB', name: 'Sprint', count: 1, scope: 'list' }));

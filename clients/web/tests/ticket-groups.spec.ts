@@ -994,6 +994,74 @@ test('HS2-3GHMPB selects a group from its frame, with Cmd/Ctrl toggle and Shift 
   }, page);
 });
 
+test('HS2-CZ3723 paints group selection while leaving selected ticket options accessible', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(180_000);
+  await withServer(async (server, tickets) => {
+    await open(page, server);
+    const view = list(page),
+      frame = group(view, SEARCH),
+      panel = frame.locator('[data-component="sunken-panel"]'),
+      toggle = frame.getByRole('button', { name: /Search syntax, 2 tickets/ }),
+      member = rowOf(frame, tickets['Search parser accepts quoted field values'].slug);
+
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      // Selecting one row paints that row until the containing group is collapsed.
+      await member.click();
+      await expect(frame).toHaveAccessibleDescription('1 of 2 tickets selected');
+      await expect(frame.getByRole('option', { selected: true })).toHaveCount(1);
+      await expect(member).toHaveAttribute('data-selected', 'true');
+      await expect(member).not.toHaveAttribute('data-selection-presentation', 'group');
+      await expect(panel).not.toHaveAttribute('data-selection', /.+/);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(frame.getByRole('option')).toHaveCount(0);
+      // Keep the frame in view after each resize, allowing for subpixel scroll rounding.
+      for (const width of [1440, 1100, 390, 1440]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+        await settle(page);
+        await expect(frame).toHaveAccessibleDescription('1 of 2 tickets selected');
+        await expect(panel).toHaveAttribute('data-selection', 'some');
+        expect(await panel.evaluate((node) => getComputedStyle(node, '::before').borderTopStyle)).toBe('dashed');
+        await frame.scrollIntoViewIfNeeded();
+        await expect(frame).toBeInViewport({ ratio: 0.995 });
+        await capture(page, `hs2-cz3723-${browserName}-partial-${scheme}-${width}`);
+      }
+
+      // Selecting the collapsed frame also counts all of its hidden members.
+      await clickFrame(frame);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(frame).toHaveAccessibleDescription('All tickets selected');
+      await expect(panel).toHaveAttribute('data-selection', 'all');
+      expect(await panel.evaluate((node) => getComputedStyle(node, '::before').borderTopStyle)).toBe('solid');
+      await toggle.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(frame.getByRole('option', { selected: true })).toHaveCount(2);
+      await expect(frame.locator('[data-selection-presentation="group"][aria-selected="true"]')).toHaveCount(2);
+      await frame.scrollIntoViewIfNeeded();
+      await expect(frame).toBeInViewport({ ratio: 0.995 });
+      await capture(page, `hs2-cz3723-${browserName}-full-list-${scheme}-1440`);
+    }
+
+    await showView(page, 'Columns View');
+    const columns = board(page),
+      started = group(columns, BOARD, 'started'),
+      notStarted = group(columns, BOARD, 'not-started');
+    await expect(started.getByRole('option')).toHaveCount(2);
+    await clickFrame(started);
+    await expect(started).toHaveAccessibleDescription('All tickets selected');
+    await expect(started.locator('[data-component="sunken-panel"]')).toHaveAttribute('data-selection', 'all');
+    await expect(started.getByRole('option', { selected: true })).toHaveCount(2);
+    await expect(started.locator('[data-selection-presentation="group"][aria-selected="true"]')).toHaveCount(2);
+    await expect(notStarted.getByRole('option', { selected: true })).toHaveCount(0);
+    await expect(notStarted.locator('[data-component="sunken-panel"]')).not.toHaveAttribute('data-selection', /.+/);
+    await capture(page, `hs2-cz3723-${browserName}-full-board-dark-1440`);
+  }, page);
+});
+
 test('HS2-XX6HHA a Shift range across a collapsed group takes its hidden members, in the list and a column', async ({
   page,
 }) => {

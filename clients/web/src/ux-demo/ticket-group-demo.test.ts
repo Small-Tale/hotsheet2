@@ -59,16 +59,31 @@ describe('TicketGroup demo (HS2-WZ3JGZ)', () => {
     expect(String(TicketGroupDemo())).toContain('>Board drag &amp; drop<');
   });
 
+  it('HS2-CZ3723 previews full and collapsed partial selection in both group presentations', () => {
+    ticketGroupSettings.selection.value = 'all';
+    const expanded = String(TicketGroupDemo());
+    expect(expanded.match(/data-selection="all"/g)).toHaveLength(2);
+    expect(expanded.match(/aria-selected="true"/g)).toHaveLength(5);
+    ticketGroupSettings.selection.value = 'some';
+    ticketGroupSettings.collapsed.value = true;
+    const collapsed = String(TicketGroupDemo());
+    expect(collapsed.match(/data-selection="some"/g)).toHaveLength(2);
+    expect(collapsed).not.toContain('data-ticket-slug=');
+  });
+
   it('offers Reset, which restores every setting and live control', () => {
     expect(String(TicketGroupSettings())).toContain('data-action="reset-settings"');
     ticketGroupSettings.collapsed.value = true;
     ticketGroupSettings.duplicate.value = true;
+    ticketGroupSettings.selection.value = 'some';
     ticketGroupSettings.menu.value = { x: 1, y: 1, group: 'x', scope: 'list' };
     const { root, controls } = fakeRoot();
     resetTicketGroupDemo(root);
     expect(ticketGroupSettings.collapsed.value).toBe(false);
     expect(ticketGroupSettings.menu.value).toBeUndefined();
     expect(controls['group-name']).toMatchObject({ value: 'Board drag & drop' });
+    expect(controls['group-selection']).toMatchObject({ value: 'none' });
+    expect(ticketGroupSettings.selection.value).toBe('none');
     expect(controls['group-collapsed']).toMatchObject({ checked: false });
     expect(controls['group-drop-target']).toMatchObject({ checked: false });
     expect(controls['group-duplicate']).toMatchObject({ checked: false });

@@ -62,12 +62,26 @@ describe('TicketList', () => {
     expect(markup).not.toContain('No tickets');
   });
 
-  it('overlaps only adjacent selected list-row borders into one seam', () => {
+  it('HS2-CZ3723 overlaps only adjacent row-painted selection borders into one seam', () => {
     const css = readFileSync(resolve(import.meta.dirname, 'ticket-row.css'), 'utf8');
     expect(css).toContainSource(
-      ".ticket-list-row-container[data-row-presentation='list'][data-row-selected='true'] + .ticket-list-row-container[data-row-presentation='list'][data-row-selected='true']",
+      ".ticket-list-row-container[data-row-presentation='list'][data-row-painted-selected='true'] + .ticket-list-row-container[data-row-presentation='list'][data-row-painted-selected='true']",
     );
     expect(css).toContain('margin-top: var(--hs-selected-row-overlap)');
+  });
+
+  it('HS2-CZ3723 leaves selected options accessible and transfers paint only when the group is fully selected', () => {
+    const grouped = { ...ticket, group: 'Sprint', selected: true };
+    const ungrouped = { ...ticket, slug: 'HS2-UNGROUPED', selected: true };
+    const items = (selected: boolean) => [grouped, { ...grouped, slug: 'HS2-NEXT', selected }, ungrouped];
+    const full = String(TicketList({ tickets: items(true) }));
+    const partial = String(TicketList({ tickets: items(false) }));
+
+    expect(full).toContain('data-selection="all"');
+    expect(full.match(/data-selection-presentation="group"/g)).toHaveLength(2);
+    expect(full.match(/aria-selected="true"/g)).toHaveLength(3);
+    expect(partial).not.toContain('data-selection-presentation="group"');
+    expect(partial.match(/aria-selected="true"/g)).toHaveLength(2);
   });
 
   it('rounds only the rows at each section edge through the row listEdge prop (HS2-4APEJP)', () => {

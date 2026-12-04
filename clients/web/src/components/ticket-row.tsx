@@ -4,7 +4,7 @@ import { Badge, type SemanticTone } from '@kerfjs/ui/badge';
 import { px } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
-import { SummaryRow } from '@kerfjs/ui/summary-row';
+import { SummaryRow, type SummaryRowSelectionPresentation } from '@kerfjs/ui/summary-row';
 import { Bot, CircleAlert, Cloud, Goal, Star } from 'lucide';
 
 import type { ClaimEtaPresentation, PhaseEstimatePresentation } from '../active-ticket-work';
@@ -60,6 +60,8 @@ export interface TicketRowProps {
   /** The ticket has an unresolved `feedback_needed` note — it is waiting on the user. */
   feedbackNeeded?: boolean;
   selected?: boolean;
+  /** An all-selected group can carry the selection highlight for its rows. */
+  selectionPresentation?: SummaryRowSelectionPresentation;
   busy?: boolean;
   categoryIcon?: string;
   categoryColor?: string;
@@ -233,7 +235,8 @@ export function TicketRow(raw: TicketRowProps) {
   const cardSource = props.showSourceIcon !== false && props.source;
   const needsReview = props.needsReview || props.feedbackNeeded;
   const indicator = ticketRowIndicator(props);
-  const quietAiSurface = Boolean(props.aiCreatorLabel) && !props.selected && !indicator && !props.cutPending;
+  const rowSelection = props.selected && props.selectionPresentation !== 'group';
+  const quietAiSurface = Boolean(props.aiCreatorLabel) && !rowSelection && !indicator && !props.cutPending;
   const categoryIcon = resolveCategoryIcon(props.categoryIcon);
   const priority = getPriorityPresentation(props.priority);
   const confidence = ticketRowConfidence(props);
@@ -278,6 +281,7 @@ export function TicketRow(raw: TicketRowProps) {
       data-component="ticket-list-row-container"
       data-row-presentation={props.presentation}
       data-row-selected={String(props.selected)}
+      data-row-painted-selected={rowSelection ? 'true' : undefined}
       data-row-cut-pending={String(Boolean(props.cutPending))}
       data-row-quiet-ai-surface={String(quietAiSurface)}
     >
@@ -286,6 +290,7 @@ export function TicketRow(raw: TicketRowProps) {
         presentation={props.presentation === 'column' ? 'card' : 'row'}
         listEdge={props.listEdge}
         selected={props.selected}
+        selectionPresentation={props.selectionPresentation}
         dimmed={props.presentation === 'list' && (props.status === 'completed' || props.status === 'verified')}
         rail={rail}
         draggable={props.draggable ?? true}

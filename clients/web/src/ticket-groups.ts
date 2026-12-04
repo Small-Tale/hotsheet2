@@ -198,6 +198,11 @@ export function ticketGroupSegments<T extends { group?: string | null; groupName
   return segments;
 }
 
+/** Count the selected members projected into one group container, including hidden rows. */
+export function selectedTicketGroupCount(items: readonly { selected?: boolean }[]): number {
+  return items.filter((item) => item.selected).length;
+}
+
 /** The collapse-preference key of one group in one project view (HS2-WZ3JGZ), by its identity key. */
 export function ticketGroupCollapseKey(projectId: string, view: string, group: string): string {
   return JSON.stringify([projectId, view, ticketGroupKey(group)]);

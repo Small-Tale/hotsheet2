@@ -2,6 +2,7 @@ import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Checkbox } from '@kerfjs/ui/checkbox';
 import { List } from '@kerfjs/ui/list';
+import { Select } from '@kerfjs/ui/select';
 import { TextField } from '@kerfjs/ui/text-field';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
@@ -30,6 +31,11 @@ import {
 
 const INITIAL_NAME = 'Board drag & drop';
 const INITIAL_EVENT = 'Toggle the group, or open the group actions from its “…” button or a right-click.';
+const SELECTION_CHOICES = [
+  { value: 'none', label: 'None' },
+  { value: 'some', label: 'Some Tickets' },
+  { value: 'all', label: 'All Tickets' },
+] as const;
 
 export const TICKET_GROUP_DEMO_TICKETS: TicketRowProps[] = [
   {
@@ -71,6 +77,7 @@ export const TICKET_GROUP_DEMO_TICKETS: TicketRowProps[] = [
 export const ticketGroupSettings = {
   name: signal(INITIAL_NAME),
   collapsed: signal(false),
+  selection: signal<(typeof SELECTION_CHOICES)[number]['value']>('none'),
   dropTarget: signal(false),
   /** Another group shares this group's name, so its menu offers Merge Duplicate Groups (HS2-9KZSD4). */
   duplicate: signal(false),
@@ -81,19 +88,25 @@ export const ticketGroupSettings = {
 export function resetTicketGroupDemo(root: ParentNode): void {
   ticketGroupSettings.name.value = INITIAL_NAME;
   ticketGroupSettings.collapsed.value = false;
+  ticketGroupSettings.selection.value = 'none';
   ticketGroupSettings.dropTarget.value = false;
   ticketGroupSettings.duplicate.value = false;
   ticketGroupSettings.menu.value = undefined;
   ticketGroupSettings.event.value = INITIAL_EVENT;
   syncSettingsControls(root, 'ticket-group', {
-    values: { 'group-name': INITIAL_NAME },
+    values: { 'group-name': INITIAL_NAME, 'group-selection': 'none' },
     checked: { 'group-collapsed': false, 'group-drop-target': false, 'group-duplicate': false },
   });
 }
 
 export function TicketGroupDemo() {
-  const { name, collapsed, dropTarget, duplicate, menu } = ticketGroupSettings,
-    label = normalizeTicketGroupName(name.value) || INITIAL_NAME;
+  const { name, collapsed, selection, dropTarget, duplicate, menu } = ticketGroupSettings,
+    label = normalizeTicketGroupName(name.value) || INITIAL_NAME,
+    listTickets = TICKET_GROUP_DEMO_TICKETS,
+    columnTickets = listTickets.slice(1);
+  const selectedCount = (items: readonly TicketRowProps[]) =>
+    selection.value === 'all' ? items.length : selection.value === 'some' ? 1 : 0;
+  const selectionPresentation = selection.value === 'all' ? 'group' : undefined;
   return (
     <>
       <CatalogExample
@@ -104,18 +117,21 @@ export function TicketGroupDemo() {
         <TicketGroup
           group={TICKET_GROUP_DEMO_ID}
           name={label}
-          count={TICKET_GROUP_DEMO_TICKETS.length}
+          count={listTickets.length}
+          selectedCount={selectedCount(listTickets)}
           scope="list"
           collapsed={collapsed.value}
           dropTarget={dropTarget.value}
-          memberSlugs={TICKET_GROUP_DEMO_TICKETS.map((ticket) => ticket.slug)}
+          memberSlugs={listTickets.map((ticket) => ticket.slug)}
         >
           <List gap="none" rootAttributes={{ role: 'none' }}>
-            {TICKET_GROUP_DEMO_TICKETS.map((ticket, index) => (
+            {listTickets.map((ticket, index) => (
               <TicketRow
                 {...ticket}
                 presentation="list"
-                listEdge={listEdge(index, TICKET_GROUP_DEMO_TICKETS.length)}
+                listEdge={listEdge(index, listTickets.length)}
+                selected={index < selectedCount(listTickets)}
+                selectionPresentation={selectionPresentation}
                 draggable={false}
               />
             ))}
@@ -130,15 +146,23 @@ export function TicketGroupDemo() {
         <TicketGroup
           group={TICKET_GROUP_DEMO_ID}
           name={label}
-          count={2}
+          count={columnTickets.length}
+          selectedCount={selectedCount(columnTickets)}
           scope="started"
           presentation="column"
           collapsed={collapsed.value}
           dropTarget={dropTarget.value}
-          memberSlugs={TICKET_GROUP_DEMO_TICKETS.slice(1).map((ticket) => ticket.slug)}
+          memberSlugs={columnTickets.map((ticket) => ticket.slug)}
         >
-          {TICKET_GROUP_DEMO_TICKETS.slice(1).map((ticket) => (
-            <TicketRow {...ticket} qualifiedId={`column:${ticket.slug}`} presentation="column" draggable={false} />
+          {columnTickets.map((ticket, index) => (
+            <TicketRow
+              {...ticket}
+              qualifiedId={`column:${ticket.slug}`}
+              presentation="column"
+              selected={index < selectedCount(columnTickets)}
+              selectionPresentation={selectionPresentation}
+              draggable={false}
+            />
           ))}
         </TicketGroup>
       </CatalogExample>
@@ -153,6 +177,12 @@ export function TicketGroupSettings() {
     <DemoSettingsForm settings="ticket-group">
       <TextField name="group-name" label="Group Name" value={ticketGroupSettings.name.value} />
       <Checkbox name="group-collapsed" checked={ticketGroupSettings.collapsed.value} label="Collapsed" />
+      <Select
+        name="group-selection"
+        label="Selection"
+        value={ticketGroupSettings.selection.value}
+        choices={SELECTION_CHOICES}
+      />
       <Checkbox name="group-drop-target" checked={ticketGroupSettings.dropTarget.value} label="Drop target" />
       <Checkbox name="group-duplicate" checked={ticketGroupSettings.duplicate.value} label="Duplicate name" />
       <Button type="button" action={DEMO_ACTIONS.resetSettings.value}>
@@ -174,6 +204,10 @@ function wireTicketGroupDemo(root: HTMLElement): () => void {
     delegate(root, 'change', '[data-settings="ticket-group"] [name]', (_event, target) => {
       const control = target as FormControl,
         name = control.getAttribute('name');
+      if (name === 'group-selection') {
+        const choice = SELECTION_CHOICES.find(({ value }) => value === control.value);
+        if (choice) ticketGroupSettings.selection.value = choice.value;
+      }
       if (name === 'group-collapsed') ticketGroupSettings.collapsed.value = control.checked;
       if (name === 'group-drop-target') ticketGroupSettings.dropTarget.value = control.checked;
       if (name === 'group-duplicate') ticketGroupSettings.duplicate.value = control.checked;
@@ -182,6 +216,10 @@ function wireTicketGroupDemo(root: HTMLElement): () => void {
   // The production group header, group menu, and group name dialog handlers, with fixture side
   // effects (HS2-WZ3JGZ, HS2-8CDFKR). Handlers receive the group's id; events show its name.
   const label = () => normalizeTicketGroupName(ticketGroupSettings.name.value) || INITIAL_NAME;
+  const setSelection = (value: 'none' | 'all') => {
+    ticketGroupSettings.selection.value = value;
+    syncSettingsControls(root, 'ticket-group', { values: { 'group-selection': value } });
+  };
   demoListeners.add(
     wireTicketGroups(root, {
       toggle: () => {
@@ -195,10 +233,12 @@ function wireTicketGroupDemo(root: HTMLElement): () => void {
         ticketGroupSettings.event.value = `Group menu opened for “${label()}”.`;
       },
       selectAll: (_group, scope) => {
+        setSelection('all');
         ticketGroupSettings.menu.value = undefined;
         ticketGroupSettings.event.value = `Select all in “${label()}” requested for the ${scope === 'list' ? 'list' : `${scope} column`}.`;
       },
       selectFrame: (_group, scope, _frame, intent) => {
+        setSelection(intent.toggle && ticketGroupSettings.selection.value === 'all' ? 'none' : 'all');
         const how = intent.range ? 'Range to' : intent.toggle ? 'Toggle' : 'Select';
         ticketGroupSettings.event.value = `${how} “${label()}” from its frame in the ${scope === 'list' ? 'list' : `${scope} column`}.`;
       },
