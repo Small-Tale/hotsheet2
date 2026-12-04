@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
+import { setLeftRail } from './project-sidebar-layout';
 
 const TARGET = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
 
@@ -51,8 +52,7 @@ async function orchestratorRequest(server: Awaited<ReturnType<typeof desktopApp>
 
 async function openPermissionSettings(page: Page) {
   await page.getByLabel('Settings View').click();
-  const showSidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-  if (await showSidebar.isVisible()) await showSidebar.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   // The orchestrator's declared target made this an Orchestration project. Settings learns the
   // type after it opens, then inserts the Orchestration category above Permissions; a click
   // aimed before that lands on the category that moved into its place (HS2-WVYGSM).
@@ -60,8 +60,7 @@ async function openPermissionSettings(page: Page) {
     page.getByRole('navigation', { name: 'Project Settings' }).getByRole('button', { name: 'Orchestration' }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Permissions', exact: true }).click();
-  const hideSidebar = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideSidebar.isVisible()) await hideSidebar.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
 }
 
 // HS2-XHQ1EH: an orchestrator's request reaches people as the ordinary permission card,
@@ -206,8 +205,7 @@ test('keeps orchestrator answers listed and revocable while the vault is locked 
     for (const width of [1440, 1100, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       if (width === 390) {
-        const hideSidebar = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-        if (await hideSidebar.isVisible()) await hideSidebar.click();
+        await setLeftRail(page, false, 'Settings Sidebar');
       }
       await remembered.getByText('Remembered Answers Locked').evaluate((element) => {
         element.scrollIntoView({ block: 'start' });
@@ -270,8 +268,7 @@ test('sets an orchestrator rule sentence in body type (HS2-7NGC69)', async ({ co
       for (const width of [1440, 1100, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         if (width === 390) {
-          const hideSidebar = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-          if (await hideSidebar.isVisible()) await hideSidebar.click();
+          await setLeftRail(page, false, 'Settings Sidebar');
         }
         await preview.scrollIntoViewIfNeeded();
         await expect(preview).toBeInViewport({ ratio: 1 });

@@ -38,3 +38,29 @@ export async function showProjectSidebarAt(page: Page, width: number, height = 9
     await page.getByRole('button', { name: 'Show Project Sidebar', exact: true }).click();
   await expect(rail).toHaveAttribute('data-collapsed', 'false');
 }
+
+/**
+ * HS2-N7HB3E: open (`open: true`) or close the left rail, the Project or the Settings sidebar,
+ * at the current viewport. A one-shot `isVisible()` check of a toggle right after a resize,
+ * reload, or view switch can sample the previous layout and skip the toggle. Wait for the
+ * shell's own layout, then toggle only while the opposite control is not yet showing, so a
+ * late restore of the rail is corrected rather than raced.
+ */
+export async function setLeftRail(
+  page: Page,
+  open: boolean,
+  name: 'Project Sidebar' | 'Settings Sidebar' = 'Project Sidebar',
+) {
+  const width = page.viewportSize()?.width ?? 1280,
+    toggle = (verb: 'Show' | 'Hide') => page.getByRole('button', { name: `${verb} ${name}`, exact: true });
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute(
+    'data-mobile',
+    String(isMobileViewport(width)),
+  );
+  const wanted = toggle(open ? 'Hide' : 'Show'),
+    action = toggle(open ? 'Show' : 'Hide');
+  await expect(async () => {
+    if (!(await wanted.isVisible())) await action.click({ timeout: 2_000 });
+    await expect(wanted).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+}

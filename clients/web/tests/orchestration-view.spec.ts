@@ -5,6 +5,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { resizeTo, syntheticTool, visibleShare } from './orchestration-real-fixtures';
+import { setLeftRail } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 /**
@@ -912,8 +913,7 @@ test('HS2-AMCSKS an orchestration project shows its Orchestration entries on the
       await capture(page, `toolbar-${width}`, 'hs2-amcsks');
       await group.getByRole('button', { name: 'Settings View' }).click();
       // A phone keeps the settings sidebar closed until asked.
-      const showSidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-      if (await showSidebar.isVisible()) await showSidebar.click();
+      await setLeftRail(page, true, 'Settings Sidebar');
       await expect(page.getByRole('navigation', { name: 'Project Settings' })).toBeVisible();
       const categories = await page.evaluate(
         () => (window as unknown as { __firstCategories?: string[] }).__firstCategories,

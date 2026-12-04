@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
-import { expectProjectSidebarLayout } from './project-sidebar-layout';
+import { expectProjectSidebarLayout, setLeftRail } from './project-sidebar-layout';
 
 test('HS2-4PNWAT keeps edited refs when a guidance refresh finishes before review', async ({ page }) => {
   await openDemoProject(page);
@@ -135,8 +135,7 @@ test('HS2-1YXCCW and HS2-F203CG review full pins in a settled responsive shell',
   await page.setViewportSize({ width: 768, height: 900 });
   const shell = page.locator('[data-component="app-shell"]');
   await expect(shell).toHaveAttribute('data-mobile', 'true');
-  const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideSettings.isVisible()) await hideSettings.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   await expect(shell.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
   // A phone renders no right rail; the work area is the navigation stack's root view (HS2-AZTESX).
   await expect(shell.locator('#app-right-rail')).toHaveCount(0);
@@ -159,7 +158,7 @@ test('HS2-1YXCCW and HS2-F203CG review full pins in a settled responsive shell',
   await page.screenshot({ path: 'target/visual-captures/hs2-f203cg-guidance-medium.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(shell).toHaveAttribute('data-mobile', 'true');
-  if (await hideSettings.isVisible()) await hideSettings.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   await pins.scrollIntoViewIfNeeded();
   expect(await pins.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: 'target/visual-captures/hs2-1yxccw-guidance-phone.png', animations: 'disabled' });
@@ -261,13 +260,13 @@ test('HS2-63D6F9 chooses an older rule without moving the source pin', async ({ 
   await row.getByRole('button', { name: 'Preview Rule and Changes' }).click();
   await expect(row.getByLabel('After Apply')).toHaveValue('Older v1');
   await row.getByRole('button', { name: 'Close Preview' }).click();
+  const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
   const leftRailContent = page.locator('#app-left-rail > .kui-workbench__panel-content');
   const rightRailContent = page.locator('#app-right-rail > .kui-workbench__panel-content');
   await row.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'target/visual-captures/hs2-63d6f9-guidance-wide.png' });
   await row.screenshot({ path: 'target/visual-captures/hs2-63d6f9-rule-wide.png' });
   await page.setViewportSize({ width: 768, height: 900 });
-  const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
   await expect(showSettings).toBeVisible();
   await expect
     .poll(async () => {
@@ -454,8 +453,7 @@ test('HS2-019VVA browses grouped rules and previews changes at wide and phone wi
   await page.setViewportSize({ width: 768, height: 900 });
   await first.screenshot({ path: 'target/visual-captures/hs2-019vva-rule-medium.png' });
   await page.setViewportSize({ width: 390, height: 1600 });
-  const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideSettings.isVisible()) await hideSettings.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   await expect(page.getByRole('button', { name: 'Show Settings Sidebar' })).toBeVisible();
   await first.scrollIntoViewIfNeeded();
   const settingsBox = await settings.boundingBox();
@@ -466,8 +464,7 @@ test('HS2-019VVA browses grouped rules and previews changes at wide and phone wi
   await page.screenshot({ path: 'target/visual-captures/hs2-019vva-guidance-phone.png' });
   await first.screenshot({ path: 'target/visual-captures/hs2-019vva-rule-phone.png' });
   await page.setViewportSize({ width: 1280, height: 800 });
-  const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
-  if (await showSettings.isVisible()) await showSettings.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   await expect(first.getByLabel('After Apply')).toHaveValue('Pinned v2');
   await first.getByRole('button', { name: 'Close Preview' }).click();
   await expect(first.getByLabel('After Apply')).toHaveCount(0);
@@ -593,8 +590,7 @@ test('optional guidance interview previews context, requires consent, and record
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.reload();
   await page.getByLabel('Settings View').click();
-  const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
-  if (await showSettings.isVisible()) await showSettings.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   await page.getByRole('button', { name: 'Project guidance' }).click();
   await expect(
     page.locator('[data-guidance-interview]').getByText('Ask which framework runs in production.'),
@@ -615,7 +611,7 @@ test('optional guidance interview previews context, requires consent, and record
   offline = true;
   await page.reload();
   await page.getByLabel('Settings View').click();
-  if (await showSettings.isVisible()) await showSettings.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   await page.getByRole('button', { name: 'Project guidance' }).click();
   const unknown = page.locator('[data-component="guidance-settings"]').getByText('Interview Status Unknown');
   await expect(unknown).toBeVisible();
@@ -740,8 +736,7 @@ test('Project guidance reviews local recommendations and keeps accept separate f
   await expect(recommendationDialog).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-weknrd-dialog-medium.png' });
   await page.setViewportSize({ width: 390, height: 844 });
-  const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideSettings.isVisible()) await hideSettings.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   await recommendationDialog.locator('[data-guidance-recommendations]').scrollIntoViewIfNeeded();
   const settingsBox = await settings.boundingBox();
   expect(settingsBox).not.toBeNull();
@@ -975,8 +970,7 @@ test('Project guidance reviews a changed source revision before refreshing its p
   await page.setViewportSize({ width: 768, height: 900 });
   await updates.screenshot({ path: 'target/visual-captures/guidance-update-review-medium.png' });
   await page.setViewportSize({ width: 390, height: 844 });
-  const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideSettings.isVisible()) await hideSettings.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   await picker.locator('[name="guidance-owner"]').scrollIntoViewIfNeeded();
   await expect(picker).toBeVisible();
   const pickerBox = await picker.boundingBox();
@@ -1015,32 +1009,26 @@ test('Project guidance reviews a changed source revision before refreshing its p
   const checksBeforeReload = updateChecks;
   await page.reload();
   await page.getByLabel('Settings View').click();
-  const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
-  if (await showSettings.isVisible()) await showSettings.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   await page.getByRole('button', { name: 'Project guidance' }).click();
-  const hideAgain = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideAgain.isVisible()) await hideAgain.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   await expect(picker).toContainText('ai-playbook: source is current');
   expect(updateChecks).toBe(checksBeforeReload);
   hostRevision = 'host-b';
   await page.reload();
   await page.getByLabel('Settings View').click();
-  const showAfterUpgrade = page.getByRole('button', { name: 'Show Settings Sidebar' });
-  if (await showAfterUpgrade.isVisible()) await showAfterUpgrade.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   await page.getByRole('button', { name: 'Project guidance' }).click();
-  const hideAfterUpgrade = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideAfterUpgrade.isVisible()) await hideAfterUpgrade.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   await expect.poll(() => updateChecks).toBe(checksBeforeReload + 1);
   await expect(picker).toContainText('ai-playbook: source is current');
   failNextCheck = true;
   buildRevision = 'build-b';
   await page.reload();
   await page.getByLabel('Settings View').click();
-  const showAfterFailedUpgrade = page.getByRole('button', { name: 'Show Settings Sidebar' });
-  if (await showAfterFailedUpgrade.isVisible()) await showAfterFailedUpgrade.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   await page.getByRole('button', { name: 'Project guidance' }).click();
-  const hideAfterFailedUpgrade = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideAfterFailedUpgrade.isVisible()) await hideAfterFailedUpgrade.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   await expect(picker).toContainText('Source Check Failed');
   await expect(picker).toContainText('Previous results may be stale');
   await expect(picker).toContainText('ai-playbook: source is current');
@@ -1262,15 +1250,11 @@ test('HS2-T0GHX5 puts Instruction Writer first in the shipped Settings view', as
     if (label === 'phone' || label === 'wide-return') {
       await page.reload();
       await page.getByLabel('Settings View').click();
-      const showSidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-      if (await showSidebar.isVisible()) await showSidebar.click();
+      await setLeftRail(page, true, 'Settings Sidebar');
       await page.getByRole('button', { name: 'Project guidance' }).click();
     }
-    const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-    if (width === 390 && (await hideSettings.isVisible())) await hideSettings.click();
-    const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (width === 390) await expect(showSettings).toBeVisible();
-    if (width !== 390 && (await showSettings.isVisible())) await showSettings.click();
+    if (width === 390) await setLeftRail(page, false, 'Settings Sidebar');
+    if (width !== 390) await setLeftRail(page, true, 'Settings Sidebar');
     await page.evaluate(() => {
       window.scrollTo(0, 0);
     });
@@ -1314,11 +1298,9 @@ test('Project guidance has its own Settings tab with an empty source state at wi
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await page.getByLabel('Settings View').click();
-  const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
-  if (await showSettings.isVisible()) await showSettings.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   await page.getByRole('button', { name: 'Project guidance' }).click();
-  const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideSettings.isVisible()) await hideSettings.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   await picker.getByText('Register a source to browse its rules and skills.').scrollIntoViewIfNeeded();
   await page.waitForTimeout(400);
   await expect(picker).toBeVisible();
@@ -1339,12 +1321,9 @@ test('Project guidance reports a blocked bundled section at wide and phone sizes
     await page.setViewportSize({ width, height: 844 });
     if (width === 390) await page.reload();
     await page.getByLabel('Settings View').click();
-    const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (await showSettings.isVisible()) await showSettings.click();
+    await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Project guidance' }).click();
-    const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-    if (width === 390) await page.waitForTimeout(250);
-    if (await hideSettings.isVisible()) await hideSettings.click();
+    await setLeftRail(page, false, 'Settings Sidebar');
     if (width === 390) await page.waitForTimeout(500);
     const picker = page.locator('[data-component="guidance-settings"]');
     await expect(picker.getByText('Bundled Guidance Needs Review')).toBeVisible();
@@ -1399,12 +1378,9 @@ test('Project guidance keeps standalone Rulesync lock status separate from pinne
     await page.setViewportSize({ width, height: 844 });
     if (index > 0) await page.reload();
     await page.getByLabel('Settings View').click();
-    const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (await showSettings.isVisible()) await showSettings.click();
+    await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Project guidance' }).click();
-    const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-    if (width === 390) await page.waitForTimeout(250);
-    if (await hideSettings.isVisible()) await hideSettings.click();
+    await setLeftRail(page, false, 'Settings Sidebar');
     if (width === 390) await page.waitForTimeout(500);
     const picker = page.locator('[data-component="guidance-settings"]');
     await expect(picker.getByText('Rulesync Lock Has Updates')).toBeVisible();
@@ -1443,12 +1419,9 @@ test('HS2-C9FC2K shows pending Rulesync review until a ticket source is linked',
     await page.setViewportSize({ width, height: 844 });
     if (index > 0) await page.reload();
     await page.getByLabel('Settings View').click();
-    const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (await showSettings.isVisible()) await showSettings.click();
+    await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Project guidance' }).click();
-    const hideSettings = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-    if (width === 390) await page.waitForTimeout(250);
-    if (await hideSettings.isVisible()) await hideSettings.click();
+    await setLeftRail(page, false, 'Settings Sidebar');
     if (width === 390) await page.waitForTimeout(500);
     const picker = page.locator('[data-component="guidance-settings"]');
     const notice = picker.getByText('Rulesync Guidance Review Pending');
@@ -1464,8 +1437,7 @@ test('HS2-C9FC2K shows pending Rulesync review until a ticket source is linked',
   pending = false;
   await page.reload();
   await page.getByLabel('Settings View').click();
-  const showSettings = page.getByRole('button', { name: 'Show Settings Sidebar' });
-  if (await showSettings.isVisible()) await showSettings.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   await page.getByRole('button', { name: 'Project guidance' }).click();
   await expect(page.getByText('Rulesync Guidance Review Pending')).toHaveCount(0);
 });

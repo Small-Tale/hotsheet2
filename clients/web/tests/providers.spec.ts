@@ -36,7 +36,7 @@ import {
   ticketSurface,
 } from './phone-stack';
 import { attachmentRevealLabel, ticketFileRevealLabel } from './platform-labels';
-import { showProjectSidebarAt } from './project-sidebar-layout';
+import { setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
 import { holdReaderReturnFocus } from './reader-return-focus-delivery';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { openUpstreamSocket, proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
@@ -1261,8 +1261,7 @@ test('puts General first in Project Settings and saves Group new tickets automat
   for (const [pass, width] of [1280, 390, 1280].entries()) {
     await page.setViewportSize({ width, height: 844 });
     await page.getByLabel('Settings View').click();
-    const sidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (width === 390 && (await sidebar.isVisible())) await sidebar.click();
+    if (width === 390) await setLeftRail(page, true, 'Settings Sidebar');
     const projectNav = page.getByRole('navigation', { name: 'Project Settings' });
     // General is the first project category, ahead of Ticket sources.
     await expect(projectNav.getByRole('button').first()).toHaveText('General');
@@ -1626,11 +1625,9 @@ for (const width of [1280, 768, 390]) {
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
-    const showSidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (await showSidebar.isVisible()) await showSidebar.click();
+    await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Permissions', exact: true }).click();
-    const hideSidebar = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-    if (await hideSidebar.isVisible()) await hideSidebar.click();
+    await setLeftRail(page, false, 'Settings Sidebar');
     const preview = page.getByRole('list', { name: 'Recent Remembered Answers' });
     await expect(preview).toContainText('Code project: demo · /work/demo');
     await expect(preview).toContainText('Legacy ticket-source answer: /work/demo.hs2');
@@ -17902,8 +17899,7 @@ test('serves the repository Quality commands from a real server and queues Every
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const sidebar = page.locator('#app-left-rail'),
         commands = sidebar.locator('[data-component="command-navigation"]');
-      const showSidebar = page.getByRole('button', { name: 'Show Project Sidebar' });
-      if (await showSidebar.isVisible()) await showSidebar.click();
+      await setLeftRail(page, true, 'Project Sidebar');
       await expect(sidebar).toBeVisible();
       for (const title of ['Reqs ↔ Code', 'Check Code Hygiene', 'Analyze Code Quality', 'Everything'])
         await expect(page.getByRole('button', { name: `${title} AI command`, exact: true })).toBeVisible();
@@ -20232,11 +20228,9 @@ for (const width of [1280, 390]) {
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
-    const showSidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (await showSidebar.isVisible()) await showSidebar.click();
+    await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Permissions', exact: true }).click();
-    const hideSidebar = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-    if (await hideSidebar.isVisible()) await hideSidebar.click();
+    await setLeftRail(page, false, 'Settings Sidebar');
     const preview = page.locator('[data-component="permission-rules-settings"]');
     await expect.poll(async () => (await preview.boundingBox())?.x ?? -1).toBeGreaterThanOrEqual(8);
     const row = preview.locator('[data-permission-rule]');
@@ -20335,11 +20329,9 @@ for (const width of [1280, 390]) {
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
-    const showSidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (await showSidebar.isVisible()) await showSidebar.click();
+    await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Permissions', exact: true }).click();
-    const hideSidebar = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-    if (await hideSidebar.isVisible()) await hideSidebar.click();
+    await setLeftRail(page, false, 'Settings Sidebar');
     const preview = page.locator('[data-component="permission-rules-settings"]');
     await expect(preview.locator('[data-rule-lifetime-badge]')).toHaveText([
       'Until this AI session ends',
@@ -20558,11 +20550,9 @@ for (const width of [1280, 390]) {
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
-    const showSidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (await showSidebar.isVisible()) await showSidebar.click();
+    await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Permissions', exact: true }).click();
-    const hideSidebar = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-    if (await hideSidebar.isVisible()) await hideSidebar.click();
+    await setLeftRail(page, false, 'Settings Sidebar');
     const preview = page.locator('[data-component="permission-rules-settings"]');
     const edit = preview.locator('[data-action="select-permission-rule-row"]').first();
     const editor = page.getByRole('dialog', { name: 'Edit Remembered Answer', exact: true });
@@ -20679,11 +20669,9 @@ for (const width of [1280, 390]) {
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
-    const showSidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-    if (await showSidebar.isVisible()) await showSidebar.click();
+    await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Permissions', exact: true }).click();
-    const hideSidebar = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-    if (await hideSidebar.isVisible()) await hideSidebar.click();
+    await setLeftRail(page, false, 'Settings Sidebar');
     const preview = page.locator('[data-component="permission-rules-settings"]');
     const status = preview.getByRole('status');
     const retry = preview.getByRole('button', { name: 'Retry', exact: true });
@@ -20886,11 +20874,9 @@ async function bulkPermissionRulesFixture(page: import('@playwright/test').Page)
   await page.goto('/');
   await openMockedProject(page);
   await page.getByLabel('Settings View').click();
-  const showSidebar = page.getByRole('button', { name: 'Show Settings Sidebar' });
-  if (await showSidebar.isVisible()) await showSidebar.click();
+  await setLeftRail(page, true, 'Settings Sidebar');
   await page.getByRole('button', { name: 'Permissions', exact: true }).click();
-  const hideSidebar = page.getByRole('button', { name: 'Hide Settings Sidebar' });
-  if (await hideSidebar.isVisible()) await hideSidebar.click();
+  await setLeftRail(page, false, 'Settings Sidebar');
   const settings = page.locator('[data-component="permission-rules-settings"]');
   const list = page.getByRole('list', { name: 'Recent Remembered Answers' });
   const row = (action: string) =>
