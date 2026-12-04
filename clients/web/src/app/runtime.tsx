@@ -5,7 +5,6 @@ import { type ResizableRegionAxis, type ResizableRegionEdge } from '@kerfjs/ui/r
 import { placeSearchFieldCaret } from '@kerfjs/ui/search-field';
 import { createSearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { wireNavStack } from '@kerfjs/ui/wire-nav-stack';
-import { wirePagedViews } from '@kerfjs/ui/wire-paged-views';
 import { wireWorkbench } from '@kerfjs/ui/wire-workbench';
 import { batch, computed, effect, mount, type SafeHtml, signal } from 'kerfjs';
 
@@ -107,7 +106,6 @@ import { OrchestrationToolbar } from '../components/orchestration-toolbar';
 import { OrchestrationTriggerDialog } from '../components/orchestration-trigger-dialog';
 import { type ProjectCloseDialogState } from '../components/project-close-dialog';
 import { projectRestoreTabId } from '../components/project-restore-error';
-import { PROJECT_SIDEBAR_PAGED_VIEW_ID } from '../components/project-sidebar';
 import { type ProjectTabBarMode } from '../components/project-tab-bar';
 import { type AppTabMenuState } from '../components/project-tab-context-menu';
 import {
@@ -127,7 +125,6 @@ import {
   type TerminalPasteState,
 } from '../components/terminal-clipboard-dialogs';
 import { type TerminalDashboardGroup } from '../components/terminal-dashboard';
-import { GRID_SIDEBAR_PAGED_VIEW_ID } from '../components/terminal-operations-sidebar';
 import { type TerminalRenameTarget } from '../components/terminal-rename-dialog';
 import { type TerminalVisibilityNamePrompt } from '../components/terminal-visibility-dialog';
 import { type TicketCloseDialogState } from '../components/ticket-close-dialog';
@@ -6331,7 +6328,7 @@ export async function startHotSheetWebClient() {
       ...(driveConnectionsByProject.value[projectId] ?? []).map((connection) => connection.id),
       ...(terminalDrawerChatsByProject.value[projectId] ?? []).map((chat) => chat.connectionId),
     ]);
-  const { sidebarSurfaceProps, selectProjectSidebarPage } = createSidebarSurface({
+  const { sidebarSurfaceProps } = createSidebarSurface({
     settingsOrchestration: () => Boolean(orchestrationSurfaceRef.current?.orchestrationProject(project()?.id)),
     searchScope,
     viewMode,
@@ -6361,7 +6358,6 @@ export async function startHotSheetWebClient() {
     conversationOpen,
     conversationConnectionId,
     projectConversationUnread,
-    storage: localStorage,
     project: () => project(),
     settingsCategory: () => settingsCategory(),
     pairingRequestCount: () => pairingRequests.waiting.value.length + pairingRequests.renewals.value.length,
@@ -7875,12 +7871,7 @@ export async function startHotSheetWebClient() {
       },
     },
   });
-  const disposeSidebarPages = wirePagedViews(appRoot, {
-    onPageChange: (page, view) => {
-      if (view === GRID_SIDEBAR_PAGED_VIEW_ID) terminalOperationsSurface.selectGridSidebarPage(page);
-      if (view === PROJECT_SIDEBAR_PAGED_VIEW_ID) selectProjectSidebarPage(page);
-    },
-  });
+  const disposeGridSidebarPages = terminalOperationsSurface.wire(appRoot);
   const disposeToolbarVisibility = wireWorkspaceToolbarVisibility(appRoot);
   const disposeTicketSchedule = wireTicketSchedule(document.body, ticketSchedule);
   // Project Settings › Ticket groups (HS2-GXKX1Q); its menus and Merge dialog render in the top layer.
@@ -9225,7 +9216,7 @@ export async function startHotSheetWebClient() {
       systems.dispose();
       hostHealth.dispose();
       remoteHostHealth.reset();
-      disposeSidebarPages();
+      disposeGridSidebarPages();
       terminalOperationsSurface.dispose();
       liveStates.reset();
       remoteLiveStates.reset();

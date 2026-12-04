@@ -1165,48 +1165,6 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
-      "id": "host-resource-summary",
-      "name": "HostResourceSummary",
-      "kind": "component",
-      "purpose": "Show the selected host's current CPU, GPU, RAM, and AI usage as one non-interactive framed summary (HS2-JS0ZQW).",
-      "useWhen": [
-        "The Project sidebar page or Host Stats shows the current resource use of one identified server host."
-      ],
-      "avoidWhen": [
-        "The surface needs per-device storage or network detail; use HostStatsPage."
-      ],
-      "publicClasses": [],
-      "publicTokens": [],
-      "source": "src/components/host-resource-summary.tsx",
-      "geometry": {
-        "margin": "none",
-        "border": "none",
-        "padding": "none"
-      },
-      "documentation": "../../docs/ux-components.md"
-    },
-    {
-      "id": "host-stats-page",
-      "name": "HostStatsPage",
-      "kind": "component",
-      "purpose": "The Host Stats sidebar page: the host's Resources summary, a capacity card per present disk, and active network interfaces in one scroll surface (HS2-NJE8DW).",
-      "useWhen": [
-        "The project sidebar's Host Stats page shows detailed health for the server host."
-      ],
-      "avoidWhen": [
-        "A compact glance is enough; use HostResourceSummary."
-      ],
-      "publicClasses": [],
-      "publicTokens": [],
-      "source": "src/components/host-stats-page.tsx",
-      "geometry": {
-        "margin": "none",
-        "border": "none",
-        "padding": "none"
-      },
-      "documentation": "../../docs/ux-components.md"
-    },
-    {
       "id": "hs1-migration-banner",
       "name": "Hs1MigrationBanner",
       "kind": "component",

@@ -1,6 +1,6 @@
 import type { HostCpuFeedState } from './host-cpu-feed';
 import type { HostHardwareRow } from './host-hardware-readings';
-import type { HostHealthCpuHistory, HostHealthDiskVolume } from './host-health';
+import type { HostHealthCpuHistory } from './host-health';
 import type { HostHealthResourceState } from './host-health-resource';
 import { formatBytes } from './stats-this-mac';
 
@@ -14,7 +14,6 @@ export interface HostGaugeReadings {
   cpuCores?: readonly number[];
   cpuTrend: readonly number[];
   hardware?: readonly HostHardwareRow[];
-  disks?: readonly HostHealthDiskVolume[];
 }
 
 const FAST_FRAME_MAX_AGE_MS = 15_000;
@@ -78,8 +77,5 @@ export function hostGaugeReadings(
     memory,
     ...(cores?.length && cores.every((value) => asPercent(value) !== undefined) ? { cpuCores: cores } : {}),
     cpuTrend: stale ? [] : recentCpuTrend(snapshot?.signals.cpu.history),
-    ...(snapshot?.disks
-      ? { disks: snapshot.disks.filter((disk) => disk.present && disk.decision === 'included') }
-      : {}),
   };
 }

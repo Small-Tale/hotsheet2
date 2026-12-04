@@ -135,7 +135,9 @@ test('HS2-Z9DAYD keeps a full battery quiet and shows a below-50% warning in Liv
 // HS2-F788GW: the project sidebar's Live section, from the server's real `/live-state` and the change
 // stream, compact by default; the header action switches to the detail rows and the choice survives a
 // reload, and the section sits under the completion chart.
-test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW)', async ({ page }) => {
+test('project sidebar Live section is compact by default and remembers the detail mode (HS2-F788GW)', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
   try {
@@ -148,71 +150,82 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
     await page.setViewportSize({ width: 1280, height: 900 });
     await openProject(page, server);
 
-    const sidebar = page.locator('section[aria-label="Project sidebar"]').first(),
-      pager = sidebar.locator('#project-sidebar-pages'),
-      live = sidebar.locator('[data-component="project-live-section"]'),
-      resources = sidebar.locator('[data-host-resource-summary="compact"]');
-    const selectedPageOffset = () =>
-      pager.locator('.kui-paged-view__viewport').evaluate((viewport) => {
-        const view = viewport.parentElement as HTMLElement;
-        const selected = viewport.querySelector<HTMLElement>(`[data-paged-view-page="${view.dataset.page}"]`)!;
-        return Math.abs(selected.getBoundingClientRect().left - viewport.getBoundingClientRect().left);
-      });
-    await expect(resources).toBeVisible({ timeout: 30_000 });
-    await expect(resources).toContainText('CPU');
-    await expect(resources).toContainText('GPU');
-    await expect(resources).toContainText('RAM');
-    await expect(resources).toContainText('AI');
-    await expect(resources).toContainText('tok/min');
-    await expect(live.locator('svg.glance-gauge')).toHaveCount(0);
+    const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
+    const live = sidebar.locator('[data-component="project-live-section"]');
+    await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
+    // Under the completion chart, above the repository summary.
     const order = await sidebar.evaluate((root) =>
-      ['project-summary', 'host-resource-summary', 'project-live-section', 'repository-summary'].map((name) => {
-        const node = root.querySelector(`[data-component="${name}"], [data-${name}]`);
+      ['project-summary', 'project-live-section', 'repository-summary'].map((name) => {
+        const node = root.querySelector(`[data-component="${name}"]`);
         return node ? node.getBoundingClientRect().top : -1;
       }),
     );
     expect(order[0]).toBeGreaterThanOrEqual(0);
     expect(order[1]).toBeGreaterThan(order[0]);
     expect(order[2]).toBeGreaterThan(order[1]);
-    expect(order[3]).toBeGreaterThan(order[2]);
 
-    const tabs = pager.getByRole('tablist', { name: 'Project sidebar pages' });
-    await expect(tabs.getByRole('tab')).toHaveCount(2);
-    await tabs.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
-    await expect
-      .poll(() =>
-        page.evaluate((key) => localStorage.getItem(key), `hotsheet.project.${server.checkoutId}.sidebar-page`),
-      )
-      .toBe('host-stats');
-    await expect(pager).toHaveAttribute('data-page', 'host-stats');
-    await expect.poll(selectedPageOffset).toBeLessThanOrEqual(1);
-    const hostStats = pager.locator('[data-host-stats-page]');
-    await expect(hostStats).toBeVisible();
-    await expect(hostStats).toContainText('Resources');
-    await expect(hostStats).toContainText('Storage');
-    await expect(hostStats).toContainText('Network');
-    const alignment = await hostStats.evaluate((root) => {
-      const header = root.querySelector('[data-component="list-header"]')!.getBoundingClientRect();
-      const metadata = root.querySelector('[data-component="list-inset-text"]')!.getBoundingClientRect();
-      return Math.abs(header.left - metadata.left);
+    // Compact: two bare chip gauges named by their titles. A quiet project shows no chips; queue
+    // runway is gone even with Up Next work (HS2-5A83MR).
+    const gauges = live.locator('svg.glance-gauge');
+    await expect(gauges).toHaveCount(2);
+    await expect(gauges.nth(0)).toHaveAttribute('data-variant', 'bare');
+    await expect(gauges.nth(0)).toHaveAccessibleName(/^Token rate: 0 tokens\/min/);
+    await expect(gauges.nth(1)).toHaveAccessibleName(/^Tickets updated: \d+ tickets\/h/);
+    await expect(
+      live.locator('[data-live-chip="runway"], [data-live-chip="waiting"], [data-live-chip="overrun"]'),
+    ).toHaveCount(0);
+    await expect(live.locator('[data-live-row]')).toHaveCount(0);
+
+    // No header bar (HS2-9J6PPR): clicking the gauges themselves switches to the detail rows, and the
+    // one toggle names the mode it switches to; the gauges keep their hover titles.
+    await expect(live.locator('[data-component="list-header"]')).toHaveCount(0);
+    await expect(live.getByText('Live', { exact: true })).toHaveCount(0);
+    const toggle = live.getByRole('button', { name: /^Show live details\. / });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(gauges.nth(0).locator('title')).toHaveText(/^Token rate: 0 tokens\/min/);
+    await gauges.nth(1).click();
+    await expect(live).toHaveAttribute('data-mode', 'expanded');
+    await expect(live.getByRole('button', { name: /^Show compact live summary\. / })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await expect(live.locator('svg.glance-gauge[data-variant="full"]')).toHaveCount(2);
+    await expect(live.locator('[data-live-row="state"]')).toBeVisible();
+    await expect(live.locator('[data-live-row="runway"], [data-live-row="waiting"]')).toHaveCount(0);
+    // Expanded gauges sit centred in the section (HS2-80SWPT): the pair's midpoint is the row's.
+    const centring = await live.locator('[data-live-gauges]').evaluate((row) => {
+      const box = row.getBoundingClientRect(),
+        dials = [...row.querySelectorAll('svg.glance-gauge')].map((dial) => dial.getBoundingClientRect());
+      const left = Math.min(...dials.map((dial) => dial.left)),
+        right = Math.max(...dials.map((dial) => dial.right));
+      return { row: box.left + box.width / 2, pair: (left + right) / 2, width: right - left };
     });
-    expect(alignment).toBeLessThanOrEqual(1);
-    await sidebar.screenshot({ path: 'target/visual-captures/hs2-nje8dw-host-stats-wide-light.png' });
+    expect(centring.width).toBeGreaterThan(100);
+    expect(Math.abs(centring.pair - centring.row)).toBeLessThanOrEqual(1);
+    // Captures show the resting state: no hover fill or focus ring.
+    await page.mouse.move(640, 880);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(live.locator('button')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await page.screenshot({ path: 'target/visual-captures/hs2-f788gw-live-expanded-1280.png' });
 
+    // The choice persists per viewer across a reload, which restores the open project.
     await page.reload();
-    await expect(pager).toHaveAttribute('data-page', 'host-stats', { timeout: 30_000 });
-    await expect.poll(selectedPageOffset).toBeLessThanOrEqual(1);
-    await showProjectSidebarAt(page, 390);
-    await expect.poll(selectedPageOffset).toBeLessThanOrEqual(1);
-    await expect(hostStats).toBeVisible();
-    await sidebar.screenshot({ path: 'target/visual-captures/hs2-nje8dw-host-stats-narrow-light.png' });
-    await showProjectSidebarAt(page, 1280);
-    await expect.poll(selectedPageOffset).toBeLessThanOrEqual(1);
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await sidebar.screenshot({ path: 'target/visual-captures/hs2-nje8dw-host-stats-wide-dark.png' });
-
-    await pager.getByRole('tab', { name: 'Page 1 of 2: Project' }).click();
+    await expect(live).toHaveAttribute('data-mode', 'expanded', { timeout: 30_000 });
+    // The keyboard path: focus the content's toggle and press Enter, then Space toggles back.
+    await live.getByRole('button', { name: /^Show compact live summary\. / }).focus();
+    await page.keyboard.press('Enter');
     await expect(live).toHaveAttribute('data-mode', 'compact');
+    await live.getByRole('button', { name: /^Show live details\. / }).focus();
+    await page.keyboard.press('Space');
+    await expect(live).toHaveAttribute('data-mode', 'expanded');
+    // Clicking the detail rows (not only the gauges) toggles too.
+    await live.locator('[data-live-row="state"]').click();
+    await expect(live).toHaveAttribute('data-mode', 'compact');
+    await expect(live.locator('[data-live-row]')).toHaveCount(0);
+    await page.mouse.move(640, 880);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(live.locator('button')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await page.screenshot({ path: 'target/visual-captures/hs2-f788gw-live-compact-1280.png' });
   } finally {
     await server.stop(page);
   }
@@ -425,7 +438,8 @@ test('HS2-JR5ADM leaves the branch row fixed when the CI clock changes format @c
     await expect(chip).toHaveText('CI · 1:05');
     await expect(linkedChip).toHaveAttribute('data-run-url', runUrl);
     await expect(live.locator('[data-live-ci-line]')).toHaveCount(2);
-    await expect(waiting).toBeVisible();
+    const dialTop = (await live.locator('svg.glance-gauge').first().boundingBox())!.y;
+    expect(Math.abs((await waiting.boundingBox())!.y - dialTop)).toBeLessThan(10);
     const branchTop = (await branch.boundingBox())!.y;
     for (const [seconds, face] of [
       [71, '1:11'],
@@ -648,8 +662,8 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
       await page.keyboard.press('Escape');
       await expect(menu).toHaveCount(0);
       await showProjectSidebarAt(page, width);
-      // Right-click on the section, not a chip: every shown run.
-      await live.click({ button: 'right', position: { x: 4, y: 4 } });
+      // Right-click on the gauges, not a chip: every shown run.
+      await live.locator('[data-component="glance-gauge"]').first().click({ button: 'right' });
       await expect(items).toHaveCount(2);
       for (const each of await items.all()) {
         const box = await each.boundingBox();
@@ -701,10 +715,10 @@ test('project sidebar Live section shows gauges and badges for a remote project 
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const live = sidebar.locator('[data-component="project-live-section"]');
     await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
-    const resources = sidebar.locator('[data-host-resource-summary="compact"]');
-    await expect(resources).toBeVisible();
-    await expect(resources).toContainText('tok/min');
-    await expect(live.locator('svg.glance-gauge')).toHaveCount(0);
+    const gauges = live.locator('svg.glance-gauge');
+    await expect(gauges).toHaveCount(2);
+    await expect(gauges.nth(0)).toHaveAccessibleName(/^Token rate: 0 tokens\/min/);
+    await expect(gauges.nth(1)).toHaveAccessibleName(/^Tickets updated: \d+ tickets\/h/);
 
     await server.request(`/checkouts/${server.checkoutId}/ci-status`, 'POST', {
       status: 'failure',

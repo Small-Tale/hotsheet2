@@ -49,10 +49,6 @@ export interface ProjectLiveSectionProps {
   hostIsRemote?: boolean;
   /** The expanded detail rows (`m1`) instead of the compact line (`r3`, the default). */
   expanded?: boolean;
-  /** The Project page is a passive summary; paging replaces its former expand/collapse action. */
-  interactive?: boolean;
-  /** The approved Project page supplies its host-resource visualization separately. */
-  showGauges?: boolean;
 }
 
 const CALLOUT_ICONS: Readonly<Record<HostHealthSignalId, { icon: IconNode; name: string }>> = {
@@ -141,8 +137,6 @@ export function ProjectLiveSection({
   host,
   hostIsRemote = false,
   expanded = false,
-  interactive = true,
-  showGauges = true,
 }: ProjectLiveSectionProps) {
   return (
     <section
@@ -153,12 +147,7 @@ export function ProjectLiveSection({
     >
       {/* 16px between the gauges and badges and the host callouts (HS2-0EQMZZ); callouts stay 8px apart. */}
       <List gap="m">
-        {summary &&
-          (expanded
-            ? interactive
-              ? liveToggle(summary, true, expandedContent(summary))
-              : expandedContent(summary)
-            : compactContent(summary, interactive, showGauges))}
+        {summary && (expanded ? liveToggle(summary, true, expandedContent(summary)) : compactContent(summary))}
         {callouts.length > 0 && (
           <List gap="xs" rootAttributes={{ 'data-host-callouts': '' }}>
             {callouts.map((callout) => (
@@ -289,7 +278,7 @@ function compactCiLine(ci: ProjectLiveSummary['ci'], content: SafeHtml, insets: 
 }
 
 /** HS2-JR5ADM gives both passive and linked CI runs individual rows. */
-function compactContent(summary: ProjectLiveSummary, interactive: boolean, showGauges: boolean) {
+function compactContent(summary: ProjectLiveSummary) {
   const chips = liveChips(summary),
     waiting = chips.find((chip) => chip.kind === 'waiting'),
     runs = chips.flatMap((chip) => (chip.ci ? [{ chip, ci: chip.ci }] : [])),
@@ -298,18 +287,19 @@ function compactContent(summary: ProjectLiveSummary, interactive: boolean, showG
     linkedRuns = runs.filter(({ ci }) => ci.runUrl !== undefined);
   // One inset owner per row. When Needs you is alongside the disclosure, the outer row owns the
   // insets and top-aligns the action with the first line even if there are passive CI rows below it.
-  const content = (
+  const toggle = liveToggle(
+    summary,
+    false,
     <List gap="2xs">
       <Row gap="xs" vAlign="middle" wrap {...(waiting ? {} : { textInsets: 'rl' as const })}>
-        {showGauges && gauges(summary, false)}
+        {gauges(summary, false)}
         {chips
           .filter((chip) => chip.kind !== 'waiting' && chip.kind !== 'ci')
           .map((chip) => compactBadge(chip, summary, naming))}
       </Row>
       {passiveRuns.map(({ chip, ci }) => compactCiLine(ci, compactBadge(chip, summary, naming), !waiting))}
-    </List>
+    </List>,
   );
-  const toggle = interactive ? liveToggle(summary, false, content) : content;
   return (
     <List gap="2xs">
       {waiting ? (

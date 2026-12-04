@@ -6,7 +6,6 @@ import { Button } from '@kerfjs/ui/button';
 import { List } from '@kerfjs/ui/list';
 import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
-import { PagedView } from '@kerfjs/ui/paged-view';
 import { Text } from '@kerfjs/ui/text';
 import { Flag, MessageSquare } from 'lucide';
 
@@ -16,8 +15,6 @@ import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { CommandNavigation, type CommandNavigationItem } from './command-navigation';
 import { DriveControl } from './drive-control';
 import { type AiToolDescriptor, type AiToolSelection, DriveOptionsMenu } from './drive-options-menu';
-import { HostResourceSummary } from './host-resource-summary';
-import { HostStatsPage } from './host-stats-page';
 import { ProjectLiveSection, type ProjectLiveSectionProps } from './project-live-section';
 import { ProjectSummary } from './project-summary';
 import { RepositorySummary } from './repository-summary';
@@ -68,18 +65,6 @@ export interface ProjectSidebarProps {
   collapseControl?: boolean;
   /** The Live section under the completion chart (HS2-F788GW); absent while nothing has reported. */
   live?: ProjectLiveSectionProps;
-  /** Controlled and persisted by the sidebar surface. */
-  page?: ProjectSidebarPage;
-}
-
-export const PROJECT_SIDEBAR_PAGED_VIEW_ID = 'project-sidebar-pages';
-export const PROJECT_SIDEBAR_PAGES = ['project', 'host-stats'] as const;
-export type ProjectSidebarPage = (typeof PROJECT_SIDEBAR_PAGES)[number];
-export function projectSidebarPageStorageKey(projectId: string) {
-  return `hotsheet.project.${projectId}.sidebar-page`;
-}
-export function parseProjectSidebarPage(value: string | null | undefined): ProjectSidebarPage {
-  return value === 'host-stats' ? value : 'project';
 }
 
 /**
@@ -173,7 +158,7 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
       )}
     </List>
   );
-  const projectContent = (
+  const content = (
     <List gap="m" controlInsets="tb">
       <List controlInsets="rl" flex="none">
         <ProjectSummary
@@ -185,12 +170,7 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
           interactive={featureOn('project-stats')}
         />
       </List>
-      {props.live?.host && featureOn('live-activity') && (
-        <HostResourceSummary readings={props.live.host} summary={props.live.summary} />
-      )}
-      {props.live && featureOn('live-activity') && (
-        <ProjectLiveSection {...props.live} host={undefined} showGauges={false} />
-      )}
+      {props.live && featureOn('live-activity') && <ProjectLiveSection {...props.live} />}
       {featureOn('repository-status') && (
         <RepositorySummary
           branch={props.branch}
@@ -227,26 +207,6 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
         <></>
       )}
     </List>
-  );
-  const pages = [
-    { id: 'project', label: 'Project', content: projectContent },
-    ...(props.live?.host
-      ? [
-          {
-            id: 'host-stats',
-            label: 'Host Stats',
-            content: <HostStatsPage readings={props.live.host} summary={props.live.summary} />,
-          },
-        ]
-      : []),
-  ];
-  const content = (
-    <PagedView
-      id={PROJECT_SIDEBAR_PAGED_VIEW_ID}
-      label="Project sidebar pages"
-      page={props.live?.host ? parseProjectSidebarPage(props.page) : 'project'}
-      pages={pages}
-    />
   );
   return {
     label: 'Project sidebar',
