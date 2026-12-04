@@ -76,10 +76,12 @@ fn hs2_5p32mr_installed_jira_creates_immediately_and_returns_failed_readback() {
         "the approved package handled the immediate request"
     );
 
-    let Err(ureq::Error::Status(409, response)) = request().send_string(&draft) else {
+    let Err(ureq::Error::Status(429, response)) = request().send_string(&draft) else {
         panic!("an accepted creation with a failed readback should report its error");
     };
+    assert_eq!(response.header("Retry-After"), Some("23"));
     let error: Value = serde_json::from_reader(response.into_reader()).unwrap();
+    assert_eq!(error["code"], "provider_rate_limited");
     let message = error["error"].as_str().unwrap();
     assert!(message.contains("rate limited"), "{error}");
     assert!(message.contains("23s"), "{error}");

@@ -157,10 +157,12 @@ fn hs2_5p32mr_installed_closes_preserve_qualification_completion_and_errors() {
     );
     assert!(data.is_dir(), "GitLab used the approved runtime");
 
-    let Err(ureq::Error::Status(409, refused)) = request().send_string(CLOSE_DRAFT) else {
+    let Err(ureq::Error::Status(429, refused)) = request().send_string(CLOSE_DRAFT) else {
         panic!("GitLab close rejection must return its typed error");
     };
+    assert_eq!(refused.header("Retry-After"), Some("17"));
     let refused: Value = serde_json::from_reader(refused.into_reader()).unwrap();
+    assert_eq!(refused["code"], "provider_rate_limited");
     assert!(
         refused["error"].as_str().unwrap().contains("17s"),
         "{refused}"

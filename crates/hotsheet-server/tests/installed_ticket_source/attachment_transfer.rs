@@ -268,12 +268,15 @@ fn assert_uploads(agent: &ureq::Agent, routes: &str) {
 
     // One complete empty staging attempt can still be refused by the provider.
     // The fixture expects no native replay after that committed request.
-    assert!(matches!(
-        post()
-            .set("x-hotsheet-filename", UPLOAD_FILENAME)
-            .send_bytes(&[]),
-        Err(ureq::Error::Status(409, _))
-    ));
+    let Err(ureq::Error::Status(429, response)) = post()
+        .set("x-hotsheet-filename", UPLOAD_FILENAME)
+        .send_bytes(&[])
+    else {
+        panic!("the provider rate limit must stay a typed HTTP 429");
+    };
+    assert_eq!(response.header("Retry-After"), Some("1"));
+    let error: Value = serde_json::from_reader(response.into_reader()).unwrap();
+    assert_eq!(error["code"], "provider_rate_limited");
 }
 
 fn serve_attachment_uploads(listener: &TcpListener, auth: (&str, &str)) {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   Api,
+  ApiHttpError,
   CHANGE_STREAM_CLIENT_ID,
   encodeAttachmentFilename,
   turnStreamEvents,
@@ -142,6 +143,71 @@ describe('server-busy tracking option (HS2-AZZ9TF)', () => {
       release!();
       await expect(quiet).resolves.toEqual([]);
       expect(serverInFlightCount()).toBe(0);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+});
+
+describe('provider rate-limit responses (HS2-P6VGDC)', () => {
+  it('retries a coded provider 429 once after a bounded Retry-After delay', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'slow down', code: 'provider_rate_limited' }), {
+          status: 429,
+          headers: { 'Retry-After': '60' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response('[]', { status: 200 }));
+    try {
+      const request = new Api('/api').providers();
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(request).resolves.toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchMock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry an unrelated 429 and retains its Retry-After metadata', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: 'resource throttle', code: 'rate_limited' }), {
+        status: 429,
+        headers: { 'Retry-After': '12' },
+      }),
+    );
+    try {
+      const failure = await new Api('/api')
+        .providers()
+        .then(() => undefined)
+        .catch((reason: unknown) => reason);
+      expect(failure).toBeInstanceOf(ApiHttpError);
+      expect(failure).toMatchObject({ status: 429, code: 'rate_limited', retryAfterSeconds: 12 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('surfaces a provider 503 without retrying an ambiguously completed mutation', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: 'provider unavailable', code: 'provider_unavailable' }), {
+        status: 503,
+        headers: { 'Retry-After': '9' },
+      }),
+    );
+    try {
+      await expect(new Api('/api').providers()).rejects.toMatchObject({
+        status: 503,
+        code: 'provider_unavailable',
+        retryAfterSeconds: 9,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     } finally {
       fetchMock.mockRestore();
     }

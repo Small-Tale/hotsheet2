@@ -1618,11 +1618,31 @@ fn attachment_copy_source(
 }
 
 pub(crate) fn provider_transfer_error(error: impl std::fmt::Display + 'static) -> ApiError {
-    if let Some(hotsheet_ticketing::ProviderError::Unavailable { .. }) =
+    if let Some(provider_error) =
         (&error as &dyn std::any::Any).downcast_ref::<hotsheet_ticketing::ProviderError>()
     {
-        return ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
-            .with_code("provider_unavailable");
+        match provider_error {
+            hotsheet_ticketing::ProviderError::RateLimited {
+                retry_after_seconds,
+                ..
+            } => {
+                return ApiError::new(StatusCode::TOO_MANY_REQUESTS, error.to_string())
+                    .with_code("provider_rate_limited")
+                    .with_retry_after(retry_after_seconds.unwrap_or(1).max(1));
+            }
+            hotsheet_ticketing::ProviderError::Unavailable {
+                retry_after_seconds,
+                ..
+            } => {
+                let api = ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
+                    .with_code("provider_unavailable");
+                return match retry_after_seconds {
+                    Some(seconds) => api.with_retry_after((*seconds).max(1)),
+                    None => api,
+                };
+            }
+            _ => {}
+        }
     }
     let stale = (&error as &dyn std::any::Any)
         .downcast_ref::<hotsheet_ticketing::ProviderError>()
@@ -1659,19 +1679,52 @@ mod tests {
             message: "synthetic outage".into(),
             retry_after_seconds: Some(9),
         };
-        let (status, body) = rendered(provider_transfer_error(error)).await;
+        let (status, headers, body) = rendered_with_headers(provider_transfer_error(error)).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(headers[axum::http::header::RETRY_AFTER], "9");
         assert_eq!(body["code"], "provider_unavailable");
         assert!(body["error"].as_str().unwrap().contains("synthetic outage"));
     }
 
+    #[tokio::test]
+    async fn hs2_p6vgdc_provider_rate_limit_is_a_typed_429_with_retry_after() {
+        let error = ProviderError::RateLimited {
+            connection_id: "provider-1".into(),
+            retry_after_seconds: Some(17),
+        };
+        let (status, headers, body) = rendered_with_headers(provider_transfer_error(error)).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(headers[axum::http::header::RETRY_AFTER], "17");
+        assert_eq!(body["code"], "provider_rate_limited");
+    }
+
+    #[tokio::test]
+    async fn hs2_p6vgdc_provider_rate_limit_without_timing_uses_a_safe_retry_floor() {
+        let error = ProviderError::RateLimited {
+            connection_id: "provider-1".into(),
+            retry_after_seconds: None,
+        };
+        let (status, headers, body) = rendered_with_headers(provider_transfer_error(error)).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(headers[axum::http::header::RETRY_AFTER], "1");
+        assert_eq!(body["code"], "provider_rate_limited");
+    }
+
     async fn rendered(error: ApiError) -> (StatusCode, serde_json::Value) {
+        let (status, _, body) = rendered_with_headers(error).await;
+        (status, body)
+    }
+
+    async fn rendered_with_headers(
+        error: ApiError,
+    ) -> (StatusCode, axum::http::HeaderMap, serde_json::Value) {
         let response = error.into_response();
         let status = response.status();
+        let headers = response.headers().clone();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap())
+        (status, headers, serde_json::from_slice(&bytes).unwrap())
     }
 
     #[tokio::test]

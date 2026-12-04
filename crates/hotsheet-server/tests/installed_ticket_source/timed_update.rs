@@ -124,11 +124,13 @@ fn hs2_5p32mr_installed_field_updates_preserve_timing_and_stale_errors() {
         "the timed package preserves the native result"
     );
     assert!(data.is_dir(), "current package handled field updates");
-    let Err(ureq::Error::Status(409, response)) = request().send_string(&patch(REJECTED, INITIAL))
+    let Err(ureq::Error::Status(429, response)) = request().send_string(&patch(REJECTED, INITIAL))
     else {
         panic!("a dispatched provider error must return directly");
     };
+    assert_eq!(response.header("Retry-After"), Some("19"));
     let error: Value = serde_json::from_reader(response.into_reader()).unwrap();
+    assert_eq!(error["code"], "provider_rate_limited");
     assert!(error["error"].as_str().unwrap().contains("19s"), "{error}");
     assert_eq!(
         sent.load(Ordering::SeqCst),

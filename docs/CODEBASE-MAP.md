@@ -310,7 +310,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     scripts/vitest-binary-suites.mjs # The binary-launching Vitest files (the `binaries` project) + guard detector (HS2-3PX1E4)
     src/test-quarantine.ts   #   Vitest `quarantined(slug)` and Playwright `@quarantine` grepInvert helpers (HS2-3PX1E4; docs/test-quarantine.md)
     ai/component-catalog-extension.json # Generated Hot Sheet component/composition purpose, use, public-hook, and geometry-ownership metadata for AI and human consumers
-    src/api.ts               #   Typed server client for providers, checkout-scoped ticket/repository operations, client-owned AI drive, and terminal discovery/snapshots
+    src/api.ts               #   Typed server client for providers, checkout-scoped ticket/repository operations, client-owned AI drive, and terminal discovery/snapshots; preserves Retry-After and makes one stable-code-gated bounded provider-rate-limit retry (HS2-P6VGDC)
     src/advisory-claim-resource.ts # Selected external ticket advisory status, stale-response guard, and action resource (HS2-2MZWZT)
     src/live-state.ts        # Per-store live state store for glance surfaces: `live_state` events + resync-only `GET /live-state`, (epoch, revision) ordering, local rate/age/gauge/aggregate helpers; wired by features/project-change-streams.ts (HS2-JTTQMY); stuck-cause helpers `pausedUntilMs`/`awaitingInputCauses` (HS2-EGKKA0); parses the optional `ci` main CI member (HS2-M8HHEA)
     src/remote-live-states.ts # One live-state store per cross-server (remote) project tab, read by remote checkout id and kept apart from the local store; fed by that tab's own change stream and `/live-state` resync (HS2-4R99XY)
@@ -854,7 +854,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/hosting.rs         #   AppState store hosting: host_store/unhost sweep, repository watchers, instance registration, configured-store startup
       src/activity_capture.rs #  AppState::record_activity + optional deterministic activity distillation (and its tests)
       src/events.rs          #   ChangeEvent/EventLog long-poll ring + AppState::emit/changed_many_in/removed_in, IndexRepairs queue shared with watchers: retried on the next write and on a bounded watcher backoff (HS2-JD7TK0, HS2-5BAEX9)
-      src/api_error.rs       #   ApiError ({ "error": ..., "code"? }) and its From conversions; `ticket_changed` code on stale expected tokens (HS2-9S8CV1); `write_behind_unavailable` code on the queued-batch refusal without a durable outbox (HS2-DEVEYE)
+      src/api_error.rs       #   ApiError ({ "error": ..., "code"? }) and its From conversions, including optional numeric Retry-After metadata (HS2-P6VGDC); `ticket_changed` code on stale expected tokens (HS2-9S8CV1); `write_behind_unavailable` code on the queued-batch refusal without a durable outbox (HS2-DEVEYE)
       src/dto.rs             #   request/response DTOs
       src/opencode_v2_terminal.rs # HS2-W42KWS: terminal-owned private OpenCode v2 serve/TUI lifecycle and selected-model session creation
       src/watcher.rs         #   filesystem + repository watcher (WatchHandle, handle_path_change); stable-parent signals re-arm a recreated store and reconcile its index (HS2-R6FZ54)
