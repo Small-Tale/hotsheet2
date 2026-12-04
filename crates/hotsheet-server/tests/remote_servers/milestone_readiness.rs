@@ -698,6 +698,10 @@ async fn hs2_2cr7h3_server_blocks_on_a_members_red_gate() {
         )
         .await;
     assert_eq!(linked["gate"]["state"], "pending");
+    let milestone_path = format!("/checkouts/{}/milestones", world.owner);
+    let summary_path = format!("{milestone_path}/{milestone}");
+    let pending = world.ok("GET", &summary_path, Value::Null).await;
+    assert!(!has_red_gate(&pending, &member));
     let job_id = linked["gate"]["watch_ref"].as_str().unwrap().to_owned();
     // The member's run drives the level; its pending gate makes it provisional.
     let mut level = String::new();
@@ -730,7 +734,30 @@ async fn hs2_2cr7h3_server_blocks_on_a_members_red_gate() {
         shown["reasons"][0]["milestone"]["members"][0]["code"],
         "gate_failed"
     );
+    // HS2-DXZRHA: the same typed provider verdict is visible in both milestone roll-ups.
+    let summary = world.ok("GET", &summary_path, Value::Null).await;
+    assert!(has_red_gate(&summary, &member), "{summary}");
+    let listed = world.ok("GET", &milestone_path, Value::Null).await;
+    let summary = listed["milestones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|summary| summary["id"] == milestone)
+        .unwrap();
+    assert!(has_red_gate(summary, &member), "{summary}");
     drop(world.host);
+}
+
+fn has_red_gate(summary: &Value, member: &Value) -> bool {
+    summary["rollup"]["risk"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|signal| {
+            signal["code"] == "red_gate"
+                && signal["ticket"]["id"] == member["id"]
+                && signal["ticket"]["connection_id"] == member["connection_id"]
+        })
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -246,10 +246,11 @@ long and still ends at local midnight.
 ## 38.4 Progress, risk and clarity
 
 **Shipped (HS2-A820C1)**: `hotsheet_ticketing::milestone_rollup::milestone_rollup`, served by
-every list and show, and by the close response's `open_members`. HS2-G07KZX makes the roll-up thresholds shared project settings. The `red_gate` signal is
-computed from a set of members the caller passes; feeding it from orchestration runs is
-HS2-DXZRHA, so it does not appear yet. Tickets closed as `works_as_designed` count as
-dropped with the three reasons below.
+every list and show, and by the close response's `open_members`. HS2-G07KZX makes the thresholds shared project
+settings. HS2-DXZRHA reads typed gate records through reviewed orchestration bindings.
+It uses the latest run for each source-qualified member, including live observations delivered
+by another orchestrator. Any standing CI, deployment, or review failure on that run
+adds `red_gate`. Tickets closed as `works_as_designed` count as dropped.
 
 One pure function computes the roll-up, `milestone_rollup(milestone, tickets, now,
 time_zone, thresholds)` in `hotsheet-ticketing`, so CLI, MCP, HTTP and the orchestrator

@@ -2243,7 +2243,10 @@ mod core_backend {
                         hotsheet_ticketing::project_time_zone::ProjectTimeZone::utc()
                     });
                 let thresholds = settings.milestone_rollup_thresholds().unwrap_or_default();
-                let clock = RollupClock::now(zone, thresholds);
+                let mut clock = RollupClock::now(zone, thresholds);
+                if let Some(home) = self.checkout_registry.path().parent() {
+                    clock = clock.with_checkout_gates(home, &self.checkout_registry, &checkout.id);
+                }
                 let write = |write: MilestoneWrite| {
                     Ok(to_value(&MilestoneWriteResult::of(
                         write,

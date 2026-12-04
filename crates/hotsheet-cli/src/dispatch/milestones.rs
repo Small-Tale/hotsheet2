@@ -136,7 +136,8 @@ fn project_stores(store: &FsStore) -> Vec<FsStore> {
 
 /// The project time zone in effect (UTC without a checkout).
 fn clock_for(store: &FsStore) -> RollupClock {
-    let settings = checkout_root(store).map(hotsheet_ticketing::Settings::for_project);
+    let root = checkout_root(store);
+    let settings = root.as_ref().map(hotsheet_ticketing::Settings::for_project);
     let zone = settings
         .as_ref()
         .and_then(|settings| {
@@ -156,7 +157,17 @@ fn clock_for(store: &FsStore) -> RollupClock {
     if let Some(diagnostic) = zone.diagnostic() {
         eprintln!("warning: {diagnostic}");
     }
-    RollupClock::now(zone, thresholds)
+    let clock = RollupClock::now(zone, thresholds);
+    let Some(checkout_id) = root
+        .as_deref()
+        .and_then(|root| hotsheet_ticketing::checkouts::checkout_id(root).ok())
+    else {
+        return clock;
+    };
+    let home = hotsheet_plugins::hotsheet_home();
+    let checkouts =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"));
+    clock.with_checkout_gates(&home, &checkouts, &checkout_id)
 }
 
 /// Resolve the milestone a ticket write names (HS2-A820C1): an id or, inside a checkout, a

@@ -82,6 +82,7 @@ fn clock() -> RollupClock {
             .unwrap()
             .as_millisecond(),
         thresholds: RollupThresholds::default(),
+        red_gates: Default::default(),
     }
 }
 

@@ -314,7 +314,7 @@ pub fn milestone_rollup(
         {
             flag(&mut risk, "low_confidence", format!("Confidence {score}"));
         }
-        if context.red_gates.contains(&row.id) {
+        if context.red_gates.contains(&row.qualified_id) {
             flag(
                 &mut risk,
                 "red_gate",

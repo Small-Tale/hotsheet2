@@ -300,7 +300,7 @@ fn hs2_a820c1_blocked_red_gate_and_clarity_signals() {
     );
     assert_eq!(r.health, Health::AtRisk);
 
-    f.red.insert(tickets[4].id.to_string());
+    f.red.insert(TicketRow::from(&tickets[4]).qualified_id);
     let r = f.roll(&m, &tickets);
     assert!(codes(&r.risk).contains(&("HS-5", "red_gate")));
 }

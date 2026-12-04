@@ -16,6 +16,7 @@ mod hosted_audit;
 mod hosted_validations;
 mod joining;
 mod manifest;
+mod milestone_risk;
 mod permissions;
 mod plan_update;
 mod planning;
@@ -115,6 +116,7 @@ pub use line_observations::{
     ObservationOutcome, ObservedLines, ObservedOwner, display_line,
 };
 pub use manifest::ManifestStore;
+pub(crate) use milestone_risk::milestone_red_gates;
 pub use permissions::{
     Answered, Asked, DecisionAnswered, DecisionAsked, MAX_DECISIONS, MAX_PERMISSION_REQUESTS,
     MAX_PERMISSION_RULES, PERMISSION_ALLOWED_MS, PERMISSION_PENDING_MS, PermissionAction,

@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashSet};
 use hotsheet_model::{Status, Ticket};
 use serde::Serialize;
 
+use crate::checkouts::CheckoutRegistry;
 use crate::groups::git_sync::RegistrySyncStatus;
 use crate::milestone_rollup::{
     MilestoneRollup, RollupContext, RollupThresholds, effective_due_on, lends_due_date,
@@ -120,12 +121,13 @@ pub struct MilestoneListing {
     pub registry_sync: Option<RegistrySyncStatus>,
 }
 
-/// What a roll-up reads: the project zone, the time, and (until HS2-DXZRHA) no red gates.
+/// What a roll-up reads: the project zone and thresholds, the time, and the failed gates.
 #[derive(Debug, Clone)]
 pub struct RollupClock {
     pub zone: ProjectTimeZone,
     pub now_ms: i64,
     pub thresholds: RollupThresholds,
+    pub red_gates: HashSet<String>,
 }
 
 impl RollupClock {
@@ -135,7 +137,24 @@ impl RollupClock {
             zone,
             now_ms: jiff::Timestamp::now().as_millisecond(),
             thresholds,
+            red_gates: HashSet::new(),
         }
+    }
+
+    /// Use the latest recorded orchestration gate verdicts for the reading checkout.
+    pub fn with_checkout_gates(
+        mut self,
+        home: &std::path::Path,
+        checkouts: &CheckoutRegistry,
+        checkout_id: &str,
+    ) -> Self {
+        self.red_gates = crate::orchestration::milestone_red_gates(
+            home,
+            checkouts,
+            checkout_id,
+            self.now_ms.max(0) as u64,
+        );
+        self
     }
 }
 
@@ -144,13 +163,12 @@ fn summarize(
     members: &ProjectMembers,
     clock: &RollupClock,
 ) -> MilestoneSummary {
-    let red_gates = HashSet::new();
     let context = RollupContext {
         now_ms: clock.now_ms,
         zone: &clock.zone.zone,
         thresholds: clock.thresholds,
         unfinished_ids: &members.unfinished_ids,
-        red_gates: &red_gates,
+        red_gates: &clock.red_gates,
     };
     let rows = members.of(&milestone.id);
     let rollup = milestone_rollup(&milestone, &rows, &members.unavailable, &context);
