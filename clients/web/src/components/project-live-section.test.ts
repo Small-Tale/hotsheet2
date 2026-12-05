@@ -299,3 +299,18 @@ describe('ProjectLiveSection main CI (HS2-57BYEA)', () => {
     expect(expanded).toContain('>Platforms running<');
   });
 });
+
+describe('ProjectLiveSection passive line (HS2-NJE8DW)', () => {
+  it('hides a passive line with nothing to show so it takes no gap', () => {
+    const markup = String(
+      ProjectLiveSection({ summary: undefined, interactive: false, showGauges: false, expanded: false }),
+    );
+    expect(markup).toMatch(/<section[^>]*\bhidden\b/);
+  });
+
+  it('shows a passive line that has chips, and hides one whose summary has none', () => {
+    const passive = { interactive: false, showGauges: false, expanded: false } as const;
+    expect(String(ProjectLiveSection({ summary: attention, ...passive }))).not.toMatch(/<section[^>]*\bhidden\b/);
+    expect(String(ProjectLiveSection({ summary: quiet, ...passive }))).toMatch(/<section[^>]*\bhidden\b/);
+  });
+});

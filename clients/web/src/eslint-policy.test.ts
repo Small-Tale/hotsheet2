@@ -381,7 +381,8 @@ describe('web ESLint policy', () => {
     const script = packageSource.match(/"test:ci:webkit": "([^"]+)"/)?.[1];
     expect(script).toContain('tests/project-live-section.spec.ts');
     const spec = readFileSync(new URL('../tests/project-live-section.spec.ts', import.meta.url), 'utf8');
-    expect(spec.match(/its own chip and row @ci-webkit'/g)).toHaveLength(1);
+    // HS2-NJE8DW renamed it: the passive Live line has chips but no expanded rows.
+    expect(spec.match(/its own chip @ci-webkit'/g)).toHaveLength(1);
     // HS2-JR5ADM: the CI clock's fixed-row regression also runs in the WebKit route.
     expect(spec.match(/when the CI clock changes format @ci-webkit'/g)).toHaveLength(1);
     expect(spec.match(/@ci-webkit/g)).toHaveLength(2);

@@ -189,7 +189,15 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
         <HostResourceSummary readings={props.live.host} summary={props.live.summary} />
       )}
       {props.live && featureOn('live-activity') && (
-        <ProjectLiveSection {...props.live} host={undefined} showGauges={false} />
+        // A passive Live line (maintainer decision); the host's callouts live on Host Stats (HS2-NJE8DW).
+        <ProjectLiveSection
+          {...props.live}
+          host={undefined}
+          callouts={[]}
+          showGauges={false}
+          expanded={false}
+          interactive={false}
+        />
       )}
       {featureOn('repository-status') && (
         <RepositorySummary
@@ -240,7 +248,14 @@ export function projectSidebarPanel(props: ProjectSidebarProps): SidebarPanelPar
         {
           id: 'host-stats',
           label: 'Host Stats',
-          content: <HostStatsPage readings={host} summary={props.live?.summary} />,
+          content: (
+            <HostStatsPage
+              readings={host}
+              summary={props.live?.summary}
+              callouts={props.live?.callouts}
+              hostIsRemote={props.live?.hostIsRemote}
+            />
+          ),
         },
       ]}
     />

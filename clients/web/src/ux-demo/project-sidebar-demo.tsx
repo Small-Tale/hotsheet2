@@ -25,6 +25,7 @@ import { wireCommandSettingsEditor } from '../components/command-settings-editor
 import { DriveControl } from '../components/drive-control';
 import { type AiToolDescriptor, DriveOptionsMenu } from '../components/drive-options-menu';
 import { GuidanceSettings } from '../components/guidance-settings';
+import { HostCallouts } from '../components/host-callouts';
 import { HostResourceSummary } from '../components/host-resource-summary';
 import { HostStatsPage } from '../components/host-stats-page';
 import { NotificationNavigation } from '../components/notification-navigation';
@@ -37,7 +38,7 @@ import { hostGaugeReadings } from '../host-gauges';
 import { wireInputDialogs } from '../input-dialog-interactions';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { loadLucideCatalog } from '../lucide-catalog';
-import { projectLiveSummary } from '../project-live-summary';
+import { type HostCallout, projectLiveSummary } from '../project-live-summary';
 import { DemoEvent } from './components/demo-event';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
@@ -60,8 +61,15 @@ export const projectSidebarSettings = {
   conversationUnread: signal<'0' | '3' | '120'>('0'),
   hostReported: signal(true),
   page: signal<ProjectSidebarPage>('project'),
-  liveExpanded: signal(false),
+  /** Host Stats header states (HS2-NJE8DW): threshold callouts and a remote server host. */
+  hostCallouts: signal(false),
+  remoteHost: signal(false),
 };
+/** A warning and a critical host condition, in the order the host reports them. */
+const DEMO_HOST_CALLOUTS: readonly HostCallout[] = [
+  { signal: 'power', level: 'warning', text: 'On battery · 49%' },
+  { signal: 'disk', level: 'critical', text: 'Disk almost full · 4 GB free' },
+];
 export function syncProjectSidebarSettingsControls(root: ParentNode): void {
   syncSettingsControls(root, 'project-sidebar', {
     values: {
@@ -72,6 +80,8 @@ export function syncProjectSidebarSettingsControls(root: ParentNode): void {
       'conversation-open': projectSidebarSettings.conversationOpen.value,
       'conversation-disabled': projectSidebarSettings.conversationDisabled.value,
       'host-reported': projectSidebarSettings.hostReported.value,
+      'host-callouts': projectSidebarSettings.hostCallouts.value,
+      'remote-host': projectSidebarSettings.remoteHost.value,
     },
   });
 }
@@ -81,7 +91,8 @@ export function resetProjectSidebarDemo(controlRoot?: ParentNode): void {
   projectSidebarSettings.conversationUnread.value = '0';
   projectSidebarSettings.hostReported.value = true;
   projectSidebarSettings.page.value = 'project';
-  projectSidebarSettings.liveExpanded.value = false;
+  projectSidebarSettings.hostCallouts.value = false;
+  projectSidebarSettings.remoteHost.value = false;
   if (controlRoot) syncProjectSidebarSettingsControls(controlRoot);
 }
 export function ProjectSidebarSettings() {
@@ -118,6 +129,8 @@ export function ProjectSidebarSettings() {
           { value: 'host-stats', label: 'Host Stats' },
         ]}
       />
+      <Checkbox name="host-callouts" checked={projectSidebarSettings.hostCallouts.value} label="Host Callouts" />
+      <Checkbox name="remote-host" checked={projectSidebarSettings.remoteHost.value} label="Remote Host" />
       <Button type="button" action={'reset-settings'}>
         Reset
       </Button>
@@ -232,6 +245,26 @@ export function HostStatsPageDemo() {
       </CatalogExample>
       <CatalogExample label="Multiple GPUs Without a Host Total" viewport={{ width: 'sidebar' }}>
         <HostStatsPage readings={multiGpuReadings} />
+      </CatalogExample>
+      <CatalogExample label="Remote Host With Callouts" viewport={{ width: 'sidebar' }}>
+        <HostStatsPage
+          readings={{ ...hostGaugeDemoReadings, hostName: 'Build host' }}
+          callouts={DEMO_HOST_CALLOUTS}
+          hostIsRemote
+        />
+      </CatalogExample>
+    </>
+  );
+}
+/** Host threshold callouts as Host Stats shows them under its host header (HS2-NJE8DW). */
+export function HostCalloutsDemo() {
+  return (
+    <>
+      <CatalogExample label="Warning and Critical" viewport={{ width: 'sidebar' }}>
+        <HostCallouts callouts={DEMO_HOST_CALLOUTS} />
+      </CatalogExample>
+      <CatalogExample label="One Warning" viewport={{ width: 'sidebar' }}>
+        <HostCallouts callouts={DEMO_HOST_CALLOUTS.slice(0, 1)} />
       </CatalogExample>
     </>
   );
@@ -966,9 +999,15 @@ export function ProjectSidebarDemo() {
             conversationUnread={Number(projectSidebarSettings.conversationUnread.value)}
             page={projectSidebarSettings.page.value}
             live={{
-              host: projectSidebarSettings.hostReported.value ? hostGaugeDemoReadings : noHostReport,
+              host: projectSidebarSettings.hostReported.value
+                ? {
+                    ...hostGaugeDemoReadings,
+                    ...(projectSidebarSettings.remoteHost.value ? { hostName: 'Build host' } : {}),
+                  }
+                : noHostReport,
               summary: projectSidebarLiveSummary,
-              expanded: projectSidebarSettings.liveExpanded.value,
+              hostIsRemote: projectSidebarSettings.remoteHost.value,
+              callouts: projectSidebarSettings.hostCallouts.value ? DEMO_HOST_CALLOUTS : [],
             }}
           />
         </ResizableRegion>
@@ -1105,13 +1144,12 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
         projectSidebarSettings.conversationUnread.value = control.value as '0' | '3' | '120';
       else if (control.getAttribute('name') === 'host-reported')
         projectSidebarSettings.hostReported.value = control.checked;
+      else if (control.getAttribute('name') === 'host-callouts')
+        projectSidebarSettings.hostCallouts.value = control.checked;
+      else if (control.getAttribute('name') === 'remote-host')
+        projectSidebarSettings.remoteHost.value = control.checked;
       else if (control.getAttribute('name') === 'page')
         projectSidebarSettings.page.value = control.value === 'host-stats' ? 'host-stats' : 'project';
-    }),
-  );
-  demoListeners.add(
-    delegate(root, 'click', `.project-sidebar ${COMMANDS_AND_AI_ACTIONS.toggleLiveSection.selector}`, () => {
-      projectSidebarSettings.liveExpanded.value = !projectSidebarSettings.liveExpanded.value;
     }),
   );
   demoListeners.add(
@@ -1141,6 +1179,7 @@ export const demoModule: DemoModule = {
     'project-summary': { catalogExamples: true, Demo: ProjectSummaryDemo },
     'host-resource-summary': { catalogExamples: true, Demo: HostResourceSummaryDemo },
     'host-stats-page': { catalogExamples: true, Demo: HostStatsPageDemo },
+    'host-callouts': { catalogExamples: true, Demo: HostCalloutsDemo },
     'project-sidebar': {
       catalogExamples: true,
       Demo: ProjectSidebarDemo,

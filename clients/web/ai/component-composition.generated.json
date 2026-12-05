@@ -3470,6 +3470,73 @@
       }
     },
     {
+      "key": "hotsheet-web:host-callouts",
+      "package": "hotsheet-web",
+      "id": "host-callouts",
+      "name": "HostCallouts",
+      "kind": "component",
+      "purpose": "Host conditions past a threshold as full-width StateBanners, 8px apart: a critical one is a danger alert, a warning a status (HS2-NJE8DW, §34.1).",
+      "publicExports": [
+        {
+          "name": "HostCallouts"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/host-callouts.tsx",
+        "src/project-live-summary.ts"
+      ],
+      "source": "src/components/host-callouts.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "feedback"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "none",
+          "padding": "none"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "A critical condition is announced as an alert and a warning as a status; each banner names the condition and its value."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/host-callouts.tsx",
+        "composition": "src/components/host-callouts.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:host-disk-settings",
       "package": "hotsheet-web",
       "id": "host-disk-settings",
@@ -3683,7 +3750,7 @@
       "id": "host-stats-page",
       "name": "HostStatsPage",
       "kind": "component",
-      "purpose": "The Host Stats sidebar page: the host's Resources summary, a capacity card per present disk, and active network interfaces in one scroll surface (HS2-NJE8DW).",
+      "purpose": "The Host Stats sidebar page: a host header naming the server host with its threshold callouts, the host's Resources summary, a capacity card per present disk, and active network interfaces in one scroll surface (HS2-NJE8DW).",
       "publicExports": [
         {
           "name": "HostStatsPage"

@@ -51,7 +51,9 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
       }),
     );
     expect(markup).toContain('data-component="list-inset-text"');
-    expect(markup).toContain('Studio · updated just now');
+    // The host header names the machine; its metadata line says whose it is (HS2-NJE8DW).
+    expect(markup).toContain('data-host-header="local"');
+    expect(markup).toMatch(/data-host-header="local".*Studio.*This computer · updated just now/s);
     expect(markup).toContain('900 GB free');
     expect(markup).toContain('data-component="progress-bar"');
     expect(markup).toContain('42 ops/s');
@@ -99,5 +101,37 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(markup).toContain('Storage activity: Warming up');
     expect(markup).toContain('900 GB free');
     expect(markup).not.toContain('No active interfaces');
+  });
+});
+
+describe('HostStatsPage host header (HS2-NJE8DW)', () => {
+  it('names a remote host and shows its callouts above Resources', () => {
+    const markup = String(
+      HostStatsPage({
+        readings: { ...hostGaugeDemoReadings, hostName: 'Build host' },
+        hostIsRemote: true,
+        callouts: [
+          { signal: 'power', level: 'warning', text: 'On battery · 49%' },
+          { signal: 'disk', level: 'critical', text: 'Disk almost full' },
+        ],
+      }),
+    );
+    const header = markup.indexOf('data-host-header="remote"'),
+      resources = markup.indexOf('Resources');
+    expect(header).toBeGreaterThan(-1);
+    expect(markup.slice(header, resources)).toContain('Build host');
+    expect(markup.slice(header, resources)).toContain('Remote server · updated just now');
+    const battery = markup.indexOf('data-host-callout="power"'),
+      disk = markup.indexOf('data-host-callout="disk"');
+    expect(battery).toBeGreaterThan(header);
+    expect(battery).toBeLessThan(resources);
+    expect(disk).toBeGreaterThan(battery);
+    expect(disk).toBeLessThan(resources);
+  });
+
+  it('shows no callout list when nothing is past a threshold', () => {
+    const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
+    expect(markup).not.toContain('data-host-callouts');
+    expect(markup).toContain('This computer · updated just now');
   });
 });

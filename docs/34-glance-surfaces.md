@@ -198,12 +198,15 @@ final annotation: the host/update metadata shares the Resources header's left ed
   per-minute token trend and current tokens/min rate. Missing values read “N/A” in the compact four-column
   card and “Unavailable” on Host Stats and in the accessible metric names (HS2-7TCXXW).
   Ticket activity gauges are not resource gauges
-  and no longer appear there (HS2-JS0ZQW). Live-state and CI chips remain actionable, and their
-  compact/expanded details remain independent of the Project/Host Stats page choice. Chips appear only when non-trivial; the queue runway chip was
-  removed (HS2-5A83MR, TWD45K #6). A
-  likely-critical callout (for example disk, §34.8) keeps its full width, 16px below the gauges and badges in
-  the Project page (HS2-0EQMZZ, the Kerf `List` `m` gap; several callouts stay 8px apart).
-- **Host Stats page:** repeats the resource card at a roomier scale, then shows one storage card per
+  and no longer appear there (HS2-JS0ZQW). The Live line below it is **passive** (HS2-NJE8DW, maintainer
+  decision): its compact chips and linked CI chips stay, the Needs-you and CI chips remain their own actions,
+  and right-clicking the line still offers Clear CI Status, but there is no expand/collapse toggle and no
+  expanded rows. Chips appear only when non-trivial; the queue runway chip was removed (HS2-5A83MR, TWD45K #6).
+  Host callouts are not on the Project page; they head Host Stats.
+- **Host Stats page:** opens with a **host header** (HS2-NJE8DW): the host's name as the heading, a quiet
+  "This computer · updated just now" or "Remote server · updated just now" line, then each likely-critical
+  callout (for example disk, §34.8) at full width, 8px apart (HS2-0EQMZZ). Resources follows: the resource
+  card at a roomier scale, then GPU device activity. The page then shows one storage card per
   included, present disk with free/total capacity, a compact usage bar, and fixed columns for read/write
   throughput and operations. Network uses directional icons and fixed Interface/Down/Up columns;
   interfaces whose real RX and TX rates are both zero are omitted (HS2-36NG1C, HS2-CS9NXD,
@@ -213,16 +216,18 @@ final annotation: the host/update metadata shares the Resources header's left ed
   ticket search across All Tickets with `is:waiting-on-you`, the Started tickets waiting on a
   feedback answer in the project's hosted Git stores. Explicit review requests without open feedback
   and tickets from other providers do not count. The Live mode stays unchanged. Its accessible name is
-  "Show tickets waiting on you (N)". The rest of the compact line still toggles, and the expanded
-  Needs you row stays part of the toggle.
+  "Show tickets waiting on you (N)". Where the Live section is interactive (its UX demo specimen), the rest
+  of the compact line still toggles and the expanded Needs you row stays part of the toggle; the Project
+  page's line is passive (HS2-NJE8DW).
 - **CI run action (HS2-P46CQ5).** In compact mode a CI chip whose run reports a page (`run_url`, for
   GitHub the Actions run) is also its own action `Chip` beside the toggle: clicking it, or Enter or
   Space, opens that page through the app's one window-opening path (`openExternal`, the system browser
   in the desktop app, a new tab on the web) and leaves the Live mode unchanged. Its accessible name is
   the chip text followed by "open the <run> run" (for example "CI · 1:05: open the main CI run"). It
   keeps its Clear CI Status target for the section's context menu. A run without a page keeps its
-  chip inside the toggle. If compact gauges are hidden and no content remains inside the disclosure,
-  the Project page offers a visible **Show live details** button (HS2-6NWFWH). Kerf `Chip` takes no
+  chip inside the toggle. In an interactive Live section whose compact gauges are hidden and whose
+  disclosure has no other content, a visible **Show live details** label keeps the toggle usable
+  (HS2-6NWFWH); the Project page's passive line has no toggle (HS2-NJE8DW). Kerf `Chip` takes no
   `title` yet (KF-AYF812), so each action chip's hover
   title rides on an app wrapper that adds no box (`display: contents`).
 - **Shipped (HS2-F788GW).** `ProjectLiveSection` renders the compact line and the expanded rows from the

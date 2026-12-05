@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { HostHardwareFrame } from '../src/host-hardware-feed';
@@ -56,6 +56,14 @@ async function watchedCiFixture() {
   }
 }
 
+/** Show the project sidebar's Host Stats page; its host header carries the host's callouts (HS2-NJE8DW). */
+async function openHostStats(sidebar: Locator): Promise<Locator> {
+  const pager = sidebar.locator('#project-sidebar-pages');
+  await pager.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+  await expect(pager).toHaveAttribute('data-page', 'host-stats');
+  return pager.locator('[data-host-stats-page]');
+}
+
 /** Open the real app on an isolated server through the dev proxy, as archive-load-more does. */
 async function openProject(
   page: Page,
@@ -91,7 +99,7 @@ async function openProject(
   await openMockedProject(page);
 }
 
-test('HS2-Z9DAYD keeps a full battery quiet and shows a below-50% warning in Live', async ({ page }) => {
+test('HS2-Z9DAYD keeps a full battery quiet and shows a below-50% warning on Host Stats', async ({ page }) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
   try {
@@ -116,23 +124,33 @@ test('HS2-Z9DAYD keeps a full battery quiet and shows a below-50% warning in Liv
     const live = sidebar.locator('[data-component="project-live-section"]');
     const resources = sidebar.locator('[data-host-resource-summary="compact"]');
     await expect(resources.getByRole('region', { name: 'RAM: 50%' })).toBeVisible({ timeout: 30_000 });
-    await expect(live.locator('[data-host-callout="power"]')).toHaveCount(0);
+    // The Project page's Live line is passive and never carries host callouts (HS2-NJE8DW).
+    await expect(live.locator('[data-host-callout]')).toHaveCount(0);
+    const hostStats = await openHostStats(sidebar);
+    const header = hostStats.locator('[data-host-header="local"]');
+    await expect(header).toContainText('This computer · updated just now');
+    await expect(header.locator('[data-host-callout="power"]')).toHaveCount(0);
     await sidebar.screenshot({ path: 'target/visual-captures/hs2-z9dayd-battery-100-sidebar-1280.png' });
     lowCharge = true;
     await page.reload();
-    await expect(live.locator('[data-host-callout="power"]')).toContainText('On battery · 49%', {
-      timeout: 30_000,
-    });
+    // The chosen page survives the reload; the callout sits in the host header, above Resources.
+    const callout = header.locator('[data-host-callout="power"]');
+    await expect(callout).toContainText('On battery · 49%', { timeout: 30_000 });
+    await expect(live.locator('[data-host-callout]')).toHaveCount(0);
+    const [calloutBox, resourcesBox] = await Promise.all([
+      callout.boundingBox(),
+      hostStats.getByRole('heading', { name: 'Resources' }).boundingBox(),
+    ]);
+    expect(calloutBox!.y + calloutBox!.height).toBeLessThan(resourcesBox!.y);
     for (const width of [1280, 760, 390, 1280]) {
       await showProjectSidebarAt(page, width);
-      const callout = live.locator('[data-host-callout="power"]');
       await expect(callout).toBeVisible();
       await callout.scrollIntoViewIfNeeded();
-      await live.screenshot({ path: `target/visual-captures/hs2-z9dayd-battery-49-${width}.png` });
+      await sidebar.screenshot({ path: `target/visual-captures/hs2-z9dayd-battery-49-${width}.png` });
       if (width === 390) await page.screenshot({ path: 'target/visual-captures/hs2-z9dayd-battery-49-page-390.png' });
     }
     await page.emulateMedia({ colorScheme: 'dark' });
-    await live.screenshot({ path: 'target/visual-captures/hs2-z9dayd-battery-49-dark-1280.png' });
+    await sidebar.screenshot({ path: 'target/visual-captures/hs2-z9dayd-battery-49-dark-1280.png' });
   } finally {
     await server.stop(page);
   }
@@ -171,8 +189,10 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
     await expect(resources).toContainText('AI');
     await expect(resources).toContainText('tok/min');
     await expect(live.locator('svg.glance-gauge')).toHaveCount(0);
+    // With nothing to show, the passive Live line is hidden and takes no slot (HS2-NJE8DW).
+    await expect(live).toBeHidden();
     const order = await sidebar.evaluate((root) =>
-      ['project-summary', 'host-resource-summary', 'project-live-section', 'repository-summary'].map((name) => {
+      ['project-summary', 'host-resource-summary', 'repository-summary'].map((name) => {
         const node = root.querySelector(`[data-component="${name}"], [data-${name}]`);
         return node ? node.getBoundingClientRect().top : -1;
       }),
@@ -180,7 +200,6 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
     expect(order[0]).toBeGreaterThanOrEqual(0);
     expect(order[1]).toBeGreaterThan(order[0]);
     expect(order[2]).toBeGreaterThan(order[1]);
-    expect(order[3]).toBeGreaterThan(order[2]);
 
     const tabs = pager.getByRole('tablist', { name: 'Project sidebar pages' });
     await expect(tabs.getByRole('tab')).toHaveCount(2);
@@ -194,6 +213,8 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
     await expect.poll(selectedPageOffset).toBeLessThanOrEqual(1);
     const hostStats = pager.locator('[data-host-stats-page]');
     await expect(hostStats).toBeVisible();
+    // The host header names this machine above Resources (HS2-NJE8DW).
+    await expect(hostStats.locator('[data-host-header="local"]')).toContainText('This computer · updated just now');
     await expect(hostStats).toContainText('Resources');
     await expect(hostStats).toContainText('Storage');
     await expect(hostStats).toContainText('Network');
@@ -302,9 +323,9 @@ test('HS2-7TCXXW keeps compact Project resource values distinct at narrow rail w
 });
 
 // HS2-57BYEA: `main` CI reported to the real server (POST ci-status, HS2-M8HHEA) reaches the Live section
-// through the change stream: a failing run is a danger chip in compact mode, a passing one is no chip but
-// an expanded row, wide to medium to wide.
-test('project sidebar Live section shows reported main CI as a chip only when it fails and as a row (HS2-57BYEA)', async ({
+// through the change stream: a failing run is a danger chip, wide to medium to wide. A passing one shows
+// nothing: the Live line is passive and has no expanded rows (HS2-NJE8DW).
+test('project sidebar Live section shows reported main CI as a chip only when it fails (HS2-57BYEA)', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -343,24 +364,12 @@ test('project sidebar Live section shows reported main CI as a chip only when it
       await live.screenshot({ path: `target/visual-captures/hs2-57byea-ci-chip-compact-${width}.png` });
     }
 
-    // A newer passing run clears the chip; the expanded rows name it.
+    // A newer passing run clears the chip, and the passive line offers no detail toggle (HS2-NJE8DW).
     await report('success', '1a2b3c4d5e6f', 8);
     await expect(chip).toHaveCount(0, { timeout: 30_000 });
-    await live.getByRole('button', { name: /^Show live details\. / }).click();
-    await expect(live).toHaveAttribute('data-mode', 'expanded');
-    const row = live.locator('[data-live-row="ci"]');
-    await expect(row).toContainText('main CI passed · 1a2b3c4');
-    await expect(row).toContainText(/\dm ago/u);
-    await expect(row.locator('[data-lucide="circle-check"]')).toBeVisible();
-    await page.mouse.move(640, 880);
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    for (const width of [1280, 1024, 1280]) {
-      await page.setViewportSize({ width, height: 900 });
-      await expect(row).toBeVisible();
-      const fits = await row.evaluate((node) => node.scrollWidth <= node.clientWidth + 1);
-      expect(fits).toBe(true);
-      await live.screenshot({ path: `target/visual-captures/hs2-57byea-ci-row-expanded-${width}.png` });
-    }
+    await expect(live.getByRole('button', { name: /^Show live details/ })).toHaveCount(0);
+    await expect(live.locator('[data-live-row]')).toHaveCount(0);
+    await expect(live).toHaveAttribute('data-mode', 'compact');
   } finally {
     await server.stop(page);
   }
@@ -583,14 +592,12 @@ test('HS2-D3JJ49 shows nothing for a running CI report that can no longer be ver
     for (const width of [1280, 1024, 390, 1280]) {
       await showProjectSidebarAt(page, width);
       await expect(chip).toHaveCount(0);
-      await live.screenshot({ path: `target/visual-captures/hs2-d3jj49-${browserName}-unfollowed-${width}.png` });
+      // The passive line has nothing to show, so it has no height of its own (HS2-NJE8DW): capture the sidebar.
+      await sidebar.screenshot({ path: `target/visual-captures/hs2-d3jj49-${browserName}-unfollowed-${width}.png` });
     }
     await page.emulateMedia({ colorScheme: 'dark' });
-    await live.screenshot({ path: `target/visual-captures/hs2-d3jj49-${browserName}-unfollowed-dark-1280.png` });
-    await live.getByRole('button', { name: /^Show live details\. / }).click();
-    await expect(live).toHaveAttribute('data-mode', 'expanded');
-    const rows = live.locator('[data-live-row="ci"]');
-    await expect(rows).toHaveCount(0);
+    await sidebar.screenshot({ path: `target/visual-captures/hs2-d3jj49-${browserName}-unfollowed-dark-1280.png` });
+    // A later verified report is still stored and served; a passing one shows no chip on the passive line.
     await server.request(`/checkouts/${server.checkoutId}/ci-status`, 'POST', {
       status: 'success',
       branch: 'main',
@@ -598,8 +605,11 @@ test('HS2-D3JJ49 shows nothing for a running CI report that can no longer be ver
       workflow: 'CI',
       finished_at_ms: Date.now(),
     });
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText('passed');
+    await expect
+      .poll(async () => (await server.request<{ stores: { ci_runs: unknown[] }[] }>('/live-state')).stores[0]?.ci_runs)
+      .toHaveLength(1);
+    await expect(chip).toHaveCount(0);
+    await expect(live.locator('[data-live-row]')).toHaveCount(0);
   } finally {
     await server.stop(page);
   }
@@ -608,7 +618,7 @@ test('HS2-D3JJ49 shows nothing for a running CI report that can no longer be ver
 // HS2-D3JJ49: several runs in flight (two workflows of one push) each get their own chip and expanded row in the
 // shipped sidebar, named by their workflow, and each ticks. Captured wide, medium, narrow and wide again, light
 // and dark, in Chromium and WebKit.
-test('HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit', async ({ page, browserName }) => {
+test('HS2-D3JJ49 shows each running CI run as its own chip @ci-webkit', async ({ page, browserName }) => {
   test.setTimeout(150_000);
   const fixture = await watchedCiFixture();
   const { server } = fixture;
@@ -623,9 +633,9 @@ test('HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit', 
     await fixture.report(2, 'Platforms', 'in_progress', Date.now() - 190_000);
     await expect(chips).toHaveCount(2, { timeout: 30_000 });
     const platforms = chips.filter({ hasText: /^Platforms · \d+:\d\d$/u }),
-      ci = chips.filter({ hasText: /^CI · \d+:\d\d$/u }),
-      details = live.getByRole('button', { name: /^Show live details\. / });
-    await expect(details).toHaveText('Show live details');
+      ci = chips.filter({ hasText: /^CI · \d+:\d\d$/u });
+    // The passive Live line has no detail toggle (HS2-NJE8DW).
+    await expect(live.getByRole('button', { name: /^Show live details/ })).toHaveCount(0);
     await expect(platforms).toHaveCount(1);
     await expect(ci).toHaveCount(1);
     // A CI chip whose run has a page is an action; its hover title is on its hint wrapper (KF-AYF812).
@@ -645,8 +655,6 @@ test('HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit', 
     for (const width of [1280, 1024, 390, 1280]) {
       await showProjectSidebarAt(page, width);
       await expect(chips).toHaveCount(2);
-      await expect(details).toBeVisible();
-      await expect(details).toBeInViewport();
       for (const each of await chips.all()) {
         const box = await each.boundingBox();
         expect(box?.height ?? 0).toBeLessThan(32);
@@ -655,29 +663,6 @@ test('HS2-D3JJ49 shows each running CI run as its own chip and row @ci-webkit', 
     }
     await page.emulateMedia({ colorScheme: 'dark' });
     await capture('chips-dark-1280');
-
-    await details.click();
-    await expect(live).toHaveAttribute('data-mode', 'expanded');
-    const rows = live.locator('[data-live-row="ci"]');
-    await expect(rows).toHaveCount(2);
-    await expect(rows.filter({ hasText: /^Platforms running/u })).toHaveCount(1);
-    await expect(rows.filter({ hasText: /^CI running/u })).toHaveCount(1);
-    await page.mouse.move(640, 880);
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await capture('rows-dark-1280');
-    await page.emulateMedia({ colorScheme: 'light' });
-    for (const width of [1280, 390]) {
-      await showProjectSidebarAt(page, width);
-      await expect(rows).toHaveCount(2);
-      // Neither row nor its truncating label overflows: the whole label shows.
-      for (const row of await rows.all()) {
-        const fits = await row.evaluate((node) =>
-          [node, ...node.querySelectorAll('span')].every((part) => part.scrollWidth <= part.clientWidth + 1),
-        );
-        expect(fits).toBe(true);
-      }
-      await capture(`rows-${width}`);
-    }
   } finally {
     await fixture.stop(page);
   }
@@ -714,13 +699,23 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
 
-    // The context-menu key on the focused toggle lists each shown run by name, below the toggle.
-    const toggle = live.getByRole('button', { name: /^Show live details\. / });
-    await toggle.focus();
-    await toggle.dispatchEvent('contextmenu', { clientX: 0, clientY: 0, bubbles: true, cancelable: true });
-    // In the section's order: the newest report first.
-    await expect(items).toHaveText(['Clear main Platforms Status', 'Clear main CI Status']);
-    // Opening the menu does not switch the section's mode.
+    // The context-menu key on a focused CI chip offers that run, at the chip. The passive Live line has no
+    // toggle (HS2-NJE8DW); a run with a page is a focusable chip action.
+    const platformsAction = live.getByRole('button', { name: /: open the main Platforms run$/ });
+    await platformsAction.focus();
+    // WebKit's ContextMenu key fires no contextmenu event, so it gets the event the key would send.
+    if (browserName === 'webkit')
+      await platformsAction.dispatchEvent('contextmenu', { bubbles: true, cancelable: true });
+    else await page.keyboard.press('ContextMenu');
+    await expect(items).toHaveCount(1);
+    await expect(items.first()).toHaveAttribute('data-ci-clear-workflow', 'Platforms');
+    if (browserName === 'chromium') {
+      const [actionBox, menuBox] = await Promise.all([platformsAction.boundingBox(), items.first().boundingBox()]);
+      // Chromium reports the key press at the chip, so the menu opens there (anchoring below it is HS2-VWB4KK).
+      expect(menuBox!.y).toBeGreaterThanOrEqual(actionBox!.y);
+      expect(menuBox!.x).toBeGreaterThanOrEqual(actionBox!.x);
+      expect(menuBox!.x).toBeLessThanOrEqual(actionBox!.x + actionBox!.width);
+    }
     await expect(live).toHaveAttribute('data-mode', 'compact');
 
     const capture = async (name: string) => {
@@ -737,7 +732,8 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
       await showProjectSidebarAt(page, width);
       // Right-click on the section, not a chip: every shown run.
       await live.click({ button: 'right', position: { x: 4, y: 4 } });
-      await expect(items).toHaveCount(2);
+      // In the section's order: the newest report first.
+      await expect(items).toHaveText(['Clear main Platforms Status', 'Clear main CI Status']);
       for (const each of await items.all()) {
         const box = await each.boundingBox();
         expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= width).toBe(true);
@@ -755,19 +751,16 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
     await expect(chips.first()).toHaveText(/^CI · \d+:\d\d$/u);
     const state = await server.request<{ stores: { ci_runs: { workflow: string }[] }[] }>('/live-state');
     expect(state.stores.map((store) => store.ci_runs.map((run) => run.workflow))).toEqual([['CI']]);
-    // With one run left, the section's menu offers it unnamed; clearing it leaves no chip or row.
+    // With one run left, the section's menu offers it unnamed; clearing it leaves no chip.
     await chips.first().click({ button: 'right' });
     await expect(items).toHaveText(['Clear CI Status']);
     await items.first().click();
     await expect(chips).toHaveCount(0, { timeout: 30_000 });
-    await toggle.click();
-    await expect(live).toHaveAttribute('data-mode', 'expanded');
-    await expect(live.locator('[data-live-row="ci"]')).toHaveCount(0);
-    // Nothing shown: right-click keeps the browser's own menu.
-    await live.click({ button: 'right' });
+    // Nothing shown: right-click keeps the browser's own menu. The empty passive line has no size to click.
+    await live.dispatchEvent('contextmenu', { bubbles: true, cancelable: true });
     await expect(menu).toHaveCount(0);
     await page.mouse.move(640, 880);
-    await capture('cleared-expanded-1280');
+    await capture('cleared-1280');
   } finally {
     await fixture.stop(page);
   }
@@ -817,7 +810,9 @@ test('project sidebar Live section shows gauges and badges for a remote project 
 // HS2-0EQMZZ: a host callout keeps 16px (the 8px grid's next step) below the gauges and badges in both
 // modes, wide to medium to wide while the sidebar shows (narrower widths make it a drawer), in the real app with the server's host health replaced
 // by a synthetic critical-disk snapshot.
-test('keeps 16px between the Live gauges and a host callout in both modes (HS2-0EQMZZ)', async ({ page }) => {
+test('keeps a host callout under the Host Stats header line and above Resources (HS2-0EQMZZ, HS2-NJE8DW)', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
   try {
@@ -834,31 +829,45 @@ test('keeps 16px between the Live gauges and a host callout in both modes (HS2-0
     });
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const live = sidebar.locator('[data-component="project-live-section"]');
-    const callout = live.locator('[data-host-callout="disk"]');
+    await expect(live.locator('[data-live-chip="state"]')).toBeVisible({ timeout: 30_000 });
+    // The passive Live line keeps its chips but carries no callout and no toggle.
+    await expect(live.locator('[data-host-callout]')).toHaveCount(0);
+    await expect(live.getByRole('button', { name: /^Show live details/ })).toHaveCount(0);
+    const hostStats = await openHostStats(sidebar);
+    const callout = hostStats.locator('[data-host-header] [data-host-callout="disk"]');
     await expect(callout).toBeVisible({ timeout: 30_000 });
-    await expect(live.locator('[data-live-chip="state"]')).toBeVisible();
-    const gap = () =>
-      live.evaluate((section) => {
-        const toggle = section.querySelector('.project-live-section__toggle')!.getBoundingClientRect(),
-          banner = section.querySelector('[data-host-callout]')!.getBoundingClientRect();
-        return Math.round(banner.top - toggle.bottom);
+    await expect(callout).toHaveAttribute('role', 'alert');
+    const layout = () =>
+      hostStats.evaluate((root) => {
+        const line = root
+            .querySelector('[data-host-header] [data-component="list-inset-text"]')!
+            .getBoundingClientRect(),
+          banner = root.querySelector('[data-host-callout]')!.getBoundingClientRect(),
+          resources = [...root.querySelectorAll('[data-component="list-header"]')]
+            .find((header) => header.textContent.includes('Resources'))!
+            .getBoundingClientRect(),
+          page = root.getBoundingClientRect();
+        return {
+          lineGap: Math.round(banner.top - line.bottom),
+          resourcesGap: Math.round(resources.top - banner.bottom),
+          inside: banner.left >= page.left - 1 && banner.right <= page.right + 1,
+        };
       });
-    for (const width of [1440, 1120, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
-      for (const mode of ['compact', 'expanded']) {
-        if ((await live.getAttribute('data-mode')) !== mode) await live.locator('button').first().click();
-        await expect(live).toHaveAttribute('data-mode', mode);
-        expect(await gap(), `${mode} at ${width}`).toBe(16);
-      }
+    const gaps = new Set<string>();
+    for (const width of [1440, 1120, 390, 1440]) {
+      await showProjectSidebarAt(page, width);
+      await expect(callout).toBeVisible();
+      const measured = await layout();
+      expect(measured.lineGap, `line gap at ${width}`).toBeGreaterThan(0);
+      expect(measured.resourcesGap, `Resources gap at ${width}`).toBeGreaterThan(measured.lineGap);
+      expect(measured.inside, `callout inside the page at ${width}`).toBe(true);
+      gaps.add(`${measured.lineGap}/${measured.resourcesGap}`);
+      await sidebar.screenshot({ path: `target/visual-captures/hs2-0eqmzz-host-stats-callout-${width}.png` });
     }
-    await page.mouse.move(640, 880);
-    await expect(live.locator('button').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await page.screenshot({ path: 'target/visual-captures/hs2-0eqmzz-live-expanded-callout-1440.png' });
-    await live.locator('button').first().click();
-    await page.mouse.move(640, 880);
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await expect(live.locator('button').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await page.screenshot({ path: 'target/visual-captures/hs2-0eqmzz-live-compact-callout-1440.png' });
+    // The spacing comes from the page's lists, so it is the same at every width.
+    expect([...gaps]).toHaveLength(1);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await sidebar.screenshot({ path: 'target/visual-captures/hs2-0eqmzz-host-stats-callout-dark-1440.png' });
   } finally {
     await server.stop(page);
   }
@@ -937,27 +946,38 @@ test('a remote project tab shows its own server host warnings, not the local mac
     const projectPageTab = tabs.getByRole('tab', { name: 'Page 1 of 2: Project' });
     const hostTab = tabs.getByRole('tab', { name: 'Page 2 of 2: Host Stats' });
     const hostStats = sidebar.locator('[data-host-stats-page]');
-    // The remote tab is selected: its server's battery warning shows and this machine's disk warning does not.
-    await expect(live.locator('[data-host-callout="power"]')).toBeVisible({ timeout: 30_000 });
-    await expect(live.locator('[data-host-callout="disk"]')).toHaveCount(0);
+    // The remote tab is selected. Its Host Stats header names the remote server and shows that server's
+    // battery warning, not this machine's disk warning (HS2-NJE8DW); the Project page's Live line has none.
+    const header = hostStats.locator('[data-host-header]');
+    await expect(sidebar.locator('[data-host-resource-summary="compact"]')).toBeVisible({ timeout: 30_000 });
+    await expect(live.locator('[data-host-callout]')).toHaveCount(0);
     await hostTab.click();
-    const remoteHost = hostStats.getByText('Build host · updated just now');
-    await expect(remoteHost).toBeInViewport();
+    await expect(header).toHaveAttribute('data-host-header', 'remote');
+    await expect(header.getByRole('heading', { name: 'Build host' })).toBeInViewport();
+    await expect(header).toContainText('Remote server · updated just now');
+    await expect(header.locator('[data-host-callout="power"]')).toBeVisible({ timeout: 30_000 });
+    await expect(header.locator('[data-host-callout="disk"]')).toHaveCount(0);
     await expect(hostStats.getByRole('region', { name: 'RAM: 75%' })).toBeInViewport();
-    await projectPageTab.click();
     for (const width of [1280, 1120, 1280]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(live.locator('[data-host-callout="power"]')).toBeVisible({ timeout: 10_000 });
-      await live.screenshot({ path: `target/visual-captures/hs2-k4dy5g-remote-warning-${width}.png`, timeout: 15_000 });
+      await expect(header.locator('[data-host-callout="power"]')).toBeVisible({ timeout: 10_000 });
+      await sidebar.screenshot({
+        path: `target/visual-captures/hs2-k4dy5g-remote-warning-${width}.png`,
+        timeout: 15_000,
+      });
     }
     // The local tab keeps its own warning and none of the remote server's.
+    await projectPageTab.click();
     await projectTab(page, 'Launch').click();
-    await expect(live.locator('[data-host-callout="disk"]')).toBeVisible({ timeout: 30_000 });
-    await expect(live.locator('[data-host-callout="power"]')).toHaveCount(0);
+    await expect(live.locator('[data-host-callout]')).toHaveCount(0);
     await hostTab.click();
-    await expect(hostStats.getByText('Local studio · updated just now')).toBeInViewport();
+    await expect(header).toHaveAttribute('data-host-header', 'local', { timeout: 30_000 });
+    await expect(header.getByRole('heading', { name: 'Local studio' })).toBeInViewport();
+    await expect(header).toContainText('This computer · updated just now');
+    await expect(header.locator('[data-host-callout="disk"]')).toBeVisible({ timeout: 30_000 });
+    await expect(header.locator('[data-host-callout="power"]')).toHaveCount(0);
     await expect(hostStats.getByRole('region', { name: 'RAM: 50%' })).toBeInViewport();
-    await expect(remoteHost).toHaveCount(0);
+    await expect(header.getByRole('heading', { name: 'Build host' })).toHaveCount(0);
   } finally {
     await server.stop(page);
   }
@@ -1336,8 +1356,8 @@ test('HS2-PPZQX9 pairs Stalled with the stalled store last progress, not a busie
     const chip = live.locator('[data-live-chip="state"]');
     await expect(chip).toHaveAttribute('title', 'Stalled · last progress 34m ago', { timeout: 30_000 });
     await expect(chip).toHaveAttribute('data-tone', 'danger');
-    const toggle = live.getByRole('button', { name: /^Show live details\. / });
-    await expect(toggle).toHaveAccessibleName('Show live details. Stalled · 2 workers live, last progress 34m ago');
+    // The passive Live line has no toggle or detail rows (HS2-NJE8DW); the chip's title carries the state.
+    await expect(live.getByRole('button', { name: /^Show live details/ })).toHaveCount(0);
     // The Workers choice names the project's freshest progress, from the busy store.
     const workers = page.locator('[data-segment-value="workers"]').first();
     await expect(workers).toHaveAttribute('title', '2 workers live · last progress <1m ago');
@@ -1347,14 +1367,7 @@ test('HS2-PPZQX9 pairs Stalled with the stalled store last progress, not a busie
       await expect(chip).toBeVisible();
       await live.screenshot({ path: `target/visual-captures/hs2-ppzqx9-stalled-chip-${width}.png` });
     }
-
-    await toggle.click();
-    await expect(live).toHaveAttribute('data-mode', 'expanded');
-    const row = live.locator('[data-live-row="state"]');
-    await expect(row).toContainText('Stalled · 2 workers live');
-    await expect(row).toContainText('34m ago');
-    await page.mouse.move(640, 880);
-    await live.screenshot({ path: 'target/visual-captures/hs2-ppzqx9-stalled-row-expanded-1280.png' });
+    await expect(live.locator('[data-live-row]')).toHaveCount(0);
   } finally {
     await server.stop(page);
   }
@@ -1426,15 +1439,15 @@ test('the Live Needs-you chip searches for exactly the tickets waiting on you wi
         path: test.info().outputPath(`hs2-15tcan-waiting-results-${width === 1280 ? '1280-restored' : width}.png`),
       });
     }
-    // The keyboard reaches the chip as its own stop, and the rest of the row still toggles.
-    await live.getByRole('button', { name: /^Show live details\. / }).click();
-    await expect(live).toHaveAttribute('data-mode', 'expanded');
+    // The rest of the passive line has no toggle (HS2-NJE8DW).
+    await expect(live.getByRole('button', { name: /^Show live details/ })).toHaveCount(0);
+    await expect(live).toHaveAttribute('data-mode', 'compact');
   } finally {
     await server.stop(page);
   }
 });
 
-test('a Live CI chip opens its run page without toggling Live (HS2-P46CQ5)', async ({ page }) => {
+test('a Live CI chip opens its run page (HS2-P46CQ5)', async ({ page }) => {
   test.setTimeout(120_000);
   const fixture = await watchedCiFixture();
   const { server } = fixture;
@@ -1464,13 +1477,12 @@ test('a Live CI chip opens its run page without toggling Live (HS2-P46CQ5)', asy
       .poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened))
       .toEqual(['https://github.com/acme/widgets/actions/runs/7']);
     await expect(live).toHaveAttribute('data-mode', 'compact');
-    // The keyboard reaches it too, and the rest of the row still toggles.
+    // The keyboard reaches it too; the rest of the passive line has no toggle (HS2-NJE8DW).
     await chip.focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate(() => (window as unknown as { opened: string[] }).opened.length)).toBe(2);
     await expect(live).toHaveAttribute('data-mode', 'compact');
-    await live.getByRole('button', { name: /^Show live details\. / }).click();
-    await expect(live).toHaveAttribute('data-mode', 'expanded');
+    await expect(live.getByRole('button', { name: /^Show live details/ })).toHaveCount(0);
   } finally {
     await fixture.stop(page);
   }
@@ -1677,7 +1689,10 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB shows measured remote hardware totals and
     const disk = host.locator('[data-host-hardware="disk"]');
     const network = host.locator('[data-host-hardware="network"]');
     const gpu = host.locator('[data-host-hardware="gpu"]');
-    await expect(host.getByText('Remote hardware host · updated just now')).toBeInViewport();
+    await expect(
+      host.locator('[data-host-header="remote"]').getByRole('heading', { name: 'Remote hardware host' }),
+    ).toBeInViewport();
+    await expect(host.locator('[data-host-header="remote"]')).toContainText('Remote server · updated just now');
     await expect(disk).toHaveAttribute('data-reading-status', 'warming_up');
     await expect(disk).toContainText('Storage activity: Warming up');
     await expect(network).toHaveAttribute('data-reading-status', 'warming_up');

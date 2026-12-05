@@ -12,8 +12,9 @@ import { ArrowDown, ArrowUp, EthernetPort, HardDrive } from 'lucide';
 
 import type { HostGaugeReadings } from '../host-gauges';
 import { HOST_HARDWARE_STATUS_LABELS, type HostHardwareReading, type HostHardwareRow } from '../host-hardware-readings';
-import type { ProjectLiveSummary } from '../project-live-summary';
+import type { HostCallout, ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
+import { HostCallouts } from './host-callouts';
 import { HostResourceSummary } from './host-resource-summary';
 
 function paired(readings: readonly HostHardwareReading[] | undefined, label: string): HostHardwareReading | undefined {
@@ -207,20 +208,37 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
   );
 }
 
-export function HostStatsPage({ readings, summary }: { readings: HostGaugeReadings; summary?: ProjectLiveSummary }) {
+export interface HostStatsPageProps {
+  readings: HostGaugeReadings;
+  summary?: ProjectLiveSummary;
+  /** Host conditions past a threshold, shown under the host header (HS2-NJE8DW). */
+  callouts?: readonly HostCallout[];
+  /** The project's server runs on another machine. */
+  hostIsRemote?: boolean;
+}
+
+/**
+ * The project sidebar's second page (HS2-NJE8DW, Design v3): a host header naming the machine that serves the
+ * project, its threshold callouts, then Resources, Storage and Network with each device's readings.
+ */
+export function HostStatsPage({ readings, summary, callouts = [], hostIsRemote = false }: HostStatsPageProps) {
   const gpu = readings.hardware?.find((row) => row.kind === 'gpu');
   const disk = readings.hardware?.find((row) => row.kind === 'disk');
   const storage = storageCards(readings.disks, disk);
   const network = readings.hardware?.find((row) => row.kind === 'network');
   return (
     <List gap="l" controlInsets="tb" rootAttributes={{ 'data-host-stats-page': '' }}>
-      <List gap="xs">
-        <ListHeader label="Resources" headingLevel={2} size="m" />
+      <List gap="xs" rootAttributes={{ 'data-host-header': hostIsRemote ? 'remote' : 'local' }}>
+        <ListHeader label={readings.hostName} headingLevel={2} size="m" />
         <ListInsetText sides="rl">
           <Text variant="span" size="compact" tone="quiet">
-            {readings.hostName} · updated just now
+            {hostIsRemote ? 'Remote server' : 'This computer'} · updated just now
           </Text>
         </ListInsetText>
+        <HostCallouts callouts={callouts} />
+      </List>
+      <List gap="xs">
+        <ListHeader label="Resources" headingLevel={2} size="m" />
         <HostResourceSummary readings={readings} summary={summary} layout="page" />
         {gpu && <GpuDevices row={gpu} />}
       </List>

@@ -29061,7 +29061,9 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
   await expect(hostTab).toHaveAttribute('aria-selected', 'true');
   const host = pager.locator('[data-host-stats-page]');
   const resources = host.locator('[data-host-resource-summary="page"]');
-  await expect(host.getByText('studio · updated just now')).toBeVisible();
+  // The host header names the host above Resources (HS2-NJE8DW).
+  await expect(host.locator('[data-host-header="local"]').getByRole('heading', { name: 'studio' })).toBeVisible();
+  await expect(host.locator('[data-host-header="local"]')).toContainText('This computer · updated just now');
   await expect(resources.getByRole('meter', { name: 'CPU utilization' })).toHaveAttribute('aria-valuenow', '56');
   const initialRam = resources.getByRole('region', { name: 'RAM: 50%' });
   await expect(initialRam).toBeInViewport();

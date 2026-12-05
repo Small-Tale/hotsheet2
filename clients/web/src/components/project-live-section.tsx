@@ -7,10 +7,9 @@ import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { Spacer } from '@kerfjs/ui/spacer';
-import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
 import type { SafeHtml } from 'kerfjs';
-import { BatteryWarning, Cpu, HardDrive, type IconNode, MemoryStick, Thermometer, Timer, WifiOff } from 'lucide';
+import { type IconNode, Timer } from 'lucide';
 
 import {
   CI_PRESENTATION,
@@ -23,7 +22,6 @@ import {
   ciRunNaming,
 } from '../ci-presentation';
 import type { HostGaugeReadings } from '../host-gauges';
-import type { HostHealthSignalId } from '../host-health';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { SEARCH_AND_COMPOSER_ACTIONS } from '../interaction-attrs/search-and-composer';
 import { LIVE_STATE_ICONS } from '../live-state-icons';
@@ -37,6 +35,7 @@ import {
   type ProjectLiveSummary,
 } from '../project-live-summary';
 import { GlanceGauge } from './glance-gauge';
+import { HostCallouts } from './host-callouts';
 import { HostGauges } from './host-gauges';
 
 export interface ProjectLiveSectionProps {
@@ -54,15 +53,6 @@ export interface ProjectLiveSectionProps {
   /** The approved Project page supplies its host-resource visualization separately. */
   showGauges?: boolean;
 }
-
-const CALLOUT_ICONS: Readonly<Record<HostHealthSignalId, { icon: IconNode; name: string }>> = {
-  disk: { icon: HardDrive, name: 'hard-drive' },
-  memory: { icon: MemoryStick, name: 'memory-stick' },
-  cpu: { icon: Cpu, name: 'cpu' },
-  power: { icon: BatteryWarning, name: 'battery-warning' },
-  network: { icon: WifiOff, name: 'wifi-off' },
-  thermal: { icon: Thermometer, name: 'thermometer' },
-};
 
 function chipIcon(chip: LiveChip, summary: ProjectLiveSummary): { icon: IconNode; name: string } {
   switch (chip.kind) {
@@ -144,12 +134,21 @@ export function ProjectLiveSection({
   interactive = true,
   showGauges = true,
 }: ProjectLiveSectionProps) {
+  // A passive line with nothing to show takes no slot, so its parent list keeps one gap (HS2-NJE8DW).
+  const empty =
+    !interactive &&
+    !expanded &&
+    !showGauges &&
+    !host &&
+    callouts.length === 0 &&
+    (!summary || liveChips(summary).length === 0);
   return (
     <section
       class="project-live-section"
       data-component="project-live-section"
       data-mode={expanded ? 'expanded' : 'compact'}
       aria-label="Live"
+      hidden={empty}
     >
       {/* 16px between the gauges and badges and the host callouts (HS2-0EQMZZ); callouts stay 8px apart. */}
       <List gap="m">
@@ -159,21 +158,7 @@ export function ProjectLiveSection({
               ? liveToggle(summary, true, expandedContent(summary))
               : expandedContent(summary)
             : compactContent(summary, interactive, showGauges))}
-        {callouts.length > 0 && (
-          <List gap="xs" rootAttributes={{ 'data-host-callouts': '' }}>
-            {callouts.map((callout) => (
-              <StateBanner
-                title={callout.text}
-                tone={callout.level === 'critical' ? 'danger' : 'warning'}
-                urgency={callout.level === 'critical' ? 'alert' : 'status'}
-                icon={
-                  <LucideIcon icon={CALLOUT_ICONS[callout.signal].icon} name={CALLOUT_ICONS[callout.signal].name} />
-                }
-                rootAttributes={{ 'data-key': `host-callout:${callout.signal}`, 'data-host-callout': callout.signal }}
-              />
-            ))}
-          </List>
-        )}
+        {callouts.length > 0 && <HostCallouts callouts={callouts} />}
         {host && (
           <List textInsets="rl">
             <HostGauges

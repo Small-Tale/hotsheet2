@@ -1144,6 +1144,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "host-callouts",
+      "name": "HostCallouts",
+      "kind": "component",
+      "purpose": "Host conditions past a threshold as full-width StateBanners, 8px apart: a critical one is a danger alert, a warning a status (HS2-NJE8DW, §34.1).",
+      "useWhen": [
+        "The Host Stats page or the Live section shows a server host's threshold conditions."
+      ],
+      "avoidWhen": [
+        "A condition is informational and has no threshold; show it as a reading instead."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/host-callouts.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "none",
+        "padding": "none"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "host-disk-settings",
       "name": "HostDiskSettings",
       "kind": "component",
@@ -1210,7 +1231,7 @@
       "id": "host-stats-page",
       "name": "HostStatsPage",
       "kind": "component",
-      "purpose": "The Host Stats sidebar page: the host's Resources summary, a capacity card per present disk, and active network interfaces in one scroll surface (HS2-NJE8DW).",
+      "purpose": "The Host Stats sidebar page: a host header naming the server host with its threshold callouts, the host's Resources summary, a capacity card per present disk, and active network interfaces in one scroll surface (HS2-NJE8DW).",
       "useWhen": [
         "The project sidebar's Host Stats page shows detailed health for the server host."
       ],

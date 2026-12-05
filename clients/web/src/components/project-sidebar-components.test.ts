@@ -557,7 +557,7 @@ describe('ProjectSidebar component slice', () => {
     expect(withHost).toContain('data-paged-view-page="host-stats"');
     expect(withHost).toContain('data-host-resource-summary="compact"');
     expect(withHost).toContain('data-host-stats-page=""');
-    expect(withHost).toContain('Studio · updated just now');
+    expect(withHost).toContain('This computer · updated just now');
   });
 
   it('omits the command section when the project has no commands', () => {
