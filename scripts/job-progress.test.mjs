@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { JobProgress } from './job-progress.mjs';
 import JobVitestReporter from './job-vitest-reporter.mjs';
@@ -121,4 +124,43 @@ test('HS2-YD292M gate launch is one owned invocation with qualified ticket and s
   assert.equal(call[1].filter((arg) => arg === '--job').length, 0);
   assert.equal(call[1].filter((arg) => arg === gateJobKey(checks)).length, 2);
   assert.equal(call[2].env.GIT_DIR, undefined);
+});
+
+test('HS2-E6Z4TE real missing Jobs executable reports only its basename and error code', (t) => {
+  const repo = mkdtempSync(join(tmpdir(), 'hs2-job-launch-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  assert.throws(
+    () =>
+      launchGateJob(repo, [], ['--job', '--test-plan', 'synthetic-plan-argument'], {
+        env: { HOTSHEET_CLI: join(repo, 'synthetic-parent', 'missing-hotsheet-cli') },
+      }),
+    { message: 'Could not launch the check Job using missing-hotsheet-cli (ENOENT).' },
+  );
+});
+
+test('HS2-E6Z4TE malformed Jobs spawn details use bounded fallback labels', () => {
+  const error = Object.assign(new Error('synthetic raw spawn message'), {
+    path: `C:\\synthetic-parent\\${'x'.repeat(81)}`,
+    code: `${'A'.repeat(32)}1`,
+    spawnargs: ['synthetic-sensitive-argument'],
+  });
+  assert.throws(() => launchGateJob('/synthetic', [], ['--job'], { spawn: () => ({ error }) }), {
+    message: 'Could not launch the check Job using CLI executable (unknown error).',
+  });
+});
+
+test('HS2-E6Z4TE synchronous Jobs spawn errors also use bounded diagnostics', () => {
+  const error = Object.assign(new Error('synthetic raw spawn message'), {
+    path: 'C:\\synthetic-parent\\hotsheet-cli.exe',
+    code: 'EACCES',
+  });
+  assert.throws(
+    () =>
+      launchGateJob('/synthetic', [], ['--job'], {
+        spawn: () => {
+          throw error;
+        },
+      }),
+    { message: 'Could not launch the check Job using hotsheet-cli.exe (EACCES).' },
+  );
 });

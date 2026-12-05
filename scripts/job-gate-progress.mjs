@@ -11,36 +11,48 @@ export const gateJobKey = (checks) =>
     .update(JSON.stringify(checks.map(identity)))
     .digest('hex')}`;
 
+/** HS2-E6Z4TE: spawn errors can carry arguments and machine-local paths. */
+function jobLaunchError(error) {
+  const basename = typeof error?.path === 'string' ? error.path.split(/[/\\]/).at(-1) : '';
+  const executable = /^[A-Za-z0-9._+-]{1,80}$/.test(basename) ? basename : 'CLI executable';
+  const code =
+    typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(error.code) ? error.code : 'unknown error';
+  return new Error(`Could not launch the check Job using ${executable} (${code}).`);
+}
+
 export function launchGateJob(repo, checks, args, { env = process.env, spawn = spawnSync } = {}) {
   const local = join(repo, 'target', 'debug', process.platform === 'win32' ? 'hotsheet-cli.exe' : 'hotsheet-cli');
   const cli = env.HOTSHEET_CLI ?? (existsSync(local) ? local : 'hotsheet-cli');
   const key = gateJobKey(checks);
   const ticketIndex = args.indexOf('--ticket');
   const ticket = ticketIndex >= 0 ? args[ticketIndex + 1] : undefined;
-  const result = spawn(
-    cli,
-    [
-      'job',
-      'run',
-      '--title',
-      'Repository checks',
-      '--kind',
-      'check',
-      '--job-key',
-      key,
-      '--checkout',
-      repo,
-      ...(ticket ? ['--ticket', ticket] : []),
-      '--',
-      process.execPath,
-      join(repo, 'scripts', 'local-gate.mjs'),
-      ...args.filter((arg) => arg !== '--job'),
-      '--job-plan-key',
-      key,
-    ],
-    { cwd: repo, env: withoutGitRepositoryEnv(env), stdio: 'inherit' },
-  );
-  if (result.error) throw new Error(`Could not launch the check Job: ${result.error.message}`);
+  const childArgs = [
+    'job',
+    'run',
+    '--title',
+    'Repository checks',
+    '--kind',
+    'check',
+    '--job-key',
+    key,
+    '--checkout',
+    repo,
+    ...(ticket ? ['--ticket', ticket] : []),
+    '--',
+    process.execPath,
+    join(repo, 'scripts', 'local-gate.mjs'),
+    ...args.filter((arg) => arg !== '--job'),
+    '--job-plan-key',
+    key,
+  ];
+  const options = { cwd: repo, env: withoutGitRepositoryEnv(env), stdio: 'inherit' };
+  let result;
+  try {
+    result = spawn(cli, childArgs, options);
+  } catch (error) {
+    throw jobLaunchError(error);
+  }
+  if (result.error) throw jobLaunchError(result.error);
   return result.status ?? 1;
 }
 
