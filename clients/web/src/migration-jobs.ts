@@ -235,6 +235,7 @@ export class MigrationJobs {
             status: 'running',
             progress: { version: 1, phase: owner.kind === 'import' ? 'starting' : 'push_start' },
             warnings: [],
+            actionableWarnings: [],
             ownerPid: process.pid,
             updatedAt: new Date().toISOString(),
           };
@@ -266,6 +267,8 @@ export class MigrationJobs {
         }
         if (event.warning && !job.warnings.includes(event.warning))
           job.warnings = [...job.warnings.slice(-19), event.warning];
+        if (event.warning && event.warningActionable && !job.actionableWarnings?.includes(event.warning))
+          job.actionableWarnings = [...(job.actionableWarnings ?? []).slice(-19), event.warning];
         if (
           !event.warning &&
           event.phase === job.progress.phase &&
@@ -288,6 +291,7 @@ export class MigrationJobs {
     }
     terminal.childPid = job.childPid;
     terminal.warnings = job.warnings;
+    terminal.actionableWarnings = job.actionableWarnings;
     terminal.revision = job.revision + 1;
     terminal.updatedAt = new Date().toISOString();
     try {

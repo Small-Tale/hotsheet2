@@ -440,7 +440,10 @@ Source registration, checkout linking, tool setup, and backup validation belong 
 the captured server job, so closing a tab cannot skip finalization. The job banner's
 Details button opens a modal dialog (the destination, the current phase, the error, and any
 warnings) instead of expanding text below the banner; its close button and Escape close it
-(HS2-EEBM4W). Tool-setup warnings remain available in Details and expose Retry; completed import stays separate from
+(HS2-EEBM4W). Tool-setup warnings remain available in Details and expose Retry. A producer marks a warning that a
+retry can resolve (`warningActionable`), and only those warnings offer Retry on a finished job. Diagnostics such as
+unmapped HS1 values stay in Details without Retry; a job record saved before this distinction treats every warning as
+actionable (HS2-22SYSB). Completed import stays separate from
 verified backup and source cleanup. A successful import reports the ticket count, using singular wording for one ticket
 (HS2-M0SBKV). A failed backup offers Retry for its captured remote
 or Change backup to correct a URL before a new attempt. A successful historical backup

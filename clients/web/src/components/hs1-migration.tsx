@@ -246,6 +246,9 @@ export function Hs1RegistrationRepairBanner({
   );
 }
 
+/** The warnings a retry can resolve. A record saved before HS2-22SYSB names none, so all of its warnings count. */
+export const actionableWarnings = (job: MigrationJob) => job.actionableWarnings ?? job.warnings;
+
 export function Hs1JobBanner({
   job,
   connectionError,
@@ -260,7 +263,8 @@ export function Hs1JobBanner({
   const running = job.status === 'running',
     backupUnverified = job.kind === 'backup' && job.status === 'succeeded' && !backupVerified,
     failed = job.status === 'failed' || job.status === 'interrupted' || backupUnverified,
-    showRetry = failed || (!running && job.warnings.length > 0),
+    // Only warnings a retry can resolve offer Retry; diagnostics stay in Details (HS2-22SYSB).
+    showRetry = failed || (!running && actionableWarnings(job).length > 0),
     showBackup = !running && ((!failed && job.kind === 'import') || (failed && job.kind === 'backup')),
     reason = hostOnlyDisabledReason('hs1-migration', hostActionsAvailable),
     percent = migrationPercent(job.progress),

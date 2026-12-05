@@ -149,6 +149,37 @@ it('transitions measured, unknown, failed and warned success with explicit owner
   expect(markup).toContain('retry-migration-job');
   expect(markup).toContain('backup-migration-job');
   expect(markup).not.toContain('remove-hs1-data');
+  // HS2-22SYSB: only warnings a retry can resolve offer Retry. A record saved before the distinction
+  // (no actionableWarnings) keeps Retry for any warning.
+  const unmapped = 'warning: unmapped HS1 status "other" (1); using Not Started';
+  const informational = String(
+    Hs1JobBanner({ job: { ...job, status: 'succeeded', warnings: [unmapped], actionableWarnings: [] } }),
+  );
+  expect(informational).not.toContain('retry-migration-job');
+  expect(informational).toContain('backup-migration-job');
+  expect(informational).toContain('aria-haspopup="dialog"');
+  expect(
+    String(Hs1JobDetailsDialog({ job: { ...job, status: 'succeeded', warnings: [unmapped], actionableWarnings: [] } })),
+  ).toContain('unmapped HS1 status');
+  const mixed = String(
+    Hs1JobBanner({
+      job: {
+        ...job,
+        status: 'succeeded',
+        warnings: [unmapped, 'AI-tool setup needs attention: synthetic'],
+        actionableWarnings: ['AI-tool setup needs attention: synthetic'],
+      },
+    }),
+  );
+  expect(mixed).toContain('retry-migration-job');
+  // A failure still offers Retry whatever its warnings say.
+  expect(
+    String(
+      Hs1JobBanner({
+        job: { ...job, status: 'failed', error: 'Disk full', warnings: [unmapped], actionableWarnings: [] },
+      }),
+    ),
+  ).toContain('retry-migration-job');
   for (const [tickets, expected] of [
     [0, '0 tickets imported'],
     [1, '1 ticket imported'],

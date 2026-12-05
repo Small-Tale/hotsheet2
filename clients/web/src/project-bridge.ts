@@ -695,6 +695,8 @@ export async function migrateHs1Project(
     await observe?.({
       version: 1,
       phase: 'configure_tools',
+      // Setup can succeed on a later attempt, so this warning offers Retry (HS2-22SYSB).
+      warningActionable: true,
       warning: `AI-tool setup needs attention: ${error instanceof Error ? error.message : String(error)}`,
     });
   }

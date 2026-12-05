@@ -170,6 +170,47 @@ describe('durable migration owner transitions', () => {
     }
   });
 
+  it('records which warnings a retry can resolve, durably, apart from diagnostics (HS2-22SYSB)', async () => {
+    const directory = await mkdtemp(resolve(tmpdir(), 'migration-jobs-'));
+    const runner = vi.fn(async (_job, publish: (event: MigrationProgress) => void) => {
+      publish({
+        version: 1,
+        phase: 'import_tickets',
+        warning: 'warning: unmapped HS1 status "other" (1); using Not Started',
+      });
+      publish({
+        version: 1,
+        phase: 'configure_tools',
+        warning: 'AI-tool setup needs attention: synthetic',
+        warningActionable: true,
+      });
+      // A repeat of either is recorded once.
+      publish({
+        version: 1,
+        phase: 'configure_tools',
+        warning: 'AI-tool setup needs attention: synthetic',
+        warningActionable: true,
+      });
+      return undefined;
+    });
+    const jobs = new MigrationJobs(directory, runner, undefined, memoryLocks().lock);
+    try {
+      const first = await jobs.start(owner);
+      expect(first.actionableWarnings).toEqual([]);
+      let terminal = await jobs.watch(owner.root, first.revision);
+      while (terminal?.status === 'running') terminal = await jobs.watch(owner.root, terminal.revision);
+      expect(terminal?.status).toBe('succeeded');
+      expect(terminal?.warnings).toHaveLength(2);
+      expect(terminal?.actionableWarnings).toEqual(['AI-tool setup needs attention: synthetic']);
+      // A reload reads the same distinction back.
+      const durable = JSON.parse(await readFile(resolve(directory, `${first.id}.json`), 'utf8')) as MigrationJob;
+      expect(durable.actionableWarnings).toEqual(['AI-tool setup needs attention: synthetic']);
+    } finally {
+      await new Promise((resolveDone) => setTimeout(resolveDone, 20));
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('retains failures, rejects stale retries, and reports a stopped owner as interrupted after restart', async () => {
     const directory = await mkdtemp(resolve(tmpdir(), 'migration-restart-'));
     const owners: MigrationJobs[] = [];

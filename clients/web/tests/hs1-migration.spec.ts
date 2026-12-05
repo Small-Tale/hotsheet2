@@ -344,6 +344,76 @@ test('keeps remote HS1 job details readable while backup writes are host-only (H
   expect(state.hostWrites).toBe(0);
 });
 
+test('keeps diagnostic import warnings in Details without offering Retry (HS2-22SYSB)', async ({ page }, testInfo) => {
+  const unmapped = 'warning: unmapped HS1 status "other" (1); using Not Started';
+  const succeeded = (warnings: string[], actionableWarnings: string[]): MigrationJob => ({
+    id: 'legacy-job',
+    attempt: 'import-attempt',
+    revision: 1,
+    projectId: 'legacy',
+    root: '/work/legacy',
+    store: '/work/legacy.hs2',
+    kind: 'import',
+    sourceIdentity: 'legacy-db',
+    ownerPid: 1,
+    updatedAt: '',
+    status: 'succeeded',
+    warnings,
+    actionableWarnings,
+    result: {
+      ticketStore: '/work/legacy.hs2',
+      connectionId: 'git-import',
+      tickets: 1,
+      attachments: 0,
+      toolsConfigured: true,
+    },
+    progress: { version: 1, phase: 'complete' },
+  });
+  await mockHs1Project(page, 'imported', succeeded([unmapped], []));
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const job = page.locator('[data-component="hs1-job-banner"]');
+  await expect(job).toContainText('1 ticket imported');
+  await expect(job.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  await job.getByRole('button', { name: 'Details' }).click();
+  const details = page.getByRole('dialog', { name: 'Import Details' });
+  await expect(details).toContainText('unmapped HS1 status');
+  await page.screenshot({ path: testInfo.outputPath('hs2-22sysb-details.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
+  // The persisted record reads the same after a reload.
+  await page.reload();
+  await expect(job).toContainText('1 ticket imported');
+  await expect(job.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: testInfo.outputPath('hs2-22sysb-narrow.png'), animations: 'disabled' });
+});
+
+test('offers Retry when a successful import also has a warning a retry can resolve (HS2-22SYSB)', async ({ page }) => {
+  const setup = 'AI-tool setup needs attention: synthetic';
+  await mockHs1Project(page, 'imported', {
+    id: 'legacy-job',
+    attempt: 'import-attempt',
+    revision: 1,
+    projectId: 'legacy',
+    root: '/work/legacy',
+    store: '/work/legacy.hs2',
+    kind: 'import',
+    sourceIdentity: 'legacy-db',
+    ownerPid: 1,
+    updatedAt: '',
+    status: 'succeeded',
+    warnings: ['warning: unmapped HS1 status "other" (1); using Not Started', setup],
+    actionableWarnings: [setup],
+    progress: { version: 1, phase: 'complete' },
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  const job = page.locator('[data-component="hs1-job-banner"]');
+  await expect(job.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+});
+
 for (const { stage, action } of [
   { stage: 'imported', action: 'Delete Old Files…' },
   { stage: 'repair', action: 'Repair Old App Registration…' },

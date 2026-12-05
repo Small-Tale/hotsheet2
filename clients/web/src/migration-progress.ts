@@ -6,6 +6,9 @@ export interface MigrationProgress {
   total?: number;
   unit?: string;
   warning?: string;
+  /** The producer says retrying can resolve `warning` (HS2-22SYSB). Diagnostic warnings, such as unmapped
+   * HS1 values that a retry would only reproduce, leave it unset. */
+  warningActionable?: boolean;
   /** Local child ownership is checkpointed so a stopped bridge cannot race its orphan. */
   childPid?: number;
   transferredBytes?: number;
@@ -32,6 +35,9 @@ export interface MigrationJob {
   status: 'running' | 'succeeded' | 'failed' | 'interrupted';
   progress: MigrationProgress;
   warnings: string[];
+  /** The warnings a retry can resolve (HS2-22SYSB). Records saved before it lack this field, and then every
+   * warning counts. */
+  actionableWarnings?: string[];
   result?: MigrationResult;
   error?: string;
   ownerPid: number;
