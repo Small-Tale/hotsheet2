@@ -39,6 +39,7 @@ export function demoHardwareFrame(now: number): HostHardwareFrame {
 }
 
 const sampleTime = Date.UTC(2026, 0, 1);
+const gib = 1024 ** 3;
 
 export const hostGaugeDemoReadings: HostGaugeReadings = {
   hostName: 'Studio',
@@ -46,6 +47,23 @@ export const hostGaugeDemoReadings: HostGaugeReadings = {
   memory: { status: 'live', percent: 66, valueText: '66%, 21 GB of 32 GB used' },
   cpuTrend: [24, 32, 17, 54, 42],
   hardware: hostHardwareRows({ frame: demoHardwareFrame(sampleTime) }, sampleTime),
+  disks: [
+    {
+      id: 'disk-external',
+      label: 'External SSD',
+      mount: '/synthetic/volumes/external-ssd',
+      store: false,
+      manual: false,
+      decision: 'included',
+      present: true,
+      status: 'normal',
+      reason: null,
+      free_bytes: 900 * gib,
+      total_bytes: 1863 * gib,
+      consumption_bytes_per_hour: 0,
+      hours_to_full: null,
+    },
+  ],
 };
 
 export const remoteHostGaugeDemoReadings: HostGaugeReadings = {

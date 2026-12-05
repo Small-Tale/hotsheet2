@@ -3608,6 +3608,146 @@
       }
     },
     {
+      "key": "hotsheet-web:host-resource-summary",
+      "package": "hotsheet-web",
+      "id": "host-resource-summary",
+      "name": "HostResourceSummary",
+      "kind": "component",
+      "purpose": "Show the selected host's current CPU, GPU, RAM, and AI usage as one non-interactive framed summary (HS2-JS0ZQW).",
+      "publicExports": [
+        {
+          "name": "HostResourceSummary"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/host-resource-summary.tsx",
+        "src/host-gauges.ts",
+        "src/project-live-summary.ts"
+      ],
+      "source": "src/components/host-resource-summary.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "component",
+        "behaviors": [
+          "The compact layout keeps all four metrics in one row on the Project sidebar page; the page layout uses two columns on Host Stats."
+        ]
+      },
+      "layout": {
+        "roles": [
+          "feedback"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "none",
+          "padding": "none"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Name each metric with its current value; an unavailable reading is named as unavailable, never as zero."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/host-resource-summary.tsx",
+        "composition": "src/components/host-resource-summary.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:host-stats-page",
+      "package": "hotsheet-web",
+      "id": "host-stats-page",
+      "name": "HostStatsPage",
+      "kind": "component",
+      "purpose": "The Host Stats sidebar page: the host's Resources summary, a capacity card per present disk, and active network interfaces in one scroll surface (HS2-NJE8DW).",
+      "publicExports": [
+        {
+          "name": "HostStatsPage"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/host-stats-page.tsx",
+        "src/host-hardware-readings.ts"
+      ],
+      "source": "src/components/host-stats-page.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "component",
+        "behaviors": [
+          "Storage and network values keep fixed column grids so they stay aligned as rates change at sidebar widths."
+        ]
+      },
+      "layout": {
+        "roles": [
+          "feedback"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "none",
+          "padding": "none"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Head each section; name unavailable storage or network statistics in text.",
+          "Hide only interfaces whose receive and transmit rates are both zero; keep partially unavailable interfaces visible (HS2-CS9NXD)."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/host-stats-page.tsx",
+        "composition": "src/components/host-stats-page.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:hs1-migration-banner",
       "package": "hotsheet-web",
       "id": "hs1-migration-banner",

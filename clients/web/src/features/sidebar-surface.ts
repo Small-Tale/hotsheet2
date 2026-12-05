@@ -1,3 +1,5 @@
+import { signal } from 'kerfjs';
+
 import type {
   AiToolDefaults,
   CheckoutTicketCounts,
@@ -13,6 +15,11 @@ import type { createClientNotifications } from '../client-notifications';
 import { commandClickActionLabel, type ScheduleView, sidebarCommandDefinitions } from '../command-schedules';
 import type { AiToolDescriptor } from '../components/drive-options-menu';
 import type { NotificationView } from '../components/notification-navigation';
+import {
+  parseProjectSidebarPage,
+  type ProjectSidebarPage,
+  projectSidebarPageStorageKey,
+} from '../components/project-sidebar';
 import type { SettingsCategory } from '../components/settings-navigation';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { SidebarSurfaceProps } from '../components/workspace-composition-surfaces';
@@ -102,6 +109,8 @@ export interface SidebarSurfaceDependencies {
   hostHealth?: (projectId: string) => HostHealthSnapshot | undefined;
   /** Gauges for the same host as the callouts, including freshness and fast CPU when available. */
   hostGauges?: (project: Project) => HostGaugeReadings | undefined;
+  /** Per-viewer storage for each project's chosen sidebar page. */
+  storage?: Pick<Storage, 'getItem' | 'setItem'>;
 }
 
 /**
@@ -159,6 +168,23 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
     liveSectionExpanded,
     hostHealth,
   } = dependencies;
+  const projectSidebarPages = signal<Partial<Record<string, ProjectSidebarPage>>>({});
+  function projectSidebarPage(projectId: string): ProjectSidebarPage {
+    const remembered = projectSidebarPages.value[projectId];
+    if (remembered) return remembered;
+    return parseProjectSidebarPage(readStoredProjectSidebarPage(dependencies.storage, projectId));
+  }
+  function selectProjectSidebarPage(page: string) {
+    const current = project();
+    if (!current) return;
+    const next = parseProjectSidebarPage(page);
+    projectSidebarPages.value = { ...projectSidebarPages.peek(), [current.id]: next };
+    try {
+      dependencies.storage?.setItem(projectSidebarPageStorageKey(current.id), next);
+    } catch {
+      // Storage can be unavailable; the controlled page still changes for this session.
+    }
+  }
   /** The Live section's props, or `undefined` while it has nothing to show (HS2-F788GW). */
   function liveSection(current: Project) {
     const summary = liveStates
@@ -334,8 +360,17 @@ export function createSidebarSurface(dependencies: SidebarSurfaceDependencies) {
         countsPartial,
         collapseControl: true,
         live: liveSection(current),
+        page: projectSidebarPage(current.id),
       },
     };
   }
-  return { sidebarSurfaceProps };
+  return { sidebarSurfaceProps, projectSidebarPages, selectProjectSidebarPage };
+}
+
+function readStoredProjectSidebarPage(storage: Pick<Storage, 'getItem'> | undefined, projectId: string): string | null {
+  try {
+    return storage?.getItem(projectSidebarPageStorageKey(projectId)) ?? null;
+  } catch {
+    return null;
+  }
 }

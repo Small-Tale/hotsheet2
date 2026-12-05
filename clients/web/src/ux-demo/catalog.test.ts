@@ -69,6 +69,8 @@ describe('UX demo catalog', () => {
       'announcer-overlay',
       'project-sidebar',
       'project-summary',
+      'host-resource-summary',
+      'host-stats-page',
       'project-live-section',
       'repository-summary',
       'repository-status-popover',
@@ -733,6 +735,9 @@ describe('UX demo catalog', () => {
       'list',
       'list-item',
       'list-header',
+      'paged-view',
+      'host-resource-summary',
+      'host-stats-page',
     ]);
     expect(demosUsing('drive-control').map((entry) => entry.id)).toEqual(['project-sidebar', 'ai-conversation']);
   });

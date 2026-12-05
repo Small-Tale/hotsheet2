@@ -3,6 +3,7 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { Checkbox } from '@kerfjs/ui/checkbox';
 import { ResizableRegion } from '@kerfjs/ui/resizable-region';
 import { Select } from '@kerfjs/ui/select';
+import { wirePagedViews } from '@kerfjs/ui/wire-paged-views';
 import { delegate, type SafeHtml, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
@@ -24,8 +25,10 @@ import { wireCommandSettingsEditor } from '../components/command-settings-editor
 import { DriveControl } from '../components/drive-control';
 import { type AiToolDescriptor, DriveOptionsMenu } from '../components/drive-options-menu';
 import { GuidanceSettings } from '../components/guidance-settings';
+import { HostResourceSummary } from '../components/host-resource-summary';
+import { HostStatsPage } from '../components/host-stats-page';
 import { NotificationNavigation } from '../components/notification-navigation';
-import { ProjectSidebar } from '../components/project-sidebar';
+import { PROJECT_SIDEBAR_PAGED_VIEW_ID, ProjectSidebar, type ProjectSidebarPage } from '../components/project-sidebar';
 import { ProjectSummary } from '../components/project-summary';
 import { RepositorySummary } from '../components/repository-summary';
 import { SettingsNavigation } from '../components/settings-navigation';
@@ -33,11 +36,13 @@ import { ViewNavigation, type ViewNavigationItem } from '../components/view-navi
 import { wireInputDialogs } from '../input-dialog-interactions';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { loadLucideCatalog } from '../lucide-catalog';
+import { projectLiveSummary } from '../project-live-summary';
 import { DemoEvent } from './components/demo-event';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
-import { hostGaugeDemoReadings } from './host-gauge-fixtures';
+import { hostGaugeDemoReadings, remoteHostGaugeDemoReadings } from './host-gauge-fixtures';
+import { DEMO_LIVE_NOW_MS, demoLiveState } from './live-section-fixtures';
 import { syncSettingsControls } from './settings-controls';
 
 export const selectedViewId = signal('all');
@@ -52,10 +57,14 @@ export const projectSidebarSettings = {
   conversationDisabled: signal(false),
   /** Unread AI chat messages badged on the chat toggle (HS2-59CXAC). */
   conversationUnread: signal<'0' | '3' | '120'>('0'),
+  page: signal<ProjectSidebarPage>('project'),
 };
 export function syncProjectSidebarSettingsControls(root: ParentNode): void {
   syncSettingsControls(root, 'project-sidebar', {
-    values: { 'conversation-unread': projectSidebarSettings.conversationUnread.value },
+    values: {
+      'conversation-unread': projectSidebarSettings.conversationUnread.value,
+      page: projectSidebarSettings.page.value,
+    },
     checked: {
       'conversation-open': projectSidebarSettings.conversationOpen.value,
       'conversation-disabled': projectSidebarSettings.conversationDisabled.value,
@@ -66,6 +75,7 @@ export function resetProjectSidebarDemo(controlRoot?: ParentNode): void {
   projectSidebarSettings.conversationOpen.value = false;
   projectSidebarSettings.conversationDisabled.value = false;
   projectSidebarSettings.conversationUnread.value = '0';
+  projectSidebarSettings.page.value = 'project';
   if (controlRoot) syncProjectSidebarSettingsControls(controlRoot);
 }
 export function ProjectSidebarSettings() {
@@ -91,6 +101,15 @@ export function ProjectSidebarSettings() {
           { value: '120', label: '120 (Shown as 99+)' },
         ]}
       />
+      <Select
+        name="page"
+        label="Sidebar Page"
+        value={projectSidebarSettings.page.value}
+        choices={[
+          { value: 'project', label: 'Project' },
+          { value: 'host-stats', label: 'Host Stats' },
+        ]}
+      />
       <Button type="button" action={'reset-settings'}>
         Reset
       </Button>
@@ -98,6 +117,7 @@ export function ProjectSidebarSettings() {
   );
 }
 export const projectSidebarHeight = signal(640);
+const projectSidebarLiveSummary = projectLiveSummary([demoLiveState('quiet')], DEMO_LIVE_NOW_MS);
 /** The demo's ResizableRegion id; the catalog's shared wireResizableRegions commit routes it here. */
 export const PROJECT_SIDEBAR_REGION_ID = 'project-sidebar-demo';
 export const PROJECT_SIDEBAR_MIN_HEIGHT = 288;
@@ -150,6 +170,35 @@ export const demoAiTools: AiToolDescriptor[] = [
   },
   { id: 'claude', display_name: 'Claude', models: [{ id: 'sonnet', label: 'Sonnet' }], default_model: 'sonnet' },
 ];
+/** The non-interactive resource summary in both of its layouts (HS2-JS0ZQW). */
+export function HostResourceSummaryDemo() {
+  return (
+    <>
+      <DemoFrame label="Project Page">
+        <HostResourceSummary readings={hostGaugeDemoReadings} summary={projectSidebarLiveSummary} />
+      </DemoFrame>
+      <CatalogExample label="Host Stats Page Layout" viewport={{ width: 'sidebar' }}>
+        <HostResourceSummary readings={hostGaugeDemoReadings} summary={projectSidebarLiveSummary} layout="page" />
+      </CatalogExample>
+      <CatalogExample label="Stale and Unavailable Readings" viewport={{ width: 'sidebar' }}>
+        <HostResourceSummary readings={remoteHostGaugeDemoReadings} />
+      </CatalogExample>
+    </>
+  );
+}
+/** The Host Stats sidebar page: resources, per-disk storage, and active network interfaces (HS2-NJE8DW). */
+export function HostStatsPageDemo() {
+  return (
+    <>
+      <DemoFrame label="Local Host">
+        <HostStatsPage readings={hostGaugeDemoReadings} summary={projectSidebarLiveSummary} />
+      </DemoFrame>
+      <CatalogExample label="Stale and Unavailable Readings" viewport={{ width: 'sidebar' }}>
+        <HostStatsPage readings={remoteHostGaugeDemoReadings} />
+      </CatalogExample>
+    </>
+  );
+}
 export function ProjectSummaryDemo() {
   return (
     <>
@@ -878,7 +927,8 @@ export function ProjectSidebarDemo() {
             conversationOpen={projectSidebarSettings.conversationOpen.value}
             conversationDisabled={projectSidebarSettings.conversationDisabled.value}
             conversationUnread={Number(projectSidebarSettings.conversationUnread.value)}
-            live={{ host: hostGaugeDemoReadings }}
+            page={projectSidebarSettings.page.value}
+            live={{ host: hostGaugeDemoReadings, summary: projectSidebarLiveSummary }}
           />
         </ResizableRegion>
       </CatalogExample>
@@ -915,6 +965,14 @@ export function NotificationNavigationDemo() {
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
 function wireProjectSidebarDemo(root: HTMLElement): () => void {
   const demoListeners = createScope();
+  demoListeners.add(
+    wirePagedViews(root, {
+      onPageChange: (page, view) => {
+        if (view === PROJECT_SIDEBAR_PAGED_VIEW_ID)
+          projectSidebarSettings.page.value = page === 'host-stats' ? 'host-stats' : 'project';
+      },
+    }),
+  );
   demoListeners.add(wireInputDialogs(root, { group: commandEditorGroupDialog }));
   // The production CommandSettingsEditor handlers over the fixture command list (HS2-RWY78R).
   demoListeners.add(
@@ -1004,6 +1062,8 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
         projectSidebarSettings.conversationDisabled.value = control.checked;
       else if (control.getAttribute('name') === 'conversation-unread')
         projectSidebarSettings.conversationUnread.value = control.value as '0' | '3' | '120';
+      else if (control.getAttribute('name') === 'page')
+        projectSidebarSettings.page.value = control.value === 'host-stats' ? 'host-stats' : 'project';
     }),
   );
   demoListeners.add(
@@ -1031,6 +1091,8 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
 export const demoModule: DemoModule = {
   entries: {
     'project-summary': { catalogExamples: true, Demo: ProjectSummaryDemo },
+    'host-resource-summary': { catalogExamples: true, Demo: HostResourceSummaryDemo },
+    'host-stats-page': { catalogExamples: true, Demo: HostStatsPageDemo },
     'project-sidebar': {
       catalogExamples: true,
       Demo: ProjectSidebarDemo,

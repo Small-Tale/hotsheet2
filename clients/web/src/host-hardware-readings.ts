@@ -1,14 +1,14 @@
 import type { HostDiskRates, HostHardwareFeedState, HostNetworkRates } from './host-hardware-feed';
 
 type Availability = 'ready' | 'unsupported' | 'unavailable' | 'warming_up';
-type Reading = { label: string; value: string };
+export type HostHardwareReading = { label: string; value: string; raw: number };
 
 export interface HostHardwareRow {
   kind: 'disk' | 'network' | 'gpu';
   name: string;
   status: Availability;
-  summary: Reading[];
-  devices: { id: string; name: string; readings: Reading[]; operations?: Reading[] }[];
+  summary: HostHardwareReading[];
+  devices: { id: string; name: string; readings: HostHardwareReading[]; operations?: HostHardwareReading[] }[];
 }
 
 const MAX_AGE = 15_000;
@@ -21,11 +21,11 @@ function bytesPerSecond(rate: number) {
   return `${decimal.format(rate / 1000 ** scale)} ${RATE_UNITS[scale]}`;
 }
 
-function reading(label: string, value: number | null, format: (value: number) => string): Reading[] {
-  return value === null ? [] : [{ label, value: format(value) }];
+function reading(label: string, value: number | null, format: (value: number) => string): HostHardwareReading[] {
+  return value === null ? [] : [{ label, value: format(value), raw: value }];
 }
 
-function diskRates(rates: HostDiskRates | null): Reading[] {
+function diskRates(rates: HostDiskRates | null): HostHardwareReading[] {
   if (!rates) return [];
   return [
     ...reading('Read', rates.read_bytes_per_second, bytesPerSecond),
@@ -33,7 +33,7 @@ function diskRates(rates: HostDiskRates | null): Reading[] {
   ];
 }
 
-function diskOperations(rates: HostDiskRates): Reading[] {
+function diskOperations(rates: HostDiskRates): HostHardwareReading[] {
   const operationRate = (rate: number) => `${rate > 0 && rate < 0.1 ? '<0.1' : decimal.format(rate)} ops/s`;
   return [
     ...reading('Read', rates.read_operations_per_second, operationRate),
@@ -41,7 +41,7 @@ function diskOperations(rates: HostDiskRates): Reading[] {
   ];
 }
 
-function networkRates(rates: HostNetworkRates | null): Reading[] {
+function networkRates(rates: HostNetworkRates | null): HostHardwareReading[] {
   if (!rates) return [];
   return [
     ...reading('RX', rates.receive_bytes_per_second, bytesPerSecond),
@@ -49,7 +49,7 @@ function networkRates(rates: HostNetworkRates | null): Reading[] {
   ];
 }
 
-function gpuReading(percent: number | null): Reading[] {
+function gpuReading(percent: number | null): HostHardwareReading[] {
   return reading('Activity', percent, (value) => `${value}%`);
 }
 
