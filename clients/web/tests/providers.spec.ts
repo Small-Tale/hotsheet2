@@ -37,7 +37,7 @@ import {
   ticketSurface,
 } from './phone-stack';
 import { attachmentRevealLabel, ticketFileRevealLabel } from './platform-labels';
-import { setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
+import { expectProjectSidebarLayout, setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
 import { holdReaderReturnFocus } from './reader-return-focus-delivery';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { openUpstreamSocket, proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
@@ -14495,21 +14495,55 @@ test('shows ETA progress on actively claimed tickets in list and column views an
       overflow: false,
     },
   });
-  await expect(estimateEta).toHaveText(/~(1h 5[89]m|2h) left/);
-  // At phone width the list keeps the estimate readable inside the row.
+  const renewedEstimate = /~(1h 5[89]m|2h) left/;
+  await expect(estimateEta).toHaveText(renewedEstimate);
+
   await page.getByLabel('List View').click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(estimateEta).toBeVisible();
-  const [etaBox, rowBox] = await Promise.all([
-    estimateEta.boundingBox(),
-    page
-      .locator('[data-ticket-slug="HS2-DEMO01"] [data-component="summary-row"], [data-ticket-slug="HS2-DEMO01"]')
-      .first()
-      .boundingBox(),
-  ]);
-  expect(etaBox!.x + etaBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width);
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: test.info().outputPath('claim-eta-list-narrow.png') });
+  const listRow = page
+    .locator('[data-component="ticket-list"]')
+    .locator('[data-component="summary-row"][data-ticket-slug="HS2-DEMO01"]');
+  const listEta = listRow.locator('[data-claim-eta="estimate"]');
+  for (const [width, height, capture] of [
+    [390, 844, 'claim-eta-list-narrow.png'],
+    [1280, 800, 'claim-eta-list-restored-wide.png'],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const mobile = width === 390;
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', String(mobile));
+    await expectProjectSidebarLayout(page, !mobile);
+    const inspector = page.locator('#app-right-rail');
+    if (mobile) await expect(inspector).toHaveCount(0);
+    else {
+      await expect(inspector).toHaveAttribute('data-collapsed', 'false');
+      const content = inspector.locator(':scope > .kui-workbench__panel-content');
+      await expect(content).toHaveCSS('transform', 'none');
+      await expect.poll(() => content.evaluate((panel) => Math.round(panel.getBoundingClientRect().right))).toBe(width);
+    }
+    await expect(listEta).toBeVisible();
+    await expect(listEta).toHaveText(renewedEstimate);
+    // HS2-47JS5P: compare the descendant and live List row in the same settled layout.
+    await expect
+      .poll(() =>
+        listRow.evaluate(async (row, viewportWidth) => {
+          const eta = row.querySelector('[data-claim-eta="estimate"]');
+          if (!eta || innerWidth !== viewportWidth) return Number.POSITIVE_INFINITY;
+          const measure = () => {
+            const rowBox = row.getBoundingClientRect();
+            const etaBox = eta.getBoundingClientRect();
+            return [rowBox.left, rowBox.right, etaBox.left, etaBox.right] as const;
+          };
+          const before = measure();
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const after = measure();
+          const [rowLeft, rowRight, etaLeft, etaRight] = after;
+          if (!row.isConnected || !row.contains(eta) || before.some((edge, index) => edge !== after[index]))
+            return Number.POSITIVE_INFINITY;
+          return Math.max(rowLeft - etaLeft, etaRight - rowRight);
+        }, width),
+      )
+      .toBeLessThanOrEqual(0);
+    await page.screenshot({ path: test.info().outputPath(capture) });
+  }
 });
 
 test('copies the ticket number when the browser refuses the Clipboard API (HS2-1A2BQR)', async ({ page }) => {
