@@ -763,6 +763,12 @@ A single literal merged report across Rust + TS + (later) Swift is impractical, 
 - **ACP permission fixtures (HS2-AW2PE0):** the synthetic peer's guard sends
   EOF and waits for its reader to exit at fixture teardown. The peer can still
   send requests after the session ends when a scenario needs that sequence.
+- **Interrupted local-host fixtures (HS2-NDAWVQ):** the two concurrent Vitest
+  cases share a detached cleanup owner and keep their machine homes separate.
+  The owner learns exact fixture child identities and treats worker IPC closure
+  as interruption. It waits for attributable descendants to exit before retiring
+  generated output from the private run roots. A failed cleanup preserves its
+  evidence. Production host snapshots follow their own lifetime policy.
 - **CLI launch fixture artifact (HS2-B14HYW):** before package-scoped CLI tests,
   build once with `cargo build -p hotsheet-server -p hotsheet-cli --bins --features
 hotsheet-aitools/test-permission-vault`, then run `cargo nextest run -p hotsheet-cli`.

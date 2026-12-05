@@ -1,5 +1,4 @@
 import { execFile, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   appendFile,
   chmod,
@@ -10,14 +9,12 @@ import {
   mkdtemp,
   readdir,
   readFile,
-  realpath,
   rename,
   rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -27,6 +24,7 @@ import { afterAll, beforeAll, it } from 'vitest';
 
 import { cargoDebugBinary } from './cargo-debug-binary.mjs';
 import { launchOnce } from './first-launch.mjs';
+import { fixtureBrowserMarker, fixtureProjectId, startLocalHostFixture } from './local-host-fixture-owner.mjs';
 import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabilities.mjs';
 import { windowsProcessTable } from './windows-process-table.mjs';
 
@@ -122,11 +120,7 @@ async function waitForHost(child, { stdout, output }, signal) {
 
 /** Live fixture processes, including the broker whose socket lives under /tmp. */
 async function processesUsing(home) {
-  const bootstrap = resolve(home, 'server-bootstrap.hs2');
-  const projectId = createHash('sha256')
-    .update(await realpath(bootstrap).catch(() => bootstrap))
-    .digest('hex')
-    .slice(0, 16);
+  const projectId = await fixtureProjectId(home);
   // HS2-XP3Y4D: Windows has no `ps`. Read process command lines through the same
   // native process inventory used by the owned-server fixture, without inserting
   // the synthetic home path into a PowerShell expression. One warm helper answers every
@@ -208,8 +202,7 @@ const workingTreeBinaries = {
 /** The bootstrap machine server's registration under `home` (pid, launcher, build), or undefined. */
 async function machineServer(home) {
   try {
-    const store = await realpath(resolve(home, 'server-bootstrap.hs2')),
-      id = createHash('sha256').update(store).digest('hex').slice(0, 16);
+    const id = await fixtureProjectId(home);
     return JSON.parse(await readFile(resolve(home, 'instances', `${id}.json`), 'utf8'));
   } catch {
     return undefined;
@@ -266,7 +259,7 @@ async function openThrough(origin, root, ticketStore) {
   return { status: response.status, body: await response.json() };
 }
 
-let buildRoot, ownershipBuildRoot;
+let fixture, buildRoot, ownershipBuildRoot;
 beforeAll(async () => {
   assertFixtureServer(workingTreeBinaries.HOTSHEET_SERVER_BIN);
   assertFixtureCli(workingTreeBinaries.HOTSHEET_CLI_BIN);
@@ -274,13 +267,20 @@ beforeAll(async () => {
   const warming = process.platform === 'win32' ? windowsProcessTable().warm() : undefined;
   // Awaited below; until then a failed warm-up is not an unhandled rejection.
   warming?.catch(() => {});
-  await mkdir(resolve(webRoot, 'target'), { recursive: true });
-  buildRoot = await mkdtemp(resolve(webRoot, 'target/local-host-e2e-'));
-  await run(process.execPath, [viteCli, 'build', '--outDir', resolve(buildRoot, 'dist'), '--emptyOutDir'], {
-    cwd: webRoot,
-    env: productionEnvironment,
-  });
-  await run(
+  const target = resolve(webRoot, 'target');
+  await mkdir(target, { recursive: true });
+  fixture = await startLocalHostFixture(target);
+  buildRoot = resolve(fixture.build, 'client');
+  const clientBuild = run(
+    process.execPath,
+    [viteCli, 'build', '--outDir', resolve(buildRoot, 'dist'), '--emptyOutDir'],
+    {
+      cwd: webRoot,
+      env: productionEnvironment,
+    },
+  );
+  await Promise.all([fixture.watch(clientBuild.child), clientBuild]);
+  const hostBuild = run(
     process.execPath,
     [viteCli, 'build', '--ssr', 'src/local-host.ts', '--outDir', resolve(buildRoot, 'dist-host'), '--emptyOutDir'],
     {
@@ -288,15 +288,15 @@ beforeAll(async () => {
       env: productionEnvironment,
     },
   );
+  await Promise.all([fixture.watch(hostBuild.child), hostBuild]);
   // The first test deletes its build outputs to prove the snapshot; the ownership test needs its own.
-  ownershipBuildRoot = await mkdtemp(resolve(webRoot, 'target/local-host-e2e-ownership-'));
+  ownershipBuildRoot = resolve(fixture.build, 'ownership');
   await cp(buildRoot, ownershipBuildRoot, { recursive: true });
   await warming;
 }, 180_000);
 afterAll(async () => {
   if (process.platform === 'win32') windowsProcessTable().close();
-  if (buildRoot) await rm(buildRoot, { recursive: true, force: true });
-  if (ownershipBuildRoot) await rm(ownershipBuildRoot, { recursive: true, force: true });
+  await fixture?.finish();
 });
 
 /**
@@ -315,7 +315,9 @@ const windowsBudget = process.platform === 'win32' ? 2 : 1;
 it.concurrent(
   'serves the production client and the local bridge without Vite',
   async ({ expect, signal }) => {
-    const home = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-home-'));
+    const home = resolve(fixture.data, 'home');
+    const legacyRuntime = resolve(fixture.data, 'legacy-runtime');
+    await mkdir(home);
     let log = '',
       child,
       other,
@@ -369,6 +371,7 @@ it.concurrent(
         (await run(workingTreeBinaries.HOTSHEET_SERVER_BIN, ['--revision-status'])).stdout,
       ).build_revision;
       phase('start host');
+      await mkdir(legacyRuntime);
       child = spawn(process.execPath, [resolve(buildRoot, 'dist-host/local-host.js'), '--port', '0'], {
         cwd: webRoot,
         env: {
@@ -377,18 +380,22 @@ it.concurrent(
           HOT_SHEET_BUILD_REVISION: revision,
           HOTSHEET_HOME: home,
           HOTSHEET_REPO_ROOT: checkout,
+          TMPDIR: legacyRuntime,
+          TMP: legacyRuntime,
+          TEMP: legacyRuntime,
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       const output = captureHostOutput(child, append);
-      browser = await chromium.launch();
+      await fixture.watch(child);
+      browser = await chromium.launch({ args: [fixtureBrowserMarker(fixture.data, 'browser-home')] });
       const origin = await waitForHost(child, output, signal);
       // HS2-D2JQ9A: the host says which server build it launches (release when one is built), and it
       // says so before its ready line, which waitForHost has already seen (HS2-SNH42P).
       expect(log).toMatch(/Using (release|debug) Hot Sheet binaries/);
       phase('copy client build');
       // A second pinned host later in this test needs the same build after the working outputs are gone.
-      otherBuildRoot = await mkdtemp(resolve(webRoot, 'target/local-host-e2e-other-'));
+      otherBuildRoot = resolve(fixture.build, 'other');
       await cp(buildRoot, otherBuildRoot, { recursive: true });
       // Working builds can replace or delete their outputs while this host stays on its launch snapshot.
       await rm(resolve(buildRoot, 'dist'), { recursive: true });
@@ -429,7 +436,8 @@ it.concurrent(
       });
       // Simulate the first upgrade restart: an existing Codex session retains the previous
       // host's hook command after that host has already removed its disposable snapshot.
-      legacySnapshot = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-'));
+      // The compatibility path must be a direct child of this host's temporary root.
+      legacySnapshot = await mkdtemp(resolve(legacyRuntime, 'hotsheet-local-host-'));
       const previousHookCli = resolve(legacySnapshot, 'bin/hotsheet-cli');
       await mkdir(resolve(project, '.codex'));
       await writeFile(
@@ -611,6 +619,7 @@ it.concurrent(
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
+      await fixture.watch(other);
       const otherOrigin = await waitForHost(other, captureHostOutput(other, append), signal);
       expect(otherOrigin).not.toBe(origin);
       const mismatched = await fetch(`${otherOrigin}/__hotsheet/projects/open`, {
@@ -677,8 +686,8 @@ it.concurrent(
 it.concurrent(
   'keeps the pinned host on its own machine server across dev hosts and rebuild stops',
   async ({ expect, signal }) => {
-    const home = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-owner-')),
-      runtimeTemp = await mkdtemp(resolve(tmpdir(), 'hotsheet-local-host-owner-runtime-')),
+    const home = resolve(fixture.data, 'owner'),
+      runtimeTemp = resolve(fixture.data, 'stable-dev'),
       devPort = await availablePort(),
       devOrigin = `http://127.0.0.1:${devPort}`,
       env = { ...process.env, HOTSHEET_HOME: home, HOTSHEET_TEST_SERVER_OWNER_PID: 'host' };
@@ -692,6 +701,7 @@ it.concurrent(
       child.stderr.on('data', (chunk) => (log += chunk));
     };
     try {
+      await mkdir(home);
       const project = resolve(home, 'app'),
         ticketStore = resolve(home, 'app.hs2');
       await mkdir(project);
@@ -701,7 +711,9 @@ it.concurrent(
         revision = JSON.parse(
           (await run(workingTreeBinaries.HOTSHEET_SERVER_BIN, ['--revision-status'])).stdout,
         ).build_revision;
-      browser = await chromium.launch();
+      browser = await chromium.launch({
+        args: [fixtureBrowserMarker(fixture.data, 'browser-owner')],
+      });
       const freshOpenOnPinnedHost = async (step, capturePrefix) => {
         const context = await browser.newContext(),
           page = await context.newPage(),
@@ -733,15 +745,17 @@ it.concurrent(
         HOTSHEET_HOME: home,
         HOTSHEET_TEST_SERVER_OWNER_PID: 'host',
         HOTSHEET_WEB_STABLE_TEMP_ROOT: runtimeTemp,
+        HOTSHEET_STABLE_DEV_OWNED_STDIN: '1',
       };
       delete devEnvironment.HOT_SHEET_BUILD_REVISION;
       delete devEnvironment.HOTSHEET_LOCAL_HOST_SNAPSHOT;
       dev = spawn(
         process.execPath,
         [resolve(webRoot, 'scripts/stable-dev.mjs'), '--port', String(devPort), '--strictPort'],
-        { env: devEnvironment, stdio: ['ignore', 'pipe', 'pipe'] },
+        { env: devEnvironment, stdio: ['pipe', 'pipe', 'pipe'] },
       );
       capture(dev);
+      await fixture.watch(dev);
       const deadline = Date.now() + 90_000;
       while (Date.now() < deadline) {
         try {
@@ -777,6 +791,7 @@ it.concurrent(
         env: { ...productionEnvironment, ...pinnedBinaries, HOT_SHEET_BUILD_REVISION: revision, HOTSHEET_HOME: home },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
+      await fixture.watch(pinned);
       pinnedOrigin = await waitForHost(
         pinned,
         captureHostOutput(pinned, (chunk) => (log += chunk)),
