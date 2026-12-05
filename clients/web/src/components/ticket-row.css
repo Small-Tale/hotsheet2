@@ -4,6 +4,8 @@
   width: 100%;
   min-width: 0;
   container-type: inline-size;
+  /* Keep the star above its row surface and below a pushing phone reader (HS2-68QAKM). */
+  isolation: isolate;
 }
 .ticket-row[data-row-cut-pending='true'] {
   opacity: 0.5;

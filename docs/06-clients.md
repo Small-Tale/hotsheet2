@@ -500,9 +500,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   pushed ticket pushes another view at any depth; a ticket from another project shows that
   project's name under the ticket number. Back keeps the row selected and the list's scroll
   position and returns focus to the originating row; drafts are flushed on Back, as closing the
-  reader flushes them. Every pushed view also adds a same-URL browser history entry, so the
-  browser's Back, Android's Back, and the iOS edge swipe pop the stack; Forward into a closed view
-  and a reload settle on the restored stack (`src/phone-navigation.ts`,
+  reader flushes them. Workspace row stars stay above their own row content and behind the moving
+  reader throughout the push and pop (HS2-68QAKM). Every pushed view also adds a same-URL browser
+  history entry, so the browser's Back, Android's Back, and the iOS edge swipe pop the stack;
+  Forward into a closed view and a reload settle on the restored stack (`src/phone-navigation.ts`,
   `src/phone-navigation-history.ts`). Escape steps back when no editor, menu, or dialog owns it.
   Back's own history step is tracked like any other, so a layout switch that empties the stack
   before it lands never sends the browser past the app's first entry (HS2-T2FJBX).

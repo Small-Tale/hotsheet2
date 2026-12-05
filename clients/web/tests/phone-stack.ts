@@ -63,3 +63,80 @@ export async function backOnPhone(page: Page, remaining = 0): Promise<void> {
     phoneStack(page).locator(`:is([data-nav-key^="reader:"], [data-nav-key="inspector"])${settled}`),
   ).toHaveCount(remaining);
 }
+
+/** Check the real reader transition before Kerf hides the workspace (HS2-68QAKM). */
+export async function assertPhoneReaderCoversWorkspaceStars(page: Page, slug: string): Promise<void> {
+  const workspace = phoneTopView(page);
+  const origin = workspace.locator(`[data-action="select-ticket-row"][data-ticket-slug="${slug}"]`).first();
+  const stars = '.ticket-list-row__up-next--active svg';
+  await expect(workspace.locator(stars)).toHaveCount(2);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  type Overlap = { readerReceivesHit: boolean[] } | null;
+  type TransitionWindow = Window & { phoneReaderOverlap?: Promise<Overlap> };
+  await phoneStack(page).evaluate((stack, stars) => {
+    const viewport = stack.querySelector(':scope > [data-nav-stack-viewport]')!;
+    const deadline = performance.now() + 2_500;
+    (window as TransitionWindow).phoneReaderOverlap = new Promise((resolve) => {
+      function sample() {
+        const reader = viewport.querySelector(
+          ':scope > [data-nav-key="reader:workspace-reader"][data-nav-active="true"]',
+        );
+        const workspace = viewport.querySelector(':scope > [data-nav-revealed="true"]');
+        const transition = reader
+          ?.getAnimations()
+          .find(
+            (animation) =>
+              'transitionProperty' in animation &&
+              animation.transitionProperty === 'transform' &&
+              animation.effect instanceof KeyframeEffect &&
+              animation.effect.target === reader,
+          );
+        const duration = transition?.effect?.getTiming().duration;
+        if (reader && workspace && transition && typeof duration === 'number' && duration > 0) {
+          transition.pause();
+          try {
+            // At least one edge of the workspace must still be exposed while the reader covers both stars.
+            for (const fraction of [0.72, 0.8, 0.86, 0.91]) {
+              transition.currentTime = duration * fraction;
+              const cover = reader.getBoundingClientRect();
+              const icons = Array.from(workspace.querySelectorAll(stars), (icon) => icon.getBoundingClientRect());
+              if (
+                cover.left <= viewport.getBoundingClientRect().left + 1 ||
+                icons.length !== 2 ||
+                !icons.every(
+                  ({ left, right, top, bottom }) =>
+                    cover.left + 1 <= left && cover.right >= right + 1 && cover.top <= top && cover.bottom >= bottom,
+                )
+              )
+                continue;
+              resolve({
+                readerReceivesHit: icons.map(({ left, width, top, height }) =>
+                  reader.contains(document.elementFromPoint(left + width / 2, top + height / 2)),
+                ),
+              });
+              return;
+            }
+          } finally {
+            transition.play();
+          }
+        }
+        if (performance.now() < deadline) requestAnimationFrame(sample);
+        else resolve(null);
+      }
+      requestAnimationFrame(sample);
+    });
+  }, stars);
+
+  await origin.click();
+  const overlap = await page.evaluate(() => (window as TransitionWindow).phoneReaderOverlap);
+  expect(overlap, 'The moving reader must cover both workspace stars before the workspace hides').not.toBeNull();
+  expect(overlap?.readerReceivesHit, 'Only the moving reader receives hits where it covers the stars').toEqual([
+    true,
+    true,
+  ]);
+  await expect(phoneTicketView(page)).toBeVisible();
+  await backOnPhone(page);
+  await expect(origin).toBeFocused();
+  await expect(origin).toHaveAttribute('aria-selected', 'true');
+}

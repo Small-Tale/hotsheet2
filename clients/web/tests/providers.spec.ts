@@ -26,6 +26,7 @@ import { openGlobalDashboard } from './global-dashboards';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
 import { permissionSidecarTest } from './permission-sidecar-timing';
 import {
+  assertPhoneReaderCoversWorkspaceStars,
   backOnPhone,
   openTicketOnPhone,
   phoneReaderViews,
@@ -15211,7 +15212,7 @@ test('HS2-WHW46N two open clients reconcile advisory claim, conflict, provisiona
   }
 });
 
-test('shows Jira outbox attention, retry, discard, and a fresh v2 queued edit (HS2-YSF8TV, HS2-QA1VEF, HS2-BYAVFD) @ci-smoke', async ({
+test('shows Jira outbox attention, retry, discard, and a fresh v2 queued edit (HS2-YSF8TV, HS2-QA1VEF, HS2-BYAVFD, HS2-68QAKM) @ci-smoke', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -15307,6 +15308,7 @@ test('shows Jira outbox attention, retry, discard, and a fresh v2 queued edit (H
   await page.screenshot({ path: testInfo.outputPath('hs2-byavfd-jira-medium.png'), animations: 'disabled' });
   // A phone pushes the tapped ticket's reader, which carries the same sync status (HS2-AZTESX).
   await page.setViewportSize({ width: 390, height: 844 });
+  await assertPhoneReaderCoversWorkspaceStars(page, 'JIRA-7');
   const inspector = await openTicketOnPhone(page, 'JIRA-7');
   const sync = inspector.getByRole('region', { name: 'Jira Sync Status' });
   await expect(sync).toContainText('Jira rejected the write');
