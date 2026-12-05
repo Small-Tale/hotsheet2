@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
+import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
 
 const project = {
@@ -108,6 +109,8 @@ async function mockSavedViews(page: Page) {
     return route.continue();
   });
   await page.routeWebSocket(/\/__hotsheet\/project-api\/[^/]+\/ws\/sync(?:\?.*)?$/, () => undefined);
+  // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
+  await routeEmptyJobs(page);
   return () => views;
 }
 

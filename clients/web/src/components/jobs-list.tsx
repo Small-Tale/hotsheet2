@@ -15,7 +15,13 @@ export function JobsList({ projectId, state, now, presentation = 'row' }: JobsLi
   if (!state.error && !(state.loading && !state.page) && !state.page?.jobs.length && !state.page?.unreadable.length)
     return <></>;
   return (
-    <List gap="xs" landmark="region" ariaLabel="Jobs" rootAttributes={{ 'data-jobs-project': projectId }}>
+    // Keyed, so appearing and disappearing never shifts its siblings' positions and remounts the rows after it.
+    <List
+      gap="xs"
+      landmark="region"
+      ariaLabel="Jobs"
+      rootAttributes={{ 'data-key': `jobs:${projectId}`, 'data-jobs-project': projectId }}
+    >
       {state.loading && !state.page && (
         <Text variant="p" tone="quiet" role="status">
           Loading Jobs…

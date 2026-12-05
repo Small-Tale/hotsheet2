@@ -207,6 +207,15 @@ export function WorkerColumns({
     cadenceViews = currentViews.filter((view) => view.cadence),
     // HS2-N8H97X: work built ahead of a prerequisite's CI, on the shared TicketRow orchestration line.
     provisional = provisionalLines(currentViews.map((view) => view.speculation));
+  const zeroWorkers = (
+    <div class="worker-columns__zero" role="status">
+      {loading
+        ? 'Loading workers…'
+        : coverageIncomplete
+          ? 'Worker availability is unknown.'
+          : 'No workers are registered for this project.'}
+    </div>
+  );
   const columns = (
     <section
       class="worker-columns"
@@ -381,15 +390,15 @@ export function WorkerColumns({
               </section>
             );
           })}
+          {workers.length === 0 && (
+            // The System columns always show for an open project (HS2-3Y8HQF); the worker state follows them.
+            <section class="worker-columns__column" data-key="worker-column:none" aria-label="Workers Column">
+              {zeroWorkers}
+            </section>
+          )}
         </ColumnTrack>
       ) : (
-        <div class="worker-columns__zero" role="status">
-          {loading
-            ? 'Loading workers…'
-            : coverageIncomplete
-              ? 'Worker availability is unknown.'
-              : 'No workers are registered for this project.'}
-        </div>
+        zeroWorkers
       )}
     </section>
   );

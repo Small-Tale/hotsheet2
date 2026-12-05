@@ -20,6 +20,7 @@ import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
 import { appRequests } from './app-requests';
 import { readClipboardText } from './clipboard-text';
+import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
@@ -3942,6 +3943,8 @@ async function mockProject(
     return route.continue();
   });
   await routeAllFeaturesOn(page);
+  // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
+  await routeEmptyJobs(page);
   return patches;
 }
 

@@ -1,5 +1,6 @@
 import { allFeaturesOn } from '../src/feature-areas';
 import { appRequests } from './app-requests';
+import { routeEmptyJobs } from './empty-jobs-route';
 /**
  * A mocked single-project phone/desktop app fixture shared by the mobile layout and touch field
  * audits: provider capabilities, one checkout, `count` started tickets, and optional terminals.
@@ -232,6 +233,8 @@ export async function openDemoProject(
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
+  await routeEmptyJobs(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Project' }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();

@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 
 import type { Attachment } from '../src/api';
 import { appRequests } from './app-requests';
+import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject } from './open-mocked-project';
 import { ticketsJson } from './ticket-page-fixture';
@@ -240,6 +241,8 @@ export async function mockLayeredProjects(
     return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
   });
   await routeAllFeaturesOn(page);
+  // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
+  await routeEmptyJobs(page);
 }
 
 /** Open Kerf, Hot Sheet 2, and Deep Work, then select Kerf's KF-ROOT01. */

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
+import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
 import { ticketChangeEvent } from './server-event-fixtures';
 import { ticketsJson } from './ticket-page-fixture';
@@ -204,6 +205,8 @@ async function mockBulkProject(page: Page, { conflictFirst = false }: { conflict
     }
     return route.fulfill({ status: 404, json: { error: 'not mocked' } });
   });
+  // After the catch-all route, which sends unknown paths to the network (HS2-X6Q8ZJ).
+  await routeEmptyJobs(page);
   return {
     batches,
     releaseVerified,
