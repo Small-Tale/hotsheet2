@@ -62,6 +62,8 @@ A test is the same failure whichever job or shard ran it. Only identifiers, file
 
 Playwright numbered failures and final summary rows support both named projects and the unnamed default project. Project names are recorded when the reporter prints them (HS2-TF0FE2).
 
+Each Playwright job step classifies its own numbered failures using the summary it emitted. A shard that ends before its summary retains its numbered failures. When the same test appears across steps, a permanent failure takes precedence over a cleared retry and the merged result retains every explicitly reported project name. A failed step with no permanent case gets a step-level failure (HS2-JA68D9).
+
 ## Ranking
 
 For each failure, every batch ticket gets its strongest signal:

@@ -75,6 +75,7 @@ export function parseLog(raw) {
   };
   const add = (map, line, entry) => {
     const id = `${entry.framework}\u0000${entry.test ?? ''}\u0000${entry.file ?? ''}${entry.kind === 'test' ? '' : `\u0000${line.job}\u0000${line.step}`}`;
+    if (map === failures) touch(line).parsed = true;
     const existing = map.get(id);
     if (existing) {
       for (const location of entry.locations ?? []) if (!existing.locations.includes(location)) existing.locations.push(location);
@@ -83,13 +84,11 @@ export function parseLog(raw) {
     }
     const value = { kind: 'test', locations: [], projects: [], job: line.job, step: line.step, excerpt: excerpt(line.text), ...entry };
     map.set(id, value);
-    if (map === failures) touch(line).parsed = true;
     return value;
   };
 
   const nextest = { failed: new Map(), passed: new Set() };
-  // Playwright: numbered headers, plus the summary sections when the reporter prints them.
-  const playwright = { headers: new Map(), failed: new Map(), flaky: new Map(), section: null, sectionStep: null };
+  const playwrightFor = (step) => (step.playwright ??= { section: null, cases: new Map() });
   let rustLevel = null;
   let eslintFile = null;
   let nodeAt = null;
@@ -121,26 +120,24 @@ export function parseLog(raw) {
     }
     match = PLAYWRIGHT_SECTION.exec(text);
     if (match && /^\s*\d+ \w/.test(text) && !/[›>]/.test(text)) {
-      playwright.section = match[2];
-      playwright.sectionStep = stepKey(line);
+      playwrightFor(step).section = match[2];
       continue;
     }
     match = PLAYWRIGHT.exec(text);
     if (match) {
       const [, number, project, file, , , rawTitle] = match;
+      const kind = number ? 'header' : step.playwright?.section;
+      if (kind !== 'header' && kind !== 'failed' && kind !== 'flaky') continue;
       const title = rawTitle.replace(/\s*[─━-]{2,}\s*$/, '').replace(/\s*\(retry #\d+\)\s*$/, '').trim();
-      const entry = { line, project, file, test: `${file} › ${title}` };
-      if (number) playwright.headers.set(entry.test, playwright.headers.get(entry.test) ?? entry);
-      else if (playwright.sectionStep === stepKey(line) && playwright.section === 'failed') playwright.failed.set(entry.test, entry);
-      else if (playwright.sectionStep === stepKey(line) && playwright.section === 'flaky') playwright.flaky.set(entry.test, entry);
-      const target = number ? playwright.headers : null;
-      if (target && project) {
-        const kept = target.get(entry.test);
-        kept.projects = [...new Set([...(kept.projects ?? []), project])];
-      }
+      const test = `${file} › ${title}`;
+      const { cases } = playwrightFor(step);
+      const entry = cases.get(test) ?? { file, projects: new Set() };
+      entry[kind] ??= line;
+      if (project) entry.projects.add(project);
+      cases.set(test, entry);
       continue;
     }
-    if (playwright.section && !/^\s{2,}/.test(text) && text.trim()) playwright.section = null;
+    if (step.playwright?.section && !/^\s{2,}/.test(text) && text.trim()) step.playwright.section = null;
 
     match = NODE_AT.exec(text);
     if (match) {
@@ -211,16 +208,24 @@ export function parseLog(raw) {
     if (nextest.passed.has(id)) add(flaky, line, { framework: 'nextest', test: id, file: null, binary });
     else add(failures, line, { framework: 'nextest', test: id, file: null, binary });
   }
-  const sectioned = playwright.failed.size + playwright.flaky.size > 0;
-  for (const [id, entry] of playwright.headers) {
-    const failed = sectioned ? playwright.failed.has(id) : true;
-    const projects = [...new Set([...(entry.projects ?? []), playwright.failed.get(id)?.project, playwright.flaky.get(id)?.project].filter(Boolean))];
-    add(failed ? failures : flaky, entry.line, { framework: 'playwright', file: entry.file, test: id, projects });
+  // Classify each shard before merging its cases into the attempt's results.
+  for (const { playwright } of steps.values()) {
+    if (!playwright) continue;
+    const hasSummaryCases = [...playwright.cases.values()].some((entry) => entry.failed || entry.flaky);
+    for (const [test, entry] of playwright.cases) {
+      const failed = entry.failed !== undefined || !hasSummaryCases;
+      const line = entry.header ?? entry.failed ?? entry.flaky;
+      add(failed ? failures : flaky, line, {
+        framework: 'playwright', kind: 'test', file: entry.file, test, projects: [...entry.projects],
+      });
+    }
   }
-  for (const [id, entry] of playwright.failed)
-    if (!playwright.headers.has(id)) add(failures, entry.line, { framework: 'playwright', file: entry.file, test: id, projects: entry.project ? [entry.project] : [] });
-  for (const [id, entry] of playwright.flaky)
-    if (!playwright.headers.has(id)) add(flaky, entry.line, { framework: 'playwright', file: entry.file, test: id, projects: entry.project ? [entry.project] : [] });
+  for (const [id, entry] of flaky) {
+    const failed = failures.get(id);
+    if (failed && entry.framework === 'playwright') {
+      failed.projects = [...new Set([...failed.projects, ...entry.projects])];
+    }
+  }
 
   for (const step of steps.values()) {
     if (!step.errored || step.parsed || !step.job) continue;

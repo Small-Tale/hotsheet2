@@ -128,6 +128,51 @@ test('HS2-TF0FE2 Playwright keeps runner-level failures only when the step has n
   assert.deepEqual(parsed.flaky, []);
 });
 
+test('HS2-JA68D9 a completed flaky shard cannot reclassify a truncated failed shard', () => {
+  const parsed = parseLog([
+    gh('shard 1', 'Run shard', [
+      '  1) [chromium] › tests/a.spec.ts:1:1 › hard failure ───',
+      '##[error]Process completed with exit code 1.',
+    ]),
+    gh('shard 2', 'Run shard', [
+      '  1) tests/b.spec.ts:2:1 › cleared retry ───',
+      '  1 flaky',
+      '    tests/b.spec.ts:2:1 › cleared retry',
+    ]),
+  ].join('\n'));
+  assert.deepEqual(ids(parsed.failures), ['playwright:tests/a.spec.ts › hard failure']);
+  assert.equal(parsed.failures[0].job, 'shard 1');
+  assert.deepEqual(parsed.failures[0].projects, ['chromium']);
+  assert.deepEqual(ids(parsed.flaky), ['playwright:tests/b.spec.ts › cleared retry']);
+  assert.deepEqual(parsed.flaky[0].projects, []);
+});
+
+test('HS2-JA68D9 permanent observations deduplicate across steps and retain all reported projects', () => {
+  const parsed = parseLog([
+    gh('browser', 'Run Chromium', [
+      '  1) [chromium] › tests/a.spec.ts:1:1 › hard failure ───',
+      '##[error]Process completed with exit code 1.',
+    ]),
+    gh('browser', 'Run WebKit', ['  1 failed']),
+    gh('other browser', 'Run Firefox', [
+      '  1 flaky',
+      '    [firefox] › tests/a.spec.ts:1:1 › hard failure',
+      '##[error]Process completed with exit code 1.',
+    ]),
+    gh('browser', 'Run WebKit', [
+      '    [webkit] › tests/a.spec.ts:1:1 › hard failure',
+      '##[error]Process completed with exit code 1.',
+    ]),
+  ].join('\n'));
+  assert.deepEqual(ids(parsed.failures), [
+    'playwright:tests/a.spec.ts › hard failure',
+    'step:other browser / Run Firefox',
+  ]);
+  assert.equal(parsed.failures[0].step, 'Run Chromium');
+  assert.deepEqual(parsed.failures[0].projects.toSorted(), ['chromium', 'firefox', 'webkit']);
+  assert.deepEqual(parsed.flaky, []);
+});
+
 test('HS2-HAHX20 node --test: spec failing-test summary and TAP with locations, ignoring suites', () => {
   const spec = parseLog(gh('root', 'node tests', ['✖ failing tests:', '', 'test at scripts/tool.test.mjs:5:1', '✖ tool formats output (1.5ms)', '  AssertionError']));
   assert.deepEqual(ids(spec.failures), ['node-test:scripts/tool.test.mjs > tool formats output']);
