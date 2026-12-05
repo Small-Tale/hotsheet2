@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { HostHardwareRow } from '../host-hardware-readings';
 import { hostGaugeDemoReadings } from '../ux-demo/host-gauge-fixtures';
-import { activeNetworkDevices, HostStatsPage } from './host-stats-page';
+import { activeNetworkDevices, hostReportFreshness, HostStatsPage } from './host-stats-page';
 
 describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
   it('hides only interfaces whose receive and transmit rates are both zero', () => {
@@ -133,5 +133,22 @@ describe('HostStatsPage host header (HS2-NJE8DW)', () => {
     const markup = String(HostStatsPage({ readings: hostGaugeDemoReadings }));
     expect(markup).not.toContain('data-host-callouts');
     expect(markup).toContain('This computer · updated just now');
+  });
+
+  it('HS2-34KY0D states the selected host report freshness instead of always claiming it is current', () => {
+    expect(hostReportFreshness(undefined)).toBe('no report yet');
+    expect(hostReportFreshness({ ageMs: 59_999, current: true })).toBe('updated just now');
+    expect(hostReportFreshness({ current: true })).toBe('updated just now');
+    expect(hostReportFreshness({ ageMs: 3 * 60_000, current: true })).toBe('updated 3m ago');
+    expect(hostReportFreshness({ ageMs: 5_000, current: false })).toBe('not updating · last report <1m ago');
+    expect(hostReportFreshness({ ageMs: 90 * 60_000, current: false })).toBe('not updating · last report 1h 30m ago');
+    expect(hostReportFreshness({ current: false })).toBe('not updating');
+    const stale = String(
+      HostStatsPage({ readings: { ...hostGaugeDemoReadings, report: { ageMs: 12 * 60_000, current: false } } }),
+    );
+    expect(stale).toContain('This computer · not updating · last report 12m ago');
+    expect(stale).not.toContain('updated just now');
+    const none = String(HostStatsPage({ readings: { ...hostGaugeDemoReadings, report: undefined } }));
+    expect(none).toContain('This computer · no report yet');
   });
 });

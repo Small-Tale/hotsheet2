@@ -58,6 +58,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       memory: { status: 'live', percent: 50, valueText: '50%, 16 GB of 32 GB used' },
       cpuCores: [0],
       cpuTrend: [32, 17],
+      report: { ageMs: 2_000, current: true },
     });
     expect(hostGaugeReadings(health(0, gib), undefined, 'Remote host', now).memory).toMatchObject({
       status: 'live',
@@ -107,6 +108,7 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       cpu: { status: 'stale' },
       memory: { status: 'stale' },
       cpuTrend: [],
+      report: { ageMs: 10_000, current: false },
     });
     const noAmount = hostGaugeReadings(health(2 * gib, gib), undefined, 'Remote host', now);
     expect(noAmount.memory).toEqual({ status: 'unavailable' });
@@ -116,6 +118,61 @@ describe('sidebar host gauges (HS2-EQFKM2)', () => {
       cpu: { status: 'stale' },
       memory: { status: 'unavailable' },
       cpuTrend: [],
+      report: { ageMs: 15_000, current: false },
+    });
+  });
+
+  it('HS2-34KY0D reports the age and freshness of the newest sample through initial, fresh, stale and offline', () => {
+    // Initial: nothing reported, so no freshness claim at all.
+    expect(hostGaugeReadings(undefined, undefined, 'This Computer', now).report).toBeUndefined();
+    // Fresh: the newest of the fast frame and the snapshot sets the age.
+    expect(hostGaugeReadings(health(gib, 16 * gib), fastCpu(5, 2_000), 'This Computer', now).report).toEqual({
+      ageMs: 2_000,
+      current: true,
+    });
+    expect(hostGaugeReadings(health(gib, 16 * gib), undefined, 'This Computer', now + 120_000).report).toEqual({
+      ageMs: 130_000,
+      current: false,
+    });
+    // Stale: a fast frame past its cutoff no longer counts as current, though it is the newest sample.
+    expect(hostGaugeReadings(health(gib, 16 * gib, now - 1), fastCpu(5, 20_000), 'This Computer', now).report).toEqual({
+      ageMs: 10_000,
+      current: false,
+    });
+    // Offline: a failing feed is not current even while its last sample is young.
+    expect(
+      hostGaugeReadings(
+        { ...health(gib, 16 * gib), error: 'offline' },
+        { ...fastCpu(5, 1_000), error: 'offline' },
+        'This Computer',
+        now,
+      ).report,
+    ).toEqual({ ageMs: 1_000, current: false });
+    // A feed answering without a sample time makes no claim; a failing one is not updating.
+    expect(
+      hostGaugeReadings(undefined, { frame: { seq: 1, status: 'unavailable' } as never }, 'This Computer', now).report,
+    ).toBeUndefined();
+    expect(hostGaugeReadings(undefined, { error: 'offline' }, 'This Computer', now).report).toEqual({
+      current: false,
+    });
+    // A fresh hardware sample alone is current; once it is past its cutoff it is not.
+    const hardwareAt = (ago: number) =>
+      ({
+        frame: {
+          seq: 3,
+          status: 'live',
+          sampled_at: new Date(now - ago).toISOString(),
+          interval_ms: 2_000,
+          readings: null,
+        },
+      }) as never;
+    expect(hostGaugeReadings(undefined, undefined, 'This Computer', now, hardwareAt(4_000)).report).toEqual({
+      ageMs: 4_000,
+      current: true,
+    });
+    expect(hostGaugeReadings(undefined, undefined, 'This Computer', now, hardwareAt(16_000)).report).toEqual({
+      ageMs: 16_000,
+      current: false,
     });
   });
 

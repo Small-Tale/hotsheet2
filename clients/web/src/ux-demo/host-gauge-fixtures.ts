@@ -47,6 +47,7 @@ export const hostGaugeDemoReadings: HostGaugeReadings = {
   cpu: { status: 'live', percent: 42, valueText: '42%' },
   memory: { status: 'live', percent: 66, valueText: '66%, 21 GB of 32 GB used' },
   cpuTrend: [24, 32, 17, 54, 42],
+  report: { ageMs: 2_000, current: true },
   hardware: hostHardwareRows({ frame: demoHardwareFrame(sampleTime) }, sampleTime),
   disks: [
     {
@@ -73,4 +74,6 @@ export const remoteHostGaugeDemoReadings: HostGaugeReadings = {
   cpu: { status: 'stale' },
   memory: { status: 'unavailable' },
   cpuTrend: [],
+  // Its CPU sample is past the freshness cutoff, so the header must not claim it is current (HS2-34KY0D).
+  report: { ageMs: 12 * 60_000, current: false },
 };

@@ -12,7 +12,7 @@ import { ArrowDown, ArrowUp, EthernetPort, HardDrive } from 'lucide';
 
 import type { HostGaugeReadings } from '../host-gauges';
 import { HOST_HARDWARE_STATUS_LABELS, type HostHardwareReading, type HostHardwareRow } from '../host-hardware-readings';
-import type { HostCallout, ProjectLiveSummary } from '../project-live-summary';
+import { formatGlanceDuration, type HostCallout, type ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
 import { HostCallouts } from './host-callouts';
 import { HostResourceSummary } from './host-resource-summary';
@@ -208,6 +208,15 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
   );
 }
 
+/** The host header's freshness phrase (HS2-34KY0D): never claims a stale or absent report is current. */
+export function hostReportFreshness(report: HostGaugeReadings['report']): string {
+  if (!report) return 'no report yet';
+  const { ageMs, current } = report;
+  if (current)
+    return ageMs === undefined || ageMs < 60_000 ? 'updated just now' : `updated ${formatGlanceDuration(ageMs)} ago`;
+  return ageMs === undefined ? 'not updating' : `not updating · last report ${formatGlanceDuration(ageMs)} ago`;
+}
+
 export interface HostStatsPageProps {
   readings: HostGaugeReadings;
   summary?: ProjectLiveSummary;
@@ -232,7 +241,7 @@ export function HostStatsPage({ readings, summary, callouts = [], hostIsRemote =
         <ListHeader label={readings.hostName} headingLevel={2} size="m" />
         <ListInsetText sides="rl">
           <Text variant="span" size="compact" tone="quiet">
-            {hostIsRemote ? 'Remote server' : 'This computer'} · updated just now
+            {hostIsRemote ? 'Remote server' : 'This computer'} · {hostReportFreshness(readings.report)}
           </Text>
         </ListInsetText>
         <HostCallouts callouts={callouts} />

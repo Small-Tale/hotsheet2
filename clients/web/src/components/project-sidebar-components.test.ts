@@ -546,6 +546,7 @@ describe('ProjectSidebar component slice', () => {
           host: {
             hostName: 'Studio',
             hasReport: true,
+            report: { ageMs: 1_000, current: true },
             cpu: { status: 'live', percent: 42, valueText: '42%' },
             memory: { status: 'live', percent: 66, valueText: '66%' },
             cpuTrend: [],

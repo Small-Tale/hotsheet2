@@ -1704,7 +1704,8 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
     footer = sidebar.locator('> .kui-pane__footer'),
     pager = sidebar.locator('#project-sidebar-pages'),
     compact = content.locator('[data-host-resource-summary="compact"]'),
-    hostStats = sidebar.locator('[data-host-stats-page]');
+    hostStats = sidebar.locator('[data-host-stats-page]'),
+    hostHeader = hostStats.locator('[data-host-header="local"]');
   try {
     const request = page.waitForResponse((response) => cpuEndpoint.test(response.url()) && response.status() === 404);
     await showProjectSidebarAt(page, 390, 420);
@@ -1717,6 +1718,8 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
     reporting = true;
     await expect(pager).toHaveAttribute('data-page', 'host-stats');
     await expect(hostStats.getByRole('region', { name: 'CPU: 42%', exact: true })).toBeVisible();
+    // The header states the report's real freshness (HS2-34KY0D).
+    await expect(hostHeader).toContainText('This computer · updated just now');
     await sidebar.screenshot({ path: testInfo.outputPath('host-stats-first-report-phone.png') });
     for (const [label, width] of [
       ['wide', 1440],
@@ -1729,9 +1732,23 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
       await expect(hostStats.getByRole('region', { name: 'CPU: 42%', exact: true })).toBeVisible();
       await sidebar.screenshot({ path: testInfo.outputPath(`host-stats-report-${label}.png`) });
     }
+    const disconnected = page.waitForResponse(
+      (response) => cpuEndpoint.test(response.url()) && response.status() === 503,
+    );
     publishStale();
     await expect(hostStats.getByRole('region', { name: 'CPU: Unavailable', exact: true })).toBeVisible();
     await expect(pager).toHaveAttribute('data-page', 'host-stats');
+    // A sample already past its cutoff is never "updated just now" (HS2-34KY0D), and the host's later
+    // disconnect keeps the last report's age rather than claiming a current one.
+    await expect(hostHeader).toContainText('This computer · not updating · last report 1m ago');
+    await expect(hostHeader).not.toContainText('updated just now');
+    await sidebar.screenshot({ path: testInfo.outputPath('host-stats-stale-phone.png') });
+    await disconnected;
+    await expect(hostHeader).toContainText('This computer · not updating · last report 1m ago');
+    await showProjectSidebarAt(page, 1440);
+    await expect(hostHeader).toContainText('not updating · last report 1m ago');
+    await sidebar.screenshot({ path: testInfo.outputPath('host-stats-stale-wide.png') });
+    await showProjectSidebarAt(page, 390);
 
     reporting = false;
     await page.reload();

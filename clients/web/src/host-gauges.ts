@@ -17,6 +17,9 @@ export interface HostGaugeReadings {
   cpuTrend: readonly number[];
   hardware?: readonly HostHardwareRow[];
   disks?: readonly HostHealthDiskVolume[];
+  /** How current the selected host's report is (HS2-34KY0D). `ageMs` is time since its newest sample, absent when
+   * no sample carries a time; `current` is false once every sample is past its freshness cutoff or the feed errs. */
+  report?: { ageMs?: number; current: boolean };
 }
 
 const FAST_FRAME_MAX_AGE_MS = 15_000;
@@ -76,20 +79,33 @@ export function hostGaugeReadings(
     const percent = (100 * used) / total;
     memory = reading(percent, stale, `${Math.round(percent)}%, ${formatBytes(used)} of ${formatBytes(total)} used`);
   }
+  // The header's freshness follows the newest sample from any feed (HS2-34KY0D).
+  const hardwareAt = Date.parse(hardwareFrame?.sampled_at ?? '');
+  const hardwareCurrent = !hardware?.error && Number.isFinite(hardwareAt) && nowMs - hardwareAt < FAST_FRAME_MAX_AGE_MS;
+  const newestAt = Math.max(...[fastAt, sampledAt, hardwareAt].filter(Number.isFinite));
+  const current = (Number.isFinite(fastAt) && !fastStale) || (snapshot !== undefined && !stale) || hardwareCurrent;
+  const failed = Boolean(health?.error || cpuFeed?.error || hardware?.error);
+  const hasReport =
+    snapshot !== undefined ||
+    frame?.sampled_at != null ||
+    frame?.status === 'unavailable' ||
+    hardwareFrame?.readings != null ||
+    hardwareFrame?.status === 'unavailable';
   return {
     hostName: snapshot?.host.name.trim() || fallbackName,
     // Older servers' HTTP 404 becomes an unsupported hardware placeholder with no readings.
-    hasReport:
-      snapshot !== undefined ||
-      frame?.sampled_at != null ||
-      frame?.status === 'unavailable' ||
-      hardwareFrame?.readings != null ||
-      hardwareFrame?.status === 'unavailable',
+    hasReport,
     cpu,
     memory,
     ...(cores?.length && cores.every((value) => asPercent(value) !== undefined) ? { cpuCores: cores } : {}),
     cpuTrend: stale ? [] : recentCpuTrend(snapshot?.signals.cpu.history),
     ...(hardware ? { hardware: hostHardwareRows(hardware, nowMs) } : {}),
+    // A feed that answered without a sample time (starting, unavailable) makes no freshness claim unless it failed.
+    ...(Number.isFinite(newestAt)
+      ? { report: { ageMs: Math.max(0, nowMs - newestAt), current } }
+      : failed
+        ? { report: { current: false } }
+        : {}),
     ...(snapshot?.disks
       ? { disks: snapshot.disks.filter((disk) => disk.present && disk.decision === 'included') }
       : {}),

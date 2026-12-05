@@ -213,8 +213,9 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
     await expect.poll(selectedPageOffset).toBeLessThanOrEqual(1);
     const hostStats = pager.locator('[data-host-stats-page]');
     await expect(hostStats).toBeVisible();
-    // The host header names this machine above Resources (HS2-NJE8DW).
-    await expect(hostStats.locator('[data-host-header="local"]')).toContainText('This computer · updated just now');
+    // The host header names this machine above Resources (HS2-NJE8DW). Test servers run with
+    // HOTSHEET_HOST_HEALTH_SAMPLER=off, so no sample ever arrives and the header says so (HS2-34KY0D).
+    await expect(hostStats.locator('[data-host-header="local"]')).toContainText('This computer · no report yet');
     await expect(hostStats).toContainText('Resources');
     await expect(hostStats).toContainText('Storage');
     await expect(hostStats).toContainText('Network');
