@@ -25,7 +25,6 @@ import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
 import { permissionSidecarTest } from './permission-sidecar-timing';
-import { openTimeRange } from './schedule-time-range';
 import {
   backOnPhone,
   openTicketOnPhone,
@@ -42,6 +41,7 @@ import { setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
 import { holdReaderReturnFocus } from './reader-return-focus-delivery';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { openUpstreamSocket, proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { openTimeRange } from './schedule-time-range';
 import {
   activityEvent,
   pendingPermission,
@@ -18920,9 +18920,45 @@ test('starts a repeating schedule now and never ends it, with a collapsed Time R
     // Editing a saved schedule summarizes its start as a date, not "now".
     await openSchedule();
     const manage = page.getByRole('dialog', { name: 'Manage Schedule' });
-    await expect(manage.locator('[data-schedule-time-range] summary')).toContainText(
-      /From \w{3} \d{1,2} at \d{2}:\d{2} · never ends · max 3 runs/,
-    );
+    const manageRange = manage.locator('[data-schedule-time-range]');
+    const manageSummary = manageRange.locator('summary');
+    await expect(manageSummary).toContainText(/From \w{3} \d{1,2} at \d{2}:\d{2} · never ends · max 3 runs/);
+    // HS2-7P1RVP: with every range value set, the long detail wraps below a one-line title (KF-M8Z778), and
+    // the open fields keep an inset from the frame's end and bottom (KF-JBBZBS). Cancel discards these edits.
+    await openTimeRange(manage);
+    await manage.getByLabel('Ends On', { exact: true }).fill('2099-06-30');
+    await manage.getByLabel('Exclude Dates', { exact: true }).fill('2099-04-05 - 2099-04-09');
+    await manage.getByLabel('Exclude Dates', { exact: true }).blur();
+    const rangeBox = await manageRange.boundingBox();
+    const excludeBox = await manage.getByLabel('Exclude Dates', { exact: true }).boundingBox();
+    const lastHintBox = await manageRange.getByText(/Optional dates or ranges/).boundingBox();
+    expect(
+      rangeBox && excludeBox && rangeBox.x + rangeBox.width - (excludeBox.x + excludeBox.width),
+    ).toBeGreaterThanOrEqual(8);
+    expect(
+      rangeBox && lastHintBox && rangeBox.y + rangeBox.height - (lastHintBox.y + lastHintBox.height),
+    ).toBeGreaterThanOrEqual(8);
+    await capture('open-full-wide-light');
+    await manageSummary.click();
+    await expect(manageRange).not.toHaveAttribute('open');
+    await expect(manageSummary).toContainText(/ends Jun 30, 2099 · max 3 runs/);
+    const title = manageSummary.getByText('Time Range', { exact: true });
+    for (const [width, height, name] of [
+      [1440, 900, 'wide'],
+      [390, 844, 'phone'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const titleBox = await title.boundingBox();
+      const lineHeight = await title.evaluate((node) => Number.parseFloat(getComputedStyle(node).lineHeight));
+      expect(titleBox?.height, `${name} title stays on one line`).toBeLessThan(lineHeight * 1.5);
+      const summaryBox = await manageSummary.boundingBox();
+      const frameBox = await manageRange.boundingBox();
+      expect(summaryBox && frameBox && summaryBox.x + summaryBox.width).toBeLessThanOrEqual(
+        (frameBox?.x ?? 0) + (frameBox?.width ?? 0) + 0.5,
+      );
+      await capture(`collapsed-full-${name}-light`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await manage.getByRole('button', { name: 'Cancel' }).click();
   } finally {
     await server.stop(page);
