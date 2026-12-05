@@ -957,7 +957,11 @@ derived liveness changed. Each pass reads fresh exact process-journal evidence;
 journal failure means unknown ownership, never PID inference. Native journal
 writes can confirm an expired owner ended before its grace deadline. Renewal and
 watch reattachment replace obsolete deadlines. Busy checkout locks are retried
-locally without blocking another producer or shutdown. The worker waits when no
+locally without blocking another producer or shutdown. Each change scan reads a
+checkout's revision and Jobs under that same non-blocking lock. A checkout a producer
+is writing keeps its previous view until the 100 ms retry, so a create, which saves
+the Job before it bumps the revision, emits one change rather than a half-written
+view first (HS2-AMF5B5). The worker waits when no
 deadline exists; while waiting for one, a bounded clock-only recheck accommodates
 wall-clock changes and wake. It issues no network requests.
 

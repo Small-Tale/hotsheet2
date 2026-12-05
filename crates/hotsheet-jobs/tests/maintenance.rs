@@ -138,3 +138,28 @@ fn hs2_my5648_busy_checkout_does_not_block_and_reconciles_after_release() {
     );
     assert!(!fx.store.checkout_dir("absent").unwrap().exists());
 }
+
+#[test]
+fn hs2_amf5b5_observe_reads_revision_and_jobs_only_outside_a_producer_write() {
+    let fx = fixture();
+    let job = fx.create(ProducerFamily::Reported);
+    let (revision, listing) = fx.store.try_observe(CHECKOUT, &NoProbe).unwrap().unwrap();
+    assert_eq!(revision, fx.store.revision(CHECKOUT).unwrap());
+    assert_eq!(
+        listing
+            .jobs
+            .iter()
+            .map(|job| job.id.clone())
+            .collect::<Vec<_>>(),
+        [job.id]
+    );
+    // A producer mid-write holds the checkout lock: the observer neither waits nor reads.
+    let file = std::fs::File::open(fx.store.checkout_dir(CHECKOUT).unwrap().join(".lock")).unwrap();
+    file.lock().unwrap();
+    assert!(fx.store.try_observe(CHECKOUT, &NoProbe).unwrap().is_none());
+    drop(file);
+    assert!(fx.store.try_observe(CHECKOUT, &NoProbe).unwrap().is_some());
+    let (revision, listing) = fx.store.try_observe("absent", &NoProbe).unwrap().unwrap();
+    assert_eq!((revision, listing.jobs.len()), (0, 0));
+    assert!(!fx.store.checkout_dir("absent").unwrap().exists());
+}

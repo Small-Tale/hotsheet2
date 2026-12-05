@@ -803,22 +803,45 @@ impl JobStore {
         checkout_id: &str,
         probe: &dyn OwnerProbe,
     ) -> Result<Option<Reconciled>, JobError> {
+        match self.try_lock(checkout_id)? {
+            None => Ok(None),
+            Some(None) => Ok(Some(Reconciled::default())),
+            Some(Some(_lock)) => self.reconcile_locked(checkout_id, probe).map(Some),
+        }
+    }
+
+    /// Reconcile, then read the revision and every Job under the same non-blocking
+    /// lock, so an observer never fingerprints a producer's half-finished write: a
+    /// create saves the Job before it bumps the revision (HS2-AMF5B5). `None` means
+    /// the checkout is busy; the observer keeps its previous view and retries.
+    pub fn try_observe(
+        &self,
+        checkout_id: &str,
+        probe: &dyn OwnerProbe,
+    ) -> Result<Option<(u64, Listing)>, JobError> {
+        let Some(guard) = self.try_lock(checkout_id)? else {
+            return Ok(None);
+        };
+        if guard.is_some() {
+            self.reconcile_locked(checkout_id, probe)?;
+        }
+        Ok(Some((self.revision(checkout_id)?, self.list(checkout_id)?)))
+    }
+
+    /// The checkout lock if no producer holds it. A checkout without a directory or
+    /// lock file has nothing to guard and yields an unheld guard.
+    fn try_lock(&self, checkout_id: &str) -> Result<Option<Option<DirLock>>, JobError> {
         model::checkout_token(checkout_id)?;
         let dir = self.root.join(checkout_id);
         if !dir.is_dir() {
-            return Ok(Some(Reconciled::default()));
+            return Ok(Some(None));
         }
         let file = match crate::lock::open_lock_file(&dir.join(".lock")) {
             Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok(Some(Reconciled::default()));
-            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Some(None)),
             Err(error) => return Err(error.into()),
         };
-        let Some(_lock) = DirLock::try_acquire(file)? else {
-            return Ok(None);
-        };
-        self.reconcile_locked(checkout_id, probe).map(Some)
+        Ok(DirLock::try_acquire(file)?.map(Some))
     }
 
     /// The next time this snapshot needs liveness or retention reconciliation.

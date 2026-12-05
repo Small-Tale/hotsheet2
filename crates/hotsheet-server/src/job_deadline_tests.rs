@@ -336,3 +336,25 @@ async fn hs2_my5648_busy_checkout_cannot_hold_shutdown() {
     assert_eq!(fx.get(&job).status, Status::Running);
     drop(file);
 }
+
+#[tokio::test]
+async fn hs2_amf5b5_a_scan_never_fingerprints_a_checkout_a_producer_is_writing() {
+    let fx = Controlled::new().await;
+    fx.running(ProducerFamily::Reported, None);
+    let settled = Snapshot::read(&fx.store, fx.fx.home.path(), true).unwrap();
+    assert!(settled.busy.is_empty());
+    let revision = settled.seen["synthetic"].revision;
+    // A create saves the Job before it bumps the revision, both under the checkout
+    // lock. A scan during that write keeps the checkout out of its view and retries.
+    let lock =
+        std::fs::File::open(fx.store.checkout_dir("synthetic").unwrap().join(".lock")).unwrap();
+    lock.lock().unwrap();
+    let busy = Snapshot::read(&fx.store, fx.fx.home.path(), true).unwrap();
+    assert!(busy.busy.contains("synthetic"));
+    assert!(!busy.seen.contains_key("synthetic"));
+    assert_eq!(busy.deadline, Some(fx.store.now_ms() + 100));
+    drop(lock);
+    let after = Snapshot::read(&fx.store, fx.fx.home.path(), true).unwrap();
+    assert!(after.busy.is_empty());
+    assert_eq!(after.seen["synthetic"].revision, revision);
+}

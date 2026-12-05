@@ -34,7 +34,7 @@ struct Snapshot {
     events: broadcast::Sender<ChangeEvent>,
 }
 
-#[derive(Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 struct Fingerprint {
     revision: u64,
     jobs: Vec<(String, u64, Liveness)>,
@@ -44,6 +44,9 @@ struct Fingerprint {
 struct Scan {
     at_ms: u64,
     seen: BTreeMap<String, Fingerprint>,
+    /// Checkouts a producer held during this scan; they keep their previous view
+    /// until the bounded retry (HS2-AMF5B5).
+    busy: BTreeSet<String>,
     deadline: Option<u64>,
 }
 
@@ -58,37 +61,47 @@ impl Snapshot {
         let mut scan = Scan {
             at_ms: store.now_ms(),
             seen: BTreeMap::new(),
+            busy: BTreeSet::new(),
             deadline: None,
         };
         // A damaged journal cannot establish that an owner ended. The default
         // probe preserves unknown ownership and its existing grace (HS2-MY5648).
         let probe = JournalProbe::load(&ProcessJournal::at(home)).unwrap_or_default();
         for checkout in store.checkouts().map_err(io::Error::other)? {
-            let busy = maintain
-                && store
-                    .try_reconcile(&checkout, &probe)
+            // A maintaining scan reads under the producer's lock, so it never sees a
+            // Job saved before its revision bump. A busy checkout keeps its previous
+            // fingerprint and is read again shortly (HS2-AMF5B5).
+            let (revision, listing) = if maintain {
+                match store
+                    .try_observe(&checkout, &probe)
                     .map_err(io::Error::other)?
-                    .is_none();
-            if busy {
-                earlier(&mut scan.deadline, Some(store.now_ms().saturating_add(100)));
-            }
-            let revision = store.revision(&checkout).map_err(io::Error::other)?;
-            let listing = store.list(&checkout).map_err(io::Error::other)?;
+                {
+                    Some(observed) => observed,
+                    None => {
+                        earlier(&mut scan.deadline, Some(store.now_ms().saturating_add(100)));
+                        scan.busy.insert(checkout);
+                        continue;
+                    }
+                }
+            } else {
+                (
+                    store.revision(&checkout).map_err(io::Error::other)?,
+                    store.list(&checkout).map_err(io::Error::other)?,
+                )
+            };
             let jobs = listing
                 .jobs
                 .into_iter()
                 .map(|job| {
                     let liveness = job.liveness(scan.at_ms);
-                    if !busy {
-                        earlier(&mut scan.deadline, store.maintenance_deadline(&job, &probe));
-                        // The lease may expire while this scan reads files. Do
-                        // not skip the derived stalled transition (HS2-MY5648).
-                        if liveness == Liveness::Live {
-                            earlier(
-                                &mut scan.deadline,
-                                job.lease.as_ref().map(|lease| lease.expires_ms),
-                            );
-                        }
+                    earlier(&mut scan.deadline, store.maintenance_deadline(&job, &probe));
+                    // The lease may expire while this scan reads files. Do
+                    // not skip the derived stalled transition (HS2-MY5648).
+                    if liveness == Liveness::Live {
+                        earlier(
+                            &mut scan.deadline,
+                            job.lease.as_ref().map(|lease| lease.expires_ms),
+                        );
                     }
                     (job.id, job.revision, liveness)
                 })
@@ -122,6 +135,12 @@ impl Snapshot {
                 return;
             }
         };
+        let mut next = next;
+        for checkout in &next.busy {
+            if let Some(previous) = seen.get(checkout) {
+                next.seen.insert(checkout.clone(), previous.clone());
+            }
+        }
         let changed: BTreeSet<_> = seen
             .keys()
             .chain(next.seen.keys())
