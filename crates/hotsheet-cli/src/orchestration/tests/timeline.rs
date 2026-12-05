@@ -383,13 +383,16 @@ fn hs2_j89jc7_a_version_waits_for_the_next_change() {
         "target_id": id(1), "connection_id": m.target_connection(),
         "native_id": work.id.to_string(), "operation_id": "op-1", "worker_id": "worker-1",
     });
+    let race_started = std::time::Instant::now();
     let writer = std::thread::spawn(move || {
+        let writer_started_at = race_started.elapsed();
         std::thread::sleep(std::time::Duration::from_millis(200));
         let mut rng = Rng(900);
         let mut tx = Transaction {
             clock: &Clock,
             rng: &mut rng,
         };
+        let dispatch_started_at = race_started.elapsed();
         runtime
             .run_dispatch(
                 &owner,
@@ -398,16 +401,31 @@ fn hs2_j89jc7_a_version_waits_for_the_next_change() {
                 &mut tx,
             )
             .unwrap();
+        (
+            writer_started_at,
+            dispatch_started_at,
+            race_started.elapsed(),
+        )
     });
     let started = std::time::Instant::now();
+    let timeline_started_at = started.duration_since(race_started);
     let changed = m
         .runtime
         .orchestration_timeline(&m.owner.id, Some(&first.version), 15_000, &mut tx)
         .unwrap();
-    writer.join().unwrap();
+    let timeline_returned_at = race_started.elapsed();
+    let (writer_started_at, dispatch_started_at, dispatch_returned_at) = writer.join().unwrap();
+    let writer_joined_at = race_started.elapsed();
     assert_ne!(changed.version, first.version);
     assert_eq!(changed.phase, TimelinePhase::Paused);
-    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(10),
+        "HS2-J78D0E timeline wait and writer join took {elapsed:?}. Offsets from spawn were \
+         writer start {writer_started_at:?}, dispatch entry {dispatch_started_at:?}, \
+         dispatch return {dispatch_returned_at:?}, timeline entry {timeline_started_at:?}, \
+         timeline return {timeline_returned_at:?}, writer joined {writer_joined_at:?}."
+    );
     // A malformed version is refused by the router.
     assert!(
         m.runtime
