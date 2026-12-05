@@ -6888,6 +6888,9 @@ Repro evidence: see the HS2-BN9MMJ status note for quiet and four-loop churn run
   directory renamed over the path, renamed then created anew, parent moved away and back, parent
   removed and recreated with the store; then 20 rounds each of the store and its parent moved away
   and straight back without waiting (FSEvents' WatchRoot dropped about one in six of these);
+- HS2-E6642S verifies that a queued removal notification cannot confirm the replacement vnode.
+  The transition test waits for the callback to observe and hold the exact replacement before
+  renaming it, then verifies that the parent is registered while the root is absent.
 - a watch started before its directory and parent exist reports their creation, and a dropped watch
   reports nothing more;
 - `hs2_azfcb6_measure_records_routed_with_and_without_the_parent_stream` (ignored) counts the

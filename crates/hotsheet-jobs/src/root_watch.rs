@@ -30,6 +30,9 @@ use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+use crate::root_plan::Identity;
+
 /// The `EVFILT_USER` identifier that asks the watch thread to stop.
 const STOP: usize = 0;
 
@@ -265,12 +268,24 @@ fn reregister(
     }
 }
 
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+struct ReportedVnodes {
+    root: Option<Identity>,
+    held_root: Option<Identity>,
+    held_anchor: Option<Identity>,
+}
+
+#[cfg(test)]
+type ReportObserver = Box<dyn FnMut(ReportedVnodes) + Send>;
+
 /// The watch thread: register, wait, and report each change of the directory at `root`.
 fn run(
     kq: libc::c_int,
     root: &Path,
     handler: &mut (dyn FnMut() + Send),
     ready: std::sync::mpsc::Sender<()>,
+    #[cfg(test)] mut report: Option<ReportObserver>,
 ) {
     let mut last = identity(root);
     let Some((mut registration, mut moved)) = reregister(kq, root, None) else {
@@ -282,6 +297,17 @@ fn run(
         if moved || now != last {
             last = now;
             handler();
+            #[cfg(test)]
+            if let Some(report) = &mut report {
+                report(ReportedVnodes {
+                    root: now,
+                    held_root: registration.root.as_ref().map(|root| root.identity),
+                    held_anchor: registration
+                        .anchor
+                        .as_ref()
+                        .map(|(_, anchor)| anchor.identity),
+                });
+            }
         }
         let Some(events) = next_events(kq, true) else {
             return;
@@ -303,9 +329,19 @@ impl KqueueRootWatch {
     /// Watch `root`'s path and run `handler` whenever the directory there changed. The
     /// path need not exist; a directory created there later is reported. Returns once the
     /// first registration is in place.
-    pub(crate) fn start(
+    pub(crate) fn start(root: &Path, handler: Box<dyn FnMut() + Send>) -> std::io::Result<Self> {
+        Self::start_inner(
+            root,
+            handler,
+            #[cfg(test)]
+            None,
+        )
+    }
+
+    fn start_inner(
         root: &Path,
         mut handler: Box<dyn FnMut() + Send>,
+        #[cfg(test)] report: Option<ReportObserver>,
     ) -> std::io::Result<Self> {
         // SAFETY: plain system call; the descriptor is owned by the returned watch.
         let kq = unsafe { libc::kqueue() };
@@ -323,7 +359,16 @@ impl KqueueRootWatch {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("hotsheet-root-watch".into())
-            .spawn(move || run(kq, &root, &mut *handler, ready_tx));
+            .spawn(move || {
+                run(
+                    kq,
+                    &root,
+                    &mut *handler,
+                    ready_tx,
+                    #[cfg(test)]
+                    report,
+                );
+            });
         let thread = match spawned {
             Ok(thread) => thread,
             Err(error) => {
@@ -363,42 +408,68 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc::{self, Receiver};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     struct Watched {
         _watch: KqueueRootWatch,
-        calls: Receiver<()>,
+        reports: Receiver<ReportedVnodes>,
         count: Arc<AtomicUsize>,
     }
 
     fn watch(root: &Path) -> Watched {
-        let (sender, calls) = mpsc::channel();
+        let (sender, reports) = mpsc::channel();
         let count = Arc::new(AtomicUsize::new(0));
         let counted = count.clone();
-        let watch = KqueueRootWatch::start(
+        let watch = KqueueRootWatch::start_inner(
             root,
             Box::new(move || {
                 counted.fetch_add(1, Ordering::SeqCst);
-                let _ = sender.send(());
             }),
+            Some(Box::new(move |report| {
+                let _ = sender.send(report);
+            })),
         )
         .unwrap();
         Watched {
             _watch: watch,
-            calls,
+            reports,
             count,
         }
     }
 
     impl Watched {
-        /// Wait for the handler to run after `what`, then drop calls already queued.
         fn reports(&self, what: &str) {
-            assert!(
-                self.calls.recv_timeout(Duration::from_secs(10)).is_ok(),
-                "no notice after {what}"
-            );
-            while self.calls.try_recv().is_ok() {}
+            wait_for_report(&self.reports, what, |_| true);
         }
+
+        fn reports_registration(&self, what: &str, root: Option<Identity>, anchor: Identity) {
+            let expected = ReportedVnodes {
+                root,
+                held_root: root,
+                held_anchor: Some(anchor),
+            };
+            wait_for_report(&self.reports, what, |report| *report == expected);
+        }
+    }
+
+    fn wait_for_report(
+        reports: &Receiver<ReportedVnodes>,
+        what: &str,
+        mut matches: impl FnMut(&ReportedVnodes) -> bool,
+    ) {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let remaining = until
+                .checked_duration_since(Instant::now())
+                .unwrap_or_else(|| panic!("no notice after {what} within 10 seconds"));
+            let report = reports
+                .recv_timeout(remaining)
+                .unwrap_or_else(|error| panic!("no notice after {what}: {error}"));
+            if matches(&report) {
+                break;
+            }
+        }
+        while reports.try_recv().is_ok() {}
     }
 
     fn layout() -> (tempfile::TempDir, PathBuf, PathBuf) {
@@ -409,6 +480,61 @@ mod tests {
         let store = parent.join("store.hs2");
         fs::create_dir_all(store.join("tickets")).unwrap();
         (temp, parent, store)
+    }
+
+    #[test]
+    fn hs2_e6642s_an_earlier_removal_cannot_confirm_the_replacement_vnode() {
+        let (_temp, parent, store) = layout();
+        let replacement = parent.join("replacement");
+        fs::create_dir(&replacement).unwrap();
+        let replacement_identity = identity(&replacement).unwrap();
+        assert_ne!(identity(&store), Some(replacement_identity));
+        let anchor = identity(&parent).unwrap();
+        let (ack_tx, acks) = mpsc::channel();
+        let (report_tx, reports) = mpsc::channel();
+        let (queued_tx, removal_queued) = mpsc::channel();
+        let _watch = KqueueRootWatch::start_inner(
+            &store,
+            Box::new(move || ack_tx.send(()).unwrap()),
+            Some(Box::new(move |report| {
+                let root_absent = report.root.is_none();
+                report_tx.send(report).unwrap();
+                if root_absent {
+                    queued_tx.send(()).unwrap();
+                }
+            })),
+        )
+        .unwrap();
+        let absent = ReportedVnodes {
+            root: None,
+            held_root: None,
+            held_anchor: Some(anchor),
+        };
+        let registered_replacement = ReportedVnodes {
+            root: Some(replacement_identity),
+            held_root: Some(replacement_identity),
+            held_anchor: Some(anchor),
+        };
+        let deadline = Duration::from_secs(10);
+
+        fs::remove_dir_all(&store).unwrap();
+        removal_queued.recv_timeout(deadline).unwrap();
+        fs::rename(&replacement, &store).unwrap();
+
+        // Both notifications for the removal were queued before the replacement.
+        // A bare acknowledgement accepts the old event. The matching wait skips it.
+        acks.recv_timeout(deadline).unwrap();
+        let mut ignored_removal = false;
+        wait_for_report(&reports, "the replacement was registered", |report| {
+            ignored_removal |= *report == absent;
+            *report == registered_replacement
+        });
+        assert!(ignored_removal);
+
+        fs::rename(&store, parent.join("store-renamed")).unwrap();
+        wait_for_report(&reports, "the replacement was renamed", |report| {
+            *report == absent
+        });
     }
 
     /// HS2-AZFCB6: thousands of writes in a sibling directory, entries created and removed
@@ -455,18 +581,21 @@ mod tests {
         fs::create_dir_all(store.join("tickets")).unwrap();
         watched.reports("recreated");
 
-        // Replaced in one step: another directory renamed over the path.
+        // The removal can publish before the replacement is registered (HS2-E6642S).
         let replacement = parent.join("replacement");
         fs::create_dir_all(replacement.join("tickets")).unwrap();
+        let replacement_identity = identity(&replacement).unwrap();
+        let anchor = identity(&parent).unwrap();
         fs::remove_dir_all(&store).unwrap();
         fs::rename(&replacement, &store).unwrap();
-        watched.reports("replaced");
+        watched.reports_registration("replaced", Some(replacement_identity), anchor);
 
         // Renamed (same directory, new name), then a new one created at the path.
         fs::rename(&store, parent.join("store-renamed")).unwrap();
-        watched.reports("renamed");
+        watched.reports_registration("renamed", None, anchor);
         fs::create_dir(&store).unwrap();
-        watched.reports("created after the rename");
+        let recreated_identity = identity(&store).unwrap();
+        watched.reports_registration("created after the rename", Some(recreated_identity), anchor);
 
         // The parent moved away and back, then removed and recreated.
         let moved_parent = temp.path().join("projects-moved");
@@ -502,10 +631,13 @@ mod tests {
         fs::create_dir(base.join("later")).unwrap();
         fs::create_dir(&store).unwrap();
         watched.reports("created with its parent");
-        let Watched { _watch, calls, .. } = watched;
+        let Watched {
+            _watch, reports, ..
+        } = watched;
         drop(_watch);
+        while reports.try_recv().is_ok() {}
         fs::remove_dir(&store).unwrap();
-        assert!(calls.recv_timeout(Duration::from_millis(300)).is_err());
+        assert_eq!(reports.try_recv(), Err(mpsc::TryRecvError::Disconnected));
     }
 
     /// This process's CPU time so far (user and system).
