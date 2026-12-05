@@ -33,6 +33,12 @@ export declare function acquireBrowserSlot(options: {
   now?: () => number;
 }): Promise<BrowserSlot>;
 
+export declare function withStandaloneBrowser<Browser extends { close: () => Promise<void> }, Result>(
+  engine: { name: () => string; launch: () => Promise<Browser> },
+  use: (browser: Browser) => Result | Promise<Result>,
+  options?: { env?: Env; acquire?: typeof acquireBrowserSlot },
+): Promise<Result>;
+
 export declare function releaseBrowserSlotSync(token: string, env?: Env, spawnSync?: unknown): void;
 export declare function browserSlotPoolAvailable(env?: Env, spawnSync?: unknown): boolean;
 

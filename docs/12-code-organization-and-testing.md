@@ -1413,6 +1413,9 @@ by every project and worktree on the machine (`clients/web/scripts/browser-slots
   slot wait extends the active test's timeout by the time waited.
   `scripts/browser-slots.test.mjs` checks fixture use and rejects a direct launch
   in any spec that imports `webkit`.
+- The standalone `npm run desktop:storage:test` command starts Chromium, then WebKit outside the
+  Playwright runner. Its smoke uses the same slot pool for its own WebKit browser, holding the claim
+  through close and releasing it on launch or teardown failure (HS2-Q69PC8).
 - `--browser webkit|all` starts one WebKit per worker, so the runner holds one slot per worker
   before any worker starts. It waits for the first, takes any others that are free, and runs that
   many workers. The runner refuses an explicit request above its acquired slots. It resolves

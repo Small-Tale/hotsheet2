@@ -13,6 +13,7 @@ import {
   slotNames,
   slotPolicy,
   SLOTS_HELD_ENV,
+  withStandaloneBrowser,
 } from './browser-slots.mjs';
 import { webkitRepeatGuard } from './playwright-webkit-guard.mjs';
 
@@ -352,6 +353,72 @@ describe('WebKit guard with the slot pool (HS2-M6TZB5)', () => {
     expect(
       webkitRepeatGuard({ argv, env: { HOTSHEET_BROWSER_SLOTS: 'off' }, specs, pool: () => true }).refuse,
     ).toContain('Refusing');
+  });
+});
+
+describe('standalone desktop storage smoke (HS2-Q69PC8)', () => {
+  it('uses the guarded browser lifetime from the supported package command', () => {
+    const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    const smoke = readFileSync(new URL('./desktop-storage-smoke.mjs', import.meta.url), 'utf8');
+    expect(manifest.scripts['desktop:storage:test']).toMatch(/&& node scripts\/desktop-storage-smoke\.mjs$/);
+    expect(smoke).toContain("import { withStandaloneBrowser } from './browser-slots.mjs';");
+    expect(smoke).toMatch(/for \(const engine of \[chromium, webkit\]\) \{\s*await withStandaloneBrowser\(engine,/);
+    expect(smoke).not.toMatch(/\b\w+\.launch\(/);
+  });
+
+  it.each([
+    ['success', null, ['acquire', 'launch', 'use', 'close', 'release']],
+    ['launch failure', 'launch', ['acquire', 'launch', 'release']],
+    ['smoke failure', 'use', ['acquire', 'launch', 'use', 'close', 'release']],
+    ['close failure', 'close', ['acquire', 'launch', 'use', 'close', 'release']],
+  ])('releases the WebKit claim after %s', async (_scenario, failure, expected) => {
+    const calls = [];
+    const error = new Error(`synthetic ${failure} failure`);
+    const run = (step) => {
+      calls.push(step);
+      if (step === failure) throw error;
+    };
+    const browser = { close: async () => run('close') };
+    const launch = async () => {
+      run('launch');
+      return browser;
+    };
+    const env = { [SLOTS_HELD_ENV]: 'webkit' };
+    const acquire = vi.fn(async () => {
+      run('acquire');
+      return { release: async () => run('release') };
+    });
+    const result = withStandaloneBrowser({ name: () => 'webkit', launch }, () => run('use'), { env, acquire });
+    if (failure) await expect(result).rejects.toBe(error);
+    else await expect(result).resolves.toBeUndefined();
+    expect(calls).toEqual(expected);
+    expect(acquire).toHaveBeenCalledOnce();
+    expect(acquire).toHaveBeenCalledWith({
+      engine: 'webkit',
+      env: { [SLOTS_HELD_ENV]: undefined },
+      purpose: 'playwright-standalone',
+    });
+    expect(env[SLOTS_HELD_ENV]).toBe('webkit');
+  });
+
+  it('stops before WebKit launch when admission fails', async () => {
+    const error = new Error('synthetic admission failure');
+    const acquire = vi.fn().mockRejectedValue(error);
+    const launch = vi.fn();
+    await expect(withStandaloneBrowser({ name: () => 'webkit', launch }, vi.fn(), { acquire })).rejects.toBe(error);
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it('leaves Chromium unslotted and still closes it', async () => {
+    const browser = { close: vi.fn(async () => {}) };
+    const acquire = vi.fn();
+    const use = vi.fn(() => 'checked');
+    await expect(
+      withStandaloneBrowser({ name: () => 'chromium', launch: async () => browser }, use, { acquire }),
+    ).resolves.toBe('checked');
+    expect(use).toHaveBeenCalledWith(browser);
+    expect(browser.close).toHaveBeenCalledOnce();
+    expect(acquire).not.toHaveBeenCalled();
   });
 });
 

@@ -10,6 +10,8 @@ import { getRequestListener } from '@hono/node-server';
 import { chromium, webkit } from '@playwright/test';
 import { Hono } from 'hono';
 
+import { withStandaloneBrowser } from './browser-slots.mjs';
+
 const { createLocalHostApp } = await import(pathToFileURL(resolve('dist-host/local-host.js')).href);
 const storage = await mkdtemp(resolve(tmpdir(), 'hs2-desktop-persistence-'));
 const servers = [];
@@ -33,8 +35,7 @@ try {
     second = await host();
   assert.notEqual(first, second);
   for (const engine of [chromium, webkit]) {
-    const browser = await engine.launch();
-    try {
+    await withStandaloneBrowser(engine, async (browser) => {
       const context = await browser.newContext();
       await context.addInitScript(() => {
         window.__HOTSHEET_DESKTOP_STORAGE__ = true;
@@ -112,9 +113,7 @@ try {
       await context.close();
       console.log(`${engine.name()}: production bootstrap restored preferences/projects across ports and reload`);
       console.log(`${engine.name()}: production bridge restored draft attachment bytes across ports and removed them`);
-    } finally {
-      await browser.close();
-    }
+    });
   }
 } finally {
   await Promise.all(

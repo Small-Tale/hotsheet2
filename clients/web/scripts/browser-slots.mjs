@@ -276,6 +276,38 @@ export async function acquireBrowserSlot({
  */
 
 /**
+ * Run a direct Playwright browser outside the test runner (HS2-Q69PC8).
+ * Standalone WebKit takes its own slot even if launched by a runner that holds slots for its workers.
+ *
+ * @template {{ close: () => Promise<void> }} Browser
+ * @template Result
+ * @param {{ name: () => string, launch: () => Promise<Browser> }} engine
+ * @param {(browser: Browser) => Result | Promise<Result>} use
+ * @param {{ env?: Record<string, string | undefined>, acquire?: typeof acquireBrowserSlot }} [options]
+ * @returns {Promise<Result>}
+ */
+export async function withStandaloneBrowser(engine, use, { env = process.env, acquire = acquireBrowserSlot } = {}) {
+  const slot =
+    engine.name() === 'webkit'
+      ? await acquire({
+          engine: 'webkit',
+          env: { ...env, [SLOTS_HELD_ENV]: undefined },
+          purpose: 'playwright-standalone',
+        })
+      : null;
+  try {
+    const browser = await engine.launch();
+    try {
+      return await use(browser);
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await slot?.release();
+  }
+}
+
+/**
  * The effective explicit worker count, or null when Playwright supplies its default.
  *
  * @param {string[]} args

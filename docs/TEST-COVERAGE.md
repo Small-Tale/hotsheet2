@@ -1374,7 +1374,9 @@ validation (including multibyte JSON), private atomic files, stale close-time
 revision rejection, later pagehide writes, per-key failure isolation, and independent/concurrent bridges in
 `clients/web/src/desktop-storage.test.ts` and `desktop-storage-bridge.test.ts`.
 `clients/web/scripts/desktop-storage-smoke.mjs` runs the rebuilt production frontend
-and bridge in Chromium/WebKit across different ports and reloads; signed native
+and bridge in Chromium/WebKit across different ports and reloads. HS2-Q69PC8 adds
+synthetic checks in `clients/web/scripts/browser-slots.test.mjs` for the package command’s
+standalone WebKit admission and release on launch or teardown failure. Signed native
 window relaunch remains manual. HS2-E0H7S0 adds large controlled-close queue draining,
 capture failure, ordinary preference progress, repeated requests, cancellation/retry and
 stale frontend completion coverage in `desktop-storage.test.ts` and `desktop-close.test.ts`.
