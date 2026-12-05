@@ -1101,7 +1101,7 @@ test('a zoomed Workspace Grid terminal keeps 80x24 sizing across zoom, unzoom, z
   await unzoom();
 });
 
-test('renders dedicated terminal glyphs at 80xM through DOM on Mobile Safari (HS2-3ZBQDG, HS2-S708S3)', async ({
+test('renders dedicated terminal glyphs at 80xM through DOM on Mobile Safari (HS2-3ZBQDG, HS2-S708S3, HS2-MH44VW)', async ({
   browser,
   browserName,
 }) => {
@@ -1134,6 +1134,17 @@ test('renders dedicated terminal glyphs at 80xM through DOM on Mobile Safari (HS
   await expect
     .poll(async () => Number((await dedicated.getAttribute('data-grid-size'))!.split('x')[1]))
     .toBeGreaterThan(24);
+  // A mobile reflow can publish its grid before the fitting frame publishes scale (HS2-MH44VW).
+  await expect
+    .poll(() =>
+      dedicated.evaluate((element) => {
+        const { geometryReady, gridSize, physicalScale } = element.dataset;
+        const [columns, rows] = (gridSize ?? '').split('x').map(Number);
+        const scale = Number(physicalScale);
+        return geometryReady === 'true' && columns === 80 && rows > 24 && scale > 0 && scale < 1;
+      }),
+    )
+    .toBe(true);
   const scale = Number(await dedicated.getAttribute('data-physical-scale'));
   expect(scale).toBeGreaterThan(0);
   expect(scale).toBeLessThan(1);
