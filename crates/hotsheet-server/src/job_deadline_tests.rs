@@ -352,9 +352,33 @@ async fn hs2_amf5b5_a_scan_never_fingerprints_a_checkout_a_producer_is_writing()
     let busy = Snapshot::read(&fx.store, fx.fx.home.path(), true).unwrap();
     assert!(busy.busy.contains("synthetic"));
     assert!(!busy.seen.contains_key("synthetic"));
-    assert_eq!(busy.deadline, Some(fx.store.now_ms() + 100));
+    // The re-read is a real-time retry in the deadline loop, not a store-clock deadline.
+    assert_eq!(busy.deadline, None);
     drop(lock);
     let after = Snapshot::read(&fx.store, fx.fx.home.path(), true).unwrap();
     assert!(after.busy.is_empty());
     assert_eq!(after.seen["synthetic"].revision, revision);
+}
+
+#[tokio::test]
+async fn hs2_amf5b5_a_busy_scan_is_read_again_while_the_store_clock_stands_still() {
+    let fx = Controlled::new().await;
+    let mut events = fx.fx.events.subscribe();
+    // The Job is written, but the watcher hears of it only while the producer still
+    // holds the checkout lock.
+    fx.running(ProducerFamily::Reported, None);
+    let lock =
+        std::fs::File::open(fx.store.checkout_dir("synthetic").unwrap().join(".lock")).unwrap();
+    lock.lock().unwrap();
+    fx.changed();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), events.recv())
+            .await
+            .is_err(),
+        "a busy checkout is not fingerprinted"
+    );
+    drop(lock);
+    // The manual clock never moves, yet the retry reads it once the lock is free.
+    changed(&mut events).await;
+    assert_eq!(fx.store.now_ms(), 1_000);
 }

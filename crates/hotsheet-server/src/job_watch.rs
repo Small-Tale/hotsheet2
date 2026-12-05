@@ -22,6 +22,9 @@ pub(crate) const CHANGE_KIND: &str = "jobs_changed";
 #[path = "job_watch_tests.rs"]
 mod tests;
 
+/// How long a scan waits before re-reading a checkout whose producer held its lock.
+const BUSY_RETRY: Duration = Duration::from_millis(100);
+
 struct Snapshot {
     home: PathBuf,
     store: JobStore,
@@ -29,6 +32,9 @@ struct Snapshot {
     alive: AtomicBool,
     observed_ms: AtomicU64,
     deadline: Mutex<Option<u64>>,
+    /// A checkout was busy at the last scan: re-read it after [`BUSY_RETRY`] of real
+    /// time, whatever the store clock says (HS2-AMF5B5).
+    retry_busy: AtomicBool,
     wake: Condvar,
     log: Arc<Mutex<EventLog>>,
     events: broadcast::Sender<ChangeEvent>,
@@ -78,7 +84,6 @@ impl Snapshot {
                 {
                     Some(observed) => observed,
                     None => {
-                        earlier(&mut scan.deadline, Some(store.now_ms().saturating_add(100)));
                         scan.busy.insert(checkout);
                         continue;
                     }
@@ -149,6 +154,8 @@ impl Snapshot {
             .collect();
         *seen = next.seen;
         self.observed_ms.store(next.at_ms, Ordering::Release);
+        self.retry_busy
+            .store(!next.busy.is_empty(), Ordering::Release);
         self.schedule(next.deadline);
         for checkout in changed {
             emit_change(
@@ -193,6 +200,20 @@ impl Snapshot {
                     drop(deadline);
                     self.reconcile();
                     deadline = self.deadline.lock_or_recover();
+                }
+                // Lock contention is a real-time wait: a store clock that does not move
+                // (a manual test clock) must not hold back the re-read (HS2-AMF5B5).
+                _ if self.retry_busy.load(Ordering::Acquire) => {
+                    deadline = self
+                        .wake
+                        .wait_timeout(deadline, BUSY_RETRY)
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .0;
+                    if self.retry_busy.load(Ordering::Acquire) {
+                        drop(deadline);
+                        self.reconcile();
+                        deadline = self.deadline.lock_or_recover();
+                    }
                 }
                 Some(at) => {
                     // Only re-read the clock on this cap, not files or the
@@ -300,6 +321,7 @@ impl JobWatch {
             seen: Mutex::new(baseline.seen),
             observed_ms: AtomicU64::new(baseline.at_ms),
             deadline: Mutex::new(baseline.deadline),
+            retry_busy: AtomicBool::new(false),
             wake: Condvar::new(),
             store,
             alive: AtomicBool::new(true),
