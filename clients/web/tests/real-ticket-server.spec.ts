@@ -1,3 +1,6 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
 import { expect, test } from '@playwright/test';
 
 import { openUpstreamSocket, realTicketServer } from './real-ticket-server';
@@ -51,3 +54,29 @@ test('HS2-N8FTCK closes routed WebSocket upstreams on stop and refuses a reconne
     await server.stop(page);
   }
 });
+
+test('HS2-A15HW5 stops the Job monitor the server started before removing the fixture home', async () => {
+  const server = await realTicketServer();
+  let pid: number | undefined;
+  try {
+    const { stdout } = await promisify(execFile)(server.cli, ['job', 'watch', 'start'], {
+      cwd: server.root,
+      env: server.env,
+    });
+    pid = (JSON.parse(stdout) as { monitor: { pid: number } }).monitor.pid;
+    expect(alive(pid)).toBe(true);
+  } finally {
+    await server.stop();
+  }
+  // The fixture stops the monitor and waits for it to give up its slot, so it has exited.
+  await expect.poll(() => alive(pid), { timeout: 10_000 }).toBe(false);
+});
+
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -854,6 +854,12 @@ dies for any reason, even SIGKILL, the kernel closes that pipe. A blocking reade
 thread sees EOF and begins the same bounded stop described above. No polling is
 involved.
 
+A Job monitor the server started on demand (HS2-DVJTQN) is a detached process, so it
+outlives the server. The browser fixture's `stop()` therefore runs `hotsheet-cli job watch
+stop` against the fixture home after the server exits and before it removes the home
+(HS2-A15HW5). An owner killed before `stop()` still leaves its monitor running
+(HS2-J8ZVCY).
+
 The flag is safe even when the dead owner also held the server's stdout and stderr:
 shutdown diagnostics never panic on a broken pipe, and the reader begins stopping
 before it logs anything.

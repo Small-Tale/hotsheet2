@@ -235,6 +235,12 @@ export async function realTicketServer(
         clearTimeout(forced);
       }
     });
+    // HS2-A15HW5: the server starts a Job monitor on demand (HS2-DVJTQN) as a detached process that
+    // outlives it. Stop it after the server, which could otherwise start another, and before the home goes.
+    if (existsSync(resolve(directory, 'home', 'jobs')))
+      await attempt(() =>
+        execute(cli, ['job', 'watch', 'stop'], { cwd: root, env, timeout: 30_000 }).then(() => undefined),
+      );
     await attempt(() => rm(directory, fixtureCleanup));
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) throw new AggregateError(errors, 'Real ticket server fixture cleanup failed.');
