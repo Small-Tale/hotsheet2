@@ -183,8 +183,10 @@ project removes that System column.
 Each System column uses the shared Job summary and capability actions, one
 vertical scroller and the existing responsive column track. Jobs remain outside
 ticket listboxes and appear even when there are no workers. Loading, failed reads
-and empty Job snapshots remain distinct. Existing native streams refresh all
-mounted resources; this adds no discovery or polling.
+and empty Job snapshots remain distinct. While System columns are visible, the
+Workers status region still reports loading, unknown availability or a confirmed
+zero-worker count independently of Job data (HS2-79N4BC). Existing native streams
+refresh all mounted resources; this adds no discovery or polling.
 
 ## 33.6 Implementation boundaries
 

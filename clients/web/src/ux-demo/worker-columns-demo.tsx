@@ -113,9 +113,11 @@ const DEMO_COVERAGE_GAPS: NonNullable<WorkerView['coverage_gaps']> = [
 export function DemoWorkerColumns({
   layout = 'grid',
   coverage = 'complete',
+  showWorkers = true,
 }: {
   layout?: 'grid' | 'paged';
   coverage?: 'complete' | 'gaps';
+  showWorkers?: boolean;
 }) {
   const originals = collectionTickets.value.slice(0, 4),
     rows = originals.map(demoTicket);
@@ -194,7 +196,7 @@ export function DemoWorkerColumns({
             ]
           : []
       }
-      views={[view]}
+      views={showWorkers ? [view] : [{ ...view, workers: [] }]}
       details={details}
       ticketRow={(row) => originals.find((item) => item.slug === row.slug)!}
       loading={false}

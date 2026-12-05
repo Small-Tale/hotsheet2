@@ -2283,7 +2283,9 @@ ticket and an equal native id on another connection: neither inherits the Job.
 ## Workers System Jobs (HS2-3Y8HQF)
 
 Mount local and remote synthetic projects and open Workers. Confirm one named
-System column per host, including when no workers exist. Two checkouts on one host
+System column per host alongside the confirmed zero-worker message when no workers
+exist. Delayed or incomplete worker coverage shows loading or unknown beside the
+same System columns (HS2-79N4BC). Two checkouts on one host
 share a column with project-name sections. Expand identically named Jobs on two
 hosts; progress, output and cancellation/dismissal must affect only the chosen
 host. Confirm loading/error/empty states, closing and reopening projects, and

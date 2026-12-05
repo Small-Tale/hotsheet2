@@ -125,6 +125,9 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
     await expect(local).toContainText('Synthetic system checks');
     await expect(remote).toContainText('Synthetic system checks');
     await expect(page.locator('[data-worker-column]')).toHaveCount(0);
+    const workerColumns = page.getByRole('group', { name: 'Project Workers', exact: true });
+    const workerStatus = workerColumns.locator('.worker-columns__zero');
+    await expect(workerStatus).toHaveText('No workers are registered for this project.');
     await expect(page.locator('[data-worker-coverage-problems]')).toHaveCount(0);
     await expect(page.locator('.app-toast')).toHaveCount(0);
     expect(
@@ -162,10 +165,17 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
     await expect(remote).toContainText('90%');
     await expect(remote).toContainText('Synthetic remote output');
 
-    for (const width of [1440, 900, 390, 1440]) {
+    await page.mouse.move(2, 2);
+    for (const [label, width] of [
+      ['wide', 1440],
+      ['medium', 900],
+      ['narrow', 390],
+      ['wide-again', 1440],
+    ] as const) {
       await page.setViewportSize({ width, height: 1000 });
       await remote.scrollIntoViewIfNeeded();
       await expect(remote.getByRole('button', { name: 'Cancel Synthetic system checks', exact: true })).toBeVisible();
+      await expect(workerStatus).toBeInViewport({ ratio: 1 });
       await expect
         .poll(() =>
           page.evaluate(
@@ -179,11 +189,14 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
           ),
         )
         .toBe(0);
-      await page.screenshot({ path: testInfo.outputPath(`system-jobs-${width}.png`) });
+      await workerColumns.screenshot({
+        path: testInfo.outputPath(`system-jobs-${label}-${width}.png`),
+        animations: 'disabled',
+      });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.screenshot({ path: testInfo.outputPath('system-jobs-dark.png') });
+    await workerColumns.screenshot({ path: testInfo.outputPath('system-jobs-dark.png'), animations: 'disabled' });
     await remote.getByRole('button', { name: 'Cancel Synthetic system checks', exact: true }).click();
     await expect(remote).toContainText('Cancelled');
     await expect(local).toContainText('Running');

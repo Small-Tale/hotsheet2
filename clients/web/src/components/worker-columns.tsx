@@ -207,7 +207,8 @@ export function WorkerColumns({
     cadenceViews = currentViews.filter((view) => view.cadence),
     // HS2-N8H97X: work built ahead of a prerequisite's CI, on the shared TicketRow orchestration line.
     provisional = provisionalLines(currentViews.map((view) => view.speculation));
-  const zeroWorkers = (
+  const hasColumns = workers.length > 0 || systems.length > 0;
+  const workerStatus = workers.length === 0 && (
     <div class="worker-columns__zero" role="status">
       {loading
         ? 'Loading workers…'
@@ -226,7 +227,7 @@ export function WorkerColumns({
       role="group"
       aria-label="Project Workers"
     >
-      {(coverageIncomplete || cadenceViews.length > 0) && (
+      {(coverageIncomplete || cadenceViews.length > 0 || (hasColumns && workerStatus)) && (
         <div class="worker-columns__status">
           {coverageIncomplete && <WorkerCoverageSummary coverage={coverage} />}
           {cadenceViews.map((view) => {
@@ -264,10 +265,16 @@ export function WorkerColumns({
               </div>
             );
           })}
+          {hasColumns && workerStatus}
         </div>
       )}
-      {workers.length > 0 || systems.length > 0 ? (
-        <ColumnTrack layout={layout === 'grid' ? 'scroll' : 'paged'} minColumnWidth={px(250)} peek={px(24)}>
+      {hasColumns ? (
+        <ColumnTrack
+          layout={layout === 'grid' ? 'scroll' : 'paged'}
+          minColumnWidth={px(250)}
+          peek={px(24)}
+          rootAttributes={{ 'data-key': 'workers:column-track' }}
+        >
           {systems.map((system) => (
             <List
               fill
@@ -390,15 +397,9 @@ export function WorkerColumns({
               </section>
             );
           })}
-          {workers.length === 0 && (
-            // The System columns always show for an open project (HS2-3Y8HQF); the worker state follows them.
-            <section class="worker-columns__column" data-key="worker-column:none" aria-label="Workers Column">
-              {zeroWorkers}
-            </section>
-          )}
         </ColumnTrack>
       ) : (
-        zeroWorkers
+        workerStatus
       )}
     </section>
   );

@@ -19,6 +19,12 @@ export function WorkerColumnsCatalogDemo() {
       >
         <DemoWorkerColumns coverage="gaps" />
       </CatalogExample>
+      <CatalogExample
+        label="System Columns Without Workers"
+        viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns showWorkers={false} />
+      </CatalogExample>
     </>
   );
 }

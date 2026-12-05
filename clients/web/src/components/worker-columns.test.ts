@@ -289,6 +289,45 @@ describe('HS2-E9SR7R Workers composition', () => {
     expect(unavailable).toContain('Worker availability is unknown');
   });
 
+  it('HS2-79N4BC keeps worker feedback and System columns visible together', () => {
+    const base = {
+      views: [],
+      details: {},
+      ticketRow: row,
+      sourceErrors: [],
+      sources: [],
+      layout: 'paged' as const,
+      systems: [
+        {
+          id: 'local',
+          label: 'This Computer',
+          projects: [{ projectId: 'demo', name: 'Synthetic project', state: { loading: false, details: {} }, now: 0 }],
+        },
+      ],
+    };
+    const pending = String(WorkerColumns({ ...base, loading: true }));
+    const empty = String(WorkerColumns({ ...base, loading: false }));
+    const unknown = String(
+      WorkerColumns({
+        ...base,
+        loading: false,
+        sources: [{ connectionId: 'jira-eng', name: 'Jira ENG', provider: 'jira' }],
+      }),
+    );
+    for (const [markup, message] of [
+      [pending, 'Loading workers…'],
+      [empty, 'No workers are registered for this project.'],
+      [unknown, 'Worker availability is unknown.'],
+    ]) {
+      expect(markup).toContain('data-system-column="local"');
+      expect(markup).toContain('class="worker-columns__zero" role="status"');
+      expect(markup).toContain(message);
+    }
+    const withWorkers = String(WorkerColumns({ ...base, views: [view], loading: false }));
+    expect(withWorkers).toContain('data-system-column="local"');
+    expect(withWorkers).not.toContain('worker-columns__zero');
+  });
+
   describe('HS2-7WE7CQ source coverage', () => {
     const render = (props: Partial<Parameters<typeof WorkerColumns>[0]>) =>
       String(
