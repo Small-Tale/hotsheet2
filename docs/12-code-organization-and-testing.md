@@ -1951,7 +1951,11 @@ the server. A closed target's unroute error counts as disposed. Unexpected error
 after the remaining routes, sockets, owned process, and private directory have been handled
 (HS2-65YBWK). The first `HS2-QY232J` case in `src/eslint-policy.test.ts` rejects a bare
 `await server.stop()` in a proxying spec unless the routes are already removed or the
-page's context or browser is already closed.
+page's context or browser is already closed. Never remove those routes with
+`unrouteAll({ behavior: 'wait' })`: when the page cancels a poll its handler is still proxying,
+`route.fulfill` and `route.abort` are both refused as already handled, Playwright never settles
+that invocation, and teardown waits until the test times out. The `hs2_4gr8vh` case in
+`src/playwright-config.test.ts` rejects it (HS2-4GR8VH).
 Playwright cannot remove a `routeWebSocket` route (`unrouteAll` clears only HTTP routes), so
 a page that reconnects after `stop()` still reaches the test's WebSocket handler. A handler
 that proxies to a real server opens its upstream with `openUpstreamSocket(route, target)`

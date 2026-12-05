@@ -75,8 +75,9 @@ test('HS2-N3QBVG Features shows saved choices on open, after a reload, and after
     await expect(again.getByRole('switch', { name: 'Drive with AI' })).toBeChecked();
     await expect(again.locator('[data-feature-row="ai-chat"] input[role="switch"]')).toBeChecked();
   } finally {
-    await page.unrouteAll({ behavior: 'wait' });
-    await server.stop();
+    // Stop proxying without waiting on route invocations: a poll the page cancels mid-proxy
+    // leaves one Playwright never settles (HS2-4GR8VH).
+    await server.stop(page);
   }
 });
 
@@ -136,8 +137,9 @@ test('HS2-76HTJ0 Features toasts saves and keeps a refused switch at its confirm
     await expect(toast).toHaveText('Feature defaults restored.');
     await expect(drive).not.toBeChecked();
   } finally {
-    await page.unrouteAll({ behavior: 'wait' });
-    await server.stop();
+    // Stop proxying without waiting on route invocations: a poll the page cancels mid-proxy
+    // leaves one Playwright never settles (HS2-4GR8VH).
+    await server.stop(page);
   }
 });
 

@@ -149,6 +149,19 @@ function uncommentedActionCaps(source: string, budget: number): number[] {
   return offenders;
 }
 
+describe('proxying specs stop without waiting on route invocations (HS2-4GR8VH)', () => {
+  it('hs2_4gr8vh_no_unroute_all_wait in tests/', () => {
+    // A request the page cancels while its handler proxies it leaves `route.fulfill` and
+    // `route.abort` both refused as already handled, and Playwright never settles that invocation,
+    // so `unrouteAll({ behavior: 'wait' })` holds teardown until the test times out.
+    const tests = new URL('../tests/', import.meta.url);
+    const offenders = readdirSync(tests)
+      .filter((name) => name.endsWith('.ts'))
+      .filter((name) => /unrouteAll\(\s*\{\s*behavior:\s*'wait'/u.test(readFileSync(new URL(name, tests), 'utf8')));
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('Playwright action caps stay within the test budget (HS2-4DCFMG)', () => {
   it('hs2_4dcfmg_no_uncommented_sub_budget_action_caps in tests/', () => {
     const tests = new URL('../tests/', import.meta.url),
