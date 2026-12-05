@@ -43,7 +43,7 @@ import { bestEffortProfile, profileFromTags } from './gate-ticket-profile.mjs';
 import { BROWSER_RANK } from './gate-browser-budget.mjs';
 import { staticCheckStage } from './gate-budget.mjs';
 import { cargoGateOutputs } from './gate-cargo-output.mjs';
-import { recordCompletedGate } from './gate-timings.mjs';
+import { playwrightWholeFileKey, recordCompletedGate } from './gate-timings.mjs';
 import {
   changedLines,
   parentModuleFiles,
@@ -2660,7 +2660,7 @@ test('HS2-JRCAGB a timing update changes the next plan without discarding an in-
     command: contract,
     status: 0,
     ms,
-    files: [{ key: 'playwright:contracts.spec.ts', ms }],
+    files: [{ key: playwrightWholeFileKey('contracts.spec.ts'), ms }],
   });
   recordCompletedGate(path, [observation(5_000)]);
 
@@ -2701,7 +2701,7 @@ test('HS2-PTDKWV a passing receipt stays verifiable after timing-only reselectio
     command: contract,
     status: 0,
     ms,
-    files: [{ key: 'playwright:contracts.spec.ts', ms }],
+    files: [{ key: playwrightWholeFileKey('contracts.spec.ts'), ms }],
   });
   recordCompletedGate(timings, [observation(5_000)]);
   const plan = () => prepare(f.repo, undefined, false, f.options.versions, { profile });
@@ -2937,9 +2937,9 @@ test('HS2-FXY4M2 CI First caps browser files after the floor and names the defer
       version: 1,
       stages: {},
       files: {
-        'playwright:contracts.spec.ts': [{ ms: 30_000, host: 'local' }],
-        'playwright:shell-composition.spec.ts': [{ ms: 30_000, host: 'local' }],
-        'playwright:terminal-feedback.spec.ts': [{ ms: 200_000, host: 'local' }],
+        [playwrightWholeFileKey('contracts.spec.ts')]: [{ ms: 30_000, host: 'local' }],
+        [playwrightWholeFileKey('shell-composition.spec.ts')]: [{ ms: 30_000, host: 'local' }],
+        [playwrightWholeFileKey('terminal-feedback.spec.ts')]: [{ ms: 200_000, host: 'local' }],
       },
       imports: {},
       attempts: [],

@@ -413,7 +413,8 @@ alternative. Each unit gets a relevance rank:
    their runnable titles (HS2-3R7DK6). Shared fixture edits, deleted cases without a
    corresponding rename, and changes that cannot be attributed select the whole file.
    When source changes independently select the whole provider spec, changed cases still
-   run in the floor and the whole spec keeps its exercised-module rank.
+   run in the floor and the whole spec keeps its exercised-module rank. Exact indexed and
+   named Providers witnesses run separately before an optional whole-file stage (HS2-2MAA9Q).
 2. Named regressions: HS2-79GJYG demo-state checks, HS2-P9A21R and HS2-4S22C4 workspace
    chrome cases, the HS2-WWZS75 startup spec, and contracts after a router or OpenAPI change.
 3. Specs and titles that exercise a changed module (HS2-N7EY18, HS2-R1D0S5, HS2-1DF5PQ).
@@ -421,8 +422,14 @@ alternative. Each unit gets a relevance rank:
 5. Path-name heuristics, such as terminal, timeline, command or attachment patterns.
 
 A unit's cost comes from the timing history (HS2-TCCKRZ, below). A whole file uses
-its per-file estimate. A grep alternative uses the p75 of that file's recorded passing
-cases, or else the file estimate divided by the spec's statically declared `test(` calls.
+only qualified timings from passing local, unfiltered default Chromium invocations with
+whole-file scope (HS2-2MAA9Q). The browser inventory determines the base engine for each
+spec, including literal file-level overrides. Nested and computed browser options leave
+the base engine unknown. A non-Chromium or unknown engine leaves the ordinary
+timing available. Focused, sharded, repeated and retried reports, legacy file records and
+generic CI imports leave whole-file cost unknown. A grep alternative uses
+the p75 of that file's recorded passing cases, or else the existing file estimate divided
+by the spec's statically declared `test(` calls.
 That share overestimates a case in a spec that generates cases in loops. Each new
 Playwright command adds 5 seconds, and the first selected unit adds the fixture build.
 
@@ -436,7 +443,7 @@ even when the floor alone exceeds the budget. They count toward the floor and ru
   large exercised set. The rest of that set is deferred by name as
   `deferred to CI by the kept-case cap`.
 
-Items 2, 4 and 5 fill only what the budget leaves after the floor and the kept cases. They
+The remaining items 2, 4 and 5 fill only what the budget leaves after the floor and the kept cases. They
 are taken first fit in (rank, spec file, declared order) order, so the result does not
 depend on stage order. A unit with no recorded timing is deferred as unknown cost, even in
 item 3. An unknown floor estimate counts as zero here, and the run-time cut still bounds
@@ -444,7 +451,7 @@ the gate.
 
 A stage whose units all share one decision keeps its command. A mixed stage becomes one
 runnable command per decision: changed spec, kept, selected, deferred and trimmed.
-Browser stages run changed spec first, then kept, then by rank, so the run-time cut
+After early named witnesses, budgeted browser stages run changed spec first, then kept, then by rank, so the run-time cut
 reaches them last. The plan's `browserBudget` and the receipt's `bestEffort.browser`
 record the counts. They also list each kept case planned past the budget
 (`keptOverBudgetCases`, `keptOverBudgetMs`) and every deferred file or grep alternative.

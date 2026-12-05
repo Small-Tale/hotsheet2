@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { timingDefaultEngine, timingSpecEngine } from './browser-engines.mjs';
 import { nextestTimings, playwrightTimings, nextestOutcomes, vitestOutcomes, playwrightOutcomes } from './test-profile.mjs';
 
 const WINDOW = 20;
@@ -283,7 +284,71 @@ function rustTestFile(root, suite, testName) {
   return null;
 }
 
-export function reportFileTimings(kind, body, root) {
+export const playwrightWholeFileKey = (file) => `playwright-whole:chromium:${file.replace(/^tests\//, '')}`;
+
+/** Only explicit default-project file invocations can measure whole Playwright files. */
+export function wholePlaywrightFiles(command) {
+  const args = /^npx playwright test (.+)$/.exec(command ?? '')?.[1]?.split(' ') ?? [];
+  const files = args.map((arg) => arg.replace(/^'([^']+)'$/, '$1'));
+  return files.every((file) => /^tests\/[\w./-]+\.spec\.ts$/.test(file) && !file.split('/').includes('..'))
+    ? new Set(files.map((file) => file.slice('tests/'.length)))
+    : new Set();
+}
+
+function completePlaywrightReport(report, root, files) {
+  const { config, stats, errors, suites } = report;
+  const project = Array.isArray(config?.projects) && config.projects.length === 1 ? config.projects[0] : undefined;
+  if (
+    config?.shard !== null || config.forbidOnly !== true ||
+    project?.name !== '' || project.id !== '' || project.repeatEach !== 1 ||
+    stats?.unexpected !== 0 || stats.flaky !== 0 || !Array.isArray(errors) || errors.length || !Array.isArray(suites)
+  ) {
+    return false;
+  }
+
+  const specsIn = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specsIn)];
+  let passed = 0;
+  let skipped = 0;
+  for (const spec of suites.flatMap(specsIn)) {
+    const file = safeFile(root, spec.file)?.replace(/^tests\//, '');
+    if (!files.has(file)) return false;
+    for (const test of spec.tests ?? []) {
+      const results = test.results ?? [];
+      const [result] = results;
+      if (test.projectId !== project.id || results.length > 1 || (result && result.retry !== 0)) return false;
+      if (test.status === 'expected' && result?.status === 'passed') {
+        passed += 1;
+      } else if (test.status === 'skipped' && test.expectedStatus === 'skipped' && (!result || result.status === 'skipped')) {
+        skipped += 1;
+      } else {
+        return false;
+      }
+    }
+  }
+  return passed > 0 && passed === stats.expected && skipped === stats.skipped;
+}
+
+function chromiumWholeTimings(root, timings) {
+  let baseEngine;
+  try {
+    baseEngine = timingDefaultEngine(readFileSync(resolve(root, 'playwright.config.ts'), 'utf8'));
+  } catch {
+    return [];
+  }
+  if (!baseEngine) return [];
+  return timings.flatMap(({ key, ms }) => {
+    const file = key.slice('playwright:'.length).replace(/^tests\//, '');
+    try {
+      // The unnamed reporter project does not include a spec's browser override.
+      const engine = timingSpecEngine(readFileSync(resolve(root, 'tests', file), 'utf8'), baseEngine);
+      return engine === 'chromium' ? [{ key: playwrightWholeFileKey(file), ms }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export function reportFileTimings(kind, body, root, localCommand) {
   if (kind === 'nextest') {
     // JUnit identifies the test target and module. Map only to source paths that
     // actually exist; an unknown target stays unknown instead of inventing a file.
@@ -302,10 +367,13 @@ export function reportFileTimings(kind, body, root) {
     kind === 'vitest'
       ? (parsed.testResults ?? []).map((file) => ({ name: file.name, seconds: (file.endTime - file.startTime) / 1000 }))
       : playwrightTimings(parsed).files;
-  return files
+  const timings = files
     .map(({ name, seconds }) => ({ name: safeFile(root, name), ms: seconds * 1000 }))
     .filter(({ name, ms }) => name && validMs(ms))
     .map(({ name, ms }) => ({ key: `${kind}:${name}`, ms }));
+  const wholeFiles = wholePlaywrightFiles(localCommand);
+  if (kind !== 'playwright' || !wholeFiles.size || !completePlaywrightReport(parsed, root, wholeFiles)) return timings;
+  return [...timings, ...chromiumWholeTimings(root, timings)];
 }
 
 function reportSucceeded(kind, body) {

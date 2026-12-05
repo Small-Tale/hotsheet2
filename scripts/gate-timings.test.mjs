@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { inspectObservations, runGate } from './local-gate.mjs';
+import { inspectObservations, instrumentedCommand, runGate } from './local-gate.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import {
   appendTiming,
@@ -16,6 +16,7 @@ import {
   reportCaseObservations,
   reportFileTimings,
   stageTimingKey,
+  playwrightWholeFileKey,
   summarizeObservations,
   summarizeTimings,
   timingEstimate,
@@ -26,6 +27,136 @@ function fixture(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return { dir, history: join(dir, 'timings.json') };
 }
+
+const providerFile = 'providers.spec.ts';
+const providerCommand = `npx playwright test 'tests/${providerFile}'`;
+const providerWholeKey = playwrightWholeFileKey(providerFile);
+
+function playwrightSources(root) {
+  mkdirSync(join(root, 'tests'), { recursive: true });
+  writeFileSync(join(root, 'playwright.config.ts'), "export default { testDir: 'tests' };\n");
+  writeFileSync(join(root, 'tests', providerFile), '');
+}
+
+function wholeBrowserReport() {
+  return {
+    config: { shard: null, forbidOnly: true, projects: [{ id: '', name: '', repeatEach: 1 }] },
+    stats: { expected: 1, skipped: 0, unexpected: 0, flaky: 0 },
+    errors: [],
+    suites: [{ specs: [{
+      file: providerFile,
+      line: 42,
+      title: 'synthetic browser case',
+      tests: [{
+        projectId: '', status: 'expected', expectedStatus: 'passed',
+        results: [{ status: 'passed', duration: 2_049_000, retry: 0 }],
+      }],
+    }] }],
+  };
+}
+
+test('HS2-2MAA9Q qualifies only actual local complete Chromium invocations', (t) => {
+  const { dir } = fixture(t);
+  playwrightSources(dir);
+  const timing = (report, command = providerCommand) =>
+    reportFileTimings('playwright', JSON.stringify(report), dir, command);
+  const complete = wholeBrowserReport();
+  assert.deepEqual(timing(complete), [
+    { key: `playwright:${providerFile}`, ms: 2_049_000 },
+    { key: providerWholeKey, ms: 2_049_000 },
+  ]);
+  for (const suffix of ["--grep 'short'", "--grep-invert 'long'", '--shard=1/2', '--repeat-each=2', '--last-failed', '--browser=webkit']) {
+    assert.ok(timing(complete, `${providerCommand} ${suffix}`).every(({ key }) => key !== providerWholeKey), suffix);
+  }
+  const testResult = (report) => report.suites[0].specs[0].tests[0];
+  const invalid = [
+    (report) => { report.config.forbidOnly = false; },
+    (report) => { report.config.shard = { current: 1, total: 2 }; },
+    (report) => { report.config.projects[0].repeatEach = 2; },
+    (report) => { report.config.projects[0].name = 'webkit'; },
+    (report) => { testResult(report).projectId = 'other'; },
+    (report) => { testResult(report).results[0].retry = 1; },
+    (report) => { testResult(report).results[0].status = 'interrupted'; },
+    (report) => { report.stats.flaky = 1; },
+    (report) => { report.stats.expected = 2; },
+  ];
+  for (const change of invalid) {
+    const report = wholeBrowserReport();
+    change(report);
+    assert.ok(timing(report).every(({ key }) => key !== providerWholeKey), change.toString());
+  }
+  const build = { kind: 'playwright' };
+  assert.match(instrumentedCommand(providerCommand, build), / --forbid-only --reporter=/);
+  assert.doesNotMatch(instrumentedCommand(`${providerCommand} --grep 'short'`, build), /--forbid-only/);
+  assert.doesNotMatch(instrumentedCommand(providerCommand, build, { HOTSHEET_RUN_QUARANTINED: '1' }), /--forbid-only/);
+});
+
+test('HS2-2MAA9Q qualifies whole-file timings per spec in a mixed-engine report', (t) => {
+  const { dir } = fixture(t);
+  playwrightSources(dir);
+  const firefox = 'firefox-profile.spec.ts';
+  writeFileSync(join(dir, 'tests', firefox), "test.use({ browserName: 'firefox' });\n");
+  const [firefoxSpec] = wholeBrowserReport().suites[0].specs;
+  firefoxSpec.file = firefox;
+  const report = wholeBrowserReport();
+  report.stats.expected += 1;
+  report.suites[0].specs.push(firefoxSpec);
+  const command = `${providerCommand} 'tests/${firefox}'`;
+  const keys = () => reportFileTimings('playwright', JSON.stringify(report), dir, command).map(({ key }) => key);
+  const ordinary = [`playwright:${providerFile}`, `playwright:${firefox}`];
+  assert.deepEqual(keys(), [...ordinary, providerWholeKey]);
+
+  const providerSource = join(dir, 'tests', providerFile);
+  writeFileSync(providerSource, "function render(browserName: string) {}\ntest.use({ viewport: { width: 800, height: 600 } });\n");
+  assert.deepEqual(keys(), [...ordinary, providerWholeKey], 'a type annotation does not select a browser');
+  writeFileSync(providerSource, "test.use({ browserName: 'chromium' });\n");
+  assert.deepEqual(keys(), [...ordinary, providerWholeKey], 'a known Chromium override still qualifies');
+  for (const [label, source] of [
+    ['nested', "test.describe('nested', () => {\ntest.use({ browserName: 'chromium' });\n});"],
+    ['dynamic', 'test.use({ browserName: selected });'],
+    ['computed', "test.use({ ['browserName']: 'chromium' });"],
+    ['multiple', "test.use({ browserName: 'chromium' });\ntest.use({ browserName: 'firefox' });"],
+  ]) {
+    writeFileSync(providerSource, source);
+    assert.deepEqual(keys(), ordinary, `${label} browser declaration cannot qualify whole-file timing`);
+  }
+  rmSync(providerSource);
+  assert.deepEqual(keys(), ordinary, 'missing source cannot establish the base browser');
+  playwrightSources(dir);
+  const config = join(dir, 'playwright.config.ts');
+  writeFileSync(config, 'export default { use: { browserName: selected } };\n');
+  assert.deepEqual(keys(), ordinary, 'an unknown project default keeps only ordinary timing');
+  writeFileSync(config, 'export default { projects: [] };\n');
+  assert.deepEqual(keys(), ordinary, 'unsupported project declarations keep only ordinary timing');
+});
+
+test('HS2-2MAA9Q keeps generic imports and focused observations out of the whole-file cohort', (t) => {
+  const { dir, history } = fixture(t);
+  const root = join(dir, 'clients/web');
+  playwrightSources(root);
+  const body = JSON.stringify(wholeBrowserReport());
+  const report = join(dir, 'playwright.json');
+  writeFileSync(report, body);
+  importCiReports(history, { playwright: report }, { playwright: root });
+  assert.equal(loadTimingHistory(history).files[providerWholeKey], undefined);
+
+  const ambiguous = wholeBrowserReport();
+  ambiguous.suites[0].specs[0].file = `whole:chromium:${providerFile}`;
+  writeFileSync(report, JSON.stringify(ambiguous));
+  importCiReports(history, { playwright: report }, { playwright: root });
+  assert.ok(loadTimingHistory(history).files[`playwright:whole:chromium:${providerFile}`]);
+  assert.equal(loadTimingHistory(history).files[providerWholeKey], undefined);
+
+  const observation = (command, files) => ({ cwd: 'clients/web', command, status: 0, ms: 100, files });
+  const complete = observation(providerCommand, reportFileTimings('playwright', body, root, providerCommand));
+  const focusCommand = `${providerCommand} --grep 'short'`;
+  const focus = observation(focusCommand, reportFileTimings('playwright', body, root, focusCommand));
+  recordCompletedGate(history, [complete, ...Array.from({ length: 25 }, () => focus)]);
+  const saved = loadTimingHistory(history);
+  assert.equal(saved.files[`playwright:${providerFile}`].length, 20);
+  assert.deepEqual(saved.files[providerWholeKey], [{ ms: 2_049_000, host: 'local' }]);
+  assert.ok(reportCaseObservations('playwright', body, root).some(({ id }) => id.startsWith(`playwright:${providerFile}#`)));
+});
 
 test('HS2-TCCKRZ unknown costs stay unknown and local p75 outranks distinct CI host samples', () => {
   assert.deepEqual(timingEstimate(), { ms: null, samples: 0, host: 'unknown' });

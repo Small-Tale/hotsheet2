@@ -14,6 +14,7 @@
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { playwrightTypeScript } from './gate-browser-scope.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINES = ['chromium', 'firefox', 'webkit'];
@@ -63,6 +64,50 @@ export function specEngines(text) {
   const declared = lines.filter((line) => /^\s*test\((?:'|`|")/.test(line)).length;
   const optIn = fileLevel.length ? fileLevel : declared > 0 && perTest.length >= declared ? perTest : [];
   return { use: used, launched, optIn: [...new Set(optIn)] };
+}
+
+// Only inspect explicit option properties. A parameter named browserName carries no engine choice.
+function browserNameDeclarations(text) {
+  if (!text.includes('browserName')) return [];
+  const ts = playwrightTypeScript();
+  if (!ts) return null;
+  const source = ts.createSourceFile('playwright.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  if (source.parseDiagnostics.length) return null;
+  const declarations = [];
+  function visit(node) {
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const property of node.properties) {
+        const name = property.name;
+        if (!name) continue;
+        const key = ts.isComputedPropertyName(name) ? name.expression : name;
+        if (!(ts.isIdentifier(key) || ts.isStringLiteralLike(key)) || key.text !== 'browserName') continue;
+        const literal = ts.isIdentifier(name) && ts.isPropertyAssignment(property) && ts.isStringLiteralLike(property.initializer)
+          ? property.initializer.text : null;
+        declarations.push({ literal, topLevel: node.parent?.parent?.parent === source });
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return declarations;
+}
+
+/** A whole-file timing needs a known project-level browser. */
+export function timingDefaultEngine(text) {
+  const engine = defaultEngine(text);
+  const declarations = browserNameDeclarations(text);
+  if (!declarations || declarations.length > 1) return null;
+  return declarations.length === 0 || declarations[0].literal === engine ? engine : null;
+}
+
+/** Accept the inventory's recognized literal file-level override or the project browser. */
+export function timingSpecEngine(text, engine) {
+  const declarations = browserNameDeclarations(text);
+  if (!declarations || declarations.length > 1) return null;
+  if (declarations.length === 0) return engine;
+  const [declaration] = declarations;
+  const { use } = specEngines(text);
+  return declaration.topLevel && declaration.literal === use ? use : null;
 }
 
 /** Every spec under the Playwright `testDir`, keyed by its package-relative path. */

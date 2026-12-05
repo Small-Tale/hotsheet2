@@ -42,6 +42,7 @@ import {
   reportCaseObservations,
   reportFileObservations,
   reportFileTimings,
+  wholePlaywrightFiles,
   observationStageKey,
   summarizeObservations,
   summarizeTimings,
@@ -140,7 +141,8 @@ export function instrumentedCommand(command, report, env = {}) {
   if (report?.kind === 'playwright') {
     const explicit = /\s--(?:list|reporter)(?=[=\s]|$)/.test(command);
     const reporters = explicit ? 'line,json' : withLocalPlaywrightProgress('line,json', env);
-    return `${command} --reporter=${reporters}`;
+    const complete = env.HOTSHEET_RUN_QUARANTINED !== '1' && wholePlaywrightFiles(command).size > 0;
+    return `${command}${complete ? ' --forbid-only' : ''} --reporter=${reporters}`;
   }
   if (report?.kind === 'nextest' && !/\s--no-fail-fast(?=\s|$)/.test(command)) {
     // Options must precede a trailing `-- <test args>` passthrough.
@@ -176,11 +178,11 @@ function instrumentedRunner(stage, repo, report) {
   });
 }
 
-function observedFiles(report, started) {
+function observedFiles(report, started, command) {
   if (!report) return [];
   try {
     if (statSync(report.path).mtimeMs < started) return [];
-    return reportFileTimings(report.kind, readFileSync(report.path, 'utf8'), report.root);
+    return reportFileTimings(report.kind, readFileSync(report.path, 'utf8'), report.root, command);
   } catch {
     return [];
   }
@@ -439,6 +441,18 @@ export function browserStages(
   }
   // HS2-R1D0S5: provider tests that render or exercise a changed module through its shipped parent.
   patterns.push(...ranked((exercised?.providerTitles ?? []).map(escapeTitle), BROWSER_RANK.exercised));
+  // Whole-file timing can defer Providers even when a shipped-parent witness is known.
+  if (bestEffort && files.has('tests/providers.spec.ts')) {
+    const exactPatterns = patterns.filter(
+      ({ rank }) => rank === BROWSER_RANK.regression || rank === BROWSER_RANK.exercised,
+    );
+    if (exactPatterns.length)
+      earlyRegressions.push(
+        grepStage('tests/providers.spec.ts', exactPatterns, [
+          'HS2-2MAA9Q: keep exact affected Providers witnesses before the whole-file budget decision',
+        ]),
+      );
+  }
   const sortedFiles = [...files].sort();
   const result = [
     {
@@ -1370,7 +1384,7 @@ export function runGate(options = {}) {
     );
     flaky.push(...stageFlaky);
     // A narrowed rerun's duration is not a whole-stage timing sample.
-    if (!partial) observations.push({ ...result.results[0], files: observedFiles(report, started) });
+    if (!partial) observations.push({ ...result.results[0], files: observedFiles(report, started, running.command) });
   }
   const after = prepare(repo, base, full, before.tools, selection);
   if (after.dirty || after.key !== before.key) throw new Error('Inputs changed during the gate; evidence discarded.');

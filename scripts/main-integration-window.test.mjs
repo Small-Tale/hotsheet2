@@ -2525,10 +2525,13 @@ test('HS2-QP2AM2 a stalled Git launch is transient and the heartbeat skips it wh
 function strategyFixture(selection) {
   const f = fixture();
   for (const path of [
+    'scripts/browser-engines.mjs',
+    'scripts/gate-browser-scope.mjs',
     'scripts/gate-ticket-profile.mjs',
     'scripts/gate-budget.mjs',
     'scripts/gate-browser-budget.mjs',
     'scripts/gate-timings.mjs',
+    'scripts/platform-cfg.mjs',
     'scripts/test-profile.mjs',
   ])
     copyFileSync(resolve(source, path), resolve(f.repo, path));

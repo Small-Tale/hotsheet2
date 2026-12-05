@@ -2243,6 +2243,9 @@ lands without a receipt under `ci-first` and is refused under every other preset
 unresolvable strategy (`scripts/main-integration-window.test.mjs`), and the response
 parser, selector and draft (`server-response-parsers.test.ts`,
 `development-strategy-settings*.test.ts`, `development-strategy-tags.test.ts`).
+HS2-2MAA9Q covers the whole-file Chromium timing cohort, per-spec engine overrides,
+legacy and imported history, filtered and retried reports, and the bounded AppShell witness when the
+Provider file is deferred (`scripts/gate-timings.test.mjs`, `scripts/gate-budget.test.mjs`).
 HS2-0BJ1A3 adds durable staged-main cadence transitions, rolling throughput,
 policy-only cursor replay, a real server/OpenAPI contract, and a rebuilt Workers
 browser flow across wide, medium, phone and returned-wide sizes. The source

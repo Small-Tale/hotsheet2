@@ -10,7 +10,7 @@
 // bounded by KEPT_EXTRA_MS. Every other unit fills only what the budget leaves after the floor, in
 // rank order. Every unit that does not run is named as a runnable deferred command, so the plan,
 // log and receipt show exactly what covering main CI must prove.
-import { timingEstimate } from './gate-timings.mjs';
+import { playwrightWholeFileKey, timingEstimate } from './gate-timings.mjs';
 
 /** Relevance ranks, most relevant first. A changed spec's own tests always run. */
 export const BROWSER_RANK = Object.freeze({
@@ -88,15 +88,17 @@ export function caseEstimates(history) {
 }
 
 /**
- * A unit's planned cost: a whole file uses its recorded per-file estimate; a grep alternative uses
- * the recorded per-case p75 for that file, else the file estimate divided by its declared cases.
- * Returns null for a file with no recorded timing.
+ * A whole file needs qualified whole-file history. Focused witnesses prefer recorded per-case
+ * timing and can still use the existing file-share estimate when case observations are missing.
  */
 export function unitEstimate(unit, { history, caseCounts = {}, perCase = caseEstimates(history) }) {
   const name = historyFile(unit.file);
+  if (unit.grep === null) {
+    const whole = timingEstimate(history.files?.[playwrightWholeFileKey(name)]);
+    return { ms: whole.ms, host: whole.host };
+  }
   const records = [...(history.files?.[`playwright:${name}`] ?? []), ...(history.files?.[`playwright:tests/${name}`] ?? [])];
   const file = timingEstimate(records);
-  if (unit.grep === null) return { ms: file.ms, host: file.host };
   const observed = perCase.get(name);
   if (observed) return { ms: Math.ceil(observed), host: 'local' };
   if (file.ms === null) return { ms: null, host: 'unknown' };

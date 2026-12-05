@@ -4,6 +4,15 @@ import { changedLines } from './platform-cfg.mjs';
 
 const require = createRequire(import.meta.url);
 
+export function playwrightTypeScript() {
+  try {
+    return require('../clients/web/node_modules/typescript');
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    return null;
+  }
+}
+
 function testStatements(ts, path, text) {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   if (source.parseDiagnostics.length) return null;
@@ -45,13 +54,8 @@ function testStatements(ts, path, text) {
 
 export function changedBrowserTitles(path, before, after, diff) {
   if (after === null || diff === null) return [];
-  let ts;
-  try {
-    ts = require('../clients/web/node_modules/typescript');
-  } catch (error) {
-    if (error.code !== 'MODULE_NOT_FOUND') throw error;
-    return [];
-  }
+  const ts = playwrightTypeScript();
+  if (!ts) return [];
   const old = testStatements(ts, path, before ?? '');
   const next = testStatements(ts, path, after);
   if (!old || !next) return [];

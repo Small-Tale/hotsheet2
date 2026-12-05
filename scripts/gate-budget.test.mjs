@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { browserStages } from './local-gate.mjs';
+import { playwrightWholeFileKey } from './gate-timings.mjs';
 import {
   highImpactBrowserChange,
   parseBudget,
@@ -276,9 +278,9 @@ const browserHistory = {
     'clients/web: npm run test:fixtures': [{ ms: 5_000, host: 'local' }],
   },
   files: {
-    'playwright:a.spec.ts': [{ ms: 60_000, host: 'local' }],
-    'playwright:b.spec.ts': [{ ms: 40_000, host: 'local' }],
-    'playwright:c.spec.ts': [{ ms: 30_000, host: 'local' }],
+    [playwrightWholeFileKey('a.spec.ts')]: [{ ms: 60_000, host: 'local' }],
+    [playwrightWholeFileKey('b.spec.ts')]: [{ ms: 40_000, host: 'local' }],
+    [playwrightWholeFileKey('c.spec.ts')]: [{ ms: 30_000, host: 'local' }],
     'playwright:demo.spec.ts': [{ ms: 200_000, host: 'local' }],
     'playwright:reg.spec.ts': [{ ms: 20_000, host: 'local' }],
     'playwright:changed.spec.ts': [{ ms: 30_000, host: 'local' }],
@@ -298,6 +300,43 @@ const chooseBrowser = (overrides = {}) =>
 const playwrightCommands = (stages) =>
   stages.filter((item) => item.command.startsWith('npx playwright')).map((item) => item.command);
 const KEPT_REASON = 'HS2-FXY4M2: cases that exercise the changed module are kept, even over budget';
+
+test('HS2-2MAA9Q preserves exact AppShell witnesses without admitting a large mixed Provider cohort', () => {
+  const changedSpec = 'clients/web/tests/mobile-layout.spec.ts';
+  const changes = ['clients/web/src/components/app-shell.css', changedSpec];
+  const named = 'exact indexed provider witness';
+  const edited = 'edited mobile witness';
+  const counts = (ms, count) => Array.from({ length: count }, () => ({ ms, host: 'local' }));
+  const legacy = [...counts(29_040, 15), ...counts(2_053_560, 3)];
+  const whole = playwrightWholeFileKey('tests/providers.spec.ts');
+  const stages = browserStages(changes, false, [], { [changedSpec]: [edited] }, {
+    providerWhole: true, providerTitles: [named],
+  }, true);
+  const budget = (files, selectedStages = stages) => selectBudget({
+    stages: selectedStages, changes, history: { ...browserHistory, files },
+    budgetMs: 600_000, bestEffort: true,
+  });
+  const providerFile = (stage) => stage.command.includes('tests/providers.spec.ts') && !stage.command.includes('--grep');
+  const old = { 'playwright:providers.spec.ts': legacy };
+  const unknown = budget(old);
+  assert.equal(unknown.deferred.find(providerFile)?.budgetReason, 'unknown cost deferred to CI');
+  const measured = budget({ ...old, [whole]: counts(2_053_560, 3) });
+  assert.equal(measured.deferred.find(providerFile)?.browserDecision, 'trimmed');
+  for (const plan of [unknown, measured]) {
+    assert.ok(plan.selected.some(({ command }) => command.includes(edited)));
+    const indexed = plan.selected.find(({ command }) => command.includes(named));
+    assert.ok(indexed?.force && indexed.command.includes('--grep'));
+    assert.match(indexed.command, /projects Kerf workspace segments through mode transitions/);
+    assert.ok(!plan.selected.some(providerFile));
+  }
+  assert.equal(unitEstimate({ file: 'tests/providers.spec.ts', grep: null }, { history: { files: {
+    ...old, [whole]: counts(2_053_560, 3),
+  } } }).ms, 2_053_560);
+  assert.ok(budget({ ...old, [whole]: counts(25_000, 3) }).selected.some(providerFile));
+
+  const explicitBrowser = stages.map((stage) => providerFile(stage) ? { ...stage, force: true } : stage);
+  assert.ok(budget(old, explicitBrowser).selected.some(providerFile), 'explicit full browser coverage retains the whole file');
+});
 
 test('HS2-FXY4M2 under budget runs every browser case and defers nothing', () => {
   // The 250 s floor leaves 350 s. Changed 20 s (with the fixture build), kept demo 85 s and
