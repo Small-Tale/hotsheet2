@@ -45,15 +45,19 @@ const CALENDAR_EVERY_LABELS: Record<Exclude<RecurrenceKind, 'once' | 'minutely' 
 
 export const isSubDay = (kind: RecurrenceKind) => kind === 'minutely' || kind === 'hourly';
 
+/** Every's starting value for each repeat kind: 15 minutes, otherwise one of the kind's units (HS2-1PRBET). */
+export const defaultEvery = (repeats: ScheduleFormDraft['repeats']) => (repeats === 'minutely' ? 15 : 1);
+
 /**
- * Change the repeat kind and keep Every inside the new kind's bounds, so switching from
- * Daily (every 1) to minutes does not submit an interval below the floor.
+ * Change the repeat kind. A new kind measures Every in another unit, so Every resets to that kind's default rather
+ * than carrying 15 minutes into 15 days (HS2-1PRBET). Re-selecting the same kind keeps the value inside its bounds.
  */
 export function withRepeats(draft: ScheduleFormDraft, repeats: ScheduleFormDraft['repeats']): ScheduleFormDraft {
+  if (repeats !== draft.repeats) return { ...draft, repeats, every: String(defaultEvery(repeats)) };
   const { min, max } = everyBounds(repeats),
     every = Number(draft.every);
-  const clamped = Number.isFinite(every) ? Math.min(max, Math.max(min, Math.round(every))) : min;
-  return { ...draft, repeats, every: String(repeats === 'minutely' && every < min ? 15 : clamped) };
+  const clamped = Number.isFinite(every) ? Math.min(max, Math.max(min, Math.round(every))) : defaultEvery(repeats);
+  return { ...draft, repeats, every: String(clamped) };
 }
 
 /** The recurrence fields' names, as each draft key and as the shared fields name them (HS2-SEEMXR). */

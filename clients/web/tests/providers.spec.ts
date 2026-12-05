@@ -18899,6 +18899,8 @@ test('starts a repeating schedule now and never ends it, with a collapsed Time R
       for (const label of ['Starts', 'Start Time', 'Ends On', 'Max Runs', 'Exclude Dates'])
         await expect(dialog.getByLabel(label, { exact: true }), `${kind} ${label}`).toBeHidden();
     }
+    // Changing the kind resets Every to the new kind's default instead of carrying 15 minutes into days (HS2-1PRBET).
+    await expect(dialog.getByRole('spinbutton', { name: 'Every (Days)' })).toHaveValue('1');
     const capture = async (name: string) => {
       await page.screenshot({ path: testInfo.outputPath(`hs2-zrrbcp-${name}.png`), animations: 'disabled' });
     };

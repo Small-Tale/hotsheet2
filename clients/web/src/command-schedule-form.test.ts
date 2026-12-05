@@ -204,12 +204,19 @@ describe('HS2-29V4ZG sub-day command schedules', () => {
     const daily = { ...newScheduleDraft(), scheduleType: 'repeating' as const };
     const minutes = withRepeats(daily, 'minutely');
     expect(minutes).toMatchObject({ repeats: 'minutely', every: '15' });
-    expect(withRepeats({ ...minutes, every: '90' }, 'hourly').every).toBe('90');
-    expect(withRepeats({ ...minutes, every: '1440' }, 'hourly').every).toBe('1440');
-    expect(withRepeats({ ...minutes, every: '9000' }, 'hourly').every).toBe(String(MAX_INTERVAL_HOURS));
+    // A new kind measures Every in another unit, so it resets to that kind's default (HS2-1PRBET).
+    for (const kind of ['hourly', 'daily', 'weekly', 'monthly', 'yearly', 'selected_dates'] as const)
+      expect(withRepeats({ ...minutes, every: '15' }, kind).every, kind).toBe('1');
+    expect(withRepeats({ ...minutes, every: '90' }, 'hourly').every).toBe('1');
+    expect(withRepeats(withRepeats({ ...daily, every: '3' }, 'weekly'), 'minutely').every).toBe('15');
+    expect(withRepeats(withRepeats(minutes, 'daily'), 'minutely').every).toBe('15');
+    // Re-selecting the same kind keeps the person's value inside its bounds.
     expect(withRepeats({ ...minutes, every: '30' }, 'minutely').every).toBe('30');
-    expect(withRepeats({ ...minutes, every: '' }, 'daily').every).toBe('1');
-    expect(withRepeats({ ...minutes, every: 'x' }, 'hourly').every).toBe('1');
+    expect(withRepeats({ ...minutes, every: '2' }, 'minutely').every).toBe('5');
+    const hours = withRepeats(daily, 'hourly');
+    expect(withRepeats({ ...hours, every: '9000' }, 'hourly').every).toBe(String(MAX_INTERVAL_HOURS));
+    expect(withRepeats({ ...hours, every: '' }, 'hourly').every).toBe('1');
+    expect(withRepeats({ ...minutes, every: 'x' }, 'minutely').every).toBe('15');
     expect(isSubDay('minutely') && isSubDay('hourly') && !isSubDay('daily')).toBe(true);
     expect(scheduleInputFromDraft(minutes).recurrence).toEqual({
       kind: 'minutely',

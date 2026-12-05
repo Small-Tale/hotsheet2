@@ -1376,6 +1376,12 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   chosen with seven checkboxes under **Weekdays** in the dialog and in Triggers….
   With none checked the group asks for at least one day, the preview shows no
   runs, and the server refuses to save ("weekly requires weekdays").
+  **Every resets with the kind (HS2-1PRBET).** Each kind measures **Every** in its
+  own unit, so changing **Repeats** to another kind resets Every to that kind's
+  default: 15 for minutes and 1 for hours, days, weeks, months and years. Choosing
+  Every Few Minutes and then Daily gives every day, not every 15 days.
+  Re-selecting the same kind keeps the person's value inside its bounds.
+
   **Sub-day repeats (HS2-29V4ZG).** `minutely` repeats every 5 to 1440 minutes and
   `hourly` every 1 to 8760 hours (HS2-REAA6X: 37 or 1000 hours work, and a year
   keeps the next three runs inside the host's twenty-year search). Occurrences lie
