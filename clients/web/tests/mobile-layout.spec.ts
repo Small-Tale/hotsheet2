@@ -1735,6 +1735,7 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
     const disconnected = page.waitForResponse(
       (response) => cpuEndpoint.test(response.url()) && response.status() === 503,
     );
+    await showProjectSidebarAt(page, 390, 420);
     publishStale();
     await expect(hostStats.getByRole('region', { name: 'CPU: Unavailable', exact: true })).toBeVisible();
     await expect(pager).toHaveAttribute('data-page', 'host-stats');
@@ -1742,11 +1743,13 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
     // disconnect keeps the last report's age rather than claiming a current one.
     await expect(hostHeader).toContainText('This computer · not updating · last report 1m ago');
     await expect(hostHeader).not.toContainText('updated just now');
+    expect(await page.evaluate(() => [innerWidth, innerHeight])).toEqual([390, 420]);
     await sidebar.screenshot({ path: testInfo.outputPath('host-stats-stale-phone.png') });
     await disconnected;
     await expect(hostHeader).toContainText('This computer · not updating · last report 1m ago');
-    await showProjectSidebarAt(page, 1440);
+    await showProjectSidebarAt(page, 1440, 900);
     await expect(hostHeader).toContainText('not updating · last report 1m ago');
+    expect(await page.evaluate(() => [innerWidth, innerHeight])).toEqual([1440, 900]);
     await sidebar.screenshot({ path: testInfo.outputPath('host-stats-stale-wide.png') });
     await showProjectSidebarAt(page, 390);
 
