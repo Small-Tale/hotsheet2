@@ -187,8 +187,9 @@ rollout. Native PATCH routes retain their existing
 synchronous behavior. A connection without a durable outbox refuses the queued
 batch with 409 and the typed `code: "write_behind_unavailable"`; clients take the
 synchronous path only on that code, never on the message, and treat every other
-409 as a refusal (HS2-DEVEYE). Phase 3 still owns dispatch, confirmation, conflict handling,
-retry/attention states, events, and the pending-state UI.
+409 as a refusal (HS2-DEVEYE). [Phase 3](#phase-3-jira-dispatch-and-pending-controls-hs2-ysf8tv)
+ships dispatch, confirmation, conflict handling, retry and attention states, events,
+and the pending-state UI for these opt-in Jira field edits.
 
 The standalone server can source Jira detail and bounded list reads from its
 exact-approved installed package when that package declares write-behind
