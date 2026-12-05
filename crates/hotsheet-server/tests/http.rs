@@ -34250,26 +34250,42 @@ async fn running_turn_reports_elapsed_last_activity_and_in_flight_tool() {
     assert_eq!(busy["in_flight_tool"]["count"], 1);
     assert!(busy["in_flight_tool"]["started_at_ms"].as_u64().unwrap() >= turn_started);
 
-    let replay = body_json(
-        router
-            .clone()
-            .oneshot(authed(
-                "GET",
-                &format!("/ws/poll?since={cursor}&timeout_ms=0"),
-                None,
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let envelopes = replay["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|event| event["kind"] == "turn_event")
-        .map(|event| event["turn"].clone())
-        .collect::<Vec<_>>();
+    // HS2-VCE4QH: connection timing is visible before its event is published.
+    let envelopes = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        let mut since = cursor;
+        let mut envelopes = Vec::new();
+        while envelopes.len() < 2 {
+            let replay = body_json(
+                router
+                    .clone()
+                    .oneshot(authed(
+                        "GET",
+                        &format!("/ws/poll?since={since}&timeout_ms=100"),
+                        None,
+                    ))
+                    .await
+                    .unwrap(),
+            )
+            .await;
+            since = replay["cursor"].as_u64().unwrap();
+            envelopes.extend(
+                replay["events"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|event| {
+                        event["kind"] == "turn_event" && event["turn"]["turn_id"] == "timed-turn"
+                    })
+                    .map(|event| event["turn"].clone()),
+            );
+        }
+        envelopes
+    })
+    .await
+    .expect("output and tool start published for the running turn");
     assert_eq!(envelopes.len(), 2, "output then the tool start");
+    assert_eq!(envelopes[0]["event"]["type"], "output");
+    assert_eq!(envelopes[1]["event"]["type"], "native_activity");
     assert!(
         envelopes
             .iter()
