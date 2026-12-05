@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { hostOnlyActionMessage } from '../src/host-only-actions';
 import type { MigrationJob, MigrationProgress } from '../src/migration-progress';
+import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -10,6 +11,9 @@ async function mockHs1Project(
   initialState: 'hs1' | 'imported' | 'repair' = 'hs1',
   initialJob?: MigrationJob,
 ) {
+  // The project's Jobs list answers like a server with no Jobs, so no fixture-gap Jobs error
+  // shows beside the import banner (HS2-ABJBRB).
+  await routeEmptyJobs(page);
   let job = initialJob;
   const listeners = new Set<() => void>();
   const publish = () => {
@@ -193,7 +197,8 @@ async function mockHs1Project(
         return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
       return;
     }
-    return route.continue();
+    // Earlier routes (the empty Jobs list) answer before the dev bridge does (HS2-ABJBRB).
+    return route.fallback();
   });
   return {
     state,
@@ -372,7 +377,14 @@ test('keeps diagnostic import warnings in Details without offering Retry (HS2-22
   await mockHs1Project(page, 'imported', succeeded([unmapped], []));
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.goto('/');
+  const jobsRead = page.waitForResponse((response) => /\/checkouts\/[^/]+\/jobs(?:\?|$)/u.test(response.url()));
   await openMockedProject(page);
+  // The Jobs list answers, so the only banner beside the list is the import's own (HS2-ABJBRB).
+  const jobsResponse = await jobsRead;
+  expect(jobsResponse.status()).toBe(200);
+  expect(await jobsResponse.json()).toMatchObject({ jobs: [] });
+  const jobsError = page.getByText(/^Jobs: /u);
+  await expect(jobsError).toHaveCount(0);
   const job = page.locator('[data-component="hs1-job-banner"]');
   await expect(job).toContainText('1 ticket imported');
   await expect(job.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
@@ -386,8 +398,22 @@ test('keeps diagnostic import warnings in Details without offering Retry (HS2-22
   await page.reload();
   await expect(job).toContainText('1 ticket imported');
   await expect(job.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  await job.getByRole('button', { name: 'Details' }).click();
+  await expect(details).toContainText('unmapped HS1 status');
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(job).toContainText('1 ticket imported');
+  await expect(job.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  await expect(jobsError).toHaveCount(0);
+  expect(page.viewportSize()).toEqual({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath('hs2-22sysb-narrow.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect(job).toContainText('1 ticket imported');
+  await expect(job.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  await expect(jobsError).toHaveCount(0);
+  expect(page.viewportSize()).toEqual({ width: 1100, height: 800 });
+  await page.screenshot({ path: testInfo.outputPath('hs2-22sysb-wide-return.png'), animations: 'disabled' });
 });
 
 test('offers Retry when a successful import also has a warning a retry can resolve (HS2-22SYSB)', async ({ page }) => {
