@@ -18,6 +18,8 @@ use hotsheet_model::{
 use crate::claim_gate;
 use crate::store::{FsStore, ManagedCompletionMode, StoreError};
 
+mod claim_provenance;
+
 /// An error from a ticket operation (store I/O or a coordination-policy violation).
 #[derive(Debug, thiserror::Error)]
 pub enum OpError {
@@ -1909,15 +1911,14 @@ pub fn publish_handoff_note(
                 "ticket notes or claim changed; reread and rerun preflight",
             ));
         }
-        if ticket.claimed_by.as_deref() != Some(worker)
-            || claim_available(&ticket, &now)
-            || ticket
-                .claim_history
-                .iter()
-                .rev()
-                .find(|event| event.kind == ClaimEventKind::Claim)
-                .is_none_or(|event| event.id != *claim_attempt || event.worker != worker)
-        {
+        let attempt = exact_live_claim_attempt(store, &ticket, worker, &now).map_err(|error| {
+            if let OpError::ClaimUnavailable { reason, .. } = error {
+                OpError::StaleHandoff(reason)
+            } else {
+                error
+            }
+        })?;
+        if attempt != Some(*claim_attempt) {
             return Err(OpError::StaleHandoff(
                 "exact live claim attempt or deadline changed; renew and rerun preflight",
             ));
@@ -3074,6 +3075,36 @@ pub fn claim_available(t: &Ticket, now: &Timestamp) -> bool {
     }
 }
 
+/// Verify the current exact attempt without substituting a worker's older history record.
+/// An unbound store cannot establish cross-host authority from a divergent projection.
+pub fn exact_live_claim_attempt(
+    store: &FsStore,
+    ticket: &Ticket,
+    worker: &str,
+    now: &Timestamp,
+) -> Result<Option<Ulid>, OpError> {
+    if ticket.claimed_by.as_deref() != Some(worker) || claim_available(ticket, now) {
+        return Ok(None);
+    }
+    validate_unbound_claim(store, ticket, now)?;
+    Ok(claim_provenance::latest_claim(ticket)
+        .filter(|event| event.worker == worker)
+        .map(|event| event.id))
+}
+
+fn validate_unbound_claim(
+    store: &FsStore,
+    ticket: &Ticket,
+    now: &Timestamp,
+) -> Result<(), OpError> {
+    if let Err(error) = claim_provenance::validate_local(ticket, now)
+        && claim_gate::ticket_gate(store)?.is_none()
+    {
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// Claim the next available ticket for `worker` (open, unblocked, unclaimed/expired),
 /// preferring Up Next, then priority, then creation order. `None` if nothing is free.
 /// This is the LOCAL primitive; distributed CAS layers on top (HS2-84).
@@ -3251,6 +3282,7 @@ fn apply_next_claim(
 fn claim_next_queue(
     tickets: Vec<Ticket>,
     now: &Timestamp,
+    local: bool,
 ) -> impl Iterator<Item = Ticket> + use<'_> {
     let done: HashSet<Ulid> = tickets
         .iter()
@@ -3260,11 +3292,13 @@ fn claim_next_queue(
     tickets
         .into_iter()
         .filter(move |t| claim_next_eligible(t, &done, now))
+        .filter(move |t| !local || !claim_provenance::conflicted(t, now))
 }
 
 /// The ticket [`claim_next_with_eta`] would select at `now`, without claiming it.
 pub fn peek_claim_next(store: &FsStore, now: &Timestamp) -> Result<Option<Ticket>, StoreError> {
-    Ok(claim_next_queue(store.list_tickets()?, now).min_by(claim_next_order))
+    let local = claim_gate::ticket_gate(store)?.is_none();
+    Ok(claim_next_queue(store.list_tickets()?, now, local).min_by(claim_next_order))
 }
 
 /// [`claim_next`] that also records the worker's estimated completion time (HS2-DQQ0AX).
@@ -3278,7 +3312,9 @@ pub fn claim_next_with_eta(
 ) -> Result<Option<Ticket>, StoreError> {
     store.with_ticket_transaction(|| {
         let Some(gate) = claim_gate::ticket_gate(store)? else {
-            let Some(mut t) = peek_claim_next(store, now)? else {
+            let Some(mut t) =
+                claim_next_queue(store.list_tickets()?, now, true).min_by(claim_next_order)
+            else {
                 return Ok(None);
             };
             apply_next_claim(&mut t, now, lease_expires, worker, label, eta);
@@ -3286,7 +3322,7 @@ pub fn claim_next_with_eta(
             return Ok(Some(t));
         };
         // HS2-WJF0D8: a ticket another machine holds through the backend is skipped.
-        let mut queue: Vec<Ticket> = claim_next_queue(store.list_tickets()?, now).collect();
+        let mut queue: Vec<Ticket> = claim_next_queue(store.list_tickets()?, now, false).collect();
         queue.sort_by(claim_next_order);
         for mut t in queue {
             apply_next_claim(
@@ -3340,11 +3376,14 @@ fn claim_next_candidate(
     eta: Option<Timestamp>,
 ) -> Result<Option<Ticket>, StoreError> {
     store.with_ticket_transaction(|| {
-        let Some(mut t) = claim_next_queue(store.list_tickets()?, now).find(|t| t.id == *id) else {
+        let gate = claim_gate::ticket_gate(store)?;
+        let Some(mut t) =
+            claim_next_queue(store.list_tickets()?, now, gate.is_none()).find(|t| t.id == *id)
+        else {
             return Ok(None);
         };
         apply_next_claim(&mut t, now, lease_expires, worker, label, eta);
-        if let Some(gate) = claim_gate::ticket_gate(store)? {
+        if let Some(gate) = gate {
             if !gated_next_claim(store, &gate, &t, worker, now)? {
                 return Ok(None);
             }
@@ -3546,6 +3585,9 @@ fn prepare_claim(
     // (`claim_next_eligible`, distwork, the dispatcher) skips blocked tickets.
 
     let fresh = claim_available(&t, now);
+    if fresh || t.claimed_by.as_deref() == Some(worker) {
+        validate_unbound_claim(store, &t, now)?;
+    }
     if !fresh {
         let holder = t
             .claimed_by
@@ -3616,16 +3658,21 @@ pub fn release(
 ) -> Result<Ticket, OpError> {
     store.with_ticket_transaction(|| {
         let mut t = store.read_ticket(id)?;
-        match &t.claimed_by {
-            None => return Ok(t), // already released — idempotent
-            Some(holder) if holder != worker && !force => {
-                return Err(OpError::WrongWorker {
-                    slug: t.slug.clone(),
-                    holder: holder.clone(),
-                    worker: worker.to_string(),
-                });
-            }
-            _ => {}
+        if let Some(holder) = &t.claimed_by
+            && holder != worker
+            && !force
+        {
+            return Err(OpError::WrongWorker {
+                slug: t.slug.clone(),
+                holder: holder.clone(),
+                worker: worker.to_string(),
+            });
+        }
+        if !force {
+            validate_unbound_claim(store, &t, &now)?;
+        }
+        if t.claimed_by.is_none() {
+            return Ok(t);
         }
         end_claim(&mut t, &now);
         t.updated_at = now;
@@ -3694,6 +3741,9 @@ fn release_local_automatically(
     now: Timestamp,
 ) -> Result<AutomaticRelease, OpError> {
     if store.metadata()?.managed_completion == Some(ManagedCompletionMode::CooperativeGit) {
+        return Ok(AutomaticRelease::Unverified);
+    }
+    if claim_provenance::validate_local(&ticket, &now).is_err() {
         return Ok(AutomaticRelease::Unverified);
     }
     if ticket.claimed_by.is_none() {
@@ -3932,6 +3982,9 @@ where
             None => return Err(OpError::NotClaimed(t.slug.clone())),
         }
         let (now, lease_expires) = clock();
+        if gate.is_none() {
+            claim_provenance::validate_local(&t, &now)?;
+        }
         if claim_available(&t, &now) {
             return Err(OpError::ClaimUnavailable {
                 slug: t.slug,
@@ -3945,10 +3998,7 @@ where
             });
         }
         if attempt.is_some_and(|expected| {
-            t.claim_history
-                .iter()
-                .rev()
-                .find(|event| event.kind == ClaimEventKind::Claim)
+            claim_provenance::latest_claim(&t)
                 .is_none_or(|event| &event.id != expected || event.worker != worker)
         }) {
             return Err(OpError::ClaimUnavailable {

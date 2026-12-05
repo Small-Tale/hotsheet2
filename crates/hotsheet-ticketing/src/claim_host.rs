@@ -67,6 +67,11 @@ pub fn host_id_in(home: &Path) -> Option<String> {
     }
 }
 
+/// Verify an existing host identity without creating one during authority checks.
+pub(crate) fn is_local_host(host: &str) -> bool {
+    read(&crate::settings::hotsheet_home().join(HOST_ID_FILE)).as_deref() == Some(host)
+}
+
 fn read(path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     let id = text.trim();

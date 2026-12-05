@@ -8,7 +8,6 @@ use hotsheet_ticketing::{NewTicket, StoreMetadata, ops};
 
 const TARGET: &str = "01ARZ3NDEKTSV4RRFFQ69G5FE1";
 const NOW: &str = "2026-10-15T00:00:00Z";
-const LEASE: &str = "2100-01-01T00:00:00Z";
 
 fn ticket(store: &FsStore, title: &str) -> hotsheet_model::Ticket {
     ops::create(
@@ -252,18 +251,22 @@ async fn hs2_wbredm_cli_controls_a_run_and_a_starting_server_reconciles_what_was
         .unwrap();
 
     // Nothing is running now. Meanwhile a person releases the first ticket and the
-    // target's dispatcher assigns the second.
-    ops::release(&store, &direct.id, NOW.into(), "worker-2", false).unwrap();
-    ops::claim_with_eta(
-        &store,
-        &pooled.id,
-        &NOW.into(),
-        LEASE.into(),
-        "pool-1",
-        None,
-        None,
-    )
-    .unwrap();
+    // target's dispatcher assigns the second. Both act on the target's machine home.
+    for args in [
+        ["release", &direct.slug, "--worker", "worker-2"],
+        ["claim", &pooled.slug, "--worker", "pool-1"],
+    ] {
+        let output = isolated_command(&cli_binary(), &home)
+            .args(["-C", store_arg])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 
     // A server starts on that home. Its start-up alone follows and reconciles the
     // unfinished runs; no request is made to it.

@@ -173,15 +173,10 @@ pub(super) fn preflight(
         "stale",
         "renew this exact ticket claim before preflight; availability is not claim authority",
     )?;
-    let claim_attempt = ticket
-        .claim_history
-        .iter()
-        .rev()
-        .find(|event| event.kind == ClaimEventKind::Claim);
+    let claim_attempt = ops::exact_live_claim_attempt(&store, &ticket, worker, &now)
+        .map_err(|error| anyhow::anyhow!("stale: {error}"))?;
     check(
-        claim_attempt.is_some_and(|event| {
-            event.id.to_string() == evidence.claim_attempt && event.worker == worker
-        }),
+        claim_attempt.is_some_and(|id| id.to_string() == evidence.claim_attempt),
         "stale",
         "use the current exact claim-attempt id; an intervening claim requires a fresh review",
     )?;
