@@ -301,6 +301,10 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
     }
   });
 
+  // A drive turn spawns a process; under full-suite load it can take seconds, past
+  // expect.poll's one-second default (HS2-1T4KGD).
+  const DRIVE_POLL = { timeout: 15_000, interval: 50 };
+
   for (const tab of ['local', 'remote'] as const)
     it(`queues or routes client-drive feedback replies from a ${tab} tab (HS2-2RVHHX)`, async () => {
       const projectId = tab === 'local' ? localId : remoteId;
@@ -386,13 +390,13 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
         expect(await claimed.json()).toMatchObject({ claimed_by: worker });
         const holding = await browser(projectId, `/drive/connections/${first.id}/turns`, 'POST', { content: hold });
         expect(holding.status, await holding.clone().text()).toBe(202);
-        await expect.poll(() => isBusy(first.id)).toBe(true);
+        await expect.poll(() => isBusy(first.id), DRIVE_POLL).toBe(true);
         const queuedDelivery = await reply(queued);
         expect(queuedDelivery).toEqual({ status: 'queued', note_id: expect.any(String), connection_id: first.id });
         expect(await turns(queued.slug)).toEqual([0, 0]);
         await writeFile(releasePath, '');
-        await expect.poll(() => turns(queued.slug)).toEqual([1, 0]);
-        await expect.poll(() => isBusy(first.id)).toBe(false);
+        await expect.poll(() => turns(queued.slug), DRIVE_POLL).toEqual([1, 0]);
+        await expect.poll(() => isBusy(first.id), DRIVE_POLL).toBe(false);
         expect((await notify(queued, queuedDelivery.note_id, second.id)).status).toBe(409);
         expect(await turns(queued.slug)).toEqual([1, 0]);
 
@@ -407,14 +411,19 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
         const selected = await notify(choose, chooser.note_id, second.id);
         expect(selected.status, await selected.clone().text()).toBe(200);
         expect(await selected.json()).toEqual({ status: 'sent', note_id: chooser.note_id, connection_id: second.id });
-        await expect.poll(() => turns(choose.slug)).toEqual([0, 1]);
-        await expect.poll(() => isBusy(second.id)).toBe(false);
+        await expect.poll(() => turns(choose.slug), DRIVE_POLL).toEqual([0, 1]);
+        await expect.poll(() => isBusy(second.id), DRIVE_POLL).toBe(false);
         expect((await notify(choose, chooser.note_id, first.id)).status).toBe(409);
         expect(await turns(choose.slug)).toEqual([0, 1]);
       } finally {
         await writeFile(releasePath, '');
-        for (const { id } of [first, second])
+        // A busy drive refuses removal; let a released turn finish so a failed case
+        // never leaks a session into the next tab's chooser (HS2-1T4KGD).
+        for (const { id } of [first, second]) {
+          const deadline = Date.now() + DRIVE_POLL.timeout;
+          while ((await isBusy(id)) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 50));
           await browser(projectId, `${tabCheckout}/drive/connections/${id}`, 'DELETE');
+        }
       }
     });
 
