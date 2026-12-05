@@ -44107,134 +44107,168 @@ test('HS2-J4G9GB links, relinks, and unlinks an existing note as a feedback resp
   page,
 }) => {
   test.setTimeout(120_000);
-  const server = await realTicketServer();
+  const server = await test.step('Start the isolated ticket fixture', () => realTicketServer());
   try {
-    const created = await server.request<FullTicket>('/tickets', 'POST', { title: 'Synthetic response link' });
-    const append = (note: string, note_kind: string) =>
-      server.request<FullTicket>(`/tickets/${created.id}`, 'PATCH', {
-        note,
-        note_kind,
-        actor: { role: 'ai', id: 'synthetic-session' },
+    const { created, first, second, decision } =
+      await test.step('Seed and open the ticket in the sidebar', async () => {
+        const created = await server.request<FullTicket>('/tickets', 'POST', { title: 'Synthetic response link' });
+        const append = (note: string, note_kind: string) =>
+          server.request<FullTicket>(`/tickets/${created.id}`, 'PATCH', {
+            note,
+            note_kind,
+            actor: { role: 'ai', id: 'synthetic-session' },
+          });
+        await append('FEEDBACK NEEDED: Which synthetic layout?', 'feedback_needed');
+        await append('FEEDBACK NEEDED: Which synthetic color?', 'feedback_needed');
+        const seeded = await append('Decision: synthetic layout A', 'regular');
+        const [first, second, decision] = seeded.notes;
+        await mockProject(page);
+        await page.route('**/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout/**', async (route) => {
+          const incoming = new URL(route.request().url());
+          const path = incoming.pathname.replace(
+            '/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout',
+            `/checkouts/${server.checkoutId}`,
+          );
+          const response = await proxyFetch(route, {
+            url: `${server.url}${path}${incoming.search}`,
+            headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+          });
+          await route.fulfill({ response });
+        });
+        await page.route('**/__hotsheet/project-api/demo-checkout/providers', async (route) => {
+          const response = await proxyFetch(route, {
+            url: `${server.url}/providers`,
+            headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+          });
+          await route.fulfill({ response });
+        });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto('/');
+        await openMockedProject(page);
+        await page.locator(`[data-ticket-slug="${created.slug}"]`).first().click();
+        return { created, first, second, decision };
       });
-    await append('FEEDBACK NEEDED: Which synthetic layout?', 'feedback_needed');
-    await append('FEEDBACK NEEDED: Which synthetic color?', 'feedback_needed');
-    const seeded = await append('Decision: synthetic layout A', 'regular');
-    const [first, second, decision] = seeded.notes;
-    await mockProject(page);
-    await page.route('**/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout/**', async (route) => {
-      const incoming = new URL(route.request().url());
-      const path = incoming.pathname.replace(
-        '/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout',
-        `/checkouts/${server.checkoutId}`,
-      );
-      const response = await proxyFetch(route, {
-        url: `${server.url}${path}${incoming.search}`,
-        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
-      });
-      await route.fulfill({ response });
-    });
-    await page.route('**/__hotsheet/project-api/demo-checkout/providers', async (route) => {
-      const response = await proxyFetch(route, {
-        url: `${server.url}/providers`,
-        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
-      });
-      await route.fulfill({ response });
-    });
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
-    await openMockedProject(page);
-    await page.locator(`[data-ticket-slug="${created.slug}"]`).first().click();
+
     const rail = page.locator('#app-right-rail');
     const card = rail.locator(`article[data-note-id="${decision.id}"]`);
     const linkItem = (noteId: string) =>
       page.getByRole('menuitem', { name: 'Link as Feedback Response' }).and(page.locator(`[data-note-id="${noteId}"]`));
 
-    // A request cannot answer another request: visible, disabled, with its reason.
-    await rail.locator(`article[data-note-id="${first.id}"]`).getByRole('button', { name: 'Note Actions' }).click();
-    await expect(linkItem(first.id)).toHaveAttribute('aria-disabled', 'true');
-    await expect(linkItem(first.id)).toHaveAttribute('title', 'Only a regular note can answer a feedback request.');
-    await page.keyboard.press('Escape');
+    const { dialog, select } = await test.step('Select and inspect the first feedback link', async () => {
+      // A request cannot answer another request: visible, disabled, with its reason.
+      await rail.locator(`article[data-note-id="${first.id}"]`).getByRole('button', { name: 'Note Actions' }).click();
+      await expect(linkItem(first.id)).toHaveAttribute('aria-disabled', 'true');
+      await expect(linkItem(first.id)).toHaveAttribute('title', 'Only a regular note can answer a feedback request.');
+      await page.keyboard.press('Escape');
 
-    // Link: pick the first request for the existing decision note.
-    await card.getByRole('button', { name: 'Note Actions' }).click();
-    await linkItem(decision.id).click();
-    const dialog = page.getByRole('dialog', { name: 'Link as feedback response' });
-    const select = dialog.locator('[name="note-metadata-response"]');
-    await select.locator('.kui-select__trigger').click();
-    await expect(select.locator(`.kui-select__option[data-value="${second.id}"]`)).toContainText(
-      'Which synthetic color?',
-    );
-    await select.locator(`.kui-select__option[data-value="${first.id}"]`).click();
-    await expect(select.locator('.kui-select__trigger')).toHaveAttribute('aria-expanded', 'false');
-    for (const [label, width] of [
-      ['wide', 1440],
-      ['medium', 1100],
-      ['narrow', 390],
-      ['returned-wide', 1440],
-    ] as const) {
-      await page.setViewportSize({ width, height: 900 });
-      await expect(dialog).toBeVisible();
-      await expect(dialog).toHaveCSS('opacity', '1');
-      await page.waitForTimeout(180);
-      await page.screenshot({ path: test.info().outputPath(`hs2-j4g9gb-${label}.png`) });
-    }
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toHaveCount(0);
-    let updated = await server.request<FullTicket>(`/tickets/${created.id}`);
-    expect(updated.notes).toHaveLength(3);
-    expect(updated.notes.find((note) => note.id === decision.id)).toMatchObject({
-      response_to: first.id,
-      human_edited: true,
-      actor: { role: 'ai', id: 'synthetic-session' },
-      text: 'Decision: synthetic layout A',
+      // Link: pick the first request for the existing decision note.
+      await card.getByRole('button', { name: 'Note Actions' }).click();
+      await linkItem(decision.id).click();
+      const dialog = page.getByRole('dialog', { name: 'Link as feedback response' });
+      const select = dialog.locator('[name="note-metadata-response"]');
+      await select.locator('.kui-select__trigger').click();
+      await expect(select.locator(`.kui-select__option[data-value="${second.id}"]`)).toContainText(
+        'Which synthetic color?',
+      );
+      await select.locator(`.kui-select__option[data-value="${first.id}"]`).click();
+      await expect(select.locator('.kui-select__trigger')).toHaveAttribute('aria-expanded', 'false');
+      for (const [label, width] of [
+        ['wide', 1440],
+        ['medium', 1100],
+        ['narrow', 390],
+        ['returned-wide', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(dialog).toBeVisible();
+        await expect(dialog).toHaveCSS('opacity', '1');
+        await page.waitForTimeout(180);
+        await page.screenshot({ path: test.info().outputPath(`hs2-j4g9gb-${label}.png`) });
+      }
+      return { dialog, select };
     });
-    // The answered request now presents as an ordinary note; the second stays open.
-    await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'regular');
-    await expect(rail.locator(`article[data-note-id="${second.id}"]`)).toHaveAttribute('data-kind', 'feedback_needed');
-    await page.screenshot({ path: test.info().outputPath('hs2-j4g9gb-linked-wide.png') });
 
-    // Relink through the reader's keyboard path after moving it onto the phone stack.
-    await rail.getByRole('button', { name: 'Open Ticket Reader' }).click();
-    await page.setViewportSize({ width: 390, height: 800 });
-    const reader = ticketReader(page, `Read and edit ${created.slug}`);
-    await reader.locator(`article[data-note-id="${decision.id}"]`).focus();
-    await page.keyboard.press('ContextMenu');
-    await linkItem(decision.id).click();
-    await select.locator('.kui-select__trigger').click();
-    await select.locator(`.kui-select__option[data-value="${second.id}"]`).click();
-    await verifyNoteEditorHandoff(page, dialog, select, second.id, 'response');
-    const beforeSaving = await server.request<FullTicket>(`/tickets/${created.id}`);
-    expect(beforeSaving.notes.find((note) => note.id === decision.id)?.response_to).toBe(first.id);
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toHaveCount(0);
-    updated = await server.request<FullTicket>(`/tickets/${created.id}`);
-    expect(updated.notes.find((note) => note.id === decision.id)?.response_to).toBe(second.id);
-    await page.keyboard.press('Escape');
-    await expect(reader).toHaveCount(0);
-    await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'feedback_needed');
+    await test.step('Save the first link and verify the stored response and sidebar', async () => {
+      await dialog.getByRole('button', { name: 'Save' }).click();
+      await expect(dialog).toHaveCount(0);
+      const updated = await server.request<FullTicket>(`/tickets/${created.id}`);
+      expect(updated.notes).toHaveLength(3);
+      expect(updated.notes.find((note) => note.id === decision.id)).toMatchObject({
+        response_to: first.id,
+        human_edited: true,
+        actor: { role: 'ai', id: 'synthetic-session' },
+        text: 'Decision: synthetic layout A',
+      });
+      // The answered request now presents as an ordinary note; the second stays open.
+      await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'regular');
+      await expect(rail.locator(`article[data-note-id="${second.id}"]`)).toHaveAttribute(
+        'data-kind',
+        'feedback_needed',
+      );
+      await page.screenshot({ path: test.info().outputPath('hs2-j4g9gb-linked-wide.png') });
+    });
 
-    // Already linked: saving the same request closes without another write.
-    const before = updated.updated_at;
-    await card.getByRole('button', { name: 'Note Actions' }).click();
-    await linkItem(decision.id).click();
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toHaveCount(0);
-    expect((await server.request<FullTicket>(`/tickets/${created.id}`)).updated_at).toBe(before);
+    const reader = await test.step('Open the reader and retain the relink draft across viewport changes', async () => {
+      // Relink through the reader's keyboard path after moving it onto the phone stack.
+      await rail.getByRole('button', { name: 'Open Ticket Reader' }).click();
+      await page.setViewportSize({ width: 390, height: 800 });
+      const reader = ticketReader(page, `Read and edit ${created.slug}`);
+      await reader.locator(`article[data-note-id="${decision.id}"]`).focus();
+      await page.keyboard.press('ContextMenu');
+      await linkItem(decision.id).click();
+      await select.locator('.kui-select__trigger').click();
+      await select.locator(`.kui-select__option[data-value="${second.id}"]`).click();
+      await verifyNoteEditorHandoff(page, dialog, select, second.id, 'response');
+      const beforeSaving = await server.request<FullTicket>(`/tickets/${created.id}`);
+      expect(beforeSaving.notes.find((note) => note.id === decision.id)?.response_to).toBe(first.id);
+      return reader;
+    });
 
-    // Unlink, then reload: the stored link is gone.
-    await card.getByRole('button', { name: 'Note Actions' }).click();
-    await linkItem(decision.id).click();
-    await select.locator('.kui-select__trigger').click();
-    await select.locator('.kui-select__option[data-value="none"]').click();
-    await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect(dialog).toHaveCount(0);
-    updated = await server.request<FullTicket>(`/tickets/${created.id}`);
-    expect(updated.notes.find((note) => note.id === decision.id)?.response_to).toBeUndefined();
-    await page.reload();
-    await page.locator(`[data-ticket-slug="${created.slug}"]`).first().click();
-    await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'feedback_needed');
+    await test.step('Save the relink and close the dialog', async () => {
+      await dialog.getByRole('button', { name: 'Save' }).click();
+      await expect(dialog).toHaveCount(0);
+    });
+
+    const updated = await test.step('Read back the persisted relink', async () => {
+      const updated = await server.request<FullTicket>(`/tickets/${created.id}`);
+      expect(updated.notes.find((note) => note.id === decision.id)?.response_to).toBe(second.id);
+      return updated;
+    });
+
+    await test.step('Return to the sidebar and verify the reopened request', async () => {
+      await page.keyboard.press('Escape');
+      await expect(reader).toHaveCount(0);
+      await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'feedback_needed');
+    });
+
+    await test.step('Save the existing link without another write', async () => {
+      // Already linked: saving the same request closes without another write.
+      const before = updated.updated_at;
+      await card.getByRole('button', { name: 'Note Actions' }).click();
+      await linkItem(decision.id).click();
+      await dialog.getByRole('button', { name: 'Save' }).click();
+      await expect(dialog).toHaveCount(0);
+      expect((await server.request<FullTicket>(`/tickets/${created.id}`)).updated_at).toBe(before);
+    });
+
+    await test.step('Unlink the response and verify the stored note', async () => {
+      // Unlink, then reload: the stored link is gone.
+      await card.getByRole('button', { name: 'Note Actions' }).click();
+      await linkItem(decision.id).click();
+      await select.locator('.kui-select__trigger').click();
+      await select.locator('.kui-select__option[data-value="none"]').click();
+      await dialog.getByRole('button', { name: 'Save' }).click();
+      await expect(dialog).toHaveCount(0);
+      const updated = await server.request<FullTicket>(`/tickets/${created.id}`);
+      expect(updated.notes.find((note) => note.id === decision.id)?.response_to).toBeUndefined();
+    });
+
+    await test.step('Reload and verify the request remains open', async () => {
+      await page.reload();
+      await page.locator(`[data-ticket-slug="${created.slug}"]`).first().click();
+      await expect(rail.locator(`article[data-note-id="${first.id}"]`)).toHaveAttribute('data-kind', 'feedback_needed');
+    });
   } finally {
-    await server.stop(page);
+    await test.step('Stop the isolated ticket fixture', () => server.stop(page));
   }
 });
 
