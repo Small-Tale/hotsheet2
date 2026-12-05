@@ -83,11 +83,7 @@ export function TicketBoardColumn({
         data-ticket-selection-root={selectionRoot ? 'true' : undefined}
       >
         {jobs && <JobsList {...jobs} presentation="card" />}
-        <div
-          role={selectionRoot ? 'listbox' : 'group'}
-          aria-label={`${title} tickets`}
-          aria-multiselectable={selectionRoot ? 'true' : undefined}
-        >
+        <div role="listbox" aria-label={`${title} tickets`} aria-multiselectable="true">
           <List gap="xs" rootAttributes={{ role: 'none' }}>
             {/* Each column gathers only its own members of a group, where the group's first ticket in
             this column sorts, so one group can appear in several columns (HS2-HV8S4Y). */}

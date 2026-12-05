@@ -5,6 +5,9 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { readClipboardText } from './clipboard-text';
 import { editLongTitleThroughWrappingEditor } from './title-editor-geometry';
 
+/** The ticket-row demo's primary example; its Linked Jobs example (HS2-4VK4BN) is a second row. */
+const PRIMARY_DEMO_ROW = '[data-component="summary-row"][role="option"]:not([data-ticket-slug="HS2-JOBDEMO"])';
+
 test('resizes the AI conversation bottom sheet and restores its opening size (HS2-3P2DE9)', async ({
   page,
 }, testInfo) => {
@@ -2958,7 +2961,7 @@ test('shows a released final-testing ticket in the list row at wide and phone wi
   });
   const busy = settings.locator('input[type="checkbox"][name="busy"]');
   await busy.click();
-  const row = page.locator('[data-component="summary-row"][role="option"]');
+  const row = page.locator(PRIMARY_DEMO_ROW);
   await expect(row.locator('[data-component="status-badge"]')).toContainText('Final testing');
   await expect(row.locator('[data-component="status-badge"]')).toHaveAttribute('data-status', 'started');
   await page.screenshot({ path: testInfo.outputPath('final-testing-row-wide.png') });
@@ -2976,7 +2979,7 @@ test('shows a GitHub issue number without its repository prefix in the ticket ro
   await page.locator('[data-action="toggle-settings"]').first().click();
   await page.getByRole('textbox', { name: 'Title' }).fill('i deleted a github issue-based ticket that was verified');
   await setDemoSettingsOpen(page, false);
-  const row = page.locator('[data-component="summary-row"][role="option"]');
+  const row = page.locator(PRIMARY_DEMO_ROW);
   await expect(row).toHaveAttribute('data-ticket-slug', 'Small-Tale/hotsheet2#5');
   await expect(row.locator('.ticket-list-row__slug')).toHaveText('#5');
   await expect(row.locator('[data-component="ticket-source-icon"]')).toHaveAttribute('data-provider', 'github');
@@ -3141,7 +3144,7 @@ test('uses the row claim slot for one compact ring or spinner at wide and phone 
   page,
 }) => {
   await page.goto('/ux-demo?component=ticket-row');
-  const row = page.locator('[data-component="summary-row"][role="option"]');
+  const row = page.locator(PRIMARY_DEMO_ROW);
   await page.locator('[data-action="toggle-settings"]').first().click();
   const claimEta = page
     .getByRole('complementary', { name: 'TicketRow Settings' })
@@ -3188,7 +3191,7 @@ test('clips a long worker ID inside the TicketRow while retaining its full acces
   const agent = page
     .getByRole('complementary', { name: 'TicketRow Settings' })
     .getByRole('textbox', { name: 'Active Agent' });
-  const row = page.locator('[data-component="summary-row"][role="option"]');
+  const row = page.locator(PRIMARY_DEMO_ROW);
   const owner = row.locator('.ticket-list-row__owner');
   await agent.fill(worker);
   await page.locator('[data-action="toggle-settings"]').first().click();
@@ -3229,7 +3232,7 @@ test('keeps a long GitHub issue title scannable in a 228px TicketRow (HS2-KWPCFP
       node.style.width = '228px';
     });
 
-  const row = page.locator('[data-component="summary-row"][role="option"]');
+  const row = page.locator(PRIMARY_DEMO_ROW);
   const identity = row.locator('.ticket-list-row__identity');
   const metrics = await identity.evaluate((node) => {
     const strong = node.querySelector('strong')!;
@@ -3266,7 +3269,7 @@ test('keeps a long GitHub issue title scannable in a 228px TicketRow (HS2-KWPCFP
 
 test('round-trips every TicketRow setting and selection action', async ({ page }) => {
   await page.goto('/ux-demo?component=ticket-row');
-  const row = page.locator('[data-component="summary-row"][role="option"]');
+  const row = page.locator(PRIMARY_DEMO_ROW);
   await expect(row).toContainText('Build the first client ticket list');
   await page.locator('[data-action="toggle-settings"]').first().click();
   const inspector = page.getByRole('complementary', { name: 'TicketRow Settings' });
@@ -4399,7 +4402,7 @@ test('renders Kerf ticket summaries at desktop and phone widths', async ({ page 
     await row.screenshot({ path: testInfo.outputPath(`summary-row-list-${width}.png`) });
 
     await page.goto('/ux-demo?component=ticket-board');
-    const board = page.getByRole('listbox', { name: 'Example status board' });
+    const board = page.getByRole('group', { name: 'Example status board' });
     const card = board.locator('[data-component="summary-row"]').first();
     await expect(card).toHaveAttribute('data-presentation', 'card');
     await expect(card).toHaveAttribute('draggable', 'true');
@@ -4471,9 +4474,9 @@ test('uses the identical responsive TicketRow in list and board compositions', a
 
   await page.locator('.kui-workbench__rail--left [data-item-id="ticket-board"]').click();
   await expect(page).toHaveURL('/ux-demo?component=ticket-board');
-  const board = page.getByRole('listbox', { name: 'Example status board' });
+  const board = page.getByRole('group', { name: 'Example status board' });
   await expect(board.locator('.ticket-board-column')).toHaveCount(3);
-  const emptyBoard = page.getByRole('listbox', { name: 'Empty Search board' });
+  const emptyBoard = page.getByRole('group', { name: 'Empty Search board' });
   await expect(emptyBoard.locator('[data-component="empty-state"]')).toHaveCount(1);
   await expect(emptyBoard.getByText('No tickets match “parser”')).toBeVisible();
   expect(
@@ -4879,7 +4882,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   ).toHaveCount(20);
   await header.getByRole('button', { name: 'Columns View' }).click();
   await expect(header.getByRole('button', { name: 'Columns View' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('listbox', { name: 'Workspace board' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Workspace board' })).toBeVisible();
   const closedHeaderHeight = await header.evaluate((node) => node.getBoundingClientRect().height);
   const searchGroup = header.locator('.ticket-search-field');
   const collapsedWidth = await searchGroup.evaluate((node) => node.getBoundingClientRect().width);
@@ -4903,7 +4906,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   expect(Math.abs(openHeaderHeight - closedHeaderHeight)).toBeLessThanOrEqual(3);
   await search.fill('long-tag-example');
   await expect(
-    page.getByRole('listbox', { name: 'Workspace board' }).locator('[data-component="summary-row"]'),
+    page.getByRole('group', { name: 'Workspace board' }).locator('[data-component="summary-row"]'),
   ).toHaveCount(1);
   // The X clear button empties the search and restores every row (HS2-Z7KP1Q).
   const clearSearch = header.locator('[data-action="clear-ticket-search"]');
@@ -4911,7 +4914,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   await clearSearch.click();
   await expect(search).toHaveText('');
   await expect(
-    page.getByRole('listbox', { name: 'Workspace board' }).locator('[data-component="summary-row"]'),
+    page.getByRole('group', { name: 'Workspace board' }).locator('[data-component="summary-row"]'),
   ).toHaveCount(20);
   await expect(clearSearch).toHaveCount(0);
   await search.fill('long-tag-example');
@@ -4925,7 +4928,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   await expect(header.getByRole('button', { name: 'Search tickets' })).toBeVisible();
   await expect(searchGroup).toHaveCSS('border-width', '1px');
   await expect(
-    page.getByRole('listbox', { name: 'Workspace board' }).locator('[data-component="summary-row"]'),
+    page.getByRole('group', { name: 'Workspace board' }).locator('[data-component="summary-row"]'),
   ).toHaveCount(20);
   await header.getByRole('button', { name: 'List View' }).click();
   const sortSelect = header.locator('kui-select[name="workspace-sort"]');
@@ -7081,8 +7084,11 @@ test('maps the brand tag variant to Kerf info tone at wide and phone widths', as
 
 test('uses semantic cursors across native and Web Awesome interactions', async ({ page }) => {
   await page.goto('/ux-demo?component=ticket-row');
-  await expect(page.locator('[data-component="summary-row"][role="option"]')).toHaveCSS('cursor', 'pointer');
-  await expect(page.locator('[data-action="toggle-row-up-next"]')).toHaveCSS('cursor', 'pointer');
+  await expect(page.locator(PRIMARY_DEMO_ROW)).toHaveCSS('cursor', 'pointer');
+  await expect(page.locator(PRIMARY_DEMO_ROW).locator('[data-action="toggle-row-up-next"]')).toHaveCSS(
+    'cursor',
+    'pointer',
+  );
   await page.locator('[data-action="toggle-settings"]').first().click();
   const inspector = page.getByRole('complementary', { name: 'TicketRow Settings' });
   await expect(inspector.getByRole('textbox', { name: 'Title' })).toHaveCSS('cursor', 'text');
@@ -7096,7 +7102,7 @@ test('uses semantic cursors across native and Web Awesome interactions', async (
     .evaluate((node) => getComputedStyle(node).cursor);
   expect(buttonCursor).toBe('pointer');
   await page.locator('[data-action="toggle-settings"]').first().click();
-  await page.locator('[data-component="summary-row"][role="option"]').click({ button: 'right' });
+  await page.locator(PRIMARY_DEMO_ROW).click({ button: 'right' });
   await expect(page.locator('[data-context-menu="ticket"]').locator('.kui-popup-menu__item').first()).toHaveCSS(
     'cursor',
     'pointer',
@@ -8781,7 +8787,7 @@ test('projects the feedback-needed indicator through list and board compositions
 
   await page.goto('/ux-demo?component=ticket-board');
   const columnRow = page
-    .getByRole('listbox', { name: 'Example status board' })
+    .getByRole('group', { name: 'Example status board' })
     .locator('[data-ticket-slug="HS2-R76MMW"]');
   await expect(columnRow.locator('.ticket-list-row__feedback')).toContainText('Needs review');
   await expect(columnRow).toHaveAttribute('data-rail', 'pop');
@@ -10541,7 +10547,7 @@ test('renders project-owned ticket sources and machine-wide accounts at wide and
 
 test('shows the source mark after the type on cards and beside the inspector number (HS2-068Q55)', async ({ page }) => {
   await page.goto('/ux-demo?component=ticket-row');
-  const row = page.locator('[data-component="summary-row"][role="option"]');
+  const row = page.locator(PRIMARY_DEMO_ROW);
   await expect(row.locator('[data-component="ticket-source-icon"]')).toHaveAttribute('data-provider', 'github');
   await expect(row.locator('[data-component="ticket-source-icon"]')).toHaveCSS('color', 'rgb(59, 130, 246)');
   await page.locator('[data-action="toggle-settings"]').first().click();
