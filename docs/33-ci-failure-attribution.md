@@ -60,6 +60,8 @@ Tickets are routed by their qualified `(connection_id, native_id)`; the slug is 
 
 A test is the same failure whichever job or shard ran it. Only identifiers, file paths and one short excerpt (the identifier line itself, at most 160 characters) leave the parser; no other log text reaches a ticket.
 
+Playwright numbered failures and final summary rows support both named projects and the unnamed default project. Project names are recorded when the reporter prints them (HS2-TF0FE2).
+
 ## Ranking
 
 For each failure, every batch ticket gets its strongest signal:

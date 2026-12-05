@@ -88,6 +88,46 @@ test('HS2-HAHX20 Playwright without a summary: every numbered header is a failur
   assert.deepEqual(parsed.flaky, []);
 });
 
+test('HS2-TF0FE2 Playwright deduplicates default-project failures and retries with explicit labels', () => {
+  const parsed = parseLog(gh('Full Playwright suite (shard 5/5)', 'Run shard', [
+    '  1) tests/providers.spec.ts:34435:1 › reports a synthetic empty-state failure ───',
+    '  2) [webkit] › tests/providers.spec.ts:34435:1 › reports a synthetic empty-state failure (retry #1) ───',
+    '  3) tests/phone-navigation.spec.ts:138:3 › keeps the synthetic row visible ───',
+    '  2 failed',
+    '    tests/providers.spec.ts:34435:1 › reports a synthetic empty-state failure',
+    '    tests/providers.spec.ts:34904:1 › reports a synthetic Trash failure',
+    '  1 flaky',
+    '    tests/phone-navigation.spec.ts:138:3 › keeps the synthetic row visible',
+    '##[error]Process completed with exit code 1.',
+  ]));
+  assert.deepEqual(ids(parsed.failures), [
+    'playwright:tests/providers.spec.ts › reports a synthetic Trash failure',
+    'playwright:tests/providers.spec.ts › reports a synthetic empty-state failure',
+  ]);
+  assert.deepEqual(parsed.failures.map((entry) => entry.projects), [['webkit'], []]);
+  assert.deepEqual(ids(parsed.flaky), ['playwright:tests/phone-navigation.spec.ts › keeps the synthetic row visible']);
+  assert.deepEqual(parsed.flaky[0].projects, []);
+});
+
+test('HS2-TF0FE2 Playwright keeps runner-level failures only when the step has no case evidence', () => {
+  const parsed = parseLog([
+    gh('fmt · clippy · test', 'Web Chromium smoke flows', [
+      '  1) tests/providers.spec.ts:4539:1 › shows the synthetic source mark @ci-smoke ───',
+      '##[error]Process completed with exit code 1.',
+    ]),
+    gh('Full Playwright suite (shard 5/5)', 'Run shard', [
+      'Error: webServer exited during startup',
+      '##[error]Process completed with exit code 1.',
+    ]),
+  ].join('\n'));
+  assert.deepEqual(ids(parsed.failures), [
+    'playwright:tests/providers.spec.ts › shows the synthetic source mark @ci-smoke',
+    'step:Full Playwright suite (shard 5/5) / Run shard',
+  ]);
+  assert.deepEqual(parsed.failures[0].projects, []);
+  assert.deepEqual(parsed.flaky, []);
+});
+
 test('HS2-HAHX20 node --test: spec failing-test summary and TAP with locations, ignoring suites', () => {
   const spec = parseLog(gh('root', 'node tests', ['✖ failing tests:', '', 'test at scripts/tool.test.mjs:5:1', '✖ tool formats output (1.5ms)', '  AssertionError']));
   assert.deepEqual(ids(spec.failures), ['node-test:scripts/tool.test.mjs > tool formats output']);

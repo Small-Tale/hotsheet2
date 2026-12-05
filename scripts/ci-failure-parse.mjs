@@ -39,9 +39,9 @@ const NEXTEST =
   /^\s*(?:TRY (\d+) )?(FAIL|TIMEOUT|SIGSEGV|SIGABRT|SIGKILL|ABORT|LEAK-FAIL|PASS|FLAKY(?: \d+\/\d+)?) \[\s*[\d.]+m?s\]\s+(?:\(\s*\d+\/\s*\d+\)\s+)?(\S+)\s+(\S+)\s*$/;
 // vitest: ` FAIL  src/a.test.ts > suite > name` or ` FAIL  |project| src/a.test.ts [ src/a.test.ts ]`.
 const VITEST = /^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.+?))?(?:\s+\[[^\]]*\])?\s*$/;
-// Playwright: `  1) [chromium] › tests/a.spec.ts:12:5 › suite › title ──────` and summary rows.
+// Playwright: default projects omit the `[project] ›` prefix in numbered headers and summary rows.
 const PLAYWRIGHT =
-  /^\s*(?:(\d+)\)\s+)?\[([\w .-]+)\]\s+[›>]\s+(\S+?\.(?:spec|test)\.[cm]?[jt]sx?):(\d+):(\d+)\s+[›>]\s+(.+?)\s*$/;
+  /^\s*(?:(\d+)\)\s+)?(?:\[([\w .-]+)\]\s+[›>]\s+)?(\S+?\.(?:spec|test)\.[cm]?[jt]sx?):(\d+):(\d+)\s+[›>]\s+(.+?)\s*$/;
 const PLAYWRIGHT_SECTION = /^\s*(\d+) (failed|flaky|passed|skipped|did not run|interrupted)\b/;
 // node --test spec reporter: `test at scripts/a.test.mjs:12:1` followed by `✖ name (1.2ms)`.
 const NODE_AT = /^\s*test at (\S+?):(\d+):(\d+)\s*$/;
@@ -134,7 +134,7 @@ export function parseLog(raw) {
       else if (playwright.sectionStep === stepKey(line) && playwright.section === 'failed') playwright.failed.set(entry.test, entry);
       else if (playwright.sectionStep === stepKey(line) && playwright.section === 'flaky') playwright.flaky.set(entry.test, entry);
       const target = number ? playwright.headers : null;
-      if (target) {
+      if (target && project) {
         const kept = target.get(entry.test);
         kept.projects = [...new Set([...(kept.projects ?? []), project])];
       }
@@ -214,13 +214,13 @@ export function parseLog(raw) {
   const sectioned = playwright.failed.size + playwright.flaky.size > 0;
   for (const [id, entry] of playwright.headers) {
     const failed = sectioned ? playwright.failed.has(id) : true;
-    const projects = [...new Set([...(entry.projects ?? []), ...(playwright.failed.get(id) ? [playwright.failed.get(id).project] : [])])];
+    const projects = [...new Set([...(entry.projects ?? []), playwright.failed.get(id)?.project, playwright.flaky.get(id)?.project].filter(Boolean))];
     add(failed ? failures : flaky, entry.line, { framework: 'playwright', file: entry.file, test: id, projects });
   }
   for (const [id, entry] of playwright.failed)
-    if (!playwright.headers.has(id)) add(failures, entry.line, { framework: 'playwright', file: entry.file, test: id, projects: [entry.project] });
+    if (!playwright.headers.has(id)) add(failures, entry.line, { framework: 'playwright', file: entry.file, test: id, projects: entry.project ? [entry.project] : [] });
   for (const [id, entry] of playwright.flaky)
-    if (!playwright.headers.has(id)) add(flaky, entry.line, { framework: 'playwright', file: entry.file, test: id, projects: [entry.project] });
+    if (!playwright.headers.has(id)) add(flaky, entry.line, { framework: 'playwright', file: entry.file, test: id, projects: entry.project ? [entry.project] : [] });
 
   for (const step of steps.values()) {
     if (!step.errored || step.parsed || !step.job) continue;
