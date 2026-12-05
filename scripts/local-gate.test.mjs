@@ -1095,6 +1095,47 @@ test('HS2-5PTT2Y a sandboxed failure names the sandbox; a pass or an unsandboxed
   assert.doesNotMatch(passed.text, /HS2-5PTT2Y/);
 });
 
+test('HS2-6PH6EV a stage launch failure explains the failure and leaves no passing evidence', (t) => {
+  const f = fixture(t);
+  const before = prepare(f.repo, undefined, false, f.options.versions);
+  const executable = join(f.repo, 'synthetic-missing-stage-shell');
+  const lines = [];
+  const progressLines = [];
+  let runs = 0;
+  const code = runGate({
+    ...f.options,
+    jobPlanKey: gateJobKey(before.checks),
+    jobWrite: (line) => progressLines.push(line),
+    log: (line) => lines.push(line),
+    runner: () => {
+      runs += 1;
+      return spawnSync(executable, ['synthetic-private-arg'], {
+        env: { SYNTHETIC_PROOF: 'synthetic-private-env' },
+      });
+    },
+  });
+  assert.equal(code, 1);
+  assert.equal(runs, 1);
+  const progress = progressLines.map((line) => JSON.parse(line.slice('HOTSHEET_JOB_V1 '.length)));
+  const transitions = progress.filter((row) => row.status !== 'pending').map((row) => row.status);
+  assert.deepEqual(transitions, ['active', 'failed']);
+  assert.equal(progress.at(-1).failed, 1);
+  const text = lines.join('\n');
+  assert.match(text, /Could not launch synthetic-missing-stage-shell \(ENOENT\)\.\nLocal gate failed/);
+  assert.match(text, /No receipt recorded/);
+  assert.ok(!existsSync(join(before.cache, `${before.key}.json`)));
+  assert.ok(!existsSync(join(f.repo, '.git', 'hotsheet-root-gate', before.tree)));
+
+  const ledger = readFileSync(join(f.repo, '.git', 'hotsheet-gate-timings.json'), 'utf8');
+  assert.match(ledger, /"outcome":"fail".*"category":"exit:1"/);
+  const jobStream = progressLines.join('\n');
+  for (const privateValue of [f.repo, 'synthetic-private-arg', 'synthetic-private-env', 'spawnargs']) {
+    assert.ok(!text.includes(privateValue));
+    assert.ok(!ledger.includes(privateValue));
+    assert.ok(!jobStream.includes(privateValue));
+  }
+});
+
 test('HS2-BNAYKG a bare check reuses only the exact passing T2 receipt for the tree', (t) => {
   const f = fixture(t);
   const build = 'clients/web::npm run build';

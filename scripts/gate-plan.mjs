@@ -251,6 +251,15 @@ export function collect(repo, baseRef = 'origin/main') {
   };
 }
 
+/** HS2-6PH6EV: spawn errors can carry arguments and machine-local paths. */
+function stageLaunchDiagnostic(error) {
+  const basename = typeof error.path === 'string' ? error.path.split(/[/\\]/).at(-1) : '';
+  const executable = /^[A-Za-z0-9._+-]{1,80}$/.test(basename) ? basename : 'stage executable';
+  const code =
+    typeof error.code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(error.code) ? error.code : 'unknown error';
+  return `Could not launch ${executable} (${code}).`;
+}
+
 /** Shadow-run the selected stages in gate order; stop at the first failure and return its status. */
 export function execute(selected, { repo = root, runner } = {}) {
   const run =
@@ -260,13 +269,16 @@ export function execute(selected, { repo = root, runner } = {}) {
     const started = Date.now();
     const outcome = run(stage);
     const status = outcome.status ?? (outcome.signal ? 128 : 1);
-    results.push({
+    const result = {
       cwd: stage.cwd,
       command: stage.command,
       status,
       signal: outcome.signal ?? null,
       ms: Date.now() - started,
-    });
+    };
+    if (outcome.status == null && !outcome.signal && outcome.error)
+      result.launchDiagnostic = stageLaunchDiagnostic(outcome.error);
+    results.push(result);
     if (status !== 0) return { status, results };
   }
   return { status: 0, results };
@@ -296,8 +308,10 @@ export function main(argv = process.argv.slice(2), { repo = root, log = console.
     result.stages.filter((stage) => stage.selected),
     { repo, runner },
   );
-  for (const entry of run.results)
+  for (const entry of run.results) {
     log(`  ${entry.status === 0 ? 'passed' : 'FAILED'} ${(entry.ms / 1000).toFixed(1)}s ${entry.cwd} ${entry.command}`);
+    if (entry.launchDiagnostic) log(entry.launchDiagnostic);
+  }
   return run.status;
 }
 

@@ -1354,6 +1354,7 @@ export function runGate(options = {}) {
     }
     progress?.report(stage, outcome.signal ? 'cancelled' : result.status === 0 ? 'succeeded' : 'failed');
     if (result.status !== 0) {
+      if (outcome.launchDiagnostic) log(outcome.launchDiagnostic);
       log(`Local gate failed after ${Date.now() - gateStarted}ms; budget ${budgetLabel}. No receipt recorded.`);
       const notice = sandboxFailureNotice(env);
       if (notice) log(notice.trim());

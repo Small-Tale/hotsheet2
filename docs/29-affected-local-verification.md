@@ -601,7 +601,11 @@ only when those relevant inputs match. Source/dependency, fixture/configuration,
 lock/toolchain, or baseline changes invalidate evidence. Dirty inputs are rejected;
 preserve local edits and verify the committed snapshot in a clean worktree.
 Inputs are rechecked after every executed stage and at completion. Failure or
-interruption stops execution and cannot produce a successful receipt.
+interruption stops execution and cannot produce a successful receipt. If a stage
+fails to launch, both the local gate and the shadow executor report the executable
+basename and system error code (HS2-6PH6EV). The diagnostic uses those two fields
+so launch arguments, environment values, and machine-local directories stay out
+of gate evidence.
 
 A failed suite stage does not rerun the whole suite (HS2-5340N1). When a Playwright,
 Vitest, or nextest stage fails and its fresh per-case report maps every failed case

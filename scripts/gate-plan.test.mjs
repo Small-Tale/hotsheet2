@@ -1,6 +1,6 @@
 // HS2-FCCRCK: the shadow gate planner. Synthetic Git repositories only; nothing here runs the real gate.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -347,6 +347,42 @@ test('HS2-FCCRCK execution runs selected stages in order and propagates the firs
   assert.equal(interrupted.status, 128);
   assert.equal(interrupted.results.length, 1);
   assert.equal(execute(selected, { runner: () => ({ status: 0 }) }).status, 0);
+});
+
+test('HS2-6PH6EV shadow execution reports only the executable and launch error code', (t) => {
+  const { repo } = repository(t);
+  const executable = join(repo, 'synthetic-missing-stage-shell');
+  const outcome = spawnSync(executable, ['synthetic-private-arg'], {
+    env: { SYNTHETIC_PROOF: 'synthetic-private-env' },
+  });
+  assert.equal(outcome.status, null);
+  assert.equal(outcome.error.code, 'ENOENT');
+
+  const stages = [{ cwd: '.', command: 'synthetic stage' }];
+  const run = execute(stages, { repo, runner: () => outcome });
+  const expected = 'Could not launch synthetic-missing-stage-shell (ENOENT).';
+  assert.equal(run.status, 1);
+  assert.equal(run.results[0].launchDiagnostic, expected);
+  const lines = [];
+  assert.equal(main(['--execute'], { repo, runner: () => outcome, log: (line) => lines.push(line) }), 1);
+  assert.equal(lines.filter((line) => line === expected).length, 1);
+
+  const observed = [JSON.stringify(run), ...lines].join('\n');
+  for (const privateValue of [repo, 'synthetic-private-arg', 'synthetic-private-env', 'spawnargs'])
+    assert.ok(!observed.includes(privateValue));
+
+  const malformed = execute(stages, {
+    repo,
+    runner: () => ({ status: null, error: { path: '/synthetic/invalid shell', code: 'not/a/code' } }),
+  });
+  assert.equal(malformed.results[0].launchDiagnostic, 'Could not launch stage executable (unknown error).');
+
+  const interrupted = execute(stages, {
+    repo,
+    runner: () => ({ ...outcome, signal: 'SIGTERM' }),
+  });
+  assert.equal(interrupted.status, 128);
+  assert.equal(interrupted.results[0].launchDiagnostic, undefined);
 });
 
 test('HS2-FCCRCK execute mode never touches the root-gate tree cache', (t) => {
