@@ -8,7 +8,7 @@ use std::time::Duration as StdDuration;
 
 use anyhow::{Context, Result, bail, ensure};
 use hotsheet_cli::provisional_claims::{ProvisionalContext, claim_provisional};
-use hotsheet_model::{ClaimEventKind, Ticket, Timestamp, Ulid};
+use hotsheet_model::{Ticket, Timestamp, Ulid};
 use hotsheet_ticketing::{FsStore, metrics, ops};
 use time::{Duration, OffsetDateTime};
 
@@ -114,16 +114,9 @@ fn cmd_claim_run(
         ticket.claimed_by.as_deref() == Some(worker) && !ops::claim_available(&ticket, &now),
         "exact live ticket claim required before running a command"
     );
-    let attempt = ticket
-        .claim_history
-        .iter()
-        .rev()
-        .find(|event| event.kind == ClaimEventKind::Claim)
-        .filter(|event| event.worker == worker)
-        .map(|event| event.id)
-        .context(
-            "live claim has no exact attempt event; inspect and reacquire before continuing",
-        )?;
+    let attempt = ops::exact_live_claim_attempt(&store, &ticket, worker, &now)?.context(
+        "live claim has no exact attempt event; inspect and reacquire before continuing",
+    )?;
     let margin = renewal_margin(lease_seconds)?;
     // Preflight can wait for the lock: no requested command has started yet.
     let mut held = renew_attempt(&store, &ticket.id, worker, &attempt, lease_seconds)

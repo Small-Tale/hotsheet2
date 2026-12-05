@@ -1,5 +1,6 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { expect, test } from '@playwright/test';
 
@@ -7,18 +8,7 @@ import type { FullTicket, TicketRow } from '../src/api';
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
 
-// HS2-DQJPW0: a live claim written by a separate Hot Sheet host and seen through the synced
-// store is marked remote in the queue and the inspector; this server's own claims keep their
-// worker names. Synthetic tickets, workers and host ids only.
-const OTHER_HOST = '01ARZ3NDEKTSV4RRFFQ69G5FZZ';
-
-async function ticketFile(store: string, id: string): Promise<string> {
-  for (const shard of await readdir(join(store, 'tickets'))) {
-    const files = await readdir(join(store, 'tickets', shard)).catch((): string[] => []);
-    if (files.includes(`${id}.md`)) return join(store, 'tickets', shard, `${id}.md`);
-  }
-  throw new Error(`no ticket file for ${id}`);
-}
+const execute = promisify(execFile);
 
 test('marks a claim from another Hot Sheet host as remote and keeps local workers (HS2-DQJPW0)', async ({
   context,
@@ -30,19 +20,26 @@ test('marks a claim from another Hot Sheet host as remote and keeps local worker
     const create = (title: string) => app.server.request<FullTicket>('/tickets', 'POST', { title });
     const local = await create('Synthetic local claim');
     const remote = await create('Synthetic remote claim');
-    for (const [ticket, worker] of [
-      [local, 'synthetic-local-worker'],
-      [remote, 'synthetic-remote-worker'],
-    ] as const)
-      await app.server.request(`/tickets/${ticket.id}/claim`, 'POST', { worker, lease_minutes: 60 });
+    await app.server.request(`/tickets/${local.id}/claim`, 'POST', {
+      worker: 'synthetic-local-worker',
+      lease_minutes: 60,
+    });
+    // HS2-4SCVSY: the peer operates on the disposable shared store with its own machine
+    // identity, so the claim projection and durable history come from the same host.
+    const peerWorker = 'synthetic-remote-worker';
+    const peerEnv = { ...app.server.env, HOTSHEET_HOME: join(dirname(app.server.home), 'peer-home') };
+    const peer = (action: 'claim' | 'release', ...args: string[]) =>
+      execute(
+        app.server.cli,
+        ['--test-fixture-credentials', '-C', app.server.store, action, remote.id, '--worker', peerWorker, ...args],
+        {
+          cwd: app.server.root,
+          env: peerEnv,
+        },
+      );
+    await peer('claim', '--lease-minutes', '60');
     const rows = async () => app.server.request<TicketRow[]>('/tickets');
     expect((await rows()).find((row) => row.id === local.id)?.claim_origin).toBe('local');
-
-    // The other host's claim arrives through the synced store: only the claim host differs.
-    const path = await ticketFile(app.server.store, remote.id);
-    const text = await readFile(path, 'utf8');
-    expect(text).toMatch(/^claim_host: \S+$/m);
-    await writeFile(path, text.replace(/^claim_host: \S+$/m, `claim_host: ${OTHER_HOST}`));
     await expect
       .poll(async () => (await rows()).find((row) => row.id === remote.id)?.claim_origin, { timeout: 20_000 })
       .toBe('remote');
@@ -80,10 +77,15 @@ test('marks a claim from another Hot Sheet host as remote and keeps local worker
       await page.screenshot({ path: test.info().outputPath(`hs2-dqjpw0-remote-claim-${label}.png`) });
     }
 
-    // The remote claim is released on its host and synced back: the marker goes away.
-    await app.server.request(`/tickets/${remote.id}/release`, 'POST', { worker: 'synthetic-remote-worker' });
+    await expect(app.server.request(`/tickets/${remote.id}/release`, 'POST', { worker: peerWorker })).rejects.toThrow(
+      /409.*live claim belongs to a different host/,
+    );
+    await expect(owner(remote.slug)).toHaveText('Remote');
+    await peer('release');
     await expect(owner(remote.slug)).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
     expect((await rows()).find((row) => row.id === remote.id)?.claim_origin).toBeUndefined();
+    await expect(row(local.slug).locator('.ticket-list-row__owner')).toHaveText('synthetic-local-worker');
   } finally {
     await app.stop();
   }
