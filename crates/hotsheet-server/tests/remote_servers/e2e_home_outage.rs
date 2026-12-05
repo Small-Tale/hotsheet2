@@ -16,11 +16,15 @@
 //! Synthetic tickets and identifiers only. Nothing is waited for by time: every wait is
 //! woken by an event stream or a file change, with a deadline.
 use super::e2e::{ACTIONS, ACTOR, Fleet, Side, TARGET_A, TARGET_B, TOOL_A};
-use super::e2e_sites::{Placed, claim, converge, home_notifications, placed_from, ticket_in};
+use super::e2e_sites::{
+    Placed, claim, converge, first_worker_prompt_evidence, home_notifications, placed_from,
+    ticket_in,
+};
 use super::orchestration::api;
-use super::session_work::received_prompt;
+use super::session_work::wait_for_prompt;
 use super::*;
 use hotsheet_model::ClaimEventKind;
+use std::path::Path;
 use std::time::Duration;
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -58,8 +62,55 @@ async fn placed_on_site(
     let step = defined["step"]["step_id"].as_str().unwrap().to_owned();
     let start = fleet.started_for(&step, 2 * MINUTE).await;
     let worker = placed_from(fleet, &start, TARGET_A).await;
-    received_prompt(&fleet.reports, &worker.terminal, "`hotsheet-worker`");
+    if let Err(report) = wait_for_prompt(&fleet.reports, &worker.terminal, "`hotsheet-worker`") {
+        let evidence = site_worker_prompt_evidence(fleet, &worker, &report).await;
+        panic!("site A worker prompt timed out (HS2-XTE1XW): {evidence}");
+    }
     (step, worker)
+}
+
+/// HS2-XTE1XW: sample the controller's site A worker after the prompt deadline.
+async fn site_worker_prompt_evidence(fleet: &Fleet, worker: &Placed, report: &Path) -> Value {
+    let prompt_evidence =
+        first_worker_prompt_evidence(fleet, Side::Controller, &worker.terminal, report).await;
+    json!({
+        "run_id": worker.run_id,
+        "session_id": worker.session_id,
+        "terminal_id": worker.terminal,
+        "site_worker": prompt_evidence,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn hs2_xte1xw_site_prompt_evidence_uses_ids_and_omits_report_content() {
+    let fleet = Fleet::sites_peer_home(Duration::ZERO).await;
+    let worker = Placed {
+        session_id: "synthetic-session".into(),
+        run_id: Some("synthetic-run".into()),
+        terminal: "synthetic-terminal".into(),
+        worker: "synthetic-worker".into(),
+    };
+    let report = fleet.reports.join("synthetic-terminal.prompts");
+    let report_body = json!({"text": "synthetic-report-body"});
+    std::fs::write(&report, format!("{report_body}\n")).unwrap();
+
+    let evidence = site_worker_prompt_evidence(&fleet, &worker, &report).await;
+    assert_eq!(evidence["run_id"], "synthetic-run");
+    assert_eq!(evidence["session_id"], "synthetic-session");
+    assert_eq!(evidence["terminal_id"], "synthetic-terminal");
+    assert_eq!(evidence["site_worker"]["target_id"], TARGET_A);
+    assert_eq!(
+        evidence["site_worker"]["role_delivery"]["status"],
+        "missing"
+    );
+    assert_eq!(
+        evidence["site_worker"]["prompt_report"],
+        json!({"state": "nonempty", "nonempty_lines": 1})
+    );
+    let rendered = evidence.to_string();
+    assert!(!rendered.contains("synthetic-report-body"));
+    assert!(!rendered.contains("synthetic-worker"));
+    assert!(!rendered.contains(report.to_str().unwrap()));
 }
 
 /// The worker joins its site's pool, which wakes the loop.
