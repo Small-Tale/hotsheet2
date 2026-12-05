@@ -63,10 +63,13 @@ export function createPhoneNavigationHistory({
     /** The depth an in-flight traversal the controller started will land on. */
     pending: number | undefined,
     /** A depth reported while that traversal was in flight, applied once it lands. */
-    queued: number | undefined;
+    queued: number | undefined,
+    /** Whether the in-flight traversal is a Back that closes the view it leaves (HS2-T2FJBX). */
+    closeOnLand = false;
   function traverseTo(target: number) {
     if (target === current) return;
     pending = target;
+    closeOnLand = false;
     const delta = target - current;
     current = target;
     history.go(delta);
@@ -84,12 +87,15 @@ export function createPhoneNavigationHistory({
   function popState(state: unknown) {
     const level = phoneNavigationStateDepth(state);
     if (pending !== undefined) {
-      const expected = pending;
+      const expected = pending,
+        close = closeOnLand;
       pending = undefined;
+      closeOnLand = false;
       if (level === expected) {
         const next = queued;
         queued = undefined;
-        if (next !== undefined) sync(next);
+        if (close && depth() > level) popTo(level);
+        else if (next !== undefined) sync(next);
         return;
       }
       queued = undefined;
@@ -103,8 +109,13 @@ export function createPhoneNavigationHistory({
   function back() {
     const stack = depth();
     if (stack === 0) return;
-    if (pending === undefined && current === stack) history.go(-1);
-    else popTo(stack - 1);
+    // The traversal is tracked like any other, so a depth change reported before it lands (a
+    // layout flip that empties the stack) is applied from the landed entry; going back from the
+    // depth before it would overshoot past the app's first entry (HS2-T2FJBX).
+    if (pending === undefined && current === stack) {
+      traverseTo(stack - 1);
+      closeOnLand = true;
+    } else popTo(Math.min(stack, pending ?? stack) - 1);
   }
   return { sync, back, popState, historyDepth: () => current };
 }

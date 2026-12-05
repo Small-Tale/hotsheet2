@@ -167,8 +167,11 @@ test('layers exact cross-project ticket readers and unwinds focus without changi
   await expect(phoneReaderViews(page)).toHaveCount(2);
   await expect(phoneBack(page)).toHaveAccessibleName('Back to HS2-LINK01');
   await page.screenshot({ path: 'target/visual-captures/hs2-t5vnj8-layered-readers-narrow.png', fullPage: true });
-  // Unwind at the wide layout, where the workspace inspector's opening link is reachable.
+  // Unwind at the wide layout, where the workspace inspector's opening link is reachable. Wait for the
+  // readers to become modal dialogs again: a key pressed mid-switch can be spent on phone Back (HS2-T2FJBX).
   await page.setViewportSize({ width: 1200, height: 900 });
+  await expect(phoneReaderViews(page)).toHaveCount(0);
+  await expect(page.locator('dialog:modal')).toHaveCount(2);
   await page.keyboard.press('Escape');
   await expect(third).toHaveCount(0);
   await expect(first.getByRole('link', { name: '@third-project/HS2-LINK01' })).toBeFocused();
@@ -180,6 +183,35 @@ test('layers exact cross-project ticket readers and unwinds focus without changi
     'data-ticket-slug',
     'KF-ROOT01',
   );
+});
+
+test('keeps the app and both readers when Escape races the phone-to-wide switch (HS2-T2FJBX)', async ({ page }) => {
+  await mockLayeredProjects(page);
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await openProjects(page);
+  const startUrl = page.url();
+  await page.locator('#app-right-rail').getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
+  const first = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' });
+  await first.getByRole('link', { name: '@third-project/HS2-LINK01' }).click();
+  const third = ticketReader(page, 'Read and edit HS2-LINK01 in Deep Work');
+  await expect(third).toBeVisible();
+  await page.setViewportSize({ width: 720, height: 760 });
+  await expect(phoneReaderViews(page)).toHaveCount(2);
+  // Escape reaches phone Back before the app sees the wider viewport. Back's history step and the
+  // switch's own history reconciliation once overshot the app's first entry and left the page.
+  await Promise.all([page.setViewportSize({ width: 1200, height: 900 }), page.keyboard.press('Escape')]);
+  await expect(page.locator('dialog:modal')).toHaveCount(2);
+  expect(page.url()).toBe(startUrl);
+  await expect(
+    page.evaluate(() => (history.state as Record<string, unknown> | null)?.hotsheetPhoneNavigation),
+  ).resolves.toBeUndefined();
+  // The stack still unwinds one level at a time, with focus back on each opening link.
+  await page.keyboard.press('Escape');
+  await expect(third).toHaveCount(0);
+  await expect(first.getByRole('link', { name: '@third-project/HS2-LINK01' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(first).toHaveCount(0);
+  expect(page.url()).toBe(startUrl);
 });
 
 test('layers links above an existing reader and closes one level at a time', async ({ page }) => {

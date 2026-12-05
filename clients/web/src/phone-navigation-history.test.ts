@@ -167,6 +167,55 @@ describe('phone navigation history (HS2-AZTESX)', () => {
     expect(controller.historyDepth()).toBe(0);
   });
 
+  it('lands Back from the landed entry when the stack empties mid-traversal (HS2-T2FJBX)', () => {
+    const { session, setDepth, controller, pops } = harness();
+    setDepth(2);
+    controller.back();
+    // The layout leaves the phone stack before Back's traversal lands.
+    setDepth(0);
+    expect(session.traversals).toEqual([-1]);
+    controller.popState(session.land());
+    expect(pops).toEqual([]);
+    expect(session.traversals).toEqual([-1]);
+    controller.popState(session.land());
+    expect(session.index()).toBe(0);
+    expect(controller.historyDepth()).toBe(0);
+    expect(session.traversals).toEqual([]);
+  });
+
+  it('closes one view per Back even when the second press arrives before the first lands (HS2-T2FJBX)', () => {
+    const { session, setDepth, controller, pops, depth } = harness();
+    setDepth(3);
+    controller.back();
+    controller.back();
+    expect(pops).toEqual([1]);
+    expect(depth()).toBe(1);
+    controller.popState(session.land());
+    expect(depth()).toBe(1);
+    expect(session.index()).toBe(2);
+    controller.popState(session.land());
+    expect(session.index()).toBe(1);
+    expect(controller.historyDepth()).toBe(1);
+    expect(session.traversals).toEqual([]);
+  });
+
+  it('never traverses past its own entries, whatever interleaves with Back (HS2-T2FJBX)', () => {
+    for (const between of [[0], [1], [0, 1], [1, 0], [2, 0]]) {
+      const { session, setDepth, controller } = harness();
+      setDepth(2);
+      controller.back();
+      for (const next of between) setDepth(next);
+      // The browser clamps nothing here: a net traversal below -2 would leave the app.
+      let travelled = 0;
+      for (let guard = 0; session.traversals.length > 0 && guard < 10; guard += 1) {
+        travelled += session.traversals[0] ?? 0;
+        controller.popState(session.land());
+      }
+      expect(travelled, `after ${between.join(',')}`).toBeGreaterThanOrEqual(-2);
+      expect(2 + travelled, `after ${between.join(',')}`).toBe(controller.historyDepth());
+    }
+  });
+
   it('ignores Back at the root', () => {
     const { session, controller, pops } = harness();
     controller.back();

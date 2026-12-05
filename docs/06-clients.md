@@ -504,6 +504,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   browser's Back, Android's Back, and the iOS edge swipe pop the stack; Forward into a closed view
   and a reload settle on the restored stack (`src/phone-navigation.ts`,
   `src/phone-navigation-history.ts`). Escape steps back when no editor, menu, or dialog owns it.
+  Back's own history step is tracked like any other, so a layout switch that empties the stack
+  before it lands never sends the browser past the app's first entry (HS2-T2FJBX).
   The workspace search shortcut returns to the root and focuses search after the open
   readers finish saving. A failed save keeps its reader open (HS2-CSP42A).
   Crossing the breakpoint preserves focus and selection in a feedback response, including
