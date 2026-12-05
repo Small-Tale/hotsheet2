@@ -291,6 +291,10 @@ is a no-op when none is running. `job watch status` reports it. Stopping is
 cooperative: the command leaves a request addressed to that monitor's owner id,
 and no process id is signalled. A stopped monitor releases its leases, so its
 Jobs read as stalled at once and the next start resumes them without waiting.
+A monitor also stops once its lock file is removed or replaced, for example when
+its machine home is deleted under it (HS2-J8ZVCY). It checks each time it wakes,
+and a change in the Job directory wakes it. Another monitor may already hold the
+new slot, so the old one leaves the slot's files alone.
 `job list` and `job show` print Jobs as JSON with their derived liveness,
 progress, and ETA; `job list` first turns expired producers into `lost` and
 applies retention. The launch of the monitor is recorded in the process journal

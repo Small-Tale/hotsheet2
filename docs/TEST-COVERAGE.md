@@ -152,12 +152,13 @@ unchanged and failed polls, a vanished operation, outcomes in two checkouts with
 idle exit, every cancel answer, stop watching, takeover of a dead monitor's Job,
 reattach after `lost`, release on stop, the file-backed fixture source, and the
 change waiter, and a final reading clearing the current step unless it names
-the failed one (HS2-HR83E5). `slot.rs` unit tests cover the single monitor slot and addressed
-stop requests. `hotsheet-cli/tests/job_monitor.rs` spawns the built CLI on a
+the failed one (HS2-HR83E5). `slot.rs` unit tests cover the single monitor slot, addressed
+stop requests, and a claim that sees its slot removed or replaced (HS2-J8ZVCY). `hotsheet-cli/tests/job_monitor.rs` spawns the built CLI on a
 temporary machine home: idempotent start and stop, four racing starts, a watch
 Job reported to its outcome followed by idle exit, a monitor killed with
 `SIGKILL` whose Job goes stalled then `lost` and is reattached by a new monitor,
-release and immediate resume across stop and start, and the read commands. The
+release and immediate resume across stop and start, a monitor that exits once its
+machine home is deleted (HS2-J8ZVCY), and the read commands. The
 process tests passed 20 consecutive runs with retries disabled. Fixtures use
 synthetic data only.
 

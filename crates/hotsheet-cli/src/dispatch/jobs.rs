@@ -551,7 +551,9 @@ struct ProcessControl {
 impl MonitorControl for ProcessControl {
     fn wait_until(&mut self, wake_ms: u64) -> Wake {
         loop {
-            if self.claim.stop_requested() {
+            // HS2-J8ZVCY: a monitor whose machine home was deleted stops instead of serving
+            // a slot another monitor may now hold.
+            if self.claim.stop_requested() || self.claim.slot_lost() {
                 return Wake::Stop;
             }
             let now = SystemClock.now_ms();
@@ -561,7 +563,7 @@ impl MonitorControl for ProcessControl {
             if self.waiter.wait(Duration::from_millis(wake_ms - now)) {
                 std::thread::sleep(EVENT_SETTLE);
                 self.waiter.wait(Duration::ZERO);
-                return if self.claim.stop_requested() {
+                return if self.claim.stop_requested() || self.claim.slot_lost() {
                     Wake::Stop
                 } else {
                     Wake::Continue

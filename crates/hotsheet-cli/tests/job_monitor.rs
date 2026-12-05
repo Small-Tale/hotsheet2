@@ -230,6 +230,38 @@ fn start_and_stop_are_idempotent() {
 }
 
 #[test]
+fn hs2_j8zvcy_a_monitor_exits_when_its_machine_home_is_deleted() {
+    let fx = Fixture::new();
+    // Idle exit is far away, as for a monitor with Jobs to watch: only the deletion can stop it.
+    let pid = fx.start(&["--idle-exit-ms", "600000"])["monitor"]["pid"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let alive = || {
+        Command::new("kill")
+            .args(["-0", &pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    assert!(alive());
+
+    // An owner killed before its cleanup leaves only the deleted home behind.
+    std::fs::remove_dir_all(fx.home.path().join("jobs")).unwrap();
+    let deadline = Instant::now() + DEADLINE;
+    while alive() {
+        assert!(
+            Instant::now() < deadline,
+            "the monitor outlived its deleted home"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // It gave up the slot without recreating it.
+    assert!(!fx.slot.dir().join(".monitor.json").exists());
+}
+
+#[test]
 fn racing_starts_leave_exactly_one_monitor() {
     let fx = Fixture::new();
     let outputs: Vec<Value> = std::thread::scope(|scope| {

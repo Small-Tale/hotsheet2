@@ -37,6 +37,12 @@ impl DirLock {
         Ok(Self { file })
     }
 
+    /// The locked file, for checking that its path still names it.
+    #[cfg(unix)]
+    pub(crate) fn file(&self) -> &File {
+        &self.file
+    }
+
     /// Take the lock only when nobody holds it right now; `Ok(None)` means it is busy.
     pub(crate) fn try_acquire(file: File) -> io::Result<Option<Self>> {
         if try_lock_file(&file)? {

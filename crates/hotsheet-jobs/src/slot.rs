@@ -136,10 +136,36 @@ impl MonitorClaim {
     pub fn stop_requested(&self) -> bool {
         self.slot.stop_requested_for(&self.owner)
     }
+
+    /// Whether this claim no longer holds the machine's slot (HS2-J8ZVCY): the lock file
+    /// it locks was removed, as when the machine home is deleted under the monitor, or
+    /// replaced by another. Another monitor can then claim the new lock file, so this one
+    /// must stop. An unreadable path is not proof of loss.
+    pub fn slot_lost(&self) -> bool {
+        let path = self.slot.dir.join(LOCK_FILE);
+        match fs::metadata(&path) {
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+            #[cfg(unix)]
+            Ok(named) => {
+                use std::os::unix::fs::MetadataExt;
+                self._lock
+                    .file()
+                    .metadata()
+                    .is_ok_and(|held| (held.dev(), held.ino()) != (named.dev(), named.ino()))
+            }
+            // An open file cannot be removed or replaced on Windows.
+            #[cfg(not(unix))]
+            Ok(_) => false,
+        }
+    }
 }
 
 impl Drop for MonitorClaim {
     fn drop(&mut self) {
+        // HS2-J8ZVCY: a lost slot's files may belong to a newer monitor; leave them.
+        if self.slot_lost() {
+            return;
+        }
         // Still under the lock: nobody else can have published into the slot.
         let _ = remove_if_present(&self.slot.dir.join(INFO_FILE));
         let _ = remove_if_present(&self.slot.dir.join(STOP_FILE));
@@ -194,6 +220,31 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_j8zvcy_a_claim_knows_when_its_slot_is_removed_or_replaced() {
+        let home = tempfile::tempdir().unwrap();
+        let slot = MonitorSlot::at(home.path());
+        let first = slot.try_claim(&info("monitor:first")).unwrap().unwrap();
+        assert!(!first.slot_lost());
+
+        // The machine home goes under the running monitor.
+        fs::remove_dir_all(slot.dir()).unwrap();
+        assert!(first.slot_lost());
+
+        // A new monitor claims the recreated slot; the old claim still sees the loss, and
+        // giving it up leaves the new monitor's published info and slot alone.
+        let second = slot.try_claim(&info("monitor:second")).unwrap().unwrap();
+        assert!(first.slot_lost());
+        assert!(!second.slot_lost());
+        drop(first);
+        assert_eq!(
+            slot.state().unwrap(),
+            SlotState::Held(Some(info("monitor:second")))
+        );
+        drop(second);
+        assert_eq!(slot.state().unwrap(), SlotState::Free);
+    }
 
     fn info(owner: &str) -> MonitorInfo {
         MonitorInfo {
