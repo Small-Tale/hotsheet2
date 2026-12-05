@@ -109,7 +109,7 @@ the staged Node executable on each host. `npm run desktop:build` packages the ma
 ephemeral desktop origins (HS2-RKZKX7). `src/desktop-close.ts` captures parent recovery
 through `desktop-recovery-flush.ts` and drains ordinary writes before the native shell's
 exact-request IPC acknowledgement; `src-tauri/src/close_lifecycle.rs` fences close/quit,
-retry, timeout and stale acknowledgements (HS2-E0H7S0). `src-tauri/src/env_path.rs` resolves
+retry, timeout and stale acknowledgements (HS2-E0H7S0). `src-tauri/src/bridge_supervisor.rs` relaunches a dead local bridge on the same port with budgeted backoff (HS2-37Y34R). `src-tauri/src/env_path.rs` resolves
 `HOTSHEET_DESKTOP_STORAGE_DIRECTORY` with a blank-as-unset local copy of `hotsheet_sync::env_path`
 (HS2-15ZN8E). On macOS
 `src-tauri/src/terminal_relay.rs` runs the bundled `hotsheet-cli terminal-relay install` (bounded,

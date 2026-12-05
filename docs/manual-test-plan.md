@@ -280,6 +280,18 @@ hides before the first move (Safari may keep it until the pointer moves; Chrome 
 it at once). Automated coverage asserts the CSS rule and the mocked shell requests only; the
 real cursor needs this check.
 
+### Desktop app recovers from a dead local bridge (HS2-37Y34R)
+
+On the packaged macOS desktop app, open a project. Find the app's Node bridge (the
+`node … local-host.mjs` child of the Hot Sheet 2 process, for example with Activity
+Monitor's process tree) and force-quit only that process. Within a few seconds the
+window reloads on the same address and the project reappears; the window title stays
+"Hot Sheet 2". Force-quit the new bridge four more times in quick succession: after the
+quick retries, the title reads "Hot Sheet 2 — local bridge stopped, retrying (quit and
+reopen to restart now)" until the next retry succeeds (within 30 seconds), and then
+returns to "Hot Sheet 2". Finally, quit the app normally and confirm no bridge is
+relaunched and no `node … local-host.mjs` process remains.
+
 ### Refused instant-apply Settings saves (HS2-Q9PNG0)
 
 In an isolated project, make the Settings service refuse a save under Project

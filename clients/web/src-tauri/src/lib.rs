@@ -5,12 +5,14 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
+mod bridge_supervisor;
 mod close_lifecycle;
 mod env_path;
 mod host_features;
@@ -21,7 +23,12 @@ use external_links::{LinkRoute, navigation_route, new_window_route};
 mod terminal_relay;
 use tauri_plugin_opener::OpenerExt;
 
-struct BridgeChild(Mutex<Child>);
+/// The window's local bridge process. `stopping` marks a deliberate stop at quit, which the
+/// supervisor never mistakes for a crash (HS2-37Y34R).
+struct BridgeChild {
+    child: Mutex<Child>,
+    stopping: AtomicBool,
+}
 struct DesktopClose {
     origin: String,
     lifecycle: Mutex<CloseLifecycle>,
@@ -130,6 +137,7 @@ fn launch_bridge(
     root: &Path,
     binaries: &Path,
     storage: &Path,
+    port: u16,
 ) -> Result<(Child, tauri::Url), Box<dyn Error>> {
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let ready = std::env::temp_dir().join(format!(
@@ -140,7 +148,8 @@ fn launch_bridge(
     let script = required(root, "dist-host/local-host.mjs")?;
     let mut child = Command::new(node)
         .arg(script)
-        .args(["--host", "127.0.0.1", "--port", "0"])
+        // Port 0 picks an ephemeral port at launch; a relaunch asks for the same one (HS2-37Y34R).
+        .args(["--host", "127.0.0.1", "--port", &port.to_string()])
         // HS2-ZF70Y9: `--feature ux-demo` on the app's command line reaches its local host.
         .args(host_features::forwarded_feature_arguments(
             std::env::args_os()
@@ -197,8 +206,11 @@ fn launch_bridge(
     }
 }
 
-fn stop_bridge(child: &Mutex<Child>) {
-    let Ok(mut child) = child.lock() else { return };
+fn stop_bridge(bridge: &BridgeChild) {
+    bridge.stopping.store(true, Ordering::SeqCst);
+    let Ok(mut child) = bridge.child.lock() else {
+        return;
+    };
     // Closing the pipe lets the Node bridge close its sockets and remove its
     // temporary snapshot. The independently launched Rust server stays alive.
     child.stdin.take();
@@ -211,6 +223,98 @@ fn stop_bridge(child: &Mutex<Child>) {
     }
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// What a relaunch needs to start the same bridge again.
+struct BridgeLaunch {
+    root: PathBuf,
+    binaries: PathBuf,
+    storage: PathBuf,
+    url: tauri::Url,
+}
+
+/// The real bridge behind [`bridge_supervisor::supervise`] (HS2-37Y34R).
+struct SupervisedBridge {
+    app: tauri::AppHandle,
+    bridge: Arc<BridgeChild>,
+    launch: BridgeLaunch,
+}
+
+impl bridge_supervisor::Bridge for SupervisedBridge {
+    fn exited(&mut self) -> bool {
+        self.bridge
+            .child
+            .lock()
+            .map(|mut child| matches!(child.try_wait(), Ok(Some(_))))
+            .unwrap_or(false)
+    }
+
+    fn relaunch(&mut self) -> Result<(), String> {
+        let port = self.launch.url.port().ok_or("the bridge URL has no port")?;
+        let (mut child, url) = launch_bridge(
+            &self.launch.root,
+            &self.launch.binaries,
+            &self.launch.storage,
+            port,
+        )
+        .map_err(|error| error.to_string())?;
+        // The close capability and navigation rules are bound to the original origin.
+        if url.origin() != self.launch.url.origin() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("the bridge restarted on another origin: {url}"));
+        }
+        {
+            let mut current = self
+                .bridge
+                .child
+                .lock()
+                .map_err(|_| "bridge lock poisoned")?;
+            if self.bridge.stopping.load(Ordering::SeqCst) {
+                drop(current);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(());
+            }
+            *current = child;
+        }
+        if let Some(window) = self.app.get_webview_window("main") {
+            window
+                .navigate(self.launch.url.clone())
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn degraded(&mut self, degraded: bool) {
+        if let Some(window) = self.app.get_webview_window("main") {
+            let _ = window.set_title(if degraded {
+                "Hot Sheet 2 — local bridge stopped, retrying (quit and reopen to restart now)"
+            } else {
+                "Hot Sheet 2"
+            });
+        }
+    }
+
+    fn sleep(&mut self, duration: Duration) {
+        thread::sleep(duration);
+    }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
+
+fn spawn_bridge_supervisor(app: tauri::AppHandle, bridge: Arc<BridgeChild>, launch: BridgeLaunch) {
+    thread::spawn(move || {
+        let stopping = bridge.clone();
+        let mut supervised = SupervisedBridge {
+            app,
+            bridge,
+            launch,
+        };
+        bridge_supervisor::supervise(&stopping.stopping, &mut supervised);
+    });
 }
 
 pub fn run() {
@@ -246,8 +350,22 @@ pub fn run() {
                     &required(binaries, "hotsheet-cli")?,
                     &required(binaries, "hotsheet-server")?,
                 );
-                let (child, url) = launch_bridge(&root, binaries, &storage)?;
-                app.manage(BridgeChild(Mutex::new(child)));
+                let (child, url) = launch_bridge(&root, binaries, &storage, 0)?;
+                let bridge = Arc::new(BridgeChild {
+                    child: Mutex::new(child),
+                    stopping: AtomicBool::new(false),
+                });
+                app.manage(bridge.clone());
+                spawn_bridge_supervisor(
+                    app.handle().clone(),
+                    bridge,
+                    BridgeLaunch {
+                        root: root.clone(),
+                        binaries: binaries.to_path_buf(),
+                        storage: storage.clone(),
+                        url: url.clone(),
+                    },
+                );
                 let origin = url.origin().ascii_serialization();
                 app.add_capability(
                     serde_json::json!({
@@ -338,9 +456,9 @@ pub fn run() {
             _ => {}
         }
         if let RunEvent::Exit = event
-            && let Some(child) = app.try_state::<BridgeChild>()
+            && let Some(bridge) = app.try_state::<Arc<BridgeChild>>()
         {
-            stop_bridge(&child.0);
+            stop_bridge(&bridge);
         }
     });
 }

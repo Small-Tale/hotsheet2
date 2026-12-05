@@ -74,6 +74,28 @@ force termination, and does not change attachment-file ownership or collection.
 across fresh origins and reloads in Chromium and WebKit using synthetic projects and
 synthetic draft attachment bytes.
 
+## Local bridge supervision (HS2-37Y34R)
+
+The release shell watches its Node local bridge. If the bridge exits while the app is
+running (a crash or a kill), the shell starts a replacement on the same loopback port and
+reloads the window. The same port keeps the window's origin, so the close capability, the
+navigation rules and origin-scoped browser state stay valid. Each bridge start retires a
+crashed predecessor's host snapshot and rewrites client discovery, so `client.json` names
+the live bridge again.
+
+Relaunches are budgeted (`src-tauri/src/bridge_supervisor.rs`): up to three quick retries
+within a minute, after 0.5, 2 and 5 seconds, then one retry every 30 seconds. While only slow
+retries remain, the window title reads "Hot Sheet 2 — local bridge stopped, retrying (quit and
+reopen to restart now)"; a successful relaunch restores it. A replacement that comes up on
+another origin is stopped and counts as a failed attempt. Quitting the app marks the stop as
+deliberate, so the supervisor never relaunches a bridge the shell is closing. Debug builds
+load Vite and have no bridge to supervise.
+
+The supervision policy has unit tests. The same-port relaunch was checked against the real
+local host: after a forced kill, a relaunch on the same port served the app again, with the
+same origin, in under 200 ms, and both snapshots were retired. The window reload and title
+notice inside the packaged app are a manual check (`docs/manual-test-plan.md`).
+
 ## Web APIs the desktop webview does not provide
 
 The desktop shell runs the web client in the platform webview (WKWebView on macOS)
