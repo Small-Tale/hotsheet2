@@ -6932,6 +6932,11 @@ The Linux adapter fixtures (HS2-4HVKD6) recreate a missing parent after its watc
 and verify the fallback is marked stale and replaced. They also verify that a parent and
 root whose watches are refused leave the fallback current.
 
+HS2-HXH32Z exercises a delayed removal callback ahead of the recreated root's callback.
+The Linux root-watch smoke test waits for the callback's matching fallback registration
+after removal, then for a current registration of the recreated parent and root before
+moving the root again. Rapid flips still run without waiting between mutations.
+
 Linux runtime evidence comes from the `glassbox-linux-verify` Docker image (real inotify): the
 `root_plan`, `watch::` and server watcher tests below.
 

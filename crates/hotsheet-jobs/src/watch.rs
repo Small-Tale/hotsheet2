@@ -1396,21 +1396,64 @@ mod tests {
 
         /// Wait for the handler to run after `what`, then drop calls already queued.
         fn reports(&self, what: &str) {
-            let ordinal = self
-                .calls
-                .recv_timeout(Duration::from_secs(10))
-                .unwrap_or_else(|_| {
-                    #[cfg(target_os = "linux")]
-                    panic!(
-                        "no notice after {what}; previous callback {}; {}",
-                        self.previous.get(),
-                        self.probe.describe()
-                    );
-                    #[cfg(not(target_os = "linux"))]
-                    panic!("no notice after {what}");
-                });
-            self.previous.set(ordinal);
+            self.reports_when(what, |_| true);
             while self.calls.try_recv().is_ok() {}
+        }
+
+        /// Removing the root can report while the old parent is still watched. Wait for the
+        /// watcher to fall back above the parent before recreating the path.
+        fn reports_fallback(&self, what: &str) {
+            #[cfg(target_os = "linux")]
+            self.reports_when(what, |ordinal| {
+                self.probe.reports_registration(ordinal, None, None)
+            });
+            #[cfg(not(target_os = "linux"))]
+            self.reports(what);
+        }
+
+        /// Before moving a recreated root again, wait for the Linux callback that observed
+        /// its new watch under the immediate parent.
+        fn reports_rearmed(&self, what: &str, root: &Path) {
+            #[cfg(target_os = "linux")]
+            {
+                use std::os::unix::fs::MetadataExt;
+
+                let parent = fs::metadata(root.parent().unwrap()).unwrap();
+                let root = fs::metadata(root).unwrap();
+                self.reports_when(what, |ordinal| {
+                    self.probe.reports_registration(
+                        ordinal,
+                        Some((parent.dev(), parent.ino())),
+                        Some((root.dev(), root.ino())),
+                    )
+                });
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = root;
+                self.reports(what);
+            }
+        }
+
+        fn reports_when(&self, what: &str, matches: impl Fn(usize) -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+                let Ok(ordinal) = self.calls.recv_timeout(remaining) else {
+                    break;
+                };
+                self.previous.set(ordinal);
+                if matches(ordinal) {
+                    return;
+                }
+            }
+            #[cfg(target_os = "linux")]
+            panic!(
+                "no matching notice after {what}; last received callback {}; {}",
+                self.previous.get(),
+                self.probe.describe()
+            );
+            #[cfg(not(target_os = "linux"))]
+            panic!("no matching notice after {what}");
         }
     }
 
@@ -1462,10 +1505,10 @@ mod tests {
         // The parent removed (its own watch ends), recreated empty, then a store created
         // inside the new parent; a later move proves the watch re-anchored on it.
         fs::remove_dir_all(&parent).unwrap();
-        watched.reports("parent removed");
+        watched.reports_fallback("parent removed");
         fs::create_dir(&parent).unwrap();
         fs::create_dir(&root).unwrap();
-        watched.reports("a store created inside the recreated parent");
+        watched.reports_rearmed("a store created inside the recreated parent", &root);
         fs::rename(&root, &away).unwrap();
         watched.reports("moved away inside the recreated parent");
         fs::rename(&away, &root).unwrap();
@@ -1478,9 +1521,9 @@ mod tests {
 
         // The grandparent removed, then the whole chain recreated at once.
         fs::remove_dir_all(&grandparent).unwrap();
-        watched.reports("grandparent removed");
+        watched.reports_fallback("grandparent removed");
         fs::create_dir_all(root.join("tickets")).unwrap();
-        watched.reports("the chain recreated");
+        watched.reports_rearmed("the chain recreated", &root);
         fs::rename(&root, &away).unwrap();
         watched.reports("moved away after the chain returned");
         fs::rename(&away, &root).unwrap();

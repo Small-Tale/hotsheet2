@@ -100,6 +100,31 @@ impl RootWatchProbe {
         );
     }
 
+    pub(crate) fn reports_registration(
+        &self,
+        ordinal: usize,
+        parent: Option<Identity>,
+        root: Option<Identity>,
+    ) -> bool {
+        let samples = self.samples.lock().unwrap();
+        let Some(&(_, generation, _, _)) = samples
+            .reports
+            .iter()
+            .find(|&&(number, _, identity, _)| number == ordinal && identity == root)
+        else {
+            return false;
+        };
+        samples.registrations.iter().any(
+            |&(registered, anchor_is_parent, anchor, watched_root, _, _, current)| {
+                registered == generation
+                    && current
+                    && anchor_is_parent == parent.is_some()
+                    && (parent.is_none() || anchor == parent)
+                    && watched_root == root
+            },
+        )
+    }
+
     pub(crate) fn describe(&self) -> String {
         let samples = self.samples.lock().unwrap();
         format!(
@@ -107,4 +132,36 @@ impl RootWatchProbe {
             samples.registrations, samples.masks, samples.reports,
         )
     }
+}
+
+#[test]
+fn hs2_hxh32z_rearm_rejects_delayed_removal_and_unregistered_roots() {
+    let probe = RootWatchProbe::new(Path::new("projects/store.hs2"));
+    let parent = (1, 2);
+    let root = (1, 3);
+    {
+        let mut samples = probe.samples.lock().unwrap();
+        samples.registrations.extend([
+            (5, true, Some(parent), Some(root), 4, None, true),
+            (6, true, Some(parent), None, 4, None, true),
+            (7, false, Some((1, 1)), None, 3, None, true),
+            (8, true, Some(parent), None, 4, None, true),
+            (9, true, Some(parent), Some(root), 4, None, true),
+        ]);
+        samples.reports.extend([
+            (4, 5, Some(root), true),
+            (5, 6, None, true),
+            (6, 7, None, true),
+            (7, 8, Some(root), true),
+            (8, 9, Some(root), true),
+        ]);
+    }
+
+    assert!(!probe.reports_registration(5, None, None));
+    assert!(probe.reports_registration(6, None, None));
+    for ordinal in 5..=7 {
+        assert!(!probe.reports_registration(ordinal, Some(parent), Some(root)));
+    }
+    assert!(!probe.reports_registration(8, Some((1, 4)), Some(root)));
+    assert!(probe.reports_registration(8, Some(parent), Some(root)));
 }
