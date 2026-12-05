@@ -335,6 +335,42 @@ async fn hosted_gate(fleet: &Fleet, operation: &str) -> (Value, String, String, 
     (run, commit, gate_id, job_id)
 }
 
+fn passed_gate_event_count(page: &Value, gate_id: &str) -> usize {
+    page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry.get("record").unwrap_or(entry))
+        .filter(|record| record["kind"] == "gate" && record["gate_id"] == gate_id)
+        .filter(|record| record["gate_state"] == "passed")
+        .count()
+}
+
+/// HS2-PC83JN: the gate projection can be visible before the journal append.
+async fn wait_for_single_passed_gate_event(fleet: &Fleet, run_id: &str, gate_id: &str) -> u64 {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(90);
+    let mut cursor = 0;
+    loop {
+        let page = tokio::time::timeout_at(
+            deadline,
+            fleet.ok(
+                "GET",
+                &format!("/run-events?after={cursor}&run={run_id}&wait_ms=5000"),
+                Value::Null,
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("gate {gate_id} never journaled passed after cursor {cursor}"));
+        assert_eq!(page["gap"], false, "lost run events: {page:#}");
+        cursor = page["cursor"].as_u64().unwrap();
+        let verdicts = passed_gate_event_count(&page, gate_id);
+        if verdicts > 0 {
+            assert_eq!(verdicts, 1, "{page:#}");
+            return cursor;
+        }
+    }
+}
+
 /// HS2-1P1HJT: a remote target's CI gate is watched on its host (HS2-WDQZ37), and the
 /// host drops off the network while the gate waits. The controller's gate follower keeps
 /// the gate `pending` (never a verdict, never lost work) and backs off instead of
@@ -345,6 +381,7 @@ async fn hosted_gate(fleet: &Fleet, operation: &str) -> (Value, String, String, 
 async fn hs2_1p1hjt_a_hosted_ci_watch_waits_out_its_host_going_offline() {
     let mut fleet = Fleet::new().await;
     let (run, commit, gate_id, job_id) = hosted_gate(&fleet, "offline-gated-run").await;
+    let run_id = run["run_id"].as_str().unwrap();
 
     // 1. The host drops off the network. Its address now refuses every connection at
     // once, and counts them: the controller keeps trying the host, but backs off.
@@ -412,16 +449,7 @@ async fn hs2_1p1hjt_a_hosted_ci_watch_waits_out_its_host_going_offline() {
     let passed = fleet.gate_until(&gate_id, "passed").await;
     assert_eq!(passed["evidence"]["reference"], "77", "{passed}");
     assert_eq!(passed["evidence"]["commit"], commit.as_str(), "{passed}");
-    let events = fleet.ok("GET", "/run-events?after=0", Value::Null).await;
-    let verdicts = events["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| entry.get("record").unwrap_or(entry))
-        .filter(|record| record["kind"] == "gate" && record["gate_id"] == gate_id.as_str())
-        .filter(|record| record["gate_state"] == "passed")
-        .count();
-    assert_eq!(verdicts, 1, "{events:#}");
+    let cursor = wait_for_single_passed_gate_event(&fleet, run_id, &gate_id).await;
     let history: Vec<&str> = passed["history"]
         .as_array()
         .unwrap()
@@ -433,11 +461,19 @@ async fn hs2_1p1hjt_a_hosted_ci_watch_waits_out_its_host_going_offline() {
     let synced = fleet
         .ok(
             "POST",
-            &format!("/runs/{}/gate-sync", run["run_id"].as_str().unwrap()),
+            &format!("/runs/{run_id}/gate-sync"),
             json!({"actor":Fleet::ai()}),
         )
         .await;
     assert_eq!(synced["changed"], json!([]), "{synced}");
+    let events = fleet
+        .ok(
+            "GET",
+            &format!("/run-events?after={cursor}&run={run_id}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(passed_gate_event_count(&events, &gate_id), 0, "{events:#}");
     fleet.shut_down().await;
 }
 
@@ -659,16 +695,8 @@ async fn hs2_k41m77_followers_started_while_the_host_is_offline_ask_again_when_i
     assert_eq!(claimed["reachability"], "reachable", "{claimed}");
     let passed = fleet.gate_until(&gate_id, "passed").await;
     assert_eq!(passed["evidence"]["reference"], "91", "{passed}");
-    let events = fleet.ok("GET", "/run-events?after=0", Value::Null).await;
-    let verdicts = events["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| entry.get("record").unwrap_or(entry))
-        .filter(|record| record["kind"] == "gate" && record["gate_id"] == gate_id.as_str())
-        .filter(|record| record["gate_state"] == "passed")
-        .count();
-    assert_eq!(verdicts, 1, "{events:#}");
+    assert_eq!(passed["evidence"]["commit"], commit.as_str(), "{passed}");
+    wait_for_single_passed_gate_event(&fleet, &run_id, &gate_id).await;
     fleet.shut_down().await;
 }
 
