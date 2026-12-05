@@ -151,6 +151,62 @@ async fn hs2_my5648_failed_scan_after_rollback_preserves_error_backoff() {
 }
 
 #[tokio::test]
+async fn hs2_2458de_read_error_supersedes_a_pending_busy_retry() {
+    let fx = Controlled::new().await;
+    let mut events = fx.fx.events.subscribe();
+    let (job, _) = fx.running(ProducerFamily::Reported, None);
+    fx.changed();
+    changed(&mut events).await;
+    let snapshot = fx
+        .fx
+        .watch
+        .current
+        .lock_or_recover()
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .clone();
+    let lock =
+        std::fs::File::open(fx.store.checkout_dir("synthetic").unwrap().join(".lock")).unwrap();
+    lock.lock().unwrap();
+    fx.changed();
+    assert!(snapshot.retry_busy.load(Ordering::Acquire));
+
+    let jobs = fx.fx.home.path().join("jobs");
+    let saved = fx.fx.home.path().join("saved-jobs");
+    {
+        // Keep the worker from making a clean scan between releasing the lock and the read error.
+        let _seen = snapshot.seen.lock_or_recover();
+        drop(lock);
+        std::fs::rename(&jobs, &saved).unwrap();
+        std::fs::write(&jobs, b"synthetic read failure").unwrap();
+    }
+    let retry_at = fx.store.now_ms() + 30_000;
+    {
+        let (deadline, _) = snapshot
+            .wake
+            .wait_timeout_while(
+                snapshot.deadline.lock_or_recover(),
+                Duration::from_secs(5),
+                |deadline| *deadline != Some(retry_at),
+            )
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert_eq!(*deadline, Some(retry_at));
+        assert!(!snapshot.retry_busy.load(Ordering::Acquire));
+    }
+    assert!(events.try_recv().is_err());
+
+    std::fs::remove_file(&jobs).unwrap();
+    std::fs::rename(&saved, &jobs).unwrap();
+    fx.at(retry_at);
+    changed(&mut events).await;
+    let recovered = fx.get(&job);
+    assert_eq!(recovered.status, Status::Lost);
+    assert_eq!(recovered.finished_ms, Some(retry_at));
+    assert!(events.try_recv().is_err());
+}
+
+#[tokio::test]
 async fn hs2_my5648_idle_deadlines_publish_stalled_renewed_lost_retained_and_refilled() {
     let fx = Controlled::new().await;
     let mut events = fx.fx.events.subscribe();

@@ -136,6 +136,8 @@ impl Snapshot {
                 tracing::warn!(code = "jobs_watch_read_failed", "Job change scan failed");
                 let now = self.store.now_ms();
                 self.observed_ms.store(now, Ordering::Release);
+                // The read-error backoff supersedes the last successful scan's busy retry (HS2-2458DE).
+                self.retry_busy.store(false, Ordering::Release);
                 self.schedule(Some(now.saturating_add(30_000)));
                 return;
             }

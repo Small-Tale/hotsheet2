@@ -965,9 +965,11 @@ locally without blocking another producer or shutdown. Each change scan reads a
 checkout's revision and Jobs under that same non-blocking lock. A checkout a producer
 is writing keeps its previous view until the retry 100 ms later in real time, not
 store-clock time, so a create, which saves the Job before it bumps the revision,
-emits one change rather than a half-written view first (HS2-AMF5B5). The worker waits when no
-deadline exists; while waiting for one, a bounded clock-only recheck accommodates
-wall-clock changes and wake. It issues no network requests.
+emits one change rather than a half-written view first (HS2-AMF5B5). A storage
+read error replaces a pending busy retry with the 30-second storage-error backoff
+(HS2-2458DE). With neither a pending retry nor a deadline, the worker waits for a
+wake. While waiting for a store-clock deadline, a bounded clock-only recheck
+accommodates wall-clock changes and wake. It issues no network requests.
 
 Private producer-control and retry-recipe staging uses `.private-job-` files
 (HS2-2PZ38N). These writers do not hold the core snapshot lock, so reconciliation
