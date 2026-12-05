@@ -270,10 +270,17 @@ fn reregister(
 
 #[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
-struct ReportedVnodes {
+pub(crate) struct ReportedVnodes {
     root: Option<Identity>,
     held_root: Option<Identity>,
     held_anchor: Option<Identity>,
+}
+
+#[cfg(test)]
+impl ReportedVnodes {
+    pub(crate) fn holds_root_under(&self, root: Identity, parent: Identity) -> bool {
+        self.root == Some(root) && self.held_root == Some(root) && self.held_anchor == Some(parent)
+    }
 }
 
 #[cfg(test)]
@@ -336,6 +343,15 @@ impl KqueueRootWatch {
             #[cfg(test)]
             None,
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn start_observed(
+        root: &Path,
+        handler: Box<dyn FnMut() + Send>,
+        report: impl FnMut(ReportedVnodes) + Send + 'static,
+    ) -> std::io::Result<Self> {
+        Self::start_inner(root, handler, Some(Box::new(report)))
     }
 
     fn start_inner(

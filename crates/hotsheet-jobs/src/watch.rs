@@ -1352,10 +1352,16 @@ mod tests {
         assert!(sees(&receiver, &inside));
     }
 
+    struct RootNotice {
+        ordinal: usize,
+        #[cfg(target_os = "macos")]
+        vnodes: crate::root_watch::ReportedVnodes,
+    }
+
     /// A root watch whose handler runs are counted and queued.
     struct RootCalls {
         _watch: RootWatch,
-        calls: Receiver<usize>,
+        calls: Receiver<RootNotice>,
         count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         previous: std::cell::Cell<usize>,
         #[cfg(target_os = "linux")]
@@ -1367,9 +1373,29 @@ mod tests {
             let (sender, calls) = mpsc::channel();
             let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let counted = count.clone();
+            #[cfg(not(target_os = "macos"))]
             let handler = move || {
                 let ordinal = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-                let _ = sender.send(ordinal);
+                let _ = sender.send(RootNotice { ordinal });
+            };
+            #[cfg(target_os = "macos")]
+            let watch = {
+                let observed_count = count.clone();
+                let handler = move || {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                };
+                RootWatch {
+                    _watch: crate::root_watch::KqueueRootWatch::start_observed(
+                        root,
+                        Box::new(handler),
+                        move |vnodes| {
+                            // The vnode observer runs on this thread immediately after the handler.
+                            let ordinal = observed_count.load(std::sync::atomic::Ordering::SeqCst);
+                            let _ = sender.send(RootNotice { ordinal, vnodes });
+                        },
+                    )
+                    .unwrap(),
+                }
             };
             #[cfg(target_os = "linux")]
             let probe = crate::root_watch_inotify::probe::RootWatchProbe::new(root);
@@ -1382,7 +1408,7 @@ mod tests {
                 )
                 .unwrap(),
             };
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
             let watch = RootWatch::start(root, handler).unwrap();
             Self {
                 _watch: watch,
@@ -1396,16 +1422,33 @@ mod tests {
 
         /// Wait for the handler to run after `what`, then drop calls already queued.
         fn reports(&self, what: &str) {
-            self.reports_when(what, |_| true);
+            self.reports_and_drain(what, |_| true);
+        }
+
+        fn reports_and_drain(&self, what: &str, matches: impl Fn(&RootNotice) -> bool) {
+            self.reports_when(what, matches);
             while self.calls.try_recv().is_ok() {}
+        }
+
+        #[cfg(target_os = "macos")]
+        fn reports_recreated_parent(&self, what: &str, path: &Path) {
+            use std::os::unix::fs::MetadataExt;
+
+            let root = fs::metadata(path).unwrap();
+            let parent = fs::metadata(path.parent().unwrap()).unwrap();
+            self.reports_and_drain(what, |notice| {
+                notice
+                    .vnodes
+                    .holds_root_under((root.dev(), root.ino()), (parent.dev(), parent.ino()))
+            });
         }
 
         /// Removing the root can report while the old parent is still watched. Wait for the
         /// watcher to fall back above the parent before recreating the path.
         fn reports_fallback(&self, what: &str) {
             #[cfg(target_os = "linux")]
-            self.reports_when(what, |ordinal| {
-                self.probe.reports_registration(ordinal, None, None)
+            self.reports_when(what, |notice| {
+                self.probe.reports_registration(notice.ordinal, None, None)
             });
             #[cfg(not(target_os = "linux"))]
             self.reports(what);
@@ -1420,9 +1463,9 @@ mod tests {
 
                 let parent = fs::metadata(root.parent().unwrap()).unwrap();
                 let root = fs::metadata(root).unwrap();
-                self.reports_when(what, |ordinal| {
+                self.reports_when(what, |notice| {
                     self.probe.reports_registration(
-                        ordinal,
+                        notice.ordinal,
                         Some((parent.dev(), parent.ino())),
                         Some((root.dev(), root.ino())),
                     )
@@ -1435,14 +1478,14 @@ mod tests {
             }
         }
 
-        fn reports_when(&self, what: &str, matches: impl Fn(usize) -> bool) {
+        fn reports_when(&self, what: &str, matches: impl Fn(&RootNotice) -> bool) {
             let deadline = Instant::now() + Duration::from_secs(10);
             while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-                let Ok(ordinal) = self.calls.recv_timeout(remaining) else {
+                let Ok(notice) = self.calls.recv_timeout(remaining) else {
                     break;
                 };
-                self.previous.set(ordinal);
-                if matches(ordinal) {
+                self.previous.set(notice.ordinal);
+                if matches(&notice) {
                     return;
                 }
             }
@@ -1538,15 +1581,36 @@ mod tests {
 
         // Rapid flips, each without waiting in between: every one is reported.
         for round in 0..10 {
+            // HS2-5QRBPJ: a callback emitted before this flip may still be queued
+            // or awaiting its paired vnode observation. It cannot acknowledge the flip.
+            #[cfg(target_os = "macos")]
+            let before_flip =
+                (round == 2).then(|| watched.count.load(std::sync::atomic::Ordering::SeqCst));
             fs::rename(&root, &away).unwrap();
             fs::rename(&away, &root).unwrap();
-            watched.reports(&format!("root flip {round}"));
+            let flip = format!("root flip {round}");
+            #[cfg(target_os = "macos")]
+            match before_flip {
+                Some(ordinal) => {
+                    watched.reports_and_drain(&flip, |notice| notice.ordinal > ordinal)
+                }
+                None => watched.reports(&flip),
+            }
+            #[cfg(not(target_os = "macos"))]
+            watched.reports(&flip);
             fs::rename(&parent, &parent_away).unwrap();
             fs::rename(&parent_away, &parent).unwrap();
             watched.reports(&format!("parent flip {round}"));
             fs::remove_dir_all(&parent).unwrap();
             fs::create_dir_all(&root).unwrap();
-            watched.reports(&format!("parent recreated {round}"));
+            let recreated = format!("parent recreated {round}");
+            // HS2-5QRBPJ: wait for the replacement registration before issuing root flip 2.
+            #[cfg(target_os = "macos")]
+            if round == 1 {
+                watched.reports_recreated_parent(&recreated, &root);
+                continue;
+            }
+            watched.reports(&recreated);
         }
 
         // Dropped: once the calls made before the drop are taken, the handler is gone, so
