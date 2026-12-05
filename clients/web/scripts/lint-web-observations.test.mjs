@@ -62,10 +62,10 @@ function fixture() {
 }
 
 /** Runs lint:web against a fixture with a recording fake runner; ESLint exits with `eslintStatus`. */
-function lintOnce(paths, { flags = {}, eslintStatus = 0, onEslint = () => {} } = {}) {
+async function runLintFixture(paths, { flags = {}, eslintStatus = 0, onEslint = () => {} } = {}) {
   const ran = [];
   let clock = 100;
-  const status = runLintWeb({
+  const code = await runLintWeb({
     ...paths,
     flags,
     eslintIgnores: async () => IGNORES,
@@ -84,10 +84,13 @@ function lintOnce(paths, { flags = {}, eslintStatus = 0, onEslint = () => {} } =
       return { status: 0 };
     },
   });
-  return status.then((code) => {
-    const attempts = JSON.parse(readFileSync(paths.historyPath, 'utf8')).attempts;
-    return { code, ran, eslint: attempts.at(-1).checks.find(({ id }) => id === 'web-lint:eslint') };
-  });
+  return { code, ran };
+}
+
+async function lintOnce(paths, options) {
+  const result = await runLintFixture(paths, options);
+  const attempts = JSON.parse(readFileSync(paths.historyPath, 'utf8')).attempts;
+  return { ...result, eslint: attempts.at(-1).checks.find(({ id }) => id === 'web-lint:eslint') };
 }
 
 it('HS2-5RDMEV lint subcommands stop at first failure and keep reached outcomes', async () => {
@@ -302,12 +305,17 @@ it('HS2-N3XBS3 reads the ESLint ignores from the real flat config', { timeout: 3
 
 it('HS2-N3XBS3 reuses an ESLint pass only while every input it reads is unchanged', async () => {
   const paths = fixture();
-  const run = () => lintOnce(paths);
+  const lint = ['eslint', 'catalog', 'doctor'];
+  const reuse = ['catalog', 'doctor'];
+  // HS2-AS5CQ9: the timing-history cases cover persistence separately.
+  const run = async (ran, label) => {
+    assert.deepEqual(await runLintFixture({ ...paths, historyPath: null }), { code: 0, ran }, label);
+    return readFileSync(join(paths.root, 'target/lint-web-eslint-pass.sha256'), 'utf8');
+  };
 
-  let result = await run();
-  assert.deepEqual([result.code, result.ran, result.eslint.outcome], [0, ['eslint', 'catalog', 'doctor'], 'pass']);
-  result = await run();
-  assert.deepEqual([result.ran, result.eslint.outcome], [['catalog', 'doctor'], 'reused'], 'unchanged inputs');
+  let stamp = await run(lint, 'initial lint pass');
+  assert.match(stamp, /^[a-f0-9]{64}\n$/);
+  assert.equal(await run(reuse, 'unchanged inputs'), stamp);
 
   // Inputs ESLint cannot read keep the pass: CSS, raster assets, ignored output and the doctor cache.
   for (const [path, text] of [
@@ -319,8 +327,7 @@ it('HS2-N3XBS3 reuses an ESLint pass only while every input it reads is unchange
     ['.kerf-cache/ui-doctor-v1.json', '{"x":1}'],
   ]) {
     write(paths.root, path, text);
-    result = await run();
-    assert.deepEqual([result.ran, result.eslint.outcome], [['catalog', 'doctor'], 'reused'], path);
+    assert.equal(await run(reuse, path), stamp, path);
   }
 
   // Every other input reruns ESLint once, then the new pass is reused again.
@@ -334,14 +341,13 @@ it('HS2-N3XBS3 reuses an ESLint pass only while every input it reads is unchange
     ['node_modules/.package-lock.json', '{"lockfileVersion":3,"x":1}'],
   ]) {
     write(paths.root, path, text);
-    result = await run();
-    assert.deepEqual([result.ran[0], result.eslint.outcome], ['eslint', 'pass'], path);
-    result = await run();
-    assert.equal(result.eslint.outcome, 'reused', `${path} after its pass`);
+    const updatedStamp = await run(lint, path);
+    assert.notEqual(updatedStamp, stamp, path);
+    stamp = updatedStamp;
+    assert.equal(await run(reuse, `${path} after its pass`), stamp, path);
   }
   rmSync(join(paths.root, 'src/untracked.ts'));
-  result = await run();
-  assert.equal(result.eslint.outcome, 'pass', 'a deleted input reruns ESLint');
+  assert.notEqual(await run(lint, 'a deleted input reruns ESLint'), stamp);
 });
 
 it('HS2-N3XBS3 a failed or edited-while-running ESLint pass is never reused', async () => {
