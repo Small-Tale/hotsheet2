@@ -270,7 +270,10 @@ final annotation: the host/update metadata shares the Resources header's left ed
   `PopupMenu` context menu, as for the other sidebar entries, with **Clear CI Status** (Lucide `eraser`)
   for that run. Right-clicking elsewhere on the Live section, or pressing the context-menu key on its
   focused toggle, lists one item per shown run, each naming it (`Clear main Platforms Status`; a single run
-  reads `Clear CI Status`). An item asks the project's server to forget that stored run
+  reads `Clear CI Status`). The app handles the context-menu key and Shift+F10 itself (HS2-VWB4KK). On a
+  focused CI chip they offer that chip's run, and in every engine the menu opens below the focused control.
+  WebKit sends no event for the key, and Chromium reports one at the control's middle. A CI run without a
+  page has no focusable control on the passive Live line yet (HS2-CZ0NY7). An item asks the project's server to forget that stored run
   (`DELETE /checkouts/{reference}/ci-status` with the run's `reported_at_ms`, `branch` and `workflow`, so
   a newer report is never cleared unseen); the pushed live state then removes its chip and row and leaves
   the others. Outside presses and Escape close the menu. The Live section is one toggle button, so there is

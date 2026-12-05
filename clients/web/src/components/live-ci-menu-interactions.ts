@@ -14,6 +14,10 @@ export interface LiveCiMenuBindings {
   readonly clear: (target: CiClearTarget) => Promise<void> | void;
 }
 
+/** The context-menu key, or Shift+F10 where a keyboard has none (macOS). */
+export const isContextMenuKey = (event: Pick<KeyboardEvent, 'key' | 'shiftKey'>) =>
+  event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+
 /** The section the menu opens on, and the elements that name a shown run. */
 const SECTION = '[data-component="project-live-section"]';
 const RUN = '[data-ci-clear-checkout]';
@@ -39,20 +43,55 @@ export function liveCiMenuTargets(section: HTMLElement, pressed: EventTarget | n
 
 /**
  * Wire the project sidebar Live section's context menu (HS2-7PSBHQ, HS2-D3JJ49): a right-click on the section,
- * or the context-menu key on its focused toggle, opens **Clear CI Status** for the run under the pointer, or for
+ * or the context-menu key or Shift+F10 on its focused toggle or CI chip (HS2-VWB4KK), opens **Clear CI Status** for the run under the pointer, or for
  * each shown run. The section's chips and rows carry each run's clear target. The menu follows the shared
  * context-menu dismissal. Production wires `document.body`; the UX demo wires its catalog root.
  */
 export function wireLiveCiMenu(root: HTMLElement, { menu, clear }: LiveCiMenuBindings): () => void {
   const lifetime = createScope();
+  // A key that opened the menu may also send a native contextmenu event; that event only suppresses the
+  // browser menu (HS2-VWB4KK).
+  let keyed = false;
+  lifetime.add(
+    delegate(root, 'keydown', SECTION, (event, target) => {
+      const key = event as KeyboardEvent;
+      if (!isContextMenuKey(key)) return;
+      const element = target as HTMLElement,
+        pressed = key.target as HTMLElement | null,
+        focused = pressed && element.contains(pressed) ? pressed : element,
+        targets = liveCiMenuTargets(element, focused);
+      if (!targets.length) return;
+      key.preventDefault();
+      keyed = true;
+      // HS2-VWB4KK: the keyboard menu anchors below the focused control in every engine, not where a key
+      // event happens to report a position.
+      const rect = focused.getBoundingClientRect();
+      menu.value = {
+        targets,
+        ...viewportSafePointerPosition(rect.left, rect.bottom, window.innerWidth, window.innerHeight),
+      };
+    }),
+  );
+  // The opened menu takes focus, so the key comes back up outside the section.
+  const release = () => {
+    keyed = false;
+  };
+  root.addEventListener('keyup', release);
+  lifetime.add(() => {
+    root.removeEventListener('keyup', release);
+  });
   lifetime.add(
     delegate(root, 'contextmenu', SECTION, (event, target) => {
       const element = target as HTMLElement,
         targets = liveCiMenuTargets(element, event.target);
       if (!targets.length) return;
       event.preventDefault();
+      if (keyed) {
+        keyed = false;
+        return;
+      }
       const pointer = event as MouseEvent,
-        // The context-menu key reports no pointer: anchor below the focused toggle instead.
+        // A key this section did not see reports no pointer: anchor below the focused control instead.
         keyboard = pointer.clientX === 0 && pointer.clientY === 0,
         focused = document.activeElement,
         rect = (keyboard && focused && element.contains(focused) ? focused : element).getBoundingClientRect();

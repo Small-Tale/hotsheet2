@@ -703,19 +703,22 @@ test('HS2-7PSBHQ clears one CI run from the Live section context menu', async ({
     // toggle (HS2-NJE8DW); a run with a page is a focusable chip action.
     const platformsAction = live.getByRole('button', { name: /: open the main Platforms run$/ });
     await platformsAction.focus();
-    // WebKit's ContextMenu key fires no contextmenu event, so it gets the event the key would send.
-    if (browserName === 'webkit')
-      await platformsAction.dispatchEvent('contextmenu', { bubbles: true, cancelable: true });
-    else await page.keyboard.press('ContextMenu');
-    await expect(items).toHaveCount(1);
-    await expect(items.first()).toHaveAttribute('data-ci-clear-workflow', 'Platforms');
-    if (browserName === 'chromium') {
+    // HS2-VWB4KK: the app handles the key itself, so every engine opens the menu below the focused chip.
+    for (const key of ['Shift+F10', 'ContextMenu']) {
+      await page.keyboard.press(key);
+      await expect(items, key).toHaveCount(1);
+      await expect(items.first()).toHaveAttribute('data-ci-clear-workflow', 'Platforms');
       const [actionBox, menuBox] = await Promise.all([platformsAction.boundingBox(), items.first().boundingBox()]);
-      // Chromium reports the key press at the chip, so the menu opens there (anchoring below it is HS2-VWB4KK).
-      expect(menuBox!.y).toBeGreaterThanOrEqual(actionBox!.y);
-      expect(menuBox!.x).toBeGreaterThanOrEqual(actionBox!.x);
-      expect(menuBox!.x).toBeLessThanOrEqual(actionBox!.x + actionBox!.width);
+      expect(menuBox!.y, key).toBeGreaterThanOrEqual(actionBox!.y + actionBox!.height - 1);
+      expect(Math.abs(menuBox!.x - actionBox!.x), key).toBeLessThanOrEqual(16);
+      await page.screenshot({ path: `target/visual-captures/hs2-vwb4kk-${browserName}-${key.replace('+', '-')}.png` });
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
+      await platformsAction.focus();
     }
+    // A right-click after the keys still opens at the pointer.
+    await platforms.click({ button: 'right' });
+    await expect(items).toHaveCount(1);
     await expect(live).toHaveAttribute('data-mode', 'compact');
 
     const capture = async (name: string) => {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { LiveCiContextMenu, type LiveCiMenuState } from './live-ci-context-menu';
-import { liveCiMenuTargets, wireLiveCiMenu } from './live-ci-menu-interactions';
+import { isContextMenuKey, liveCiMenuTargets, wireLiveCiMenu } from './live-ci-menu-interactions';
 
 interface Registration {
   event: string;
@@ -29,6 +29,7 @@ const handler = (event: string, selector: string) => {
   return found!.handle;
 };
 const contextmenu = () => handler('contextmenu', '[data-component="project-live-section"]');
+const keydown = () => handler('keydown', '[data-component="project-live-section"]');
 const clearClick = () => handler('click', COMMANDS_AND_AI_ACTIONS.clearLiveCi.selector);
 
 /** A fake root: records its own listeners so dismissal can be driven. */
@@ -171,6 +172,57 @@ describe('Live CI context menu (HS2-7PSBHQ, HS2-D3JJ49)', () => {
     expect(key.defaultPrevented).toBe(true);
     expect(menu.value).toMatchObject({ x: 24, y: 300 });
     expect(menu.value!.targets).toHaveLength(2);
+  });
+
+  it('opens below the focused CI chip on the context-menu key or Shift+F10, in every engine (HS2-VWB4KK)', () => {
+    expect(isContextMenuKey({ key: 'ContextMenu', shiftKey: false })).toBe(true);
+    expect(isContextMenuKey({ key: 'F10', shiftKey: true })).toBe(true);
+    expect(isContextMenuKey({ key: 'F10', shiftKey: false })).toBe(false);
+    expect(isContextMenuKey({ key: 'Enter', shiftKey: true })).toBe(false);
+    const menu = signal<LiveCiMenuState | undefined>(undefined);
+    const root = fakeRoot();
+    wireLiveCiMenu(root, { menu, clear: vi.fn() });
+    const chip = {
+      dataset: PLATFORMS_RUN,
+      closest: () => chip,
+      getBoundingClientRect: () => ({ left: 40, bottom: 120 }),
+    } as unknown as HTMLElement;
+    const live = section([runElement(CI_RUN), chip], { left: 24, bottom: 300 });
+    const press = (key: string, shiftKey = false) => ({
+      key,
+      shiftKey,
+      target: chip,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+    });
+    // Another key leaves the menu closed.
+    const other = press('Enter');
+    keydown()(other, live);
+    expect(other.defaultPrevented).toBe(false);
+    expect(menu.value).toBeUndefined();
+    // Shift+F10 on the focused chip offers its run alone, anchored below the chip.
+    const shifted = press('F10', true);
+    keydown()(shifted, live);
+    expect(shifted.defaultPrevented).toBe(true);
+    expect(menu.value).toMatchObject({ x: 40, y: 120 });
+    expect(menu.value!.targets).toEqual([PLATFORMS_TARGET]);
+    // The engine's own contextmenu for that key (Chromium reports it at the chip) only blocks the native menu.
+    menu.value = undefined;
+    const echoed = event(60, 110, chip);
+    contextmenu()(echoed, live);
+    expect(echoed.defaultPrevented).toBe(true);
+    expect(menu.value).toBeUndefined();
+    // Once the key is up, a right-click opens at the pointer again.
+    root.listeners.get('keyup')!({ key: 'F10' });
+    const right = event(70, 115, chip);
+    contextmenu()(right, live);
+    expect(menu.value).toMatchObject({ x: 70, y: 115 });
+    // The context-menu key behaves the same.
+    menu.value = undefined;
+    keydown()(press('ContextMenu'), live);
+    expect(menu.value).toMatchObject({ x: 40, y: 120 });
   });
 
   it('opens at the raw pointer near the right and bottom edges, where Kerf flips the menu (HS2-52JZA3)', () => {
