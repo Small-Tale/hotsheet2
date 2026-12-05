@@ -3564,9 +3564,9 @@ refused for batch members, which move only with their batch. A rerun that turns 
 batch green is accepted. A green batch never turns red.
 
 **Circuit breaker.** A red result counts toward the breaker. It trips when the
-consecutive red batches reach `max_red_batches`, or when `main` has been red for
-`max_red_minutes` since the first red batch. The time limit is checked by the next
-result or `batch-open`, which records the trip before refusing.
+consecutive red batches reach `max_red_batches`, or when `max_red_minutes` has
+elapsed since the first red batch in the current interval. The next result or
+`batch-open` checks the time limit and records the trip before refusing.
 
 - The tripping `batch-result` output carries a `notify` line, which the integrator
   relays to the user.
@@ -3677,8 +3677,12 @@ with a reason and integrates its members again on the new `main`. `main` is neve
 merged or rewritten.
 
 **Circuit breaker.** A red staged batch counts toward the strategy's
-`max_red_batches`, and time since the first red staged batch counts toward
-`max_red_minutes`. It never sets `last_red_main`, because `main` stayed green. While
+`max_red_batches` and starts or continues the shared red interval for
+`max_red_minutes`. It leaves `last_red_main` reserved for batches pushed to main.
+The reason identifies staged validation or main CI when the recorded history
+establishes one branch. Mixed or incomplete histories report the overall batch CI
+interval. Status and open refusals apply that same wording to previously saved
+elapsed-time trips without rewriting the ledger (HS2-8198M1). While
 the breaker is tripped, `batch-open` is refused, and a plain `main` push by the
 ci-staged integrator is allowed only then, as serial fallback. Promotion and
 re-staging of existing batches stay allowed. A green staged batch or `batch-recover`

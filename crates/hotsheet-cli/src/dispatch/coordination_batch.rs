@@ -278,6 +278,7 @@ fn ledger_report(
     now: i64,
 ) -> Result<serde_json::Value> {
     let mut report = serde_json::to_value(ledger)?;
+    report["breaker"] = serde_json::to_value(ledger.breaker_report())?;
     if let Some(staging) = Coordinator::staging_report(state, ledger) {
         report["staging"] = serde_json::to_value(staging)?;
     }

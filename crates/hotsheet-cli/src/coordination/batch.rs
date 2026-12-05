@@ -192,16 +192,16 @@ pub struct BatchFailure {
     pub suspects: Vec<String>,
 }
 
-/// Falls back to serial when `main` stays red too long (HS2-9G0M3V).
+/// Falls back to serial when batch CI stays red too long (HS2-9G0M3V, HS2-GT57BQ).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BreakerState {
     #[serde(default)]
     pub consecutive_red: u32,
-    /// Unix seconds of the first red batch since `main` was last green.
+    /// Unix seconds of the first red batch since the breaker last received green evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub red_since: Option<i64>,
-    /// The newest red batch's pushed main commit, which a recovery run must cover.
+    /// The newest red batch pushed to main, which a main recovery run must cover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_red_main: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -226,29 +226,101 @@ pub struct BreakerRecovery {
     pub tripped_at: i64,
 }
 
-impl BreakerState {
+impl BatchLedger {
+    fn red_minutes(elapsed: i64) -> String {
+        let minutes = elapsed.max(0) / 60;
+        if minutes == 1 {
+            "1 minute".into()
+        } else {
+            format!("{minutes} minutes")
+        }
+    }
+
+    /// The existing ledger tracks one interval across both branches. Restaging keeps
+    /// an attributed red batch's conclusion, so it remains evidence for that interval.
+    fn describe_red_interval(&self, through: i64, duration: &str) -> String {
+        let breaker = &self.breaker;
+        if breaker.last_red_main.is_none() {
+            return format!("staged validation has been red for {duration}");
+        }
+        if self.version == LEDGER_VERSION_UNSTAGED || breaker.consecutive_red == 1 {
+            return format!("main CI has been red for {duration}");
+        }
+        let (main, staged) = self
+            .batches
+            .values()
+            .filter(|batch| {
+                batch.concluded_at.is_some_and(|at| {
+                    breaker
+                        .red_since
+                        .is_some_and(|since| since <= at && at <= through)
+                }) && (batch.state == BatchState::Red
+                    || (batch.state == BatchState::Restaged && batch.attributed))
+            })
+            .fold((0, 0), |(main, staged), batch| {
+                if batch.staging.is_some() {
+                    (main, staged + 1)
+                } else {
+                    (main + 1, staged)
+                }
+            });
+        if main > 0 && main + staged == breaker.consecutive_red {
+            if staged == 0 {
+                return format!("main CI has been red for {duration}");
+            }
+            return format!(
+                "the overall batch CI red interval spans {duration} (staged validation and main CI)"
+            );
+        }
+        // Do not infer a branch-specific interval from incomplete or ambiguous history.
+        format!("the overall batch CI red interval spans {duration}")
+    }
+
+    /// Correct the old elapsed-time wording at read time, retaining the stored trip.
+    pub fn breaker_report(&self) -> BreakerState {
+        let mut breaker = self.breaker.clone();
+        if let Some(trip) = &mut breaker.tripped
+            && let Some(duration) = trip.reason.strip_prefix("main has been red for ")
+        {
+            trip.reason = self.describe_red_interval(trip.at, duration);
+        }
+        breaker
+    }
+
     /// Trip when either threshold is reached. Returns the reason when this call tripped it.
-    fn evaluate(&mut self, now: i64, limits: CircuitBreaker) -> Option<String> {
-        if self.tripped.is_some() {
+    fn evaluate_breaker(&mut self, now: i64, limits: CircuitBreaker) -> Option<String> {
+        if self.breaker.tripped.is_some() {
             return None;
         }
-        let reason = if self.consecutive_red >= limits.max_red_batches {
-            format!(
+        let elapsed = self
+            .breaker
+            .red_since
+            .map(|since| now.saturating_sub(since));
+        let reason = if self.breaker.consecutive_red >= limits.max_red_batches {
+            let mut reason = format!(
                 "{} consecutive red batches reached the limit of {}",
-                self.consecutive_red, limits.max_red_batches
-            )
-        } else if let Some(since) = self.red_since
-            && now - since >= i64::from(limits.max_red_minutes) * 60
+                self.breaker.consecutive_red, limits.max_red_batches
+            );
+            if let Some(elapsed) = elapsed {
+                let interval = self.describe_red_interval(now, &Self::red_minutes(elapsed));
+                reason.push_str(&format!(". {interval}"));
+            }
+            reason
+        } else if let Some(elapsed) = elapsed
+            && elapsed >= i64::from(limits.max_red_minutes) * 60
         {
-            format!(
-                "main has been red for {} minutes, reaching the limit of {}",
-                (now - since) / 60,
-                limits.max_red_minutes
+            self.describe_red_interval(
+                now,
+                &format!(
+                    "{}, reaching the limit of {}",
+                    Self::red_minutes(elapsed),
+                    limits.max_red_minutes
+                ),
             )
         } else {
             return None;
         };
-        self.tripped = Some(BreakerTrip {
+        self.breaker.tripped = Some(BreakerTrip {
             at: now,
             reason: reason.clone(),
         });
@@ -263,14 +335,16 @@ impl BreakerState {
         main_commit: Option<&str>,
         limits: CircuitBreaker,
     ) -> Option<String> {
-        self.consecutive_red += 1;
-        self.red_since.get_or_insert(now);
+        self.breaker.consecutive_red += 1;
+        self.breaker.red_since.get_or_insert(now);
         if let Some(main_commit) = main_commit {
-            self.last_red_main = Some(main_commit.to_owned());
+            self.breaker.last_red_main = Some(main_commit.to_owned());
         }
-        self.evaluate(now, limits)
+        self.evaluate_breaker(now, limits)
     }
+}
 
+impl BreakerState {
     pub(super) fn record_green(&mut self, now: i64, run: &str, main_commit: &str) {
         self.consecutive_red = 0;
         self.red_since = None;
@@ -609,7 +683,7 @@ impl Coordinator {
             };
         BatchStatus {
             effective_strategy,
-            breaker: ledger.breaker.clone(),
+            breaker: ledger.breaker_report(),
             staging: super::batch_staged::staging_status(state, ledger),
             cadence: None,
             active: ledger
@@ -735,12 +809,12 @@ impl Coordinator {
                 }
                 return Ok(Ok(existing.clone()));
             }
-            if let Some(reason) = ledger.breaker.evaluate(now, limits) {
+            if let Some(reason) = ledger.evaluate_breaker(now, limits) {
                 // Persist a newly discovered trip before reporting the refusal.
                 return Ok(Err(reason));
             }
-            if let Some(trip) = &ledger.breaker.tripped {
-                return Ok(Err(trip.reason.clone()));
+            if let Some(trip) = ledger.breaker_report().tripped {
+                return Ok(Err(trip.reason));
             }
             if let Some(open) = ledger.open_batch_for(staged) {
                 return Err(CoordinationError::Conflict(format!(
@@ -1049,7 +1123,6 @@ impl Coordinator {
                     BatchState::Green => ledger.breaker.record_green(now, run, &main_commit),
                     _ => {
                         notify = ledger
-                            .breaker
                             .record_red(now, Some(&main_commit), limits)
                             .map(|reason| {
                                 format!(
@@ -1061,7 +1134,7 @@ impl Coordinator {
             }
             Ok(BatchResultReport {
                 batch: ledger.batches[batch_id].clone(),
-                breaker: ledger.breaker.clone(),
+                breaker: ledger.breaker_report(),
                 notify,
             })
         })

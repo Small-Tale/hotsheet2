@@ -958,7 +958,9 @@ fn hs2_9g0m3v_circuit_breaker_trips_when_main_stays_red_past_the_time_limit() {
         .unwrap_err();
     assert_eq!((refused.code(), refused.status()), ("conflict", 409));
     assert!(
-        refused.to_string().contains("red for 30 minutes"),
+        refused
+            .to_string()
+            .contains("main CI has been red for 30 minutes"),
         "{refused}"
     );
     let ledger = c.batch_ledger().unwrap().unwrap();

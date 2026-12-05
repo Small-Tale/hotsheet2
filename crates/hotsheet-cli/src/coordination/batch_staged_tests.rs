@@ -524,7 +524,10 @@ fn hs2_gt57bq_breaker_counts_staged_reds_without_red_main_and_recovers() {
                 notify.contains("ci-staged integration fell back to serial"),
                 "{notify}"
             );
-            assert!(notify.contains("Main is unchanged"), "{notify}");
+            assert!(
+                notify.contains("staged validation has been red for 1 minute"),
+                "{notify}"
+            );
         }
     }
     let status = c.snapshot(NOW).unwrap().batches.unwrap();
@@ -553,6 +556,201 @@ fn hs2_gt57bq_breaker_counts_staged_reds_without_red_main_and_recovers() {
         IntegrationStrategy::CiStaged
     );
     open(&c, "batch-3", &["a1"], NOW + 401);
+}
+
+#[test]
+fn hs2_8198m1_staged_elapsed_trip_and_legacy_view_preserve_recovery() {
+    let (_root, c) = pool(2, IntegrationStrategy::CiStaged);
+    let limits = CircuitBreaker {
+        max_red_batches: 5,
+        max_red_minutes: 30,
+    };
+    stage(&c, "batch-1", &["a0"], S1, NOW);
+    let red = c
+        .batch_result(
+            I,
+            G,
+            NOW,
+            "batch-1",
+            "601",
+            BatchConclusion::Failure,
+            limits,
+        )
+        .unwrap();
+    assert_eq!(red.breaker.red_since, Some(NOW));
+    assert_eq!(red.breaker.last_red_main, None);
+    assert!(red.notify.is_none());
+    c.batch_follow_ups(I, G, NOW + 1, "batch-1", vec![failure("601:job:case")])
+        .unwrap();
+    c.batch_restage(I, G, NOW + 2, "batch-1", "red run 601", Vec::new())
+        .unwrap();
+
+    let trip_at = NOW + 30 * 60;
+    c.batch_open_staged(
+        I,
+        G,
+        trip_at - 1,
+        "batch-before-limit",
+        members(&["a1"]),
+        limits,
+        staging(),
+    )
+    .unwrap();
+    c.batch_abort(
+        I,
+        G,
+        trip_at - 1,
+        "batch-before-limit",
+        "synthetic smoke stop",
+    )
+    .unwrap();
+    let refuse = |now| {
+        c.batch_open_staged(I, G, now, "batch-2", members(&["a1"]), limits, staging())
+            .unwrap_err()
+    };
+    let expected = "staged validation has been red for 30 minutes, reaching the limit of 30";
+    let pool_path = c.directory.join("state.json");
+    let pool_before = fs::read(&pool_path).unwrap();
+    let error = refuse(trip_at);
+    assert_eq!((error.code(), error.status()), ("conflict", 409));
+    assert!(error.to_string().contains(expected), "{error}");
+    assert_eq!(fs::read(pool_path).unwrap(), pool_before);
+    assert_eq!(phase(&c, "a1"), Phase::Handoff);
+
+    let ledger_path = c.directory.join(LEDGER_FILE);
+    let mut legacy: serde_json::Value =
+        serde_json::from_slice(&fs::read(&ledger_path).unwrap()).unwrap();
+    assert_eq!(legacy["breaker"]["tripped"]["reason"], expected);
+    assert_eq!(legacy["version"], LEDGER_VERSION);
+    legacy["breaker"]["tripped"]["reason"] =
+        "main has been red for 30 minutes, reaching the limit of 30".into();
+    let legacy_bytes = serde_json::to_vec_pretty(&legacy).unwrap();
+    fs::write(&ledger_path, &legacy_bytes).unwrap();
+    let status = c.snapshot(trip_at + 60).unwrap().batches.unwrap();
+    assert_eq!(status.effective_strategy, IntegrationStrategy::Serial);
+    let trip = status.breaker.tripped.unwrap();
+    assert_eq!(trip.at, trip_at);
+    assert_eq!(trip.reason, expected);
+    assert!(refuse(trip_at + 60).to_string().contains(expected));
+    assert_eq!(fs::read(ledger_path).unwrap(), legacy_bytes);
+
+    let recovery_at = trip_at + 120;
+    let recovered = c
+        .batch_recover(I, G, recovery_at, "602", MOVED_MAIN)
+        .unwrap();
+    assert_eq!(recovered.consecutive_red, 0);
+    assert_eq!(recovered.red_since, None);
+    assert_eq!(recovered.last_red_main, None);
+    assert!(recovered.tripped.is_none());
+    let recovery = recovered.recovered.unwrap();
+    assert_eq!(recovery.run, "602");
+    assert_eq!(recovery.main_commit, MOVED_MAIN);
+    assert_eq!(recovery.tripped_at, trip_at);
+    open(&c, "batch-2", &["a1"], recovery_at + 1);
+}
+
+#[test]
+fn hs2_8198m1_late_staged_result_announces_the_elapsed_trip() {
+    let (_root, c) = pool(2, IntegrationStrategy::CiStaged);
+    stage(&c, "batch-1", &["a0"], S1, NOW);
+    result(&c, "batch-1", "601", BatchConclusion::Failure, NOW);
+    c.batch_follow_ups(I, G, NOW + 1, "batch-1", vec![failure("601:job:case")])
+        .unwrap();
+    c.batch_restage(I, G, NOW + 2, "batch-1", "red run 601", Vec::new())
+        .unwrap();
+    stage(&c, "batch-2", &["a1"], S2, NOW + 3);
+    let limits = CircuitBreaker {
+        max_red_batches: 5,
+        max_red_minutes: 30,
+    };
+    let tripped = c
+        .batch_result(
+            I,
+            G,
+            NOW + 30 * 60,
+            "batch-2",
+            "602",
+            BatchConclusion::Failure,
+            limits,
+        )
+        .unwrap();
+    let trip = tripped.breaker.tripped.unwrap();
+    assert_eq!(
+        trip.reason,
+        "staged validation has been red for 30 minutes, reaching the limit of 30"
+    );
+    assert!(tripped.notify.unwrap().contains(&trip.reason));
+    assert_eq!(tripped.breaker.last_red_main, None);
+}
+
+#[test]
+fn hs2_8198m1_mixed_results_report_the_shared_interval_in_either_order() {
+    for staged_first in [true, false] {
+        let (_root, c) = pool(2, IntegrationStrategy::CiStaged);
+        stage(&c, "staged", &["a0"], S1, NOW);
+        let staged_at = if staged_first { NOW } else { NOW + 60 };
+        let main_at = if staged_first { NOW + 60 } else { NOW };
+        result(&c, "staged", "601", BatchConclusion::Failure, staged_at);
+        c.batch_follow_ups(I, G, NOW + 61, "staged", vec![failure("601:job:case")])
+            .unwrap();
+        c.batch_restage(I, G, NOW + 62, "staged", "red run 601", Vec::new())
+            .unwrap();
+        // The v2 ledger stores a shared start, the most recent red main SHA,
+        // and each batch's own conclusion. It has no branch-specific timers.
+        c.change_batches(|_, ledger| {
+            let mut main = ledger.batches["staged"].clone();
+            main.id = "main-batch".into();
+            main.staging = None;
+            main.state = BatchState::Red;
+            main.main_commit = Some(MAIN.into());
+            main.run = Some("602".into());
+            main.concluded_at = Some(main_at);
+            main.attributed = false;
+            main.failures.clear();
+            ledger.batches.insert(main.id.clone(), main);
+            ledger.breaker.consecutive_red = 2;
+            ledger.breaker.red_since = Some(NOW);
+            ledger.breaker.last_red_main = Some(MAIN.into());
+            Ok(())
+        })
+        .unwrap();
+        let limits = CircuitBreaker {
+            max_red_batches: 5,
+            max_red_minutes: 30,
+        };
+        let trip_at = NOW + 30 * 60;
+        let error = c
+            .batch_open_staged(
+                I,
+                G,
+                trip_at,
+                "batch-2",
+                members(&["a1"]),
+                limits,
+                staging(),
+            )
+            .unwrap_err();
+        let expected = "the overall batch CI red interval spans 30 minutes, reaching the limit of 30 (staged validation and main CI)";
+        assert!(error.to_string().contains(expected), "{error}");
+        let breaker = c.snapshot(trip_at).unwrap().batches.unwrap().breaker;
+        assert_eq!(breaker.last_red_main.as_deref(), Some(MAIN));
+        assert_eq!(breaker.tripped.unwrap().reason, expected);
+
+        // Incomplete older manifests cannot prove a branch-specific interval.
+        c.change_batches(|_, ledger| {
+            ledger.batches.remove("staged");
+            let trip = ledger.breaker.tripped.as_mut().unwrap();
+            trip.reason = "main has been red for 30 minutes, reaching the limit of 30".into();
+            Ok(())
+        })
+        .unwrap();
+        let breaker = c.snapshot(trip_at).unwrap().batches.unwrap().breaker;
+        assert_eq!(
+            breaker.tripped.unwrap().reason,
+            "the overall batch CI red interval spans 30 minutes, reaching the limit of 30"
+        );
+        assert_eq!(breaker.last_red_main.as_deref(), Some(MAIN));
+    }
 }
 
 #[test]

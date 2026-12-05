@@ -569,11 +569,10 @@ impl Coordinator {
                 batch.concluded_at = Some(now);
                 Self::invalidate_above(state, ledger, integrator, now, batch_id)?;
                 notify = ledger
-                    .breaker
                     .record_red(now, None, limits)
                     .map(|reason| {
                         format!(
-                            "ci-staged integration fell back to serial: {reason}. Main is unchanged; integrate serially until staging is green, then run batch-recover."
+                            "ci-staged integration fell back to serial: {reason}. A green staged result clears the breaker. To recover with green main CI, run batch-recover."
                         )
                     });
             }
@@ -585,7 +584,7 @@ impl Coordinator {
         }
         Ok(BatchResultReport {
             batch: ledger.batches[batch_id].clone(),
-            breaker: ledger.breaker.clone(),
+            breaker: ledger.breaker_report(),
             notify,
         })
     }

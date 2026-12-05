@@ -4694,7 +4694,7 @@ The existing dispatcher recheck and strict filter reservation cases pin typed au
 
 The existing suspension and resume, interrupted recovery and finish tests also assert their typed conflicts, exact refusal diagnostics and unchanged pool bytes before the successful paths.
 
-The existing serial and staged batch-open cases check typed refusals before any ledger is written. The elapsed-time breaker case checks that a typed open refusal leaves the pool untouched and still persists the newly tripped breaker.
+The existing serial and staged batch-open cases check typed refusals before any ledger is written. The elapsed-time breaker cases check that a typed open refusal leaves the pool untouched while persisting the trip. HS2-8198M1 additionally covers staged-only, main-only and mixed interval reasons, legacy ledger projections and exact recovery in the fake-clock `batch_staged_tests.rs` and `batch_tests.rs` fixtures.
 
 The ordinary and staged post-open suites also verify typed refusals and unchanged ledger bytes for wrong push membership, conflicting follow-up evidence, staged push replay, mismatched promotion and conflicting re-stage replay.
 The recovery matrix in `crates/hotsheet-cli/src/coordination/batch_tests.rs # hs2_fat84e_batch_recovery_refusals_are_typed_and_leave_evidence_intact` also pins the same format diagnostic for Worker snapshots and direct ledger reads, each retaining the existing conflict classification.
