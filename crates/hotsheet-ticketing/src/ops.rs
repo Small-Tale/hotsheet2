@@ -140,15 +140,13 @@ pub struct TicketQuery {
     /// Case-insensitive substring across slug, title, tags, details, and note text.
     pub text: Option<String>,
     pub up_next_only: bool,
-    /// Exclude terminal/hidden statuses (completed/verified/deleted/archive/moved).
+    /// Legacy Open filter. Include unclosed work in active and Backlog statuses.
     pub open_only: bool,
     /// Filter by a specific close reason (the structured, filterable close tag, HS2-61).
     pub close_reason: Option<CloseReason>,
     /// `Some(true)` = only closed tickets (a `close_reason` is set); `Some(false)` = only
     /// tickets with no close reason. `None` doesn't constrain. Distinct from `open_only`
-    /// (status-based): a `close_reason` now implies a terminal status (HS2-3XHT9P), but a
-    /// ticket can be `completed` *without* a close_reason (marked done, never formally
-    /// closed), so the two filters still differ.
+    /// because a ticket can be `completed` without a recorded close outcome.
     pub closed: Option<bool>,
     /// Only tickets this person (git email) is an assignee of (HS2-20).
     pub assignee: Option<String>,
@@ -368,7 +366,7 @@ pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError
             // Defensive read-side enforcement for legacy or hand-edited files: Up Next is
             // exclusively an active-work queue, never backlog/archive/completed/etc.
             && (!q.up_next_only || (t.up_next && t.status.is_active()))
-            && (!q.open_only || is_open(t))
+            && (!q.open_only || is_unclosed_work(t))
             // Moved tombstones are hidden from lists unless explicitly asked for (docs/03 §3.5).
             && (q.status == Some(Status::Moved)
                 || matches!(
@@ -694,7 +692,7 @@ fn lifecycles_match(
     states.iter().all(|state| state.matches(&facts))
 }
 
-/// A ticket in a workflow-open state (not terminal/hidden).
+/// A ticket whose workflow status is open, regardless of its close outcome.
 pub fn is_open(t: &Ticket) -> bool {
     !matches!(
         t.status,
@@ -702,11 +700,16 @@ pub fn is_open(t: &Ticket) -> bool {
     )
 }
 
+/// Legacy Open listing and claim admission also exclude a recorded close outcome.
+fn is_unclosed_work(t: &Ticket) -> bool {
+    t.close_reason.is_none() && is_open(t)
+}
+
 /// Whether automatic selection (claim-next, the cross-source queue, distributed claim-next,
 /// and dispatcher assignment) may pick this ticket: open and not parked in Backlog
-/// (HS2-K6Q8TW). An exact claim still takes and starts a Backlog ticket (HS2-K6KG1T).
+/// (HS2-K6Q8TW). An exact claim can take and start unclosed Backlog work (HS2-K6KG1T).
 pub fn auto_selectable(t: &Ticket) -> bool {
-    is_open(t) && t.status != Status::Backlog
+    is_unclosed_work(t) && t.status != Status::Backlog
 }
 
 /// A ticket whose work is finished (a `blocked_by` dependency is satisfied by this).
@@ -3531,7 +3534,7 @@ fn prepare_claim(
         .find(|ticket| ticket.id == *id)
         .cloned()
         .ok_or_else(|| OpError::UnknownTicket(id.to_string()))?;
-    if !is_open(&t) {
+    if !is_unclosed_work(&t) {
         return Err(OpError::ClaimUnavailable {
             slug: t.slug,
             reason: "ticket is not open",

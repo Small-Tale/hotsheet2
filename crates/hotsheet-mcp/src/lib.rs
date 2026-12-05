@@ -9531,6 +9531,67 @@ mod tests {
         assert_eq!(dest.list_tickets().unwrap().len(), 1);
     }
 
+    #[test]
+    fn hs2_cm8tp8_corebackend_keeps_outcome_closed_backlog_out_of_open_work() {
+        let (_d, backend) = core();
+        let create = |title, status| {
+            call(
+                &backend,
+                "hotsheet_create",
+                json!({ "title": title, "status": status }),
+            )
+        };
+        let duplicate = create("A synthetic duplicate", "backlog");
+        let ordinary = create("B synthetic ordinary Backlog", "backlog");
+        let active = create("C synthetic active ticket", "not_started");
+        let duplicate = duplicate["id"].as_str().unwrap();
+        let ordinary = ordinary["id"].as_str().unwrap();
+        let active = active["id"].as_str().unwrap();
+        let closed = call(
+            &backend,
+            "hotsheet_close",
+            json!({ "id": duplicate, "reason": "duplicate", "duplicate_of": ordinary }),
+        );
+        assert_eq!(closed["status"], "backlog");
+        assert_eq!(closed["close_reason"], "duplicate");
+
+        for (args, expected) in [
+            (
+                json!({ "open": true, "sort": "title", "limit": 1 }),
+                vec![ordinary],
+            ),
+            (json!({ "open": true, "closed": true }), vec![]),
+            (json!({ "is": "open" }), vec![active]),
+            (json!({ "is": "closed" }), vec![duplicate]),
+        ] {
+            let rows = call(&backend, "hotsheet_query", args);
+            let ids: Vec<_> = rows
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["id"].as_str().unwrap())
+                .collect();
+            assert_eq!(ids, expected);
+        }
+
+        let before = call(&backend, "hotsheet_get", json!({ "id": duplicate }));
+        let refused = call(
+            &backend,
+            "hotsheet_claim",
+            json!({ "id": duplicate, "worker": "w" }),
+        );
+        assert!(
+            refused["error"]
+                .as_str()
+                .unwrap()
+                .contains("ticket is not open")
+        );
+        assert_eq!(
+            call(&backend, "hotsheet_get", json!({ "id": duplicate })),
+            before
+        );
+    }
+
     /// HS2-K6Q8TW: serverless MCP claim-next skips a parked Backlog ticket; an exact claim
     /// takes and starts it.
     #[test]

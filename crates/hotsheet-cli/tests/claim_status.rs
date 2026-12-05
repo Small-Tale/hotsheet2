@@ -90,6 +90,45 @@ fn hs2_k6kg1t_claim_starts_backlog_and_phase_edits_keep_the_claim() {
 }
 
 #[test]
+fn hs2_cm8tp8_closed_backlog_requires_reopening_before_exact_claim() {
+    let f = Fixture::new();
+    let duplicate = f.new_ticket("A synthetic duplicate", Some("backlog"));
+    let ordinary = f.new_ticket("B synthetic ordinary Backlog", Some("backlog"));
+    f.run(&[
+        "close",
+        &duplicate,
+        "--reason",
+        "duplicate",
+        "--duplicate-of",
+        &ordinary,
+    ])
+    .success();
+    let closed = f.show(&duplicate);
+    assert_eq!(field(&closed, "status"), Some("backlog"));
+    assert_eq!(field(&closed, "close_reason"), Some("duplicate"));
+
+    f.run(&["ls", "--open", "--sort", "title", "--limit", "1"])
+        .success()
+        .stdout(predicate::str::contains(&ordinary))
+        .stdout(predicate::str::contains(&duplicate).not());
+    f.run(&["claim", &duplicate, "--worker", "w"])
+        .failure()
+        .stderr(predicate::str::contains("ticket is not open"));
+    assert_eq!(f.show(&duplicate), closed);
+
+    f.run(&["claim", &ordinary, "--worker", "w"]).success();
+    assert_eq!(field(&f.show(&ordinary), "status"), Some("started"));
+    f.run(&["edit", &duplicate, "--status", "not_started"])
+        .success();
+    f.run(&["claim", &duplicate, "--worker", "w"]).success();
+    let reopened = f.show(&duplicate);
+    assert_eq!(field(&reopened, "status"), Some("started"));
+    assert_eq!(field(&reopened, "close_reason"), None);
+    assert_eq!(field(&reopened, "closed_at"), None);
+    assert_eq!(field(&reopened, "duplicate_of"), None);
+}
+
+#[test]
 fn hs2_k6kg1t_phase_edit_outside_started_is_refused_without_writing() {
     let f = Fixture::new();
     for status in ["backlog", "not_started"] {

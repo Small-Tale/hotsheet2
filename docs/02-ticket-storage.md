@@ -547,16 +547,21 @@ into an open/closed axis or add a `closed` status (HS1's set stays as-is:
 - **Setting a `close_reason` settles the status.** Closing an active ticket
   (`not_started` / `started`) moves it to `completed` (stamping `completed_at`). A
   ticket already in another terminal status (`verified` / `archive` / `deleted` /
-  `moved`) keeps that status — closing a `verified` ticket does not downgrade it.
+  `moved`) keeps that status. Closing a Backlog ticket keeps it in Backlog and
+  records the outcome (HS2-C7917F).
 - **Reopening clears the `close_reason`.** Moving a closed ticket back to an active
   status clears `close_reason` / `closed_at` / `duplicate_of`, so the invariant holds
   from both directions.
 
-So the field still just _annotates why_, and a ticket with no `close_reason` is
-untracked in that dimension — but "closed" (a reason is set) always implies a terminal
-status, and `verified` remains the human-checked flag on top of a completed ticket.
-This mirrors the up-next rule (a ticket leaving the active set drops off Up Next,
-HS2-55610S).
+The recorded outcome makes a Backlog ticket closed even though its status stays
+Backlog. In Git stores, the legacy Open filter (`--open` or `open=true`) includes
+unclosed Backlog and active tickets. Both Git query paths apply it before paging.
+Exact claims and automatic selection exclude tickets with a recorded outcome,
+including historical Started tickets left closed by an older claim (HS2-CM8TP8).
+Structured `is:open` still selects `not_started` and `started`, and
+`is:closed` includes tickets with a recorded outcome as well as `completed`,
+`verified`, and `archive` (HS2-C7917F). Leaving the active set clears Up Next
+(HS2-55610S).
 
 **Cooperative Git completion (HS2-RZ7DB9, HS2-7J9J01).** A canonical ticket store
 can declare `managedCompletion: "cooperativeGit"` in its shared `hotsheet-store.json`.

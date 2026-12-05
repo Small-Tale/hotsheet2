@@ -2441,6 +2441,19 @@ ticket and every terminal status without one; `advanced-search.test.ts` checks t
 `NOT`, `AND is:backlog`, and `is:open`; `tests/advanced-search.spec.ts` shows a Backlog ticket closed
 as not planned under `is:closed` while an unclosed Backlog ticket stays out.
 
+HS2-CM8TP8 covers outcome-closed Backlog tickets in the legacy Git Open filter and
+claim admission. `crates/hotsheet-index/src/tests.rs #
+hs2_cm8tp8_legacy_open_filters_close_outcomes_before_paging` compares Git scan and
+SQLite results with a limit and cursor. `crates/hotsheet-cli/tests/claim_status.rs #
+hs2_cm8tp8_closed_backlog_requires_reopening_before_exact_claim` exercises the
+real CLI list, exact refusal with no ticket mutation, ordinary Backlog claim, and
+claim after explicit reopen. The serverless MCP regression in
+`crates/hotsheet-mcp/src/lib.rs` checks the same refusal and the distinct legacy
+Open, structured Open, and structured Closed results.
+`crates/hotsheet-ticketing/src/ops/claim_next_across_tests.rs #
+hs2_cm8tp8_claim_next_skips_historical_started_ticket_with_close_outcome` checks
+single- and cross-store automatic admission against a historic Started duplicate.
+
 HS2-DE9CMP covers Boolean structured search in the shared field and real workspace.
 Parser and field tests check quoted values, committed chips, and `NOT` membership;
 controller tests check complete cursor walks, source-qualified identity, `OR` scope,

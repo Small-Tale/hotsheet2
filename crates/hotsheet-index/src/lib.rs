@@ -1281,7 +1281,8 @@ impl Index {
         }
         if q.open_only {
             wheres.push(
-                "t.status NOT IN ('completed','verified','deleted','archive','moved')".into(),
+                "t.close_reason IS NULL AND t.status NOT IN ('completed','verified','deleted','archive','moved')"
+                    .into(),
             );
         }
         // Moved tombstones are hidden from lists unless the caller explicitly asks for them

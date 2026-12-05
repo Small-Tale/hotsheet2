@@ -112,6 +112,40 @@ fn hs2_av80c4_single_store_keeps_the_store_local_claim_next() {
 }
 
 #[test]
+fn hs2_cm8tp8_claim_next_skips_historical_started_ticket_with_close_outcome() {
+    let (_a, default) = store("DEF");
+    let (_b, sibling) = store("SIB");
+    let ordinary = add(
+        &sibling,
+        2,
+        "synthetic active control",
+        false,
+        Priority::Low,
+    );
+    let mut historical = add(
+        &default,
+        1,
+        "synthetic closed duplicate",
+        false,
+        Priority::Highest,
+    );
+    // Older exact claims could leave a closed Backlog ticket Started with its close fields.
+    historical.status = Status::Started;
+    historical.started_phase = Some(StartedPhase::Analyzing);
+    historical.close_reason = Some(CloseReason::Duplicate);
+    historical.closed_at = Some(ts("2026-11-01T00:01:00Z"));
+    historical.duplicate_of = Some(ordinary.id.to_string());
+    default.write_ticket_committing(&historical).unwrap();
+
+    let at = "2026-11-01T01:00:00Z";
+    assert_eq!(next(&[&default], "agent", at), None);
+    let stores = [&default, &sibling];
+    assert_eq!(next(&stores, "agent", at), Some((1, ordinary.title)));
+    assert_eq!(next(&stores, "another-agent", at), None);
+    assert_eq!(default.read_ticket(&historical.id).unwrap(), historical);
+}
+
+#[test]
 fn hs2_av80c4_empty_then_refill_expiry_block_and_final_testing_transitions() {
     let (_a, default) = store("DEF");
     let (_b, sibling) = store("SIB");

@@ -639,6 +639,97 @@ fn keyset_paging_matches_the_file_scan_and_is_exclusive() {
     );
 }
 
+#[test]
+fn hs2_cm8tp8_legacy_open_filters_close_outcomes_before_paging() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let now = Timestamp::new("2026-08-19T00:00:00Z");
+    let (closed, ordinary, completed, active) = (Ulid(1), Ulid(2), Ulid(3), Ulid(4));
+    for (id, status) in [
+        (closed, Status::Backlog),
+        (ordinary, Status::Backlog),
+        (completed, Status::NotStarted),
+        (active, Status::NotStarted),
+    ] {
+        ops::create(
+            &store,
+            id,
+            "HS",
+            now.clone(),
+            NewTicket {
+                title: format!("Synthetic {id}"),
+                status,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    let duplicate = ops::close(
+        &store,
+        &closed,
+        now.clone(),
+        hotsheet_model::CloseReason::Duplicate,
+        Some(ordinary.to_string()),
+    )
+    .unwrap();
+    assert_eq!(duplicate.status, Status::Backlog);
+    ops::update(
+        &store,
+        &completed,
+        now,
+        TicketPatch {
+            status: Some(Status::Completed),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let index = Index::open_in_memory("s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+    let open = TicketQuery {
+        open_only: true,
+        ..Default::default()
+    };
+    for (query, expected) in [
+        (open.clone(), vec![ordinary, active]),
+        (
+            TicketQuery {
+                limit: Some(1),
+                ..open.clone()
+            },
+            vec![ordinary],
+        ),
+        (
+            TicketQuery {
+                page_after: Some(ordinary),
+                limit: Some(1),
+                ..open.clone()
+            },
+            vec![active],
+        ),
+        (
+            TicketQuery {
+                closed: Some(true),
+                ..open
+            },
+            vec![],
+        ),
+    ] {
+        let scan: Vec<_> = ops::query(&store, &query)
+            .unwrap()
+            .into_iter()
+            .map(|ticket| ticket.id)
+            .collect();
+        let indexed: Vec<_> = index
+            .query(&query)
+            .unwrap()
+            .into_iter()
+            .map(|row| ulid(&row.id))
+            .collect();
+        assert_eq!(scan, expected, "Git scan {query:?}");
+        assert_eq!(indexed, expected, "SQLite {query:?}");
+    }
+}
+
 /// A fixture exercising blocked/review/moved/date filters, + the index-vs-file-scan parity.
 #[test]
 fn blocked_review_moved_and_date_filters_match_the_file_scan() {

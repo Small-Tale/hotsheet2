@@ -1659,7 +1659,7 @@ pub(crate) struct LsFilters {
     /// (HS2-GSM9AG): repeatable or comma-separated, e.g. `--is started,needs-review`.
     #[arg(long = "is", value_delimiter = ',')]
     lifecycles: Vec<String>,
-    /// Only open tickets (not completed/verified/deleted/archived/moved).
+    /// Only open tickets, including unclosed Backlog tickets in Git stores.
     #[arg(long)]
     open: bool,
     /// Only tickets closed with this reason (completed|not_planned|duplicate|obsolete|works_as_designed).
