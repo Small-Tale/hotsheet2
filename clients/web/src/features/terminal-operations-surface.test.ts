@@ -105,6 +105,30 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     surface.dispose();
   });
 
+  it('counts one store hosted by two machines once by its instance id (HS2-23AEMM)', () => {
+    const liveStates = createLiveStateStore();
+    // A local tab and a remote host's clone of the same Git store: two URL ids, one instance id.
+    liveStates.apply(store('local-store', ['p1'], { instance_id: 'I1', workers: { live: 2, expected: 2 } }));
+    liveStates.apply(store('remote-store', ['p2'], { instance_id: 'I1', workers: { live: 2, expected: 2 } }));
+    // Legacy metadata has no instance id and keeps its URL id.
+    liveStates.apply(store('legacy', ['p3'], { workers: { live: 1, expected: 1 } }));
+    const projects = signal([
+      { id: 'p1', name: 'One' } as Project,
+      { id: 'p2', name: 'Host · One' } as Project,
+      { id: 'p3', name: 'Three' } as Project,
+    ]);
+    const surface = surfaceWith({
+      liveStates,
+      projects,
+      projectTicketCounts: () => ({ completed_today: 4, started: 1 }) as CheckoutTicketCounts,
+    });
+    const props = surface.terminalOperationsSurfaceProps();
+    expect(props.projects.map((item) => item.storeKeys)).toEqual([['instance:I1'], ['instance:I1'], ['legacy']]);
+    expect(aggregateTerminalProjectSummaries(props.projects)).toMatchObject({ completedToday: 8, inProgress: 2 });
+    expect(props.allLive).toMatchObject({ workersLive: 3, workersExpected: 3 });
+    surface.dispose();
+  });
+
   it('counts All projects workers only for loaded projects with a tab (HS2-0ZVS5W)', () => {
     const liveStates = createLiveStateStore();
     liveStates.apply(store('s1', ['p1'], { workers: { live: 2, expected: 3 } }));

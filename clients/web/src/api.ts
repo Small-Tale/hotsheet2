@@ -2153,6 +2153,8 @@ export interface LiveTokenTotal {
 }
 export interface LiveStoreState {
   store: string;
+  /** The store's stable identity, shared by every clone of a Git store; absent for legacy metadata (HS2-23AEMM). */
+  instance_id?: string;
   root: string;
   name: string;
   checkouts: string[];

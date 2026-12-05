@@ -106,6 +106,11 @@ pub fn combined_word(activity: ActivityWord, waiting: usize) -> LiveWord {
 pub struct LiveStoreState {
     /// The store's URL id, as in every change event's `store`.
     pub store: String,
+    /// The store's stable identity (`hotsheet-store.json` `instanceId`), the same in every clone of
+    /// a Git store, so a client counts one store hosted on two machines once (HS2-23AEMM).
+    /// Legacy metadata without one omits it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_id: Option<String>,
     pub root: String,
     /// Display name: the first linked checkout's alias, else the store folder.
     pub name: String,
@@ -611,6 +616,7 @@ fn build(state: &AppState, store: &str, now: OffsetDateTime) -> Option<LiveStore
     };
     Some(LiveStoreState {
         store: store.to_string(),
+        instance_id: entry.instance_id.clone(),
         root: entry.store.root().display().to_string(),
         name,
         checkouts,
@@ -1433,6 +1439,7 @@ mod tests {
     fn hs2_jttqmy_material_change_ignores_small_progress_moves() {
         let base = LiveStoreState {
             store: "s".into(),
+            instance_id: None,
             root: "/r".into(),
             name: "n".into(),
             checkouts: Vec::new(),

@@ -8,6 +8,7 @@ import {
   etaOverrunMs,
   gaugeFraction,
   isNewerLiveState,
+  liveStoreIdentity,
   pausedUntilMs,
   progressAgeForWord,
   progressAgeMs,
@@ -83,6 +84,15 @@ describe('live state helpers (HS2-JTTQMY)', () => {
     const missing: Partial<LiveStoreState> = liveFixture();
     delete missing.rates;
     expect(() => parseLiveStoreState(missing)).toThrow('live state');
+  });
+
+  it('HS2-23AEMM the parser accepts a store instance id or its absence and keys a store by it', () => {
+    expect(parseLiveStoreState(liveFixture({ instance_id: 'I1' })).instance_id).toBe('I1');
+    expect(parseLiveStoreState(liveFixture()).instance_id).toBeUndefined();
+    expect(() => parseLiveStoreState({ ...liveFixture(), instance_id: 7 })).toThrow('live state');
+    expect(liveStoreIdentity(liveFixture({ store: 'a', instance_id: 'I1' }))).toBe('instance:I1');
+    expect(liveStoreIdentity(liveFixture({ store: 'b', instance_id: 'I1' }))).toBe('instance:I1');
+    expect(liveStoreIdentity(liveFixture({ store: 'a' }))).toBe('a');
   });
 
   it('HS2-M8HHEA the parser accepts reported and unavailable CI, and an older server without it', () => {

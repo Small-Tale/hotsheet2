@@ -28,6 +28,13 @@ const SEVERITY: Record<LiveWord, number> = {
 const MINUTE_MS = 60_000;
 
 /** Whether `next` is newer than `current`: a later server start, or a later revision of it. */
+/**
+ * The key that identifies one ticket store across hosts (HS2-23AEMM): its stable instance id, which
+ * every clone of a Git store shares, else the hosting server's URL id for legacy metadata.
+ */
+export const liveStoreIdentity = (state: Pick<LiveStoreState, 'store' | 'instance_id'>): string =>
+  state.instance_id ? `instance:${state.instance_id}` : state.store;
+
 export function isNewerLiveState(current: LiveStoreState | undefined, next: LiveStoreState): boolean {
   if (!current) return true;
   if (next.epoch_ms !== current.epoch_ms) return next.epoch_ms > current.epoch_ms;

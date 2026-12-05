@@ -1180,7 +1180,8 @@ export const parseLiveStoreState = shape<LiveStoreState>(
   },
   {},
   // HS2-M8HHEA: an older server omits `ci`; HS2-D3JJ49: and `ci_runs`.
-  { ci: liveCi.check, ci_runs: listOf(liveCi.check) },
+  // HS2-23AEMM: legacy store metadata has no `instance_id`.
+  { ci: liveCi.check, ci_runs: listOf(liveCi.check), instance_id: isString },
 );
 export const parseLiveStateList = shape<LiveStateList>('live state list', {
   epoch_ms: isNumber,

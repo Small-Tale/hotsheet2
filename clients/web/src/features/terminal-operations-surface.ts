@@ -12,7 +12,7 @@ import { type TerminalOperationsSurfaceProps } from '../components/workspace-com
 import { gridSidebarLive } from '../grid-sidebar-live';
 import type { HostGaugeReadings } from '../host-gauges';
 import { type Project } from '../interactions/types';
-import { type LiveStateStore } from '../live-state';
+import { type LiveStateStore, liveStoreIdentity } from '../live-state';
 import { ticketCompletionTrend } from '../ticket-completion-trend';
 
 /** Live application bindings createTerminalOperationsSurface reads (HS2-K0VC2C). */
@@ -75,7 +75,8 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
         counts = projectTicketCounts(item.id),
         trend = counts.completion_trend ?? ticketCompletionTrend(rows),
         stores = liveStates?.forProject(item.id) ?? [];
-      for (const state of stores) hosted.set(state.store, state);
+      // One store hosted by two machines has two URL ids but one instance id (HS2-23AEMM).
+      for (const state of stores) hosted.set(liveStoreIdentity(state), state);
       const live = gridSidebarLive(stores, now);
       return {
         id: item.id,
@@ -85,7 +86,7 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
         trend,
         partial: partialSourcesByProject.value[item.id] ?? false,
         ...(live ? { live } : {}),
-        ...(stores.length ? { storeKeys: stores.map((state) => state.store).sort() } : {}),
+        ...(stores.length ? { storeKeys: [...new Set(stores.map(liveStoreIdentity))].sort() } : {}),
       };
     });
     if (hosted.size > 0) scheduleGlanceClock();

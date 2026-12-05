@@ -782,7 +782,8 @@ HS2-3AJS22 unifies paste and drag ticket copies:
 HS2-AZX4H6 counts a project open in two tabs once in the All projects completion summary:
 
 - `terminal-operations-sidebar.test.ts` covers identical, partial and missing store-key sets.
-- `terminal-operations-surface.test.ts` covers each project's sorted live store keys.
+- `terminal-operations-surface.test.ts` covers each project's sorted live store keys, and (HS2-23AEMM) one store hosted by two machines counting once by its instance id, with legacy stores keyed by URL id.
+- `crates/hotsheet-server/tests/live_state.rs # hs2_23aemm_live_state_reports_the_store_instance_id` and `live-state.test.ts` cover the live state's `instance_id` and its parser.
 - `tests/grid-sidebar-shared-store.spec.ts` opens two tabs of one store in the real shell and checks that All projects shows one tab's count, across wide, phone and returned-wide states.
 
 HS2-J7C652 upgrades the four pinned Kerf web packages to beta.148. The installed interaction conventions are unchanged from beta.147. The release ships KF-M8Z778 (a Disclosure detail wraps below its title instead of squeezing it) and KF-JBBZBS (framed and sunken Disclosure content keeps its inline-end and block-end padding), which the Schedule Command dialog Time Range needs (HS2-7P1RVP, HS2-ZRRBCP). Setup only records the new version, both catalogs regenerate unchanged, and the lockstep policy test, catalog check and doctor pass.

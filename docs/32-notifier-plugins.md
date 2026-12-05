@@ -498,6 +498,9 @@ progress of the stores that show it, never with a busier store's
   or `status: unavailable` with every other member `null` when none can be shown.
 - `ci_runs` (HS2-D3JJ49): every shown run of the linked checkouts, the newest per branch and
   workflow, newest first, at most 8. A run that cannot be verified is never listed.
+- `instance_id` (HS2-23AEMM): the store's stable identity from `hotsheet-store.json`, shared by every
+  clone of a Git store, so clients count one store hosted on two machines once. Omitted for legacy
+  metadata without one.
 
 **Delivery.** Each change to a snapshot is pushed as one `live_state` change event whose
 `live` member is the whole snapshot. It reaches every client on the existing WebSocket or

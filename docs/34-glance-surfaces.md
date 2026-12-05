@@ -349,8 +349,11 @@ with time, so a local minute clock re-renders them while any store reports live 
 issues a request. A store linked by several open projects counts once in All projects. The completion
 page's All projects group follows the same rule (HS2-AZX4H6). Projects whose tabs report the
 same set of live stores, such as a local tab and a remote-host tab of one project, add their
-completed-today, in-progress and trend values once. A project without live store information,
-or one sharing only some of its stores, still counts on its own (HS2-23AEMM).
+completed-today, in-progress and trend values once. A store is identified by its stable instance id
+(`hotsheet-store.json` `instanceId`, sent as the live state's `instance_id`), which every clone of a
+Git store shares, so one store hosted by two machines also counts once; legacy metadata without an
+instance id falls back to the hosting server's store id (HS2-23AEMM). A project without live store
+information, or one sharing only some of its stores, still counts on its own (HS2-AP1ZCS).
 
 The Gauges page also shows the same CPU and memory row for the server hosting the selected project
 (HS2-EQFKM2). It identifies that host above the project activity groups, which continue to show

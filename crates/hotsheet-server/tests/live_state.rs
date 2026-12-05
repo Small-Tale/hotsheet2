@@ -1958,3 +1958,20 @@ async fn hs2_x0zsz8_external_claude_subagent_hooks_move_last_progress() {
         .unwrap();
     assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
 }
+
+/// HS2-23AEMM: live state carries the store's stable instance id, which every clone of a Git
+/// store shares, so a client can count one store hosted on two machines once.
+#[test]
+fn hs2_23aemm_live_state_reports_the_store_instance_id() {
+    let h = harness();
+    let root = h._dir.path().join("demo.hs2");
+    let metadata: Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("hotsheet-store.json")).unwrap())
+            .unwrap();
+    let instance = metadata["instanceId"]
+        .as_str()
+        .expect("new stores have an instance id");
+    let live = refresh(&h.state, &h.store_id, time::OffsetDateTime::now_utc());
+    assert_eq!(live["store"], h.store_id);
+    assert_eq!(live["instance_id"], instance);
+}
