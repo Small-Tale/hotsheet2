@@ -282,6 +282,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
   scripts/stage-headless.mjs # Relocatable CLI/server prefix with bundled ticket-source manifests and executables (HS2-5P32MR)
   scripts/windows-line-endings.test.mjs # Synthetic core.autocrlf=true checkout/control regression for formatted text, migrator shebang, and binary bytes (HS2-AHE5SV)
   scripts/repository-env-isolation.test.mjs # HS2-KKDZF4 policy: every Node git spawn under scripts/, clients/web/{scripts,tests}/, migrator/ passes withoutGitRepositoryEnv; real fixtures under a hook-style GIT_DIR/GIT_INDEX_FILE leave a sentinel repo byte-identical (no commit, no core.bare)
+  scripts/script-test-temp-cleanup.test.mjs # HS2-K7W2N0 policy: a scripts/*.test.mjs that calls mkdtemp also removes what it creates
   scripts/test-quiet.mjs     # Quiet per-tier test wrapper: named leak diagnostics, capped failure excerpts, full log path (HS2-CP63FG, HS2-ET5FF1; tests: test-quiet.test.mjs + fixtures/test-quiet/)
   scripts/sandbox-notice.mjs # Claude Code sandbox detection and the rerun-outside notice on failed Rust/browser tiers and gate stages (HS2-5PTT2Y)
   scripts/test-profile.mjs   # Slowest tests/files and stable test-case outcomes from nextest JUnit, Vitest JSON, and Playwright JSON reports (HS2-3PX1E4, HS2-5RDMEV; tests: test-profile.test.mjs + fixtures/test-profile/)

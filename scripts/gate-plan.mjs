@@ -88,6 +88,7 @@ export const ROOT_TOOLING_TESTS = [
   'browser-engines',
   'root-test-reads',
   'windows-cfg-check',
+  'script-test-temp-cleanup',
 ];
 /** HS2-WC74CR: the tooling stage records what its tests read and fails on an undeclared fixture. */
 export const ROOT_TEST_READS_PRELOAD = './scripts/root-test-reads-preload.mjs';

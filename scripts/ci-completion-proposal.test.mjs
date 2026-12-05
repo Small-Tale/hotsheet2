@@ -1,12 +1,23 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { classifyRuns, command, evaluate, parseTicket, refresh, register } from './ci-completion-proposal.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+
+// HS2-K7W2N0: every temp root this file creates is removed when the file's tests finish.
+const tempRoots = [];
+after(() => {
+  for (const root of tempRoots) rmSync(root, { recursive: true, force: true });
+});
+const tempRoot = (prefix) => {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  tempRoots.push(root);
+  return root;
+};
 
 const source = 'a'.repeat(40);
 const integrated = 'b'.repeat(40);
@@ -59,7 +70,7 @@ test('HS2-1C1565 only a successful covering main push CI run is green', () => {
 });
 
 function fixture({ kind = 'code', phase = 'ci', review = '', dirty = false, head = source, sourceWorktree = true, projectId } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'hs2-1c1565-'));
+  const root = tempRoot('hs2-1c1565-');
   const project = join(root, 'project'), store = join(root, 'store'), gitDir = join(root, 'git'), worktree = join(root, 'worker');
   for (const path of [project, store, gitDir, worktree, join(gitDir, 'hotsheet-root-gate')]) mkdirSync(path, { recursive: true });
   const ticketRef = { ...ref, connection_id: connectionFor(store) };
@@ -244,7 +255,7 @@ test('HS2-1C1565 evaluate rejects stale ticket and independent gate evidence', (
 });
 
 test('HS2-1C1565 real CLI process replays a registered proposal and refuses changed scope', () => {
-  const root = mkdtempSync(join(tmpdir(), 'hs2-1c1565-process-'));
+  const root = tempRoot('hs2-1c1565-process-');
   const project = join(root, 'project'), bare = join(root, 'origin.git'), worker = join(root, 'worker'), bin = join(root, 'bin'), store = join(root, 'store');
   for (const path of [project, bin, store]) mkdirSync(path, { recursive: true });
   const ticketRef = { ...ref, connection_id: connectionFor(store) };
@@ -306,7 +317,7 @@ test('HS2-9BH8GF reads a ticket larger than the 1 MiB spawnSync default through 
   const history = Array.from({ length: 2048 }, (_, index) => note(`history-${index}`, 'x'.repeat(1024))).join('');
   const text = markdown(`${history}${note('review-last', '## Review return\nSynthetic finding')}`);
   assert.ok(text.length > 2 * 1024 * 1024);
-  const dir = mkdtempSync(join(tmpdir(), 'hs2-9bh8gf-'));
+  const dir = tempRoot('hs2-9bh8gf-');
   const file = join(dir, 'ticket.md');
   writeFileSync(file, text);
   const printer = ['-e', 'process.stdout.write(require("node:fs").readFileSync(process.argv[1]))', file];

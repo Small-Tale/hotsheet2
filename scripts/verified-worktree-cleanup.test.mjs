@@ -1,12 +1,23 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, mkdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanup, command } from './verified-worktree-cleanup.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+
+// HS2-K7W2N0: every temp root this file creates is removed when the file's tests finish.
+const tempRoots = [];
+after(() => {
+  for (const root of tempRoots) rmSync(root, { recursive: true, force: true });
+});
+const tempRoot = (prefix) => {
+  const root = mkdtempSync(join(tmpdir(), prefix));
+  tempRoots.push(root);
+  return root;
+};
 
 const slug = 'HS2-HR3ZX4';
 const native = '01M00000000000000000000000';
@@ -22,7 +33,7 @@ function git(cwd, ...args) {
 
 function fixture({ cherryPick = false, batch = false, superseded = false, differentReplayPatch = false,
   retiredFindings = false, findings = false, retiredCode = false, retiredCodeSibling = false } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'hs2-hr3zx4-'));
+  const root = tempRoot('hs2-hr3zx4-');
   const project = join(root, 'project'),
     store = join(root, 'store'),
     remote = join(root, 'remote.git');

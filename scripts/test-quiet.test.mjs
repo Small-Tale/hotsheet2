@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { TIERS, MAX_LINE_CHARS, failureExcerpts, parseArgs, runTier, stripAnsi, summaryLines } from "./test-quiet.mjs";
@@ -97,8 +97,16 @@ test("argument parsing", () => {
   assert.throws(() => parseArgs(["rust", "web-unit", "--", "-x"]), /exactly one tier/);
 });
 
+// HS2-K7W2N0: every temp dir this file creates is removed when the file's tests finish.
+const tempDirs = [];
+after(() => {
+  for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "hs2-test-quiet-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs2-test-quiet-"));
+  tempDirs.push(dir);
+  return dir;
 }
 
 function node(script, cwd) {
