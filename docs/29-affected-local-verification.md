@@ -535,6 +535,43 @@ stage keys retain their existing inputs. `--plan` reports the paths and ownershi
 state without claiming or creating directories. An empty custom directory can be
 claimed once and reused by the same worktree. A populated unmarked custom
 directory requires a fresh path. This policy does not change hosted CI commands.
+
+For a focused local Rust invocation with the HS2-2DBD46 Cargo lease wrapper
+installed, keep the same output ownership and pin both Cargo and its compiler
+(HS2-69ETHC). Configure the absolute wrapper entry named `cargo`, the installed
+toolchain bin for the version in `rust-toolchain.toml`, and the two resolved
+output directories in separate variables. Put the wrapper directory first on
+`PATH` and the pinned toolchain bin immediately after it. Use the wrapper's
+configured entry path so it selects the Cargo operation through its basename.
+
+In a dedicated noninteractive launcher, use `exec` to replace the launcher and
+keep the invoked PID available for cancellation.
+
+```sh
+exec env \
+  PATH="$(dirname "$HS2_FOCUSED_CARGO_WRAPPER"):$HS2_FOCUSED_RUST_BIN:$PATH" \
+  CARGO="$HS2_FOCUSED_CARGO_WRAPPER" \
+  RUSTC="$HS2_FOCUSED_RUST_BIN/rustc" \
+  RUSTDOC="$HS2_FOCUSED_RUST_BIN/rustdoc" \
+  CARGO_TARGET_DIR="$HS2_FOCUSED_TARGET_DIR" \
+  CARGO_BUILD_BUILD_DIR="$HS2_FOCUSED_BUILD_DIR" \
+  "$HS2_FOCUSED_CARGO_WRAPPER" nextest run --offline --locked "$@"
+```
+
+A programmatic launcher uses the same environment and invokes the wrapper
+directly. The wrapper replaces itself with the selected Cargo on that PID and passes
+both lease descriptors through exec. Preserve an inherited
+`HOTSHEET_CARGO_LOCK_HELD` marker on nested calls. It carries cold-build
+admission while the wrapper still acquires both shared output leases. A nested
+caller that honors `CARGO` re-enters the wrapper. Keep any explicit
+`--target-dir` consistent with the resolved target path.
+
+HS2-F95Q28 recorded an absolute pinned Cargo invocation that bypassed the
+wrapper. Its output directory was outside the temporary sweep roots. The
+HS2-69ETHC synthetic check modeled two marker-owned roots with fake Cargo
+executables. It verified that both leases survive while the configured
+consumer is active and that cancelling the invoked PID allows later cleanup.
+
 For a project with a configured development strategy, HS2-RRNZYN also requires a
 reviewed version 1 JSON test plan after the implementation and before the gate:
 `scripts/check.sh --test-plan /path/to/reviewed.json`. The plan names the qualified
