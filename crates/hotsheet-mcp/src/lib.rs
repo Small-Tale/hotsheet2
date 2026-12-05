@@ -2821,7 +2821,17 @@ mod core_backend {
             let with_counts = checkout_page::wants_counts(get("counts"))?;
             let mut counts = checkout_page::CheckoutTicketCounts::for_days(&day_starts);
             for (store, connection) in stores.iter().zip(&connections).filter(|_| with_counts) {
-                counts.add(
+                // The same per-source key as the server's counts (HS2-AP1ZCS).
+                let source = store
+                    .metadata()
+                    .ok()
+                    .and_then(|metadata| metadata.instance_id)
+                    .map_or_else(
+                        || format!("store:{connection}"),
+                        |instance| format!("instance:{instance}"),
+                    );
+                counts.add_source(
+                    source,
                     GitProvider::new(connection.clone(), store.clone())
                         .summary(&now_text, &day_starts)
                         .map_err(|error| bad_request(error.to_string()))?,

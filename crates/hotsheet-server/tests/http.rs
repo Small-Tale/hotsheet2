@@ -35839,3 +35839,81 @@ async fn hs2_y3d3sw_generic_settings_routes_report_provenance_and_write_one_scop
         body_json(call("DELETE", format!("{}?scope=shared", key("time_zone")), None).await).await;
     assert_eq!(cleared["source"], serde_json::Value::Null);
 }
+
+/// HS2-AP1ZCS: checkout counts report each source's completion share under a key that is the
+/// same on every host, so All projects can count a source shared by two projects once.
+#[tokio::test]
+async fn hs2_ap1zcs_checkout_counts_report_each_source_share_by_instance_id() {
+    let (_primary, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("app");
+    let ticket_store = workspace.path().join("app.hs2");
+    std::fs::create_dir(&checkout).unwrap();
+    FsStore::init_git(&ticket_store, &StoreMetadata::new("APP")).unwrap();
+    let metadata: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(ticket_store.join("hotsheet-store.json")).unwrap(),
+    )
+    .unwrap();
+    let instance = metadata["instanceId"].as_str().unwrap().to_string();
+    let registry = tempfile::tempdir().unwrap();
+    let router = app(st.with_checkout_registry(registry.path().join("checkouts.json")));
+    let opened = body_json(
+        router
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/projects/open",
+                Some(&serde_json::json!({"root":checkout}).to_string()),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let checkout_id = opened["checkout"]["id"].as_str().unwrap().to_string();
+    for (title, status) in [("Working", "started"), ("Done", "completed")] {
+        let created = body_json(
+            router
+                .clone()
+                .oneshot(authed(
+                    "POST",
+                    &format!("/checkouts/{checkout_id}/tickets"),
+                    Some(&serde_json::json!({"title":title}).to_string()),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let id = created["id"].as_str().unwrap();
+        let response = router
+            .clone()
+            .oneshot(authed(
+                "PATCH",
+                &format!("/checkouts/{checkout_id}/tickets/{id}"),
+                Some(&serde_json::json!({"status":status}).to_string()),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let page = body_json(
+        router
+            .clone()
+            .oneshot(authed(
+                "GET",
+                &format!("/checkouts/{checkout_id}/tickets?page_size=50"),
+                None,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let counts = &page["counts"];
+    let sources = counts["sources"].as_array().expect("per-source counts");
+    assert_eq!(sources.len(), 1, "{counts}");
+    assert_eq!(sources[0]["source"], format!("instance:{instance}"));
+    assert_eq!(sources[0]["started"], counts["started"]);
+    assert_eq!(sources[0]["completed_today"], counts["completed_today"]);
+    assert_eq!(sources[0]["completed_today"], 1);
+    assert_eq!(sources[0]["started"], 1);
+    assert_eq!(sources[0]["completion_trend"], counts["completion_trend"]);
+}

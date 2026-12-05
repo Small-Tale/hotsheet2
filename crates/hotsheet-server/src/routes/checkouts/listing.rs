@@ -320,12 +320,17 @@ fn merge_checkout_page(
         .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     let day_starts = checkout_page::completion_day_starts(params.summary_days.as_deref(), now)?;
     let mut counts = checkout_page::CheckoutTicketCounts::for_days(&day_starts);
-    for (_, entry) in entries.iter().filter(|_| with_counts) {
+    for (store_id, entry) in entries.iter().filter(|_| with_counts) {
         let summary = entry
             .index
             .lock_or_recover()
             .summary(&now_text, &day_starts)?;
-        counts.add(index_summary(summary));
+        // Every clone of a Git store shares its instance id; legacy metadata has none (HS2-AP1ZCS).
+        let source = entry.instance_id.as_deref().map_or_else(
+            || format!("store:{store_id}"),
+            |instance| format!("instance:{instance}"),
+        );
+        counts.add_source(source, index_summary(summary));
     }
     let mut failed_sources = vec![None; external_sources.len()];
     let mut provider_summaries = vec![None; external_sources.len()];
@@ -531,7 +536,10 @@ fn merge_checkout_page(
     for (index, summary) in provider_summaries.into_iter().enumerate() {
         if failed_sources[index].is_none() {
             if let Some(summary) = summary {
-                counts.add(summary);
+                counts.add_source(
+                    format!("connection:{}", external_sources[index].connection_id),
+                    summary,
+                );
             }
         }
     }

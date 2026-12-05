@@ -412,6 +412,21 @@ pub struct CheckoutTicketCounts {
     pub verified: u64,
     pub completed_today: u64,
     pub completion_trend: Vec<u64>,
+    /// Each source's share of the completion numbers, so a view across projects that share
+    /// only some sources can count each source once (HS2-AP1ZCS). Older servers omit it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<SourceCompletion>,
+}
+
+/// One source's completion numbers within [`CheckoutTicketCounts`] (HS2-AP1ZCS).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceCompletion {
+    /// Identifies the source across hosts: `instance:<store instance id>` for a Git store
+    /// with one, `store:<id>` for legacy store metadata, or `connection:<id>` for a provider.
+    pub source: String,
+    pub started: u64,
+    pub completed_today: u64,
+    pub completion_trend: Vec<u64>,
 }
 
 impl CheckoutTicketCounts {
@@ -423,6 +438,23 @@ impl CheckoutTicketCounts {
             completion_trend: vec![0; day_starts.len().saturating_sub(1)],
             ..Self::default()
         }
+    }
+
+    /// Add one source's summary, keeping its share under `source` (HS2-AP1ZCS).
+    pub fn add_source(&mut self, source: impl Into<String>, summary: ProviderTicketSummary) {
+        // Every share spans the counts' day window, as the summed trend does, whichever
+        // summary (index or provider walk) produced it.
+        let mut completion_trend = summary.completion_trend.clone();
+        if completion_trend.len() < self.completion_trend.len() {
+            completion_trend.resize(self.completion_trend.len(), 0);
+        }
+        self.sources.push(SourceCompletion {
+            source: source.into(),
+            started: summary.started,
+            completed_today: summary.completed_today,
+            completion_trend,
+        });
+        self.add(summary);
     }
 
     pub fn add(&mut self, summary: ProviderTicketSummary) {
@@ -859,6 +891,48 @@ mod tests {
         );
         let page = serde_json::to_value(CheckoutTicketPage::default()).unwrap();
         assert_eq!(page, json!({ "items": [], "counts": null }));
+    }
+
+    #[test]
+    fn hs2_ap1zcs_add_source_keeps_each_share_and_the_checkout_total() {
+        let days = ["d0", "d1", "d2"].map(String::from);
+        let mut counts = CheckoutTicketCounts::for_days(&days);
+        counts.add_source(
+            "instance:A",
+            ProviderTicketSummary {
+                started: 2,
+                completed_today: 1,
+                completion_trend: vec![1, 0],
+                ..ProviderTicketSummary::default()
+            },
+        );
+        counts.add_source(
+            "connection:gh",
+            ProviderTicketSummary {
+                started: 1,
+                completed_today: 3,
+                completion_trend: vec![0, 3],
+                ..ProviderTicketSummary::default()
+            },
+        );
+        assert_eq!((counts.started, counts.completed_today), (3, 4));
+        assert_eq!(counts.completion_trend, [1, 3]);
+        counts.add_source("store:empty", ProviderTicketSummary::default());
+        assert_eq!(
+            counts.sources[2].completion_trend,
+            [0, 0],
+            "padded to the day window"
+        );
+        counts.sources.pop();
+        let shares: Vec<_> = counts
+            .sources
+            .iter()
+            .map(|share| (share.source.as_str(), share.started, share.completed_today))
+            .collect();
+        assert_eq!(shares, [("instance:A", 2, 1), ("connection:gh", 1, 3)]);
+        // Counts without shares (an older peer's) still serialize as before.
+        let plain = serde_json::to_value(CheckoutTicketCounts::default()).unwrap();
+        assert!(plain.get("sources").is_none());
     }
 
     #[test]

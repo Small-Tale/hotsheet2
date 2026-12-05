@@ -129,6 +129,28 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     surface.dispose();
   });
 
+  it('passes each project its reported source shares for All projects (HS2-AP1ZCS)', () => {
+    const shares = {
+      p1: [{ source: 'instance:S1', started: 1, completed_today: 2, completion_trend: [2] }],
+      p2: [
+        { source: 'instance:S1', started: 1, completed_today: 2, completion_trend: [2] },
+        { source: 'instance:S2', started: 0, completed_today: 1, completion_trend: [1] },
+      ],
+    } as Record<string, CheckoutTicketCounts['sources']>;
+    const surface = surfaceWith({
+      projects: signal([{ id: 'p1', name: 'One' } as Project, { id: 'p2', name: 'Two' } as Project]),
+      projectTicketCounts: (id: string) =>
+        ({ completed_today: 9, started: 9, sources: shares[id] }) as CheckoutTicketCounts,
+    });
+    const props = surface.terminalOperationsSurfaceProps();
+    expect(props.projects.map((item) => item.sources?.map((share) => share.source))).toEqual([
+      ['instance:S1'],
+      ['instance:S1', 'instance:S2'],
+    ]);
+    expect(aggregateTerminalProjectSummaries(props.projects)).toMatchObject({ completedToday: 3, inProgress: 1 });
+    surface.dispose();
+  });
+
   it('counts All projects workers only for loaded projects with a tab (HS2-0ZVS5W)', () => {
     const liveStates = createLiveStateStore();
     liveStates.apply(store('s1', ['p1'], { workers: { live: 2, expected: 3 } }));

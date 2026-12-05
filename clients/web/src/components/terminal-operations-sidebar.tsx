@@ -6,6 +6,7 @@ import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PagedView } from '@kerfjs/ui/paged-view';
 
+import type { SourceCompletion } from '../api';
 import { type GridSidebarLive, liveStateTitle, liveWordColor, triageOrder } from '../grid-sidebar-live';
 import type { HostGaugeReadings } from '../host-gauges';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
@@ -31,25 +32,58 @@ export interface TerminalProjectSummary {
    * a local and a remote-host tab, report the same set and count once in All projects.
    */
   storeKeys?: readonly string[];
+  /**
+   * Each source's completion share (HS2-AP1ZCS). When present, All projects counts every source
+   * once, so projects sharing only some sources do not count the shared ones twice.
+   */
+  sources?: readonly SourceCompletion[];
+}
+
+/** The valid source shares of server counts; anything malformed is left out (HS2-AP1ZCS). */
+export function sourceCompletions(value: unknown): SourceCompletion[] {
+  if (!Array.isArray(value)) return [];
+  const count = (item: unknown) => typeof item === 'number' && Number.isFinite(item) && item >= 0;
+  return value.filter(
+    (item): item is SourceCompletion =>
+      typeof item === 'object' &&
+      item !== null &&
+      typeof (item as SourceCompletion).source === 'string' &&
+      count((item as SourceCompletion).started) &&
+      count((item as SourceCompletion).completed_today) &&
+      Array.isArray((item as SourceCompletion).completion_trend) &&
+      (item as SourceCompletion).completion_trend.every(count),
+  );
 }
 
 export function aggregateTerminalProjectSummaries(projects: readonly TerminalProjectSummary[]): TerminalProjectSummary {
-  // HS2-AZX4H6: count each ticket-store set once, as the live numbers already do; a project
-  // without live store keys counts as its own.
+  // HS2-AP1ZCS: a project that reports source shares adds each source once across projects.
+  // HS2-AZX4H6: otherwise count each ticket-store set once, as the live numbers already do; a
+  // project without live store keys counts as its own.
   const counted = new Set<string>(),
-    unique = projects.filter((project) => {
-      if (!project.storeKeys?.length) return true;
+    countedSources = new Set<string>(),
+    parts: { completedToday: number; inProgress: number; trend: readonly number[] }[] = [];
+  for (const project of projects) {
+    if (project.sources?.length) {
+      for (const share of project.sources) {
+        if (countedSources.has(share.source)) continue;
+        countedSources.add(share.source);
+        parts.push({ completedToday: share.completed_today, inProgress: share.started, trend: share.completion_trend });
+      }
+      continue;
+    }
+    if (project.storeKeys?.length) {
       const key = project.storeKeys.join('\n');
-      if (counted.has(key)) return false;
+      if (counted.has(key)) continue;
       counted.add(key);
-      return true;
-    });
-  const trend = aggregateAlignedChartValues(unique.map((project) => project.trend));
+    }
+    parts.push(project);
+  }
+  const trend = aggregateAlignedChartValues(parts.map((part) => part.trend));
   return {
     id: 'all',
     name: 'All projects',
-    completedToday: unique.reduce((sum, project) => sum + project.completedToday, 0),
-    inProgress: unique.reduce((sum, project) => sum + project.inProgress, 0),
+    completedToday: parts.reduce((sum, part) => sum + part.completedToday, 0),
+    inProgress: parts.reduce((sum, part) => sum + part.inProgress, 0),
     trend,
     ...(projects.some((project) => project.partial) ? { partial: true } : {}),
   };

@@ -1003,6 +1003,16 @@ export interface CheckoutTicketCounts {
   verified?: number;
   completed_today: number;
   completion_trend?: number[];
+  /** Each source's completion share, keyed the same on every host; absent on older servers (HS2-AP1ZCS). */
+  sources?: SourceCompletion[];
+}
+/** One source's completion numbers within checkout counts (HS2-AP1ZCS). */
+export interface SourceCompletion {
+  /** `instance:<store instance id>`, `store:<id>` for legacy store metadata, or `connection:<id>`. */
+  source: string;
+  started: number;
+  completed_today: number;
+  completion_trend: number[];
 }
 export interface CheckoutTicketPage {
   items: TicketRow[];

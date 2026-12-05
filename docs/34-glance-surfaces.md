@@ -352,8 +352,10 @@ same set of live stores, such as a local tab and a remote-host tab of one projec
 completed-today, in-progress and trend values once. A store is identified by its stable instance id
 (`hotsheet-store.json` `instanceId`, sent as the live state's `instance_id`), which every clone of a
 Git store shares, so one store hosted by two machines also counts once; legacy metadata without an
-instance id falls back to the hosting server's store id (HS2-23AEMM). A project without live store
-information, or one sharing only some of its stores, still counts on its own (HS2-AP1ZCS).
+instance id falls back to the hosting server's store id (HS2-23AEMM). When the server reports each
+source's share of the counts, All projects adds every source once, so projects that share only some
+of their sources count the shared ones once (HS2-AP1ZCS). A project from an older server without
+those shares, or without live store information, still counts on its own.
 
 The Gauges page also shows the same CPU and memory row for the server hosting the selected project
 (HS2-EQFKM2). It identifies that host above the project activity groups, which continue to show

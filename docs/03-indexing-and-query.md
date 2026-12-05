@@ -771,7 +771,11 @@ query(filter, sort, text?, paging) -> TicketRow[]
   with `TicketQuery::after_key`, re-sorting each scan by the shared comparator before
   cutting the batch, and computes counts from each store's summary. Serverless pages
   therefore apply the same 1–500 `page_size` bound, the same staleness rules, and the same
-  zero-filled seven-day `completion_trend`. Source keys are `git:{connection id}` and
+  zero-filled seven-day `completion_trend`. The server's counts also carry `sources`: each
+  source's `started`, `completed_today` and `completion_trend`, keyed `instance:{store instance
+id}` for a Git store (`store:{id}` for legacy metadata) or `connection:{connection id}` for a
+  provider, so a view across projects can count a shared source once (HS2-AP1ZCS). The
+  serverless backend reports the same shares for its Git stores; older servers omit `sources`. Source keys are `git:{connection id}` and
   `provider:{connection id}`, so a cursor started on one side continues on the other
   whenever the checkout's source set matches. Both sides choose that set with the shared
   `checkout_page::merged_external_sources` rule (enabled non-git links, none for

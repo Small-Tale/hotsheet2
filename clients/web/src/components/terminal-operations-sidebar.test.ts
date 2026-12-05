@@ -11,6 +11,7 @@ import {
   GRID_SIDEBAR_PAGES,
   gridSidebarPageContent,
   parseGridSidebarPage,
+  sourceCompletions,
   TerminalOperationsSidebar,
 } from './terminal-operations-sidebar';
 
@@ -58,6 +59,53 @@ describe('TerminalOperationsSidebar', () => {
     expect(aggregateTerminalProjectSummaries([local, overlapping]).completedToday).toBe(6);
     expect(aggregateTerminalProjectSummaries([projects[0], projects[0]]).completedToday).toBe(4);
   });
+  it('counts each reported source once when projects share only some sources (HS2-AP1ZCS)', () => {
+    const share = (source: string, completed: number, started: number, trend: number[]) => ({
+      source,
+      completed_today: completed,
+      started,
+      completion_trend: trend,
+    });
+    const s1 = share('instance:S1', 2, 1, [0, 2]),
+      s2 = share('instance:S2', 3, 2, [1, 3]);
+    // A reads S1 and S2; B reads only S2: S2 counts once.
+    const a = { ...projects[0], completedToday: 5, inProgress: 3, trend: [1, 5], sources: [s1, s2] },
+      b = { ...projects[1], completedToday: 3, inProgress: 2, trend: [1, 3], sources: [s2] };
+    expect(aggregateTerminalProjectSummaries([a, b])).toMatchObject({
+      completedToday: 5,
+      inProgress: 3,
+      trend: [1, 5],
+    });
+    // Order does not matter, and a third project with a new source adds only that source.
+    const c = { ...projects[1], id: 'three', sources: [s2, share('connection:gh', 4, 0, [4, 0])] };
+    expect(aggregateTerminalProjectSummaries([b, c, a])).toMatchObject({
+      completedToday: 9,
+      inProgress: 3,
+      trend: [5, 5],
+    });
+    // A project from an older server without shares still counts on its own.
+    const legacy = { ...projects[1], id: 'legacy', completedToday: 1, inProgress: 1, trend: [0, 1] };
+    expect(aggregateTerminalProjectSummaries([a, legacy])).toMatchObject({ completedToday: 6, inProgress: 4 });
+  });
+
+  it('keeps only well-formed source shares (HS2-AP1ZCS)', () => {
+    const good = { source: 'instance:S1', started: 1, completed_today: 2, completion_trend: [0, 2] };
+    expect(sourceCompletions([good])).toEqual([good]);
+    expect(sourceCompletions(undefined)).toEqual([]);
+    expect(sourceCompletions('x')).toEqual([]);
+    expect(
+      sourceCompletions([
+        null,
+        { ...good, source: 7 },
+        { ...good, started: -1 },
+        { ...good, completed_today: Number.NaN },
+        { ...good, completion_trend: [1, 'x'] },
+        { ...good, completion_trend: undefined },
+        good,
+      ]),
+    ).toEqual([good]);
+  });
+
   it('marks the aggregate incomplete when one project has a partial source', () => {
     expect(aggregateTerminalProjectSummaries([{ ...projects[0], partial: true }, projects[1]]).partial).toBe(true);
   });

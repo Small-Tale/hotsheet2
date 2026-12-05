@@ -7,6 +7,7 @@ import {
   GRID_SIDEBAR_PAGED_VIEW_ID,
   type GridSidebarPage,
   parseGridSidebarPage,
+  sourceCompletions,
 } from '../components/terminal-operations-sidebar';
 import { type TerminalOperationsSurfaceProps } from '../components/workspace-composition-surfaces';
 import { gridSidebarLive } from '../grid-sidebar-live';
@@ -74,7 +75,8 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
       const rows = item.id === selectedProjectId.value ? tickets.value : (ticketRowsByProject.value[item.id] ?? []),
         counts = projectTicketCounts(item.id),
         trend = counts.completion_trend ?? ticketCompletionTrend(rows),
-        stores = liveStates?.forProject(item.id) ?? [];
+        stores = liveStates?.forProject(item.id) ?? [],
+        sources = sourceCompletions(counts.sources);
       // One store hosted by two machines has two URL ids but one instance id (HS2-23AEMM).
       for (const state of stores) hosted.set(liveStoreIdentity(state), state);
       const live = gridSidebarLive(stores, now);
@@ -87,6 +89,7 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
         partial: partialSourcesByProject.value[item.id] ?? false,
         ...(live ? { live } : {}),
         ...(stores.length ? { storeKeys: [...new Set(stores.map(liveStoreIdentity))].sort() } : {}),
+        ...(sources.length ? { sources } : {}),
       };
     });
     if (hosted.size > 0) scheduleGlanceClock();
