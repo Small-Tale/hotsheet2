@@ -814,6 +814,12 @@ the same core code, tested once — [04-core-server-cli.md](04-core-server-cli.m
   - Claim history: **union by event ULID**, ordered by event time then ULID. Concurrent
     claim/renew/release records are all retained even when the current lease fields use
     last-writer-wins.
+  - An unbound store cannot establish exact authority if a live projected lease disagrees
+    with the last claim attempt or another recorded origin still holds a competing lease.
+    Guarded execution, handoff and ordinary claim mutations refuse the conflict. A fresh
+    claim can be acquired after the projected lease and any observed competing leases
+    expire, including when a merge cleared the current owner. A configured Git-ref backend
+    continues to apply its own marker and provisional policy (HS2-7JPG0A).
 - **Notes:** **union by note-ULID.** Each note is uniquely identified, so appends
   from both sides are simply combined and **sorted by ULID (= chronological)**.
   A note edited on both sides resolves by the note's own newest timestamp; a note

@@ -2771,7 +2771,11 @@ fn hs2_dqjpw0_indexed_rows_report_claim_origin() {
         serde_json::to_value(row(&ix)).unwrap()["claim_origin"],
         "remote"
     );
+    // Older tickets recorded neither a projected host nor a host on the claim event.
     synced.claim_host = None;
+    for event in &mut synced.claim_history {
+        event.host = None;
+    }
     store.write_ticket(&synced).unwrap();
     ix.rebuild_from_store(&store).unwrap();
     assert_eq!(row(&ix).claim_origin, None, "legacy claim: unknown origin");
