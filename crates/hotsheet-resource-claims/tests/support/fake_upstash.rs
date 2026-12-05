@@ -582,9 +582,41 @@ fn publish(store: &mut Store, channel: &str, payload: &str) {
 }
 
 fn take(counter: &AtomicU32) -> bool {
-    counter
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-        .is_ok()
+    let mut remaining = counter.load(Ordering::SeqCst);
+    while let Some(next) = remaining.checked_sub(1) {
+        match counter.compare_exchange_weak(remaining, next, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(actual) => remaining = actual,
+        }
+    }
+    false
+}
+
+#[test]
+fn hs2_c800t6_upstash_fault_budget_consumes_each_token_once() {
+    let counter = AtomicU32::new(1);
+    assert!(take(&counter));
+    assert!(!take(&counter));
+
+    counter.store(17, Ordering::SeqCst);
+    let start = std::sync::Barrier::new(4);
+    let consumed: usize = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    (0..8).filter(|_| take(&counter)).count()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .sum()
+    });
+    assert_eq!(consumed, 17);
+    assert_eq!(counter.load(Ordering::SeqCst), 0);
+    assert!(!take(&counter));
 }
 
 fn respond(out: &mut TcpStream, status: u16, body: &Value, headers: &[(&str, &str)]) {

@@ -30,6 +30,23 @@ pub(crate) struct IndexRepairs {
 }
 
 impl IndexRepairs {
+    #[cfg(test)]
+    fn take_fault(&self) -> bool {
+        let mut remaining = self.faults.load(Ordering::SeqCst);
+        while let Some(next) = remaining.checked_sub(1) {
+            match self.faults.compare_exchange_weak(
+                remaining,
+                next,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => return true,
+                Err(actual) => remaining = actual,
+            }
+        }
+        false
+    }
+
     /// Run one index write, mapping a SQLite failure to its message.
     fn write(
         &self,
@@ -37,11 +54,7 @@ impl IndexRepairs {
         write: impl FnOnce(&Index) -> Result<(), IndexError>,
     ) -> Result<(), String> {
         #[cfg(test)]
-        if self
-            .faults
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok()
-        {
+        if self.take_fault() {
             return Err("injected index write fault".into());
         }
         let index = entry.index.lock_or_recover();
@@ -866,6 +879,35 @@ mod index_repair_tests {
     use hotsheet_sync::LockExt;
     use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata, ops};
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn hs2_c800t6_index_fault_budget_consumes_each_token_once() {
+        let repairs = super::IndexRepairs::default();
+        assert!(!repairs.take_fault());
+        repairs.faults.store(1, Ordering::SeqCst);
+        assert!(repairs.take_fault());
+        assert!(!repairs.take_fault());
+
+        repairs.faults.store(17, Ordering::SeqCst);
+        let start = std::sync::Barrier::new(4);
+        let consumed: usize = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        (0..8).filter(|_| repairs.take_fault()).count()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .sum()
+        });
+        assert_eq!(consumed, 17);
+        assert_eq!(repairs.faults.load(Ordering::SeqCst), 0);
+        assert!(!repairs.take_fault());
+    }
 
     fn indexed_hash(entry: &super::StoreEntry, id: &Ulid) -> Option<String> {
         let index = entry.index.lock_or_recover();

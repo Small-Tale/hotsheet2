@@ -7,11 +7,12 @@
 //! structured link on the orchestration ticket. The target's source stays
 //! authoritative: an unsupported operation is reported, never rerouted.
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 
 use hotsheet_model::{
     NoteKind, OrchestrationLink, OrchestrationRelation, Priority, Status, Timestamp, Ulid,
 };
+use hotsheet_sync::atomic::saturating_increment_relaxed;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
     DenialReason, TargetAction, TargetDestination, TargetOpError,
@@ -814,12 +815,7 @@ impl OrchestrationRuntime {
         let valid_trace_id =
             |value: &str| identifier(value, "bounded trace identifier required").is_ok();
         let reported_id = reported_id.map(|id| id.to_string()).unwrap_or_default();
-        let failures = TICKET_NOTE_WRITE_FAILURES
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-                Some(value.saturating_add(1))
-            })
-            .unwrap_or_else(std::convert::identity)
-            .saturating_add(1);
+        let failures = saturating_increment_relaxed(&TICKET_NOTE_WRITE_FAILURES);
         tracing::warn!(
             operation,
             owner_checkout_id = if valid_trace_id(owner_id) {

@@ -15,6 +15,7 @@
 //! [`secret::SecretString`] is the one credential type whose `Debug` prints `<redacted>`
 //! (HS2-A8T481).
 
+pub mod atomic;
 pub mod env_path;
 pub mod files;
 pub mod paths;

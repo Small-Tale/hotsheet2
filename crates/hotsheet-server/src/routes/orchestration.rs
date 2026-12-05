@@ -11,11 +11,11 @@ use hotsheet_cli::orchestration::{
     TargetEvents, TargetSessionEvent, TargetTicketEvent, WatchState, error_status, is_fast_step,
     request_cleanup_now,
 };
-use hotsheet_sync::LockExt;
+use hotsheet_sync::{LockExt, atomic::saturating_increment_relaxed};
 use hotsheet_ticketing::orchestration::{OrchestrationError, valid_identifier};
 use serde_json::Value;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 
 static FOLLOWER_EXIT_FAILURES: AtomicU64 = AtomicU64::new(0);
 
@@ -453,12 +453,7 @@ async fn await_follower_step<T>(
         Err(_) => "blocking_task_join_failed",
     };
     if !state.is_stopping() {
-        let failure_count = FOLLOWER_EXIT_FAILURES
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-                Some(value.saturating_add(1))
-            })
-            .unwrap_or_else(std::convert::identity)
-            .saturating_add(1);
+        let failure_count = saturating_increment_relaxed(&FOLLOWER_EXIT_FAILURES);
         let checkout_id = if valid_identifier(owner).is_ok() {
             owner
         } else {
