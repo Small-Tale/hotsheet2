@@ -57,6 +57,22 @@ describe('SettingsWorkspace', () => {
     expect(terminals).not.toContain('role="status"');
   });
 
+  it('shows fixed browser scope below Theme and loading activity (HS2-1RS1S4)', () => {
+    const general = String(SettingsWorkspace(props));
+    const browserScope = 'data-setting-scope="browser"';
+    const themeBadge = general.indexOf(browserScope);
+    const activityBadge = general.lastIndexOf(browserScope);
+    const theme = general.indexOf('data-theme-picker');
+    const activity = general.indexOf('data-action="toggle-loading-activity"');
+    expect(general.match(/data-setting-scope="browser"/g)).toHaveLength(2);
+    expect(theme).toBeGreaterThanOrEqual(0);
+    expect(themeBadge).toBeGreaterThan(theme);
+    expect(themeBadge).toBeLessThan(activity);
+    expect(activityBadge).toBeGreaterThan(activity);
+    expect(general).toMatch(/Shows a small label[^"]+only in this browser/);
+    expect(general).not.toContain(' Storage:');
+  });
+
   it('renders permission transitions and source composition from typed inputs', () => {
     const permissions = String(
       SettingsWorkspace({

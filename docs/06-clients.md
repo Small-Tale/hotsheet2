@@ -1670,11 +1670,14 @@ commands`, and the server's command saves). Switching between Archive and Delete
 
   `wireSettingScopeControls` routes the menu and Reset to a view's move and reset handlers.
 
-  **In the settings views (HS2-KGAA88).** Chips appear in two views:
+  **In the settings views.** Chips appear in three views:
 
   - **Project › General:** Time Zone (Shared only) and Group new tickets automatically each
-    show their chip. Hide Verified column shows This browser.
-  - **Project › Lifecycle:** Trash retention shows its chip.
+    show their chip. Hide Verified column shows This browser (HS2-KGAA88).
+  - **Project › Lifecycle:** Trash retention shows its chip (HS2-KGAA88).
+  - **App › General:** Theme and Show loading activity each show a fixed This browser badge
+    below the hint (HS2-1RS1S4). These browser preferences retain their existing controls and
+    storage. Theme still synchronizes the desktop window's appearance.
 
   How they behave:
 
@@ -1684,8 +1687,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   - A move or Reset re-reads the affected view.
   - Any write to Shared with project shows the toast "Saved to Shared with project. Teammates
     get it after you commit and push." (approved: toast after a shared write).
-  - A server without the registry routes shows no chips, and the controls keep their
-    feature routes.
+  - A server without the registry routes leaves the server-backed controls on their feature
+    routes. Browser-only preferences can show their fixed badge without the registry.
 
   The other views, whose keys must first be admitted to the registry with their side
   effects audited, are tracked separately. Until Kerf fields take a label accessory

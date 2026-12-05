@@ -151,7 +151,9 @@ for (const scheme of ['light', 'dark'] as const)
         .click();
       const general = page.locator('[data-settings-category="general"]');
       const loading = general.getByRole('switch', { name: 'Show loading activity' });
+      const browserScopes = general.locator('[data-setting-scope="browser"]');
       await expect(loading).toBeVisible();
+      await expect(browserScopes).toHaveText(['This browser', 'This browser']);
       await expect(general.getByRole('checkbox')).toHaveCount(0);
       const standby = general.getByRole('switch', { name: 'Enter standby when idle' });
       await expect(standby).toBeEnabled();
@@ -178,6 +180,13 @@ for (const scheme of ['light', 'dark'] as const)
       // The text column at each width, for pages whose switches have no text above them.
       const textColumn = new Map<number, number>();
       await acrossWidths(page, general, 'app-general', scheme, browserName, async (width) => {
+        await expect(browserScopes.first()).toBeVisible();
+        await expect(browserScopes.last()).toBeVisible();
+        const themeBadgeBottom = await browserScopes.first().evaluate((node) => node.getBoundingClientRect().bottom);
+        const loadingSwitchTop = await loading.evaluate((node) => node.getBoundingClientRect().top);
+        expect(loadingSwitchTop - themeBadgeBottom, 'The Theme badge stays with its own group').toBeGreaterThanOrEqual(
+          15,
+        );
         const heading = general.getByRole('heading', { name: 'Standby' });
         textColumn.set(width, await expectAligned(heading, [loading, standby]));
         await expectAligned(general.getByRole('heading', { name: 'Host health disks' }), [

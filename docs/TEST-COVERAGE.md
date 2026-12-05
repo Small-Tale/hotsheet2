@@ -4197,6 +4197,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/features/setting-scope-settings.test.ts` (write scope, moves, reset, refusal, no registry, per-project state); `clients/web/src/components/settings-workspace.test.ts # shows a scope chip under each registered Project setting`.
 - End to end: `clients/web/tests/instant-apply-switches.spec.ts # HS2-KGAA88 Project Settings scope chips show where each value comes from, move it, and edit in place` on a real server: built-in default, Shared write and toast, move to this machine, editing the override, Reset, the Lifecycle chip, 1280/1024/390. The HS2-Q9PNG0 refusal case also covers the registry write. Chromium and WebKit.
 
+### Browser scope in App Settings › General (HS2-1RS1S4)
+
+- Behavior: Theme and Show loading activity each show a fixed This browser badge below the hint while retaining their keyboard controls and browser storage.
+- Unit: `clients/web/src/components/settings-workspace.test.ts # HS2-1RS1S4` (both badges and placement); `clients/web/src/desktop-window-theme.test.ts` (native window theme bridge).
+- End to end: `clients/web/tests/theme-preference.spec.ts` exercises both controls with the keyboard and reloads their stored values. `clients/web/tests/instant-apply-switches.spec.ts` checks both badges and the gap between setting groups in the real Settings surface across wide, medium, narrow and return; `clients/web/tests/ux-demo.spec.ts` exercises the displayed preferences and resets them in the Settings Workspace demo.
+
 ### Live terminal history limits (HS2-ZWVDTZ)
 
 - Behavior: A saved terminal history limit updates mounted dedicated, magnified, and static xterm scrollback without remounting; disposed emulators stop receiving changes. Server replay capacity is covered separately by HS2-56G204.

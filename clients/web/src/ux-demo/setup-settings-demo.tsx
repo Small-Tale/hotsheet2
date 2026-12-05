@@ -36,6 +36,7 @@ import {
 import { type PermissionAutomationAction, type PermissionRule, permissionRuleKey } from '../permission-notifications';
 import { createPermissionRuleEditorFocus } from '../permission-rule-editor-focus';
 import { remoteProjectId } from '../remote-projects/identity';
+import { parseThemePreference } from '../theme-preference';
 import { type DemoDevice, DeviceSetting } from './components/device-setting';
 import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
@@ -278,7 +279,10 @@ export function SettingsWorkspaceDemo() {
           report: DEMO_DEVELOPMENT_REPORT,
           draft: draftFromDevelopmentReport(DEMO_DEVELOPMENT_REPORT),
         }}
-        general={{ showLoadingActivity: true, theme: 'auto' }}
+        general={{
+          showLoadingActivity: settingsWorkspaceSettings.showLoadingActivity.value,
+          theme: settingsWorkspaceSettings.theme.value,
+        }}
         keyboard={{ overrides: {}, apple: true }}
       />
     </CatalogExample>
@@ -677,6 +681,26 @@ function wireSetupSettingsDemo(root: HTMLElement): () => void {
       `[data-component="settings-workspace"] ${COMMANDS_AND_AI_ACTIONS.toggleGlobalShellHistory.selector}`,
       (_event, target) => {
         void demoTerminalHistory.save((target as HTMLInputElement).checked);
+      },
+    ),
+  );
+  demoListeners.add(
+    delegate(
+      root,
+      'change',
+      `[data-component="settings-workspace"] ${COMMANDS_AND_AI_ACTIONS.chooseTheme.selector}`,
+      (_event, target) => {
+        settingsWorkspaceSettings.theme.value = parseThemePreference((target as HTMLInputElement).value);
+      },
+    ),
+  );
+  demoListeners.add(
+    delegate(
+      root,
+      'change',
+      `[data-component="settings-workspace"] ${COMMANDS_AND_AI_ACTIONS.toggleLoadingActivity.selector}`,
+      (_event, target) => {
+        settingsWorkspaceSettings.showLoadingActivity.value = (target as HTMLInputElement).checked;
       },
     ),
   );

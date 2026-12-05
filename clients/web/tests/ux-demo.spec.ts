@@ -4069,7 +4069,15 @@ test('switches the SettingsWorkspace demo across every category, then resets (HS
     await choose(category, 'project-general');
     await shot('project-general', workspace.getByRole('switch', { name: /Hide Verified column/ }));
     await choose(category, 'general');
-    await shot('general', workspace.getByRole('switch', { name: /Show loading activity/ }));
+    const loading = workspace.getByRole('switch', { name: 'Show loading activity' });
+    const dark = workspace.getByRole('radio', { name: 'Dark', exact: true });
+    await expect(workspace.locator('[data-setting-scope="browser"]')).toHaveText(['This browser', 'This browser']);
+    await setDemoSettingsOpen(page, false);
+    await loading.uncheck();
+    await dark.check();
+    await expect(dark).toBeChecked();
+    await expect(loading).not.toBeChecked();
+    await shot('general', loading);
 
     // Reset restores the sources category and Off automation in the render and both live controls.
     await setDemoSettingsOpen(page, true);
@@ -4077,6 +4085,9 @@ test('switches the SettingsWorkspace demo across every category, then resets (HS
     await expect(workspace).toHaveAttribute('data-settings-category', 'sources');
     await expect(category).toHaveJSProperty('value', 'sources');
     await expect(action).toHaveJSProperty('value', 'off');
+    await choose(category, 'general');
+    await expect(workspace.getByRole('radio', { name: 'Auto', exact: true })).toBeChecked();
+    await expect(loading).toBeChecked();
     await choose(category, 'permissions');
     await expect(workspace.locator('[name="permission-automation-action"]')).toHaveJSProperty('value', 'off');
     await expect(delay.locator('.kui-select__trigger')).toBeDisabled();

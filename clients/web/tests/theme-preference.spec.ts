@@ -68,6 +68,19 @@ test.describe('App Settings theme (HS2-EFTHS6)', () => {
     await openDemoProject(page);
     const picker = await openGeneral(page);
     const radio = (name: string) => picker.getByRole('radio', { name, exact: true });
+    const general = page.locator('[data-settings-category="general"]');
+    const browserScopes = general.locator('[data-setting-scope="browser"]');
+    const loading = general.getByRole('switch', { name: 'Show loading activity' });
+
+    // HS2-1RS1S4: fixed browser scope leaves both keyboard operations in the original controls.
+    await expect(browserScopes).toHaveText(['This browser', 'This browser']);
+    await expect(browserScopes.locator('button, input, [tabindex]')).toHaveCount(0);
+    await expect(loading).not.toBeChecked();
+    await loading.focus();
+    await page.keyboard.press('Space');
+    await expect(loading).toBeChecked();
+    await expect(loading).toBeFocused();
+    expect(await page.evaluate(() => localStorage.getItem('hotsheet.show-loading-activity'))).toBe('true');
 
     // Auto is the default and follows the (light) system.
     await expect(radio('Auto')).toBeChecked();
@@ -119,6 +132,12 @@ test.describe('App Settings theme (HS2-EFTHS6)', () => {
     expect(await scheme(page)).toMatchObject({ colorScheme: 'dark', classes: ['kui-dark'], stored: 'dark' });
     expect(await themeColors(page)).toEqual(['#1c1c1e', '#1c1c1e']);
     await expect(reopened.getByRole('radio', { name: 'Dark', exact: true })).toBeChecked();
+    await expect(loading).toBeChecked();
+    await expect(browserScopes).toHaveText(['This browser', 'This browser']);
+    await loading.focus();
+    await page.keyboard.press('Space');
+    await expect(loading).not.toBeChecked();
+    expect(await page.evaluate(() => localStorage.getItem('hotsheet.show-loading-activity'))).toBe('false');
 
     // Light pins light even when the system turns dark.
     await page.emulateMedia({ colorScheme: 'dark' });

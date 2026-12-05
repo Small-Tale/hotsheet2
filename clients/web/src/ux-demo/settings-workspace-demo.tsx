@@ -5,6 +5,7 @@ import { signal } from 'kerfjs';
 import { type SettingsCategory, settingsCategoryTitle } from '../components/settings-navigation';
 import { createProjectSwitchSetting } from '../features/project-switch-setting';
 import type { PermissionAutomationAction } from '../permission-notifications';
+import type { ThemePreference } from '../theme-preference';
 import { DEMO_ACTIONS } from './demo-actions';
 import { DemoSettingsForm } from './demo-settings-form';
 import { syncSettingsControls } from './settings-controls';
@@ -31,6 +32,8 @@ export const settingsWorkspaceSettings = {
   permissionAction: signal<PermissionAutomationAction>('off'),
   guidanceSource: signal<'empty' | 'registered'>('empty'),
   switchScenario: signal<'available' | 'read-refused' | 'save-refused'>('available'),
+  theme: signal<ThemePreference>('auto'),
+  showLoadingActivity: signal(true),
 };
 
 const demoSwitchProject = { id: 'settings-demo', apiPath: '' };
@@ -76,6 +79,8 @@ export function resetSettingsWorkspaceDemo(root: ParentNode): void {
   settingsWorkspaceSettings.category.value = 'sources';
   settingsWorkspaceSettings.permissionAction.value = 'off';
   settingsWorkspaceSettings.guidanceSource.value = 'empty';
+  settingsWorkspaceSettings.theme.value = 'auto';
+  settingsWorkspaceSettings.showLoadingActivity.value = true;
   changeDemoSwitchScenario('available');
   syncSettingsControls(root, 'settings-workspace', {
     values: {

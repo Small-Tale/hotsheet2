@@ -322,15 +322,21 @@ export function SettingsWorkspace({
           )}
           {category === 'general' && (
             <>
-              <ThemePicker value={general.theme} />
-              {/* The 8px control inset lines the switch track up with the theme hint and headings (HS2-9DY7Q8). */}
-              <List controlInsets="l">
-                <Switch
-                  action={COMMANDS_AND_AI_ACTIONS.toggleLoadingActivity.value}
-                  checked={general.showLoadingActivity}
-                  hint="Shows a small label at the top of the app describing what the server is doing (for example “Loading tickets”). This applies only on this machine."
-                  label="Show loading activity"
-                />
+              <List gap="m">
+                <List gap="xs">
+                  <ThemePicker value={general.theme} />
+                  <SettingScopeControl label="Theme" browser />
+                </List>
+                {/* The 8px control inset lines the switch track up with the theme hint and headings (HS2-9DY7Q8). */}
+                <List controlInsets="l" gap="xs">
+                  <Switch
+                    action={COMMANDS_AND_AI_ACTIONS.toggleLoadingActivity.value}
+                    checked={general.showLoadingActivity}
+                    hint="Shows a small label at the top of the app describing what the server is doing (for example “Loading tickets”). This applies only in this browser."
+                    label="Show loading activity"
+                  />
+                  <SettingScopeControl label="Show loading activity" browser />
+                </List>
               </List>
               {general.standby && featureOn('standby') && <StandbySettings {...general.standby} />}
               {general.hostDisks && <HostDiskSettings {...general.hostDisks} />}
