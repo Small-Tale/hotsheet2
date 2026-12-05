@@ -10,6 +10,141 @@ import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
+for (const mode of ['List', 'Started'] as const) {
+  test(`HS2-KBGVB7 keeps the ${mode} ticket collection when Jobs settles`, async ({ page }, testInfo) => {
+    let releaseJobs!: () => void;
+    const jobsHeld = new Promise<void>((resolve) => {
+      releaseJobs = resolve;
+    });
+    const server = await realTicketServer({
+      seed: (fixture) => seedLocalGitTickets(fixture, [{ status: 'started', count: 24 }]).then(() => undefined),
+    });
+    const jobsPath = `/checkouts/${server.checkoutId}/jobs`;
+    const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+    try {
+      await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+        route.fulfill({
+          status: 201,
+          json: {
+            id: server.checkoutId,
+            root: server.root,
+            name: 'Synthetic row continuity',
+            stores: [server.store],
+            apiPath,
+          },
+        }),
+      );
+      await page.route(`**${apiPath}/**`, async (route) => {
+        const request = route.request();
+        const incoming = new URL(request.url());
+        const endpoint = incoming.pathname.slice(apiPath.length);
+        if (endpoint === jobsPath && request.method() === 'GET') await jobsHeld;
+        const response = await proxyFetch(route, {
+          url: `${server.url}${endpoint}${incoming.search}`,
+          headers: { ...request.headers(), 'X-Hotsheet-Secret': server.secret },
+          timeout: 15_000,
+        });
+        await route.fulfill({ response });
+      });
+      await routeProjectChangeSocket(page, server, server.checkoutId);
+      await page.setViewportSize({ width: 1440, height: 640 });
+      await page.goto('/');
+      await openMockedProject(page);
+      if (mode === 'Started') await page.getByRole('button', { name: 'Columns View', exact: true }).click();
+
+      const scope =
+        mode === 'Started'
+          ? page.locator('[data-column-id="started"]')
+          : page.locator('[data-component="ticket-list"]');
+      const loading = scope.getByText('Loading Jobs…');
+      const row = scope.getByRole('option').nth(15);
+      await expect(loading).toBeVisible();
+      await row.scrollIntoViewIfNeeded();
+      await row.focus();
+      await expect(row).toBeFocused();
+      const slug = await row.getAttribute('data-ticket-slug');
+      const before = await row.evaluateHandle((element) => {
+        const listbox = element.closest('[role="listbox"]')!;
+        const jobs = listbox.parentElement!.querySelector('[data-jobs-project]')!;
+        const scrollOwner = (row: Element) => {
+          let ancestor = row.parentElement;
+          while (ancestor && !/(auto|scroll)/.test(getComputedStyle(ancestor).overflowY))
+            ancestor = ancestor.parentElement;
+          return ancestor;
+        };
+        const scroller = scrollOwner(element);
+        if (!scroller || scroller.scrollTop <= 0) throw new Error('Expected a scrolled ticket collection');
+        const focus = { blurred: false };
+        element.addEventListener('focusout', () => (focus.blurred = true), { once: true });
+        return {
+          row: element,
+          listbox,
+          scroller,
+          scrollOwner,
+          focus,
+          leadingExtent: listbox.getBoundingClientRect().top - jobs.getBoundingClientRect().top,
+          scrollTop: scroller.scrollTop,
+          anchorTop: element.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+        };
+      });
+      try {
+        const response = page.waitForResponse(
+          (event) => event.request().method() === 'GET' && new URL(event.url()).pathname === apiPath + jobsPath,
+        );
+        releaseJobs();
+        const resolved = await response;
+        expect(resolved.ok()).toBe(true);
+        expect(await resolved.json()).toMatchObject({ checkout_id: server.checkoutId, jobs: [], unreadable: [] });
+        await expect(loading).toHaveCount(0);
+        await expect(row).toBeInViewport({ ratio: 1 });
+        const continuity = await row.evaluate((element, snapshot) => {
+          const rect = element.getBoundingClientRect();
+          const hit = document.elementFromPoint(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
+          const anchorTop = rect.top - snapshot.scroller.getBoundingClientRect().top;
+          return {
+            sameRow: element === snapshot.row,
+            sameListbox: element.closest('[role="listbox"]') === snapshot.listbox,
+            sameScrollOwner: snapshot.scrollOwner(element) === snapshot.scroller,
+            scrollTop: snapshot.scroller.scrollTop,
+            scrollDelta: Math.abs(snapshot.scroller.scrollTop - snapshot.scrollTop),
+            anchorDelta: Math.abs(anchorTop - snapshot.anchorTop),
+            leadingExtent: snapshot.leadingExtent,
+            focusRetained: document.activeElement === element && !snapshot.focus.blurred,
+            pointerHitsRow: hit?.closest('[data-ticket-slug]') === element,
+          };
+        }, before);
+        await testInfo.attach('ticket-continuity.json', {
+          body: JSON.stringify(continuity),
+          contentType: 'application/json',
+        });
+        expect(continuity).toMatchObject({
+          sameRow: true,
+          sameListbox: true,
+          sameScrollOwner: true,
+          focusRetained: true,
+          pointerHitsRow: true,
+        });
+        expect(continuity.leadingExtent).toBeGreaterThan(0);
+        expect(continuity.scrollTop).toBeGreaterThan(0);
+        expect(continuity.scrollDelta).toBeLessThanOrEqual(continuity.leadingExtent + 1);
+        expect(continuity.anchorDelta).toBeLessThanOrEqual(continuity.leadingExtent + 1);
+        await page.screenshot({ path: testInfo.outputPath('focused-row-after-jobs.png') });
+        await row.click({ button: 'right' });
+        await page.locator('[data-context-menu="ticket"] [data-context-action="Open ticket"]').click();
+        await expect(page.locator('[data-component="ticket-inspector"]').first()).toHaveAttribute(
+          'data-ticket-slug',
+          slug!,
+        );
+      } finally {
+        await before.dispose();
+      }
+    } finally {
+      releaseJobs();
+      await server.stop(page);
+    }
+  });
+}
+
 test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   page.setDefaultTimeout(15_000);
