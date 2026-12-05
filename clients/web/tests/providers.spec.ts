@@ -42787,7 +42787,8 @@ test('surfaces a real server permission request through the live stream with no 
     await openMockedProject(page);
     await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
     const permissionGets = () => forwarded.filter((entry) => entry === 'GET /permissions').length;
-    await expect.poll(permissionGets).toBeGreaterThan(0);
+    // HS2-28MKZJ: opening the project and the change stream's initial resync each read permissions.
+    await expect.poll(permissionGets).toBeGreaterThanOrEqual(2);
     const idleBaseline = permissionGets();
     await page.clock.runFor(600_000);
     expect(permissionGets()).toBe(idleBaseline);
