@@ -230,10 +230,13 @@ graphical client.
 | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | ---------- |
 | Backend contract, error model, codecs, local machine backend                                     | Shipped                                                                                     | HS2-H3WPPY |
 | CLI, MCP, and server surfaces with token-only renew and release (§36.10 to §36.12)               | Shipped for machine-scoped namespaces on the local backend                                  | HS2-FMHH9Y |
-| Backend configurations, namespace and data-source binding, offline policy, credential-store keys | Shipped in the CLI and library (§36.13); server and web settings are HS2-JJWESD's follow-up | HS2-JJWESD |
+| Backend configurations, namespace and data-source binding, offline policy, credential-store keys | Shipped in the CLI and library (§36.13). Server and web settings are tracked by HS2-VXGJTD. | HS2-JJWESD |
 | Git-ref backend; exact ticket claims of a bound Git store through it                             | Shipped (§36.14)                                                                            | HS2-WJF0D8 |
 | Provisional and lost ticket claims on the wire and in the web client                             | Shipped (§36.14)                                                                            | HS2-ZR8B4N |
-| AI guidance for the acquire-and-hand-off pattern                                                 | Design only                                                                                 | HS2-SHDW2Q |
+| AI guidance for the acquire-and-hand-off pattern                                                 | Shipped in the bundled skills (§36.11).                                                     | HS2-SHDW2Q |
+| Holder fields and per-configuration keys                                                         | Shipped (§36.15).                                                                           | HS2-EWGPTZ |
+| External claim-backend plugins                                                                   | Shipped (§36.16).                                                                           | HS2-322ZSZ |
+| Upstash Redis REST backend                                                                       | Shipped (§36.17). Live database verification remains open.                                  | HS2-K9J1RK |
 
 The first consumer outside tickets is the machine-wide `browser-engines` pool that caps local
 Playwright WebKit browsers (HS2-M6TZB5,
@@ -462,9 +465,9 @@ and `list` report the namespace's `configuration` and `offline` policy.
 `hotsheet_resource_claims` adds `resolve(home, project, namespace) -> ResolvedBackend`
 (`backend`, `configuration`, `binding_scope`, `offline`), `offline_policy(home,
 project, namespace)`, `CredentialKeyProvider` over any `SecretStore`, `generate_key`,
-`import_key`, `export_key`, and `test_configuration`. The server and web settings call
-these functions (HS2-JJWESD follow-up); tests inject an in-memory `SecretStore` and run
-with `HOTSHEET_NATIVE_SECRETS=deny`.
+`import_key`, `export_key`, and `test_configuration`. HS2-VXGJTD tracks exposing backend
+configurations through server routes and web settings. Tests inject an in-memory
+`SecretStore` and run with `HOTSHEET_NATIVE_SECRETS=deny`.
 
 ## 36.14 The Git-ref backend and ticket claims across machines (HS2-WJF0D8)
 
