@@ -2023,6 +2023,75 @@ mod tests {
         }
     }
 
+    /// HS2-8N9945: launch resources never accumulate across one server's sequential scheduled
+    /// launches. Each finished launch drops its guard (MCP config, shim dir and isolated home
+    /// in production) before the next one starts.
+    #[tokio::test]
+    async fn hs2_8n9945_sequential_scheduled_launches_retain_no_launch_guards() {
+        const LAUNCHES: usize = 4;
+        let (root, state, checkout, settings, store) = fixture();
+        let backend = ScheduledFakeDrive {
+            temporary_root: Some(root.path().to_path_buf()),
+            ..Default::default()
+        };
+        let state = with_scheduled_backend(state, backend.clone());
+        settings
+            .set(
+                command_schedules::SETTING,
+                json!([sample_record("2026-03-07", ScheduleAction::NewAiSession)]),
+                Scope::Local,
+            )
+            .unwrap();
+        for launch in 0..LAUNCHES {
+            // One daily occurrence per pass: each creates its own ticket and launch.
+            let day = i64::try_from(launch).unwrap() * 86_400;
+            process_checkout(
+                &state,
+                &checkout,
+                Timestamp::from_second(1_772_980_200 + day).unwrap(),
+            )
+            .unwrap();
+            deliver_pending(&state, &checkout).await.unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                loop {
+                    let history = records(&settings).unwrap().remove(0).history;
+                    if history.len() == launch + 1
+                        && history.iter().all(|item| item.turn_completed == Some(true))
+                    {
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            assert!(
+                state.client_drives.list().is_empty(),
+                "launch {launch}: connection retained"
+            );
+            let paths = backend.temporary_paths.lock().unwrap();
+            assert_eq!(paths.len(), launch + 1, "one guard per launch");
+            for path in paths.iter() {
+                assert!(!path.exists(), "launch {launch}: guard {path:?} retained");
+            }
+            drop(paths);
+            // A schedule opens its next ticket only once the previous one is closed.
+            for ticket in ops::query(&store, &TicketQuery::default()).unwrap() {
+                ops::update(
+                    &store,
+                    &ticket.id,
+                    crate::now(),
+                    ops::TicketPatch {
+                        status: Some(hotsheet_model::Status::Completed),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            }
+        }
+        assert_eq!(backend.preparations.lock().unwrap().len(), LAUNCHES);
+    }
+
     #[tokio::test]
     async fn hs2_n7g94f_rejected_new_launch_drops_guards_without_retiring_reused_connections() {
         let (root, state, checkout, _settings, store) = fixture();
