@@ -197,14 +197,78 @@ test('keeps the app and both readers when Escape races the phone-to-wide switch 
   await expect(third).toBeVisible();
   await page.setViewportSize({ width: 720, height: 760 });
   await expect(phoneReaderViews(page)).toHaveCount(2);
-  // Escape reaches phone Back before the app sees the wider viewport. Back's history step and the
-  // switch's own history reconciliation once overshot the app's first entry and left the page.
-  await Promise.all([page.setViewportSize({ width: 1200, height: 900 }), page.keyboard.press('Escape')]);
-  await expect(page.locator('dialog:modal')).toHaveCount(2);
-  expect(page.url()).toBe(startUrl);
-  await expect(
-    page.evaluate(() => (history.state as Record<string, unknown> | null)?.hotsheetPhoneNavigation),
-  ).resolves.toBeUndefined();
+  await expect(page.locator('dialog:modal')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => history.state?.hotsheetPhoneNavigation)).toBe(2);
+  const back = phoneBack(page);
+  await back.focus();
+  await expect(back).toBeFocused();
+
+  // HS2-SXJ4D2: both readers survive only when the layout changes before phone Back lands.
+  // Hold the browser traversal at that boundary, keeping the real keyboard event and popstate.
+  const traversal = await page.evaluateHandle(() => {
+    const original = Object.getOwnPropertyDescriptor(history, 'go');
+    const nativeGo = history.go.bind(history);
+    const requested: (number | undefined)[] = [];
+    const landed: number[] = [];
+    let held = true;
+    const onPopState = (event: PopStateEvent) => {
+      if (event.isTrusted) landed.push(event.state?.hotsheetPhoneNavigation ?? 0);
+    };
+    history.go = (delta) => {
+      requested.push(delta);
+      if (!held) nativeGo(delta);
+    };
+    window.addEventListener('popstate', onPopState);
+    const snapshot = () => ({ requested: [...requested], landed: [...landed] });
+    return {
+      snapshot,
+      release() {
+        const before = snapshot();
+        if (held && requested.length === 1 && requested[0] === -1 && landed.length === 0) {
+          held = false;
+          nativeGo(requested[0]);
+        }
+        return before;
+      },
+      restore() {
+        window.removeEventListener('popstate', onPopState);
+        if (original) Object.defineProperty(history, 'go', original);
+        else Reflect.deleteProperty(history, 'go');
+      },
+    };
+  });
+
+  const modals = page.locator('dialog:modal');
+  const expectBothReaders = async () => {
+    await expect(modals).toHaveCount(2);
+    // The lower native modal is intentionally aria-hidden and inert.
+    expect(
+      await modals.evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')).sort()),
+    ).toEqual(['Read and edit HS2-LINK01 in Deep Work', 'Read and edit HS2-LINK01 in Hot Sheet 2']);
+  };
+  try {
+    await page.keyboard.press('Escape');
+    await expect.poll(() => traversal.evaluate((gate) => gate.snapshot())).toEqual({ requested: [-1], landed: [] });
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await expect(phoneReaderViews(page)).toHaveCount(0);
+    await expectBothReaders();
+
+    expect(await traversal.evaluate((gate) => gate.release())).toEqual({ requested: [-1], landed: [] });
+    await expect
+      .poll(() => traversal.evaluate((gate) => gate.snapshot()))
+      .toEqual({ requested: [-1, -1], landed: [1, 0] });
+    await expectBothReaders();
+    expect(page.url()).toBe(startUrl);
+    expect(await page.evaluate(() => history.state?.hotsheetPhoneNavigation)).toBeUndefined();
+  } finally {
+    try {
+      await traversal.evaluate((gate) => {
+        gate.restore();
+      });
+    } finally {
+      await traversal.dispose();
+    }
+  }
   // The stack still unwinds one level at a time, with focus back on each opening link.
   await page.keyboard.press('Escape');
   await expect(third).toHaveCount(0);
