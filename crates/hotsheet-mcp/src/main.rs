@@ -73,7 +73,7 @@ fn main() -> Result<()> {
             None => {
                 let bootstrap = home.join("server-bootstrap.hs2");
                 let server =
-                    hotsheet_cli::external_launch::ensure_running_server(&bootstrap, &home)?;
+                    hotsheet_launch::external_launch::ensure_running_server(&bootstrap, &home)?;
                 (server.url, server.secret.into_inner())
             }
         };
@@ -155,7 +155,7 @@ fn main() -> Result<()> {
             // Stdout carries JSON-RPC, and a broad RUST_LOG must not add trace data.
             let _ = tracing_subscriber::fmt()
                 .with_env_filter(tracing_subscriber::EnvFilter::new(
-                    "off,hotsheet_cli::orchestration::tickets=warn",
+                    "off,hotsheet_orchestration::orchestration::tickets=warn",
                 ))
                 .with_ansi(false)
                 .with_writer(std::io::stderr)
@@ -335,7 +335,7 @@ impl ProjectBackend {
             }
             None => {
                 let bootstrap = self.home.join("server-bootstrap.hs2");
-                hotsheet_cli::external_launch::ensure_running_server(&bootstrap, &self.home)
+                hotsheet_launch::external_launch::ensure_running_server(&bootstrap, &self.home)
                     .map_err(failed)?
             }
         };

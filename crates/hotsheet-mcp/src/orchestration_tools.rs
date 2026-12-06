@@ -106,7 +106,7 @@ pub(crate) fn backend_error(
     error: hotsheet_ticketing::orchestration::OrchestrationError,
 ) -> BackendError {
     BackendError {
-        status: Some(hotsheet_cli::orchestration::error_status(&error)),
+        status: Some(hotsheet_orchestration::error_status(&error)),
         message: format!("{}: {}", error.code(), error),
     }
 }
@@ -1445,7 +1445,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        let runtime = hotsheet_cli::orchestration::OrchestrationRuntime::new(
+        let runtime = hotsheet_orchestration::OrchestrationRuntime::new(
             home.clone(),
             registry.clone(),
             providers.clone(),

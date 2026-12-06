@@ -680,7 +680,7 @@ impl OrchestrationRuntime {
                     transition(Phase::Accepted, None)?;
                     reply.recorded = Some("accepted".into());
                 }
-                match fetch_handoff(&coordinator.project, assigned, &branch, &commit) {
+                match fetch_handoff(coordinator.project(), assigned, &branch, &commit) {
                     Err(code) => reply.waiting = Some(code.into()),
                     Ok(()) => {
                         transition(Phase::Handoff, Some(commit))?;

@@ -5,7 +5,7 @@ use axum::{
     extract::{OriginalUri, State},
     http::{Method, StatusCode},
 };
-use hotsheet_cli::orchestration::{
+use hotsheet_orchestration::{
     Backoff, BranchFollowState, GateFollowState, MAX_BRANCH_WAIT_MS, MAX_SCHEDULER_WAIT_MS,
     MAX_TARGET_EVENT_WAIT_MS, OrchestrationRuntime, SchedulerFollowState, TargetEventPage,
     TargetEvents, TargetSessionEvent, TargetTicketEvent, WatchState, best_effort, error_status,
@@ -1119,15 +1119,14 @@ impl AppState {
         // already seen.
         let directory = self
             .machine_home()
-            .join(hotsheet_cli::orchestration::HOSTED_SESSION_SIGNAL_DIRECTORY);
-        let seen = hotsheet_cli::orchestration::signal_token(&directory);
+            .join(hotsheet_orchestration::HOSTED_SESSION_SIGNAL_DIRECTORY);
+        let seen = hotsheet_orchestration::signal_token(&directory);
         let tasks = self.orchestration_tasks().threads().clone();
         // HS2-H1CSSN: kept by this server's orchestration tasks and joined at shutdown.
         let _ = self.orchestration_tasks().threads().spawn(
             "orchestration-hosted-session-signal",
             move || {
-                let Ok(mut waiter) =
-                    hotsheet_cli::orchestration::SignalWaiter::since(&directory, seen)
+                let Ok(mut waiter) = hotsheet_orchestration::SignalWaiter::since(&directory, seen)
                 else {
                     return;
                 };
@@ -1172,7 +1171,7 @@ impl AppState {
                     hotsheet_ticketing::orchestration::RunEventJournal::new(home, "line-push"),
                     hotsheet_ticketing::orchestration::DecisionJournal::new(home, "line-push"),
                 );
-                let wake = home.join(hotsheet_cli::orchestration::SCHEDULER_WAKE_DIRECTORY);
+                let wake = home.join(hotsheet_orchestration::SCHEDULER_WAKE_DIRECTORY);
                 let waiter = match &journals {
                     // HS2-6RQVFY: each pass reads first, so the stream starts in the
                     // background and the first pass is not held for its start.
@@ -1187,7 +1186,7 @@ impl AppState {
                 let _stop = waiter
                     .as_ref()
                     .map(|waiter| tasks.on_stop(waiter.cancel_handle()));
-                let mut pushed = hotsheet_cli::orchestration::LinePushState::default();
+                let mut pushed = hotsheet_orchestration::LinePushState::default();
                 let mut remembered = false;
                 while !state.is_stopping() {
                     // Destinations pushed before stay in the pass until withdrawn.
@@ -1225,7 +1224,7 @@ impl AppState {
         let state = self.clone();
         let directory = self
             .machine_home()
-            .join(hotsheet_cli::orchestration::SCHEDULER_WAKE_DIRECTORY);
+            .join(hotsheet_orchestration::SCHEDULER_WAKE_DIRECTORY);
         let _ = std::fs::create_dir_all(&directory);
         let token = directory.join("token");
         // Read before the thread starts, so a change made meanwhile is not taken as seen.

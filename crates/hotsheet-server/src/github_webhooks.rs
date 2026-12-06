@@ -266,7 +266,7 @@ fn setup_from_connection(
         events: if !connection.disabled
             && github_code_source(connection)
             && checkouts.iter().any(|checkout| {
-                hotsheet_cli::orchestration::checkout_github_origin_matches(
+                hotsheet_orchestration::checkout_github_origin_matches(
                     checkout,
                     &connection.locator,
                 )
@@ -578,13 +578,13 @@ fn receive_sync(
             let mut wakes = Vec::new();
             if github_code_source(&connection) {
                 for checkout in checkouts.iter().filter(|checkout| {
-                    hotsheet_cli::orchestration::checkout_github_origin_matches(
+                    hotsheet_orchestration::checkout_github_origin_matches(
                         checkout,
                         &connection.locator,
                     )
                 }) {
                     wakes.extend(
-                        hotsheet_cli::orchestration::hosted_handoff_push_tickets(checkout, &branch)
+                        hotsheet_orchestration::hosted_handoff_push_tickets(checkout, &branch)
                             .into_iter()
                             .map(|ticket| (checkout.id.as_str(), ticket)),
                     );

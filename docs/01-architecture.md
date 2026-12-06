@@ -52,12 +52,22 @@ Clap dispatch, HTTP routing, MCP routing, and the host's pairing authority
 live in their own adapters.
 
 The shared read-only local host finder resolves machine and project routes by
-checking canonical instance records and process liveness (HS2-87W8D6). The CLI
-owns host bootstrap, interactive launch and build provenance. The server owns
-instance registration and lifecycle.
+checking canonical instance records and process liveness (HS2-87W8D6). The server
+owns instance registration and lifecycle. The CLI library retains its public
+`remote_servers` re-export.
 
-The CLI library retains its public `remote_servers` re-export while remaining
-workflows move to their shared owners under HS2-JK8Z75.
+### Shared orchestration, coordination, and launch libraries
+
+`hotsheet-orchestration` owns the hosted planning, scheduling, and execution
+runtime. It calls `hotsheet-coordination` for dispatcher, integration, and
+provisional claim workflows. Both share the detached Job monitor provided by
+`hotsheet-launch`, which also owns local host bootstrap, setup, and Job process
+reporting. The launcher and CLI use the same build-revision calculation for
+workspace builds (HS2-JK8Z75).
+
+The server and MCP call the libraries directly. The CLI retains its public
+module paths as re-exports and owns command parsing, dispatch, and interactive
+launch. A workspace dependency test checks that no package depends on the CLI.
 
 ### hotsheet-server (binary)
 

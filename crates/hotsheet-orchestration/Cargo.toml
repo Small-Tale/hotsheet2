@@ -1,0 +1,40 @@
+[package]
+name = "hotsheet-orchestration"
+description = "Shared hosted orchestration and scheduling runtime for the CLI, MCP, and HTTP server."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+hotsheet-aitools.workspace = true
+hotsheet-coordination.workspace = true
+hotsheet-extsync.workspace = true
+hotsheet-http.workspace = true
+hotsheet-jobs.workspace = true
+hotsheet-launch.workspace = true
+hotsheet-model.workspace = true
+hotsheet-plugins.workspace = true
+hotsheet-process-journal.workspace = true
+hotsheet-remotes.workspace = true
+hotsheet-resource-claims.workspace = true
+hotsheet-sync.workspace = true
+hotsheet-ticketing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+time.workspace = true
+tracing.workspace = true
+ulid.workspace = true
+
+[dev-dependencies]
+hotsheet-aitools = { workspace = true, features = ["test-permission-vault"] }
+tracing-subscriber.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

@@ -191,7 +191,7 @@ pub fn speculation_request(
             // HS2-X6FB9V: the sync also starts the watches its gates need.
             let watch = coordinator.speculation_watcher(
                 &policy,
-                crate::orchestration::DetachedJobMonitor::automatic()
+                hotsheet_launch::job_monitor::DetachedJobMonitor::automatic()
                     .map(|monitor| std::sync::Arc::new(monitor) as _),
             );
             let waiting = coordinator

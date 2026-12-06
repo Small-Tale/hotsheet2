@@ -12,7 +12,7 @@
 
 use std::time::{Duration, Instant};
 
-use hotsheet_cli::orchestration::SignInRecheck;
+use hotsheet_orchestration::SignInRecheck;
 
 /// The first step of the held re-check.
 pub(crate) const SIGN_IN_RECHECK_FIRST: Duration = Duration::from_secs(60);

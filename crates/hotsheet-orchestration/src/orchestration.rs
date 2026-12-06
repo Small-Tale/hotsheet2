@@ -18,7 +18,6 @@ mod home_outages;
 mod hosted_audit;
 mod hosted_deployments;
 mod hosted_gates;
-mod job_monitor;
 mod joining;
 // HS2-KB2Y51: pushing this machine's lines to the servers that host its targets.
 mod line_push;
@@ -89,10 +88,10 @@ pub use hosted_deployments::{
     DEPLOYMENT_WORKTREES_DIRECTORY, HostedDeploymentStart, MAX_DEPLOYMENT_SECONDS,
 };
 pub use hosted_gates::{HostedGate, HostedGateWatch, MAX_HOSTED_GATE_WAIT_MS};
+pub use hotsheet_launch::job_monitor::{DetachedJobMonitor, JOB_MONITOR_AUTOSTART_ENV, JobMonitor};
 pub use hotsheet_ticketing::orchestration::transport_paths::{
     is_cleanup_request, is_machine_path, is_path,
 };
-pub use job_monitor::{DetachedJobMonitor, JOB_MONITOR_AUTOSTART_ENV, JobMonitor};
 pub use joining::REPLACEMENTS_EXHAUSTED;
 pub use line_push::{
     LINE_OBSERVATION_LEAF, LINE_PUSH_FIRST_BACKOFF_MS, LINE_PUSH_MAX_BACKOFF_MS,

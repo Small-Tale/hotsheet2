@@ -25,7 +25,7 @@ const BASELINE: &[(&str, usize)] = &[
     ("hotsheet-aitools/src/session_push/claude.rs", 1),
     ("hotsheet-aitools/src/tests.rs", 1),
     (
-        "hotsheet-cli/src/orchestration/tests/validation_portable.rs",
+        "hotsheet-orchestration/src/orchestration/tests/validation_portable.rs",
         1,
     ),
     ("hotsheet-cli/src/permission_hook.rs", 1),

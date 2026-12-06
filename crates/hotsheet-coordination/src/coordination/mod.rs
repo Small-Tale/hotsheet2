@@ -266,6 +266,11 @@ impl Coordinator {
         Ok(result)
     }
 
+    /// The checkout this coordinator uses to review and fetch handoffs.
+    pub fn project(&self) -> &Path {
+        &self.project
+    }
+
     pub fn state(&self) -> Result<State, CoordinationError> {
         self.change_transaction(|state| Ok(state.clone()))
     }

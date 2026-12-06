@@ -296,8 +296,8 @@ fn hs2_qpjq7a_local_clients_reach_a_server_that_serves_remote_peers_only_over_mt
         "{stderr}"
     );
     assert_eq!(
-        hotsheet_cli::sync_kick::request_host_sync(&site.home, &site.store),
-        hotsheet_cli::sync_kick::KickOutcome::Accepted
+        hotsheet_launch::sync_kick::request_host_sync(&site.home, &site.store),
+        hotsheet_launch::sync_kick::KickOutcome::Accepted
     );
 
     // A session the server launches is routed back to the loopback listener.

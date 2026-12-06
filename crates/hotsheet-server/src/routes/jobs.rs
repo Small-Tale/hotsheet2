@@ -2,11 +2,11 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use hotsheet_cli::orchestration::{DetachedJobMonitor, JobMonitor};
 use hotsheet_jobs::{
     FeedPage, JobError, JobStore, JobView, JournalProbe, NoProbe, ProducerFamily, Status,
     Unreadable,
 };
+use hotsheet_orchestration::{DetachedJobMonitor, JobMonitor};
 use serde::{Deserialize, Serialize};
 
 use crate::{ApiError, AppState};
@@ -183,7 +183,7 @@ pub(crate) async fn cancel_job(
             store.request_cancel(&checkout, &id).map_err(job_error)?
         };
         if job.kind.family == ProducerFamily::Reported && job.status.is_active() {
-            job = hotsheet_cli::job_control::cancel_reported(&store, &checkout, &id).map_err(
+            job = hotsheet_launch::job_control::cancel_reported(&store, &checkout, &id).map_err(
                 |_| {
                     ApiError::new(
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -246,7 +246,7 @@ pub(crate) async fn report_job(
             .checkout_registry
             .resolve(&checkout)
             .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "Checkout not found"))?;
-        hotsheet_cli::job_reporting::report(
+        hotsheet_launch::job_reporting::report(
             state.machine_home(),
             &checkout,
             std::path::Path::new(&record.root),

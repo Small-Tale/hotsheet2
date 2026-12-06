@@ -4,8 +4,8 @@
 //! monitor again by itself. Synthetic repository, commits and token only.
 use super::orchestration::{api, shared_runtime};
 use super::*;
-use hotsheet_cli::orchestration::{DetachedJobMonitor, OrchestrationRuntime};
 use hotsheet_jobs::{MonitorSlot, SlotState};
+use hotsheet_orchestration::{DetachedJobMonitor, OrchestrationRuntime};
 use hotsheet_ticketing::checkouts::CheckoutRegistry;
 use hotsheet_ticketing::{NewTicket, ops};
 use std::collections::HashMap;

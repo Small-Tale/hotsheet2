@@ -1825,7 +1825,7 @@ mod core_backend {
         orchestration_tools, remote_tools, resource_claim_tools,
     };
     use base64::Engine;
-    use hotsheet_cli::coordination::CoordinationError;
+    use hotsheet_coordination::CoordinationError;
     use hotsheet_model::{NoteKind, ReviewKind, ReviewRequest, Status, Ticket, Timestamp, Ulid};
     use hotsheet_notify::serverless::Watch;
     use hotsheet_ticketing::machine_home::hotsheet_home;
@@ -1883,7 +1883,7 @@ mod core_backend {
     /// through injected closures so tests can be deterministic.
     pub struct CoreBackend {
         remote_runtime: Option<Arc<hotsheet_remotes::RemoteRuntime>>,
-        orchestration_runtime: Option<Arc<hotsheet_cli::orchestration::OrchestrationRuntime>>,
+        orchestration_runtime: Option<Arc<hotsheet_orchestration::OrchestrationRuntime>>,
         store: FsStore,
         /// Explicit project identity for checkout-scoped calls. Store-only/serverless
         /// calls leave this absent and retain legacy store-owned settings behavior.
@@ -1984,7 +1984,9 @@ mod core_backend {
         /// HS2-XYF4YT: add the provisional prerequisites of `claimed` to a claim answer,
         /// judged in the launched checkout, else in the one checkout linking this store.
         fn with_provisional(&self, mut answer: Value, claimed: &Ticket) -> Value {
-            use hotsheet_cli::provisional_claims::{ProvisionalContext, attach, claim_provisional};
+            use hotsheet_coordination::provisional_claims::{
+                ProvisionalContext, attach, claim_provisional,
+            };
             if claimed.blocked_by.is_empty() {
                 return answer;
             }
@@ -2050,7 +2052,7 @@ mod core_backend {
 
         pub fn with_orchestration_runtime(
             mut self,
-            runtime: hotsheet_cli::orchestration::OrchestrationRuntime,
+            runtime: hotsheet_orchestration::OrchestrationRuntime,
         ) -> Self {
             self.orchestration_runtime = Some(Arc::new(runtime));
             self
@@ -2106,7 +2108,7 @@ mod core_backend {
                 .filter(|path| !path.as_os_str().is_empty())
                 .ok_or_else(|| bad_request("machine registry home is unavailable"))?;
             if let Some(result) =
-                hotsheet_cli::orchestration::request_cleanup_now(home, method, path, body)
+                hotsheet_orchestration::request_cleanup_now(home, method, path, body)
             {
                 return result.map_err(orchestration_tools::backend_error);
             }
@@ -2123,7 +2125,7 @@ mod core_backend {
                     )
                 })
                 .and_then(|providers| {
-                    hotsheet_cli::orchestration::OrchestrationRuntime::live(
+                    hotsheet_orchestration::OrchestrationRuntime::live(
                         home,
                         self.checkout_registry.clone(),
                         providers,
@@ -2613,13 +2615,13 @@ mod core_backend {
             operation: &str,
             mut body: Value,
         ) -> Result<Value, BackendError> {
-            use hotsheet_cli::coordination::speculation_api as api;
+            use hotsheet_coordination::speculation_api as api;
             let decoded = decode_checkout_reference(reference)?;
             let checkout = self
                 .checkout_registry
                 .resolve(&decoded)
                 .map_err(checkout_err)?;
-            let failed = |error: hotsheet_cli::coordination::CoordinationError| BackendError {
+            let failed = |error: hotsheet_coordination::CoordinationError| BackendError {
                 status: Some(409),
                 message: error.to_string(),
             };
@@ -2683,7 +2685,7 @@ mod core_backend {
             &self,
             reference: &str,
             source_id: &str,
-        ) -> Result<hotsheet_cli::coordination::Coordinator, BackendError> {
+        ) -> Result<hotsheet_coordination::Coordinator, BackendError> {
             let reference = decode_checkout_reference(reference)?;
             let checkout = self
                 .checkout_registry
@@ -2710,7 +2712,7 @@ mod core_backend {
                 .parent()
                 .ok_or_else(|| bad_request("invalid checkout registry path"))?
                 .to_path_buf();
-            hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+            hotsheet_coordination::Coordinator::open_with_registry_home(
                 Path::new(&checkout.root),
                 store.root(),
                 registry_home,
@@ -3022,7 +3024,7 @@ mod core_backend {
             if stores.is_empty() {
                 return Vec::new();
             }
-            hotsheet_cli::sync_kick::kick_after_writes(home, stores)
+            hotsheet_launch::sync_kick::kick_after_writes(home, stores)
         }
         fn get(&self, path: &str, query: &[(String, String)]) -> Result<Value, BackendError> {
             if let Some(result) = crate::job_tools::local_request(
@@ -3232,7 +3234,7 @@ mod core_backend {
                     .parent()
                     .ok_or_else(|| bad_request("invalid checkout registry path"))?
                     .to_path_buf();
-                let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+                let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
                     Path::new(&checkout.root),
                     store.root(),
                     registry_home,
@@ -3254,9 +3256,7 @@ mod core_backend {
                 }
                 let snapshot = match after {
                     Some(after) => coordinator.watch_worker_snapshot(
-                        hotsheet_cli::coordination::worker_view::WorkerView::coordination_cursor(
-                            after,
-                        ),
+                        hotsheet_coordination::worker_view::WorkerView::coordination_cursor(after),
                         std::time::Duration::from_millis(wait_ms),
                     ),
                     None => coordinator.snapshot(now),
@@ -3266,9 +3266,9 @@ mod core_backend {
                     .iter()
                     .any(|(key, value)| key == "include_past" && value == "true");
                 let project = if include_past {
-                    hotsheet_cli::coordination::worker_view::WorkerView::from_snapshot_including_past
+                    hotsheet_coordination::worker_view::WorkerView::from_snapshot_including_past
                 } else {
-                    hotsheet_cli::coordination::worker_view::WorkerView::from_snapshot
+                    hotsheet_coordination::worker_view::WorkerView::from_snapshot
                 };
                 return Ok(to_value(&project(
                     &snapshot,
@@ -3664,7 +3664,7 @@ mod core_backend {
                         body.get("expected_revision")
                             .and_then(Value::as_u64)
                             .ok_or_else(|| bad_request("expected_revision is required"))?;
-                    let entries: Vec<hotsheet_cli::coordination::NextPlanEntry> =
+                    let entries: Vec<hotsheet_coordination::NextPlanEntry> =
                         serde_json::from_value(
                             body.get("entries")
                                 .cloned()
@@ -8926,7 +8926,7 @@ mod tests {
         registry
             .register(&project, Some("workers"), None, vec![source.clone()])
             .unwrap();
-        let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+        let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
             &project,
             &source,
             registry_path.parent().unwrap().to_path_buf(),
@@ -8935,12 +8935,12 @@ mod tests {
         // A worker whose availability lease ended an hour ago and that holds nothing.
         coordinator
             .register(
-                hotsheet_cli::coordination::Role::Worker,
+                hotsheet_coordination::Role::Worker,
                 "worker-past",
                 "generation-a",
                 time::OffsetDateTime::now_utc().unix_timestamp() - 3600,
                 60,
-                hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                hotsheet_coordination::ReturnRoute::HumanRelay,
             )
             .unwrap();
         let backend = CoreBackend::new(store).with_checkout_registry(registry);
@@ -9079,7 +9079,7 @@ mod tests {
         let checkout = registry
             .register(&project, Some("workers"), None, vec![source.clone()])
             .unwrap();
-        let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+        let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
             &project,
             &source,
             registry_path.parent().unwrap().to_path_buf(),
@@ -9087,12 +9087,12 @@ mod tests {
         .unwrap();
         coordinator
             .register(
-                hotsheet_cli::coordination::Role::Worker,
+                hotsheet_coordination::Role::Worker,
                 "worker-a",
                 "generation-a",
                 time::OffsetDateTime::now_utc().unix_timestamp(),
                 120,
-                hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                hotsheet_coordination::ReturnRoute::HumanRelay,
             )
             .unwrap();
         let backend = CoreBackend::new(store).with_checkout_registry(registry);
@@ -9108,12 +9108,12 @@ mod tests {
         assert_eq!(unchanged["cursor"], view["cursor"]);
         coordinator
             .register(
-                hotsheet_cli::coordination::Role::Integrator,
+                hotsheet_coordination::Role::Integrator,
                 "integrator",
                 "generation-a",
                 time::OffsetDateTime::now_utc().unix_timestamp(),
                 120,
-                hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                hotsheet_coordination::ReturnRoute::HumanRelay,
             )
             .unwrap();
         let source_store = FsStore::open(&source).unwrap();
@@ -9165,15 +9165,15 @@ mod tests {
         // HS2-6WFCZR: a worker's stated preferences, candidates and idle reason reach MCP.
         coordinator
             .register_full(
-                hotsheet_cli::coordination::Role::Worker,
+                hotsheet_coordination::Role::Worker,
                 "worker-b",
                 "generation-b",
                 time::OffsetDateTime::now_utc().unix_timestamp(),
                 120,
-                hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                hotsheet_coordination::ReturnRoute::HumanRelay,
                 Default::default(),
-                hotsheet_cli::coordination::PreferenceRequest::replace(
-                    hotsheet_cli::coordination::WorkerPreferences::stated(
+                hotsheet_coordination::PreferenceRequest::replace(
+                    hotsheet_coordination::WorkerPreferences::stated(
                         Vec::new(),
                         vec!["tag:glance".parse().unwrap()],
                         Vec::new(),
@@ -9281,7 +9281,7 @@ mod tests {
 
     #[test]
     fn hs2_2sjpch_worker_tool_shows_provisional_base_and_gate_and_update_opts_out() {
-        use hotsheet_cli::coordination::speculation::PendingGate;
+        use hotsheet_coordination::speculation::PendingGate;
         use hotsheet_ticketing::provisional::{GateResult, IntegrationRule, opted_out};
         const BASE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let root = tempfile::tempdir().unwrap();
@@ -9303,7 +9303,7 @@ mod tests {
         registry
             .register(&project, Some("workers"), None, vec![source.clone()])
             .unwrap();
-        let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+        let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
             &project,
             &source,
             registry_path.parent().unwrap().to_path_buf(),
@@ -9311,8 +9311,8 @@ mod tests {
         .unwrap();
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         for (role, id) in [
-            (hotsheet_cli::coordination::Role::Integrator, "integrator"),
-            (hotsheet_cli::coordination::Role::Worker, "worker-a"),
+            (hotsheet_coordination::Role::Integrator, "integrator"),
+            (hotsheet_coordination::Role::Worker, "worker-a"),
         ] {
             coordinator
                 .register(
@@ -9321,7 +9321,7 @@ mod tests {
                     "generation-a",
                     now,
                     120,
-                    hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                    hotsheet_coordination::ReturnRoute::HumanRelay,
                 )
                 .unwrap();
         }
@@ -9340,7 +9340,7 @@ mod tests {
                 "integrator",
                 "generation-a",
                 now,
-                hotsheet_cli::coordination::Assignment {
+                hotsheet_coordination::Assignment {
                     id: "mcp-provisional".into(),
                     worker: "worker-a".into(),
                     generation: "generation-a".into(),
@@ -9350,10 +9350,10 @@ mod tests {
                     },
                     slug: dependent["slug"].as_str().unwrap().into(),
                     base: BASE.into(),
-                    phase: hotsheet_cli::coordination::Phase::Offered,
+                    phase: hotsheet_coordination::Phase::Offered,
                     commit: None,
                     handoff: None,
-                    return_route: hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                    return_route: hotsheet_coordination::ReturnRoute::HumanRelay,
                     recovery_note: None,
                     suspension: None,
                     suspension_history: Vec::new(),

@@ -98,12 +98,17 @@ test('HS2-55MWQ9 private Rust body changes name direct tests and all Cargo consu
   assert.equal(rustPrivateBodyOnly(before, after), true);
   const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { cwd: root }));
   const consumers = rustConsumersFromMetadata(metadata, 'hotsheet-cli');
-  assert.deepEqual(consumers, ['hotsheet-cli', 'hotsheet-mcp', 'hotsheet-server']);
+  // HS2-JK8Z75: the server and MCP import the shared workflow libraries.
+  assert.deepEqual(consumers, ['hotsheet-cli']);
   const plan = edgePreview({ changes: [rustPath], rustBefore: before, rustAfter: after, rustConsumers: consumers });
   assert.equal(plan.mode, 'candidate');
   assert.equal(plan.requiredGate, 'unchanged pending HS2-DAA8AB');
   assert.ok(plan.suggestedStages.some((item) => item.command.includes('--test broken_pipe')));
   assert.ok(plan.suggestedStages.some((item) => consumers.every((name) => item.command.includes(`-p ${name}`))));
+  assert.equal(
+    edgePreview({ changes: [rustPath], rustBefore: before, rustAfter: after, rustConsumers: [] }).mode,
+    'broad',
+  );
 });
 
 test('HS2-DNNM6M resolves the declared workspace and falls back for ambiguous metadata', () => {
@@ -128,11 +133,7 @@ test('HS2-DNNM6M resolves the declared workspace and falls back for ambiguous me
     { ...metadata, packages: [cli, { ...unrelated, name: cli.name }, consumer] },
     {
       ...metadata,
-      packages: [
-        cli,
-        unrelated,
-        { ...consumer, dependencies: [{ name: 'hotsheet-undeclared', kind: null }] },
-      ],
+      packages: [cli, unrelated, { ...consumer, dependencies: [{ name: 'hotsheet-undeclared', kind: null }] }],
     },
   ];
   for (const graph of ambiguous) assert.equal(rustConsumersFromMetadata(graph, cli.name), null);

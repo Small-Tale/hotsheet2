@@ -942,7 +942,7 @@ test('HS2-GT57BQ CI runs on the default staging branch the strategy and push wra
   const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../.github/workflows/ci.yml'), 'utf8');
   assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[main, integration\]\n/m);
   const strategy = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '../crates/hotsheet-cli/src/coordination/strategy.rs'),
+    join(dirname(fileURLToPath(import.meta.url)), '../crates/hotsheet-coordination/src/coordination/strategy.rs'),
     'utf8',
   );
   assert.match(strategy, /pub const DEFAULT_STAGING_BRANCH: &str = "integration";/);

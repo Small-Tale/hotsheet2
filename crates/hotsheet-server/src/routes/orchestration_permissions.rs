@@ -12,7 +12,7 @@
 use crate::api_error::ApiError;
 use crate::{AppState, ChangeEvent};
 use axum::http::StatusCode;
-use hotsheet_cli::orchestration::{OrchestrationRuntime, PermissionPrompt, PromptRequest};
+use hotsheet_orchestration::{OrchestrationRuntime, PermissionPrompt, PromptRequest};
 use serde_json::{Value, json};
 use std::sync::Arc;
 

@@ -102,10 +102,8 @@ fn hs2_4j6v46_project_wrapper_cleanup_uses_cached_loopback_without_reopen_or_sta
         b"corrupt identity"
     );
     // Exact subset only; bind, resolve, inspect and ordinary metadata keep normal recovery.
-    assert!(!hotsheet_cli::orchestration::is_cleanup_request(
-        "PUT", path
-    ));
-    assert!(!hotsheet_cli::orchestration::is_cleanup_request(
+    assert!(!hotsheet_orchestration::is_cleanup_request("PUT", path));
+    assert!(!hotsheet_orchestration::is_cleanup_request(
         "GET",
         "/checkouts/owner/orchestration/targets/id/resolve"
     ));

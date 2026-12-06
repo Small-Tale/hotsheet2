@@ -155,7 +155,7 @@ fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
 fn hs2_jfe7jj_a_launched_sessions_shim_uses_its_server_and_starts_none() {
     let (_root, home, store, project) = fixture();
     let mut server = Server::start(&store, &home);
-    let record_path = hotsheet_cli::external_launch::instance_path(&home, &store);
+    let record_path = hotsheet_launch::external_launch::instance_path(&home, &store);
     let record = server.record(&record_path);
     let url = record["url"].as_str().unwrap().to_owned();
     let before = records(&home);
@@ -176,7 +176,7 @@ fn hs2_jfe7jj_a_launched_sessions_shim_uses_its_server_and_starts_none() {
 
     // No machine host was started for the session: no anchor store, no record of one,
     // and the launching server's record is exactly as it published it.
-    let machine = hotsheet_cli::external_launch::machine_host_store(&home);
+    let machine = hotsheet_launch::external_launch::machine_host_store(&home);
     assert!(
         !machine.exists(),
         "a machine host was set up at {}",
@@ -184,7 +184,7 @@ fn hs2_jfe7jj_a_launched_sessions_shim_uses_its_server_and_starts_none() {
     );
     assert_eq!(records(&home), before);
     assert_eq!(
-        hotsheet_cli::external_launch::running_servers(&home)
+        hotsheet_launch::external_launch::running_servers(&home)
             .into_iter()
             .map(|server| server.pid)
             .collect::<Vec<_>>(),
@@ -201,7 +201,7 @@ fn hs2_jfe7jj_a_route_from_another_home_is_never_used() {
     let other_home = home.with_file_name("other-home");
     std::fs::create_dir_all(&other_home).unwrap();
     let mut server = Server::start(&store, &other_home);
-    let record = server.record(&hotsheet_cli::external_launch::instance_path(
+    let record = server.record(&hotsheet_launch::external_launch::instance_path(
         &other_home,
         &store,
     ));
@@ -216,7 +216,7 @@ fn hs2_jfe7jj_a_route_from_another_home_is_never_used() {
         stderr.contains("not running under this machine home"),
         "{stderr}"
     );
-    assert!(!hotsheet_cli::external_launch::machine_host_store(&home).exists());
+    assert!(!hotsheet_launch::external_launch::machine_host_store(&home).exists());
     assert!(records(&home).is_empty());
 }
 
@@ -239,6 +239,6 @@ fn hs2_jfe7jj_a_launched_shim_whose_server_is_gone_starts_none_and_says_so() {
         stderr.contains("start") && stderr.contains("no server of their own"),
         "{stderr}"
     );
-    assert!(!hotsheet_cli::external_launch::machine_host_store(&home).exists());
+    assert!(!hotsheet_launch::external_launch::machine_host_store(&home).exists());
     assert!(records(&home).is_empty());
 }

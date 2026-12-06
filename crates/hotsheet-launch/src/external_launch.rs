@@ -80,7 +80,7 @@ pub fn ensure_running_server(store: &Path, home: &Path) -> Result<ServerInstance
         purpose: hotsheet_process_journal::Purpose::CliSetup,
         project_id: Some(hotsheet_tls::project_id(store)),
         session_id: None,
-        binary_revision: option_env!("HOT_SHEET_BUILD_REVISION").map(str::to_owned),
+        binary_revision: crate::build_revision().map(str::to_owned),
     };
     let mut child = context
         .spawn(&mut command)
@@ -154,7 +154,7 @@ pub fn tool_launch_context(
         purpose: hotsheet_process_journal::Purpose::CliExternal,
         project_id: Some(hotsheet_tls::project_id(server_store)),
         session_id: Some(worker.to_owned()),
-        binary_revision: option_env!("HOT_SHEET_BUILD_REVISION").map(str::to_owned),
+        binary_revision: crate::build_revision().map(str::to_owned),
     }
 }
 

@@ -169,7 +169,7 @@ pub(crate) fn local_request(
         if let Some(object) = body.as_object_mut() {
             object.remove("actor");
         }
-        hotsheet_cli::job_reporting::request(
+        hotsheet_launch::job_reporting::request(
             home,
             &checkout.id,
             std::path::Path::new(&checkout.root),

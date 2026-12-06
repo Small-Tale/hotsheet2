@@ -551,7 +551,7 @@ async fn hs2_j8prtv_stdio_mcp_and_headless_cli_read_a_live_local_servers_capacit
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     // The machine-local record a headless process finds this live server by.
-    let instance = hotsheet_cli::external_launch::instance_path(&home, &source);
+    let instance = hotsheet_launch::external_launch::instance_path(&home, &source);
     std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
     std::fs::write(
         &instance,

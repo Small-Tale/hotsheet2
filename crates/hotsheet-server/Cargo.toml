@@ -15,7 +15,9 @@ path = "src/main.rs"
 [dependencies]
 hotsheet-model.workspace = true
 hotsheet-ticketing.workspace = true
-hotsheet-cli = { path = "../hotsheet-cli" }
+hotsheet-coordination.workspace = true
+hotsheet-launch.workspace = true
+hotsheet-orchestration.workspace = true
 hotsheet-extsync.workspace = true
 hotsheet-index.workspace = true
 hotsheet-plugin-host.workspace = true

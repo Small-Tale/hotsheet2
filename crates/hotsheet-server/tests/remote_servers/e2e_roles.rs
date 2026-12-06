@@ -8,7 +8,7 @@ use super::e2e::{Fleet, Side, TARGET_A, TARGET_B, TOOL_A, TOOL_B, edit_pool_stat
 use super::e2e_loop::{placed, works};
 use super::session_work::{launch_report, now_ms};
 use super::*;
-use hotsheet_cli::coordination::{Assignment, Authority, Coordinator, ReturnRoute, Role, State};
+use hotsheet_coordination::{Assignment, Authority, Coordinator, ReturnRoute, Role, State};
 use std::time::Duration;
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -203,7 +203,7 @@ async fn hs2_1nj04q_the_loop_starts_a_dispatcher_and_an_integrator_on_a_remote_t
             .assignments
             .get_mut("synthetic-assignment")
             .unwrap()
-            .phase = hotsheet_cli::coordination::Phase::Done;
+            .phase = hotsheet_coordination::Phase::Done;
     });
     for (session, terminal) in [
         (&worker.session_id, &worker.terminal),

@@ -33,11 +33,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hotsheet_cli::orchestration::{DetachedJobMonitor, JobMonitor};
 use hotsheet_jobs::{
     CiTarget, CiWatchOptions, Job, JobStore, KeptWaiter, Status, WATCH_STATE_KEY, ensure_ci_watch,
     find_ci_watch, gate_of, gate_state, rewatch_ci,
 };
+use hotsheet_orchestration::{DetachedJobMonitor, JobMonitor};
 use hotsheet_sync::LockExt;
 use serde::Serialize;
 

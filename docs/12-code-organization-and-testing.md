@@ -8,8 +8,8 @@
 
 1. **Ports & adapters (hexagonal).** The core is pure domain logic that reaches the
    outside world only through **injected trait objects** (`Clock`, `FileSystem`,
-   `GitLocal`, `GitRemote`, `ProcessSpawner`, …). Real implementations live in the
-   binaries; fakes live in tests. This is how the docs' "policy-free, I/O via
+   `GitLocal`, `GitRemote`, `ProcessSpawner`, …). Applications compose real
+   implementations from shared adapter libraries. Fakes live in tests. This is how the docs' "policy-free, I/O via
    injected adapters" ([04](04-core-server-cli.md) §4.1) becomes concrete, and it is
    the backbone of testability.
 2. **One simplification we earned:** because clients don't embed the core
@@ -59,6 +59,9 @@ hotsheet2/
     hotsheet-http/                # Outbound HTTP baseline
     hotsheet-tls/                 # Host identity, TLS and trust
     hotsheet-remotes/             # Remote transport and read-only local host discovery
+    hotsheet-launch/              # Host bootstrap, setup and Job process adapters
+    hotsheet-coordination/        # Assignment, integration and provisional claims
+    hotsheet-orchestration/       # Hosted plan, scheduler and execution runtime
     hotsheet-server/              # HTTP, WebSocket and terminal host
     hotsheet-mcp/                 # MCP server and adapters
     hotsheet-cli/                 # Headless application and migration binaries
@@ -97,6 +100,11 @@ hotsheet2/
   the remote registry and transport contracts in ticketing. The Cargo metadata policy checks
   every declared dependency kind and prevents dependencies on CLI, server, or MCP,
   including through another workspace crate.
+- **Shared workflow libraries** own the common coordination, orchestration, and
+  launch implementations (HS2-JK8Z75). Orchestration depends on coordination.
+  Both use the launch library. The CLI, server, and MCP are consumers of these
+  libraries. The workspace Cargo metadata test refuses a dependency on the
+  headless application in any dependency kind or target.
 - **`hotsheet-terminals`** is nearly standalone (project cwd/config, not the ticket
   index) — which is what keeps the future **process split** (a separate durable
   terminal server) cheap. See §12.5.

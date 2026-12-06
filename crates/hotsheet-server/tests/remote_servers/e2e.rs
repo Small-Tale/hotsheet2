@@ -14,7 +14,7 @@ use super::orchestration::{api, shared_runtime};
 use super::session_work::{PUSH_AGENT, PUSH_PLUGIN, now_ms};
 use super::sessions::{commit_all, git_project};
 use super::*;
-use hotsheet_cli::orchestration::{DetachedJobMonitor, OwnedSessions};
+use hotsheet_orchestration::{DetachedJobMonitor, OwnedSessions};
 use hotsheet_server::AppState;
 use hotsheet_ticketing::checkouts::{Checkout, CheckoutRegistry};
 use hotsheet_ticketing::{NewTicket, StoreMetadata, ops};
@@ -1202,7 +1202,7 @@ impl Fleet {
             Side::Controller => (&self.a_project, &self.a_store, &self.home),
             Side::Peer => (&self.b_project, &self.b_store, &self.peer_home),
         };
-        let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+        let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
             project,
             store,
             home.clone(),
@@ -1211,12 +1211,12 @@ impl Fleet {
         let now = i64::try_from(now_ms() / 1000).unwrap();
         coordinator
             .register(
-                hotsheet_cli::coordination::Role::Worker,
+                hotsheet_coordination::Role::Worker,
                 worker_id,
                 "synthetic-generation",
                 now,
                 3600,
-                hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                hotsheet_coordination::ReturnRoute::HumanRelay,
             )
             .unwrap();
     }
@@ -1474,7 +1474,7 @@ impl PlainListener {
 /// it, losing the edit, or let the loop read a half-written file.
 pub(super) fn edit_pool_state(
     project: &Path,
-    change: impl FnOnce(&mut hotsheet_cli::coordination::State),
+    change: impl FnOnce(&mut hotsheet_coordination::State),
 ) {
     let directory = project.join(".git").join("hotsheet-coordination");
     let lock = std::fs::OpenOptions::new()
@@ -1486,7 +1486,7 @@ pub(super) fn edit_pool_state(
         .unwrap();
     let _lock = hotsheet_ticketing::FileLock::acquire(lock).unwrap();
     let path = directory.join("state.json");
-    let mut state: hotsheet_cli::coordination::State =
+    let mut state: hotsheet_coordination::State =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     change(&mut state);
     state.revision += 1;

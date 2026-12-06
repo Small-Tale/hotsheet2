@@ -24,9 +24,9 @@ use serde::{Deserialize, Serialize};
 use super::hosted_gates::{
     HostedRefresh, MAX_HOSTED_GATE_WAIT_MS, hosted_did_not_wait, peer_unsupported,
 };
-use super::job_monitor::JobMonitor;
 use super::tickets::identifier;
 use super::*;
+use hotsheet_launch::job_monitor::JobMonitor;
 
 /// The provider name of deployments run by the target's own checked-in script.
 pub const TARGET_SCRIPT_PROVIDER: &str = "target-script";

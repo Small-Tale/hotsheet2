@@ -41,14 +41,14 @@ impl Project {
         hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
             .register_sources(&project, None, None, vec![], None)
             .unwrap();
-        let instance = hotsheet_cli::external_launch::instance_path(&home, &bootstrap);
+        let instance = hotsheet_launch::external_launch::instance_path(&home, &bootstrap);
         std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
         let record = json!({"pid":std::process::id(), "url":origin, "secret":SECRET,
             "store_path":hotsheet_sync::paths::canonicalize(&bootstrap).unwrap()})
         .to_string();
         std::fs::write(&instance, &record).unwrap();
         assert_eq!(
-            hotsheet_cli::external_launch::discover_running_server(&bootstrap, &home)
+            hotsheet_launch::external_launch::discover_running_server(&bootstrap, &home)
                 .unwrap()
                 .url,
             origin
@@ -83,7 +83,7 @@ impl Project {
     }
     pub fn spawn(&self) -> Process {
         self.assert_no_relocation();
-        let live = hotsheet_cli::external_launch::discover_running_server(
+        let live = hotsheet_launch::external_launch::discover_running_server(
             &self.home.join("server-bootstrap.hs2"),
             &self.home,
         )

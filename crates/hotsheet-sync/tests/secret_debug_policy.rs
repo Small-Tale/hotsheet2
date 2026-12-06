@@ -91,13 +91,13 @@ const NOT_SECRET: &[(&str, &str, &str, &str)] = &[
         "optimistic-concurrency version, not a credential",
     ),
     (
-        "hotsheet-cli/src/orchestration/tickets.rs",
+        "hotsheet-orchestration/src/orchestration/tickets.rs",
         "HostedUpdate",
         "expected_token",
         "optimistic-concurrency version, not a credential",
     ),
     (
-        "hotsheet-cli/src/orchestration/tickets.rs",
+        "hotsheet-orchestration/src/orchestration/tickets.rs",
         "UpdateTargetTicket",
         "expected_token",
         "optimistic-concurrency version, not a credential",

@@ -19,9 +19,7 @@ use super::e2e::{
 use super::orchestration::api;
 use super::session_work::{launch_report, now_ms, received_prompt, wait_for_prompt};
 use super::*;
-use hotsheet_cli::coordination::{
-    Assignment, Authority, Coordinator, Phase, ReturnRoute, Role, State,
-};
+use hotsheet_coordination::{Assignment, Authority, Coordinator, Phase, ReturnRoute, Role, State};
 use hotsheet_model::ClaimEventKind;
 use hotsheet_ticketing::orchestration::HostedSessionRegistry;
 use std::path::Path;
@@ -744,7 +742,7 @@ async fn hs2_rcr4a6_one_project_on_two_servers_end_to_end() {
     let handed_at = handed
         .transitions
         .iter()
-        .find(|t| t.kind == hotsheet_cli::coordination::TransitionKind::Handoff)
+        .find(|t| t.kind == hotsheet_coordination::TransitionKind::Handoff)
         .map(|t| {
             time::OffsetDateTime::parse(&t.at, &time::format_description::well_known::Rfc3339)
                 .unwrap()
@@ -2043,7 +2041,7 @@ async fn site_workers_returned_handoff(variant: SiteWorker) {
                 json!({"actor":Fleet::ai()}),
             )
             .await;
-        let peer_pool = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+        let peer_pool = hotsheet_coordination::Coordinator::open_with_registry_home(
             fleet.project(Side::Peer),
             &fleet.b_store,
             fleet.peer_home.clone(),

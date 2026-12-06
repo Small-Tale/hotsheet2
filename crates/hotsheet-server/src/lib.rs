@@ -287,7 +287,7 @@ pub struct AppState {
     pub(crate) command_schedule_kick: Arc<tokio::sync::Notify>,
     remote_runtime: Option<Arc<hotsheet_remotes::RemoteRuntime>>,
     bundled_ticket_sources: Option<Arc<hotsheet_plugin_host::PluginHost>>,
-    orchestration_runtime: Option<Arc<hotsheet_cli::orchestration::OrchestrationRuntime>>,
+    orchestration_runtime: Option<Arc<hotsheet_orchestration::OrchestrationRuntime>>,
     /// HS2-H1CSSN: this server's orchestration loops and threads, stopped and joined at
     /// shutdown. Every runtime the server builds starts its threads under it.
     orchestration_tasks: Arc<orchestration_tasks::OrchestrationTasks>,
@@ -1083,7 +1083,7 @@ impl AppState {
     /// Explicit target ports for hermetic synthetic compositions (HS2-4J6V46).
     pub fn with_orchestration_runtime(
         mut self,
-        runtime: hotsheet_cli::orchestration::OrchestrationRuntime,
+        runtime: hotsheet_orchestration::OrchestrationRuntime,
     ) -> Self {
         // HS2-7QHWHJ: an injected runtime still follows this server's ticket changes.
         let events = routes::orchestration::target_events(&self);

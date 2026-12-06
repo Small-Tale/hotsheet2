@@ -10,7 +10,7 @@
 //! [`OrchestrationTasks::shutdown`] then waits for them, within a bound.
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared, join_all};
-use hotsheet_cli::orchestration::{RuntimeTasks, TasksShutdown};
+use hotsheet_orchestration::{RuntimeTasks, TasksShutdown};
 use hotsheet_sync::LockExt;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};

@@ -493,7 +493,7 @@ async fn hs2_1p1hjt_a_hosted_ci_watch_waits_out_its_host_going_offline() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hs2_c5tya9_the_gate_follower_backs_off_from_a_host_that_refuses_its_reads() {
     use axum::response::IntoResponse;
-    use hotsheet_cli::orchestration::MAX_HOSTED_GATE_WAIT_MS;
+    use hotsheet_orchestration::MAX_HOSTED_GATE_WAIT_MS;
     use std::time::Duration;
     let mut fleet = Fleet::new().await;
     let (_, _, gate_id, job_id) = hosted_gate(&fleet, "refused-gated-run").await;

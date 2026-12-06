@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use hotsheet_cli::orchestration::{CapacityProbe, SignInRecheck};
+use hotsheet_orchestration::{CapacityProbe, SignInRecheck};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkouts::Checkout;
 use hotsheet_ticketing::orchestration::{

@@ -853,7 +853,7 @@ async fn hs2_gdjxgz_stdio_mcp_and_headless_cli_manage_sessions_on_a_live_local_s
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     // The machine-local record a headless process finds this live server by.
-    let instance = hotsheet_cli::external_launch::instance_path(&home, &source);
+    let instance = hotsheet_launch::external_launch::instance_path(&home, &source);
     std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
     std::fs::write(
         &instance,
@@ -1157,7 +1157,7 @@ async fn hs2_492nhe_shutdown_interrupts_idle_orchestration_followers() {
     host.spawn_orchestration_automation();
 
     // Confirm the hosted-session follower is running before measuring shutdown.
-    let signal = home.join(hotsheet_cli::orchestration::HOSTED_SESSION_SIGNAL_DIRECTORY);
+    let signal = home.join(hotsheet_orchestration::HOSTED_SESSION_SIGNAL_DIRECTORY);
     std::fs::create_dir_all(&signal).unwrap();
     std::fs::write(signal.join("token"), "synthetic-start").unwrap();
     assert!(terminal_orchestrator_within(&mut events, Duration::from_secs(15)).await);
@@ -1353,7 +1353,7 @@ async fn hs2_twsxk7_a_takeover_recorded_while_the_follower_starts_is_announced()
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
     let host = state(&root.path().join("store"), &home);
-    let directory = home.join(hotsheet_cli::orchestration::HOSTED_SESSION_SIGNAL_DIRECTORY);
+    let directory = home.join(hotsheet_orchestration::HOSTED_SESSION_SIGNAL_DIRECTORY);
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("token"), "before-the-follower").unwrap();
     let mut events = host.subscribe();

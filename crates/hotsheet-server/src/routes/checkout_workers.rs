@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use axum::Json;
 use axum::extract::{Path as RoutePath, Query, State};
 use axum::http::StatusCode;
-use hotsheet_cli::coordination::development_strategy::{DevelopmentPolicy, DevelopmentReport};
-use hotsheet_cli::coordination::strategy::StrategyReport;
-use hotsheet_cli::coordination::worker_view::{ConnectionObservation, WorkerView};
-use hotsheet_cli::coordination::{
+use hotsheet_coordination::development_strategy::{DevelopmentPolicy, DevelopmentReport};
+use hotsheet_coordination::strategy::StrategyReport;
+use hotsheet_coordination::worker_view::{ConnectionObservation, WorkerView};
+use hotsheet_coordination::{
     Assignment, CoordinationError, Coordinator, NextPlanEntry, PlanEvent, StrategyPolicy,
 };
 use hotsheet_sync::LockExt;
@@ -608,20 +608,20 @@ async fn speculation_answer(
     state: &AppState,
     reference: &str,
     connection_id: Option<&str>,
-    request: hotsheet_cli::coordination::speculation_api::SpeculationRequest,
+    request: hotsheet_coordination::speculation_api::SpeculationRequest,
     actor: Option<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let (project, source, registry_home) = speculation_scope(state, reference, connection_id)?;
     tokio::task::spawn_blocking(move || {
         let coordinator = Coordinator::open_with_registry_home(&project, &source, registry_home)?;
         let store = hotsheet_ticketing::FsStore::open_without_maintenance(&source)?;
-        hotsheet_cli::coordination::speculation_api::speculation_request(
+        hotsheet_coordination::speculation_api::speculation_request(
             &coordinator,
             &project,
             Some(&store),
             request,
             actor.as_deref(),
-            hotsheet_cli::coordination::speculation_api::MAX_HTTP_SYNC_WAIT_MS,
+            hotsheet_coordination::speculation_api::MAX_HTTP_SYNC_WAIT_MS,
             time::OffsetDateTime::now_utc().unix_timestamp(),
         )
     })
@@ -638,9 +638,9 @@ pub(crate) async fn get_speculation_policy(
     RoutePath(reference): RoutePath<String>,
 ) -> Result<Json<hotsheet_ticketing::provisional::SpeculationPolicy>, ApiError> {
     let (checkout, _) = crate::routes::project_tools::checkout_settings(&state, &reference)?;
-    hotsheet_cli::coordination::speculation_api::speculation_policy(
+    hotsheet_coordination::speculation_api::speculation_policy(
         std::path::Path::new(&checkout.root),
-        &hotsheet_cli::coordination::speculation_api::PolicyChange::default(),
+        &hotsheet_coordination::speculation_api::PolicyChange::default(),
     )
     .map(Json)
     .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))
@@ -651,10 +651,10 @@ pub(crate) async fn get_speculation_policy(
 pub(crate) async fn put_speculation_policy(
     State(state): State<AppState>,
     RoutePath(reference): RoutePath<String>,
-    Json(change): Json<hotsheet_cli::coordination::speculation_api::PolicyChange>,
+    Json(change): Json<hotsheet_coordination::speculation_api::PolicyChange>,
 ) -> Result<Json<hotsheet_ticketing::provisional::SpeculationPolicy>, ApiError> {
     let (checkout, _) = crate::routes::project_tools::checkout_settings(&state, &reference)?;
-    hotsheet_cli::coordination::speculation_api::speculation_policy(
+    hotsheet_coordination::speculation_api::speculation_policy(
         std::path::Path::new(&checkout.root),
         &change,
     )
@@ -668,7 +668,7 @@ pub(crate) async fn get_speculation(
     RoutePath((reference, operation)): RoutePath<(String, String)>,
     Query(query): Query<SpeculationQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    use hotsheet_cli::coordination::speculation_api::SpeculationRequest as R;
+    use hotsheet_coordination::speculation_api::SpeculationRequest as R;
     let request = match operation.as_str() {
         "status" => R::Status,
         "explain" => R::Explain {
@@ -727,7 +727,7 @@ pub(crate) async fn post_speculation(
     let connection_id = text(object.remove("connection_id"))?;
     let actor = text(object.remove("actor_id"))?;
     object.insert("operation".into(), operation.clone().into());
-    let request: hotsheet_cli::coordination::speculation_api::SpeculationRequest =
+    let request: hotsheet_coordination::speculation_api::SpeculationRequest =
         serde_json::from_value(body)
             .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
     speculation_answer(&state, &reference, connection_id.as_deref(), request, actor).await

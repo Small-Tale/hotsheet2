@@ -234,7 +234,7 @@ pub struct LiveGateWatch {
     checkout_id: String,
     /// `(repository, workflow, branch)`, or why it could not be resolved.
     scope: std::result::Result<(String, String, String), String>,
-    monitor: Option<std::sync::Arc<dyn crate::orchestration::JobMonitor>>,
+    monitor: Option<std::sync::Arc<dyn hotsheet_launch::job_monitor::JobMonitor>>,
 }
 
 impl GateWatch for LiveGateWatch {
@@ -381,7 +381,7 @@ impl Coordinator {
     pub fn speculation_watcher(
         &self,
         policy: &SpeculationPolicy,
-        monitor: Option<std::sync::Arc<dyn crate::orchestration::JobMonitor>>,
+        monitor: Option<std::sync::Arc<dyn hotsheet_launch::job_monitor::JobMonitor>>,
     ) -> LiveGateWatch {
         let text = |args: &[&str]| {
             git(&self.project, args)
@@ -425,7 +425,7 @@ impl Coordinator {
         connection_id: &str,
         gates: &[PendingGate],
     ) -> Vec<String> {
-        let monitor = crate::orchestration::DetachedJobMonitor::automatic()
+        let monitor = hotsheet_launch::job_monitor::DetachedJobMonitor::automatic()
             .map(|monitor| std::sync::Arc::new(monitor) as _);
         let watch = self.speculation_watcher(policy, monitor);
         gates

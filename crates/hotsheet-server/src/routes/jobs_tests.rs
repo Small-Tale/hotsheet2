@@ -286,7 +286,7 @@ async fn hs2_wpfws8_rest_reads_cursor_gaps_capabilities_and_terminal_dismissal()
 async fn hs2_wpfws8_server_cancellation_uses_the_registered_private_hook_once() {
     let fx = Fixture::new();
     let (job, _) = fx.running(true);
-    hotsheet_cli::job_control::ReportedControl::new(
+    hotsheet_launch::job_control::ReportedControl::new(
         None,
         Some(vec![
             "sh".into(),

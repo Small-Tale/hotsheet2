@@ -84,15 +84,15 @@ async fn hs2_bf79yx_authenticated_rest_and_headless_policy_share_one_setting() {
     assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
 
     let settings = hotsheet_ticketing::Settings::for_project(&project);
-    let mut integration = hotsheet_cli::coordination::StrategyPolicy::read(&settings).unwrap();
+    let mut integration = hotsheet_coordination::StrategyPolicy::read(&settings).unwrap();
     integration
         .allow(
-            hotsheet_cli::coordination::IntegrationStrategy::Batch,
+            hotsheet_coordination::IntegrationStrategy::Batch,
             "reviewed existing batch policy",
         )
         .unwrap();
     integration
-        .set_default(hotsheet_cli::coordination::IntegrationStrategy::Batch)
+        .set_default(hotsheet_coordination::IntegrationStrategy::Batch)
         .unwrap();
     integration.write(&settings).unwrap();
     let migrated = server
@@ -107,7 +107,7 @@ async fn hs2_bf79yx_authenticated_rest_and_headless_policy_share_one_setting() {
     assert_eq!(migrated["effective"]["local_gate"], "risk-selected");
     integration
         .allow(
-            hotsheet_cli::coordination::IntegrationStrategy::CiStaged,
+            hotsheet_coordination::IntegrationStrategy::CiStaged,
             "synthetic exact-SHA staging",
         )
         .unwrap();
@@ -126,7 +126,7 @@ async fn hs2_bf79yx_authenticated_rest_and_headless_policy_share_one_setting() {
     assert_eq!(saved["effective"]["integration"], "ci-staged");
     assert_eq!(saved["effective"]["source"], "project");
     assert_eq!(saved["effective"]["green_main_goal_minutes"], 420);
-    let headless = hotsheet_cli::coordination::DevelopmentPolicy::read(&settings).unwrap();
+    let headless = hotsheet_coordination::DevelopmentPolicy::read(&settings).unwrap();
     assert_eq!(headless.green_main_goal_minutes, 420);
     // HS2-ZGS7JP: CI First is selectable over REST with a bounded best-effort budget.
     let ci_first = server
@@ -172,7 +172,7 @@ async fn hs2_bf79yx_authenticated_rest_and_headless_policy_share_one_setting() {
     assert!(restored["effective"].get("local_budget_minutes").is_none());
     assert_eq!(
         headless.default,
-        hotsheet_cli::coordination::DevelopmentPreset::SteadyMain
+        hotsheet_coordination::DevelopmentPreset::SteadyMain
     );
     let custom = serde_json::json!({
         "version": 2,
@@ -254,7 +254,7 @@ async fn hs2_bf79yx_authenticated_rest_and_headless_policy_share_one_setting() {
         .await
         .unwrap();
     assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
-    let reread = hotsheet_cli::coordination::DevelopmentPolicy::read(&settings).unwrap();
+    let reread = hotsheet_coordination::DevelopmentPolicy::read(&settings).unwrap();
     assert_eq!(reread.default_custom.as_deref(), Some("strict-review"));
     let unsupported = serde_json::json!({
         "version": 2, "custom": {

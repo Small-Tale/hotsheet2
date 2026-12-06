@@ -1122,12 +1122,15 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "hotsheet-aitools",
+ "hotsheet-coordination",
  "hotsheet-extsync",
  "hotsheet-http",
  "hotsheet-index",
  "hotsheet-jobs",
+ "hotsheet-launch",
  "hotsheet-model",
  "hotsheet-notify",
+ "hotsheet-orchestration",
  "hotsheet-plugin-host",
  "hotsheet-plugin-protocol",
  "hotsheet-plugins",
@@ -1154,12 +1157,32 @@ dependencies = [
  "thiserror 2.0.20",
  "time",
  "toml 0.8.23",
- "tracing",
  "tracing-subscriber",
  "ulid",
  "ureq",
  "webpki-roots 1.0.12",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "hotsheet-coordination"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hotsheet-extsync",
+ "hotsheet-jobs",
+ "hotsheet-launch",
+ "hotsheet-model",
+ "hotsheet-plugins",
+ "hotsheet-sync",
+ "hotsheet-ticketing",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.20",
+ "time",
 ]
 
 [[package]]
@@ -1230,6 +1253,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "hotsheet-launch"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "hotsheet-aitools",
+ "hotsheet-http",
+ "hotsheet-jobs",
+ "hotsheet-plugins",
+ "hotsheet-process-journal",
+ "hotsheet-remotes",
+ "hotsheet-sync",
+ "hotsheet-ticketing",
+ "hotsheet-tls",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "toml 0.8.23",
+ "ulid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "hotsheet-mcp"
 version = "0.0.0"
 dependencies = [
@@ -1237,11 +1284,13 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "hotsheet-aitools",
- "hotsheet-cli",
+ "hotsheet-coordination",
  "hotsheet-extsync",
  "hotsheet-http",
+ "hotsheet-launch",
  "hotsheet-model",
  "hotsheet-notify",
+ "hotsheet-orchestration",
  "hotsheet-plugins",
  "hotsheet-remotes",
  "hotsheet-resource-claims",
@@ -1297,6 +1346,36 @@ dependencies = [
  "ulid",
  "ureq",
  "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "hotsheet-orchestration"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "hotsheet-aitools",
+ "hotsheet-coordination",
+ "hotsheet-extsync",
+ "hotsheet-http",
+ "hotsheet-jobs",
+ "hotsheet-launch",
+ "hotsheet-model",
+ "hotsheet-plugins",
+ "hotsheet-process-journal",
+ "hotsheet-remotes",
+ "hotsheet-resource-claims",
+ "hotsheet-sync",
+ "hotsheet-ticketing",
+ "libc",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2",
+ "tempfile",
+ "time",
+ "tracing",
+ "tracing-subscriber",
+ "ulid",
 ]
 
 [[package]]
@@ -1423,14 +1502,16 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "hotsheet-aitools",
- "hotsheet-cli",
+ "hotsheet-coordination",
  "hotsheet-extsync",
  "hotsheet-http",
  "hotsheet-index",
  "hotsheet-jobs",
+ "hotsheet-launch",
  "hotsheet-mcp",
  "hotsheet-model",
  "hotsheet-notify",
+ "hotsheet-orchestration",
  "hotsheet-plugin-host",
  "hotsheet-plugins",
  "hotsheet-process-journal",

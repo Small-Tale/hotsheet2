@@ -191,9 +191,9 @@ fn hs2_4bg2qn_serverless_mcp_writes_kick_the_host_or_report_local_only() {
     // A live machine host under this HOTSHEET_HOME accepts an authenticated kick.
     let refuse = Arc::new(AtomicBool::new(false));
     let (url, received) = fake_host(Arc::clone(&refuse));
-    let anchor = hotsheet_cli::external_launch::machine_host_store(&home);
+    let anchor = hotsheet_launch::external_launch::machine_host_store(&home);
     std::fs::create_dir_all(&anchor).unwrap();
-    let record = hotsheet_cli::external_launch::instance_path(&home, &anchor);
+    let record = hotsheet_launch::external_launch::instance_path(&home, &anchor);
     std::fs::create_dir_all(record.parent().unwrap()).unwrap();
     std::fs::write(
         &record,

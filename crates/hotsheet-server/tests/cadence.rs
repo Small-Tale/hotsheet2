@@ -68,10 +68,10 @@ async fn hs2_0bj1a3_policy_only_goal_change_reaches_real_workers_route() {
     .await;
     assert!(before.get("cadence").is_none());
     let settings = hotsheet_ticketing::Settings::for_project(&project);
-    let mut integration = hotsheet_cli::coordination::StrategyPolicy::read(&settings).unwrap();
+    let mut integration = hotsheet_coordination::StrategyPolicy::read(&settings).unwrap();
     integration
         .allow(
-            hotsheet_cli::coordination::IntegrationStrategy::CiStaged,
+            hotsheet_coordination::IntegrationStrategy::CiStaged,
             "synthetic cadence",
         )
         .unwrap();
@@ -174,10 +174,10 @@ async fn hs2_a8hp69_a_strategy_write_wakes_a_waiting_workers_poll_by_event() {
             "PUT",
             &format!("/checkouts/{id}/integration-strategies"),
             Some(&{
-                let mut policy = hotsheet_cli::coordination::StrategyPolicy::default();
+                let mut policy = hotsheet_coordination::StrategyPolicy::default();
                 policy
                     .allow(
-                        hotsheet_cli::coordination::IntegrationStrategy::CiStaged,
+                        hotsheet_coordination::IntegrationStrategy::CiStaged,
                         "synthetic cadence",
                     )
                     .unwrap();

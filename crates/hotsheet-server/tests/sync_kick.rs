@@ -59,7 +59,7 @@ impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
-        let bootstrap = hotsheet_cli::external_launch::machine_host_store(&home);
+        let bootstrap = hotsheet_launch::external_launch::machine_host_store(&home);
         let bootstrap_store = FsStore::init_git(&bootstrap, &StoreMetadata::new("HB")).unwrap();
         let remote = dir.path().join("remote.git");
         git(
@@ -227,8 +227,8 @@ async fn hs2_d9zgae_a_cli_write_to_a_registered_store_is_pushed_without_opening_
         .await
         .unwrap();
     });
-    let bootstrap = hotsheet_cli::external_launch::machine_host_store(&fixture.home);
-    let record = hotsheet_cli::external_launch::instance_path(&fixture.home, &bootstrap);
+    let bootstrap = hotsheet_launch::external_launch::machine_host_store(&fixture.home);
+    let record = hotsheet_launch::external_launch::instance_path(&fixture.home, &bootstrap);
     std::fs::create_dir_all(record.parent().unwrap()).unwrap();
     std::fs::write(
         &record,
@@ -252,7 +252,7 @@ async fn hs2_d9zgae_a_cli_write_to_a_registered_store_is_pushed_without_opening_
     );
     let home = fixture.home.clone();
     let messages = tokio::task::spawn_blocking(move || {
-        hotsheet_cli::sync_kick::kick_after_writes(&home, vec![project])
+        hotsheet_launch::sync_kick::kick_after_writes(&home, vec![project])
     })
     .await
     .unwrap();
@@ -352,7 +352,7 @@ async fn hs2_d9zgae_sync_kick_accepts_only_an_authenticated_request_for_a_regist
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     // The hosted bootstrap store is accepted too.
-    let bootstrap = hotsheet_cli::external_launch::machine_host_store(&fixture.home);
+    let bootstrap = hotsheet_launch::external_launch::machine_host_store(&fixture.home);
     let response = router
         .oneshot(kick_request(&bootstrap, Some(SECRET)))
         .await
@@ -476,7 +476,7 @@ async fn hs2_mhx1bh_a_kick_reaches_a_host_anchored_on_another_store() {
     });
     let record = |anchor: &Path, url: &str| {
         std::fs::create_dir_all(anchor).unwrap();
-        let path = hotsheet_cli::external_launch::instance_path(&fixture.home, anchor);
+        let path = hotsheet_launch::external_launch::instance_path(&fixture.home, anchor);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             &path,
@@ -495,30 +495,30 @@ async fn hs2_mhx1bh_a_kick_reaches_a_host_anchored_on_another_store() {
     let ask = move || {
         let (home, project) = (home.clone(), project.clone());
         tokio::task::spawn_blocking(move || {
-            hotsheet_cli::sync_kick::request_host_sync(&home, &project)
+            hotsheet_launch::sync_kick::request_host_sync(&home, &project)
         })
     };
     // No host recorded: nothing to ask.
     assert_eq!(
         ask().await.unwrap(),
-        hotsheet_cli::sync_kick::KickOutcome::NoHost
+        hotsheet_launch::sync_kick::KickOutcome::NoHost
     );
     // A host that does not answer: refused, not "no host".
     record(&fixture.dir.path().join("silent.hs2"), "http://127.0.0.1:9");
     assert!(matches!(
         ask().await.unwrap(),
-        hotsheet_cli::sync_kick::KickOutcome::Refused(_)
+        hotsheet_launch::sync_kick::KickOutcome::Refused(_)
     ));
     // The host anchored on the orchestration store accepts the project store's kick.
     record(&fixture.dir.path().join("orchestration.hs2"), &url);
     assert_eq!(
         ask().await.unwrap(),
-        hotsheet_cli::sync_kick::KickOutcome::Accepted
+        hotsheet_launch::sync_kick::KickOutcome::Accepted
     );
     let home = fixture.home.clone();
     let project = fixture.project.clone();
     let messages = tokio::task::spawn_blocking(move || {
-        hotsheet_cli::sync_kick::kick_after_writes(&home, vec![project])
+        hotsheet_launch::sync_kick::kick_after_writes(&home, vec![project])
     })
     .await
     .unwrap();

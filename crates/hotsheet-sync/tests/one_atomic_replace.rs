@@ -100,12 +100,12 @@ const SANCTIONED_RENAMES: &[(&str, &str, &str)] = &[
         "publishes a staged plugin directory after removing the previous directory (HS2-KCYTG1)",
     ),
     (
-        "hotsheet-cli/src/orchestration/validation_output.rs",
+        "hotsheet-orchestration/src/orchestration/validation_output.rs",
         "fs::rename(&self.temporary, &target)",
         "keeps output under its digest only when no copy exists",
     ),
     (
-        "hotsheet-cli/src/orchestration/validation_runner.rs",
+        "hotsheet-orchestration/src/orchestration/validation_runner.rs",
         "fs::rename(&spec_path, &taken)",
         "claims a spec: exactly one runner's rename may succeed",
     ),
@@ -218,7 +218,7 @@ fn hs2_13kk94_the_scan_skips_test_modules_only() {
     assert_eq!(kept, [2, 3]);
     assert!(is_test_source("hotsheet-server/tests/http.rs"));
     assert!(is_test_source(
-        "hotsheet-cli/src/coordination/speculation_tests.rs"
+        "hotsheet-coordination/src/coordination/speculation_tests.rs"
     ));
     assert!(!is_test_source("hotsheet-server/src/watcher.rs"));
 }

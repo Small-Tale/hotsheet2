@@ -838,7 +838,7 @@ fn hs2_zy4z4g_capabilities_are_detected_once_and_again_after_the_ttl_or_new_tool
 
 #[test]
 fn hs2_p2tcqs_sign_in_is_rechecked_only_for_reads_that_ask_while_a_tool_is_signed_out() {
-    use hotsheet_cli::orchestration::SignInRecheck;
+    use hotsheet_orchestration::SignInRecheck;
     use hotsheet_ticketing::orchestration::{OsFamily, ToolVersion};
     let report = |signed_in: Option<bool>| {
         let mut caps = HostCapabilities::bare(OsFamily::Linux, "x86_64");
@@ -908,7 +908,7 @@ fn hs2_p2tcqs_sign_in_is_rechecked_only_for_reads_that_ask_while_a_tool_is_signe
 
 #[test]
 fn hs2_p2tcqs_default_steps_keep_a_fresh_signed_out_reading() {
-    use hotsheet_cli::orchestration::SignInRecheck;
+    use hotsheet_orchestration::SignInRecheck;
     use hotsheet_ticketing::orchestration::{OsFamily, ToolVersion};
     let mut caps = HostCapabilities::bare(OsFamily::Linux, "x86_64");
     caps.ai_tools = Some(vec![ToolVersion {

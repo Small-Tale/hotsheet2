@@ -21,8 +21,7 @@ struct Dependency {
     name: String,
 }
 
-#[test]
-fn hs2_nsa1v8_remotes_declares_no_upward_workspace_dependencies() {
+fn workspace_metadata() -> Metadata {
     // Declared dependencies cover build, dev, optional, and target-specific
     // edges without compiling or resolving platform dependencies.
     let output = Command::new(env!("CARGO"))
@@ -42,7 +41,12 @@ fn hs2_nsa1v8_remotes_declares_no_upward_workspace_dependencies() {
         "Cargo metadata failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let metadata: Metadata = serde_json::from_slice(&output.stdout).expect("parse Cargo metadata");
+    serde_json::from_slice(&output.stdout).expect("parse Cargo metadata")
+}
+
+#[test]
+fn hs2_nsa1v8_remotes_declares_no_upward_workspace_dependencies() {
+    let metadata = workspace_metadata();
     let packages: BTreeMap<_, _> = metadata
         .packages
         .iter()
@@ -85,4 +89,25 @@ fn hs2_nsa1v8_remotes_declares_no_upward_workspace_dependencies() {
             }
         }
     }
+}
+
+#[test]
+fn hs2_jk8z75_no_workspace_package_depends_on_the_cli() {
+    let metadata = workspace_metadata();
+    let cli_dependents: Vec<_> = metadata
+        .packages
+        .iter()
+        .filter(|package| metadata.workspace_members.contains(&package.id))
+        .filter(|package| {
+            package
+                .dependencies
+                .iter()
+                .any(|dependency| dependency.name == "hotsheet-cli")
+        })
+        .map(|package| &package.name)
+        .collect();
+    assert!(
+        cli_dependents.is_empty(),
+        "workspace consumers must import the shared workflow libraries: {cli_dependents:?}"
+    );
 }

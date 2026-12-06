@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use hotsheet_jobs::{MonitorInfo, MonitorSlot, ensure_monitor_running};
 
-/// Set to `off` to keep [`OrchestrationRuntime::live`](super::OrchestrationRuntime::live)
+/// Set to `off` to keep `OrchestrationRuntime::live`
 /// from starting a monitor on its own. The repository's Cargo configuration forces it
 /// for tests, so no test process starts a monitor that would contact a provider; a test
 /// that wants one injects it.
@@ -100,7 +100,7 @@ impl DetachedJobMonitor {
                 purpose: hotsheet_process_journal::Purpose::JobMonitor,
                 project_id: None,
                 session_id: None,
-                binary_revision: option_env!("HOT_SHEET_BUILD_REVISION").map(str::to_owned),
+                binary_revision: crate::build_revision().map(str::to_owned),
             }
             // Its own process group, so a Ctrl-C in the starting terminal does not reach
             // it (HS2-Y4VDBK: on macOS a posix_spawn attribute, never a fork).

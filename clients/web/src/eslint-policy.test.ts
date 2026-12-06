@@ -697,7 +697,7 @@ describe('web ESLint policy', () => {
     }
     // The host's own setup failure (`TOOL_SETUP_FAILED`) is reported as a reason too.
     const cli = readFileSync(
-      new URL('../../../crates/hotsheet-cli/src/orchestration/sessions.rs', import.meta.url),
+      new URL('../../../crates/hotsheet-orchestration/src/orchestration/sessions.rs', import.meta.url),
       'utf8',
     );
     codes.add(/TOOL_SETUP_FAILED: &str = "([a-z_]+)"/.exec(cli)![1]);
@@ -717,7 +717,7 @@ describe('web ESLint policy', () => {
     );
     expect(codes.length).toBeGreaterThan(0);
     const explain = readFileSync(
-      new URL('../../../crates/hotsheet-cli/src/orchestration/scheduler.rs', import.meta.url),
+      new URL('../../../crates/hotsheet-orchestration/src/orchestration/scheduler.rs', import.meta.url),
       'utf8',
     );
     const own = /answer\.reason = if view\.enabled \{\s*"([a-z_]+)"\s*\} else \{\s*"([a-z_]+)"/.exec(explain);

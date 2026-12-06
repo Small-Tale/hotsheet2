@@ -8,6 +8,11 @@ in **early implementation** — the Rust core, CLI, server, index, MCP shim, and
 AI-tool plugins are built; see [CODEBASE-MAP.md](CODEBASE-MAP.md) for what exists.
 These documents remain the source of truth for what we are building and why.
 
+**Shared workflow libraries (HS2-JK8Z75).** The CLI, server, and MCP share
+coordination, orchestration, and host launch implementations. A Cargo metadata
+check enforces the CLI application’s dependency boundary.
+[Architecture](01-architecture.md#shared-orchestration-coordination-and-launch-libraries)
+
 **Orchestration planner providers (HS2-DYSNC1).** A new planner using defaults
 selects a provider from the hosting project's configured order. Existing operations
 retain the planner they started. See [orchestration planning](26-orchestration-projects.md#default-and-backup-planner-providers-hs2-dysnc1).

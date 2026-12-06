@@ -109,7 +109,7 @@ impl GuardedChild {
             // Assignment to the job therefore precedes any descendant spawn.
             let job = Job::new().context("could not create guarded process job")?;
             let gate = StartGate::new().context("could not create guarded start gate")?;
-            let mut launch = git::launch(crate::launch_safety::hotsheet_cli()?);
+            let mut launch = git::launch(hotsheet_aitools::launch_safety::hotsheet_cli()?);
             if let Some(cwd) = cwd {
                 launch.current_dir(cwd);
             }

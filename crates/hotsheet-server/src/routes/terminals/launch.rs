@@ -275,14 +275,14 @@ fn terminal_launch(
             let project = FsPath::new(&checkout.root);
             hotsheet_aitools::launch_safety::assert_no_hs1(project)
                 .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
-            let store = hotsheet_cli::orchestration::setup_store(&checkout, Some(root))
-                .ok_or_else(|| {
+            let store =
+                hotsheet_orchestration::setup_store(&checkout, Some(root)).ok_or_else(|| {
                     ApiError::new(
                         StatusCode::BAD_REQUEST,
                         "the checkout has no Git ticket store to set the tool up against",
                     )
                 })?;
-            hotsheet_cli::setup::run_setup_in(
+            hotsheet_launch::setup::run_setup_in(
                 &store,
                 project,
                 Some(tool),

@@ -3364,7 +3364,7 @@ uncommitted work against the worker's session ([26](26-orchestration-projects.md
 The integrator runs under one named integration strategy per session generation.
 `serial` is the default and the behavior described throughout this section: one
 handoff at a time, its own exact-tree affected local gate, a push, and covering CI.
-The typed registry (`crates/hotsheet-cli/src/coordination/strategy.rs`) also names
+The typed registry (`crates/hotsheet-coordination/src/coordination/strategy.rs`) also names
 `batch` (implemented, HS2-9G0M3V; see "Batch integration" below) and `ci-staged`
 (implemented, HS2-GT57BQ; see "CI-staged integration" below). Each strategy carries
 `StrategyRules`, which the runtime consults instead of matching on names:
@@ -3440,7 +3440,7 @@ A worker states what it would like on its availability session; the assignment
 authority (the dispatcher, or the integrator in legacy mode) remains the only role
 that reserves work. Preferences are inputs to its decision and never bypass the
 overlap, dependency, blocked, claim, source or safe-base checks. The model lives in
-`crates/hotsheet-cli/src/coordination/preferences.rs`.
+`crates/hotsheet-coordination/src/coordination/preferences.rs`.
 
 **Flags.** `coordination register|next --role worker` accepts repeatable
 `--prefer <filter>`, `--only <filter>` and `--avoid <filter>`, plus `--request <slug>`

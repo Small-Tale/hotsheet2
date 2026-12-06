@@ -31,7 +31,9 @@ hotsheet-plugins.workspace = true
 hotsheet-notify.workspace = true
 hotsheet-aitools.workspace = true
 hotsheet-resource-claims.workspace = true
-hotsheet-cli = { path = "../hotsheet-cli" }
+hotsheet-coordination.workspace = true
+hotsheet-launch.workspace = true
+hotsheet-orchestration.workspace = true
 time.workspace = true
 tracing-subscriber.workspace = true
 

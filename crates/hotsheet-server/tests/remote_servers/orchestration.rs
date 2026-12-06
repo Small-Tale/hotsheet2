@@ -1,6 +1,6 @@
 //! HS2-4J6V46: actual sibling CLI, authenticated service and stdio tool compositions.
 use super::*;
-use hotsheet_cli::orchestration::OrchestrationRuntime;
+use hotsheet_orchestration::OrchestrationRuntime;
 use hotsheet_ticketing::{
     ProviderConfigRegistry, ProviderConnection,
     checkouts::{CheckoutRegistry, TicketSource},
@@ -487,7 +487,7 @@ async fn hs2_4j6v46_actual_project_path_server_stdio_target_workflows_share_the_
     let owner = configured_owner(&source, &home, &root.path().join("owner"));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
-    let instance = hotsheet_cli::external_launch::instance_path(&home, &source);
+    let instance = hotsheet_launch::external_launch::instance_path(&home, &source);
     std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
     let record=json!({"pid":std::process::id(),"url":origin,"secret":SECRET,"store_path":hotsheet_sync::paths::canonicalize(&source).unwrap()}).to_string();
     std::fs::write(&instance, &record).unwrap();
@@ -517,7 +517,7 @@ async fn hs2_4j6v46_actual_project_path_server_stdio_target_workflows_share_the_
     {
         let backend = backend.iter().map(String::as_str).collect::<Vec<_>>();
         assert_eq!(
-            hotsheet_cli::external_launch::discover_running_server(&source, &home)
+            hotsheet_launch::external_launch::discover_running_server(&source, &home)
                 .unwrap()
                 .url,
             origin
@@ -734,7 +734,7 @@ async fn hs2_4j6v46_real_remote_project_and_http_stdio_inspect_requires_explicit
     let host = host.with_orchestration_runtime(shared_runtime(&source, &home, &memory));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
-    let instance = hotsheet_cli::external_launch::instance_path(&home, &source);
+    let instance = hotsheet_launch::external_launch::instance_path(&home, &source);
     std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
     let record=json!({"pid":std::process::id(),"url":origin,"secret":SECRET,"store_path":hotsheet_sync::paths::canonicalize(&source).unwrap()}).to_string();
     std::fs::write(&instance, &record).unwrap();
@@ -750,7 +750,7 @@ async fn hs2_4j6v46_real_remote_project_and_http_stdio_inspect_requires_explicit
     let project_args = ["--project", owner.root.as_str()];
     let server_args = ["--server", origin.as_str(), "--secret", SECRET];
     assert_eq!(
-        hotsheet_cli::external_launch::discover_running_server(&source, &home)
+        hotsheet_launch::external_launch::discover_running_server(&source, &home)
             .unwrap()
             .url,
         origin

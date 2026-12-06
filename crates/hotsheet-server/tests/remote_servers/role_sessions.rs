@@ -232,7 +232,7 @@ async fn hs2_tk9adc_role_sessions_set_headlessly_and_the_pool_reported_with_capa
             "return_route":{"kind":"human_relay"}})
     };
     let far = 4_000_000_000_i64;
-    let mut pool: Value = serde_json::to_value(hotsheet_cli::coordination::State::new(
+    let mut pool: Value = serde_json::to_value(hotsheet_coordination::State::new(
         "project".into(),
         "source".into(),
     ))

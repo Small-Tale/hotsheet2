@@ -8,8 +8,8 @@
 use super::job_monitor::Provider;
 use super::orchestration::api;
 use super::*;
-use hotsheet_cli::orchestration::{DetachedJobMonitor, JobMonitor};
 use hotsheet_jobs::{JobStore, MonitorSlot, SlotState};
+use hotsheet_orchestration::{DetachedJobMonitor, JobMonitor};
 use hotsheet_server::ChangeEvent;
 use hotsheet_server::ci_follow::{CiFollow, TokenProbe};
 use hotsheet_ticketing::checkouts::CheckoutRegistry;

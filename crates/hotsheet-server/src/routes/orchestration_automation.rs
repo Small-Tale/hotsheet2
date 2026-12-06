@@ -10,7 +10,7 @@
 //! or a backed-off resume), and at the watchers' own one-second safety re-check, which
 //! reads local files only. Idle, it makes no request and contacts nothing.
 use crate::AppState;
-use hotsheet_cli::orchestration::{AutomationMemory, OrchestrationRuntime};
+use hotsheet_orchestration::{AutomationMemory, OrchestrationRuntime};
 
 /// The longest the thread waits before it reads its local records again: the change
 /// waiters' safety re-check. A stop interrupts the file wait.

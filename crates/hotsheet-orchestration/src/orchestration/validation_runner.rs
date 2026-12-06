@@ -412,7 +412,7 @@ pub(super) fn launch(home: &Path, spec: &StepSpec) -> std::io::Result<Launched> 
         purpose: hotsheet_process_journal::Purpose::ValidationStep,
         project_id: None,
         session_id: None,
-        binary_revision: option_env!("HOT_SHEET_BUILD_REVISION").map(str::to_owned),
+        binary_revision: hotsheet_launch::build_revision().map(str::to_owned),
     }
     .spawn_identified(&mut command, |identity| {
         let mut identified = spec.clone();

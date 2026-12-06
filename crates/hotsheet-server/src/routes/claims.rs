@@ -10,7 +10,9 @@ use crate::{AppState, now};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use hotsheet_cli::provisional_claims::{ClaimProvisional, ProvisionalContext, claim_provisional};
+use hotsheet_coordination::provisional_claims::{
+    ClaimProvisional, ProvisionalContext, claim_provisional,
+};
 use hotsheet_ticketing::{ApiTicket, ops};
 use serde::Serialize;
 

@@ -104,7 +104,7 @@ fn project_entry_opens_source_free_checkout_and_reopens_after_relink_and_restart
     registry
         .register_sources(&project, None, None, vec![], None)
         .unwrap();
-    hotsheet_cli::setup::run_setup_in(&bootstrap, &project, Some("codex"), false, &[]).unwrap();
+    hotsheet_launch::setup::run_setup_in(&bootstrap, &project, Some("codex"), false, &[]).unwrap();
     let config: toml::Value = std::fs::read_to_string(project.join(".codex/config.toml"))
         .unwrap()
         .parse()
@@ -129,7 +129,7 @@ fn project_entry_opens_source_free_checkout_and_reopens_after_relink_and_restart
     );
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let instance = hotsheet_cli::external_launch::instance_path(&home, &bootstrap);
+    let instance = hotsheet_launch::external_launch::instance_path(&home, &bootstrap);
     std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
     std::fs::write(
         &instance,
@@ -350,7 +350,7 @@ fn hs2_pn848f_claude_local_override_launches_under_a_gui_path_from_another_direc
         std::env::set_var("HOTSHEET_CLAUDE_USER_CONFIG", &claude_config);
         std::env::set_var("HOTSHEET_MCP_BIN", workspace_bin::path("hotsheet-mcp"));
     }
-    hotsheet_cli::setup::run_setup_in(&bootstrap, &project, Some("claude"), false, &[]).unwrap();
+    hotsheet_launch::setup::run_setup_in(&bootstrap, &project, Some("claude"), false, &[]).unwrap();
 
     let shared: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(project.join(".mcp.json")).unwrap()).unwrap();
@@ -401,7 +401,7 @@ fn hs2_pn848f_claude_local_override_launches_under_a_gui_path_from_another_direc
 
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let instance = hotsheet_cli::external_launch::instance_path(&home, &bootstrap);
+    let instance = hotsheet_launch::external_launch::instance_path(&home, &bootstrap);
     std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
     std::fs::write(
         &instance,

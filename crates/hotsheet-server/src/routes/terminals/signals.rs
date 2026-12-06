@@ -116,12 +116,12 @@ fn with_terminal_names(
         info.tool_ready = (info.orchestrator.is_some()
             && info.kind == hotsheet_terminals::TerminalKind::Ai
             && info.tool.as_deref().is_some_and(|tool| {
-                hotsheet_cli::orchestration::plugin_reports_start(tool, &state.plugin_dirs)
+                hotsheet_orchestration::plugin_reports_start(tool, &state.plugin_dirs)
             }))
         .then(|| {
-            hotsheet_cli::orchestration::tool_ready(
+            hotsheet_orchestration::tool_ready(
                 Some(info.alive),
-                Some(&hotsheet_cli::orchestration::HostSessionState {
+                Some(&hotsheet_orchestration::HostSessionState {
                     session_id: info.id.clone(),
                     busy: info.busy,
                     idle_since_ms: info.idle_since_ms,

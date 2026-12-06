@@ -13,20 +13,13 @@
 
 pub mod broken_pipe;
 pub mod code_plugin;
-pub mod coordination;
-pub mod external_launch;
 pub mod import;
 mod import_completion;
 pub mod import_recovery;
 mod import_timestamps;
-pub mod job_control;
-pub mod job_files;
-pub mod job_process;
-pub mod job_reporting;
 pub mod merge_pending;
 pub mod migration_progress;
 pub mod notify_watch;
-pub mod orchestration;
 pub mod process_liveness;
 pub use import_completion::{
     back_up as back_up_hs1_import, back_up_store, prepare_backup as prepare_hs1_backup,
@@ -39,11 +32,9 @@ pub use hotsheet_aitools::launch_safety;
 pub use hotsheet_aitools::launched_env;
 pub mod permission_hook;
 pub mod plugin;
-pub mod provisional_claims;
 pub mod publication_ci;
 // Keep the CLI library path available for existing consumers.
 pub use hotsheet_remotes as remote_servers;
-pub mod setup;
 #[path = "../../hotsheet-server/src/source_revision.rs"]
 #[allow(
     dead_code,
@@ -51,8 +42,14 @@ pub mod setup;
 )]
 mod source_revision;
 pub mod sync_ai;
-pub mod sync_kick;
 pub mod workloop;
+
+// HS2-JK8Z75: preserve CLI library paths while the applications import their owners.
+pub use hotsheet_coordination::{self as coordination, provisional_claims};
+pub use hotsheet_launch::{
+    external_launch, job_control, job_files, job_process, job_reporting, setup, sync_kick,
+};
+pub use hotsheet_orchestration as orchestration;
 
 /// Emit the local build/source revision for the bridge's binary selection probe.
 /// Both CLI binaries handle this before parsing their normal commands or opening a store.

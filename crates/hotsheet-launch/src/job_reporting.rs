@@ -258,7 +258,7 @@ pub fn request(
     query: &[(String, String)],
     body: Value,
 ) -> Result<Value> {
-    use crate::orchestration::{DetachedJobMonitor, JobMonitor};
+    use crate::job_monitor::{DetachedJobMonitor, JobMonitor};
     use hotsheet_jobs::{JournalProbe, NoProbe, Status};
     let store = JobStore::at(home);
     if method == "POST" && suffix == "/report" {

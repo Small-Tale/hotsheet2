@@ -294,7 +294,7 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         Verdict::Resolved,
     ),
     (
-        "hotsheet-cli/src/coordination/development_strategy.rs",
+        "hotsheet-coordination/src/coordination/development_strategy.rs",
         "cwd=1",
         Verdict::Safe("bare `git` without a PATH change"),
     ),
@@ -305,7 +305,7 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         Verdict::Resolved,
     ),
     (
-        "hotsheet-cli/src/job_process.rs",
+        "hotsheet-launch/src/job_process.rs",
         "cwd=2 env_dynamic=1",
         // HS2-V4Q2MA: Unix hook programs resolve against their registration cwd;
         // HS2-WPFWS8: Windows resolves the CLI helper beside the caller with a constant variable.
@@ -327,12 +327,12 @@ const FORK_TRIGGER_INVENTORY: &[(&str, &str, Verdict)] = &[
         Verdict::Safe("git::command(): bare `git` without a PATH change"),
     ),
     (
-        "hotsheet-cli/src/orchestration/job_monitor.rs",
+        "hotsheet-launch/src/job_monitor.rs",
         "detached=1 env_dynamic=1",
         Verdict::Spawned,
     ),
     (
-        "hotsheet-cli/src/orchestration/validation.rs",
+        "hotsheet-orchestration/src/orchestration/validation.rs",
         "cwd=1 env_clear=1 env_dynamic=1",
         Verdict::Resolved,
     ),

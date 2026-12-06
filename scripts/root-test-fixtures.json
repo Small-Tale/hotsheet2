@@ -21,7 +21,7 @@
     "clients/web/playwright.config.ts": ["browser-engines"],
     "clients/web/scripts/repository-env.mjs": ["browser-engines", "ci-completion-proposal", "ci-failure-attribution", "ci-failure-parse", "ci-gate", "gate-budget", "gate-case-rerun", "gate-edge-plan", "gate-plan", "gate-review", "gate-test-plan", "gate-ticket-profile", "gate-timings", "git-hooks", "installed-dependencies", "integration-batch", "integration-record", "job-progress", "local-gate", "macos-dev-signing", "main-integration-authority", "main-integration-options", "main-integration-window", "platform-matrix", "playwright-retries", "root-test-reads", "script-test-temp-cleanup", "test-profile", "test-quiet", "throughput-baseline", "verified-worktree-cleanup", "windows-cfg-check", "windows-crt-directives", "windows-crt-link-correlation"],
     "crates/hotsheet-cli/src/broken_pipe.rs": ["gate-edge-plan"],
-    "crates/hotsheet-cli/src/coordination/strategy.rs": ["integration-batch"],
+    "crates/hotsheet-coordination/src/coordination/strategy.rs": ["integration-batch"],
     "docs/12-code-organization-and-testing.md": ["browser-engines"]
   }
 }

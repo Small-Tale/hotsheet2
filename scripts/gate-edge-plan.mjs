@@ -116,12 +116,8 @@ export function edgePreview({ changes, rustBefore, rustAfter, rustConsumers = []
   if (path === RUST_PRIVATE_PATH) {
     if (!rustBefore || !rustAfter || !rustPrivateBodyOnly(rustBefore, rustAfter))
       return broad('Broken-pipe edit reaches a public signature or cannot be proved private.', rustConsumers);
-    if (
-      !rustConsumers.includes('hotsheet-cli') ||
-      !rustConsumers.includes('hotsheet-mcp') ||
-      !rustConsumers.includes('hotsheet-server')
-    )
-      return broad('Cargo consumer graph is missing a required CLI consumer.', rustConsumers);
+    if (!rustConsumers.includes('hotsheet-cli'))
+      return broad('Cargo consumer graph is missing the CLI package.', rustConsumers);
     return {
       mode: 'candidate',
       reason: 'Only the private broken-pipe parser body changed; Cargo metadata supplies reverse consumers.',

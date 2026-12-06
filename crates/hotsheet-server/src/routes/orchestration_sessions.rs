@@ -10,7 +10,7 @@ use crate::routes::terminals::{OpenTerminalReq, try_live_terminal_infos};
 use axum::Json;
 use axum::extract::{Path, State};
 use hotsheet_aitools::session_push::{PushError, PushMessage};
-use hotsheet_cli::orchestration::{
+use hotsheet_orchestration::{
     HostLaunch, HostSessionState, Launched, PushAttempt, SessionHost, SessionHostError, ToolSetup,
     plugin_reports_start, plugin_role_paths, target_tool_setup,
 };
@@ -193,7 +193,7 @@ pub(crate) fn note_session_change(state: &AppState, terminal_id: &str) {
         if !registry.hosts(terminal_id).unwrap_or(false) {
             return;
         }
-        hotsheet_cli::orchestration::OrchestrationRuntime::scheduler_wake_at(home);
+        hotsheet_orchestration::OrchestrationRuntime::scheduler_wake_at(home);
         let Ok(Some(hosted)) = registry.by_session(terminal_id) else {
             return;
         };

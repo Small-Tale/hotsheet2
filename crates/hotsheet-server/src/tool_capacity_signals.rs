@@ -308,7 +308,7 @@ pub(crate) fn record(state: &AppState, signal: Option<LimitSignal>) {
     let Some(now_ms) = unix_ms(OffsetDateTime::now_utc()) else {
         return;
     };
-    if let Err(error) = hotsheet_cli::orchestration::OrchestrationRuntime::record_tool_signal_at(
+    if let Err(error) = hotsheet_orchestration::OrchestrationRuntime::record_tool_signal_at(
         state.machine_home(),
         &signal,
         now_ms,

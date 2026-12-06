@@ -11,8 +11,8 @@
 use super::e2e::{ACTIONS, Fleet, Side, TARGET_A, TARGET_B, TOOL_A, TOOL_B};
 use super::orchestration::shared_runtime;
 use super::*;
-use hotsheet_cli::orchestration::ExternalProviders;
 use hotsheet_model::{CloseReason, NoteKind, ReviewRequest, Timestamp};
+use hotsheet_orchestration::ExternalProviders;
 use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
 use hotsheet_ticketing::{
     ApiTicket, GitProvider, MutationContext, ProviderConnection, ProviderDescriptor, ProviderDraft,

@@ -736,7 +736,7 @@ password_env = "OPENCODE_SERVER_PASSWORD"
 /// Register the session's worker id in the target's coordination pool, as the
 /// `hotsheet-worker` skill does when it starts (`coordination ... next --role worker`).
 pub(super) fn join_pool(world: &World, worker_id: &str) {
-    let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+    let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
         &world.project,
         &world.project_store,
         world.home.clone(),
@@ -745,12 +745,12 @@ pub(super) fn join_pool(world: &World, worker_id: &str) {
     let now = i64::try_from(now_ms() / 1000).unwrap();
     coordinator
         .register(
-            hotsheet_cli::coordination::Role::Worker,
+            hotsheet_coordination::Role::Worker,
             worker_id,
             "synthetic-generation",
             now,
             3600,
-            hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+            hotsheet_coordination::ReturnRoute::HumanRelay,
         )
         .unwrap();
 }

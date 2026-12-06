@@ -61,7 +61,7 @@ pub(super) async fn drain_fixture_states<'a>(
         state.begin_stopping();
     }
     for (_, _, home) in states {
-        hotsheet_cli::orchestration::OrchestrationRuntime::scheduler_wake_at(home);
+        hotsheet_orchestration::OrchestrationRuntime::scheduler_wake_at(home);
     }
     let reports =
         futures_util::future::join_all(states.iter().copied().map(|(name, state, _)| async move {
@@ -357,7 +357,7 @@ fn mcp_reply(home: &Path, backend: &[&str], tool: &str, arguments: Value) -> Val
     // process, never bootstrap/launch a real daemon during fixture startup.
     let project_record = if backend.contains(&"--project") {
         let bootstrap = home.join("server-bootstrap.hs2");
-        let path = hotsheet_cli::external_launch::instance_path(home, &bootstrap);
+        let path = hotsheet_launch::external_launch::instance_path(home, &bootstrap);
         let bytes = std::fs::read(&path).expect("owned project fixture instance required");
         let record: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(record["pid"].as_u64(), Some(u64::from(std::process::id())));
@@ -367,7 +367,7 @@ fn mcp_reply(home: &Path, backend: &[&str], tool: &str, arguments: Value) -> Val
                 .unwrap()
                 .to_str()
         );
-        let live = hotsheet_cli::external_launch::discover_running_server(&bootstrap, home)
+        let live = hotsheet_launch::external_launch::discover_running_server(&bootstrap, home)
             .expect("owned fixture process must be live");
         assert!(hotsheet_ticketing::remote_servers::remote_registry_origin_is_loopback(&live.url));
         Some((path, bytes))

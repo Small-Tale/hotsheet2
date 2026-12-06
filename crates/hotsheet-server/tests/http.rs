@@ -8042,7 +8042,7 @@ async fn hs2_dbecd0_worker_view_uses_authenticated_registered_checkout_and_repla
     assert_eq!(initial["project_id"], id);
     assert_eq!(initial["workers"].as_array().unwrap().len(), 0);
     let cursor = initial["cursor"].as_str().unwrap();
-    let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+    let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
         &project,
         &tickets,
         registry.path().to_path_buf(),
@@ -8050,12 +8050,12 @@ async fn hs2_dbecd0_worker_view_uses_authenticated_registered_checkout_and_repla
     .unwrap();
     coordinator
         .register(
-            hotsheet_cli::coordination::Role::Worker,
+            hotsheet_coordination::Role::Worker,
             "registered-agent",
             "generation-one",
             time::OffsetDateTime::now_utc().unix_timestamp(),
             120,
-            hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+            hotsheet_coordination::ReturnRoute::HumanRelay,
         )
         .unwrap();
     let updated = app
@@ -8527,9 +8527,9 @@ async fn hs2_ney1qh_integration_strategy_policy_and_active_strategy_round_trip_o
     );
     // The REST write and the headless policy read are one committed project setting.
     let settings = hotsheet_ticketing::Settings::for_project(&project);
-    let policy = hotsheet_cli::coordination::StrategyPolicy::read(&settings).unwrap();
-    assert!(policy.is_allowed(hotsheet_cli::coordination::IntegrationStrategy::Batch));
-    let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+    let policy = hotsheet_coordination::StrategyPolicy::read(&settings).unwrap();
+    assert!(policy.is_allowed(hotsheet_coordination::IntegrationStrategy::Batch));
+    let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
         &project,
         &tickets,
         registry.path().to_path_buf(),
@@ -8537,12 +8537,12 @@ async fn hs2_ney1qh_integration_strategy_policy_and_active_strategy_round_trip_o
     .unwrap();
     coordinator
         .register(
-            hotsheet_cli::coordination::Role::Integrator,
+            hotsheet_coordination::Role::Integrator,
             "integrator",
             "generation-one",
             time::OffsetDateTime::now_utc().unix_timestamp(),
             120,
-            hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+            hotsheet_coordination::ReturnRoute::HumanRelay,
         )
         .unwrap();
     let workers = app
@@ -8558,15 +8558,15 @@ async fn hs2_ney1qh_integration_strategy_policy_and_active_strategy_round_trip_o
     // HS2-6WFCZR: a worker's stated preferences and idle reason reach REST /workers.
     coordinator
         .register_full(
-            hotsheet_cli::coordination::Role::Worker,
+            hotsheet_coordination::Role::Worker,
             "worker",
             "generation-one",
             time::OffsetDateTime::now_utc().unix_timestamp(),
             120,
-            hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+            hotsheet_coordination::ReturnRoute::HumanRelay,
             Default::default(),
-            hotsheet_cli::coordination::PreferenceRequest::replace(
-                hotsheet_cli::coordination::WorkerPreferences::stated(
+            hotsheet_coordination::PreferenceRequest::replace(
+                hotsheet_coordination::WorkerPreferences::stated(
                     vec!["category:bug".parse().unwrap()],
                     vec!["tag:glance".parse().unwrap()],
                     Vec::new(),
@@ -8603,7 +8603,7 @@ async fn hs2_ney1qh_integration_strategy_policy_and_active_strategy_round_trip_o
 
 #[tokio::test]
 async fn hs2_2sjpch_provisional_assignments_reach_rest_workers() {
-    use hotsheet_cli::coordination::speculation::PendingGate;
+    use hotsheet_coordination::speculation::PendingGate;
     use hotsheet_ticketing::provisional::{GateObservation, GateResult, IntegrationRule};
     const BASE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     let (_primary, st) = state();
@@ -8636,7 +8636,7 @@ async fn hs2_2sjpch_provisional_assignments_reach_rest_workers() {
         .as_str()
         .unwrap()
         .to_owned();
-    let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+    let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
         &project,
         &tickets,
         registry.path().to_path_buf(),
@@ -8644,8 +8644,8 @@ async fn hs2_2sjpch_provisional_assignments_reach_rest_workers() {
     .unwrap();
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     for (role, session) in [
-        (hotsheet_cli::coordination::Role::Integrator, "integrator"),
-        (hotsheet_cli::coordination::Role::Worker, "worker"),
+        (hotsheet_coordination::Role::Integrator, "integrator"),
+        (hotsheet_coordination::Role::Worker, "worker"),
     ] {
         coordinator
             .register(
@@ -8654,7 +8654,7 @@ async fn hs2_2sjpch_provisional_assignments_reach_rest_workers() {
                 "generation-one",
                 now,
                 120,
-                hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                hotsheet_coordination::ReturnRoute::HumanRelay,
             )
             .unwrap();
     }
@@ -8676,7 +8676,7 @@ async fn hs2_2sjpch_provisional_assignments_reach_rest_workers() {
             "integrator",
             "generation-one",
             now,
-            hotsheet_cli::coordination::Assignment {
+            hotsheet_coordination::Assignment {
                 id: "rest-provisional".into(),
                 worker: "worker".into(),
                 generation: "generation-one".into(),
@@ -8686,10 +8686,10 @@ async fn hs2_2sjpch_provisional_assignments_reach_rest_workers() {
                 },
                 slug: "PLAN-DEPEND".into(),
                 base: BASE.into(),
-                phase: hotsheet_cli::coordination::Phase::Offered,
+                phase: hotsheet_coordination::Phase::Offered,
                 commit: None,
                 handoff: None,
-                return_route: hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                return_route: hotsheet_coordination::ReturnRoute::HumanRelay,
                 recovery_note: None,
                 suspension: None,
                 suspension_history: Vec::new(),
@@ -34861,15 +34861,15 @@ async fn hs2_xcmavt_authenticated_plan_replays_and_promotes_without_claim() {
         .as_str()
         .unwrap()
         .to_owned();
-    let coordinator = hotsheet_cli::coordination::Coordinator::open_with_registry_home(
+    let coordinator = hotsheet_coordination::Coordinator::open_with_registry_home(
         &project,
         &tickets,
         registry.path().to_path_buf(),
     )
     .unwrap();
     for (role, id) in [
-        (hotsheet_cli::coordination::Role::Integrator, "integrator"),
-        (hotsheet_cli::coordination::Role::Worker, "worker"),
+        (hotsheet_coordination::Role::Integrator, "integrator"),
+        (hotsheet_coordination::Role::Worker, "worker"),
     ] {
         coordinator
             .register(
@@ -34878,7 +34878,7 @@ async fn hs2_xcmavt_authenticated_plan_replays_and_promotes_without_claim() {
                 "generation",
                 now.unix_timestamp(),
                 120,
-                hotsheet_cli::coordination::ReturnRoute::HumanRelay,
+                hotsheet_coordination::ReturnRoute::HumanRelay,
             )
             .unwrap();
     }
@@ -35450,7 +35450,7 @@ async fn hs2_xfmkhq_recorded_usage_feeds_tool_capacity_once_per_response() {
     // so the account waits for a completed turn to confirm it.
     let now_ms =
         u64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000).unwrap();
-    hotsheet_cli::orchestration::OrchestrationRuntime::record_tool_signal_at(
+    hotsheet_orchestration::OrchestrationRuntime::record_tool_signal_at(
         &machine_home,
         &LimitSignal {
             tool: "claude".into(),

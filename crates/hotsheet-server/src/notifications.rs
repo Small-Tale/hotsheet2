@@ -156,15 +156,15 @@ pub(crate) struct ServerHomeNotices {
     pub(crate) state: AppState,
 }
 
-impl hotsheet_cli::orchestration::HomeNotices for ServerHomeNotices {
-    fn notify(&self, notification: &hotsheet_cli::orchestration::HomeNotification) {
+impl hotsheet_orchestration::HomeNotices for ServerHomeNotices {
+    fn notify(&self, notification: &hotsheet_orchestration::HomeNotification) {
         self.state
             .publish_notification(home_notification(notification));
     }
 
     /// HS2-KXKA7X: a trigger's review, source outage or refused delivery, through the
     /// same inbox and notifier channels.
-    fn notify_trigger(&self, notification: &hotsheet_cli::orchestration::TriggerNotification) {
+    fn notify_trigger(&self, notification: &hotsheet_orchestration::TriggerNotification) {
         self.state.publish_notification(NewNotification {
             message: format!("{}\n{}", notification.title, notification.body),
             severity: notification.severity.into(),
@@ -180,7 +180,7 @@ impl hotsheet_cli::orchestration::HomeNotices for ServerHomeNotices {
 /// The inbox entry for a home-outage notification: its title on the first line, as
 /// the notifier router reads it, and the explanation after.
 pub(crate) fn home_notification(
-    notification: &hotsheet_cli::orchestration::HomeNotification,
+    notification: &hotsheet_orchestration::HomeNotification,
 ) -> NewNotification {
     NewNotification {
         message: format!("{}\n{}", notification.title, notification.body),
@@ -221,7 +221,7 @@ mod tests {
     /// project, titled on its first line, and the same outage is published once.
     #[test]
     fn hs2_ex594v_a_home_outage_is_one_inbox_entry_per_transition() {
-        use hotsheet_cli::orchestration::HomeNotification;
+        use hotsheet_orchestration::HomeNotification;
         use hotsheet_ticketing::orchestration::HomeNoticeKind;
         let notification = HomeNotification {
             owner_id: "release-train-0123456789ab".into(),

@@ -466,7 +466,7 @@ adds `ticket_create`, `ticket_read`, `ticket_update`, `ticket_link`,
 `ticket_unlink`, `ticket_links` and `ticket_list` (with `text`, `category`, `tag`,
 `cursor` and `limit`). The runtime function is
 `OrchestrationRuntime::target_ticket_list(owner, ListTargetTickets, actor, tx)` in
-`crates/hotsheet-cli/src/orchestration/ticket_list.rs`. The workspace flows for the same operations are
+`crates/hotsheet-orchestration/src/orchestration/ticket_list.rs`. The workspace flows for the same operations are
 part of HS2-HSMH2Q.
 
 ## 26.4 Headless and service contract
@@ -3836,7 +3836,7 @@ reads the sessions of a run from their hosts and judges them (HS2-75Q254);
 
 ### What the scheduler calls
 
-`OrchestrationRuntime` in `crates/hotsheet-cli/src/orchestration/sessions.rs`:
+`OrchestrationRuntime` in `crates/hotsheet-orchestration/src/orchestration/sessions.rs`:
 
 | Function                                                           | Purpose                                                          |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------- |
@@ -4253,7 +4253,7 @@ A wind-down reduces activity, so it never asks and the policy never denies it: a
 session on a target the policy disabled is wound down like any other (HS2-48H57C).
 
 The seam is `SessionExecutor`
-(`crates/hotsheet-cli/src/orchestration/session_control.rs`):
+(`crates/hotsheet-orchestration/src/orchestration/session_control.rs`):
 
 ```rust
 pub trait SessionExecutor: Send + Sync {
@@ -4471,7 +4471,7 @@ builds the single-project probe without a pool.
 
 ## 26.19 Placing sessions (HS2-95SWQ4)
 
-`OwnedSessions` (`crates/hotsheet-cli/src/orchestration/session_executor.rs`) is the
+`OwnedSessions` (`crates/hotsheet-orchestration/src/orchestration/session_executor.rs`) is the
 scheduler's executor (§26.17) over orchestrator-owned sessions (§26.16). The
 scheduler decides; the executor maps each decision onto the session runtime and each
 answer onto a typed outcome. `OrchestrationRuntime::live` attaches it, so the server's
@@ -6342,7 +6342,7 @@ MCP `hotsheet_targets` adds `plan_update`, `plan_update_finish` and `plan_update
 `readiness_plan` and `readiness_remove` (HS2-190RDX). It adds `plan_propose` (with `tool`, `model`, `effort`, `goal` and
 `operation_id`) and `plan_show`, and `readiness_define` takes `tool`. The runtime
 functions are `OrchestrationRuntime::plan_propose(owner, ProposePlan, actor, tx)` and
-`plan_status(owner, tx)` in `crates/hotsheet-cli/src/orchestration/planning.rs`.
+`plan_status(owner, tx)` in `crates/hotsheet-orchestration/src/orchestration/planning.rs`.
 
 ## 26.26 The Orchestration view and its timeline (HS2-J89JC7)
 
@@ -6369,7 +6369,7 @@ preferences in `localStorage` (`orchestrationViewMode`).
 ### The timeline read
 
 `OrchestrationRuntime::orchestration_timeline(owner, after, wait_ms, tx)`
-(`crates/hotsheet-cli/src/orchestration/timeline.rs`) gathers this machine's records and
+(`crates/hotsheet-orchestration/src/orchestration/timeline.rs`) gathers this machine's records and
 hands them to the pure fold `timeline` in
 `crates/hotsheet-ticketing/src/orchestration/timeline.rs`. It reads the plan and its
 readiness (§26.15), the runs (§26.9), the sessions this owner's orchestrator started
@@ -6990,7 +6990,7 @@ sign-on, in Launch"). Tickets no plan works have no line.
 ### The target-side read
 
 `OrchestrationRuntime::orchestration_target_lines(checkout, after, wait_ms, tx)`
-(`crates/hotsheet-cli/src/orchestration/target_lines.rs`) finds the orchestration
+(`crates/hotsheet-orchestration/src/orchestration/target_lines.rs`) finds the orchestration
 projects whose reviewed binding on this machine names the checkout as a local
 destination (`BindingRegistry::bound_here`, at most 16 owners), reads each one's
 timeline (§26.26), and keeps one line per target ticket through the pure fold

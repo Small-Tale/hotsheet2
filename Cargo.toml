@@ -4,6 +4,9 @@ members = [
     "crates/hotsheet-model",
     "crates/hotsheet-ticketing",
     "crates/hotsheet-cli",
+    "crates/hotsheet-coordination",
+    "crates/hotsheet-launch",
+    "crates/hotsheet-orchestration",
     "crates/hotsheet-server",
     "crates/hotsheet-mcp",
     "crates/hotsheet-index",
@@ -107,6 +110,9 @@ hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["server", "server-graceful", "service", "tokio"] }
 
 # internal
+hotsheet-coordination = { path = "crates/hotsheet-coordination" }
+hotsheet-launch = { path = "crates/hotsheet-launch" }
+hotsheet-orchestration = { path = "crates/hotsheet-orchestration" }
 hotsheet-model = { path = "crates/hotsheet-model" }
 hotsheet-ticketing = { path = "crates/hotsheet-ticketing" }
 hotsheet-index = { path = "crates/hotsheet-index" }

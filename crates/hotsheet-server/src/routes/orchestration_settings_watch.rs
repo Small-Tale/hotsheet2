@@ -14,8 +14,8 @@
 //! appeared (a restart of the platform's event stream that took up to twenty seconds on
 //! a loaded machine). The re-check reads local files only and never makes a request.
 use crate::AppState;
-use hotsheet_cli::orchestration::{OrchestrationRuntime, best_effort, record_best_effort_failure};
 use hotsheet_jobs::watch::{BackgroundWatcher, Delivery, RecursiveMode, rescan_event};
+use hotsheet_orchestration::{OrchestrationRuntime, best_effort, record_best_effort_failure};
 use hotsheet_sync::LockExt;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

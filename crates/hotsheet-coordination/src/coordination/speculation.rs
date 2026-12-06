@@ -480,7 +480,8 @@ impl SpeculationLedger {
         self.apply_matching(commit, None, observation, now, integrated, &|_| true)
     }
 
-    pub(crate) fn apply_qualified(
+    /// Apply a gate observation to the matching cross-project gate basis.
+    pub fn apply_qualified(
         &mut self,
         commit: &str,
         basis: &QualifiedGateBasis,
@@ -640,7 +641,8 @@ impl SpeculationLedger {
         self.rebase_matching(assignment, rebase, None, landed, now, actor)
     }
 
-    pub(crate) fn rebase_qualified(
+    /// Replace the matching cross-project gate basis after a repair.
+    pub fn rebase_qualified(
         &mut self,
         assignment: &str,
         rebase: &Rebase,
@@ -872,7 +874,8 @@ impl SpeculationLedger {
         self.noted_matching(assignment, gate_commit, run, None);
     }
 
-    pub(crate) fn noted_matching(
+    /// Record note delivery for the matching gate, run, and optional cross-project basis.
+    pub fn noted_matching(
         &mut self,
         assignment: &str,
         gate_commit: &str,

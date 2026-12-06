@@ -15,6 +15,9 @@ name = "hotsheet-cli"
 path = "src/main.rs"
 
 [dependencies]
+hotsheet-coordination.workspace = true
+hotsheet-launch.workspace = true
+hotsheet-orchestration.workspace = true
 # One canonical path spelling, never Windows verbatim (HS2-ECJ188).
 hotsheet-sync.workspace = true
 hotsheet-model.workspace = true
@@ -41,8 +44,6 @@ semver = "1.0"
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true
-# HS2-S0FDKR: a lost hosted session journal entry is logged.
-tracing.workspace = true
 tracing-subscriber.workspace = true
 base64.workspace = true
 sha2.workspace = true
