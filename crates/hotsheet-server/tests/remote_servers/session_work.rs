@@ -6,12 +6,17 @@
 use super::orchestration::api;
 use super::sessions::{commit_all, drawer, git_project};
 use super::*;
+use hotsheet_jobs::ChangeWaiter;
+use hotsheet_process_journal::{ExitReason, ProcessJournal, ProcessRecord, Purpose};
 use hotsheet_server::AppState;
 use hotsheet_ticketing::checkouts::{Checkout, CheckoutRegistry};
 use hotsheet_ticketing::orchestration::{HostedSessionRegistry, RolePrompt};
-use hotsheet_ticketing::{NewTicket, StoreMetadata, ops};
+use hotsheet_ticketing::{FileLock, NewTicket, StoreMetadata, ops};
 use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub(super) const TARGET: &str = "01ARZ3NDEKTSV4RRFFQ69G5FJ0";
 /// A fake tool that reports what it saw at launch, then waits.
@@ -127,6 +132,168 @@ struct FixtureBroker {
 impl Drop for FixtureBroker {
     fn drop(&mut self) {
         self.task.abort();
+    }
+}
+
+/// Completion of the in-process terminal launches that can still write into this fixture.
+struct TerminalJournalExit {
+    journal: ProcessJournal,
+    pending: Vec<ProcessRecord>,
+    waiter: ChangeWaiter,
+}
+
+impl TerminalJournalExit {
+    fn capture(home: &Path, server_store: &Path) -> Option<Self> {
+        let journal = ProcessJournal::at(home);
+        let project_id = hotsheet_tls::project_id(server_store);
+        // A terminal can already be absent from the drawer while its exit write is pending.
+        let pending: Vec<_> = journal_io("read launches before close", journal.list())
+            .into_iter()
+            .filter(|record| {
+                record.ended_ms.is_none()
+                    && record.supervisor_pid == std::process::id()
+                    && record.supervisor == "machine-server"
+                    && record.project_id.as_deref() == Some(project_id.as_str())
+                    && record.session_id.is_some()
+                    && matches!(record.purpose, Purpose::TerminalAi | Purpose::TerminalShell)
+            })
+            .collect();
+        if pending.is_empty() {
+            return None;
+        }
+        let directory = home.join("processes");
+        let waiter = journal_io("watch journal", ChangeWaiter::starting(&[&directory]));
+        Some(Self {
+            journal,
+            pending,
+            waiter,
+        })
+    }
+
+    fn hold_ai(&self, home: &Path, terminal_id: &str) -> (String, FileLock) {
+        let mut launches = self.pending.iter().filter(|record| {
+            record.purpose == Purpose::TerminalAi
+                && record.session_id.as_deref() == Some(terminal_id)
+        });
+        let record = launches
+            .next()
+            .expect("expected one pending in-process AI launch");
+        assert!(
+            launches.next().is_none(),
+            "multiple pending in-process AI launches"
+        );
+        // HS2-SSFK5Y: hold the actual writer boundary after orchestration has drained.
+        // The lock already exists because the synchronous launch record pruned the journal.
+        let file = journal_io(
+            "open journal lock",
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(home.join("processes/.journal.lock")),
+        );
+        let hold = journal_io("hold journal lock", FileLock::try_acquire(file))
+            .expect("another writer already holds the fixture journal");
+        (record.launch_id.clone(), hold)
+    }
+
+    fn finish_after_close(&self, held: Option<(String, FileLock)>) {
+        let held_id = held.map(|(id, lock)| {
+            let records = journal_io("read held terminal after close", self.journal.list());
+            assert!(
+                Self::record(&records, &id).ended_ms.is_none(),
+                "fixture terminal journal was already terminal at the HTTP close boundary"
+            );
+            drop(lock);
+            id
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let records = journal_io("read terminal launches after close", self.journal.list());
+            let mut pending = 0;
+            for expected in &self.pending {
+                let record = Self::record(&records, &expected.launch_id);
+                if record.ended_ms.is_none() {
+                    pending += 1;
+                } else if held_id.as_deref() == Some(record.launch_id.as_str()) {
+                    assert_eq!(
+                        record.exit_reason,
+                        Some(ExitReason::Killed),
+                        "held fixture terminal journal reported an unexpected exit reason"
+                    );
+                }
+            }
+            if pending == 0 {
+                return;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !remaining.is_zero(),
+                "fixture terminal journal did not finish {pending} pending launch(es)"
+            );
+            // Read after every wake, including the waiter's safety recheck if native
+            // registration lagged or a rename notification was missed.
+            tokio::task::block_in_place(|| self.waiter.wait(remaining));
+        }
+    }
+
+    fn record<'a>(records: &'a [ProcessRecord], id: &str) -> &'a ProcessRecord {
+        records
+            .iter()
+            .find(|record| record.launch_id == id)
+            .expect("fixture terminal launch disappeared")
+    }
+}
+
+#[test]
+fn hs2_ssfk5y_captures_pending_owned_terminal_records_without_a_drawer() {
+    let home = tempfile::tempdir().unwrap();
+    let journal = ProcessJournal::at(home.path());
+    let store = home.path().join("store");
+    fs::create_dir(&store).unwrap();
+    let project_id = hotsheet_tls::project_id(&store);
+    let pid = std::process::id();
+    let start = |purpose, terminal_id: &str, project: &str| {
+        journal
+            .start(hotsheet_process_journal::LaunchMeta {
+                pid,
+                supervisor_pid: pid,
+                supervisor: "machine-server".into(),
+                purpose,
+                project_id: Some(project.into()),
+                session_id: Some(terminal_id.into()),
+                binary_revision: None,
+            })
+            .unwrap()
+    };
+    let ai = start(Purpose::TerminalAi, "ai-terminal", &project_id);
+    let shell = start(Purpose::TerminalShell, "shell-terminal", &project_id);
+    let ended = start(Purpose::TerminalAi, "ended-terminal", &project_id);
+    journal
+        .finish(&ended.launch_id, ExitReason::Completed)
+        .unwrap();
+    start(Purpose::TerminalShell, "another-store", "other-project");
+
+    let exit = TerminalJournalExit::capture(home.path(), &store).unwrap();
+    let captured: std::collections::BTreeSet<_> = exit
+        .pending
+        .into_iter()
+        .map(|record| record.launch_id)
+        .collect();
+    assert_eq!(
+        captured,
+        std::collections::BTreeSet::from([ai.launch_id, shell.launch_id])
+    );
+}
+
+fn journal_io<T>(phase: &str, result: io::Result<T>) -> T {
+    result.unwrap_or_else(|error| panic!("fixture terminal journal {phase}: {:?}", error.kind()))
+}
+
+fn scratch_entry_count(directory: &Path) -> Option<usize> {
+    match fs::read_dir(directory) {
+        Ok(entries) => Some(entries.count()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(0),
+        Err(_) => None,
     }
 }
 
@@ -257,7 +424,8 @@ impl World {
     /// on and the new server reaches them.
     pub(super) async fn restart(&mut self) {
         if self.broker.is_none() {
-            self.close_terminals("before session host restart").await;
+            self.close_terminals("before session host restart", None)
+                .await;
         }
         // The detached broker belongs to the fixture and remains available to the
         // successor. The previous server's writers belong to that server.
@@ -278,8 +446,15 @@ impl World {
         self.host = next;
     }
 
-    async fn close_terminals(&self, phase: &str) {
-        for tab in drawer(&self.router).await {
+    async fn close_terminals(&self, phase: &str, expected_terminal: Option<&str>) {
+        let tabs = drawer(&self.router).await;
+        if let Some(expected) = expected_terminal {
+            assert!(
+                tabs.iter().any(|tab| tab["id"].as_str() == Some(expected)),
+                "expected the fixture terminal to be present before close"
+            );
+        }
+        for tab in tabs {
             let id = tab["id"].as_str().unwrap();
             let (status, _) = api(
                 self.router.clone(),
@@ -297,11 +472,47 @@ impl World {
         }
     }
 
-    pub(super) async fn finish(mut self) {
+    pub(super) async fn finish(self) {
+        self.finish_owned(None).await;
+    }
+
+    pub(super) async fn finish_with_held_terminal_journal(self, terminal_id: &str) {
+        assert!(
+            self.broker.is_none(),
+            "expected an in-process fixture terminal"
+        );
+        self.finish_owned(Some(terminal_id)).await;
+    }
+
+    async fn finish_owned(mut self, terminal_id: Option<&str>) {
+        // If teardown is canceled or panics, TempDir must not remove scratch while
+        // a child or writer can still reach it. Success has one explicit removal.
+        self._root.disable_cleanup(true);
         let drain =
             drain_fixture_states(&mut self._root, &[("session host", &self.host, &self.home)])
                 .await;
-        self.close_terminals("during final teardown").await;
+        let journal = if self.broker.is_none() {
+            TerminalJournalExit::capture(&self.home, &self.server_store)
+        } else {
+            None
+        };
+        let held = terminal_id.map(|id| {
+            journal
+                .as_ref()
+                .expect("expected pending fixture terminal launches")
+                .hold_ai(&self.home, id)
+        });
+        let close = self.close_terminals("during final teardown", terminal_id);
+        if held.is_some() {
+            tokio::time::timeout(Duration::from_secs(10), close)
+                .await
+                .expect("fixture terminal close did not finish while the journal lock was held");
+        } else {
+            close.await;
+        }
+        if let Some(journal) = journal {
+            journal.finish_after_close(held);
+        }
         if let Some(mut broker) = self.broker.take() {
             broker.task.abort();
             let stopped =
@@ -316,10 +527,16 @@ impl World {
         drop(self.router);
         drop(self.host);
         // TempDir::close decorates errors with the scratch path and loses the OS code.
-        // Perform the same single removal explicitly and report only the error category.
-        std::fs::remove_dir_all(self._root.keep()).unwrap_or_else(|error| {
+        // Perform the same single removal explicitly. Report only fixed path
+        // classes and direct-entry counts from any residual scratch.
+        let scratch = self._root.keep();
+        fs::remove_dir_all(&scratch).unwrap_or_else(|error| {
+            let residue = [
+                ".", "home", "home/processes", "project", "project-store", "server-store", "reports",
+            ]
+            .map(|class| (class, scratch_entry_count(&scratch.join(class))));
             panic!(
-                "remove drained session scratch root after terminal close: {:?} (OS code {:?})",
+                "remove drained session scratch root after terminal close: {:?} (OS code {:?}), residue entries: {residue:?}",
                 error.kind(),
                 error.raw_os_error(),
             )

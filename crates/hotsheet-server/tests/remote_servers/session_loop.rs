@@ -474,5 +474,7 @@ async fn hs2_r7qh35_a_refilled_session_receives_the_exact_ticket_of_its_new_run(
         1,
         "{prompts}"
     );
-    world.finish().await;
+    // HS2-SSFK5Y: hold the real exit-journal writer across close, then require
+    // that exact launch to finish before the fixture removes its scratch.
+    world.finish_with_held_terminal_journal(&terminal).await;
 }

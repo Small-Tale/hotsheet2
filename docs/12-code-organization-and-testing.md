@@ -328,6 +328,15 @@ default, and the tier takes no runner filters or additional targets. Nextest's
 own leak markers report open process output pipes separately from this
 scratch measurement.
 
+Session fixture teardown captures pending in-process AI and shell terminal
+launches owned by the fixture, including launches whose terminal has already
+left the drawer. It closes the listed terminals and waits for the captured
+journal records to finish using change notifications and a bounded read
+fallback before removing scratch (HS2-SSFK5Y). The refill case holds the real
+journal lock through a bounded HTTP close, then releases it and checks that
+the exact launch records a killed exit. Teardown preserves scratch on interruption. A removal
+failure reports the first OS error and entry counts for fixed path classes.
+
 ### 12.6.2 Isolated Clippy artifacts
 
 The repository's `cargo lint` alias supplies the scoped Cargo config
