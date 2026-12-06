@@ -292,6 +292,12 @@ Authenticated `/remotes`, `/remotes/{id}`, `/remotes/{id}/checkouts` and (HS2-SW
 `/remotes/{id}/machine`, `/remotes/{id}/session` and `/remotes/{id}/renew` expose the
 same registry workflow. Administration is loopback-only; an off-box mTLS client,
 including a write-capable one, cannot administer this machine's other bindings.
+Every listener applies the same fence to paired sessions (HS2-35J75Q). These sessions
+reach the server over a plain HTTP or HTTPS direct listener, or through the
+remote-mode browser bridge on the loopback listener. A paired browser session without
+the local grant, or a paired machine's bearer, gets 403 `host_access_required` for
+every `/remotes` route and every orchestration machine path, before the handler runs.
+The machine bearer and a local-grant session keep them.
 Read-only/denied certificate roles retain their normal restrictions. The serverless,
 local-HTTP and generated `--project` MCP `hotsheet_remotes` tool supports identity/
 list/register/review/revoke/checkouts/machine/session/renew. Machine-wide enrollment does not inherit the

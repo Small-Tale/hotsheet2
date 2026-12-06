@@ -436,6 +436,12 @@ compaction execute, which writes a mirror backup to a caller-named host path, to
 route matrix, keeps its read-only preview open to a plain session, and pins every
 caller-named host-path writer to `HostAccess` by name
 (`hs2_jtba4f_every_caller_named_host_path_writer_takes_host_access`).
+HS2-35J75Q
+(`hs2_35j75q_machine_local_routes_refuse_sessions_without_the_local_grant`) sends every
+`/remotes` route and representative orchestration machine paths through the router that
+plain HTTP and the bridge reach. A plain session and a paired machine's bearer are refused
+with `host_access_required`. A local session and the machine bearer are admitted. Remote
+identity, hosted checkouts and hosted target metadata stay open.
 `clients/web/src/remote-auth-bridge.test.ts` gates the folder chooser on the local
 grant (Origin/CSRF still required) and management on the admin grant;
 `client-origin.test.ts` decides local versus remote from the grant on a remote-mode

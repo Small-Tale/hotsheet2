@@ -395,3 +395,98 @@ async fn hs2_s8r3pd_attachment_path_action_end_to_end_per_caller() {
     .await;
     assert_eq!(read, StatusCode::OK);
 }
+
+/// HS2-35J75Q: remote registry administration and this machine's orchestration paths are
+/// fenced to loopback peers on the mTLS listener only. A plain HTTP listener and the
+/// remote-mode bridge reach the same router, so the router itself refuses them to a paired
+/// session without the local grant, including a paired machine's bearer form (HS2-AW2AKF).
+#[tokio::test]
+async fn hs2_35j75q_machine_local_routes_refuse_sessions_without_the_local_grant() {
+    let fixture = fixture();
+    let router = &fixture.router;
+    let (plain, plain_csrf) = session(router, "Synthetic phone", false).await;
+    let (local, local_csrf) = session(router, "Synthetic Mac", true).await;
+    let plain_session = As::Session {
+        cookie: &plain,
+        csrf: &plain_csrf,
+    };
+    let local = As::Session {
+        cookie: &local,
+        csrf: &local_csrf,
+    };
+    let peer_bearer = format!("Bearer {}", plain.split_once('=').unwrap().1);
+    let as_peer = |method: &str, path: &str, body: Option<Value>| {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::AUTHORIZATION, &peer_bearer);
+        match body {
+            Some(value) => req
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(value.to_string()))
+                .unwrap(),
+            None => req.body(Body::empty()).unwrap(),
+        }
+    };
+    let routes: Vec<(&str, &str, Option<Value>)> = vec![
+        ("GET", "/remotes", None),
+        // An incomplete registration: admitted callers get a validation answer, no network.
+        ("POST", "/remotes", Some(json!({}))),
+        ("PUT", "/remotes/missing", Some(json!({}))),
+        ("DELETE", "/remotes/missing", None),
+        ("GET", "/remotes/missing/checkouts", None),
+        ("POST", "/remotes/missing/machine", Some(json!({}))),
+        ("GET", "/remotes/missing/session", None),
+        ("GET", "/remotes/missing/bridge-connection", None),
+        ("POST", "/remotes/missing/renew", Some(json!({}))),
+        (
+            "GET",
+            "/remotes/missing/checkouts/missing/orchestration/target-lines",
+            None,
+        ),
+        (
+            "POST",
+            "/checkouts/missing/orchestration/inspect",
+            Some(json!({})),
+        ),
+        ("GET", "/checkouts/missing/orchestration/sites", None),
+        (
+            "GET",
+            "/checkouts/missing/orchestration/targets/synthetic/binding",
+            None,
+        ),
+    ];
+    for (method, path, body) in routes {
+        let route = format!("{method} {path}");
+        let (status, refused) =
+            send(router, request(method, path, body.clone(), plain_session)).await;
+        assert_refused(status, &refused, &route);
+        let (status, refused) = send(router, as_peer(method, path, body.clone())).await;
+        assert_refused(status, &refused, &format!("{route} (peer bearer)"));
+        let (session_status, session_body) =
+            send(router, request(method, path, body.clone(), local)).await;
+        assert_admitted(session_status, &session_body, &route);
+        let (bearer_status, bearer_body) =
+            send(router, request(method, path, body, As::Bearer)).await;
+        assert_admitted(bearer_status, &bearer_body, &route);
+    }
+    // Discovery and hosted metadata stay ordinary authenticated data for any paired caller.
+    for path in [
+        "/remote-identity",
+        "/remote-checkouts",
+        "/checkouts/missing/orchestration/targets",
+        // A remote orchestrator resolves a hosted checkout here: hosted data, not this
+        // machine's.
+        "/remote-checkouts/missing/resolution",
+    ] {
+        let (status, response) = send(router, request("GET", path, None, plain_session)).await;
+        assert_ne!(
+            response["code"], "host_access_required",
+            "{path}: {response}"
+        );
+        assert_ne!(status, StatusCode::UNAUTHORIZED, "{path}: {response}");
+    }
+    // Nothing above registered a remote.
+    let (_, remotes) = send(router, request("GET", "/remotes", None, As::Bearer)).await;
+    assert_eq!(remotes.as_array().map_or(0, Vec::len), 0, "{remotes}");
+}

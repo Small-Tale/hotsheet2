@@ -73,6 +73,23 @@ impl Caller {
     }
 }
 
+/// A route only this machine's own callers may use (HS2-35J75Q): remote registry
+/// administration (`/remotes`, the same set the mTLS listener fences to loopback peers) and
+/// the orchestration machine paths. Both the literal path and the matched route decide, as
+/// in the TLS listener's check.
+fn machine_local_route(req: &Request) -> bool {
+    let local = |path: &str| {
+        path == "/remotes"
+            || path.starts_with("/remotes/")
+            || hotsheet_ticketing::orchestration::transport_paths::is_machine_path(path)
+    };
+    local(req.uri().path())
+        || req
+            .extensions()
+            .get::<axum::extract::MatchedPath>()
+            .is_some_and(|path| local(path.as_str()))
+}
+
 /// Stable error code for [`host_access_required`].
 pub(crate) const HOST_ACCESS_REQUIRED_CODE: &str = "host_access_required";
 
@@ -166,6 +183,14 @@ pub(crate) async fn require_secret(
             format!("browser-{}", device.id),
         )
     };
+    // HS2-35J75Q: remote registry administration and this machine's orchestration paths
+    // are the host's own. The mTLS listener refuses them to an off-box peer, but a plain
+    // HTTP listener and the remote-mode browser bridge (which reaches the loopback
+    // listener) have no such layer, so the session caller is refused here, for every
+    // listener, before the handler runs. A local-grant session is this computer's trust.
+    if caller == (Caller::BrowserSession { local: false }) && machine_local_route(&req) {
+        return Err(host_access_required());
+    }
     req.extensions_mut().insert(caller);
     req.extensions_mut().insert(Requester(requester));
     if primary_store_route(req.uri().path()) {
