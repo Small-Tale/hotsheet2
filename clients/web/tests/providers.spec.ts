@@ -28481,6 +28481,13 @@ test('HS2-83KTJF HS2-CKEHAW adds, drags, keyboard-moves, and removes backup prov
     await dialog.getByRole('button', { name: 'Add Provider' }).click();
     await expect(dialog).toBeHidden();
   };
+  // The header's "+" stays inside the settings scroller at every width: an inline ListHeader's action hit
+  // layer overflowed it by 4px (KF-D9Q0QY).
+  for (const width of [1280, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(addButton).toBeVisible();
+    expect(await settings.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  }
   // Cancel and Escape close without saving; focus returns to the "+".
   await addButton.click();
   await expect(dialog).toBeVisible();
