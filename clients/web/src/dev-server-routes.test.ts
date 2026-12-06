@@ -19,7 +19,23 @@ describe('development server route boundary', () => {
     expect(devServerRouteExclude.test(path)).toBe(false);
   });
 
-  it.each(['/', '/src/main.tsx', '/__hotsheet/not-a-route'])('leaves %s with Vite', (path) => {
+  it.each([
+    '/__hotsheet/change-mux/poll',
+    '/__hotsheet/remote/projects/open',
+    '/__hotsheet/remote/projects/migration-jobs',
+    '/__hotsheet/remote/projects/migration-jobs?root=synthetic&after=2',
+  ])('HS2-HPFVMH passes %s to the registered bridge handler', (path) => {
+    expect(devServerRouteExclude.test(path)).toBe(false);
+  });
+
+  it.each([
+    '/',
+    '/src/main.tsx',
+    '/__hotsheet/not-a-route',
+    '/__hotsheet/change-mux/poller',
+    '/__hotsheet/remote/projects/opening',
+    '/__hotsheet/remote/projects/migration-jobs-archive',
+  ])('leaves %s with Vite', (path) => {
     expect(devServerRouteExclude.test(path)).toBe(true);
   });
 });

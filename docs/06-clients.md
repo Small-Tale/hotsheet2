@@ -2070,6 +2070,9 @@ checkout name>`, where the host is the machine name the peer last reported on th
   still reported promptly. An instance (same pid, URL, and start time) verified healthy in the
   last 10 s is reused without another request, so a burst of project opens or reconnects does
   not re-probe; a failed forward forgets that verification before re-supervising (HS2-TANE0V).
+  In the Vite development server, the Hono bridge handles `POST /__hotsheet/change-mux/poll`,
+  `POST /__hotsheet/remote/projects/open`, and `GET /__hotsheet/remote/projects/migration-jobs`
+  with its registered route validation and access rules (HS2-HPFVMH).
   Startup readiness is the server's own signal, its instance registration plus a healthy
   probe, checked with a 100 ms to 1 s backoff rather than a fixed attempt count. A server that
   holds the store's writer lock but has not registered counts as starting. The wait ends early

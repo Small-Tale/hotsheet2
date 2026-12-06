@@ -448,6 +448,10 @@ status only for registered checkouts and keeps the local status and start routes
 the remote allowlist; `migration-job-client.test.ts` pins the configured status path;
 `remote-auth-server-integration.test.ts` reads it through the real session.
 
+HS2-HPFVMH: `clients/web/src/dev-server-routes.test.ts` pins the Vite-to-Hono
+boundary for change-mux poll, remote project open, and remote migration status,
+including the query string and neighboring names.
+
 HS2-14RX3G: `clients/web/src/host-only-actions.test.ts` checks paired remote
 write refusal before fetch and the same-device grant on the same origin.
 `clients/web/src/components/host-only-controls.test.ts` verifies the Git backup
