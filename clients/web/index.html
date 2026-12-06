@@ -15,9 +15,100 @@
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <title>Hot Sheet</title>
+    <!-- HS2-EXADES: the launch screen paints before any script or stylesheet loads, so it carries its own
+         rules; src/launch-screen.ts owns its phases and the first mount into #app replaces it. -->
+    <style>
+      .launch-screen {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1rem;
+        color-scheme: light dark;
+        background: #ffffff;
+        color: #1c1c1e;
+        font:
+          1rem/1.5 system-ui,
+          -apple-system,
+          sans-serif;
+      }
+      .launch-screen-icon {
+        inline-size: 4rem;
+        block-size: 4rem;
+      }
+      .launch-screen-title {
+        margin: 0;
+        font-size: 1.25rem;
+        font-weight: 600;
+      }
+      .launch-screen-status {
+        margin: 0;
+        color: #6e6e73;
+      }
+      .launch-screen-progress {
+        inline-size: 12rem;
+        block-size: 0.25rem;
+        border-radius: 0.125rem;
+        overflow: hidden;
+        background: #e5e5ea;
+      }
+      .launch-screen-progress-fill {
+        block-size: 100%;
+        inline-size: 33%;
+        border-radius: inherit;
+        background: #0a84ff;
+        transition: inline-size 0.4s ease-out;
+      }
+      .launch-screen[data-launch-phase='server'] .launch-screen-progress-fill {
+        inline-size: 67%;
+        animation: launch-screen-pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes launch-screen-pulse {
+        50% {
+          opacity: 0.45;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        .launch-screen {
+          background: #1c1c1e;
+          color: #f5f5f7;
+        }
+        .launch-screen-status {
+          color: #a1a1a6;
+        }
+        .launch-screen-progress {
+          background: #3a3a3c;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .launch-screen .launch-screen-progress-fill,
+        .launch-screen[data-launch-phase='server'] .launch-screen-progress-fill {
+          transition: none;
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <main id="app" class="kui-app-root" data-viewport="locked"></main>
+    <main id="app" class="kui-app-root" data-viewport="locked">
+      <div class="launch-screen" data-launch-screen data-launch-phase="document" role="status">
+        <img class="launch-screen-icon" src="/favicon.svg" alt="" width="64" height="64" />
+        <p class="launch-screen-title">Hot Sheet</p>
+        <div
+          class="launch-screen-progress"
+          data-launch-progress
+          role="progressbar"
+          aria-label="Starting Hot Sheet"
+          aria-valuemin="0"
+          aria-valuemax="3"
+          aria-valuenow="1"
+        >
+          <div class="launch-screen-progress-fill"></div>
+        </div>
+        <p class="launch-screen-status" data-launch-status>Loading Hot Sheet…</p>
+      </div>
+    </main>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

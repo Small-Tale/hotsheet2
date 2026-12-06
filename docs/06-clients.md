@@ -231,6 +231,15 @@ still recreate it. Current registry entries carry the project-derived channel id
 live entries that explicitly identify another project do not block cleanup, while matching
 and identity-less legacy entries remain conservatively blocking.
 
+**Launch screen (HS2-EXADES).** The application document paints a launch screen inside
+`#app` before any script or stylesheet loads: the app icon, "Hot Sheet", a progress bar
+and a status line. It reads "Loading Hot Sheet…" while the bundle downloads and "Starting
+the Hot Sheet server…" once the bundle runs and waits for the host, whose first session or
+project request can block until a fresh launch's server has started. The first mount into
+`#app`, the application or the pairing screen, replaces it. Its phases live in
+`clients/web/src/launch-screen.ts`; its rules ship inline in `index.html` because no
+stylesheet has loaded when it first paints.
+
 **Remote browser pairing (HS2-7DBJMS).** When the browser host explicitly selects
 remote auth, the shipped app asks for a device name before it loads any project.
 It displays a short-lived request id and the server's durable id for the owner to

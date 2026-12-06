@@ -28,6 +28,7 @@ import { installDesktopClose } from './desktop-close';
 import { initializeDesktopStorage } from './desktop-storage';
 import { installDocumentScrollRestore } from './document-scroll-restore';
 import { isUxDemoPath } from './host-features';
+import { showLaunchPhase } from './launch-screen';
 import { regionCommitRoutes } from './resizable-region-commits';
 import { bootUxDemo } from './ux-demo-entry';
 
@@ -37,6 +38,9 @@ import { bootUxDemo } from './ux-demo-entry';
 // await (HS2-ZF70Y9).
 if (isUxDemoPath(window.location.pathname)) void bootUxDemo(document);
 else {
+  // A fresh launch can wait here for the host to start its server; the launch screen says so until
+  // the first mount replaces it (HS2-EXADES).
+  showLaunchPhase(document, 'server');
   const remoteBrowser = await ensureRemoteBrowserSession();
   // The release shell marks this window; ordinary browser and Vite sessions keep their own storage.
   const desktopStorage =

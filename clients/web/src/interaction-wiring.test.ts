@@ -214,7 +214,12 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
   it('keeps main.tsx as a bounded side-effect bootstrap', () => {
     // HS2-2055AY/HS2-7DBJMS: Kerf overlay wiring and remote approval remain in the bounded browser entry.
     // HS2-EF4BGZ selects the `/ux-demo` branch by pathname ahead of the app boot.
-    expect(main.split('\n')).toHaveLength(69);
+    expect(main.split('\n')).toHaveLength(73);
+    // HS2-EXADES: the launch screen shows the server phase before the session check can wait on the host.
+    expect(main.indexOf("showLaunchPhase(document, 'server');")).toBeGreaterThan(-1);
+    expect(main.indexOf("showLaunchPhase(document, 'server');")).toBeLessThan(
+      main.indexOf('await ensureRemoteBrowserSession()'),
+    );
     // The catalog boot is not awaited: its chunk imports this entry chunk, and awaiting it from the
     // entry's top-level await deadlocks both modules (HS2-ZF70Y9).
     expect(main).toContain('if (isUxDemoPath(window.location.pathname)) void bootUxDemo(document);');
