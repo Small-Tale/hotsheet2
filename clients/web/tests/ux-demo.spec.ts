@@ -717,7 +717,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['permission-rules-settings', 8],
     ['project-sidebar', 1],
     ['command-settings-editor', 4], // HS2-BZKTDC adds the loading and failed-load examples; HS2-MA31ZN adds the scheduled AI command
-    ['ai-tool-settings', 2], // HS2-RWA8V6 adds the ordered-backup specimen.
+    ['ai-tool-settings', 3], // HS2-RWA8V6 and HS2-83KTJF add the ordered-backup specimens.
     ['permission-request', 1],
     ['notification-center', 1],
     ['project-dialog', 1],
