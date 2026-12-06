@@ -231,4 +231,28 @@ describe('wireTicketCollection (HS2-RWY78R)', () => {
     choose(event('click'), choice(''));
     expect(state.onContextGroup).toHaveBeenLastCalledWith('', ['A', 'B']);
   });
+
+  it('leaves milestone inspector cards to the inspector: no select, reader, menu or keys (HS2-TB9YAR)', () => {
+    const state = bindings();
+    wireTicketCollection(root, state);
+    const signals = { dataset: { milestoneSignals: 'true' } };
+    const card = {
+      dataset: { ticketSlug: 'B' },
+      closest: (selector: string) => (selector === '[data-milestone-signals="true"]' ? signals : null),
+      focus: vi.fn(),
+    } as unknown as HTMLElement;
+    handler('click', rowSelector)(event('click'), card);
+    handler('dblclick', rowSelector)(event('dblclick'), card);
+    handler('contextmenu', rowSelector)(event('contextmenu', { clientX: 4, clientY: 4 }), card);
+    const preventDefault = vi.fn(),
+      keydown = event('keydown', { key: 'ArrowDown', preventDefault });
+    handler('keydown', rowSelector)(keydown, card);
+    expect(state.select).not.toHaveBeenCalled();
+    expect(state.openReader).not.toHaveBeenCalled();
+    expect(state.setContextMenu).not.toHaveBeenCalled();
+    expect(preventDefault).not.toHaveBeenCalled();
+    // The same card in a workspace list still selects.
+    handler('click', rowSelector)(event('click'), row('B'));
+    expect(state.select).toHaveBeenCalledOnce();
+  });
 });

@@ -12,37 +12,94 @@ import { ProgressBar } from '@kerfjs/ui/progress-bar';
 import { Row } from '@kerfjs/ui/row';
 import { Spacer } from '@kerfjs/ui/spacer';
 import { StateBanner } from '@kerfjs/ui/state-banner';
+import { SunkenPanel } from '@kerfjs/ui/sunken-panel';
 import { Text } from '@kerfjs/ui/text';
 import { ToolbarButton, ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { CalendarDays, Ellipsis, Filter, FlagOff, MoveRight, Pencil, RotateCcw, Trash2 } from 'lucide';
 
-import type { MilestoneSignal, MilestoneSummary } from '../api';
-import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
-import { milestoneDate, milestoneHealth, milestoneProgressText, milestoneSignals } from '../milestone-display';
+import type { MilestoneSignal, MilestoneSummary, TicketRow as WireTicketRow } from '../api';
+import { MILESTONE_ACTIONS, MILESTONE_SIGNALS_TARGET } from '../interaction-attrs/milestones';
+import {
+  milestoneDate,
+  milestoneHealth,
+  milestoneProgressText,
+  milestoneSignals,
+  type SignalTicket,
+  signalTickets,
+} from '../milestone-display';
 import { inspectorToggle, type SidebarPanelParts } from './sidebar-panel';
+import { TicketRow, type TicketRowProps } from './ticket-row';
 
-function signalSection(title: string, signals: readonly MilestoneSignal[]) {
-  if (!signals.length) return undefined;
+/** The shared ticket cards for a signal section, when the inspected milestone's rows have loaded (HS2-TB9YAR). */
+export interface MilestoneInspectorCards {
+  rows?: Readonly<Record<string, WireTicketRow>>;
+  row: (ticket: WireTicketRow) => TicketRowProps;
+}
+
+function signalCard(entry: SignalTicket, cards: MilestoneInspectorCards | undefined) {
+  const { ticket, key, codes, detail, tone } = entry,
+    wire = cards?.rows?.[key];
+  if (wire)
+    // The shared ticket card the list, Columns and Workers show; the reasons ride its context line.
+    // Up Next and dragging belong to the ticket views, not the inspector.
+    return (
+      <TicketRow
+        {...cards.row(wire)}
+        qualifiedId={key}
+        presentation="column"
+        selected={false}
+        upNextEligible={false}
+        draggable={false}
+        orchestration={{ state: detail, stateTone: tone }}
+      />
+    );
+  // Before the rows load, or for a ticket its source could not read, the signal keeps its identity.
   return (
-    <List gap="xs" rootAttributes={{ 'data-key': title }}>
-      <ListHeader label={title} count={signals.length} countLabel={`${signals.length} ${title.toLowerCase()}`} />
-      {signals.map(({ ticket, code, detail }) => (
-        <ListItem
-          action={MILESTONE_ACTIONS.openTicket.value}
-          label={ticket.title}
-          description={detail}
-          density="compact"
-          multiline
-          rootAttributes={{
-            'data-key': `${ticket.connection_id}:${ticket.id}:${code}`,
-            'data-ticket-qualified-id': `${ticket.connection_id}:${ticket.id}`,
-            'data-ticket-connection-id': ticket.connection_id,
-            'data-ticket-id': ticket.id,
-            'data-milestone-ticket-slug': ticket.slug,
-            'data-milestone-ticket-title': ticket.title,
-          }}
-        />
-      ))}
+    <ListItem
+      action={MILESTONE_ACTIONS.openTicket.value}
+      label={ticket.title}
+      description={detail}
+      density="compact"
+      multiline
+      rootAttributes={{
+        'data-key': `${key}:${codes.join(',')}`,
+        'data-ticket-qualified-id': key,
+        'data-ticket-connection-id': ticket.connection_id,
+        'data-ticket-id': ticket.id,
+        'data-milestone-ticket-slug': ticket.slug,
+        'data-milestone-ticket-title': ticket.title,
+      }}
+    />
+  );
+}
+
+function signalSection(title: string, signals: readonly MilestoneSignal[], cards?: MilestoneInspectorCards) {
+  const entries = signalTickets(signals);
+  if (!entries.length) return undefined;
+  const countLabel = `${entries.length} ${title.toLowerCase()}`;
+  if (!cards?.rows)
+    return (
+      <List gap="xs" rootAttributes={{ 'data-key': title }}>
+        <ListHeader label={title} count={entries.length} countLabel={countLabel} />
+        {entries.map((entry) => signalCard(entry, cards))}
+      </List>
+    );
+  // The shared cards sit on a lowered panel under their header, as a ticket group's members do, so
+  // the surface-coloured cards read as cards on the inspector (HS2-TB9YAR).
+  // The panel keeps the inspector's 8px side inset, aligned with the framed counts above it.
+  return (
+    <List controlInsets="rl" rootAttributes={{ 'data-key': title }}>
+      <SunkenPanel>
+        <ListHeader label={title} count={entries.length} countLabel={countLabel} leadingEdge="summary-row" />
+        <List
+          gap="xs"
+          selectionMode="single"
+          ariaLabel={`${title} Tickets`}
+          rootAttributes={{ 'data-key': `${title}:cards`, ...MILESTONE_SIGNALS_TARGET.attrs }}
+        >
+          {entries.map((entry) => signalCard(entry, cards))}
+        </List>
+      </SunkenPanel>
     </List>
   );
 }
@@ -116,7 +173,10 @@ function commands(milestone: MilestoneSummary): PopupMenuEntry[] {
   ];
 }
 
-export function milestoneInspectorPanel(milestone?: MilestoneSummary): SidebarPanelParts {
+export function milestoneInspectorPanel(
+  milestone?: MilestoneSummary,
+  cards?: MilestoneInspectorCards,
+): SidebarPanelParts {
   const label = 'Milestone Inspector',
     toolbar = { label: 'Milestone Inspector Toolbar', dividerSides: '' as const },
     toggle = inspectorToggle(label);
@@ -211,9 +271,9 @@ export function milestoneInspectorPanel(milestone?: MilestoneSummary): SidebarPa
         )}
         {progress.unavailable.length > 0 && <StateBanner title="Some Ticket Sources Are Unavailable" tone="warning" />}
         {stats(progress)}
-        {signalSection('Blocked', blocked)}
-        {signalSection('At Risk', atRisk)}
-        {signalSection('Needs Answers', clarity)}
+        {signalSection('Blocked', blocked, cards)}
+        {signalSection('At Risk', atRisk, cards)}
+        {signalSection('Needs Answers', clarity, cards)}
       </List>
     ),
     footer: (

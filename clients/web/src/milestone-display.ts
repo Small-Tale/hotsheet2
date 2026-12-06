@@ -38,6 +38,46 @@ export function milestoneSignals(milestone: MilestoneSummary) {
   };
 }
 
+/** One inspector entry per ticket in a signal section, with every reason it carries (HS2-TB9YAR). */
+export interface SignalTicket {
+  ticket: MilestoneMember;
+  key: string;
+  codes: string[];
+  /** The reasons in roll-up order, joined for one line. */
+  detail: string;
+  tone: 'warning' | 'danger' | 'neutral';
+}
+
+const SIGNAL_TONES: Readonly<Record<string, SignalTicket['tone']>> = {
+  blocked: 'warning',
+  stale: 'warning',
+  low_confidence: 'warning',
+  red_gate: 'danger',
+  overdue: 'danger',
+};
+
+/**
+ * Group a section's signals by ticket in first-seen order, so a ticket with several reasons shows
+ * once (and the shared card keeps one key per ticket); the tone is the most severe reason's.
+ */
+export function signalTickets(signals: readonly MilestoneSignal[]): SignalTicket[] {
+  const byKey = new Map<string, SignalTicket>(),
+    rank = { neutral: 0, warning: 1, danger: 2 } as const;
+  for (const { ticket, code, detail } of signals) {
+    const key = `${ticket.connection_id}:${ticket.id}`,
+      tone = SIGNAL_TONES[code] ?? 'neutral',
+      entry = byKey.get(key);
+    if (!entry) {
+      byKey.set(key, { ticket, key, codes: [code], detail, tone });
+      continue;
+    }
+    entry.codes.push(code);
+    entry.detail = `${entry.detail} · ${detail}`;
+    if (rank[tone] > rank[entry.tone]) entry.tone = tone;
+  }
+  return [...byKey.values()];
+}
+
 export function uniqueSignalTickets(signals: readonly MilestoneSignal[]): number {
   return new Set(signals.map(({ ticket }) => `${ticket.connection_id}:${ticket.id}`)).size;
 }

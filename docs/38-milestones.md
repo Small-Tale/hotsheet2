@@ -512,7 +512,12 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   status counts, and **Blocked**, **At Risk**, and **Needs Answers** sections. Each signal opens its
   ticket by click or keyboard, by its source-qualified identity, in the linked ticket reader (pushed on
   a phone), whether or not the current ticket list has loaded it; closing the reader returns to the
-  inspected milestone (HS2-Q4BW16). The footer shows health and progress. **Show Tickets** and double-clicking the milestone
+  inspected milestone (HS2-Q4BW16). Each section shows its tickets as the shared ticket cards the
+  list and Columns use, on a lowered panel like a ticket group, one card per ticket with its reasons
+  on the card's context line (warning, or danger for a red gate or overdue); the cards come from the
+  milestone's member rows, reloaded with each roll-up refresh. Until they load, or for a ticket its
+  source cannot read, the section lists the ticket's title and reason. Inspector cards open the
+  reader and never select workspace tickets, offer Up Next or drag (HS2-TB9YAR). The footer shows health and progress. **Show Tickets** and double-clicking the milestone
   both open the ticket list with a `milestone:` filter. **Edit Milestone…** opens the editor with
   **Close Milestone…** at the start of its footer. Edit and close or reopen also appear in the row's
   context menu. The inspector's menu offers Delete, and a close with open members offers Move Open

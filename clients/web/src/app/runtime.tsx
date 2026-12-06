@@ -183,6 +183,7 @@ import { createHotSheetApp } from '../features/hot-sheet-app';
 import { createHotSheetShell, PENDING_PROJECT_TAB_PREFIX } from '../features/hot-sheet-shell';
 import { createInspectorSurface } from '../features/inspector-surface';
 import { createLinkedReaderSubjects } from '../features/linked-reader-subject';
+import { createMilestoneMemberRows } from '../features/milestone-member-rows';
 import { createMilestoneRegistry } from '../features/milestone-registry';
 import { createMilestoneSettings, milestoneSettingsKey } from '../features/milestone-settings';
 import { createMilestoneWorkspace } from '../features/milestone-workspace';
@@ -2507,6 +2508,19 @@ export async function startHotSheetWebClient() {
     activeMilestonesProject = current?.id;
     milestoneWorkspace.reset();
     if (current) void milestoneRegistry.refresh(current);
+  });
+  // The inspected milestone's member rows, for the inspector's shared ticket cards (HS2-TB9YAR). They
+  // reload with each registry summary refresh, which the change stream drives.
+  const milestoneMemberRows = createMilestoneMemberRows<Project>(async (target, milestoneId) => {
+    const page = await new Api(target.apiPath, '', { trackBusy: false }).checkoutTicketRowsPaged(target.id, {
+      milestone: milestoneId,
+      collection: 'all',
+    });
+    return page.items;
+  });
+  const disposeMilestoneMemberRows = effect(() => {
+    const current = viewMode.value === 'milestones' ? project() : undefined;
+    milestoneMemberRows.sync(current, current && milestoneWorkspace.selectedMilestone(current.id));
   });
   const advisoryClaimResource = createAdvisoryClaimResource(api);
   // Created on first advisory use, never at startup: a page whose random source fails must
@@ -7517,7 +7531,13 @@ export async function startHotSheetWebClient() {
       permissionCount(projectId) + clientNotifications.pending(projectId ?? selectedProjectId.value).length,
     workersLive: (projectId: string) =>
       workersLive(projectLiveSummary(sidebarLiveStates.forProject(projectId), liveClock.value)),
-    milestoneInspector: (projectId) => milestoneInspectorPanel(milestoneWorkspace.selectedMilestone(projectId)),
+    milestoneInspector: (projectId) => {
+      const milestone = milestoneWorkspace.selectedMilestone(projectId);
+      return milestoneInspectorPanel(milestone, {
+        rows: milestone && milestoneMemberRows.rowsFor(projectId, milestone.id),
+        row,
+      });
+    },
     orchestration: {
       available: (projectId: string) => orchestrationView.isOrchestrationProject(projectId),
       pageHeader: () => {
@@ -9291,6 +9311,7 @@ export async function startHotSheetWebClient() {
       disposeMilestones();
       disposeMilestoneSettings();
       disposeMilestoneActivation();
+      disposeMilestoneMemberRows();
       disposeTicketSchedule();
       disposeMilestoneSurface();
       disposeProjectTabFitReset();

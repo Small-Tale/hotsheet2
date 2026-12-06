@@ -2,6 +2,7 @@ import { batch, delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { viewportSafePointerPosition } from '../context-menu-position';
+import { insideMilestoneSignals } from '../interaction-attrs/milestones';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { insideOrchestrationView } from './orchestration-timeline-interactions';
 import {
@@ -12,6 +13,14 @@ import {
   HIDDEN_TICKET_SLUGS_ATTRIBUTE,
   type TicketSelectionIntent,
 } from './ticket-selection';
+
+/**
+ * Cards that are not this workspace's selectable tickets: the Orchestration view's plan cards and the
+ * milestone inspector's signal cards, which wire their own activation (HS2-TB9YAR).
+ */
+function outsideCollection(target: EventTarget | null): boolean {
+  return insideOrchestrationView(target) || insideMilestoneSignals(target);
+}
 
 /** The ticket a row context menu was opened for, and where. */
 export interface TicketCollectionMenu {
@@ -114,7 +123,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
     delegate(root, 'click', rowSelector, (event, target) => {
       if ((event.target as Element).closest('[data-action="toggle-row-up-next"]')) return;
       // HS2-J89JC7: Orchestration view cards are other projects' tickets; that view selects them.
-      if (insideOrchestrationView(target)) return;
+      if (outsideCollection(target)) return;
       const pointer = event as MouseEvent,
         row = target as HTMLElement;
       bindings.select(
@@ -129,7 +138,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
   lifetime.add(
     delegate(root, 'click', TICKET_SELECTION_ACTIONS.selectTicketColumn.selector, (event, target) => {
       event.stopImmediatePropagation();
-      if (insideOrchestrationView(target)) return;
+      if (outsideCollection(target)) return;
       const column = target.closest<HTMLElement>('[data-component="ticket-board-column"]');
       if (!column?.dataset.columnId) return;
       const { slugs, reachable } = collectionSelectAll(column);
@@ -138,7 +147,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
   );
   lifetime.add(
     delegate(root, 'dblclick', rowSelector, (event, target) => {
-      if (insideOrchestrationView(target)) return;
+      if (outsideCollection(target)) return;
       if ((event.target as Element).closest('button, input, textarea, select, a, [contenteditable="true"]')) return;
       const row = target as HTMLElement;
       bindings.openReader(slugOf(row), bindings.selectionOrder(row), row);
@@ -146,7 +155,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
   );
   lifetime.add(
     delegate(root, 'contextmenu', rowSelector, (event, target) => {
-      if (target.closest('[data-worker-view]') || insideOrchestrationView(target)) return;
+      if (target.closest('[data-worker-view]') || outsideCollection(target)) return;
       event.preventDefault();
       const pointer = event as MouseEvent,
         row = target as HTMLElement,
@@ -196,7 +205,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
   );
   lifetime.add(
     delegate(root, 'keydown', rowSelector, (event, target) => {
-      if (insideOrchestrationView(target)) return;
+      if (outsideCollection(target)) return;
       const keyboard = event as KeyboardEvent,
         row = target as HTMLElement,
         slug = slugOf(row);

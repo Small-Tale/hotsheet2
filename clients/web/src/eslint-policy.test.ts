@@ -426,6 +426,22 @@ describe('web ESLint policy', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('hs2_tb9yar_milestone_signal_cards renders inspector signal tickets with the shared TicketRow', () => {
+    // Reviewer correction (HS2-TB9YAR): milestone signal sections reuse the production ticket card,
+    // never a milestone-only ticket visualization. The only other rendering is the identity fallback
+    // shown before the member rows load (a ListItem wired to the open action).
+    const source = readFileSync(new URL('components/milestone-inspector.tsx', import.meta.url), 'utf8').replace(
+      /^\s*(?:\/\/|\*).*$/gm,
+      '',
+    );
+    const card = /function signalCard\([\s\S]*?\n}\n/.exec(source)?.[0] ?? '';
+    expect(card, 'signalCard').not.toBe('');
+    expect(card).toMatch(/<TicketRow\b/);
+    expect(card).toMatch(/presentation="column"/);
+    expect(card.match(/<[A-Z][A-Za-z]*\b/g)?.sort()).toEqual(['<ListItem', '<TicketRow']);
+    expect(source).toMatch(/import \{ TicketRow, type TicketRowProps \} from '\.\/ticket-row';/);
+    expect(source).not.toMatch(/class="milestone-[^"]*(?:card|ticket)/);
+  });
   it('HS2-GXJTSE insets every shell banner like ShellBanner: 8px around and between', () => {
     // The shell's banner slot (hot-sheet-shell.tsx `banner={…}`) stacks banners 8px from its sides,
     // top, and bottom and 8px apart: each banner takes only the Kerf List's top control inset, and the

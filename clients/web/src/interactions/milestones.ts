@@ -5,9 +5,25 @@ import type { MilestoneMember } from '../api';
 import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
 import { revealContextPopupMenu, viewportSafePointerPosition } from '../context-menu-position';
 import type { createMilestoneWorkspace, MilestoneDialogKind } from '../features/milestone-workspace';
-import { MILESTONE_ACTIONS, MILESTONE_DIALOG_TARGET } from '../interaction-attrs/milestones';
+import { insideMilestoneSignals, MILESTONE_ACTIONS, MILESTONE_DIALOG_TARGET } from '../interaction-attrs/milestones';
+import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 
 type MilestoneWorkspace = ReturnType<typeof createMilestoneWorkspace>;
+
+/**
+ * The member a milestone inspector card stands for, from the shared card's own identity
+ * (`connection_id:id` and slug); its accessible name is `<slug>: <title>`.
+ */
+export function signalCardMember(card: HTMLElement): MilestoneMember | undefined {
+  if (!insideMilestoneSignals(card)) return undefined;
+  const qualified = card.dataset.ticketQualifiedId,
+    slug = card.dataset.ticketSlug,
+    split = qualified?.lastIndexOf(':') ?? -1;
+  if (!qualified || !slug || split <= 0) return undefined;
+  const label = card.getAttribute('aria-label') ?? '',
+    title = label.startsWith(`${slug}: `) ? label.slice(slug.length + 2) : slug;
+  return { connection_id: qualified.slice(0, split), id: qualified.slice(split + 1), slug, title };
+}
 
 export function wireMilestones(
   root: HTMLElement,
@@ -63,6 +79,19 @@ export function wireMilestones(
           },
           target,
         );
+    }),
+    // The inspector's shared ticket cards open the linked reader by click, Enter or Space (HS2-TB9YAR).
+    delegate<HTMLElement>(root, 'click', TICKET_SELECTION_ACTIONS.selectTicketRow.selector, (_event, target) => {
+      const member = signalCardMember(target);
+      if (member) bindings.openTicket(member, target);
+    }),
+    delegate<HTMLElement>(root, 'keydown', TICKET_SELECTION_ACTIONS.selectTicketRow.selector, (event, target) => {
+      const key = (event as KeyboardEvent).key;
+      if (key !== 'Enter' && key !== ' ') return;
+      const member = signalCardMember(target);
+      if (!member) return;
+      event.preventDefault();
+      bindings.openTicket(member, target);
     }),
     delegate<HTMLElement>(root, 'click', MILESTONE_ACTIONS.toggleClosed.selector, () => {
       workspace.closedExpanded.value = !workspace.closedExpanded.peek();

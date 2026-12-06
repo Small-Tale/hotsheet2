@@ -1902,7 +1902,9 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
   `milestone settings --project <checkout>` uses the same operations for the local viewer.
 - Milestones workspace (HS2-NSVKGE): `clients/web/src/features/milestone-registry.ts` refreshes
   checkout-scoped roll-ups, `features/milestone-workspace.ts` owns selection and management writes,
-  and `components/milestone-{list,inspector,dialog}.tsx` render the shipped Workbench. The
+  `features/milestone-member-rows.ts` loads the inspected milestone's rows for the inspector's
+  shared ticket cards (HS2-TB9YAR), and `components/milestone-{list,inspector,dialog}.tsx` render
+  the shipped Workbench. The
   change stream refreshes registry and member changes. `tests/milestones.spec.ts` exercises the
   workspace with a private Git store and real server.
 - Branch association (HS2-6E0H3X): `crates/hotsheet-ticketing/src/milestone_git.rs` reads local

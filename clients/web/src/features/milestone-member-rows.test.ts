@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+
+import type { MilestoneSummary, TicketRow } from '../api';
+import { createMilestoneMemberRows, milestoneMemberKey } from './milestone-member-rows';
+
+const summary = (id: string) => ({ id }) as MilestoneSummary;
+const row = (id: string, title = id) => ({ connection_id: 'git', id, qualified_id: `git:${id}`, title }) as TicketRow;
+
+function deferred() {
+  let resolve!: (rows: readonly TicketRow[]) => void, reject!: (error: unknown) => void;
+  const promise = new Promise<readonly TicketRow[]>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+function harness() {
+  const calls: { projectId: string; milestoneId: string; answer: ReturnType<typeof deferred> }[] = [];
+  const rows = createMilestoneMemberRows<{ id: string }>((project, milestoneId) => {
+    const answer = deferred();
+    calls.push({ projectId: project.id, milestoneId, answer });
+    return answer.promise;
+  });
+  return { rows, calls };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('milestone member rows (HS2-TB9YAR)', () => {
+  it('keys rows by connection and id', () => {
+    expect(milestoneMemberKey({ connection_id: 'github:1', id: '42' })).toBe('github:1:42');
+  });
+
+  it('loads once per summary and exposes rows only for the inspected milestone', async () => {
+    const { rows, calls } = harness(),
+      first = summary('m1');
+    rows.sync({ id: 'p1' }, first);
+    rows.sync({ id: 'p1' }, first);
+    expect(calls).toHaveLength(1);
+    expect(rows.rowsFor('p1', 'm1')).toBeUndefined();
+    calls[0].answer.resolve([row('a'), row('b')]);
+    await settle();
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:a', 'git:b']);
+    expect(rows.rowsFor('p1', 'm2')).toBeUndefined();
+    expect(rows.rowsFor('p2', 'm1')).toBeUndefined();
+  });
+
+  it('reloads on a refreshed summary, keeping the shown rows until the answer arrives', async () => {
+    const { rows, calls } = harness();
+    rows.sync({ id: 'p1' }, summary('m1'));
+    calls[0].answer.resolve([row('a', 'Old')]);
+    await settle();
+    rows.sync({ id: 'p1' }, summary('m1'));
+    expect(calls).toHaveLength(2);
+    expect(rows.rowsFor('p1', 'm1')?.['git:a'].title).toBe('Old');
+    calls[1].answer.resolve([row('a', 'New')]);
+    await settle();
+    expect(rows.rowsFor('p1', 'm1')?.['git:a'].title).toBe('New');
+  });
+
+  it('drops a superseded answer, out of order', async () => {
+    const { rows, calls } = harness();
+    rows.sync({ id: 'p1' }, summary('m1'));
+    rows.sync({ id: 'p1' }, summary('m2'));
+    calls[1].answer.resolve([row('two')]);
+    calls[0].answer.resolve([row('one')]);
+    await settle();
+    expect(rows.rowsFor('p1', 'm1')).toBeUndefined();
+    expect(Object.keys(rows.rowsFor('p1', 'm2') ?? {})).toEqual(['git:two']);
+  });
+
+  it('clears rows when switching milestones and when nothing is inspected', async () => {
+    const { rows, calls } = harness();
+    rows.sync({ id: 'p1' }, summary('m1'));
+    calls[0].answer.resolve([row('a')]);
+    await settle();
+    rows.sync({ id: 'p1' }, summary('m2'));
+    expect(rows.state.value).toBeUndefined();
+    rows.reset();
+    calls[1].answer.resolve([row('b')]);
+    await settle();
+    expect(rows.state.value).toBeUndefined();
+    // Re-inspecting the same summary object after a reset loads again (empty-then-refill).
+    const again = summary('m1');
+    rows.sync({ id: 'p1' }, again);
+    calls[2].answer.resolve([row('c')]);
+    await settle();
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:c']);
+  });
+
+  it('keeps shown rows on a failed refresh and reports empty rows on a failed first read', async () => {
+    const { rows, calls } = harness();
+    rows.sync({ id: 'p1' }, summary('m1'));
+    calls[0].answer.resolve([row('a')]);
+    await settle();
+    rows.sync({ id: 'p1' }, summary('m1'));
+    calls[1].answer.reject(new Error('offline'));
+    await settle();
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:a']);
+    rows.sync({ id: 'p1' }, summary('m3'));
+    calls[2].answer.reject(new Error('offline'));
+    await settle();
+    expect(rows.rowsFor('p1', 'm3')).toEqual({});
+  });
+});

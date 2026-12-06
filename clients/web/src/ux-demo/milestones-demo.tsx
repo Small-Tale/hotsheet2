@@ -3,12 +3,19 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { List } from '@kerfjs/ui/list';
 import { signal } from 'kerfjs';
 
-import type { MilestoneDraft, MilestoneListing, MilestoneMember, MilestoneSummary } from '../api';
+import type {
+  MilestoneDraft,
+  MilestoneListing,
+  MilestoneMember,
+  MilestoneSummary,
+  TicketRow as WireTicketRow,
+} from '../api';
 import { assessCompatibility } from '../compatibility';
 import { MilestoneDialog } from '../components/milestone-dialog';
 import { milestoneInspectorPanel } from '../components/milestone-inspector';
 import { MilestoneList } from '../components/milestone-list';
 import { SidebarPane } from '../components/sidebar-panel';
+import type { TicketRowProps } from '../components/ticket-row';
 import { createMilestoneWorkspace } from '../features/milestone-workspace';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { wireMilestones } from '../interactions/milestones';
@@ -206,15 +213,47 @@ function MilestoneWorkspaceDemo() {
   );
 }
 
+/** The inspector's member rows, as the ticket list endpoint returns them (HS2-TB9YAR). */
+const memberRows: Record<string, WireTicketRow> = {
+  [`${installer.connection_id}:${installer.id}`]: {
+    connection_id: installer.connection_id,
+    id: installer.id,
+    native_id: installer.id,
+    qualified_id: `${installer.connection_id}:${installer.id}`,
+    slug: installer.slug,
+    title: installer.title,
+    status: 'started',
+    priority: 'high',
+    category: 'task',
+    tags: ['release'],
+  } as WireTicketRow,
+};
+
+/** The production row mapping reduced to what the demo's fixture carries. */
+const demoRow = (ticket: WireTicketRow): TicketRowProps => ({
+  slug: ticket.slug,
+  title: ticket.title,
+  status: ticket.status as TicketRowProps['status'],
+  priority: ticket.priority as TicketRowProps['priority'],
+  category: ticket.category ?? 'issue',
+  tags: ticket.tags,
+});
+
 function MilestoneInspectorDemo() {
+  const inspected = listing.value.milestones[0];
   return (
-    <CatalogExample label="Milestone Inspector" viewport={{ width: 'full' }}>
-      <List gap="m">
-        <SidebarPane side="right" parts={milestoneInspectorPanel(listing.value.milestones[0])} />
-        <MilestoneDialog state={workspace.dialog.value} milestones={listing.value.milestones} />
-        <DemoEvent>{event.value}</DemoEvent>
-      </List>
-    </CatalogExample>
+    <>
+      <CatalogExample label="Milestone Inspector" viewport={{ width: 'full' }}>
+        <List gap="m">
+          <SidebarPane side="right" parts={milestoneInspectorPanel(inspected, { rows: memberRows, row: demoRow })} />
+          <MilestoneDialog state={workspace.dialog.value} milestones={listing.value.milestones} />
+          <DemoEvent>{event.value}</DemoEvent>
+        </List>
+      </CatalogExample>
+      <CatalogExample label="Member Rows Loading" viewport={{ width: 'full' }}>
+        <SidebarPane side="right" parts={milestoneInspectorPanel(inspected, { row: demoRow })} />
+      </CatalogExample>
+    </>
   );
 }
 

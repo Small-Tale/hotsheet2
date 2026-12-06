@@ -374,7 +374,9 @@ test('opens tickets activated in the milestone inspector (HS2-Q4BW16)', async ({
     await page.getByRole('button', { name: 'Milestones', exact: true }).click();
     const card = page.locator(`[data-milestone-id="${milestone.id}"]`);
     await card.click();
-    const row = (ticket: FullTicket) => page.locator(`[data-milestone-ticket-slug="${ticket.slug}"]`);
+    // Signals render as the shared ticket cards once the member rows load (HS2-TB9YAR).
+    const row = (ticket: FullTicket) =>
+      page.locator(`[data-milestone-signals="true"] [data-ticket-slug="${ticket.slug}"]`);
     // Wide: the linked reader is a dialog. Phone: it is pushed onto the compact navigation stack (HS2-AZTESX).
     const dialogReader = page.locator('dialog[data-reader-active="true"]');
     const phoneView = page.locator(
@@ -474,6 +476,95 @@ test('re-selecting the current project tab from Milestones returns to its ticket
     // Re-selecting the tab on the ticket view itself stays put.
     await tab.click();
     await expect(board).toBeVisible();
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('shows inspector signal tickets as the shared ticket cards and opens them (HS2-TB9YAR)', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  try {
+    const { milestone } = await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', {
+      title: 'Card Release',
+    });
+    const blocker = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', { title: 'Sign the installer' });
+    const blocked = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Publish the release notes with a long title that has to wrap inside the narrow inspector card',
+      details: 'Synthetic card member.',
+      milestone: milestone.id,
+      priority: 'high',
+      tags: ['release'],
+      blocked_by: [blocker.id],
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectProject(page, browserName, server);
+    await page.getByRole('button', { name: 'Milestones', exact: true }).click();
+    const milestoneCard = page.locator(`[data-milestone-id="${milestone.id}"]`);
+    await milestoneCard.click();
+    const signals = page.getByRole('listbox', { name: 'Blocked Tickets' });
+    const card = signals.getByRole('option', { name: `${blocked.slug}: ${blocked.title}` });
+    const dialogReader = page.locator('dialog[data-reader-active="true"]');
+    const phoneReader = page.locator(
+      '#app-compact-navigation [data-nav-key^="reader:"][data-nav-active="true"]:not([data-nav-exiting]):not([data-nav-chrome-copy])',
+    );
+    const close = async (phone: boolean) => {
+      if (phone) {
+        await page.locator('#app-compact-navigation [data-nav-back]').first().click();
+        await expect(phoneReader).toHaveCount(0);
+      } else {
+        await dialogReader.getByRole('button', { name: 'Close Ticket Reader' }).click();
+        await expect(dialogReader).toHaveCount(0);
+      }
+    };
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width, height] of [
+        ['1440', 1440, 900],
+        ['1100', 1100, 800],
+        ['390', 390, 844],
+        ['1440-after-390', 1440, 900],
+      ] as const) {
+        await test.step(`${scheme} ${label}`, async () => {
+          await page.setViewportSize({ width, height });
+          const phone = width < 600;
+          if (phone && !(await card.isVisible())) await milestoneCard.click();
+          // The shared card: its identity, the source's status and priority, and the signal's reason.
+          await expect(card).toBeVisible();
+          // Let the shell finish its responsive transition (the rail slides back in) before the capture.
+          if (!phone) await expect.poll(async () => (await page.locator('#app-left-rail').boundingBox())?.x).toBe(0);
+          await expect(async () => {
+            const before = await card.boundingBox();
+            await page.waitForTimeout(150);
+            expect(await card.boundingBox()).toEqual(before);
+          }).toPass();
+          await expect(card.locator('[data-orchestration-part="state"]')).toHaveText('Waiting on 1 unfinished ticket');
+          await expect(card).toHaveAttribute('data-status', 'not_started');
+          await expect(card).toContainText(blocked.slug);
+          await expect(signals.locator('[data-component="ticket-list-row-container"]')).toHaveCount(1);
+          // No Up Next star in the inspector; the ticket views own it.
+          await expect(card.locator('[data-action="toggle-row-up-next"]')).toHaveCount(0);
+          await page.screenshot({ path: testInfo.outputPath(`milestone-inspector-cards-${label}-${scheme}.png`) });
+          // Click opens the linked reader without selecting a workspace ticket.
+          await card.click();
+          const reader = phone ? phoneReader : dialogReader;
+          await expect(reader).toBeVisible();
+          await expect(reader.getByText(blocked.title).first()).toBeVisible();
+          await close(phone);
+          await expect(card).toHaveAttribute('aria-selected', 'false');
+          // Enter opens it again from the keyboard.
+          await card.focus();
+          await page.keyboard.press('Enter');
+          await expect(reader).toBeVisible();
+          await close(phone);
+          await expect(page.getByRole('heading', { name: milestone.title, exact: true })).toBeVisible();
+        });
+      }
+    }
   } finally {
     await server.stop(page);
   }

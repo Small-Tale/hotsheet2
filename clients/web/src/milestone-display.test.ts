@@ -5,6 +5,7 @@ import {
   milestoneMemberLink,
   milestoneProgressText,
   milestoneSignals,
+  signalTickets,
   splitMilestones,
   uniqueSignalTickets,
 } from './milestone-display';
@@ -78,5 +79,27 @@ describe('milestoneMemberLink (HS2-Q4BW16)', () => {
     expect(
       milestoneMemberLink(project, { connection_id: 'github-1', id: '42', slug: 'HS-1', title: 'Other' }).qualifiedId,
     ).toBe('github-1:42');
+  });
+
+  it('groups a section’s signals by ticket, joining reasons and keeping the most severe tone (HS2-TB9YAR)', () => {
+    const ticket = { id: 'ticket', connection_id: 'store-a', slug: 'SYN-1', title: 'Release notes' };
+    const flag = (code: string, connection = ticket.connection_id): MilestoneSignal => ({
+      code,
+      detail: `${code} reason`,
+      ticket: { ...ticket, connection_id: connection },
+    });
+    expect(signalTickets([])).toEqual([]);
+    const grouped = signalTickets([flag('stale'), flag('overdue'), flag('low_confidence'), flag('stale', 'store-b')]);
+    expect(grouped.map(({ key, codes, detail, tone }) => ({ key, codes, detail, tone }))).toEqual([
+      {
+        key: 'store-a:ticket',
+        codes: ['stale', 'overdue', 'low_confidence'],
+        detail: 'stale reason · overdue reason · low_confidence reason',
+        tone: 'danger',
+      },
+      { key: 'store-b:ticket', codes: ['stale'], detail: 'stale reason', tone: 'warning' },
+    ]);
+    expect(signalTickets([flag('feedback_needed')])[0].tone).toBe('neutral');
+    expect(signalTickets([flag('blocked')])[0].tone).toBe('warning');
   });
 });
