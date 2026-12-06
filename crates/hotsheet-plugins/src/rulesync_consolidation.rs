@@ -2,12 +2,13 @@
 
 use std::path::Path;
 
-use hotsheet_model::{Priority, Status, Timestamp, Ulid};
+use hotsheet_model::{Priority, Status, Ticket, Timestamp, Ulid};
 use hotsheet_ticketing::{
-    FsStore, MutationContext, NewTicket, ProviderDraft, ProviderError, TicketProvider, TicketQuery,
-    ops,
+    ApiTicket, FsStore, MutationContext, NewTicket, ProviderDraft, ProviderError, TicketProvider,
+    TicketQuery, ops,
 };
 use sha2::{Digest, Sha256};
+use time::OffsetDateTime;
 
 /// A project identifier, not its machine-local path, appears in ticket tags.
 pub const TITLE: &str = "Consolidate Rulesync project guidance";
@@ -28,15 +29,15 @@ fn revision_path(project: &Path, home: &Path) -> std::path::PathBuf {
         .join(format!("{}.sha256", tags(project)[1]))
 }
 
+/// The project files whose content decides whether guidance needs a review.
+const FINGERPRINTED: [(&str, &str); 2] = [("agents", "AGENTS.md"), ("lock", "rulesync.lock")];
+
 fn content_fingerprint(project: &Path) -> std::io::Result<Option<String>> {
     let mut digest = Sha256::new();
     let mut present = false;
-    for (label, path) in [
-        ("agents", project.join("AGENTS.md")),
-        ("lock", project.join("rulesync.lock")),
-    ] {
+    for (label, file) in FINGERPRINTED {
         digest.update(label.as_bytes());
-        match std::fs::read(path) {
+        match std::fs::read(project.join(file)) {
             Ok(bytes) => {
                 present = true;
                 digest.update([1]);
@@ -76,24 +77,132 @@ pub fn mark_reviewed(project: &Path, home: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// What a review request resolved to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewOutcome {
+    /// An open review task, reused or newly created, covers the current guidance.
+    Queued(String),
+    /// A completed review already covers the committed guidance: the change is that
+    /// review's own regeneration (HS2-2QG2DR), so no new task is created.
+    Covered,
+}
+
+/// When the fingerprinted guidance last settled in Git: the committer time of the latest
+/// commit touching it. `None` while any of it is uncommitted or untracked, when no commit
+/// touches it, or outside a Git checkout, so only shared, committed history counts.
+fn guidance_committed_at(project: &Path) -> Option<OffsetDateTime> {
+    let files = FINGERPRINTED.map(|(_, file)| file);
+    let status = hotsheet_ticketing::git::command_in(project)
+        .args(["status", "--porcelain", "--untracked-files=all", "--"])
+        .args(files)
+        .output()
+        .ok()?;
+    if !status.status.success() || !status.stdout.is_empty() {
+        return None;
+    }
+    let log = hotsheet_ticketing::git::command_in(project)
+        .args(["log", "-1", "--format=%ct", "--"])
+        .args(files)
+        .output()
+        .ok()?;
+    if !log.status.success() {
+        return None;
+    }
+    let seconds = String::from_utf8_lossy(&log.stdout).trim().parse().ok()?;
+    OffsetDateTime::from_unix_timestamp(seconds).ok()
+}
+
+/// The parts of an existing review task that decide what a new request resolves to.
+struct ReviewRow<'a> {
+    slug: &'a str,
+    status: Status,
+    closed: bool,
+    finished: [Option<&'a str>; 3],
+}
+
+impl<'a> ReviewRow<'a> {
+    fn git(ticket: &'a Ticket) -> Self {
+        Self {
+            slug: &ticket.slug,
+            status: ticket.status,
+            closed: ticket.close_reason.is_some(),
+            finished: [&ticket.completed_at, &ticket.verified_at, &ticket.closed_at]
+                .map(|at| at.as_ref().map(Timestamp::as_str)),
+        }
+    }
+
+    fn provider(ticket: &'a ApiTicket) -> Self {
+        Self {
+            slug: &ticket.slug,
+            status: ticket.status,
+            closed: ticket.close_reason.is_some(),
+            finished: [&ticket.completed_at, &ticket.verified_at, &ticket.closed_at]
+                .map(Option::as_deref),
+        }
+    }
+
+    /// The same unclosed-work rule as an `open_only` query.
+    fn open(&self) -> bool {
+        !self.closed
+            && !matches!(
+                self.status,
+                Status::Completed
+                    | Status::Verified
+                    | Status::Deleted
+                    | Status::Archive
+                    | Status::Moved
+            )
+    }
+
+    /// When a completed or verified review finished; other outcomes never cover a change.
+    fn finished_at(&self) -> Option<OffsetDateTime> {
+        if !matches!(self.status, Status::Completed | Status::Verified) {
+            return None;
+        }
+        self.finished
+            .iter()
+            .flatten()
+            .find_map(|at| Timestamp::new(*at).instant())
+    }
+}
+
+/// Reuse an open review, or report that a completed review covers guidance committed no
+/// later than its completion. Anything committed afterwards, or not committed at all, is a
+/// genuine change needing a new review (HS2-2QG2DR).
+fn resolve_existing(reviews: &[ReviewRow<'_>], project: &Path) -> Option<ReviewOutcome> {
+    if let Some(open) = reviews.iter().find(|row| row.open()) {
+        return Some(ReviewOutcome::Queued(open.slug.to_owned()));
+    }
+    let finished: Vec<OffsetDateTime> = reviews.iter().filter_map(ReviewRow::finished_at).collect();
+    if finished.is_empty() {
+        return None;
+    }
+    guidance_committed_at(project)
+        .is_some_and(|settled| finished.iter().any(|done| settled <= *done))
+        .then_some(ReviewOutcome::Covered)
+}
+
 /// Reuse an open review task for this project; a later change after completion creates
-/// a new task. This only writes to the supplied, already selected Git ticket store.
+/// a new task unless it is the completed review's own committed regeneration
+/// (HS2-2QG2DR). This only writes to the supplied, already selected Git ticket store.
 pub fn ensure_ticket(
     store: &FsStore,
     project: &Path,
-) -> Result<String, hotsheet_ticketing::StoreError> {
+) -> Result<ReviewOutcome, hotsheet_ticketing::StoreError> {
     store.with_ticket_transaction(|| {
         let tags = tags(project);
         let existing = ops::query(
             store,
             &TicketQuery {
                 tags: tags.clone(),
-                open_only: true,
                 ..TicketQuery::default()
             },
         )?;
-        if let Some(ticket) = existing.first() {
-            return Ok(ticket.slug.clone());
+        if let Some(outcome) = resolve_existing(
+            &existing.iter().map(ReviewRow::git).collect::<Vec<_>>(),
+            project,
+        ) {
+            return Ok(outcome);
         }
         let prefix = store.metadata()?.ticket_prefix;
         let ticket = ops::create(
@@ -115,7 +224,7 @@ pub fn ensure_ticket(
                 milestone: None,
             },
         )?;
-        Ok(ticket.slug)
+        Ok(ReviewOutcome::Queued(ticket.slug))
     })
 }
 
@@ -123,15 +232,17 @@ pub fn ensure_ticket(
 pub fn ensure_provider_ticket(
     provider: &dyn TicketProvider,
     project: &Path,
-) -> Result<String, ProviderError> {
+) -> Result<ReviewOutcome, ProviderError> {
     let tags = tags(project);
     let existing = provider.query(&TicketQuery {
         tags: tags.clone(),
-        open_only: true,
         ..TicketQuery::default()
     })?;
-    if let Some(ticket) = existing.first() {
-        return Ok(ticket.slug.clone());
+    if let Some(outcome) = resolve_existing(
+        &existing.iter().map(ReviewRow::provider).collect::<Vec<_>>(),
+        project,
+    ) {
+        return Ok(outcome);
     }
     let ticket = provider.create(
         MutationContext {
@@ -154,7 +265,7 @@ pub fn ensure_provider_ticket(
             milestone: None,
         },
     )?;
-    Ok(ticket.slug)
+    Ok(ReviewOutcome::Queued(ticket.slug))
 }
 
 #[cfg(test)]
@@ -172,7 +283,7 @@ mod tests {
         let mut ticket = ops::query(&store, &TicketQuery::default())
             .unwrap()
             .into_iter()
-            .find(|ticket| ticket.slug == first)
+            .find(|ticket| ReviewOutcome::Queued(ticket.slug.clone()) == first)
             .unwrap();
         assert_eq!(ticket.status, Status::NotStarted);
         assert!(ticket.up_next);
@@ -250,5 +361,158 @@ mod tests {
         assert!(!needs_review(project.path(), home.path()).unwrap());
         std::fs::write(project.path().join("AGENTS.md"), "second").unwrap();
         assert!(needs_review(project.path(), home.path()).unwrap());
+    }
+
+    const T0: i64 = 1_800_000_000;
+
+    fn git(dir: &Path, args: &[&str], at: i64) {
+        let date = format!("@{at} +0000");
+        let output = hotsheet_ticketing::git::command_in(dir)
+            .args(args)
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    fn commit(dir: &Path, files: &[(&str, &str)], at: i64) {
+        for (file, text) in files {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+            git(dir, &["add", "--", file], at);
+        }
+        git(dir, &["commit", "-q", "-m", "guidance"], at);
+    }
+
+    fn complete(store: &Path, slug: &str, at: i64) {
+        let store = FsStore::open(store).unwrap();
+        let mut ticket = ops::query(&store, &TicketQuery::default())
+            .unwrap()
+            .into_iter()
+            .find(|ticket| ticket.slug == slug)
+            .unwrap();
+        ticket.status = Status::Completed;
+        ticket.up_next = false;
+        ticket.completed_at = Some(Timestamp::from_datetime(
+            OffsetDateTime::from_unix_timestamp(at).unwrap(),
+        ));
+        store.write_ticket_committing(&ticket).unwrap();
+    }
+
+    /// One guidance read, as the CLI and server callers run it.
+    fn read(store: &FsStore, project: &Path, home: &Path) -> Option<ReviewOutcome> {
+        if !needs_review(project, home).unwrap() {
+            return None;
+        }
+        let outcome = ensure_ticket(store, project).unwrap();
+        mark_reviewed(project, home).unwrap();
+        assert!(!needs_review(project, home).unwrap());
+        Some(outcome)
+    }
+
+    fn review_count(store: &FsStore) -> usize {
+        store.list_tickets().unwrap().len()
+    }
+
+    #[test]
+    fn hs2_2qg2dr_review_regeneration_never_queues_another_review() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        let (home, second_home) = (root.path().join("home"), root.path().join("home-2"));
+        let source = root.path().join("store");
+        std::fs::create_dir_all(&project).unwrap();
+        let store = FsStore::init(&source, &StoreMetadata::new("TEST")).unwrap();
+        git(&project, &["init", "-q"], T0);
+
+        // A Rulesync change queues the review.
+        commit(&project, &[("AGENTS.md", "generated v1\n")], T0);
+        let Some(ReviewOutcome::Queued(first)) = read(&store, &project, &home) else {
+            panic!("the first change queues a review");
+        };
+        assert_eq!(read(&store, &project, &home), None);
+
+        // The review edits the local rule and regenerates; no guidance read happens
+        // before it is completed, as in the observed incident.
+        commit(
+            &project,
+            &[
+                (".rulesync/rules/project-local.md", "consolidated\n"),
+                ("AGENTS.md", "generated v2\n"),
+            ],
+            T0 + 100,
+        );
+        complete(&source, &first, T0 + 200);
+        assert!(needs_review(&project, &home).unwrap());
+        assert_eq!(read(&store, &project, &home), Some(ReviewOutcome::Covered));
+        assert_eq!(read(&store, &project, &home), None);
+        assert_eq!(review_count(&store), 1);
+
+        // A second home (another machine user, or a reset home) has no stored digest, but
+        // the completed review in the shared source covers the committed history.
+        assert_eq!(
+            read(&store, &project, &second_home),
+            Some(ReviewOutcome::Covered)
+        );
+        assert_eq!(review_count(&store), 1);
+
+        // A genuine later change, committed after completion, queues a new review.
+        commit(&project, &[("rulesync.lock", "lock v2\n")], T0 + 300);
+        let Some(ReviewOutcome::Queued(second)) = read(&store, &project, &home) else {
+            panic!("a later Rulesync update queues a review");
+        };
+        assert_ne!(second, first);
+        assert_eq!(
+            read(&store, &project, &second_home),
+            Some(ReviewOutcome::Queued(second.clone())),
+            "the second home reuses the open review"
+        );
+        assert_eq!(review_count(&store), 2);
+
+        // An uncommitted hand edit after completion is never attributed to the review.
+        complete(&source, &second, T0 + 400);
+        std::fs::write(project.join("AGENTS.md"), "hand edit\n").unwrap();
+        let Some(ReviewOutcome::Queued(third)) = read(&store, &project, &home) else {
+            panic!("an uncommitted change queues a review");
+        };
+        assert_ne!(third, second);
+        assert_eq!(review_count(&store), 3);
+    }
+
+    #[test]
+    fn hs2_2qg2dr_provider_source_skips_completed_review_output() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        let home = root.path().join("home");
+        let source = root.path().join("store");
+        std::fs::create_dir_all(&project).unwrap();
+        let provider = GitProvider::new(
+            "linked-git",
+            FsStore::init(&source, &StoreMetadata::new("TEST")).unwrap(),
+        );
+        git(&project, &["init", "-q"], T0);
+        commit(&project, &[("AGENTS.md", "generated v1\n")], T0);
+        let ReviewOutcome::Queued(first) = ensure_provider_ticket(&provider, &project).unwrap()
+        else {
+            panic!("the first change queues a review");
+        };
+        mark_reviewed(&project, &home).unwrap();
+        commit(&project, &[("AGENTS.md", "generated v2\n")], T0 + 100);
+        // Not yet completed: the open review is reused.
+        assert_eq!(
+            ensure_provider_ticket(&provider, &project).unwrap(),
+            ReviewOutcome::Queued(first.clone())
+        );
+        complete(&source, &first, T0 + 200);
+        assert_eq!(
+            ensure_provider_ticket(&provider, &project).unwrap(),
+            ReviewOutcome::Covered
+        );
+        commit(&project, &[("rulesync.lock", "lock v2\n")], T0 + 300);
+        assert!(matches!(
+            ensure_provider_ticket(&provider, &project).unwrap(),
+            ReviewOutcome::Queued(slug) if slug != first
+        ));
     }
 }

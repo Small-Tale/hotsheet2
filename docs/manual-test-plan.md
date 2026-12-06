@@ -1127,7 +1127,9 @@ Confirm one Up Next consolidation ticket appears after the switch, repeated swit
 and applies reuse it while open, and a later change after completion creates a new
 task. Update `AGENTS.md` or `rulesync.lock` directly, run the standalone Rulesync
 status check, and confirm it queues the same review flow. Confirm the task never
-copies project prose into its body.
+copies project prose into its body. Commit the review's regenerated `AGENTS.md`,
+complete the review, run the status check, and confirm no new task appears
+(HS2-2QG2DR); then commit a `rulesync.lock` change and confirm a new task appears.
 Repeat with no linked ticket source: Project guidance should show a pending-review
 notice at wide and phone widths with the Ticket sources action and headless retry
 command. Link a writable default source and confirm the ticket appears immediately

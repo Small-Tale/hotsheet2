@@ -40,7 +40,7 @@ fn queue_consolidation(store: &Path, project: &Path, announce: bool) -> Result<(
             .and_then(|id| checkout.source(id))
             .or_else(|| (checkout.sources.len() == 1).then(|| &checkout.sources[0]))
     });
-    let slug = if let (Some(checkout), Some(source)) = (&checkout, selected) {
+    let outcome = if let (Some(checkout), Some(source)) = (&checkout, selected) {
         if source.provider == "git" {
             let source_store = checkout.verified_git_source(&source.connection_id)?;
             Some(hotsheet_plugins::rulesync_consolidation::ensure_ticket(
@@ -67,12 +67,15 @@ fn queue_consolidation(store: &Path, project: &Path, announce: bool) -> Result<(
     } else {
         None
     };
-    if let Some(slug) = slug {
+    if let Some(outcome) = outcome {
         hotsheet_plugins::rulesync_consolidation::mark_reviewed(
             &project,
             &hotsheet_plugins::hotsheet_home(),
         )?;
-        if announce {
+        // A completed review's own regeneration needs no new task (HS2-2QG2DR).
+        if let (true, hotsheet_plugins::rulesync_consolidation::ReviewOutcome::Queued(slug)) =
+            (announce, outcome)
+        {
             println!("Rulesync guidance consolidation: {slug}");
         }
     } else {

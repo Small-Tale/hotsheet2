@@ -390,6 +390,13 @@ Hot Sheet also detects changes made directly with Rulesync to `AGENTS.md` or
 `rulesync.lock` on the next standalone update check and queues the same task.
 Only a content digest is stored in the machine-local Hot Sheet home. Hot Sheet
 does not remove guidance automatically.
+A review's own regeneration never queues another review (HS2-2QG2DR): when no review
+is open and a completed (or verified) review for the project finished no earlier than
+the latest Git commit touching `AGENTS.md` or `rulesync.lock`, and neither file has
+uncommitted changes, the change is that review's output. Hot Sheet records the new
+digest without creating a task. This decision uses the shared ticket source and Git
+history, so another Hot Sheet home on the same checkout agrees. A change committed after
+the completion, an uncommitted edit, or a project outside Git still queues a review.
 If no writable source is linked yet, the digest stays pending and Project guidance
 shows a review notice. Linking or selecting a source retries ticket creation
 immediately (HS2-C9FC2K); the standalone check remains a headless retry path.
