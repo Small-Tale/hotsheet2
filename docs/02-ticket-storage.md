@@ -590,8 +590,11 @@ update path, recording the transition; an unknown or hidden prior status restore
 `not_started`, and restoring a ticket outside Trash is a conflict. The positive whole-number
 shared project setting `trash_cleanup_days` controls automatic retention and defaults to 30;
 legacy files without a transition note fall back to
-`updated_at`) are permanently removed with their attachments in one bounded commit
-(`ops::purge_trash`). The server sweeps every hosted store from its background sync loop at
+`updated_at`) are permanently removed with their attachments in one bounded deletion
+commit (`ops::purge_trash`). Before removing them, the store commits any pending
+revisions within the purge selection so index-only and uncommitted tickets remain
+recoverable from Git history (HS2-8RN05P). An unfinished Git merge or rebase prevents
+the purge before any selected file is removed. The server sweeps every hosted store from its background sync loop at
 most every six hours. If several projects share one store, the longest configured retention
 wins to prevent an earlier purge on behalf of another project. `hotsheet-cli purge-trash`
 uses the active project's setting by default; `--older-than-days N` explicitly overrides it

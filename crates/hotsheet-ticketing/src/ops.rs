@@ -1691,8 +1691,8 @@ pub fn trash_due_for_purge(
 pub const TRASH_RETENTION_DAYS: i64 = crate::DEFAULT_TRASH_CLEANUP_DAYS as i64;
 
 /// Permanently remove Trash tickets deleted more than `retention_days` before `now`,
-/// with their attachments, in one bounded commit. Git history still holds every purged
-/// file. A ticket whose deletion time cannot be parsed is kept rather than guessed at.
+/// with their attachments, in one bounded deletion commit. Pending content is saved to
+/// Git before removal. A ticket whose deletion time cannot be parsed is kept.
 pub fn purge_trash(
     store: &FsStore,
     now: &Timestamp,
@@ -1708,39 +1708,36 @@ fn purge_trash_locked(
     now: &Timestamp,
     retention_days: i64,
 ) -> Result<Vec<Ticket>, OpError> {
-    let mut purged = Vec::new();
-    let mut paths = Vec::new();
     let candidates = trash_due_for_purge(store, now, retention_days)?;
-    if let Some(first) = candidates.first() {
-        guard_ordinary_retirement(store, first)?;
-    }
-    for ticket in candidates {
+    let Some(first) = candidates.first() else {
+        return Ok(candidates);
+    };
+    guard_ordinary_retirement(store, first)?;
+
+    let mut paths = Vec::new();
+    let mut targets = Vec::new();
+    for ticket in &candidates {
         let file = store.ticket_path(&ticket.id);
         let attachments = store.attachment_dir(&ticket.id);
-        std::fs::remove_file(&file).map_err(StoreError::from)?;
-        paths.push(file);
-        // Only name an attachment directory that existed: git rejects an unknown pathspec.
-        if attachments.exists() {
-            std::fs::remove_dir_all(&attachments).map_err(StoreError::from)?;
-            paths.push(attachments);
+        paths.push(file.clone());
+        let attachments = attachments.exists().then_some(attachments);
+        paths.extend(attachments.iter().cloned());
+        targets.push((file, attachments));
+    }
+    store.preserve_trash_history(&paths)?;
+    for (file, attachments) in targets {
+        std::fs::remove_file(file).map_err(StoreError::from)?;
+        if let Some(attachments) = attachments {
+            std::fs::remove_dir_all(attachments).map_err(StoreError::from)?;
         }
-        purged.push(ticket);
     }
-    if !purged.is_empty() {
-        let noun = if purged.len() == 1 {
-            "ticket"
-        } else {
-            "tickets"
-        };
-        store.autocommit_paths(
-            &format!(
-                "Purge {} {noun} from Trash after {retention_days} days",
-                purged.len()
-            ),
-            &paths,
-        )?;
-    }
-    Ok(purged)
+    let count = candidates.len();
+    let noun = if count == 1 { "ticket" } else { "tickets" };
+    store.autocommit_paths(
+        &format!("Purge {count} {noun} from Trash after {retention_days} days"),
+        &paths,
+    )?;
+    Ok(candidates)
 }
 
 /// Append a note to a ticket. The caller mints the note id (a timestamp-ordered

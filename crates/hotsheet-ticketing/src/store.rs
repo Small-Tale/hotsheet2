@@ -621,6 +621,7 @@ impl FsStore {
             "Update Hot Sheet store ignore rules",
             Some(std::slice::from_ref(&ignore)),
             Some(&initial_paths),
+            false,
         )
     }
 
@@ -1012,13 +1013,32 @@ impl FsStore {
     /// commit was actually made. Falls back to a bot identity when the repo has none
     /// configured, so a fresh/CI checkout still commits.
     pub fn autocommit(&self, message: &str) -> Result<bool, StoreError> {
-        self.autocommit_impl(message, None, None)
+        self.autocommit_impl(message, None, None, false)
     }
 
     /// Commit only the paths touched by one bounded mutation. Unrelated working-tree
     /// changes remain unstaged and do not force Git to inspect every ticket file.
     pub fn autocommit_paths(&self, message: &str, paths: &[PathBuf]) -> Result<bool, StoreError> {
-        self.autocommit_impl(message, Some(paths), None)
+        self.autocommit_impl(message, Some(paths), None, false)
+    }
+
+    /// Save any selected Trash content that has yet to reach history (HS2-8RN05P).
+    /// The deletion commit owns publication. An unfinished integration blocks this
+    /// step because deferred commits cannot recover a file after it is removed.
+    pub(crate) fn preserve_trash_history(&self, paths: &[PathBuf]) -> Result<(), StoreError> {
+        let mut initial_paths = paths.to_vec();
+        initial_paths.extend([
+            self.root.join(".gitignore"),
+            self.root.join(".gitattributes"),
+            self.root.join(STORE_METADATA_FILE),
+        ]);
+        self.clone().with_deferred_push().autocommit_impl(
+            "Preserve pending files before emptying Trash",
+            Some(paths),
+            Some(&initial_paths),
+            true,
+        )?;
+        Ok(())
     }
 
     /// Queue one path-scoped Git commit without waiting for Git on the caller's thread.
@@ -1040,6 +1060,7 @@ impl FsStore {
         message: &str,
         paths: Option<&[PathBuf]>,
         initial_paths: Option<&[PathBuf]>,
+        require_history: bool,
     ) -> Result<bool, StoreError> {
         if std::env::var_os("HOTSHEET_NO_AUTOCOMMIT").is_some() {
             return Ok(false);
@@ -1063,7 +1084,7 @@ impl FsStore {
                 // second Hot Sheet writer can otherwise replace the shared index
                 // after `git add`, making `diff --cached` report a false no-op.
                 let _lock = self.lock_autocommit()?;
-                self.autocommit_attempt(message, paths, initial_paths, designated)
+                self.autocommit_attempt(message, paths, initial_paths, designated, require_history)
             },
             std::thread::sleep,
             20,
@@ -1083,6 +1104,7 @@ impl FsStore {
         paths: Option<&[PathBuf]>,
         initial_paths: Option<&[PathBuf]>,
         designated: bool,
+        require_history: bool,
     ) -> Result<bool, StoreError> {
         // Queued jobs may have waited behind a history rewrite (HS2-RFJ1GN).
         self.ensure_compaction_recovered()?;
@@ -1090,6 +1112,11 @@ impl FsStore {
         // into a merge. The file is saved; the next sync cycle continues the replay
         // when nothing conflicts and commits it on the branch.
         if crate::sync_health::integration_in_progress(&self.root).is_some() {
+            if require_history {
+                return Err(StoreError::Git(
+                    "cannot preserve Trash history while a merge or rebase is unfinished".into(),
+                ));
+            }
             eprintln!(
                 "warning: hotsheet autocommit deferred: a rebase or merge is unfinished in \
                  the store; the change is saved and is committed once it finishes"
@@ -1109,7 +1136,7 @@ impl FsStore {
         } else {
             paths.map(<[PathBuf]>::to_vec)
         };
-        if born && bounded_paths.is_some() && !designated {
+        if born && bounded_paths.is_some() && !designated && !require_history {
             let mut tracked_query = vec![
                 "ls-files",
                 "--",
@@ -1153,6 +1180,20 @@ impl FsStore {
             untrack.extend(LOCAL_ONLY_ROOT_FILES);
             git(&self.root, &untrack)?;
             git(&self.root, &["add", "-A"])?;
+        }
+        if require_history && let Some(paths) = bounded_paths.as_mut() {
+            // Staging an empty attachment directory succeeds, but Git cannot
+            // name it in a path-scoped commit. Keep deletions still in HEAD.
+            let args = if born {
+                &["ls-files", "-z", "--with-tree=HEAD", "--"][..]
+            } else {
+                &["ls-files", "-z", "--"][..]
+            };
+            let known = git_list_paths(&self.root, args, paths)?;
+            paths.retain(|path| has_git_entry(&self.root, path, &known));
+            if paths.is_empty() {
+                return Ok(false);
+            }
         }
         // Nothing staged → nothing to commit (idempotent re-writes, no-op edits).
         let nothing_staged = match bounded_paths.as_deref() {
@@ -2569,49 +2610,50 @@ fn git(root: &Path, args: &[&str]) -> Result<(), StoreError> {
 /// record, and naming it would make `git add`/`commit` reject the whole commit
 /// (HS2-726EXJ fixture migration exposed this on real repositories).
 fn committable_paths(root: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
-    let missing: Vec<&PathBuf> = paths
+    let missing: Vec<PathBuf> = paths
         .iter()
         .filter(|path| fs::symlink_metadata(root.join(path)).is_err())
+        .cloned()
         .collect();
     if missing.is_empty() {
         return paths.to_vec();
     }
-    let relative = missing
-        .iter()
-        .map(|path| path.strip_prefix(root).unwrap_or(path))
-        .collect::<Vec<_>>();
-    let tracked = crate::git::command()
-        .env("LC_ALL", "C")
-        .arg("-C")
-        .arg(root)
-        .args(["ls-files", "-z", "--"])
-        .args(&relative)
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| {
-            output
-                .stdout
-                .split(|byte| *byte == 0)
-                .filter(|entry| !entry.is_empty())
-                .map(|entry| root.join(String::from_utf8_lossy(entry).as_ref()))
-                .collect::<Vec<_>>()
-        });
-    let Some(tracked) = tracked else {
+    let Ok(tracked) = git_list_paths(root, &["ls-files", "-z", "--"], &missing) else {
         // Let Git report the real problem rather than guessing.
         return paths.to_vec();
     };
     paths
         .iter()
         .filter(|path| {
-            fs::symlink_metadata(root.join(path)).is_ok()
-                || tracked.iter().any(|entry| entry == &root.join(path))
+            fs::symlink_metadata(root.join(path)).is_ok() || has_git_entry(root, path, &tracked)
         })
         .cloned()
         .collect()
 }
 
+fn has_git_entry(root: &Path, path: &Path, entries: &[PathBuf]) -> bool {
+    let absolute = root.join(path);
+    entries.iter().any(|entry| entry.starts_with(&absolute))
+}
+
+fn git_list_paths(
+    root: &Path,
+    args: &[&str],
+    paths: &[PathBuf],
+) -> Result<Vec<PathBuf>, StoreError> {
+    let output = git_path_output(root, args, paths)?;
+    Ok(output
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| root.join(String::from_utf8_lossy(entry).as_ref()))
+        .collect())
+}
+
 fn git_paths(root: &Path, args: &[&str], paths: &[PathBuf]) -> Result<(), StoreError> {
+    git_path_output(root, args, paths).map(|_| ())
+}
+
+fn git_path_output(root: &Path, args: &[&str], paths: &[PathBuf]) -> Result<Vec<u8>, StoreError> {
     let relative = paths
         .iter()
         .map(|path| path.strip_prefix(root).unwrap_or(path))
@@ -2624,7 +2666,7 @@ fn git_paths(root: &Path, args: &[&str], paths: &[PathBuf]) -> Result<(), StoreE
         .args(&relative)
         .output()?;
     if output.status.success() {
-        Ok(())
+        Ok(output.stdout)
     } else {
         Err(StoreError::Git(format!(
             "`git {}` failed for {} path(s): {}",

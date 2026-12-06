@@ -11015,6 +11015,170 @@ async fn empty_trash_purges_all_deleted_checkout_tickets_and_is_idempotent() {
 }
 
 #[tokio::test]
+async fn hs2_8rn05p_empty_trash_preserves_pending_git_history_and_unrelated_index() {
+    use hotsheet_model::{Status, Ticket, Timestamp, Ulid};
+
+    let (_primary, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("app");
+    let ticket_store = workspace.path().join("app.hs2");
+    std::fs::create_dir(&checkout).unwrap();
+    let store = FsStore::init_git(&ticket_store, &StoreMetadata::new("APP")).unwrap();
+    let git = |args: &[&str]| {
+        let output = hotsheet_ticketing::git::command()
+            .arg("-C")
+            .arg(&ticket_store)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let relative = |path: &std::path::Path| {
+        path.strip_prefix(&ticket_store)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .replace('\\', "/")
+    };
+    let deleted = |slug, title| {
+        let at = Timestamp::new("2026-01-01T00:00:00Z");
+        let mut ticket = Ticket::new(Ulid::new(), slug, title, "task", at.clone(), at);
+        ticket.status = Status::Deleted;
+        ticket
+    };
+    let tracked = deleted("APP-TRACK1", "Tracked Trash ticket");
+    let tracked_path = store.write_ticket(&tracked).unwrap();
+    let attachment = store
+        .attachment_dir(&tracked.id)
+        .join("batch-1")
+        .join("sample.txt");
+    std::fs::create_dir_all(attachment.parent().unwrap()).unwrap();
+    std::fs::write(&attachment, "synthetic attachment").unwrap();
+    assert!(
+        store
+            .autocommit("Seed tracked Trash ticket and attachment")
+            .unwrap()
+    );
+    let baseline_head = git(&["rev-parse", "HEAD"]);
+    let pending_attachment = attachment.with_file_name("pending.txt");
+    std::fs::write(&pending_attachment, "synthetic pending attachment").unwrap();
+
+    let pending = deleted("APP-STAGE1", "Index-only Trash ticket");
+    let pending_path = store.write_ticket(&pending).unwrap();
+    let empty_attachments = store.attachment_dir(&pending.id);
+    std::fs::create_dir_all(&empty_attachments).unwrap();
+    let pending_content = std::fs::read_to_string(&pending_path).unwrap();
+    std::fs::write(ticket_store.join("unrelated.txt"), "keep staged").unwrap();
+    let pending_relative = relative(&pending_path);
+    git(&["add", "--", &pending_relative, "unrelated.txt"]);
+    assert_eq!(
+        git(&["diff", "--cached", "--name-only", "--", &pending_relative]).trim(),
+        pending_relative
+    );
+    assert!(git(&["ls-tree", "HEAD", "--", &pending_relative]).is_empty());
+
+    let registry = tempfile::tempdir().unwrap();
+    let router = app(st.with_checkout_registry(registry.path().join("checkouts.json")));
+    let opened = body_json(
+        router
+            .clone()
+            .oneshot(authed(
+                "POST",
+                "/projects/open",
+                Some(&serde_json::json!({"root": checkout}).to_string()),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let checkout_id = opened["checkout"]["id"].as_str().unwrap();
+    let empty_url = format!("/checkouts/{checkout_id}/trash/empty");
+    let merge_head = ticket_store.join(".git").join("MERGE_HEAD");
+    std::fs::write(&merge_head, &baseline_head).unwrap();
+    let refused = router
+        .clone()
+        .oneshot(authed("POST", &empty_url, None))
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let refused = body_json(refused).await;
+    assert!(
+        refused["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("merge or rebase is unfinished")),
+        "{refused}"
+    );
+    assert_eq!(git(&["rev-parse", "HEAD"]), baseline_head);
+    for path in [
+        &tracked_path,
+        &pending_path,
+        &attachment,
+        &pending_attachment,
+        &empty_attachments,
+    ] {
+        assert!(path.exists(), "refused purge changed {path:?}");
+    }
+    assert_eq!(
+        git(&["diff", "--cached", "--name-only", "--", &pending_relative]).trim(),
+        pending_relative
+    );
+    std::fs::remove_file(merge_head).unwrap();
+
+    let emptied = body_json(
+        router
+            .clone()
+            .oneshot(authed("POST", &empty_url, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(emptied["purged"], 2, "{emptied}");
+    assert!(!empty_attachments.exists());
+    for path in [
+        &tracked_path,
+        &pending_path,
+        &attachment,
+        &pending_attachment,
+    ] {
+        assert!(!path.exists(), "purged path remains on disk: {path:?}");
+        assert!(git(&["ls-tree", "HEAD", "--", &relative(path)]).is_empty());
+    }
+    assert_eq!(
+        git(&["show", &format!("HEAD^:{pending_relative}")]),
+        pending_content
+    );
+    assert_eq!(
+        git(&["show", &format!("HEAD^:{}", relative(&attachment))]),
+        "synthetic attachment"
+    );
+    assert_eq!(
+        git(&["show", &format!("HEAD^:{}", relative(&pending_attachment))]),
+        "synthetic pending attachment"
+    );
+    assert_eq!(git(&["rev-parse", "HEAD^^"]), baseline_head);
+    assert_eq!(
+        git(&["diff", "--cached", "--name-only"]).trim(),
+        "unrelated.txt"
+    );
+
+    let purged_head = git(&["rev-parse", "HEAD"]);
+    let again = body_json(
+        router
+            .oneshot(authed("POST", &empty_url, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(again["purged"], 0, "{again}");
+    assert_eq!(git(&["rev-parse", "HEAD"]), purged_head);
+}
+
+#[tokio::test]
 async fn all_collection_spans_every_lifecycle_collection_except_trash() {
     // The web client's All Tickets search (HS2-4J6764) scopes to `collection=all`.
     let (_primary, st) = state();
