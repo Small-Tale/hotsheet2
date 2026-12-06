@@ -290,6 +290,10 @@ live dispatcher's write. The dispatcher renews its lease immediately before the
 Jira PUT and skips the write when the renewal fails. Confirm, defer, attention,
 and conflict transitions are fenced on the holder's id, so a stalled dispatcher
 whose row was taken over cannot settle the new owner's attempt.
+When such a stalled dispatcher's provider call then fails, its fenced defer or
+attention transition misses, and the dispatcher yields the row quietly: no
+dispatch-pass error, no warning, and no change to the new owner's row
+(HS2-N1987W).
 
 A graceful stop releases the rows that instance still holds when the outbox is
 dropped. The server shares one outbox through an `Arc` that each in-flight

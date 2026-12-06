@@ -25,7 +25,11 @@ struct FakeJira {
     reject_once: AtomicBool,
     offline_once: AtomicBool,
     offline: AtomicBool,
+    /// Runs once on the next readback and fails it with the returned message (HS2-N1987W).
+    on_readback: Mutex<Option<ReadbackHook>>,
 }
+
+type ReadbackHook = Box<dyn FnOnce() -> String + Send>;
 
 impl Default for FakeJira {
     fn default() -> Self {
@@ -38,6 +42,7 @@ impl Default for FakeJira {
             reject_once: AtomicBool::default(),
             offline_once: AtomicBool::default(),
             offline: AtomicBool::default(),
+            on_readback: Mutex::default(),
         }
     }
 }
@@ -54,6 +59,12 @@ impl GitHubTransport for FakeJira {
             .lock()
             .unwrap()
             .push((method.into(), url.into()));
+        if method == "GET" && url.ends_with("/issue/ENG-9") {
+            let hook = self.on_readback.lock().unwrap().take();
+            if let Some(hook) = hook {
+                return Err(hook());
+            }
+        }
         if self.offline.load(Ordering::SeqCst) || self.offline_once.swap(false, Ordering::SeqCst) {
             return Err("Jira network unavailable".into());
         }
@@ -1223,6 +1234,70 @@ async fn a_crashed_servers_send_is_retried_by_readback_after_its_lease_hs2_njqvq
     assert_eq!(dispatch_jira_at(&state, 202).await.unwrap(), 0);
     assert_eq!(*fake.title.lock().unwrap(), "Pending one");
     assert_eq!(put_count(&fake), 1);
+}
+
+#[tokio::test]
+async fn stale_dispatchers_provider_error_after_takeover_yields_quietly_hs2_n1987w() {
+    let dir = tempfile::tempdir().unwrap();
+    FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let fake = Arc::new(FakeJira::default());
+    let path = dir.path().join("dispatch.sqlite");
+    let state = outbox_state(dir.path(), &fake);
+    let server = app(state.clone());
+    assert_eq!(
+        queue(&server, json!([edit("p1", "Pending one")])).await.0,
+        StatusCode::ACCEPTED
+    );
+    // While this server's readback is in flight its lease lapses, another dispatcher takes
+    // the row over, and only then does the provider fail the stale holder's readback.
+    let new_owner: Arc<Mutex<Option<ProviderOutbox>>> = Arc::default();
+    let holder = new_owner.clone();
+    let takeover_path = path.clone();
+    *fake.on_readback.lock().unwrap() = Some(Box::new(move || {
+        let db = rusqlite::Connection::open(&takeover_path).unwrap();
+        db.execute(
+            "UPDATE provider_outbox SET lease_expires_at = 0 WHERE operation_id = 'p1'",
+            [],
+        )
+        .unwrap();
+        drop(db);
+        let mut owner = ProviderOutbox::open(&takeover_path, 4).unwrap();
+        assert_eq!(owner.claim_ready(150, 4).unwrap().len(), 1);
+        *holder.lock().unwrap() = Some(owner);
+        "Jira network unavailable".into()
+    }));
+
+    assert_eq!(
+        dispatch_jira_at(&state, 100).await.unwrap(),
+        1,
+        "a lost lease is a quiet yield, not a dispatch failure"
+    );
+    assert!(fake.on_readback.lock().unwrap().is_none(), "takeover ran");
+    assert_eq!(put_count(&fake), 0, "the stale holder never writes");
+
+    // The new owner's row is exactly as it claimed it: still sending, under its lease,
+    // with no deferral or error from the stale holder.
+    let mut guard = new_owner.lock().unwrap();
+    let owner = guard.as_mut().unwrap();
+    let row = owner.get("p1").unwrap().unwrap();
+    assert_eq!(row.attempts, 2);
+    assert_eq!(row.next_attempt_at, 0);
+    assert_eq!(row.last_error, None);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let (dispatch_state, dispatcher): (String, Option<String>) = db
+        .query_row(
+            "SELECT dispatch_state, dispatcher_id FROM provider_outbox WHERE operation_id = 'p1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(dispatch_state, "sending");
+    assert_eq!(dispatcher.as_deref(), Some(owner.dispatcher_id()));
+    assert!(
+        owner.renew_lease("p1").unwrap(),
+        "the new owner keeps its lease"
+    );
+    assert!(owner.confirm("p1").unwrap());
 }
 
 // ---- HS2-DEVEYE: typed write-behind-unavailable refusal ----

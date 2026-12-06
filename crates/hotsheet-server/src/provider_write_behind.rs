@@ -406,51 +406,56 @@ fn dispatch_one(
     if let Err(error) = outcome {
         let epoch = now_epoch;
         let mut guard = outbox.lock_or_recover();
-        match error {
-            ProviderError::RateLimited {
-                retry_after_seconds,
-                ..
-            } => {
-                let until = epoch.saturating_add(retry_after_seconds.unwrap_or(30).max(1) as i64);
-                guard
-                    .defer(
+        let settled = (|| -> Result<(), OutboxError> {
+            match error {
+                ProviderError::RateLimited {
+                    retry_after_seconds,
+                    ..
+                } => {
+                    let until =
+                        epoch.saturating_add(retry_after_seconds.unwrap_or(30).max(1) as i64);
+                    guard.defer(
                         &operation.operation_id,
                         until,
                         "provider rate limited",
                         true,
-                    )
-                    .map_err(outbox_error)?;
-                guard
-                    .defer_connection(&operation.connection_id, until)
-                    .map_err(outbox_error)?;
-            }
-            ProviderError::Authentication { .. }
-            | ProviderError::Disabled { .. }
-            | ProviderError::NotFound { .. }
-            | ProviderError::Unsupported { .. } => {
-                guard
-                    .needs_attention(&operation.operation_id, &error.to_string(), None)
-                    .map_err(outbox_error)?;
-            }
-            // A manual retry starts another eight-attempt window without erasing
-            // the lifetime send count used for uncertain-write readback.
-            _ if operation.attempts % 8 == 0 => {
-                guard
-                    .needs_attention(&operation.operation_id, &error.to_string(), None)
-                    .map_err(outbox_error)?;
-            }
-            _ => {
-                let delay = (1_i64 << operation.attempts.min(6))
-                    + i64::from(operation.operation_id.as_bytes()[0] % 3);
-                guard
-                    .defer(
+                    )?;
+                    guard.defer_connection(&operation.connection_id, until)?;
+                }
+                ProviderError::Authentication { .. }
+                | ProviderError::Disabled { .. }
+                | ProviderError::NotFound { .. }
+                | ProviderError::Unsupported { .. } => {
+                    guard.needs_attention(&operation.operation_id, &error.to_string(), None)?;
+                }
+                // A manual retry starts another eight-attempt window without erasing
+                // the lifetime send count used for uncertain-write readback.
+                _ if operation.attempts % 8 == 0 => {
+                    guard.needs_attention(&operation.operation_id, &error.to_string(), None)?;
+                }
+                _ => {
+                    let delay = (1_i64 << operation.attempts.min(6))
+                        + i64::from(operation.operation_id.as_bytes()[0] % 3);
+                    guard.defer(
                         &operation.operation_id,
                         epoch.saturating_add(delay),
                         &error.to_string(),
                         false,
-                    )
-                    .map_err(outbox_error)?;
+                    )?;
+                }
             }
+            Ok(())
+        })();
+        match settled {
+            Ok(()) => {}
+            // HS2-N1987W: the fenced transition only misses when this dispatcher no longer
+            // holds the row's `sending` lease, so the row already belongs to its new owner.
+            // Yield quietly instead of reporting a dispatch failure.
+            Err(OutboxError::InvalidTransition(id)) => {
+                tracing::debug!(operation_id = %id, "Jira outbox lease lost; yielding row");
+                return Ok(());
+            }
+            Err(error) => return Err(outbox_error(error)),
         }
     }
     emit_operation_event(state, &operation.connection_id, &operation.native_id);
