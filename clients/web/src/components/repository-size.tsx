@@ -19,6 +19,7 @@ import type {
   RepositorySizeLevel,
   RepositorySizeReport,
 } from '../api';
+import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-actions';
 import { PROJECT_LIFECYCLE_ACTIONS } from '../interaction-attrs/project-lifecycle';
 
 /** What the repository size section shows (HS2-QF44T7). */
@@ -185,7 +186,15 @@ function RepositoryEntry({ entry }: { entry: RepositorySizeEntry }) {
   );
 }
 
-function CompactionPreview({ state, checkout }: { state: CompactionPreviewState; checkout: string }) {
+function CompactionPreview({
+  state,
+  checkout,
+  hostActionsAvailable,
+}: {
+  state: CompactionPreviewState;
+  checkout: string;
+  hostActionsAvailable: boolean;
+}) {
   if (state.status === 'idle') return null;
   if (state.status === 'loading') return <EmptyState busy title={`Checking ${state.source} Attachments`} />;
   if (state.status === 'error')
@@ -194,7 +203,10 @@ function CompactionPreview({ state, checkout }: { state: CompactionPreviewState;
     );
   const { plan, source } = state;
   const command = `hotsheet-cli checkout compact '${source.replaceAll("'", "'\\''")}' '${checkout.replaceAll("'", "'\\''")}'`;
-  const required = `rewrite ${plan.branch} ${plan.fingerprint}`;
+  const required = `rewrite ${plan.branch} ${plan.fingerprint}`,
+    // HS2-9H01J2: the rewrite writes a mirror backup to a host path, which the server refuses to a
+    // session without host access (HS2-JTBA4F). The plan stays readable; the execute form is disabled.
+    hostReason = hostOnlyDisabledReason('repository-compaction', hostActionsAvailable);
   return (
     <section class="repository-size__compaction" aria-label={`${source} Compaction Preview`} data-state="ready">
       <List gap="xs">
@@ -244,11 +256,17 @@ function CompactionPreview({ state, checkout }: { state: CompactionPreviewState;
         ) : (
           <form {...PROJECT_LIFECYCLE_ACTIONS.executeRepositoryCompaction.attrs} data-source={source}>
             <List gap="xs">
-              <TextField name="backup" label="New Mirror Backup Path" required />
+              <TextField
+                name="backup"
+                label="New Mirror Backup Path"
+                required
+                disabled={!hostActionsAvailable}
+                hint={hostReason}
+              />
               <Text variant="p" flush wrap="anywhere">
                 Type <code>{required}</code> to confirm this exact plan.
               </Text>
-              <TextField name="confirm" label="Exact Confirmation" required />
+              <TextField name="confirm" label="Exact Confirmation" required disabled={!hostActionsAvailable} />
               {state.execution?.status === 'error' && (
                 <StateBanner
                   tone="danger"
@@ -257,7 +275,12 @@ function CompactionPreview({ state, checkout }: { state: CompactionPreviewState;
                   detail={`${state.execution.message} Check the remote head and mirror backup. If the store needs recovery, preserve local work, restore the checkout to origin, then use the CLI --recover command.`}
                 />
               )}
-              <Button type="submit" tone="danger" disabled={state.execution?.status === 'running'}>
+              <Button
+                type="submit"
+                tone="danger"
+                disabled={!hostActionsAvailable || state.execution?.status === 'running'}
+                title={hostReason}
+              >
                 {state.execution?.status === 'running' ? 'Compacting…' : 'Back Up and Rewrite History'}
               </Button>
             </List>
@@ -321,9 +344,12 @@ function limitBanner(report: RepositorySizeReport) {
 export function RepositorySize({
   state,
   compaction = { status: 'idle' },
+  hostActionsAvailable = hostActionsAvailableHere(),
 }: {
   state: RepositorySizeState;
   compaction?: CompactionPreviewState;
+  /** Whether this client may run host-only actions; remote clients see compaction's execute form disabled. */
+  hostActionsAvailable?: boolean;
 }) {
   if (state.status === 'loading')
     return (
@@ -374,7 +400,11 @@ export function RepositorySize({
         ) : (
           report.entries.map((entry) => <RepositoryEntry entry={entry} />)
         )}
-        <CompactionPreview state={compaction} checkout={report.checkout_id} />
+        <CompactionPreview
+          state={compaction}
+          checkout={report.checkout_id}
+          hostActionsAvailable={hostActionsAvailable}
+        />
       </List>
     </section>
   );

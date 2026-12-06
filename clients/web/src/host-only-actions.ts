@@ -13,6 +13,7 @@ export type HostOnlyAction =
   | 'git-source-link'
   | 'git-source-relink'
   | 'git-source-backup'
+  | 'repository-compaction'
   | 'hs1-migration';
 
 const ACTION_LABELS: Record<HostOnlyAction, string> = {
@@ -26,6 +27,8 @@ const ACTION_LABELS: Record<HostOnlyAction, string> = {
   'git-source-link': 'Linking a Git ticket repository happens',
   'git-source-relink': 'Changing a Git ticket repository location happens',
   'git-source-backup': 'Backing up a Git ticket repository happens',
+  // HS2-9H01J2: compaction writes its mirror backup to a host path (HS2-JTBA4F).
+  'repository-compaction': 'Compacting a ticket repository happens',
   'hs1-migration': 'Managing a Hot Sheet 1 migration happens',
 };
 

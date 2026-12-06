@@ -42027,6 +42027,95 @@ test('warns in the project shell while a repository is over a GitHub size limit 
   await expect(panel).toHaveAttribute('data-level', 'critical');
 });
 
+test('a remote client reads the compaction plan but cannot execute it (HS2-9H01J2)', async ({ page }) => {
+  await mockProject(page);
+  const report = {
+    checkout_id: 'demo-checkout',
+    thresholds: { warning_bytes: 5_000_000_000, critical_bytes: 10_000_000_000 },
+    level: 'ok',
+    entries: [
+      {
+        kind: 'ticket_store',
+        connection_id: 'abc123',
+        provider: 'git',
+        label: 'demo.hs2',
+        locator: '/work/demo.hs2',
+        status: 'measured',
+        git: { loose_objects: 2, loose_bytes: 2048, packed_objects: 0, packs: 0, packed_bytes: 0, total_bytes: 2048 },
+        attachments: { bytes: 18_400_000, files: 1, truncated: false },
+        shared_with_code: false,
+        level: 'ok',
+      },
+    ],
+  };
+  const executions: string[] = [];
+  await page.route('**/checkouts/demo-checkout/repository/size', (route) => route.fulfill({ json: report }));
+  await page.route('**/checkouts/demo-checkout/repository/compaction*', (route) => {
+    if (route.request().method() !== 'GET') {
+      executions.push(route.request().method());
+      return route.fulfill({ status: 403, json: { error: 'host access', code: 'host_access_required' } });
+    }
+    return route.fulfill({
+      json: {
+        head: 'a'.repeat(40),
+        branch: 'main',
+        min_age_days: 90,
+        oversized_bytes: 10_000_000,
+        candidates: [
+          {
+            ticket_id: 'one',
+            ticket_slug: 'HS-OLD',
+            attachment_id: 'att-one',
+            filename: 'old-capture.png',
+            path: 'attachments/one/att-one/old-capture.png',
+            bytes: 18_400_000,
+            sha256: 'b'.repeat(64),
+            reason: 'oversized',
+          },
+        ],
+        reclaimable_payload_bytes: 18_400_000,
+        fingerprint: 'c'.repeat(64),
+      },
+    });
+  });
+  const reason =
+    "Compacting a ticket repository happens on the computer running Hot Sheet, so it isn't available from this device.";
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // As HS2-CGXGWY: a remote device opens its project through the bridge's checkout list.
+  await page.route('**/__hotsheet/checkouts', (route) =>
+    route.fulfill({ json: [{ id: project.id, alias: 'demo', root: project.root, stores: project.stores }] }),
+  );
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({ status: 201, json: project }),
+  );
+  await page.goto('/?device=remote&store=demo-checkout');
+  await page.locator('[data-component="project-summary"]').first().click();
+  const panel = page.locator('[data-component="repository-size"]');
+  // The preview only reads, so a remote client still opens it.
+  await panel.getByRole('button', { name: 'Preview Attachment Compaction' }).click();
+  await expect(panel).toContainText('HS-OLD: old-capture.png (18.4 MB, oversized)');
+  const compaction = panel.locator('.repository-size__compaction'),
+    backup = compaction.getByRole('textbox', { name: 'New Mirror Backup Path' }),
+    confirm = compaction.getByRole('textbox', { name: 'Exact Confirmation' }),
+    execute = compaction.getByRole('button', { name: 'Back Up and Rewrite History' });
+  for (const [step, width] of [1280, 390, 1280].entries()) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await expect(execute).toBeDisabled();
+    await expect(execute).toHaveAttribute('title', reason);
+    await expect(backup).toBeDisabled();
+    await expect(confirm).toBeDisabled();
+    await expect(compaction.getByText(reason)).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    ).toBeLessThanOrEqual(0);
+    await execute.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`hs2-9h01j2-remote-compaction-${step}-${width}.png`) });
+  }
+  // A forced submit (the disabled button cannot) still reaches no execute request.
+  await execute.click({ force: true });
+  expect(executions).toEqual([]);
+});
+
 test('project statistics previews and executes ticket-store compaction (HS2-T2Q7KM, HS2-JRT1ZP, HS2-RFJ1GN)', async ({
   page,
 }) => {

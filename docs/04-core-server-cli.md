@@ -388,7 +388,8 @@ confirmation shown with the plan. The UI posts the reviewed head, branch, finger
 and thresholds to `POST /checkouts/{id}/repository/compaction`. Because the backup is a
 caller-named host path, the route needs host access (HS2-JTBA4F, see "Host-only server
 routes"): a paired device without the local grant gets 403 `host_access_required`, and
-the read-only preview stays available to it. The authenticated server
+the read-only preview stays available to it. The client disables the execute form on a
+remote device before anyone submits it (HS2-9H01J2). The authenticated server
 closes mutation admission, verifies that active work has drained, recomputes the plan,
 and invokes the same engine. It returns the force-push result and recovery instructions.
 The CLI equivalent is:

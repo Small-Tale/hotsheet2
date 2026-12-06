@@ -435,7 +435,12 @@ pins every host-launching handler to the `HostAccess` extractor. HS2-JTBA4F adds
 compaction execute, which writes a mirror backup to a caller-named host path, to that
 route matrix, keeps its read-only preview open to a plain session, and pins every
 caller-named host-path writer to `HostAccess` by name
-(`hs2_jtba4f_every_caller_named_host_path_writer_takes_host_access`).
+(`hs2_jtba4f_every_caller_named_host_path_writer_takes_host_access`). HS2-9H01J2 covers the client side:
+`clients/web/src/components/repository-size.dom.test.ts` renders the compaction plan with
+and without host access, and
+`clients/web/tests/providers.spec.ts # a remote client reads the compaction plan but cannot execute it (HS2-9H01J2)`
+previews on a remote device. It checks the disabled fields, the button and the reason at
+1280, 390 and 1280 px, and that no execute request is sent.
 HS2-35J75Q
 (`hs2_35j75q_machine_local_routes_refuse_sessions_without_the_local_grant`) sends every
 `/remotes` route and representative orchestration machine paths through the router that

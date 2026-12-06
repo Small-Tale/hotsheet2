@@ -128,11 +128,11 @@ function demoCompaction(name: string): CompactionPreviewState {
       source,
       message: 'The ticket store has local changes. Commit or remove them before planning.',
     };
-  if (name === 'ready') return { status: 'ready', source, plan: SAMPLE_PLAN };
+  if (name === 'ready' || name === 'ready-remote') return { status: 'ready', source, plan: SAMPLE_PLAN };
   return { status: 'idle' };
 }
 
-type CompactionDemoState = 'idle' | 'loading' | 'ready' | 'error';
+type CompactionDemoState = 'idle' | 'loading' | 'ready' | 'ready-remote' | 'error';
 export const repositorySizeSettings = { state: signal<string>('ok'), compaction: signal<CompactionDemoState>('idle') };
 
 /** Deterministic fixtures for every state the stats page shows (HS2-QF44T7). */
@@ -205,6 +205,8 @@ export function RepositorySizeDemo() {
       {RepositorySize({
         state: repositorySizeDemoState(repositorySizeSettings.state.value),
         compaction: demoCompaction(repositorySizeSettings.compaction.value),
+        // HS2-9H01J2: a remote device reads the plan but cannot execute it.
+        hostActionsAvailable: repositorySizeSettings.compaction.value !== 'ready-remote',
       })}
     </CatalogExample>
   );
@@ -222,6 +224,7 @@ export function RepositorySizeSettings() {
           { value: 'idle', label: 'Closed' },
           { value: 'loading', label: 'Loading' },
           { value: 'ready', label: 'Candidates Ready' },
+          { value: 'ready-remote', label: 'Candidates Ready on Remote Device' },
           { value: 'error', label: 'Unavailable' },
         ]}
       />

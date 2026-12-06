@@ -368,6 +368,10 @@ host-only too, because the server refuses them to a session without host access
 on a remote device. The Git source editor disables **Location**, its unverified-recovery
 checkbox and **Save location**, with the explanation as the field hint and the button
 tooltip. The source's color, ticket prefix, Remove and provider sources stay available.
+Repository compaction's execute form works the same way on a remote device (HS2-9H01J2).
+Its New Mirror Backup Path field, its Exact Confirmation field and **Back Up and Rewrite
+History** are disabled, with the explanation as the backup field's hint and the button's
+tooltip. The read-only preview and the plan stay available.
 A `host_access_required` refusal that still arrives for any host-only action shows the
 same explanation (HS2-CGXGWY).
 
