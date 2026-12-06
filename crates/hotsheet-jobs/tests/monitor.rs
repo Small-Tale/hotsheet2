@@ -645,6 +645,29 @@ fn the_fixture_source_refuses_names_that_could_leave_its_directory() {
 }
 
 /// File watchers can replay events from just before they started; wait those out.
+/// Every file below `dir` a [`hotsheet_jobs::ChangeWaiter`] reports changes to (all but
+/// lock files), with its length and modification time (HS2-MBZHRX).
+fn watched_contents(
+    dir: &std::path::Path,
+) -> Vec<(std::path::PathBuf, u64, std::time::SystemTime)> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            let meta = std::fs::symlink_metadata(&path).unwrap();
+            if meta.is_dir() {
+                pending.push(path.clone());
+            } else if path.extension().is_some_and(|ext| ext == "lock") {
+                continue;
+            }
+            found.push((path, meta.len(), meta.modified().unwrap()));
+        }
+    }
+    found.sort();
+    found
+}
+
 fn settle(waiter: &hotsheet_jobs::ChangeWaiter) {
     while waiter.wait(std::time::Duration::from_millis(300)) {}
 }
@@ -713,22 +736,29 @@ fn an_idle_monitor_step_wakes_no_watcher() {
     monitor.register(Box::new(source.clone()));
     monitor.tick().unwrap();
 
-    let waiter = hotsheet_jobs::ChangeWaiter::new(&fx.home.path().join("jobs")).unwrap();
-    settle(&waiter);
+    let jobs = fx.home.path().join("jobs");
+    let waiter = hotsheet_jobs::ChangeWaiter::new(&jobs).unwrap();
     // Steps with nothing due take locks and read, but change nothing a watcher reports.
-    // Otherwise every step would wake the monitor again, forever.
+    // Otherwise every step would wake the monitor again, forever. HS2-MBZHRX: the watcher
+    // reports a create, modify or remove of any file but a lock file, so compare exactly
+    // that instead of waiting for silence. A late platform event from the first tick
+    // arrived after a quiet window on a loaded host and failed the old timing check.
+    let before = watched_contents(&jobs);
     for _ in 0..5 {
         monitor.tick().unwrap();
         fx.store.reconcile(CHECKOUT, &NoProbe).unwrap();
         fx.store.list(CHECKOUT).unwrap();
     }
-    assert!(
-        !waiter.wait(Duration::from_millis(700)),
-        "an idle step woke the watcher"
+    assert_eq!(
+        watched_contents(&jobs),
+        before,
+        "an idle step changed a file the watcher reports"
     );
 
-    // A real change does wake it.
+    // A real change does wake it, and shows in the same comparison.
+    settle(&waiter);
     fx.store.stop_watching(CHECKOUT, &job.id).unwrap();
+    assert_ne!(watched_contents(&jobs), before);
     let mut woke = false;
     for _ in 0..20 {
         woke |= waiter.wait(Duration::from_millis(500));
