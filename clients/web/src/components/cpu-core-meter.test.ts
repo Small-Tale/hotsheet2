@@ -21,4 +21,12 @@ describe('HS2-CPFBWP CpuCoreMeter', () => {
     // An empty list still renders a valid, empty meter.
     expect(String(CpuCoreMeter({ cores: [] }))).toContain('data-cores="0"');
   });
+
+  it('keeps its natural width by default and spans its container when asked (HS2-MKCJZN)', () => {
+    const natural = String(CpuCoreMeter({ cores: [10, 20, 30] }));
+    expect(natural).toContain('data-width="natural"');
+    const fill = String(CpuCoreMeter({ cores: [10, 20, 30], width: 'fill' }));
+    expect(fill).toContain('data-width="fill"');
+    expect(fill).toContain('data-cores="3"');
+  });
 });

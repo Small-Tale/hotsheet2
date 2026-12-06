@@ -366,7 +366,9 @@ The Gauges page also shows the same CPU and memory row for the server hosting th
 per-project and All Projects work metrics.
 
 The Project sidebar's Host Stats Resources card and the expanded Grid Gauges CPU graph show per-core
-busy percentages when the selected host supplies a fresh frame (HS2-H6CKF2, HS2-4X4GH8). Both keep the
+busy percentages when the selected host supplies a fresh frame (HS2-H6CKF2, HS2-4X4GH8). On Host
+Stats the per-core meter (or the history fallback) leads the Resources card at its full content width,
+above the CPU and GPU percentages (HS2-MKCJZN). Both keep the
 aggregate CPU reading visible and use recent history when per-core values are unavailable. The
 Project page keeps its compact aggregate CPU glance.
 

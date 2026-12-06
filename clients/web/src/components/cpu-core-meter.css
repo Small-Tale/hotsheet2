@@ -9,6 +9,9 @@
   max-inline-size: 100%;
   block-size: remify(19px);
 }
+.cpu-core-meter[data-width='fill'] {
+  inline-size: 100%;
+}
 .cpu-core-meter__segment {
   fill: var(--kui-color-neutral-fill-quiet);
 }

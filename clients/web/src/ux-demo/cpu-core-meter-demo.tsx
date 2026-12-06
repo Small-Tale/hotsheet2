@@ -26,6 +26,12 @@ export function CpuCoreMeterDemo() {
       >
         {CpuCoreMeter({ cores: MANY })}
       </CatalogExample>
+      <CatalogExample
+        label="Full Width"
+        note="At the top of the Host Stats Resources box the meter spans the box, so its columns widen to fit (HS2-MKCJZN)."
+      >
+        {CpuCoreMeter({ cores: MIXED, width: 'fill' })}
+      </CatalogExample>
     </CatalogExampleStack>
   );
 }

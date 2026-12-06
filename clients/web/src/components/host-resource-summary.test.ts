@@ -54,6 +54,9 @@ describe('HostResourceSummary (HS2-JS0ZQW)', () => {
     const page = String(HostResourceSummary({ readings, layout: 'page' }));
     expect(page).toContain('CPU: 42%');
     expect(page).toContain('4 cores: core 1 0%, core 2 100%, core 3 25%, core 4 50%');
+    // The full-width core meter leads the box, before the CPU percentage (HS2-MKCJZN).
+    expect(page).toContain('data-width="fill"');
+    expect(page.indexOf('data-component="cpu-core-meter"')).toBeLessThan(page.indexOf('CPU: 42%'));
     expect(page).not.toContain('Recent CPU usage, percent');
     const fallback = String(HostResourceSummary({ readings: hostGaugeDemoReadings, layout: 'page' }));
     expect(fallback).toContain('CPU: 42%');

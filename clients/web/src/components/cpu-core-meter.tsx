@@ -3,6 +3,11 @@ import './cpu-core-meter.css';
 export interface CpuCoreMeterProps {
   /** Each logical core's busy percent, in OS order. */
   cores: readonly number[];
+  /**
+   * `natural` keeps 8px a core (narrowing only when it would overflow); `fill` spans its container's
+   * full width, as at the top of the Host Stats Resources box (HS2-MKCJZN).
+   */
+  width?: 'natural' | 'fill';
 }
 
 /** Lit segments per column; the top segment lights only at 80% or more. */
@@ -25,7 +30,7 @@ export function cpuCoreMeterLevel(percent: number): number {
  * this, so it is an app-owned domain visualization like the glance sparkline. The values are in its
  * title and accessible name; it carries no visible text.
  */
-export function CpuCoreMeter({ cores }: CpuCoreMeterProps) {
+export function CpuCoreMeter({ cores, width: sizing = 'natural' }: CpuCoreMeterProps) {
   const width = Math.max(1, cores.length * (COLUMN + GAP) - GAP);
   const label = `${cores.length} cores: ${cores.map((value, index) => `core ${index + 1} ${Math.round(value)}%`).join(', ')}`;
   return (
@@ -33,6 +38,7 @@ export function CpuCoreMeter({ cores }: CpuCoreMeterProps) {
       class="cpu-core-meter"
       data-component="cpu-core-meter"
       data-cores={String(cores.length)}
+      data-width={sizing}
       viewBox={`0 0 ${width} ${HEIGHT}`}
       preserveAspectRatio="none"
       style={`--_cpu-core-meter-width: ${width / 16}rem`}

@@ -156,13 +156,15 @@ export function HostResourceSummary({
       {compact ? (
         metrics
       ) : (
+        // The CPU visualization leads the box at its full width, right above the CPU percentage it
+        // details (HS2-MKCJZN, reviewer's choice).
         <List gap="m">
-          {metrics}
           {readings.cpuCores?.length ? (
-            <CpuCoreMeter cores={readings.cpuCores} />
+            <CpuCoreMeter cores={readings.cpuCores} width="fill" />
           ) : readings.cpuTrend.length > 1 ? (
             <GlanceSparkline values={readings.cpuTrend} max={100} tone="brand" label="Recent CPU usage, percent" />
           ) : null}
+          {metrics}
         </List>
       )}
     </ContentItem>

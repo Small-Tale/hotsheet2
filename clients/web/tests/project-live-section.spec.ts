@@ -1722,6 +1722,83 @@ test('a Live CI chip opens its run page (HS2-P46CQ5)', async ({ page }) => {
   }
 });
 
+test('HS2-MKCJZN leads the Host Stats Resources box with a full-width per-core meter', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const snapshot = demoHostHealth('normal');
+    snapshot.sampled_at = new Date(now).toISOString();
+    snapshot.valid_until_ms = now + 60_000;
+    let cores: number[] = [];
+    await page.clock.setFixedTime(now);
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openProject(page, server, async () => {
+      await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
+      await page.route('**/host-health/cpu*', async (route) => {
+        if (new URL(route.request().url()).searchParams.has('after')) return;
+        await route
+          .fulfill({
+            json: {
+              seq: 1,
+              status: 'live',
+              busy_percent: 44,
+              core_percent: cores,
+              sampled_at: snapshot.sampled_at,
+              interval_ms: 2_000,
+            },
+          })
+          .catch(() => undefined);
+      });
+    });
+    const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first();
+    const host = sidebar.locator('[data-host-resource-summary="page"]');
+    const placed = async (label: string) => {
+      const meter = host.locator('[data-component="cpu-core-meter"]');
+      await expect(meter).toHaveAttribute('data-cores', String(cores.length));
+      const geometry = await host.evaluate((root) => {
+        const rect = (node: Element | null) => node!.getBoundingClientRect();
+        const meter = rect(root.querySelector('[data-component="cpu-core-meter"]')),
+          metrics = rect(root.querySelector('section.host-resource-summary__metric')!.parentElement),
+          gauge = rect(root.querySelector('section[aria-label^="CPU:"]'));
+        return { meter, metrics, gauge, overflow: root.scrollWidth - root.clientWidth };
+      });
+      // Above the CPU and GPU percentages, across the same full content width as the metrics.
+      expect(geometry.meter.bottom, label).toBeLessThanOrEqual(geometry.gauge.top);
+      expect(Math.abs(geometry.meter.left - geometry.metrics.left), label).toBeLessThanOrEqual(1);
+      expect(Math.abs(geometry.meter.right - geometry.metrics.right), label).toBeLessThanOrEqual(1);
+      expect(geometry.overflow, label).toBeLessThanOrEqual(1);
+    };
+    for (const count of [8, 12, 32]) {
+      cores = Array.from({ length: count }, (_, index) => [0, 100, 35, 82][index % 4]);
+      await page.reload();
+      await sidebar.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+      await expect(host).toBeVisible({ timeout: 30_000 });
+      // The paged view slides Host Stats in; capture once it rests.
+      await expect
+        .poll(async () => {
+          const before = (await host.boundingBox())?.x;
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+          return before === (await host.boundingBox())?.x;
+        })
+        .toBe(true);
+      await placed(`${count} cores 1280`);
+      await sidebar.screenshot({ path: testInfo.outputPath(`hs2-mkcjzn-${count}-cores-1280.png`) });
+    }
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1280, 760, 390, 1280].entries()) {
+        await showProjectSidebarAt(page, width);
+        await placed(`32 cores ${scheme} ${width}`);
+        await sidebar.screenshot({ path: testInfo.outputPath(`hs2-mkcjzn-32-${scheme}-${step}-${width}.png`) });
+      }
+    }
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps the aggregate reading', async ({
   page,
 }, testInfo) => {
