@@ -161,11 +161,75 @@ export function privateRemoteCli<T>(args: string[], input?: unknown): Promise<T>
   });
 }
 
+/** HS2-5NH6E4: a request to this machine's own Hot Sheet server, authenticated with its local
+ * secret. Answers the response as received. */
+export type RemoteRegistryServer = (
+  method: string,
+  path: string,
+  init?: { headers?: Record<string, string>; body?: string },
+) => Promise<Response>;
+
+let registryServer: RemoteRegistryServer | undefined;
+
+/** HS2-5NH6E4: send the registry operations that read a pairing credential to the long-running
+ * machine server instead of a new CLI process per operation. macOS approves Keychain access per
+ * process build, so every CLI process asked again after each rebuild, and concurrent ones each
+ * showed a dialog; the server reads the store once and remembers a refusal. `undefined` restores
+ * the CLI (the headless path, and tests). */
+export function useRemoteRegistryServer(server: RemoteRegistryServer | undefined): void {
+  registryServer = server;
+}
+
+async function registryServerJson<T>(
+  server: RemoteRegistryServer,
+  method: string,
+  path: string,
+  init?: { headers?: Record<string, string>; body?: string },
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await server(method, path, init);
+  } catch {
+    throw new Error('Remote registry server is unavailable.');
+  }
+  const body = await response.text();
+  // Server errors can name peer details. Keep browser errors generic, as for the CLI.
+  if (!response.ok) throw new Error('Remote registry request failed. Check the server identity and pairing.');
+  if (body.length > MAX_CLI_OUTPUT) throw new Error('Remote registry reply exceeded its limit.');
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    throw new Error('Remote registry returned an invalid response.');
+  }
+}
+
+/** One credential-reading registry operation: through the machine server when configured, else
+ * the CLI. */
+function credentialRegistry<T>(
+  cli: string[],
+  method: string,
+  path: string,
+  init?: { headers?: Record<string, string>; body?: string },
+): Promise<T> {
+  const server = registryServer;
+  return server ? registryServerJson<T>(server, method, path, init) : privateRemoteCli<T>(cli);
+}
+
+const registryPath = (id: string, rest = '') => `/remotes/${encodeURIComponent(id)}${rest}`;
+
 export const listRemoteServers = () => privateRemoteCli<RemoteServerView[]>(['list']);
 export const selectedRemoteProjects = () => privateRemoteCli<SelectedRemoteProject[]>(['selected-projects']);
-export const discoverRemoteProjects = (id: string) => privateRemoteCli<RemoteDiscoveryView>(['checkouts', id]);
+export const discoverRemoteProjects = (id: string) =>
+  credentialRegistry<RemoteDiscoveryView>(['checkouts', id], 'GET', registryPath(id, '/checkouts'));
 export const privateRemoteConnection = (id: string) =>
-  privateRemoteCli<PrivateRemoteConnection>(['bridge-connection', id]);
+  credentialRegistry<PrivateRemoteConnection>(
+    ['bridge-connection', id],
+    'GET',
+    registryPath(id, '/bridge-connection'),
+    {
+      headers: { 'x-hotsheet-bridge-credential': '1' },
+    },
+  );
 /** This machine's paired session as the peer sees it (HS2-4B0KSD). `failure` names an expired or
  * revoked approval apart from an unreachable host. */
 export interface RemotePeerSessionView {
@@ -179,14 +243,21 @@ export interface RemotePeerSessionView {
   };
   failure?: string;
 }
-export const remotePeerSession = (id: string) => privateRemoteCli<RemotePeerSessionView>(['session', id]);
-export const requestRemoteRenewal = (id: string) => privateRemoteCli<RemotePeerSessionView>(['renew', id]);
+export const remotePeerSession = (id: string) =>
+  credentialRegistry<RemotePeerSessionView>(['session', id], 'GET', registryPath(id, '/session'));
+export const requestRemoteRenewal = (id: string) =>
+  credentialRegistry<RemotePeerSessionView>(['renew', id], 'POST', registryPath(id, '/renew'));
 export const selectRemoteProject = (id: string, checkout: string) =>
   privateRemoteCli<{ selected: boolean }>(['select-project', id, checkout]);
 export const unselectRemoteProject = (id: string, checkout: string) =>
   privateRemoteCli<{ selected: boolean }>(['unselect-project', id, checkout]);
 export const removeRemoteServer = (id: string, revision: number) =>
-  privateRemoteCli<RemoteServerView>(['revoke', id, '--expected-revision', String(revision)]);
+  credentialRegistry<RemoteServerView>(
+    ['revoke', id, '--expected-revision', String(revision)],
+    'DELETE',
+    registryPath(id),
+    { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ expected_revision: revision }) },
+  );
 
 /** An opened tab must stop forwarding immediately when this machine revokes or reviews the
  * binding. The registry contains no credential; the secret remains in the private store. */

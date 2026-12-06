@@ -206,6 +206,103 @@ async fn hs2_1y45mz_real_cli_reconnect_review_ca_rotation_and_revocation() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_5nh6e4_bridge_connection_answers_only_the_local_bridge() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = Paths::at(root.path().join("tls"));
+    init_ca(&paths, &[]).unwrap();
+    let device = issue_device(&paths, "synthetic-device").unwrap();
+    let peer_home = root.path().join("peer-home");
+    let peer_identity = identity(&peer_home);
+    let server = serve(
+        state(&root.path().join("peer-store"), &peer_home),
+        &paths,
+        None,
+    )
+    .await;
+    let local_home = root.path().join("local-home");
+    let memory = Arc::new(Memory::default());
+    let router = app(state(&root.path().join("local-store"), &local_home)
+        .with_remote_runtime(runtime(&local_home, &memory)));
+    let payload = json!({ "id": ID, "label": "Synthetic", "origin": server.origin, "expected_server_id": peer_identity.server_id, "credentials": credentials(&device) });
+    let request = |method: &str, uri: &str, secret: bool, bridge: bool, body: Body| {
+        let mut builder = Request::builder().method(method).uri(uri);
+        if secret {
+            builder = builder.header("X-Hotsheet-Secret", SECRET);
+        }
+        if bridge {
+            builder = builder.header("x-hotsheet-bridge-credential", "1");
+        }
+        builder
+            .header("content-type", "application/json")
+            .body(body)
+            .unwrap()
+    };
+    let registered = router
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/remotes",
+            true,
+            false,
+            Body::from(payload.to_string()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(registered.status(), StatusCode::OK);
+    let uri = format!("/remotes/{ID}/bridge-connection");
+
+    // The bridge's own request answers the binding and its private connection.
+    let answered = router
+        .clone()
+        .oneshot(request("GET", &uri, true, true, Body::empty()))
+        .await
+        .unwrap();
+    assert_eq!(answered.status(), StatusCode::OK);
+    let answered: Value =
+        serde_json::from_slice(&answered.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(answered["binding"]["id"], ID, "{answered}");
+    assert_eq!(answered["binding"]["origin"], server.origin, "{answered}");
+    assert!(answered["credentials"].is_object(), "{answered}");
+    // The same shape the CLI prints for the bridge.
+    let printed = runtime(&local_home, &memory).bridge_connection(ID).unwrap();
+    assert_eq!(
+        answered["credentials"],
+        serde_json::to_value(&printed.1).unwrap()
+    );
+
+    // Without the bridge header (a page through the bridge's proxy) it is an unknown route.
+    let page = router
+        .clone()
+        .oneshot(request("GET", &uri, true, false, Body::empty()))
+        .await
+        .unwrap();
+    assert_eq!(page.status(), StatusCode::NOT_FOUND);
+    let page = page.into_body().collect().await.unwrap().to_bytes();
+    assert!(!String::from_utf8_lossy(&page).contains("credentials"));
+    // Without the local secret nothing is answered.
+    let anonymous = router
+        .clone()
+        .oneshot(request("GET", &uri, false, true, Body::empty()))
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    // An unknown binding is refused like the CLI refuses it.
+    let unknown = router
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/remotes/01ARZ3NDEKTSV4RRFFQ69G5FAW/bridge-connection",
+            true,
+            true,
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hs2_1y45mz_authenticated_service_and_serverless_mcp_use_the_same_registry() {
     let root = tempfile::tempdir().unwrap();
     let paths = Paths::at(root.path().join("tls"));

@@ -1423,6 +1423,9 @@ pairing, redemption and trusted-owner endpoints; `routes/auth.rs`,
 and WebSocket authorization. `crates/hotsheet-cli/src/dispatch/remotes.rs`
 exposes `remote sessions status|approve|reject|update|renew|revoke|revoke-all`, plus a
 desktop's `remote session|renew <binding-id>` over `crates/hotsheet-remotes/src/lib.rs` `peer_session_request`.
+HS2-5NH6E4: `routes/remotes.rs` `bridge_connection` (`GET /remotes/{id}/bridge-connection`) gives the
+desktop bridge its private connection; `clients/web/src/remote-projects/host.ts` `useRemoteRegistryServer`
+sends credential-reading registry calls to the running server so only it reads the machine Keychain item.
 HS2-GQNA1G adds `remote pair` through `crates/hotsheet-remotes/src/pairing.rs` for HTTP and HTTPS.
 It uses the same approval, redemption and reviewed registration as the desktop.
 Redeem can wait on catalog changes for a valid pending proof.

@@ -5542,6 +5542,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /remotes/{id}/bridge-connection:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          description: Immutable remote registration ULID.
+    get:
+      operationId: readRemoteBridgeConnection
+      description:
+        HS2-5NH6E4. Binding `id` and its private connection for the same-machine desktop bridge, as the hidden
+        `hotsheet-cli remote bridge-connection` prints it, so only the server reads the machine credential store.
+        Answers only the local secret from a loopback peer with `x-hotsheet-bridge-credential` `1`, which the bridge
+        strips from every request it forwards; any other caller gets 404.
+      parameters:
+        - name: x-hotsheet-bridge-credential
+          in: header
+          required: true
+          schema:
+            type: string
+            const: '1'
+      responses:
+        '200':
+          description: The reviewed binding and its private connection, kept in the bridge's memory.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RemoteBridgeConnection'
+        default:
+          description: Fixed diagnostic with no peer body or credentials.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /remotes/{id}/session:
     parameters:
       - name: id
@@ -31521,6 +31556,41 @@ components:
             The peer's self-reported machine name from this live discovery (HS2-HGG426); absent on failure or from older
             peers.
       additionalProperties: true
+    RemoteBridgeConnection:
+      type: object
+      description:
+        HS2-5NH6E4. The one registry reply that carries pairing material, answered only to the same-machine bridge.
+      required:
+        - binding
+        - credentials
+      properties:
+        binding:
+          $ref: '#/components/schemas/RemoteView'
+        credentials:
+          type: object
+          required:
+            - bearer_secret
+          properties:
+            bearer_secret:
+              type: string
+            session_origin:
+              type: string
+            session_csrf:
+              type: string
+            ca_pem:
+              type:
+                - string
+                - 'null'
+            client_certificate_pem:
+              type:
+                - string
+                - 'null'
+            client_key_pem:
+              type:
+                - string
+                - 'null'
+          additionalProperties: false
+      additionalProperties: false
     RemoteCredentials:
       type: object
       writeOnly: true

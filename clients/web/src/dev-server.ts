@@ -24,6 +24,7 @@ import {
   gitTicketStoreConnectionId,
   listRegisteredProjects,
   listServerCheckouts,
+  machineServerRequest,
   migrateHs1Project,
   openLocalProject,
   openRegisteredProject,
@@ -54,6 +55,7 @@ import {
   selectedRemoteProjects,
   selectRemoteProject,
   unselectRemoteProject,
+  useRemoteRegistryServer,
 } from './remote-projects/host';
 import { isRemoteProjectId } from './remote-projects/identity';
 import { createRemoteMachineBridge, type RemoteMachineBridge } from './remote-projects/machine';
@@ -633,4 +635,6 @@ export function createDevApp(
 
 // This entry is loaded only by Vite's `serve` command (see vite.config.ts). It is
 // deliberately absent from the production build graph.
+// HS2-5NH6E4: the bridge reads pairing credentials through its machine server.
+useRemoteRegistryServer(machineServerRequest);
 export default createDevApp(true);

@@ -2394,11 +2394,17 @@ The trusted desktop host uses the same headless registry for HS2-BT4KN6:
 `remote list`, `remote checkouts <binding-id>`, `remote select-project
 <binding-id> <checkout-id>`, `remote selected-projects`, and `remote
 unselect-project <binding-id> <checkout-id>`. The selected pairs are nonsecret
-machine-local data; only the Node host calls the hidden `remote
-bridge-connection <binding-id>` command and captures its private credential
-reply. Pairing stores a revocable session plus the approved Origin and CSRF
-proof in the secret store. The browser gets metadata and a temporary pairing
-handle, never that CLI reply.
+machine-local data; only the Node host reads a binding's private connection
+and keeps the reply in memory. The desktop and local host read it from their
+running server with `GET /remotes/{id}/bridge-connection` (HS2-5NH6E4). That
+route answers only the local secret from a loopback peer with the
+`x-hotsheet-bridge-credential: 1` header, which the bridge strips from every
+request it forwards; any other caller sees 404. Discovery, session, renewal
+and revocation also use the server's `/remotes` routes, so one process reads
+the machine's credential store. The hidden `remote bridge-connection
+<binding-id>` command is the headless equivalent. Pairing stores a revocable
+session plus the approved Origin and CSRF proof in the secret store. The
+browser gets metadata and a temporary pairing handle, never that reply.
 
 ## 4.7 Project settings (shared / local / client) — core-owned
 

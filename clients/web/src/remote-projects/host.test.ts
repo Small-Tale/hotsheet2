@@ -2,7 +2,18 @@ import { resolve } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { beginRemotePairing, cliBinary, normalizeRemoteAddress } from './host';
+import {
+  beginRemotePairing,
+  cliBinary,
+  discoverRemoteProjects,
+  normalizeRemoteAddress,
+  privateRemoteConnection,
+  remotePeerSession,
+  type RemoteRegistryServer,
+  removeRemoteServer,
+  requestRemoteRenewal,
+  useRemoteRegistryServer,
+} from './host';
 import { remoteRequest } from './transport';
 
 vi.mock('./transport', () => ({ remoteRequest: vi.fn() }));
@@ -80,5 +91,48 @@ describe('HS2-GVSJ5Y remote CLI binary', () => {
   it('uses a relative or absolute override as given', () => {
     expect(cliBinary({ HOTSHEET_CLI_BIN: 'bin/hotsheet-cli' })).toBe('bin/hotsheet-cli');
     expect(cliBinary({ HOTSHEET_CLI_BIN: '/pinned/hotsheet-cli' })).toBe('/pinned/hotsheet-cli');
+  });
+});
+
+describe('HS2-5NH6E4 credential registry operations through the machine server', () => {
+  afterEach(() => {
+    useRemoteRegistryServer(undefined);
+  });
+
+  it('sends every credential-reading operation to the server, with the bridge header only on the connection', async () => {
+    const calls: Array<[string, string, { headers?: Record<string, string>; body?: string } | undefined]> = [];
+    const server: RemoteRegistryServer = (method, path, init) => {
+      calls.push([method, path, init]);
+      return Promise.resolve(Response.json({ path }));
+    };
+    useRemoteRegistryServer(server);
+    const id = 'binding/1';
+    await expect(discoverRemoteProjects(id)).resolves.toEqual({ path: '/remotes/binding%2F1/checkouts' });
+    await privateRemoteConnection(id);
+    await remotePeerSession(id);
+    await requestRemoteRenewal(id);
+    await removeRemoteServer(id, 7);
+    expect(calls.map(([method, path]) => `${method} ${path}`)).toEqual([
+      'GET /remotes/binding%2F1/checkouts',
+      'GET /remotes/binding%2F1/bridge-connection',
+      'GET /remotes/binding%2F1/session',
+      'POST /remotes/binding%2F1/renew',
+      'DELETE /remotes/binding%2F1',
+    ]);
+    expect(calls[1][2]?.headers).toEqual({ 'x-hotsheet-bridge-credential': '1' });
+    for (const index of [0, 2, 3]) expect(calls[index][2]?.headers?.['x-hotsheet-bridge-credential']).toBeUndefined();
+    expect(JSON.parse(calls[4][2]?.body ?? '')).toEqual({ expected_revision: 7 });
+  });
+
+  it('keeps refusals, unreachable servers and malformed replies generic', async () => {
+    useRemoteRegistryServer(() =>
+      Promise.resolve(Response.json({ error: 'peer 10.0.0.9 refused synthetic-secret' }, { status: 502 })),
+    );
+    const refused = await privateRemoteConnection('a').catch((error: unknown) => error);
+    expect(refused).toEqual(new Error('Remote registry request failed. Check the server identity and pairing.'));
+    useRemoteRegistryServer(() => Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1:4100')));
+    await expect(remotePeerSession('a')).rejects.toThrow('Remote registry server is unavailable.');
+    useRemoteRegistryServer(() => Promise.resolve(new Response('not json')));
+    await expect(discoverRemoteProjects('a')).rejects.toThrow('Remote registry returned an invalid response.');
   });
 });

@@ -2538,6 +2538,12 @@ pub fn app(state: AppState) -> Router {
         // MCP `hotsheet_remotes` (loopback-only, as every `/remotes` route is).
         .route("/remotes/{id}/machine", post(routes::remotes::machine))
         .route("/remotes/{id}/session", get(routes::remotes::session))
+        // HS2-5NH6E4: the same-machine bridge's private connection, so only this server
+        // reads the machine's credential store.
+        .route(
+            "/remotes/{id}/bridge-connection",
+            get(routes::remotes::bridge_connection),
+        )
         .route("/remotes/{id}/renew", post(routes::remotes::renew))
         // HS2-3D8D6V: the orchestration lines of a remote checkout bound here, a long
         // poll by version (machine-local: every `/remotes` route is loopback-only).

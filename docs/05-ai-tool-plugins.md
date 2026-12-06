@@ -1814,9 +1814,14 @@ approvals. A missing master or legacy key and invalid ciphertext disable durable
 approvals. On macOS, `npm run sign:setup:macos` in `clients/web` installs an
 owner-local code-signing identity for development. The local host signs only its
 copied ad hoc server and CLI binaries with that identity; it leaves distribution
-signatures and build outputs unchanged (HS2-FYXRRM). The first launch under the
-new identity may need Keychain authorization, while later rebuilds retain the
-same code identity. Without setup, ad hoc rebuilds may request it again.
+signatures and build outputs unchanged (HS2-FYXRRM). That identity has no Apple
+Team ID, so macOS records each approval against the binary's exact code hash: a
+rebuilt server asks for Keychain authorization again. Only the server reads the
+machine master for the desktop bridge (HS2-5NH6E4): the bridge's pairing
+credential, discovery, session, renewal and revocation reads go to the running
+server, not a new `hotsheet-cli remote …` process per operation. A rebuild
+therefore asks at most once, and a refusal holds until that server restarts.
+Without setup, ad hoc rebuilds also ask again.
 The server binds HTTP before starting its primary and configured-store
 permission-vault Keychain loads on a separate thread (HS2-Q7R2RM). While those
 loads are pending, durable legacy answers cannot auto-allow or be edited, and an

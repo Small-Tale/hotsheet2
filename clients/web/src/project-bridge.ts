@@ -2073,12 +2073,30 @@ export async function bootstrapServerUrl(): Promise<string> {
   return (await ensureServer(await bootstrapStore())).url;
 }
 
+/** HS2-5NH6E4: a request to this machine's own server with its local secret, for the remote
+ * registry operations that read a pairing credential ([`useRemoteRegistryServer`]). Never
+ * reachable from a page: callers build the path and headers here. */
+export async function machineServerRequest(
+  method: string,
+  path: string,
+  init: { headers?: Record<string, string>; body?: string } = {},
+): Promise<Response> {
+  const instance = await ensureServer(await bootstrapStore());
+  return fetch(new URL(path, instance.url), {
+    method,
+    headers: { ...init.headers, 'x-hotsheet-secret': instance.secret },
+    body: init.body,
+    redirect: 'manual',
+  });
+}
+
 export async function browserAuthRequest(path: string, request: Request, owner = false): Promise<Response> {
   const store = await bootstrapStore();
   const instance = await ensureServer(store);
   const headers = new Headers(request.headers);
   headers.delete('host');
   headers.delete('x-hotsheet-secret');
+  headers.delete('x-hotsheet-bridge-credential');
   if (owner && !remoteBrowserAuthRequired()) headers.set('x-hotsheet-secret', instance.secret);
   else if (remoteBrowserAuthRequired() && request.method !== 'GET' && request.method !== 'HEAD') {
     headers.delete('x-hotsheet-csrf');
@@ -2316,7 +2334,15 @@ export async function proxyProjectRequest(
         : undefined;
       if (!token) return Response.json({ error: 'Remote session approval is required.' }, { status: 401 });
       const headers = new Headers(request.headers);
-      for (const name of ['host', 'cookie', 'authorization', 'x-hotsheet-secret', 'x-hotsheet-csrf', 'origin'])
+      for (const name of [
+        'host',
+        'cookie',
+        'authorization',
+        'x-hotsheet-secret',
+        'x-hotsheet-csrf',
+        'x-hotsheet-bridge-credential',
+        'origin',
+      ])
         headers.delete(name);
       headers.set('cookie', `hs2_remote_session=${token}`);
       if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -2393,6 +2419,8 @@ export async function proxyProjectRequest(
   }
   const headers = new Headers(request.headers);
   headers.delete('x-hotsheet-secret');
+  // HS2-5NH6E4: only the bridge itself may ask the server for a pairing credential.
+  headers.delete('x-hotsheet-bridge-credential');
   if (remoteBrowserAuthRequired()) {
     const bootstrap = await ensureServer(await bootstrapStore());
     if (bootstrap.url !== target.url)

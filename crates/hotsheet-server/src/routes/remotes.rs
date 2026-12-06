@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
+use axum::{Extension, Json};
 use hotsheet_remotes::machine::{MachineError, MachineQuery};
 use hotsheet_remotes::{PeerSession, RemoteRuntime};
 use hotsheet_ticketing::remote_servers::{
@@ -185,6 +185,41 @@ pub(crate) async fn discover(
 ) -> Result<Json<RemoteDiscovery>, ApiError> {
     let runtime = runtime(&state);
     blocking(move || runtime.discover(&id)).await
+}
+
+/// HS2-5NH6E4: the header only the same-machine bridge sends for [`bridge_connection`]. The
+/// bridge strips it from every browser request it forwards, so a page cannot ask for one.
+pub(crate) const BRIDGE_CREDENTIAL_HEADER: &str = "x-hotsheet-bridge-credential";
+
+/// HS2-5NH6E4: `GET /remotes/{id}/bridge-connection`, binding `id` and its private
+/// connection for the same-machine bridge, as `hotsheet-cli remote bridge-connection`
+/// prints it. Reading it here keeps the machine's credential store behind one process: a
+/// new bridge CLI process per remote operation asked macOS for Keychain access again after
+/// every rebuild. It answers only the local secret from a loopback peer (every `/remotes`
+/// route is loopback-only) with [`BRIDGE_CREDENTIAL_HEADER`], never a certificate or a
+/// browser session; anything else reads as an unknown route.
+pub(crate) async fn bridge_connection(
+    State(state): State<AppState>,
+    Extension(caller): Extension<crate::routes::auth::Caller>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let bridge = headers
+        .get(BRIDGE_CREDENTIAL_HEADER)
+        .and_then(|value| value.to_str().ok())
+        == Some("1");
+    if caller != crate::routes::auth::Caller::LocalBearer || !bridge {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "not found"));
+    }
+    let runtime = runtime(&state);
+    blocking(move || {
+        runtime
+            .bridge_connection(&id)
+            .map(|(binding, credentials)| {
+                serde_json::json!({ "binding": binding, "credentials": credentials })
+            })
+    })
+    .await
 }
 
 /// HS2-SW03MK: a machine read's refusal. Registry errors keep their statuses; a binding

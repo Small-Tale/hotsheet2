@@ -407,6 +407,10 @@ the default-on path is checked by hand.
    count Keychain prompts on the second launch and after a second rebuild.
    Confirm `codesign --display --verbose=2` reports the same certificate for
    both snapshotted server builds; a distribution-signed binary keeps its signer.
+   With two paired remotes and their projects selected, rebuild with a code
+   change and relaunch: expect exactly one Keychain prompt (the server). Deny it
+   and confirm no further prompt appears until the server restarts; the remote
+   tabs report that the remote is unavailable (HS2-5NH6E4).
 6. Export the machine master to an owner-only backup outside the repository;
    rotate, restart, and confirm credentials and durable permissions still work.
    Simulate interruption after the new root is written, run `key master-resume`,

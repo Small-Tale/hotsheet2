@@ -45,9 +45,11 @@ import { installPeerWebSocketGateway, peerGateway } from './peer-gateway';
 import {
   developmentRepositoryRoot,
   LOCAL_HOST_SNAPSHOT_ENV,
+  machineServerRequest,
   remoteBrowserAuthRequired,
   SERVER_START_DEADLINE_MS,
 } from './project-bridge';
+import { useRemoteRegistryServer } from './remote-projects/host';
 import { installProjectWebSocketBridge } from './terminal-ws-bridge';
 
 export const LOCAL_HOST_DEFAULT_PORT = 4175;
@@ -524,6 +526,9 @@ export function startLocalHost({
 }: { host?: string; port?: number; distRoot?: string } = {}): Promise<Server> {
   if (!['127.0.0.1', '::1', 'localhost'].includes(host) && !remoteBrowserAuthRequired())
     throw new Error('A non-loopback browser host requires HOTSHEET_BROWSER_AUTH_MODE=remote.');
+  // HS2-5NH6E4: the desktop bridge reads pairing credentials through its machine server, so a
+  // rebuilt host asks for Keychain access once rather than once per CLI process.
+  useRemoteRegistryServer(machineServerRequest);
   const listener = getRequestListener(createLocalHostApp(distRoot).fetch),
     server = createServer((request, response) => {
       void listener(request, response);
