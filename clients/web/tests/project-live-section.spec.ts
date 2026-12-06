@@ -7,6 +7,7 @@ import type { HostHardwareFrame } from '../src/host-hardware-feed';
 import { isMobileViewport } from '../src/mobile-layout';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { demoHardwareFrame, hostGaugeDemoReadings } from '../src/ux-demo/host-gauge-fixtures';
+import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { demoHostHealth, demoLiveCiRuns, demoLiveState } from '../src/ux-demo/live-section-fixtures';
 import { fakeGithubActions } from './fake-github-actions';
 import { openMockedProject, projectTab } from './open-mocked-project';
@@ -297,6 +298,49 @@ test('HS2-CYA9RD lines the Live chips up with the resource box border at every w
       path: testInfo.outputPath('hs2-cya9rd-attention-1440-dark.png'),
       clip: { x: 0, y: 0, width: 300, height: 320 },
     });
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-E335AQ names the store volume in Host Stats Storage by its volume name', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const frame = { ...demoHardwareFrame(now), seq: 2 };
+    // The server names the store's volume (Rust: e335aq); the page shows that name as reported.
+    const snapshot = hostHealthFixture('disks');
+    snapshot.sampled_at = new Date(now).toISOString();
+    snapshot.valid_until_ms = now + 60_000;
+    await page.clock.setFixedTime(now);
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openProject(page, server, async () => {
+      await page.route(/\/host-health(\?.*)?$/u, (route) => route.fulfill({ json: snapshot }));
+      await page.route('**/host-health/hardware*', async (route) => {
+        if (new URL(route.request().url()).searchParams.has('after')) return;
+        await route.fulfill({ json: frame }).catch(() => undefined);
+      });
+    });
+    const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
+    await sidebar.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+    const host = sidebar.locator('[data-host-resource-summary="page"]');
+    await expect(host).toBeVisible({ timeout: 30_000 });
+    for (const [step, width] of [1440, 760, 390, 1440].entries()) {
+      await showProjectSidebarAt(page, width);
+      // The paged view slides Host Stats in; capture once it rests.
+      await expect
+        .poll(async () => {
+          const before = (await host.boundingBox())?.x;
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+          return before === (await host.boundingBox())?.x;
+        })
+        .toBe(true);
+      await expect(sidebar.getByText('Macintosh HD', { exact: true }).first()).toBeVisible();
+      await expect(sidebar.getByText('Ticket store', { exact: true })).toHaveCount(0);
+      await sidebar.screenshot({ path: testInfo.outputPath(`hs2-e335aq-${step}-${width}.png`) });
+    }
   } finally {
     await server.stop(page);
   }

@@ -126,6 +126,11 @@ pub(crate) trait HostSource: Send {
     fn volumes(&mut self, _added: &[(String, std::path::PathBuf)]) -> Vec<VolumeReading> {
         Vec::new()
     }
+
+    /// The name of the store's own volume (HS2-E335AQ), or `None` when this source has none.
+    fn store_label(&mut self) -> Option<String> {
+        None
+    }
 }
 
 /// The real host.
@@ -142,6 +147,8 @@ pub(crate) struct SystemSource {
     last_thermal: Option<std::collections::BTreeMap<String, u64>>,
     /// Volume ids already looked up (HS2-NHK8V8).
     volume_ids: hotsheet_ticketing::host_health_disks::VolumeIds,
+    /// The store volume's name, looked up once (HS2-E335AQ).
+    store_label: Option<String>,
 }
 
 impl SystemSource {
@@ -156,6 +163,7 @@ impl SystemSource {
             #[cfg(windows)]
             last_windows_cpu: None,
             volume_ids: hotsheet_ticketing::host_health_disks::VolumeIds::default(),
+            store_label: None,
         }
     }
 }
@@ -163,6 +171,15 @@ impl SystemSource {
 impl HostSource for SystemSource {
     fn sample(&mut self) -> HostReading {
         platform_sample(self)
+    }
+
+    fn store_label(&mut self) -> Option<String> {
+        let path = &self.disk_path;
+        Some(
+            self.store_label
+                .get_or_insert_with(|| hotsheet_ticketing::host_health_disks::volume_name(path))
+                .clone(),
+        )
     }
 
     fn volumes(&mut self, added: &[(String, std::path::PathBuf)]) -> Vec<VolumeReading> {

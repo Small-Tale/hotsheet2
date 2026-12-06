@@ -390,6 +390,8 @@ pub(crate) struct Monitor {
     store_numbers: DiskNumbers,
     disk_choices: DiskChoices,
     volumes: Vec<VolumeReading>,
+    /// The store volume's name (HS2-E335AQ); unnamed until the sampler reports it.
+    store_label: Option<String>,
     volume_tracks: BTreeMap<String, VolumeTrack>,
     /// The combined disk signal's committed status.
     disk_signal: Option<Status>,
@@ -680,6 +682,7 @@ impl Monitor {
             store_numbers: DiskNumbers::default(),
             disk_choices: DiskChoices::new(),
             volumes: Vec::new(),
+            store_label: None,
             volume_tracks: BTreeMap::new(),
             disk_signal: None,
             disks_fingerprint: None,
@@ -859,7 +862,7 @@ impl Monitor {
                 .iter()
                 .find(|item| item.id == id)
                 .map(|item| item.label.clone()),
-            None => Some("Ticket store".to_string()),
+            None => Some(self.store_volume_label()),
         };
         let signal = &mut self.snapshot.signals.disk;
         signal.free_bytes = numbers.free_bytes;
@@ -890,6 +893,22 @@ impl Monitor {
     /// The volumes other than the store's that this sample saw (HS2-NHK8V8).
     pub(crate) fn set_volumes(&mut self, volumes: Vec<VolumeReading>) {
         self.volumes = volumes;
+    }
+
+    /// Name the store's own volume by its OS volume name (HS2-E335AQ). Returns whether it changed.
+    pub(crate) fn set_store_label(&mut self, label: Option<String>) -> bool {
+        if label == self.store_label {
+            return false;
+        }
+        self.store_label = label;
+        self.rebuild_disks();
+        true
+    }
+
+    fn store_volume_label(&self) -> String {
+        self.store_label.clone().unwrap_or_else(|| {
+            hotsheet_ticketing::host_health_disks::UNNAMED_VOLUME_LABEL.to_string()
+        })
     }
 
     fn included(&self, id: &str) -> bool {
@@ -940,7 +959,7 @@ impl Monitor {
         let store_status = self.snapshot.signals.disk.header.status;
         let mut disks = vec![DiskVolume {
             id: STORE_VOLUME_ID.into(),
-            label: "Ticket store".into(),
+            label: self.store_volume_label(),
             mount: None,
             store: true,
             manual: false,
@@ -1381,25 +1400,32 @@ pub(crate) async fn run_sampler(state: AppState, source: Box<dyn HostSource>) {
     loop {
         let reading_state = state.clone();
         let reading_source = source.clone();
-        let Ok((reading, thresholds, choices, volumes)) = tokio::task::spawn_blocking(move || {
-            let thresholds = thresholds(&reading_state);
-            let choices = disk_choices(&reading_state);
-            let added: Vec<(String, std::path::PathBuf)> = choices
-                .iter()
-                .filter(|(_, choice)| choice.manual)
-                .map(|(id, choice)| (id.clone(), std::path::PathBuf::from(&choice.mount)))
-                .collect();
-            let (reading, volumes) =
-                reading_source.with_lock(|source| (source.sample(), source.volumes(&added)));
-            (reading, thresholds, choices, volumes)
-        })
-        .await
+        let Ok((reading, thresholds, choices, volumes, store_label)) =
+            tokio::task::spawn_blocking(move || {
+                let thresholds = thresholds(&reading_state);
+                let choices = disk_choices(&reading_state);
+                let added: Vec<(String, std::path::PathBuf)> = choices
+                    .iter()
+                    .filter(|(_, choice)| choice.manual)
+                    .map(|(id, choice)| (id.clone(), std::path::PathBuf::from(&choice.mount)))
+                    .collect();
+                let (reading, volumes, store_label) = reading_source.with_lock(|source| {
+                    (
+                        source.sample(),
+                        source.volumes(&added),
+                        source.store_label(),
+                    )
+                });
+                (reading, thresholds, choices, volumes, store_label)
+            })
+            .await
         else {
             return;
         };
         state.host_health.monitor.with_lock(|monitor| {
             monitor.set_disk_choices(choices);
             monitor.set_volumes(volumes);
+            monitor.set_store_label(store_label);
         });
         record(&state, reading, crate::client_drive::now_ms(), &thresholds);
         let wait = std::time::Duration::from_secs(thresholds.sample_seconds);

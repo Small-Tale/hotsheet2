@@ -53,7 +53,7 @@ test('HS2-SCD68P restores a refused disk and preserves a different disk choice i
     const backup = section.getByRole('switch', { name: 'Backup' });
     const scratch = section.getByRole('switch', { name: 'Scratch' });
     const toast = page.locator('.app-toast');
-    await expect(section.getByRole('switch', { name: 'Ticket store (store)' })).toBeDisabled();
+    await expect(section.getByRole('switch', { name: 'Macintosh HD (store)' })).toBeDisabled();
     await expect(backup).toBeChecked();
     await expect(scratch).not.toBeChecked();
     await page.setViewportSize({ width: 820, height: 900 });

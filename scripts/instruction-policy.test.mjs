@@ -285,6 +285,7 @@ const SYNTHETIC_VOLUME_NAMES = new Map([
   ['Camera', 'host-disk fixtures'],
   ['Installer', 'disk sampler filter fixture for mounted installer images'],
   ['com.apple.TimeMachine.localsnapshots', 'disk sampler filter for the macOS system mount'],
+  ['Data', "the macOS startup disk's Data volume (/System/Volumes/Data) the store's volume name maps (HS2-E335AQ)"],
 ]);
 // `/Users/<name>`, `/home/<name>`, `C:\Users\<name>` (any separator spelling), `/Volumes/<disk>`,
 // and the `-Users-<name>-` spelling AI tools use for per-project scratch directories.

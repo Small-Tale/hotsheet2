@@ -26,7 +26,7 @@ describe('HS2-KBVZV1 HostDiskSettings', () => {
     expect(html).toContain('on studio');
     expect((html.match(/data-host-disk="/gu) ?? []).length).toBe(disks.length);
     const store = row(html, 'store');
-    expect(store).toContain('Ticket store (store)');
+    expect(store).toContain('Macintosh HD (store)');
     expect(store).toMatch(/disabled/u);
     expect(store).not.toContain('Forget');
     expect(row(html, disks[1].id)).toMatch(/checked/u);

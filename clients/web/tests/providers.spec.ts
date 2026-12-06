@@ -29678,7 +29678,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
     (snapshot.disks ?? []).map((disk) => disk.id),
   );
   // The store's disk is always monitored; the switch says so and cannot change it.
-  const store = section.getByRole('switch', { name: 'Ticket store (store)' });
+  const store = section.getByRole('switch', { name: 'Macintosh HD (store)' });
   await expect(store).toBeChecked();
   await expect(store).toBeDisabled();
   await expect(section.locator(`[data-host-disk="${archive}"]`)).toContainText('not connected');

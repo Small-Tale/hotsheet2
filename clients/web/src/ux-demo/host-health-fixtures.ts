@@ -39,7 +39,7 @@ const volume = (id: string, label: string, overrides: Partial<HostHealthDiskVolu
  */
 export function hostHealthDisksFixture(): HostHealthDiskVolume[] {
   return [
-    volume('store', 'Ticket store', { mount: null, store: true, free_bytes: 212 * GIB, total_bytes: 494 * GIB }),
+    volume('store', 'Macintosh HD', { mount: null, store: true, free_bytes: 212 * GIB, total_bytes: 494 * GIB }),
     volume('uuid:0A1B2C3D-0000-4000-8000-000000000001', 'Backup', {
       status: 'warning',
       reason: 'low_free_space',

@@ -919,6 +919,30 @@ fn disk_row<'a>(monitor: &'a Monitor, id: &str) -> &'a super::DiskVolume {
 }
 
 #[test]
+fn e335aq_the_store_volume_shows_its_os_name_with_a_fallback() {
+    let thresholds = default_thresholds();
+    let mut monitor = Monitor::new(host());
+    monitor.observe(healthy(), T0, &thresholds);
+    // Before the sampler names it, the store's volume reads as a plain local disk.
+    assert_eq!(disk_row(&monitor, "store").label, "Local disk");
+    assert_eq!(
+        monitor.snapshot().signals.disk.volume_label.as_deref(),
+        Some("Local disk")
+    );
+    assert!(monitor.set_store_label(Some("Macintosh HD".into())));
+    assert!(!monitor.set_store_label(Some("Macintosh HD".into())));
+    assert_eq!(disk_row(&monitor, "store").label, "Macintosh HD");
+    monitor.observe(healthy(), T0 + 60_000, &thresholds);
+    assert_eq!(
+        monitor.snapshot().signals.disk.volume_label.as_deref(),
+        Some("Macintosh HD")
+    );
+    // A later sample without a name falls back again.
+    assert!(monitor.set_store_label(None));
+    assert_eq!(disk_row(&monitor, "store").label, "Local disk");
+}
+
+#[test]
 fn nhk8v8_an_included_disk_calls_out_while_pending_and_ignored_ones_never_do() {
     use super::{DiskDecision, Status};
     let thresholds = default_thresholds();

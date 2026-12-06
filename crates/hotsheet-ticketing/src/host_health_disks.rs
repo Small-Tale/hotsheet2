@@ -73,6 +73,152 @@ pub fn label_for(mount: &Path) -> String {
         .unwrap_or_else(|| mount.display().to_string())
 }
 
+/// What a volume is called when the OS reports no name and its mount point has none (`/`).
+pub const UNNAMED_VOLUME_LABEL: &str = "Local disk";
+
+/// The name of the volume holding `path` (HS2-E335AQ), for the store's own volume: the OS volume
+/// name where one is reported (macOS `diskutil`, a Linux file-system label), else its mount point's
+/// last component, else [`UNNAMED_VOLUME_LABEL`]. macOS keeps user data on the startup disk's
+/// hidden Data volume, which is shown under the startup disk's name. This may start a process,
+/// so callers look it up once.
+pub fn volume_name(path: &Path) -> String {
+    let Some(mount) = volume_mount(path) else {
+        return UNNAMED_VOLUME_LABEL.to_string();
+    };
+    platform_volume_name(&mount)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| mount_label(&mount))
+}
+
+/// A mount point's display name, with the root falling back to [`UNNAMED_VOLUME_LABEL`].
+pub(crate) fn mount_label(mount: &Path) -> String {
+    mount
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| UNNAMED_VOLUME_LABEL.to_string())
+}
+
+/// The mount point of the file system holding `path`.
+#[cfg(target_os = "macos")]
+fn volume_mount(path: &Path) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: `path` is a valid NUL-terminated string and `stat` is a writable statfs buffer.
+    if unsafe { libc::statfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: statfs returned 0, so it initialised the buffer.
+    let stat = unsafe { stat.assume_init() };
+    // SAFETY: the kernel NUL-terminates the mount point within its fixed-size field.
+    let mount = unsafe { std::ffi::CStr::from_ptr(stat.f_mntonname.as_ptr()) };
+    Some(PathBuf::from(mount.to_string_lossy().into_owned()))
+}
+
+/// The mount point of the file system holding `path`: its highest ancestor on the same device.
+#[cfg(not(target_os = "macos"))]
+fn volume_mount(path: &Path) -> Option<PathBuf> {
+    let path = hotsheet_sync::paths::canonicalize(path).ok()?;
+    let (_, _, device) = space(&path)?;
+    Some(mount_point(&path, device))
+}
+
+/// macOS: the volume whose name the store's volume shows. The startup disk's Data volume (where
+/// home folders live) takes the startup disk's own name, as Finder shows it.
+/// Tested on every host (HS2-E335AQ).
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn macos_named_mount(mount: &Path) -> &Path {
+    if mount == Path::new("/System/Volumes/Data") {
+        Path::new("/")
+    } else {
+        mount
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn platform_volume_name(mount: &Path) -> Option<String> {
+    let output = crate::git::launch("diskutil")
+        .arg("info")
+        .arg(macos_named_mount(mount))
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| parse_diskutil_name(&String::from_utf8_lossy(&output.stdout)))
+        .flatten()
+}
+
+/// The `Volume Name:` line of `diskutil info`.
+/// Tested on every host (HS2-E335AQ).
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn parse_diskutil_name(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix("Volume Name:"))
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+}
+
+/// Linux: the file-system label of the device mounted at `mount`, from `/dev/disk/by-label`.
+#[cfg(target_os = "linux")]
+fn platform_volume_name(mount: &Path) -> Option<String> {
+    let mounts = std::fs::read_to_string("/proc/self/mounts").ok()?;
+    let device = hotsheet_sync::paths::canonicalize(linux_mount_device(&mounts, mount)?).ok()?;
+    linux_uuids(Path::new("/dev/disk/by-label"))
+        .remove(&device)
+        .map(|label| linux_decode_label(&label))
+}
+
+/// Elsewhere the mount point names the volume.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn platform_volume_name(_mount: &Path) -> Option<String> {
+    None
+}
+
+/// The device mounted at `mount` in `/proc/self/mounts`; the last mount over it wins.
+/// Tested on every host (HS2-E335AQ).
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) fn linux_mount_device(mounts: &str, mount: &Path) -> Option<PathBuf> {
+    mounts.lines().rev().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let (device, at) = (fields.next()?, fields.next()?);
+        (Path::new(&linux_decode_label(at)) == mount).then(|| PathBuf::from(device))
+    })
+}
+
+/// Undo the `\xNN` (udev) and `\NNN` (`/proc/self/mounts`) escapes of a label or mount point.
+/// Tested on every host (HS2-E335AQ).
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) fn linux_decode_label(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let rest = &text[index..];
+        let decoded = if let Some(hex) = rest.strip_prefix("\\x").and_then(|tail| tail.get(..2)) {
+            u8::from_str_radix(hex, 16).ok().map(|byte| (byte, 4))
+        } else if let Some(octal) = rest.strip_prefix('\\').and_then(|tail| tail.get(..3)) {
+            u8::from_str_radix(octal, 8).ok().map(|byte| (byte, 4))
+        } else {
+            None
+        };
+        match decoded {
+            Some((byte, width)) => {
+                out.push(byte);
+                index += width;
+            }
+            None => {
+                out.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Free and total bytes plus the device number of the file system holding `path`.
 #[cfg(unix)]
 pub fn space(path: &Path) -> Option<(u64, u64, u64)> {
@@ -700,6 +846,52 @@ tmpfs /run tmpfs rw 0 0
         assert_eq!(lookups, 2);
         ids.retain(&[]);
         assert!(ids.known.is_empty());
+    }
+
+    #[test]
+    fn e335aq_store_volume_names_come_from_the_os_with_a_fallback() {
+        let info = "   Device Identifier:         disk3s1\n   Volume Name:               Macintosh HD\n   Mount Point:               /\n";
+        assert_eq!(parse_diskutil_name(info).as_deref(), Some("Macintosh HD"));
+        assert_eq!(
+            parse_diskutil_name("   Volume Name:               \n"),
+            None
+        );
+        assert_eq!(parse_diskutil_name("nothing here"), None);
+        // The startup disk's Data volume shows the startup disk's name; others keep their own.
+        assert_eq!(
+            macos_named_mount(Path::new("/System/Volumes/Data")),
+            Path::new("/")
+        );
+        assert_eq!(
+            macos_named_mount(Path::new("/Volumes/Backup")),
+            Path::new("/Volumes/Backup")
+        );
+        assert_eq!(mount_label(Path::new("/Volumes/Backup")), "Backup");
+        assert_eq!(mount_label(Path::new("/")), UNNAMED_VOLUME_LABEL);
+        let mounts = "/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/sdb1 /mnt/My\\040Disk ext4 rw 0 0\n/dev/sdc1 / ext4 rw 0 0\n";
+        assert_eq!(
+            linux_mount_device(mounts, Path::new("/")),
+            Some(PathBuf::from("/dev/sdc1"))
+        );
+        assert_eq!(
+            linux_mount_device(mounts, Path::new("/mnt/My Disk")),
+            Some(PathBuf::from("/dev/sdb1"))
+        );
+        assert_eq!(linux_mount_device(mounts, Path::new("/srv")), None);
+        assert_eq!(linux_decode_label("Work\\x20Disk"), "Work Disk");
+        assert_eq!(linux_decode_label("plain\\xZZ"), "plain\\xZZ");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn e335aq_volume_name_resolves_a_real_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let name = volume_name(directory.path());
+        assert!(!name.trim().is_empty());
+        assert_eq!(
+            volume_name(&directory.path().join("missing")),
+            UNNAMED_VOLUME_LABEL
+        );
     }
 
     #[cfg(unix)]

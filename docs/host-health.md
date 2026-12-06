@@ -134,7 +134,13 @@ also watches other disks the user chooses (HS2-NHK8V8):
   unplugged takes its callout with it.
 - **Snapshot.** `disks` lists the store's volume first, then each present volume, then each absent
   saved one. Each entry has `id`, `label`, `mount`, `store`, `manual`, `decision`
-  (`included`, `excluded`, or `pending`), `present`, `status`, `reason`, and its values.
+  (`included`, `excluded`, or `pending`), `present`, `status`, `reason`, and its values. Every
+  volume's `label` is its name, never its role (HS2-E335AQ). The store's volume uses the OS volume
+  name, looked up once per server: `diskutil`'s Volume Name on macOS, where the startup disk's
+  hidden Data volume takes the startup disk's name (for example "Macintosh HD"), or the file-system
+  label on Linux. Without one it uses the mount point's last component, and `Local disk` for `/`
+  or when nothing is reported. Windows uses the fallback for now (HS2-6581GT). A remote host reports its own names,
+  so its Host Stats shows them unchanged. `hotsheet-cli host-disks list` uses the same name.
 - **Events.** When a volume appears, leaves, or its decision changes, the sampler emits one
   `host_health` change event with `id: "disks"` and `slug: "changed"`. A saved choice emits the
   same event at once, so every client re-reads the snapshot. The event never carries a volume name

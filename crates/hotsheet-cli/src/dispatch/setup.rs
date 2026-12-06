@@ -2071,7 +2071,7 @@ pub(crate) fn cmd_host_disks(store: &Path, cwd: &Path, cmd: HostDisksCmd) -> Res
     match cmd {
         HostDisksCmd::List { json } => {
             let mut rows = vec![serde_json::json!({
-                "id": STORE_VOLUME_ID, "label": "Ticket store", "mount": store.display().to_string(),
+                "id": STORE_VOLUME_ID, "label": disks::volume_name(store), "mount": store.display().to_string(),
                 "decision": "included", "present": true, "store": true, "manual": false,
             })];
             for (id, label, mount) in &present {
