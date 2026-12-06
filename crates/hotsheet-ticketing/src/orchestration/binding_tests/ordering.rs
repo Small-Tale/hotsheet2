@@ -492,3 +492,183 @@ fn hs2_4j6v46_latest_started_failed_bind_fences_initial_and_review_successes() {
         }
     }
 }
+
+/// HS2-X8VT7W: a resolution whose probe overlapped another resolution's successful
+/// commit of the same destination answers with its own fresh result instead of a
+/// conflict, and leaves the newer record as written. Repeated under load, those conflicts
+/// exhausted the bounded retry and read a reachable target as unavailable.
+#[test]
+fn hs2_x8vt7w_overlapping_successful_resolutions_both_answer() {
+    let (_root, home, flow, observer, revision) = setup();
+    let clock = Clock(200);
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    flow.bind(bind_request(&revision, 0, None), observer.as_ref(), &mut tx)
+        .unwrap();
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let delayed = Delayed {
+        inner: observer.clone(),
+        ready: ready_tx,
+        release: Mutex::new(release_rx),
+    };
+    let task_flow = flow.clone();
+    let task = std::thread::spawn(move || {
+        let clock = Clock(250);
+        let mut rng = Rng(500);
+        let mut tx = Transaction {
+            clock: &clock,
+            rng: &mut rng,
+        };
+        task_flow.resolve(&reference(), &delayed, &mut tx)
+    });
+    ready_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    // The follower's resolution commits while the request's probe is in flight.
+    let clock = Clock(300);
+    let mut rng = Rng(700);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    let newer = flow
+        .resolve(&reference(), observer.as_ref(), &mut tx)
+        .unwrap();
+    assert!(newer.usable);
+    let after = std::fs::read(home.path().join("orchestration-bindings.json")).unwrap();
+    release_tx.send(()).unwrap();
+    let overlapped = task.join().unwrap().unwrap();
+    assert!(overlapped.usable);
+    assert!(!overlapped.stale);
+    assert_eq!(overlapped.state, ResolutionState::Reachable);
+    assert!(overlapped.sources.is_some());
+    assert_eq!(overlapped.binding.checked_at_ms, Some(300));
+    // The newer observation stays recorded.
+    assert_eq!(
+        std::fs::read(home.path().join("orchestration-bindings.json")).unwrap(),
+        after
+    );
+}
+
+/// HS2-X8VT7W: the allowance is for two successes only. A probe that failed while
+/// another resolution recorded a success is still a conflict, so the caller resolves
+/// again rather than reading the target as unavailable from a stale failure.
+#[test]
+fn hs2_x8vt7w_overlapping_failure_beside_a_newer_success_conflicts() {
+    let (_root, home, flow, observer, revision) = setup();
+    let clock = Clock(200);
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    flow.bind(bind_request(&revision, 0, None), observer.as_ref(), &mut tx)
+        .unwrap();
+    // The overlapped probe fails; the observer answers before it waits for release.
+    *observer.result.lock().unwrap() = Err(TargetFailure::Unreachable);
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let delayed = Delayed {
+        inner: observer.clone(),
+        ready: ready_tx,
+        release: Mutex::new(release_rx),
+    };
+    let task_flow = flow.clone();
+    let task = std::thread::spawn(move || {
+        let clock = Clock(250);
+        let mut rng = Rng(500);
+        let mut tx = Transaction {
+            clock: &clock,
+            rng: &mut rng,
+        };
+        task_flow.resolve(&reference(), &delayed, &mut tx)
+    });
+    ready_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    *observer.result.lock().unwrap() = Ok(projection());
+    let clock = Clock(300);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    assert!(
+        flow.resolve(&reference(), observer.as_ref(), &mut tx)
+            .unwrap()
+            .usable
+    );
+    let after = std::fs::read(home.path().join("orchestration-bindings.json")).unwrap();
+    release_tx.send(()).unwrap();
+    assert!(matches!(
+        task.join().unwrap(),
+        Err(OrchestrationError::Conflict)
+    ));
+    assert_eq!(
+        std::fs::read(home.path().join("orchestration-bindings.json")).unwrap(),
+        after
+    );
+}
+
+/// HS2-X8VT7W: a bind's reservation still fences an overlapping resolution's
+/// observation; only resolutions tolerate one another.
+#[test]
+fn hs2_x8vt7w_a_bind_still_conflicts_with_an_overlapping_observation() {
+    use super::super::bindings::{BindingRecord, Snapshot, compare_snapshot};
+    let record = |generation: u128, checked: Option<u64>, history: usize| {
+        let mut record = BindingRecord::unbound(reference(), id(generation));
+        record.revision = 1;
+        record.destination = Some(destination());
+        record.checked_at_ms = checked;
+        record.history = std::iter::repeat_n(
+            BindingAudit {
+                revision: 1,
+                action: BindingAction::Bind,
+                previous_destination: None,
+                destination: Some(destination()),
+                at_ms: 1,
+            },
+            history,
+        )
+        .collect();
+        record
+    };
+    let before = record(1, Some(100), 0);
+    assert_eq!(
+        compare_snapshot(Some(&before), Some(&before)),
+        Snapshot::Same
+    );
+    // Another resolution observed: a new generation and a new check time.
+    assert_eq!(
+        compare_snapshot(Some(&record(2, Some(150), 0)), Some(&before)),
+        Snapshot::Observed
+    );
+    // A fence rotation that observed nothing (a failed bind candidate): changed.
+    assert_eq!(
+        compare_snapshot(Some(&record(2, Some(100), 0)), Some(&before)),
+        Snapshot::Changed
+    );
+    // An audited binding action (a review or rebind at the same revision): changed.
+    assert_eq!(
+        compare_snapshot(Some(&record(2, Some(150), 1)), Some(&before)),
+        Snapshot::Changed
+    );
+    // A new revision, destination or unbind: changed.
+    let mut rebound = record(2, Some(150), 0);
+    rebound.revision = 2;
+    assert_eq!(
+        compare_snapshot(Some(&rebound), Some(&before)),
+        Snapshot::Changed
+    );
+    let mut unbound = record(2, Some(150), 0);
+    unbound.destination = None;
+    assert_eq!(
+        compare_snapshot(Some(&unbound), Some(&before)),
+        Snapshot::Changed
+    );
+    assert_eq!(compare_snapshot(None, Some(&before)), Snapshot::Changed);
+    assert_eq!(compare_snapshot(None, None), Snapshot::Same);
+}

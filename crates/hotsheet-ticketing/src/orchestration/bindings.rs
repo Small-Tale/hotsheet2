@@ -266,6 +266,44 @@ pub(crate) fn check_expected(
     Ok(())
 }
 
+/// How the binding a guarded commit finds compares with the snapshot its probe began from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Snapshot {
+    /// Unchanged: the commit may record its observation.
+    Same,
+    /// HS2-X8VT7W: only a newer observation of the same destination landed meanwhile,
+    /// from another resolution of the same target (a follower beside a request). Target,
+    /// revision, destination and audit history are unchanged, so no bind, review or unbind
+    /// fenced it. The newer observation stays recorded; the committer decides whether its
+    /// own result may still answer.
+    Observed,
+    /// Anything else, including a fence rotation that observed nothing: a conflict.
+    Changed,
+}
+
+pub(crate) fn compare_snapshot(
+    current: Option<&BindingRecord>,
+    before: Option<&BindingRecord>,
+) -> Snapshot {
+    if same_snapshot(current, before) {
+        return Snapshot::Same;
+    }
+    match (current, before) {
+        (Some(a), Some(b))
+            if a.target == b.target
+                && a.revision == b.revision
+                && a.destination.is_some()
+                && a.destination == b.destination
+                && a.history == b.history
+                && a.checked_at_ms.is_some()
+                && a.checked_at_ms != b.checked_at_ms =>
+        {
+            Snapshot::Observed
+        }
+        _ => Snapshot::Changed,
+    }
+}
+
 pub(crate) fn same_snapshot(
     current: Option<&BindingRecord>,
     before: Option<&BindingRecord>,

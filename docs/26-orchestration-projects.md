@@ -2981,9 +2981,13 @@ Nothing is driven by a timer: the triggers are the server starting, the follower
 own connection events and explicit requests.
 
 A follower and a request can resolve the same target at the same moment, and every
-resolution rewrites the binding's observation, so the later writer conflicts. The
-gate resolves again (up to eight times) instead of reporting the target as
-unavailable: contention on this machine says nothing about the target.
+resolution rewrites the binding's observation. When both found the target reachable,
+the later one answers with its own fresh probe, still checked against revocation,
+and leaves the newer observation recorded (HS2-X8VT7W). Under load the conflicts could
+otherwise outlast the retries and read a reachable target as unavailable. Any other
+change still conflicts: a newer failure, a bind's reservation, a review or an
+unbind. The gate then resolves again (up to eight times) instead of reporting the
+target as unavailable: contention on this machine says nothing about the target.
 
 ### Control actions
 

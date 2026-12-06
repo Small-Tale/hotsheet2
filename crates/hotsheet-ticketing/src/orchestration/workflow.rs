@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use super::bindings::{BindingFile, BindingRecord, MAX_BINDINGS, check_expected, same_snapshot};
+use super::bindings::{
+    BindingFile, BindingRecord, MAX_BINDINGS, Snapshot, check_expected, compare_snapshot,
+};
 use super::manifest::fresh_token;
 use super::*;
 
@@ -387,7 +389,11 @@ impl Orchestration {
             Some(&reserved),
             &observation,
             observer,
-            |declaration, file| {
+            |declaration, file, snapshot| {
+                // A bind's reservation fences every other write, observations included.
+                if snapshot != Snapshot::Same {
+                    return Err(OrchestrationError::Conflict);
+                }
                 let manifest = self
                     .manifest
                     .document()?
@@ -567,13 +573,24 @@ impl Orchestration {
             before.as_ref(),
             &observation,
             observer,
-            |declaration, file| {
+            |declaration, file, snapshot| {
                 let binding = file
                     .bindings
                     .iter_mut()
                     .find(|binding| &binding.target == target)
                     .ok_or(OrchestrationError::Conflict)?;
-                observe(binding, result, tx)?;
+                // HS2-X8VT7W: when another resolution of this destination recorded a newer
+                // successful observation meanwhile, and this probe succeeded too, answer with
+                // this fresh, guarded probe and leave the newer record in place, rather than
+                // refuse a target both found reachable. A newer failure still wins
+                // (HS2-4J6V46): that is a conflict, and the caller resolves again.
+                let record = snapshot == Snapshot::Same;
+                if !record && (binding.last_failure.is_some() || result.is_err()) {
+                    return Err(OrchestrationError::Conflict);
+                }
+                if record {
+                    observe(binding, result, tx)?;
+                }
                 let failure = result.err();
                 let response = TargetResolution {
                     declaration,
@@ -584,7 +601,9 @@ impl Orchestration {
                     usable: failure.is_none(),
                     sources: result.ok().map(|projection| projection.sources.clone()),
                 };
-                self.bindings.write_file(file)?;
+                if record {
+                    self.bindings.write_file(file)?;
+                }
                 Ok(response)
             },
         )
@@ -617,6 +636,9 @@ impl Orchestration {
         Ok((manifest, declaration))
     }
 
+    /// Commit under the source, manifest, binding and remote guards. A changed binding is
+    /// a conflict, except a snapshot that only gained another resolution's newer
+    /// observation, which the commit is told about to decide for itself (HS2-X8VT7W).
     fn guarded<O: TargetObserver, T>(
         &self,
         target: &TargetRef,
@@ -624,7 +646,11 @@ impl Orchestration {
         before: Option<&BindingRecord>,
         observation: &ObservedTarget<O::Proof>,
         observer: &O,
-        commit: impl FnOnce(TargetDeclaration, &mut BindingFile) -> Result<T, OrchestrationError>,
+        commit: impl FnOnce(
+            TargetDeclaration,
+            &mut BindingFile,
+            Snapshot,
+        ) -> Result<T, OrchestrationError>,
     ) -> Result<T, OrchestrationError> {
         observer.with_source_guard(
             &self.owner_checkout_id,
@@ -642,12 +668,15 @@ impl Orchestration {
                     .bindings
                     .iter()
                     .find(|binding| &binding.target == target);
-                if !same_snapshot(current, before) {
+                let snapshot = compare_snapshot(current, before);
+                if snapshot == Snapshot::Changed {
                     return Err(OrchestrationError::Conflict);
                 }
                 // This callback, including the file write and returned live result, remains
                 // inside the remote guard. Validation followed by releasing it would race revoke.
-                observer.with_remote_guard(&observation.proof, || commit(declaration, &mut file))
+                observer.with_remote_guard(&observation.proof, || {
+                    commit(declaration, &mut file, snapshot)
+                })
             },
         )
     }
