@@ -215,7 +215,8 @@ final annotation: the host/update metadata shares the Resources header's left ed
   included, present disk with free/total capacity, a compact usage bar, and fixed columns for read/write
   throughput and operations. Network uses directional icons and fixed Interface/Down/Up columns;
   interfaces whose real RX and TX rates are both zero are omitted (HS2-36NG1C, HS2-CS9NXD,
-  HS2-TB428B). Missing or stale values remain unavailable rather than becoming zero.
+  HS2-TB428B). Under the Network heading its box is titled "I/O", and its down/up totals wrap under
+  the title instead of running past the box on a narrow rail (HS2-7NM16H). Missing or stale values remain unavailable rather than becoming zero.
 - **Needs-you action (HS2-15TCAN).** In compact mode the Needs-you count is its own Kerf action
   `Chip` beside the toggle, not part of it: clicking it, or pressing Enter or Space on it, opens the
   ticket search across All Tickets with `is:waiting-on-you`, the Started tickets waiting on a

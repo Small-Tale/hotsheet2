@@ -406,7 +406,8 @@ covers anything past the button's end. The demo's Unread chat messages setting s
 
 - `HostStatsPage` — **shipped** (HS2-NJE8DW, `components/host-stats-page.tsx`). The project
   sidebar's second `PagedView` page: Resources, a capacity card per present disk (HS2-TB428B), and
-  active network interfaces in a fixed Interface/Down/Up grid (HS2-36NG1C, HS2-CS9NXD), in one
+  active network interfaces in an "I/O" box with a fixed Interface/Down/Up grid (HS2-36NG1C,
+  HS2-CS9NXD, HS2-7NM16H), in one
   scroll surface. The catalog includes a local host and stale or unavailable readings.
 
 - `GridSidebarGauges` — **demo built** (`components/grid-sidebar-gauges.tsx`, HS2-E1AQE8; mock

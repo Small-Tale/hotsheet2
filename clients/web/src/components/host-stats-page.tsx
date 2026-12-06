@@ -153,11 +153,13 @@ function NetworkCard({ row }: { row: HostHardwareRow }) {
   return (
     <ContentItem frame="framed" ariaLabel="Active network interfaces">
       <List gap="xs">
-        <Row gap="xs" hAlign="full" vAlign="middle">
+        {/* The totals move under the title rather than past the box edge on a narrow rail (HS2-7NM16H). */}
+        <Row gap="xs" hAlign="full" vAlign="middle" wrap>
           <Row gap="xs" vAlign="middle">
             <LucideIcon icon={EthernetPort} name="ethernet-port" size="s" />
+            {/* Under the Network heading, the box names only what it measures (HS2-7NM16H). */}
             <Text variant="span" weight="strong">
-              Network I/O
+              I/O
             </Text>
           </Row>
           <Row gap="m" vAlign="middle">

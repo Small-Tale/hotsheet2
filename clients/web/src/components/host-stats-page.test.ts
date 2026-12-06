@@ -60,6 +60,9 @@ describe('HostStatsPage (HS2-36NG1C, HS2-CS9NXD, HS2-TB428B)', () => {
     expect(markup).toContain('data-lucide="arrow-down"');
     expect(markup).toContain('data-lucide="arrow-up"');
     expect(markup).toContain('Wi-Fi (en0)');
+    // Under the Network heading the box is titled only "I/O", and its totals may wrap (HS2-7NM16H).
+    expect(markup).toMatch(/aria-label="Active network interfaces".*?>\s*I\/O\s*</s);
+    expect(markup).not.toMatch(/>\s*Network I\/O\s*</);
   });
 
   it('keeps individual measurements with no GPU host total (HS2-GJZWAB)', () => {

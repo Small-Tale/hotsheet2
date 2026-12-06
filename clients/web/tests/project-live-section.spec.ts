@@ -246,6 +246,94 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
   }
 });
 
+test('HS2-7NM16H keeps the Network I/O box readings inside the box without overlap at every width', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const frame = { ...demoHardwareFrame(now), seq: 2 };
+    frame.readings!.network = {
+      status: 'ready',
+      aggregate: { receive_bytes_per_second: 999_900_000, transmit_bytes_per_second: 888_800_000 },
+      interfaces: [
+        { id: 'en0', name: 'en0', rates: { receive_bytes_per_second: 185_500, transmit_bytes_per_second: 2_900_000 } },
+        { id: 'utun7', name: 'utun7', rates: { receive_bytes_per_second: 3_100, transmit_bytes_per_second: 1_400 } },
+        {
+          id: 'bridge',
+          name: 'Thunderbolt Bridge (bridge0)',
+          rates: { receive_bytes_per_second: 999_900_000, transmit_bytes_per_second: 888_800_000 },
+        },
+      ],
+    };
+    await page.clock.setFixedTime(now);
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openProject(page, server, () =>
+      page.route('**/host-health/hardware*', async (route) => {
+        if (new URL(route.request().url()).searchParams.has('after')) return;
+        await route.fulfill({ json: frame }).catch(() => undefined);
+      }),
+    );
+    const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
+    const host = await openHostStats(sidebar);
+    const network = host.locator('[data-host-hardware="network"]');
+    const card = network.locator('[aria-label="Active network interfaces"]');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByText('I/O', { exact: true })).toBeVisible();
+    await expect(card.getByText('Network I/O')).toHaveCount(0);
+    const check = async (label: string) => {
+      const boxes = await card.evaluate(async (root) => {
+        await document.fonts.ready;
+        const frame = root.getBoundingClientRect();
+        const texts = Array.from(root.querySelectorAll('[data-component="text"]')).map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          // A truncated name paints only inside its own box, ellipsis included.
+          const box = range.getBoundingClientRect(),
+            own = node.getBoundingClientRect();
+          return {
+            text: node.textContent,
+            left: Math.max(box.left, own.left),
+            right: Math.min(box.right, own.right),
+            top: box.top,
+            bottom: box.bottom,
+          };
+        });
+        return { frame: { left: frame.left, right: frame.right }, texts };
+      });
+      for (const text of boxes.texts) {
+        if (text.right - text.left === 0) continue;
+        expect(text.left, `${label} ${text.text}`).toBeGreaterThanOrEqual(boxes.frame.left);
+        expect(text.right, `${label} ${text.text}`).toBeLessThanOrEqual(boxes.frame.right);
+      }
+      for (const [index, a] of boxes.texts.entries())
+        for (const b of boxes.texts.slice(index + 1)) {
+          const overlap =
+            Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+          expect(overlap, `${label}: "${a.text}" overlaps "${b.text}"`).toBe(false);
+        }
+    };
+    await check('1440');
+    await network.screenshot({ path: testInfo.outputPath('hs2-7nm16h-1440-light.png') });
+    const separator = page.locator('#app-left-rail').getByRole('separator', { name: 'Resize Sidebar rail' });
+    await separator.press('Home');
+    await check('narrowest rail');
+    await network.screenshot({ path: testInfo.outputPath('hs2-7nm16h-narrow-rail-light.png') });
+    for (const width of [760, 390, 1440]) {
+      await showProjectSidebarAt(page, width);
+      await check(String(width));
+      await network.screenshot({ path: testInfo.outputPath(`hs2-7nm16h-${width}-light.png`) });
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await network.screenshot({ path: testInfo.outputPath('hs2-7nm16h-1440-dark.png') });
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('HS2-GM2JXQ scales the AI rate with suffixes and keeps it and its unit inside the resource box', async ({
   page,
 }, testInfo) => {
