@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@awesome.me/webawesome": "3.14.0",
-    "@hono/node-server": "1.19.17",
+    "@hono/node-server": "2.1.11",
     "@kerfjs/ui": "5.0.0-beta.148",
     "@tauri-apps/plugin-notification": "2.8.0",
     "@xterm/addon-fit": "^0.11.0",
