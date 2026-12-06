@@ -1,0 +1,122 @@
+import { expect, type Page, test } from '@playwright/test';
+
+import { openDemoProject } from './mobile-project-fixture';
+
+/**
+ * Crossing the app's 1024px phone breakpoint and back restores the desktop layout as it was, in the
+ * shipped shell with synthetic demo tickets (no customer content).
+ */
+
+type Box = { x: number; width: number };
+type RailState = { rail: Box; content: Box; motion: string | null } | null;
+
+/** Each side rail's own box, its sliding content box, and its Workbench collapse motion. */
+function rails(page: Page) {
+  return page.evaluate(() => {
+    const read = (id: string): RailState => {
+      const rail = document.getElementById(id);
+      const content = rail?.querySelector(':scope > .kui-workbench__panel-content');
+      if (!rail || !content) return null;
+      const box = (element: Element) => {
+        const { x, width } = element.getBoundingClientRect();
+        return { x: Math.round(x), width: Math.round(width) };
+      };
+      return { rail: box(rail), content: box(content), motion: rail.getAttribute('data-collapse-motion') };
+    };
+    return { left: read('app-left-rail'), right: read('app-right-rail') };
+  });
+}
+
+/** Count the rail content transitions that start from now on, by panel id. */
+async function watchRailTransitions(page: Page) {
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { hs2RailTransitions: string[] }).hs2RailTransitions = seen;
+    document.addEventListener('transitionrun', (event) => {
+      const target = event.target as Element;
+      if (!target.classList.contains('kui-workbench__panel-content')) return;
+      const rail = target.closest('#app-left-rail, #app-right-rail');
+      if (rail) seen.push(`${rail.id}:${event.propertyName}`);
+    });
+  });
+  return () => page.evaluate(() => [...(window as unknown as { hs2RailTransitions: string[] }).hs2RailTransitions]);
+}
+
+/** Wait until two more frames have rendered, so a rail restore scheduled for the next frame has applied. */
+function twoFrames(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            resolve();
+          }),
+        );
+      }),
+  );
+}
+
+/** The page does not scroll sideways, and no shown rail or the work area reaches past the right edge. */
+function overflowingRightEdge(page: Page) {
+  return page.evaluate(() => {
+    const regions = [
+      document.getElementById('app-left-rail'),
+      document.getElementById('app-right-rail'),
+      document.querySelector('.app-shell__work-area'),
+    ].filter((element): element is Element => element !== null && element.getAttribute('data-collapsed') !== 'true');
+    return [
+      ...(document.documentElement.scrollWidth > window.innerWidth ? ['document'] : []),
+      ...regions
+        .filter((element) => element.getBoundingClientRect().right > window.innerWidth + 0.5)
+        .map((element) => element.id || element.className),
+    ];
+  });
+}
+
+for (const widths of [
+  [1280, 390, 1280],
+  [1440, 1024, 390, 1440],
+] as const) {
+  test(`HS2-WKFVZ7 HS2-HA9RRG restores both rails without motion across ${widths.join(' → ')}`, async ({
+    page,
+  }, testInfo) => {
+    const shell = page.locator('[data-component="app-shell"]');
+    await page.setViewportSize({ width: widths[0], height: 844 });
+    await openDemoProject(page, false, 3);
+    await page.locator('[data-action="select-ticket-row"]').first().click();
+    await expect(page.locator('#app-right-rail')).toHaveAttribute('data-collapsed', 'false');
+    await expect.poll(async () => (await rails(page)).left?.content.x).toBe(0);
+    const initial = await rails(page);
+    expect(initial.left?.motion).toBe('slide');
+    const transitions = await watchRailTransitions(page);
+
+    for (const width of widths.slice(1)) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(shell).toHaveAttribute('data-mobile', String(width < 1024));
+      await twoFrames(page);
+      const now = await rails(page);
+      if (width < 1024) {
+        // The phone: the sidebar is a closed overlay at once, never sliding out over the column, and
+        // the right rail gives way to the navigation stack (HS2-AZTESX).
+        expect(now.left?.content.x).toBe(-(now.left?.content.width ?? 0));
+        expect(now.right).toBeNull();
+      } else {
+        // Desktop again: both rails are back at their resting geometry on the frame they return.
+        expect(now.left?.content).toEqual(initial.left?.content);
+        if (width === widths[0]) expect(now.right?.content).toEqual(initial.right?.content);
+        else expect(now.right?.content.x).toBe((now.right?.rail.x ?? 0) + 1);
+      }
+      expect(await overflowingRightEdge(page)).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`hs2-wkfvz7-${width}.png`) });
+    }
+    expect(await transitions()).toEqual([]);
+
+    // The person's own Hide and Show keep the slide once the crossing has settled.
+    await expect(page.locator('#app-left-rail')).toHaveAttribute('data-collapse-motion', 'slide');
+    await page.getByRole('button', { name: 'Hide Project Sidebar' }).click();
+    await expect(page.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
+    await expect.poll(transitions).toContain('app-left-rail:transform');
+    await page.getByRole('button', { name: 'Show Project Sidebar' }).click();
+    await expect.poll(async () => (await rails(page)).left?.content.x).toBe(0);
+  });
+}

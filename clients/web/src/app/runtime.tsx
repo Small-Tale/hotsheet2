@@ -64,6 +64,7 @@ import {
 import type { AttachmentFilenameEditing } from '../attachment-filename-editing';
 import { type AttachmentLabelConflict, type AttachmentLabelEditing } from '../attachment-label-editing';
 import { type BoardColumnPage, isPerColumnBoardView } from '../board-pagination';
+import { createBreakpointRailMotion } from '../breakpoint-rail-motion';
 import { browserOutboxId, browserRandomId } from '../browser-id';
 import { type BulkUpdateProgress, createBulkUpdateProgress } from '../bulk-update-progress';
 import { claimHolderName } from '../claim-holder';
@@ -4117,7 +4118,9 @@ export async function startHotSheetWebClient() {
     // Decided by the same fit report: the Global Dashboards buttons fold into one menu first (HS2-B0RJBY).
     projectDashboardsFolded = signal(false),
     sidebarCollapsed = signal(viewportMobile.value || !sidebarVisible.value),
-    inspectorCollapsed = signal(viewportMobile.value || !inspectorVisible.value);
+    inspectorCollapsed = signal(viewportMobile.value || !inspectorVisible.value),
+    // A breakpoint crossing changes the rails instantly, as Kerf's own responsive overlays do (HS2-WKFVZ7).
+    breakpointRailMotion = createBreakpointRailMotion((callback) => requestAnimationFrame(callback));
   /**
    * Whether the phone's right-rail surface has content of its own worth a pushed view (HS2-AZTESX
    * decision 8): an orchestration overview or card, the orchestration settings project, a machine, or an
@@ -4326,10 +4329,12 @@ export async function startHotSheetWebClient() {
       // its focused Details textarea without delivering the delegated focusout.
       if (mobile && document.activeElement?.matches('#app-right-rail textarea[name="markdown-source"]'))
         void finishDetailsEdit();
+      breakpointRailMotion.begin();
       viewportMobile.value = mobile;
       if (mobile) {
         sidebarCollapsed.value = true;
         inspectorCollapsed.value = true;
+        breakpointRailMotion.settle();
       } else {
         // A search typed in the phone search bar continues in the rail's field (HS2-7HPXCY).
         const searching = document.activeElement?.closest('[data-component="terminal-focus-search"]');
@@ -4347,6 +4352,7 @@ export async function startHotSheetWebClient() {
           if (viewportMobile.value) return;
           sidebarCollapsed.value = !sidebarVisible.value;
           inspectorCollapsed.value = !inspectorVisible.value;
+          breakpointRailMotion.settle();
         });
       }
     }
@@ -7661,6 +7667,7 @@ export async function startHotSheetWebClient() {
     ticketViewTitle,
     viewMode,
     viewportMobile,
+    railMotion: breakpointRailMotion.motion,
     phoneEntries,
     phoneReaderViews,
     phoneEntryName: (entry) =>

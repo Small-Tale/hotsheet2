@@ -18,6 +18,7 @@ import type { SafeHtml } from 'kerfjs/jsx-runtime';
 import { PanelBottomOpen } from 'lucide';
 
 import { APP_REGION_BOUNDS, TERMINAL_DRAWER_MIN_SIZE } from '../app-region-resize';
+import type { RailMotion } from '../breakpoint-rail-motion';
 import { featureOn } from '../feature-areas';
 import { SHELL_AND_GLOBAL_ACTIONS } from '../interaction-attrs/shell-and-global';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
@@ -91,6 +92,9 @@ export interface AppShellProps {
   /** Mobile single-column layout: sidebar/inspector overlay the main column and a click-away
    * scrim dismisses whichever one is open (only one is ever open at a time — HS2-ZK51WP). */
   mobile?: boolean;
+  /** The side rails' collapse motion: `none` while the app crosses its phone breakpoint, so a resize
+   * never plays the open/close slide (`breakpoint-rail-motion.ts`, HS2-WKFVZ7, HS2-HA9RRG). */
+  railMotion?: RailMotion;
   workspacePresentation?: 'inset' | 'edge-to-edge' | 'guidance';
   overlay?: SafeHtml;
   /** Foreground anchored to the viewport, outside the mobile side-panel stacking contexts. A top-layer
@@ -163,6 +167,7 @@ export function AppShell({
   gridFullscreen = false,
   sidebarVisible = true,
   mobile = false,
+  railMotion = 'slide',
   workspacePresentation = 'inset',
   overlay,
   viewportOverlay,
@@ -240,7 +245,7 @@ export function AppShell({
           size: sidebarSize,
           resizable: { min: APP_REGION_BOUNDS['app-left-rail'].min, max: APP_REGION_BOUNDS['app-left-rail'].max },
           separator: sidePanelSeparator,
-          collapseMotion: 'slide',
+          collapseMotion: railMotion,
           presentation: sidePanelPresentation,
           responsiveOverlayAt: 'never',
         }
@@ -258,7 +263,7 @@ export function AppShell({
           size: inspectorSize,
           resizable: { min: APP_REGION_BOUNDS['app-right-rail'].min, max: APP_REGION_BOUNDS['app-right-rail'].max },
           separator: sidePanelSeparator,
-          collapseMotion: 'slide',
+          collapseMotion: railMotion,
           presentation: sidePanelPresentation,
           responsiveOverlayAt: 'never',
         }

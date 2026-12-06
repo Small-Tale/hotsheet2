@@ -16,6 +16,7 @@ import {
   type TicketStoreSyncReport,
 } from '../api';
 import { type AppRegionId } from '../app-region-resize';
+import type { RailMotion } from '../breakpoint-rail-motion';
 import { showsClientUpdateNotice } from '../client-update-notice';
 import {
   AppEmptyState,
@@ -252,6 +253,8 @@ export interface HotSheetShellDependencies {
   ticketViewTitle: (view: TicketScope) => string;
   viewMode: Signal<WorkspaceViewMode>;
   viewportMobile: Signal<boolean>;
+  /** The side rails' collapse motion, off while the app crosses its phone breakpoint (HS2-WKFVZ7). */
+  railMotion: ReadonlySignal<RailMotion>;
   /** The phone navigation stack's pushed entries (HS2-AZTESX). */
   phoneEntries: ReadonlySignal<readonly PhoneNavigationEntry[]>;
   /** The open reader layers as pushed phone views, keyed by frame id (HS2-AZTESX). */
@@ -369,6 +372,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     ticketViewTitle,
     viewMode,
     viewportMobile,
+    railMotion,
     phoneEntries,
     phoneReaderViews,
     phoneEntryName,
@@ -556,6 +560,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           projectStats={shellMode.value === 'stats' && Boolean(statsProjectId.value)}
           gridFullscreen={shellMode.value === 'terminals' && terminalGridFullscreen.value}
           mobile={viewportMobile.value}
+          railMotion={railMotion.value}
           sidebar={
             shellMode.value === 'terminals'
               ? terminalOperationsSurfacePanel(terminalOperationsSurfaceProps())
@@ -655,6 +660,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           announcer={announcerPanel()}
           mode="project"
           mobile={viewportMobile.value}
+          railMotion={railMotion.value}
           sidebar={unavailableSidebarPanel(unavailable.sidebar)}
           sidebarVisible={!sidebarCollapsed.value}
           sidebarSize={sidebarSize.value}
@@ -710,6 +716,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           mode="project"
           header={<WorkspaceIdentity projectName="Projects minimized" id="workspace-page-title" headingLevel={1} />}
           mobile={viewportMobile.value}
+          railMotion={railMotion.value}
           workspace={
             <AppMessageState
               title="All projects are minimized"
@@ -868,6 +875,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           (guidanceSearchOpen.value && viewMode.value === 'settings' && settingsCategory() === 'guidance')
         }
         mobile={viewportMobile.value}
+        railMotion={railMotion.value}
         sidebar={sidebarSurfacePanel(sidebarSurfaceProps())}
         sidebarVisible={!sidebarCollapsed.value}
         sidebarSize={sidebarSize.value}

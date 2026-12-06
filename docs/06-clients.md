@@ -533,7 +533,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   depth; pushing a terminal as its own full-screen view from a ticket's live-claim control is
   HS2-AZTESX follow-up work. Crossing the breakpoint back
   to desktop restores the side-by-side layout from the persisted desktop preferences, which
-  the ephemeral mobile-open state never changes. The breakpoint is applied from JavaScript (a
+  the ephemeral mobile-open state never changes. A crossing in either direction changes the rails at
+  once, without the collapse slide, as Kerf's own responsive overlays skip it for presentation
+  changes; the person's own Hide and Show keep the slide (`src/breakpoint-rail-motion.ts`,
+  HS2-WKFVZ7, HS2-HA9RRG). The breakpoint is applied from JavaScript (a
   `data-mobile` attribute) so the layout switch and the overlay behavior stay in sync
   (HS2-ZK51WP). AppShell is Kerf's `Workbench` (HS2-P289N2): the sidebar is its left rail, the
   inspector or ticket rail its right rail, and the terminal drawer its bottom drawer, and the
