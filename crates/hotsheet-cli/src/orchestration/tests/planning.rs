@@ -81,6 +81,91 @@ fn code(result: Result<PlanProposal, OrchestrationError>) -> &'static str {
     result.map(|_| ()).unwrap_err().code()
 }
 
+#[test]
+fn hs2_dysnc1_auto_skips_a_limited_preferred_tool_and_keeps_the_selected_operation() {
+    use hotsheet_ticketing::Scope;
+    use hotsheet_ticketing::orchestration::{LimitSignal, SignalKind, ToolCapacityRegistry};
+
+    let mut rng = Rng(92);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let f = Fixture::new(1, &mut tx);
+    let settings = f.m.owner.settings().global_home_at(&f.m.home);
+    settings
+        .set(
+            "ai.defaults",
+            json!({
+                "tool": ["claude", "codex"],
+                "providers": {
+                    "claude": {"model": "claude-fixture"},
+                    "codex": {"model": "codex-fixture", "effort": "high"}
+                }
+            }),
+            Scope::Local,
+        )
+        .unwrap();
+    let now = tx.clock.now_ms();
+    let registry = ToolCapacityRegistry::new(&f.m.home);
+    let record = |tool: &str, kind: SignalKind, at_ms: u64| {
+        registry
+            .record(
+                &LimitSignal {
+                    tool: tool.into(),
+                    account: None,
+                    kind,
+                    at_ms,
+                    resets_at_ms: kind.is_limit().then_some(now + 60_000),
+                    cost_cents: None,
+                    session: None,
+                },
+                now,
+            )
+            .unwrap();
+    };
+    f.goal("Synthetic planner fallback");
+    record("claude", SignalKind::RateLimit, now - 2);
+    let request = json!({"tool": null, "operation_id": "auto-planner"});
+    let first = f.propose(request.clone(), &mut tx).unwrap();
+    assert_eq!(first.outcome, ProposeOutcome::Started);
+    assert_eq!(first.session.session.tool, "codex");
+    assert_eq!(
+        first.session.session.model.as_deref(),
+        Some("codex-fixture")
+    );
+    assert_eq!(first.session.session.effort.as_deref(), Some("high"));
+    let session_id = &first.session.session.session_id;
+
+    record("claude", SignalKind::Recovered, now - 1);
+    let replay = f.propose(request, &mut tx).unwrap();
+    assert_eq!(replay.outcome, ProposeOutcome::Existing);
+    assert_eq!(&replay.session.session.session_id, session_id);
+    assert_eq!(replay.session.session.tool, "codex");
+    let other_operation = f
+        .propose(json!({"tool": null, "operation_id": "still-live"}), &mut tx)
+        .unwrap();
+    assert_eq!(&other_operation.session.session.session_id, session_id);
+
+    f.host.crash(session_id);
+    record("claude", SignalKind::UsageLimit, now);
+    record("codex", SignalKind::UsageLimit, now);
+    assert_eq!(
+        code(f.propose(
+            json!({"tool": null, "operation_id": "all-limited"}),
+            &mut tx
+        )),
+        "plan_provider_unavailable"
+    );
+    let explicit = f
+        .propose(
+            json!({"tool": "claude", "operation_id": "explicit"}),
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(explicit.session.session.tool, "claude");
+}
+
 /// One press starts one planner in the orchestration project itself, through the
 /// session host the drawer uses, with the planner's role prompt; pressing again while
 /// it works answers with it, and a press after it ended starts the next one.

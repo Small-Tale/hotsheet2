@@ -8,6 +8,10 @@ in **early implementation** — the Rust core, CLI, server, index, MCP shim, and
 AI-tool plugins are built; see [CODEBASE-MAP.md](CODEBASE-MAP.md) for what exists.
 These documents remain the source of truth for what we are building and why.
 
+**Orchestration planner providers (HS2-DYSNC1).** A new planner using defaults
+selects a provider from the hosting project's configured order. Existing operations
+retain the planner they started. See [orchestration planning](26-orchestration-projects.md#default-and-backup-planner-providers-hs2-dysnc1).
+
 **Windows terminal status (HS2-2TD7M7):** the server uses in-process PTYs on
 Windows; Unix keeps detached broker persistence across server restarts. Windows
 server and credential-cache execution awaits fresh native Platforms verification.

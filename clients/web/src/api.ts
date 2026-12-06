@@ -2837,7 +2837,7 @@ export class Api {
    */
   proposeOrchestrationPlan = (
     checkout: string,
-    request: { tool: string; model?: string; effort?: string; operation_id: string },
+    request: { tool?: string; model?: string; effort?: string; operation_id: string },
     actorId: string,
   ) =>
     this.parsed(parseOrchestrationRecord, `/checkouts/${encodeURIComponent(checkout)}/orchestration/planning/propose`, {
@@ -2850,7 +2850,7 @@ export class Api {
    */
   updateOrchestrationPlan = (
     checkout: string,
-    request: { tool: string; model?: string; effort?: string; operation_id: string },
+    request: { tool?: string; model?: string; effort?: string; operation_id: string },
     actorId: string,
   ) =>
     this.parsed(parseOrchestrationRecord, `/checkouts/${encodeURIComponent(checkout)}/orchestration/planning/update`, {

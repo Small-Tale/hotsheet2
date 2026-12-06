@@ -4196,9 +4196,10 @@ export async function startHotSheetWebClient() {
       openTerminalInProject(key);
       return true;
     },
-    // HS2-HCW7MD: Propose Plan runs the planner in the tool the person chose to drive with here; with none
-    // chosen, Auto (HS2-N3HWP9): the project's default tool, else the first installed one.
+    // HS2-DYSNC1: a Drive override is explicit. Otherwise the planner host chooses
+    // from its project defaults and backups.
     planner: createServerPlanner({
+      useDefaults: (current) => !driveOverridesByProject.value[current.id],
       choice: (current) => {
         const selection = effectiveDriveSelection(current.id);
         return aiTools.value.some((tool) => tool.id === selection.tool)

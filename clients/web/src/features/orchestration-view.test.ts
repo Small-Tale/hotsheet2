@@ -136,6 +136,23 @@ describe('Propose Plan through the planning session (HS2-HCW7MD seam, HS2-J89JC7
     await expect(planner.propose(project)).rejects.toThrow(/^The machine refused to start another AI session\./);
   });
 
+  it('lets the host choose a default or backup for every default-based request (HS2-DYSNC1)', async () => {
+    const propose = vi.fn().mockResolvedValue({ outcome: 'started' });
+    const update = vi.fn().mockResolvedValue({ outcome: 'started' });
+    const explicit = { tool: 'claude', model: 'model-a' };
+    const planner = createServerPlanner({
+      choice: () => explicit,
+      useDefaults: () => true,
+      client: () => ({ proposeOrchestrationPlan: propose, updateOrchestrationPlan: update }) as never,
+      personId: () => 'person-1',
+    });
+    expect(planner.requestChoice?.(project)).toEqual({});
+    await planner.propose(project);
+    await planner.update(project);
+    expect(propose).toHaveBeenCalledWith(project.id, { operation_id: expect.stringMatching(/^propose-/) }, 'person-1');
+    expect(update).toHaveBeenCalledWith(project.id, { operation_id: expect.stringMatching(/^update-/) }, 'person-1');
+  });
+
   it('updates the plan beside the running one, cancels it, and explains refusals (HS2-190RDX)', async () => {
     const update = vi.fn();
     const cancel = vi.fn();

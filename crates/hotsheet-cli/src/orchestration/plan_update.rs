@@ -30,7 +30,8 @@ pub const STEP_REPLANNED_RUN: &str = "step_replanned";
 #[serde(deny_unknown_fields)]
 pub struct UpdatePlan {
     /// The AI tool a new planner runs in, by plugin id. An open planner keeps its own.
-    pub tool: String,
+    #[serde(default)]
+    pub tool: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
@@ -291,7 +292,9 @@ impl OrchestrationRuntime {
                 "an identified actor is required to update the plan",
             ));
         }
-        identifier(&request.tool, "bounded tool id required")?;
+        if let Some(tool) = &request.tool {
+            identifier(tool, "bounded tool id required")?;
+        }
         if let Some(operation_id) = &request.operation_id {
             identifier(operation_id, "bounded operation id required")?;
         }

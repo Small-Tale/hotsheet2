@@ -249,6 +249,10 @@ export const ORCHESTRATION_REFUSALS: Readonly<Record<string, RefusalText>> = {
   plan_update_not_open: { message: 'No plan update is in progress.' },
   plan_update_conflict: { message: 'The plan update changed meanwhile.', next: READ_AGAIN },
   plan_update_invalid: { message: 'The plan update is not valid.', next: 'Ask the planner to update the plan again.' },
+  plan_provider_unavailable: {
+    message: 'No planner provider is available.',
+    next: 'Check the configured AI providers and orchestration limits, then try again.',
+  },
   plan_update_planner_busy: {
     message: 'The planning session is still working.',
     next: 'Try again when it finishes its turn.',

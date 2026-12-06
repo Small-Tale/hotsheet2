@@ -434,18 +434,14 @@ impl OrchestrationRuntime {
         {
             return AutoReplan::Deferred;
         }
-        // The newest planner's tool, model and effort; without one nothing is known to
-        // run a planner in, and the next press of Update Plan names it.
-        let Some(newest) = planners
-            .iter()
-            .max_by_key(|view| view.session.created_at_ms)
-        else {
+        // An automatic update continues a previously started planning workflow.
+        if planners.is_empty() {
             return AutoReplan::Deferred;
         };
         let request = UpdatePlan {
-            tool: newest.session.tool.clone(),
-            model: newest.session.model.clone(),
-            effort: newest.session.effort.clone(),
+            tool: None,
+            model: None,
+            effort: None,
             operation_id: None,
             automatic: true,
             goal: None,

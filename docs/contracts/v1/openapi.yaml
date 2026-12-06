@@ -29021,7 +29021,11 @@ components:
               - search
               - create
         tool:
-          type: string
+          description:
+            Explicit planner plugin id. Omit to use the host's default and backup provider order (HS2-DYSNC1).
+          type:
+            - string
+            - 'null'
           maxLength: 160
           pattern: ^[A-Za-z0-9._-]+$
         model:
@@ -29898,7 +29902,11 @@ components:
         actor:
           $ref: '#/components/schemas/OrchestrationActor'
         tool:
-          type: string
+          description:
+            Explicit planner plugin id. Omit to use the host's default and backup provider order (HS2-DYSNC1).
+          type:
+            - string
+            - 'null'
           maxLength: 160
           pattern: ^[A-Za-z0-9._-]+$
         model:

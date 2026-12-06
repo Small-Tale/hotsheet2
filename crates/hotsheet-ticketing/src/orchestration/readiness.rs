@@ -683,6 +683,8 @@ pub enum ReadinessError {
     UpdateInvalid,
     /// HS2-190RDX: the planner is still at work on another proposal.
     PlannerBusy,
+    /// No configured default or backup can start a planner (HS2-DYSNC1).
+    PlannerProviderUnavailable,
 }
 
 impl ReadinessError {
@@ -705,6 +707,7 @@ impl ReadinessError {
             Self::UpdateConflict => "plan_update_conflict",
             Self::UpdateInvalid => "plan_update_invalid",
             Self::PlannerBusy => "plan_update_planner_busy",
+            Self::PlannerProviderUnavailable => "plan_provider_unavailable",
         }
     }
 }

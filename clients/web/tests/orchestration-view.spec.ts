@@ -1204,6 +1204,7 @@ test('HS2-2Z4M6M a refused Propose Plan says why on the first press, from the re
     await openProject(page, server, 'Launch', async () => {
       await page.route(/\/orchestration\/planning\/propose$/, async (route) => {
         proposals += 1;
+        expect(route.request().postDataJSON()).not.toHaveProperty('tool');
         await route.fallback();
       });
     });
@@ -1220,11 +1221,19 @@ test('HS2-2Z4M6M a refused Propose Plan says why on the first press, from the re
     expect(proposals).toBe(1);
     // Nothing started: the button is back for another press.
     await expect(propose).toBeEnabled();
-    await capture(page, 'refused-1440', 'hs2-2z4m6m');
+    await capture(page, 'refused-1440', 'hs2-dysnc1');
+    await resizeTo(page, { width: 1100, height: 850 });
+    await expect(propose).toBeEnabled();
+    await capture(page, 'refused-1100', 'hs2-dysnc1');
     await resizeTo(page, { width: 390, height: 844 });
     await propose.click();
     await expect(toast).toBeVisible();
-    await capture(page, 'refused-390', 'hs2-2z4m6m');
+    await capture(page, 'refused-390', 'hs2-dysnc1');
+    await resizeTo(page, { width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await propose.click();
+    await expect(toast).toBeVisible();
+    await capture(page, 'refused-1440-after-narrow-dark', 'hs2-dysnc1');
   } finally {
     await server.stop(page);
   }

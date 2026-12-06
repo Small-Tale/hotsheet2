@@ -601,7 +601,7 @@ fn apply(state: ApplyState) -> TemplateApply {
             json!({"feature": "Rate limits", "api": "api-1", "web": "web-1", "priority": "high", "contract": true}),
         ),
         choices: BTreeMap::new(),
-        tool: "claude".into(),
+        tool: Some("claude".into()),
         model: None,
         effort: None,
         actor_role: Some("human".into()),

@@ -9,12 +9,13 @@
 use std::collections::BTreeMap;
 
 use hotsheet_ticketing::actor::MutationActor;
-use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
-    AuditOutcome, AuditRecord, NewHostedSession, PlannerFacts, PlanningState, ProposeDecision,
-    ReadinessError, SessionOrigin, SessionRole, TargetOpError, current_planner, decide_propose,
-    planning_state,
+    AdmissionRequest, AuditOutcome, AuditRecord, CapacityState, NewHostedSession, PlannerFacts,
+    PlanningState, ProposeDecision, ReadinessError, SessionOrigin, SessionRole, TargetOpError,
+    ToolCapacityRegistry, current_planner, decide_propose, planning_state, status_for,
+    tool_signed_out,
 };
+use hotsheet_ticketing::{Scope, ops};
 use serde::{Deserialize, Serialize};
 
 use super::sessions::{
@@ -40,7 +41,8 @@ const DEFAULT_GOAL_DETAILS: &str = "No explicit goal ticket was open, so this or
 #[serde(deny_unknown_fields)]
 pub struct ProposePlan {
     /// The AI tool the planner runs in, by plugin id.
-    pub tool: String,
+    #[serde(default)]
+    pub tool: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
@@ -153,6 +155,105 @@ fn count(value: usize) -> u32 {
 }
 
 impl OrchestrationRuntime {
+    /// Resolve Auto only for a new session. A replay uses the hosted reservation
+    /// and never selects a different provider for an operation that already started.
+    fn planner_provider(
+        &self,
+        owner: &Checkout,
+        request: &ProposePlan,
+        now_ms: u64,
+    ) -> Result<(String, Option<String>, Option<String>), OrchestrationError> {
+        if let Some(tool) = &request.tool {
+            return Ok((tool.clone(), request.model.clone(), request.effort.clone()));
+        }
+        let settings = owner.settings().global_home_at(&self.home);
+        let read = |scope| {
+            settings
+                .get("ai.defaults", scope)
+                .map(|value| value.and_then(hotsheet_plugins::ai_defaults_from_storage))
+                .map_err(|_| OrchestrationError::Corrupt)
+        };
+        let defaults = match read(Scope::Local)? {
+            Some(defaults) => Some(defaults),
+            None => read(Scope::Global)?,
+        };
+        let snapshot = self.hosted_capacity(&owner.id, &[])?;
+        let tools = snapshot.tools.as_deref().unwrap_or_default();
+        let ordered = match &defaults {
+            Some(defaults) => defaults.ordered_tools().collect::<Vec<_>>(),
+            None => tools.iter().map(|tool| tool.tool.as_str()).collect(),
+        };
+        let policy = self.policy(&owner.id)?.policy.unwrap_or_default();
+        let entries = ToolCapacityRegistry::new(&self.home).entries()?;
+        let support = super::tool_capacity::supports(&self.home);
+        let mut refused = None;
+        for tool in ordered {
+            let Some(known) = tools
+                .iter()
+                .find(|known| known.tool.eq_ignore_ascii_case(tool))
+            else {
+                continue;
+            };
+            let tool = known.tool.as_str();
+            let configured = policy.tool_policy(tool);
+            let session_count = snapshot
+                .sessions
+                .iter()
+                .flatten()
+                .filter(|session| session.tool.as_deref() == Some(tool))
+                .count();
+            if !known.installed
+                || !known.configured
+                || tool_signed_out(&snapshot, tool)
+                || configured.is_off()
+                || session_count >= configured.session_cap() as usize
+            {
+                continue;
+            }
+            let status = status_for(
+                &entries,
+                tool,
+                None,
+                support.get(tool).copied().unwrap_or_default(),
+                None,
+                now_ms,
+            );
+            if matches!(
+                status.state,
+                CapacityState::Limited { .. } | CapacityState::Degraded
+            ) {
+                continue;
+            }
+            let provider = defaults
+                .as_ref()
+                .and_then(|defaults| defaults.providers.get(tool));
+            let primary = defaults.as_ref().filter(|defaults| defaults.tool == tool);
+            let model = provider
+                .and_then(|provider| provider.model.clone())
+                .or_else(|| primary.and_then(|defaults| defaults.model.clone()));
+            let effort = provider
+                .and_then(|provider| provider.effort.clone())
+                .or_else(|| primary.and_then(|defaults| defaults.effort.clone()));
+            let admission = self.hosted_admission(
+                &owner.id,
+                AdmissionRequest {
+                    tool: tool.to_owned(),
+                    model: model.clone(),
+                    sessions: 1,
+                    limits: None,
+                },
+            )?;
+            if admission.admitted == 0 {
+                refused = refused.or(admission.refusal);
+                continue;
+            }
+            return Ok((tool.to_owned(), model, effort));
+        }
+        Err(refused.map_or(
+            OrchestrationError::Readiness(ReadinessError::PlannerProviderUnavailable),
+            |refusal| OrchestrationError::AdmissionRefused(Box::new(refusal)),
+        ))
+    }
     /// The open goal tickets of the orchestration project, by canonical id, with the
     /// plan steps each has. `only` names one goal, which must be open.
     pub(super) fn plan_goals(
@@ -376,7 +477,9 @@ impl OrchestrationRuntime {
                 "an identified actor is required to propose a plan",
             ));
         }
-        identifier(&request.tool, "bounded tool id required")?;
+        if let Some(tool) = &request.tool {
+            identifier(tool, "bounded tool id required")?;
+        }
         if let Some(operation_id) = &request.operation_id {
             identifier(operation_id, "bounded operation id required")?;
         }
@@ -489,25 +592,30 @@ impl OrchestrationRuntime {
                 })
                 .ok_or(OrchestrationError::Corrupt)?,
             ProposeDecision::Replan { .. } => return Err(OrchestrationError::Corrupt),
-            ProposeDecision::Start(started) => NewHostedSession {
-                account: None,
-                operation_id: started.clone(),
-                tool: request.tool.clone(),
-                model: request.model.clone(),
-                effort: request.effort.clone(),
-                role: SessionRole::Planner,
-                origin: SessionOrigin {
-                    owner_checkout_id: owner.id.clone(),
-                    project: project_name(owner),
-                    run_id: None,
-                    // One named goal is the ticket its prompt names.
-                    ticket: request
-                        .goal
-                        .as_ref()
-                        .and_then(|_| goals.first())
-                        .map(|goal| goal.native_id.clone()),
-                },
-            },
+            ProposeDecision::Start(started) => {
+                *operation_id = Some(started.clone());
+                let (tool, model, effort) =
+                    self.planner_provider(owner, request, tx.clock.now_ms())?;
+                NewHostedSession {
+                    account: None,
+                    operation_id: started.clone(),
+                    tool,
+                    model,
+                    effort,
+                    role: SessionRole::Planner,
+                    origin: SessionOrigin {
+                        owner_checkout_id: owner.id.clone(),
+                        project: project_name(owner),
+                        run_id: None,
+                        // One named goal is the ticket its prompt names.
+                        ticket: request
+                            .goal
+                            .as_ref()
+                            .and_then(|_| goals.first())
+                            .map(|goal| goal.native_id.clone()),
+                    },
+                }
+            }
         };
         *operation_id = Some(session.operation_id.clone());
         let reply = self.hosted_session_start(

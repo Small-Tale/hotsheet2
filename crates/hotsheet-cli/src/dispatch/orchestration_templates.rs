@@ -87,7 +87,7 @@ enum TemplateCmd {
         inputs: ApplyInputs,
         /// The AI tool a new planner runs in, by plugin id.
         #[arg(long)]
-        tool: String,
+        tool: Option<String>,
         #[arg(long)]
         model: Option<String>,
         #[arg(long)]
@@ -339,9 +339,17 @@ mod tests {
                     "choices":{"web":"create"}})
             )
         );
-        // An apply names its tool and retains an operation id.
+        // HS2-DYSNC1: an apply keeps its operation id in Auto as well.
         assert!(request(&["apply", "T1", "--tool", "claude"]).is_err());
-        assert!(request(&["apply", "T1", "--operation-id", "op"]).is_err());
+        assert_eq!(
+            request(&["apply", "T1", "--operation-id", "op"]).unwrap(),
+            (
+                "POST",
+                format!("{base}/apply"),
+                json!({"template_id":"T1","tool":null,"model":null,"effort":null,
+                    "operation_id":"op","inputs":{},"choices":{}})
+            )
+        );
         assert!(request(&["preview", "T1", "--input", "novalue"]).is_err());
         assert_eq!(
             request(&["preview", "T1", "--input", "feature=Search"]).unwrap(),

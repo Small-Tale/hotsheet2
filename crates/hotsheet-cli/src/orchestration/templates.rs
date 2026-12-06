@@ -100,7 +100,8 @@ pub struct ApplyTemplate {
     #[serde(default)]
     pub choices: BTreeMap<String, StepTicket>,
     /// The AI tool a new planner runs in; an open planner keeps its own.
-    pub tool: String,
+    #[serde(default)]
+    pub tool: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
@@ -1415,7 +1416,9 @@ impl OrchestrationRuntime {
                 "an identified actor is required to apply a template",
             ));
         }
-        identifier(&request.tool, "bounded tool id required")?;
+        if let Some(tool) = &request.tool {
+            identifier(tool, "bounded tool id required")?;
+        }
         identifier(&request.operation_id, "bounded operation id required")?;
         if request.operation_id.len() > MAX_APPLY_OPERATION_ID {
             return Err(OrchestrationError::Invalid(

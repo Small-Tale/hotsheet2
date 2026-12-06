@@ -1,5 +1,11 @@
 # Codebase Map
 
+Orchestration planner provider selection (HS2-DYSNC1) is in
+`crates/hotsheet-cli/src/orchestration/planning.rs`. New default-based planner
+starts read the hosting checkout's AI settings and use the existing tool-capacity
+registry and machine admission. Hosted session records preserve provider identity
+for replay across CLI, server, and MCP.
+
 Checkout summaries expose `remote_active` alongside total `active`; indexed and provider summaries classify claims relative to the serving host. `active-ticket-work.ts` maintains both during cached expiry, and `hot-sheet-shell.tsx` subtracts remote activity for tab rings only (HS2-J5HH6J).
 
 Provider subscription readings are defined in `crates/hotsheet-ticketing/src/provider_usage.rs`.

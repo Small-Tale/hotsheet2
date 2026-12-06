@@ -1349,7 +1349,7 @@ impl OrchestrationRuntime {
                     template_id: wanted.template_id.clone(),
                     inputs: Self::delivery_inputs(trigger, delivery),
                     choices: BTreeMap::new(),
-                    tool: wanted.tool.clone(),
+                    tool: Some(wanted.tool.clone()),
                     model: wanted.model.clone(),
                     effort: wanted.effort.clone(),
                     operation_id,

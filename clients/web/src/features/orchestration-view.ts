@@ -103,6 +103,8 @@ export interface OrchestrationPlanner {
   availability(project: Project): OrchestrationProposeAvailability;
   /** HS2-A4RVYA: the AI tool a template's planner runs in, as Propose Plan would choose it. */
   choice?(project: Project): AiToolChoice | undefined;
+  /** An empty choice lets the hosting server apply its configured provider order. */
+  requestChoice?(project: Project): Partial<AiToolChoice> | undefined;
   propose(project: Project): Promise<string>;
   /** HS2-190RDX: Update Plan, which re-plans beside the running plan; answers the toast. */
   update(project: Project): Promise<string>;
@@ -222,17 +224,23 @@ const NO_TOOL = 'Install and sign in to an AI tool on this machine first';
  */
 export function createServerPlanner(options: {
   choice: (project: Project) => AiToolChoice | undefined;
+  useDefaults?: (project: Project) => boolean;
   installed?: (project: Project) => boolean;
   client: (project: Project) => Api;
   personId: () => string;
 }): OrchestrationPlanner {
   const missing = (project: Project) => (options.installed?.(project) === false ? NO_TOOL : CHOOSE_TOOL);
+  const requestChoice = (project: Project) => {
+    const choice = options.choice(project);
+    return choice && options.useDefaults?.(project) ? {} : choice;
+  };
   return {
     availability: (project) =>
       options.choice(project) ? { available: true } : { available: false, reason: missing(project) },
     choice: (project) => options.choice(project),
+    requestChoice,
     async propose(project) {
-      const choice = options.choice(project);
+      const choice = requestChoice(project);
       if (!choice) throw new Error(`${missing(project)}.`);
       try {
         const proposal = await options
@@ -251,7 +259,7 @@ export function createServerPlanner(options: {
       }
     },
     async update(project) {
-      const choice = options.choice(project);
+      const choice = requestChoice(project);
       if (!choice) throw new Error(`${missing(project)}.`);
       try {
         const update = await options
@@ -1430,7 +1438,7 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
       template = state?.templates.find((candidate) => candidate.template_id === state.selected);
     if (!current || !state || !template || state.busy) return;
     const session = state.session,
-      choice = planner.choice?.(current);
+      choice = planner.requestChoice ? planner.requestChoice(current) : planner.choice?.(current);
     if (!choice) {
       updateTemplates(session, () => ({ failure: `${planner.availability(current).reason ?? 'Choose an AI tool'}.` }));
       return;

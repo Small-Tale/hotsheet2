@@ -6,7 +6,7 @@ use super::session_work::{
     PUSH_AGENT, PUSH_PLUGIN, REPORT_TOOL, TARGET, World, launch_report, received_prompt,
 };
 use super::sessions::drawer;
-use super::support::{cli_named, mcp_named, mcp_rejected};
+use super::support::{cli_named, mcp_named};
 use super::*;
 use std::path::Path;
 
@@ -61,16 +61,26 @@ async fn hs2_hcw7md_propose_plan_starts_the_planner_in_the_orchestration_project
     assert_eq!(idle["default_goal"], true, "{idle}");
     assert!(drawer(&world.router).await.is_empty());
 
+    world
+        .checkout
+        .settings()
+        .set(
+            "ai.defaults",
+            json!({"tool":["uninstalled-planner-fixture", REPORT_TOOL]}),
+            hotsheet_ticketing::Scope::Local,
+        )
+        .unwrap();
     let goal = world.ticket("Ship the launch");
     let (status, proposed) = world
         .call(
             "POST",
             "/planning/propose",
-            json!({"tool":REPORT_TOOL,"operation_id":"press-1","actor":person}),
+            json!({"operation_id":"press-1","actor":person}),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{proposed}");
     assert_eq!(proposed["outcome"], "started", "{proposed}");
+    assert_eq!(proposed["session"]["session"]["tool"], REPORT_TOOL);
     assert_eq!(proposed["proposal_id"], "press-1");
     assert_eq!(proposed["targets"], 1);
     assert_eq!(
@@ -149,7 +159,7 @@ async fn hs2_hcw7md_propose_plan_starts_the_planner_in_the_orchestration_project
 
     // The CLI process reads the same records: the same planner answers, and it does
     // not need the terminal host to say so.
-    let from_cli = cli_named(&world.home, &as_person, &["propose", "--tool", REPORT_TOOL]);
+    let from_cli = cli_named(&world.home, &as_person, &["propose"]);
     assert_eq!(from_cli["outcome"], "existing", "{from_cli}");
     assert_eq!(from_cli["proposal_id"], "press-1");
     let shown_cli = cli_named(&world.home, &as_person, &["show"]);
@@ -185,14 +195,7 @@ async fn hs2_hcw7md_propose_plan_starts_the_planner_in_the_orchestration_project
         )
     };
     let mcp_shown = call(json!({"action":"plan_show"}));
-    let mcp_pressed = call(json!({"action":"plan_propose","tool":REPORT_TOOL}));
-    // A tool is required.
-    mcp_rejected(
-        &world.home,
-        &backend,
-        "hotsheet_targets",
-        as_worker(json!({"action":"plan_propose"})),
-    );
+    let mcp_pressed = call(json!({"action":"plan_propose"}));
     let _ = stop.send(());
     task.await.unwrap();
     assert_eq!(mcp_shown["state"], "planning", "{mcp_shown}");

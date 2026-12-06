@@ -5937,6 +5937,25 @@ role of its own: it joins no coordination pool (`joined` is `null`), `session st
 refuses it for a target (`invalid_request`), and a hosted planner start must name the
 checkout it runs in as its orchestration project.
 
+### Default and backup planner providers (HS2-DYSNC1)
+
+When a new planner starts without an explicit tool, the hosting machine checks its
+project's AI defaults, then the machine defaults if the project has none. It uses
+the first configured provider eligible under the tool limits, installed tools,
+sign-in observations, and machine admission. An observed limit or unconfirmed
+recovery moves selection to the next provider. A provider with no limit observation
+can still start. Each provider uses its own saved model and effort. A new start with
+no eligible provider reports `plan_provider_unavailable` or the machine's admission
+refusal.
+
+This rule also covers Update Plan, applying a template without an explicit tool,
+and a background update that needs a new planner. A retained operation id continues
+to address the same planner. A live planner keeps its terminal and tool. To hand a
+rate-limited planner's work to another provider, let the old session end or close it,
+then start a fresh Update Plan from the live plan and open goals. A draft left by an
+ended planner fails through the ordinary update recovery. Finish any intended draft
+changes before handing off if the old planner can still complete them.
+
 ### Propose and show
 
 | Request                                                                   | What it does                                                                                     |
@@ -6108,9 +6127,9 @@ The decision recorded on HS2-YSRT6Y: new target tickets are picked up automatica
 - **Respecting the planner.** A drafting update is never interrupted. A planner still
   at work on another proposal is not given one: the update is deferred and asked again
   on the follower's next step, which is its next long-poll answer, once the planner is
-  free. The update reuses the newest planner's tool, model and effort, and acts as the
-  scheduler's actor. Without any planner nothing is started; a person's next press
-  starts one.
+  free. The update uses the planner already present or selects from the host's default
+  and backup providers when opening a replacement. It acts as the scheduler's actor.
+  Without any prior planner, a person's next press starts the first one.
 - **Once per ticket.** A ticket handed to a re-plan starts no further one while it
   stays open, even when the planner chose to leave it out (held for a person, or
   live-claimed elsewhere). Closing it forgets it, so reopening it re-plans once more.

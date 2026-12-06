@@ -5783,6 +5783,13 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
   note names each step's tool or that none was preferred, and a re-proposal that
   changed nothing says so instead of restating the plan (HS2-4RVDJC).
 
+The HS2-DYSNC1 planner regression covers a limited default, the backup's own model
+and effort, operation replay after recovery, live planner reuse, exhausted provider
+order, and an explicit provider. The web planner request test covers default-based
+Propose Plan, Update Plan and template request shaping. The real server test starts
+with an unavailable preferred tool, launches the configured fake backup, and
+replays the planner through CLI and MCP using automatic provider selection.
+
 ### Updating the plan while it runs (HS2-190RDX)
 
 - `plan_update_tests.rs` tables the three-way merge (live changes kept, draft changes,

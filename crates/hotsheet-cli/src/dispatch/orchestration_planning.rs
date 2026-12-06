@@ -27,7 +27,7 @@ enum PlanCmd {
     Propose {
         /// The AI tool the planner runs in, by plugin id.
         #[arg(long)]
-        tool: String,
+        tool: Option<String>,
         #[arg(long)]
         model: Option<String>,
         #[arg(long)]
@@ -55,7 +55,7 @@ enum PlanCmd {
     Update {
         /// The AI tool a new planner runs in, by plugin id.
         #[arg(long)]
-        tool: String,
+        tool: Option<String>,
         #[arg(long)]
         model: Option<String>,
         #[arg(long)]
@@ -180,8 +180,16 @@ mod tests {
             request(&["show"]).unwrap(),
             ("POST", format!("{base}/show"), json!({}))
         );
-        // A press names its tool.
-        assert!(request(&["propose"]).is_err());
+        // HS2-DYSNC1: an omitted tool lets the host choose from its configured order.
+        assert_eq!(
+            request(&["propose"]).unwrap(),
+            (
+                "POST",
+                format!("{base}/propose"),
+                json!({"tool":null,"model":null,"effort":null,"goal":null,
+                    "operation_id":null})
+            )
+        );
         // HS2-190RDX: Update Plan, finish and cancel.
         assert_eq!(
             request(&["update", "--tool", "claude"]).unwrap(),
@@ -191,7 +199,14 @@ mod tests {
                 json!({"tool":"claude","model":null,"effort":null,"operation_id":null})
             )
         );
-        assert!(request(&["update"]).is_err());
+        assert_eq!(
+            request(&["update"]).unwrap(),
+            (
+                "POST",
+                format!("{base}/update"),
+                json!({"tool":null,"model":null,"effort":null,"operation_id":null})
+            )
+        );
         assert_eq!(
             request(&["update-finish", "U1"]).unwrap(),
             (
