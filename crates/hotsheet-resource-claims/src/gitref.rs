@@ -311,6 +311,9 @@ impl ClaimBackend for GitRefBackend {
         match self.own_marker(renewal_token) {
             Ok(Ok((target, marker))) => {
                 match self.cas.release(&Self::refname(&target), &marker.claim_id) {
+                    // HS2-K9ZRKQ (docs/36 §36.2): a lapsed claim's release still clears
+                    // the marker and revokes the token, but reports that it had lapsed.
+                    Ok(true) if !marker.is_live(self.clock.now_ms()) => Err(ClaimError::Expired),
                     Ok(true) => Ok(Self::view(&target, &marker)),
                     Ok(false) => Err(ClaimError::NotHolder),
                     Err(error) => Err(Self::cas_error(error)),
@@ -396,6 +399,8 @@ impl ClaimBackend for GitRefBackend {
             Some((_, m)) if m.fencing == fencing_token && m.is_live(self.clock.now_ms()) => Ok(()),
             Some((_, m)) if m.fencing > fencing_token => Err(ClaimError::NotHolder),
             Some((_, m)) if m.fencing == fencing_token => Err(ClaimError::Expired),
+            // HS2-K9ZRKQ (docs/36 §36.2, §36.14): release deletes the marker, so a
+            // released claim's token cannot be told from one never issued.
             _ => Err(ClaimError::Invalid("unknown fencing token".into())),
         }
     }

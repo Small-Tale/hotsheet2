@@ -57,7 +57,7 @@ taken or released the resource since; readers already see it as free.
 
 | From          | Event                                             | To       | Result                                                                 |
 | ------------- | ------------------------------------------------- | -------- | ---------------------------------------------------------------------- |
-| never claimed | acquire                                           | held     | Grant with fencing token 1                                             |
+| never claimed | acquire                                           | held     | Grant with the backend's first fencing token, above 0                  |
 | held          | acquire (try-now)                                 | held     | `held_by`, naming the holder and its metadata; nothing changes         |
 | held          | acquire with a wait                               | held     | Blocks until released or lapsed, then grants; `wait_timeout` otherwise |
 | held          | renew with its token                              | held     | Expiry becomes backend now plus the duration; fencing token unchanged  |
@@ -73,6 +73,12 @@ taken or released the resource since; readers already see it as free.
 A protected resource checks the fencing token it was handed (`verify_fencing`): the live
 claim's token passes, an older token is `not_holder`, the latest token after its claim
 lapsed or was released is `expired`, and a token never issued is `invalid`.
+
+The first fencing token is 1 for the local and Upstash backends, the acquire time in
+milliseconds for `git_ref` (§36.14), and any value above 0 for an external plugin. A
+`git_ref` release deletes the claim's marker, so afterwards the released claim's latest
+token cannot be told from one never issued and answers `invalid`; a lapsed but
+unreleased claim's token still answers `expired` (HS2-K9ZRKQ).
 
 ## 36.3 Metadata
 
@@ -495,7 +501,9 @@ exclude each other), plus `claim_id`, `fencing`, `acquired_at_ms`, `expires_at_m
   the same claim is an idempotent retry that keeps its fencing token.
 - **Renew** rewrites the claim's own marker under the same lease check.
 - **Release** deletes the marker under the same lease check, so it never removes a
-  claim that replaced the one being released.
+  claim that replaced the one being released. Releasing a lapsed claim still deletes its
+  marker and answers `expired` (§36.2). With the marker gone, `verify_fencing` answers
+  `invalid` for the released claim's token (HS2-K9ZRKQ).
 - **Fencing** is `max(previous + 1, acquire time in ms)`, which keeps increasing across
   a deleted marker while clocks move forward.
 - **Clock.** Git has no clock of its own, so expiry uses the claimer's clock. Machines
@@ -506,9 +514,10 @@ exclude each other), plus `claim_id`, `fencing`, `acquired_at_ms`, `expires_at_m
 **Configuration.** `remote` (default `origin`) and `repository`. For a ticket store the
 repository is the store itself. For a project-scoped namespace it is the project
 directory; a machine-scoped namespace needs `repository`. No secret is involved beyond
-the remote's own Git authentication. A configuration with `--credential` keys `hmac` and
-`enc` metadata from the OS credential store; without one only `plain:` metadata is
-accepted.
+the remote's own Git authentication. `resource backend test` lists both
+`refs/hotsheet/resource-claims/*` and `refs/hotsheet/claims/*` (HS2-K9ZRKQ). A
+configuration with `--credential` keys `hmac` and `enc` metadata from the OS credential
+store; without one only `plain:` metadata is accepted.
 
 **Ticket claims of a bound store.** When a Git ticket store's source (normally
 `store:<instanceId>`, committed in the store's `.hotsheet2/resource-claims.json`) is

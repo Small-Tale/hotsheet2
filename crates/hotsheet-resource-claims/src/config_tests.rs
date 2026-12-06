@@ -300,3 +300,14 @@ fn hs2_thcdvm_held_namespaces_cover_project_and_remote_bindings() {
         [ns("remote-pool"), ns("solo"), ns("vm")]
     );
 }
+
+#[test]
+fn hs2_k9zrkq_the_git_ref_backend_test_probes_resource_and_ticket_claim_refs() {
+    assert_eq!(
+        super::git_probe_patterns(),
+        [
+            "refs/hotsheet/resource-claims/*".to_owned(),
+            "refs/hotsheet/claims/*".to_owned(),
+        ]
+    );
+}

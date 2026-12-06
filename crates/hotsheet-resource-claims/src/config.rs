@@ -385,6 +385,15 @@ fn upstash_reachable(home: &Path, configuration: &BackendConfiguration) -> Resul
         .map(|_| ())
 }
 
+/// HS2-K9ZRKQ: the claim refs a `git_ref` backend test lists. One configuration can
+/// serve namespace resources and a bound store's ticket claims (docs/36 §36.14).
+pub(crate) fn git_probe_patterns() -> [String; 2] {
+    [
+        format!("{}*", hotsheet_ticketing::gitref_cas::RESOURCE_REF_PREFIX),
+        format!("{}*", hotsheet_ticketing::gitref_cas::TICKET_REF_PREFIX),
+    ]
+}
+
 fn git_reachable(
     project: Option<&Path>,
     configuration: &BackendConfiguration,
@@ -398,11 +407,8 @@ fn git_reachable(
     let output = hotsheet_ticketing::git::command()
         .arg("-C")
         .arg(&repository)
-        .args([
-            "ls-remote",
-            git_remote(configuration),
-            "refs/hotsheet/claims/*",
-        ])
+        .args(["ls-remote", git_remote(configuration)])
+        .args(git_probe_patterns())
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .map_err(|error| ClaimError::BackendUnreachable(error.to_string()))?;

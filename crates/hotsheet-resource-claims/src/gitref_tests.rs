@@ -459,3 +459,50 @@ fn hs2_cr4sta_a_wait_on_the_git_ref_backend_is_refused_with_the_way_out_named() 
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn hs2_k9zrkq_a_lapsed_release_clears_the_marker_and_answers_expired() {
+    use crate::clock::ManualClock;
+
+    let f = fixture();
+    let mut a = backend(&f.a, OfflinePolicy::FailClosed);
+    let b = backend(&f.b, OfflinePolicy::FailClosed);
+    let clock = Arc::new(ManualClock::new(1_000));
+    a.clock = clock.clone();
+    let grant = a.acquire(&target(), &request()).unwrap();
+    // docs/36 §36.14: the first git_ref fencing token is the acquire time, not 1.
+    assert_eq!(grant.claim.fencing_token, 1_000);
+    clock.set_ms(grant.claim.expires_at_ms);
+    assert!(matches!(
+        a.release(grant.renewal_token.expose()),
+        Err(ClaimError::Expired)
+    ));
+    // The slot is cleared and the token revoked.
+    let refname = GitRefBackend::refname(&target());
+    assert!(a.cas.read(&refname).unwrap().is_none());
+    assert!(matches!(
+        a.release(grant.renewal_token.expose()),
+        Err(ClaimError::TokenInvalid)
+    ));
+    // docs/36 §36.2: with the marker deleted, a released claim's latest fencing token
+    // cannot be told from one never issued, and both are refused as invalid.
+    assert!(matches!(
+        a.verify_fencing(&target(), grant.claim.fencing_token),
+        Err(ClaimError::Invalid(_))
+    ));
+    let next = b.acquire(&target(), &request()).unwrap();
+    assert!(next.claim.fencing_token > grant.claim.fencing_token);
+}
+
+#[test]
+fn hs2_k9zrkq_a_live_release_succeeds_and_its_fencing_token_is_then_invalid() {
+    let f = fixture();
+    let a = backend(&f.a, OfflinePolicy::FailClosed);
+    let grant = a.acquire(&target(), &request()).unwrap();
+    let released = a.release(grant.renewal_token.expose()).unwrap();
+    assert_eq!(released.claim_id, grant.claim.claim_id);
+    assert!(matches!(
+        a.verify_fencing(&target(), grant.claim.fencing_token),
+        Err(ClaimError::Invalid(_))
+    ));
+}
