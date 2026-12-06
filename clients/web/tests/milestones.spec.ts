@@ -430,3 +430,51 @@ test('opens tickets activated in the milestone inspector (HS2-Q4BW16)', async ({
     await server.stop(page);
   }
 });
+
+test('re-selecting the current project tab from Milestones returns to its ticket view (HS2-QZZ4JB)', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  try {
+    const { milestone } = await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', {
+      title: 'Tab Return Release',
+    });
+    await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+      title: 'Draft the changelog',
+      milestone: milestone.id,
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectProject(page, browserName, server);
+    const tab = page.getByRole('tab', { name: 'Launchpad' }),
+      board = page.locator('[data-component="ticket-board"]'),
+      milestonesView = page.getByRole('heading', { name: 'Milestones', level: 1 }),
+      inspected = page.getByRole('heading', { name: milestone.title, exact: true });
+    // Columns is the remembered ticket view; Milestones with an inspected milestone is the detour.
+    await page.getByLabel('Columns View').click();
+    await expect(board).toBeVisible();
+    for (const activation of ['click', 'keyboard'] as const) {
+      await page.getByRole('button', { name: 'Milestones', exact: true }).click();
+      await expect(milestonesView).toBeVisible();
+      await page.locator(`[data-milestone-id="${milestone.id}"]`).click();
+      await expect(inspected).toBeVisible();
+      if (activation === 'click') await tab.click();
+      else {
+        await tab.focus();
+        await page.keyboard.press('Enter');
+      }
+      await expect(milestonesView).toHaveCount(0);
+      await expect(board).toBeVisible();
+      await expect(page.getByLabel('Columns View')).toHaveAttribute('aria-pressed', 'true');
+      // No stale milestone inspector stays over the ticket workspace.
+      await expect(inspected).toHaveCount(0);
+    }
+    // Re-selecting the tab on the ticket view itself stays put.
+    await tab.click();
+    await expect(board).toBeVisible();
+  } finally {
+    await server.stop(page);
+  }
+});

@@ -678,9 +678,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   compact mobile toolbar and project row (HS2-090AGV). The separate large
   page-header row is omitted, and the ticket-view action moves to the far
   trailing edge of ProjectTabBar. Selecting the already-current project tab while the
-  Notifications or Settings view is open returns to the ticket view the user last had open,
-  list or columns, remembered in the workspace preferences across reloads; on a ticket view
-  that click is a no-op (HS2-42T028). Orchestration projects remember their own view apart
+  Notifications, Settings or Milestones view is open returns to the ticket view the user last had
+  open, list or columns, remembered in the workspace preferences across reloads; on a ticket view
+  that click is a no-op (HS2-42T028, HS2-QZZ4JB). Orchestration projects remember their own view apart
   from the software projects' ticket view, Orchestration by default (HS2-BRRSYM, §26.26). Project names ellipsize as tabs shrink at medium widths,
   including with the terminal drawer open, before the strip scrolls (HS2-A7QPW4).
   A remote project's `<host> · <project>` name never ellipsizes to make room: it keeps its full

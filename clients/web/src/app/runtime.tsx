@@ -305,6 +305,7 @@ import {
 } from '../project-minimization';
 import { openProjectFetch, restoreRememberedProjects } from '../project-startup';
 import { projectTabActionFit } from '../project-tab-action-fit';
+import { reselectReturnsHome } from '../project-tab-home';
 import { loadProjectTabOrder, pendingRestoreRoots, projectTabRanks } from '../project-tab-order';
 import { createProjectTabRefreshCoordinator } from '../project-tab-refresh';
 import {
@@ -3449,11 +3450,10 @@ export async function startHotSheetWebClient() {
         switchWorkspaceView(orchestrationView.homeViewMode());
         return;
       }
-      // Re-selecting the current project from Notifications or Settings returns to the ticket view the user
-      // last had open (list or columns), like a home affordance (HS2-42T028); in an orchestration project,
-      // the view orchestration projects last showed (HS2-BRRSYM).
-      if (viewMode.value === 'settings' || viewMode.value === 'notifications')
-        switchWorkspaceView(orchestrationView.homeViewMode());
+      // Re-selecting the current project from Notifications, Settings or Milestones returns to the ticket view
+      // the user last had open (list or columns), like a home affordance (HS2-42T028, HS2-QZZ4JB); in an
+      // orchestration project, the view orchestration projects last showed (HS2-BRRSYM).
+      if (reselectReturnsHome(viewMode.value)) switchWorkspaceView(orchestrationView.homeViewMode());
       return;
     }
     const activated = activateOpenProject(next);
