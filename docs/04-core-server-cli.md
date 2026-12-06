@@ -385,7 +385,10 @@ UI and CLI JSON show the full candidate list.
 Execution is available from project statistics or the authoritative headless CLI. Install
 `git-filter-repo`, choose a new backup path outside the store, and enter the exact
 confirmation shown with the plan. The UI posts the reviewed head, branch, fingerprint,
-and thresholds to `POST /checkouts/{id}/repository/compaction`; the authenticated server
+and thresholds to `POST /checkouts/{id}/repository/compaction`. Because the backup is a
+caller-named host path, the route needs host access (HS2-JTBA4F, see "Host-only server
+routes"): a paired device without the local grant gets 403 `host_access_required`, and
+the read-only preview stays available to it. The authenticated server
 closes mutation admission, verifies that active work has drained, recomputes the plan,
 and invokes the same engine. It returns the force-push result and recovery instructions.
 The CLI equivalent is:
@@ -2322,6 +2325,7 @@ The checked routes either start a host program or name an arbitrary host path:
 | `POST /stores`                                                                                       | host a ticket store at any host path                 |
 | `PUT /checkouts/{ref}/sources/{id}` with `provider: "git"`                                           | host a Git source at its locator path                |
 | `PATCH /checkouts/{ref}/sources/{id}/relink`                                                         | re-point a Git source to another host path           |
+| `POST /checkouts/{ref}/repository/compaction`                                                        | write the compaction's mirror backup to a host path  |
 
 The machine-secret bearer, a client certificate, and a local session keep these
 routes. Reads, code-review discovery (`GET …/code-review`), attachment downloads,

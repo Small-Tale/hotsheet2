@@ -431,7 +431,11 @@ checkout/store/Git-source registration and relink) as a plain session (403
 bearer (both admitted to the same downstream answer), keeps reads, code-review
 discovery and provider source links open to a plain session, and runs the attachment
 `path` action end to end per caller; `routes/auth.rs` unit tests the caller matrix and
-pins every host-launching handler to the `HostAccess` extractor.
+pins every host-launching handler to the `HostAccess` extractor. HS2-JTBA4F adds
+compaction execute, which writes a mirror backup to a caller-named host path, to that
+route matrix, keeps its read-only preview open to a plain session, and pins every
+caller-named host-path writer to `HostAccess` by name
+(`hs2_jtba4f_every_caller_named_host_path_writer_takes_host_access`).
 `clients/web/src/remote-auth-bridge.test.ts` gates the folder chooser on the local
 grant (Origin/CSRF still required) and management on the admin grant;
 `client-origin.test.ts` decides local versus remote from the grant on a remote-mode

@@ -894,7 +894,12 @@ pub(crate) struct ExecuteCompactionBody {
 /// closes before checking quiescence so no server mutation or sync can race the
 /// history rewrite (HS2-RFJ1GN). The core's recovery marker keeps this source
 /// read-only after admission reopens, including across a server restart.
+///
+/// The body names a host `backup` path the server writes a mirror to, so the route needs
+/// host access like every arbitrary-host-path route (HS2-JTBA4F, HS2-S8R3PD); the
+/// extractor runs before the body, so a refused caller never closes admission.
 pub(crate) async fn execute_checkout_repository_compaction(
+    _host: HostAccess,
     State(state): State<AppState>,
     Path(reference): Path<String>,
     Json(body): Json<ExecuteCompactionBody>,

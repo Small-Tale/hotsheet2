@@ -195,6 +195,21 @@ fn host_routes(missing: &str) -> Vec<(&'static str, String, Value)> {
             "/checkouts/missing-checkout/sources/synthetic/relink".into(),
             json!({ "path": missing }),
         ),
+        // HS2-JTBA4F: compaction execute writes its mirror backup to the named host path.
+        (
+            "POST",
+            "/checkouts/missing-checkout/repository/compaction".into(),
+            json!({
+                "source": "synthetic",
+                "head": "0000000",
+                "branch": "main",
+                "fingerprint": "synthetic",
+                "min_age_days": 30,
+                "oversized_bytes": 10,
+                "backup": missing,
+                "confirm": "rewrite main synthetic",
+            }),
+        ),
     ]
 }
 
@@ -262,6 +277,12 @@ async fn hs2_s8r3pd_project_routes_that_stay_on_the_server_remain_remote_feature
         (
             "GET",
             "/checkouts/missing-checkout/tickets/SYN-1/code-review",
+            None,
+        ),
+        // HS2-JTBA4F: the compaction preview only reads; executing it is the host action.
+        (
+            "GET",
+            "/checkouts/missing-checkout/repository/compaction?source=synthetic",
             None,
         ),
         (

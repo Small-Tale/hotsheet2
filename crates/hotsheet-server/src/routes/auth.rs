@@ -299,4 +299,47 @@ mod host_access_tests {
             "host-launching handlers changed; review the inventory"
         );
     }
+
+    /// HS2-JTBA4F policy: a handler that writes to a host path its caller names must take
+    /// `HostAccess` too. The inventory names each such handler; a handler missing from the
+    /// routes, or one without the extractor, fails.
+    #[test]
+    fn hs2_jtba4f_every_caller_named_host_path_writer_takes_host_access() {
+        const HOST_PATH_WRITERS: &[&str] = &["execute_checkout_repository_compaction"];
+        let routes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
+        let mut pending = vec![routes];
+        let mut found = Vec::new();
+        while let Some(dir) = pending.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|ext| ext != "rs") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                let production = source.split("#[cfg(test)]").next().unwrap_or_default();
+                for handler in production.split("pub(crate) async fn ").skip(1) {
+                    let name = handler.split('(').next().unwrap_or_default();
+                    if !HOST_PATH_WRITERS.contains(&name) {
+                        continue;
+                    }
+                    let signature = handler.split(") ->").next().unwrap_or_default();
+                    assert!(
+                        signature.contains("HostAccess"),
+                        "{}: `{name}` writes a caller-named host path without HostAccess",
+                        path.display()
+                    );
+                    found.push(name.to_owned());
+                }
+            }
+        }
+        found.sort();
+        assert_eq!(
+            found, HOST_PATH_WRITERS,
+            "a host-path writer was renamed or removed; review the inventory"
+        );
+    }
 }
