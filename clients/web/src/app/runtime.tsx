@@ -2478,7 +2478,12 @@ export async function startHotSheetWebClient() {
     project,
     client: milestoneClient,
     listing: milestoneRegistry.listing,
-    refresh: milestoneRegistry.refresh,
+    // Settings › Milestones creates through the same dialog; its list shows the result at once (HS2-81Z203).
+    refresh: async (target) => {
+      await milestoneRegistry.refresh(target);
+      const settings = settingsMilestoneProject();
+      if (settings?.id === target.id && settings.apiPath === target.apiPath) await milestoneSettings.refresh(settings);
+    },
   });
   const isMilestoneWorkspaceOpen = (target: Project) =>
     selectedProjectId.peek() === target.id && viewMode.peek() === 'milestones';

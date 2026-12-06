@@ -778,13 +778,19 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
           ? { kind: 'add-data-source' }
           : settingsCategory() === 'groups'
             ? { kind: 'new-group' }
-            : settingsCategory() === 'commands'
-              ? {
-                  kind: 'command-settings',
-                  size: viewportMobile.value ? 'compact' : 'default',
-                  ready: commandSettingsReady(current.id),
+            : settingsCategory() === 'milestones'
+              ? // The Milestones view's own action and dialog (HS2-81Z203).
+                {
+                  kind: 'new-milestone',
+                  size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default',
                 }
-              : undefined;
+              : settingsCategory() === 'commands'
+                ? {
+                    kind: 'command-settings',
+                    size: viewportMobile.value ? 'compact' : 'default',
+                    ready: commandSettingsReady(current.id),
+                  }
+                : undefined;
     const headingAction: TicketViewActionSpec | undefined =
       viewMode.value === 'milestones'
         ? { kind: 'new-milestone', size: viewportMobile.value || projectTabActionCompact.value ? 'compact' : 'default' }

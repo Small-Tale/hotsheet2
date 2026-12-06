@@ -175,6 +175,57 @@ test('HS2-VNQ4AS keeps personal pins and shared order through real milestone Set
   }
 });
 
+test('HS2-81Z203 creates a milestone from Settings with the shipped New Milestone dialog', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    await server.request<MilestoneWrite>(milestonePath(server), 'POST', { title: 'Public Beta', due_on: '2030-01-01' });
+    await routeProject(page, server);
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          id: server.checkoutId,
+          root: server.root,
+          name: 'Release planning',
+          stores: [server.store],
+          apiPath: bridgePath(server),
+        },
+      }),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    const region = await settings(page);
+    const displayedOrder = () => region.locator('[data-action="show-milestone-order-menu"]').allTextContents();
+    await expect.poll(displayedOrder).toEqual(['Public Beta']);
+    const create = page.getByRole('button', { name: /^(New )?Milestone…$/u });
+    for (const [step, width] of [1440, 760, 390, 1440].entries()) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(create).toBeVisible();
+      await expect(create).toHaveAttribute('data-action', 'new-milestone');
+      await page.screenshot({ path: testInfo.outputPath(`hs2-81z203-${step}-${width}.png`), animations: 'disabled' });
+    }
+    await expect(create).toHaveText('New Milestone…');
+    await create.click();
+    const dialog = page.getByRole('dialog', { name: 'New Milestone' });
+    await dialog.getByLabel('Title').fill('Future Work');
+    await page.screenshot({ path: testInfo.outputPath('hs2-81z203-dialog.png'), animations: 'disabled' });
+    await dialog.getByRole('button', { name: 'Create Milestone' }).click();
+    await expect(dialog).toHaveCount(0);
+    // The new milestone joins the shared order at once, without a change-stream event (sockets are closed).
+    await expect.poll(displayedOrder).toEqual(['Public Beta', 'Future Work']);
+    await expect.poll(async () => titles(await snapshot(server))).toEqual(['Public Beta', 'Future Work']);
+    await expect(page.getByRole('navigation', { name: 'Project Settings' })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('hs2-81z203-created.png'), animations: 'disabled' });
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('HS2-VNQ4AS catalog uses the same pin and order controls', async ({ page }, testInfo) => {
   await page.goto('/ux-demo?component=milestone-settings');
   const pin = page.getByRole('button', { name: 'Pin Documentation Refresh', exact: true });
