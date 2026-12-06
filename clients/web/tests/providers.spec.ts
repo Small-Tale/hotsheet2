@@ -19003,6 +19003,110 @@ test('starts a repeating schedule now and never ends it, with a collapsed Time R
   }
 });
 
+/**
+ * How many pixels of a date input's value text are full-strength ink: darker than mid-grey on a light
+ * surface, or lighter than it on a dark one. Decoded in the page, so the test needs no image library.
+ */
+async function inkPixels(page: Page, element: Locator, scheme: 'light' | 'dark'): Promise<number> {
+  // Only the value text: the input's left half, clear of the native calendar indicator.
+  const box = (await element.boundingBox())!;
+  const png = (
+    await page.screenshot({
+      animations: 'disabled',
+      clip: { x: box.x + 4, y: box.y + 4, width: box.width / 2, height: box.height - 8 },
+    })
+  ).toString('base64');
+  return page.evaluate(
+    async ({ data, dark }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
+      let ink = 0;
+      for (let index = 0; index < pixels.length; index += 4) {
+        const luma = 0.2126 * pixels[index] + 0.7152 * pixels[index + 1] + 0.0722 * pixels[index + 2];
+        if (dark ? luma > 160 : luma < 96) ink += 1;
+      }
+      return ink;
+    },
+    { data: png, dark: scheme === 'dark' },
+  );
+}
+
+test('an empty optional schedule date never reads as a set date (HS2-Z44YBT) @ci-webkit', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  // WebKit-only rendering: Chromium and Firefox show an unmistakable mm/dd/yyyy placeholder instead.
+  test.skip(browserName !== 'webkit', 'WebKit paints an empty date field with a date (HS2-Z44YBT)');
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    mkdirSync(`${server.root}/.hotsheet2`, { recursive: true });
+    writeFileSync(
+      `${server.root}/.hotsheet2/settings.json`,
+      JSON.stringify({
+        $hotsheetSchema: 1,
+        commands: [{ id: 'review', kind: 'ai', title: 'Review synthetic plan', prompt: 'Review a synthetic plan.' }],
+      }),
+    );
+    await mockProject(page);
+    await page.route(
+      /\/__hotsheet\/project-api\/demo-checkout\/(commands|checkouts\/demo-checkout\/command-schedules)(\/.*)?$/,
+      async (route) => {
+        const incoming = new URL(route.request().url());
+        const path = incoming.pathname
+          .replace('/__hotsheet/project-api/demo-checkout/checkouts/demo-checkout', `/checkouts/${server.checkoutId}`)
+          .replace('/__hotsheet/project-api/demo-checkout/commands', `/checkouts/${server.checkoutId}/commands`);
+        const response = await proxyFetch(route, {
+          url: `${server.url}${path}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        });
+        await route.fulfill({ response });
+      },
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Commands', exact: true }).click();
+    const row = page.locator('[data-component="command-settings-editor"] [data-command-id="review"]');
+    await row.locator('[data-component="popup-menu"] > .kui-popup-menu__trigger').click();
+    await row.locator('[data-action="open-command-schedule"]').click();
+    const dialog = page.getByRole('dialog', { name: 'Schedule Command' });
+    await dialog.getByRole('radio', { name: 'Repeating' }).check();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openTimeRange(dialog);
+    const starts = dialog.getByLabel('Starts', { exact: true }),
+      endsOn = dialog.getByLabel('Ends On', { exact: true });
+    await expect(starts).not.toHaveValue('');
+    await expect(endsOn).toHaveValue('');
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await endsOn.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`empty-ends-on-390-${scheme}.png`), animations: 'disabled' });
+      // A set date paints in the text colour; an empty one in the muted placeholder colour, which WebKit
+      // derives from the input's own background (KF-KEA3BR, Kerf 5.0.0-beta.149).
+      const set = await inkPixels(page, starts, scheme),
+        empty = await inkPixels(page, endsOn, scheme);
+      testInfo.annotations.push({ type: 'ink', description: `${scheme}: set ${set}, empty ${empty}` });
+      // WebKit still paints the two "/" separators at full strength; the digits must not be (KF-KEA3BR).
+      expect(empty, `${scheme}: an empty Ends On carries no date in full-strength ink`).toBeLessThan(set * 0.25);
+    }
+    // Once set, Ends On reads like Starts.
+    await endsOn.fill('2099-06-30');
+    await page.emulateMedia({ colorScheme: 'light' });
+    expect(await inkPixels(page, endsOn, 'light')).toBeGreaterThan((await inkPixels(page, starts, 'light')) * 0.5);
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('schedules selected date ranges and excludes a date range from a daily schedule (HS2-63NPWZ)', async ({
   page,
 }, testInfo) => {
