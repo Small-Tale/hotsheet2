@@ -705,6 +705,9 @@ describe('project change WebSocket stream', () => {
       wait,
       retryMs: 5_000,
       openWebSocket: failingSocket(sockets),
+      // A fixed clock: the first fallback poll's timeout is the remaining window, which a wall-clock
+      // millisecond under load made 4999 (HS2-WXJWYP).
+      now: () => 2_000_000,
     });
     await vi.waitFor(() => {
       expect(wait).toHaveBeenCalledTimes(1);
