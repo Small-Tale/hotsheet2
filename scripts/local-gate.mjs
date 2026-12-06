@@ -214,6 +214,23 @@ export function inspectObservations(repo) {
   return summarizeObservations(loadTimingHistory(timingPath(repo)));
 }
 
+const WEB_LOCKFILE = 'clients/web/package-lock.json';
+const KERF_PACKAGES = ['@kerfjs/ui', 'create-kerf-component', 'eslint-plugin-kerfjs', 'kerfjs'];
+
+function kerfDependenciesChanged(repo, { base, changes }) {
+  if (!changes.includes(WEB_LOCKFILE)) return false;
+  const workPath = join(repo, WEB_LOCKFILE);
+  const previous = base ? gitText(repo, ['show', `${base}:${WEB_LOCKFILE}`]) : null;
+  const current = existsSync(workPath) ? readFileSync(workPath, 'utf8') : null;
+  const packages = (text) => (text === null ? {} : (JSON.parse(text).packages ?? {}));
+  const before = packages(previous);
+  const after = packages(current);
+  return KERF_PACKAGES.some((name) => {
+    const path = `node_modules/${name}`;
+    return ['version', 'resolved', 'integrity'].some((field) => before[path]?.[field] !== after[path]?.[field]);
+  });
+}
+
 /**
  * `exercised` is the HS2-N7EY18/HS2-R1D0S5 source index (scripts/gate-browser-exercise.mjs): the
  * specs and provider test titles that render or exercise a changed client module through its hooks.
@@ -225,7 +242,7 @@ export function browserStages(
   testTitles = {},
   exercised = undefined,
   bestEffort = false,
-  earlySpecimenInventory = bestEffort,
+  { earlySpecimenInventory = bestEffort, kerfChanged = false } = {},
 ) {
   const webChanged = changes.some(
     (path) =>
@@ -283,6 +300,25 @@ export function browserStages(
       ]),
       specimenInventory: true,
     });
+  // HS2-QGP012: a Kerf upgrade can change ListHeader alignment without changing its app parents.
+  if (kerfChanged) {
+    const reason = ['HS2-QGP012: locked Kerf changes exercise Project Sidebar ListHeader alignment'];
+    earlyRegressions.push(
+      grepStage(
+        'tests/providers.spec.ts',
+        ranked(
+          ['aligns project sidebar highlights, content, and icon hit targets to shared rails$'],
+          BROWSER_RANK.regression,
+        ),
+        reason,
+      ),
+      grepStage(
+        'tests/ux-demo.spec.ts',
+        ranked(['composes and operates the complete ProjectSidebar demo$'], BROWSER_RANK.regression),
+        reason,
+      ),
+    );
+  }
   // HS2-79GJYG: a full browser command can consume CI First's budget before Playwright reaches
   // the late ux-demo spec. Run the small shared app-shell/demo-state contract first, including
   // catalog specimen counts and the interactive project-tab state that escaped HS2-TGYKHQ.
@@ -820,7 +856,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
         : null,
     }),
     bestEffort && !highImpactBrowser && !profile?.browser,
-    bestEffort,
+    { earlySpecimenInventory: bestEffort, kerfChanged: kerfDependenciesChanged(repo, state) },
   ).map((stage) =>
     highImpactBrowser
       ? {

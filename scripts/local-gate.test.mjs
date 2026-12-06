@@ -798,6 +798,70 @@ test('HS2-RS0FFT bounded browser selection includes affected terminal and timeli
   assert.ok(shared.some((stage) => stage.command.includes('providers.spec.ts')));
 });
 
+test('HS2-QGP012 schedules both sidebar cases before wide suites for locked Kerf changes', (t) => {
+  const f = fixture(t);
+  const lock = 'clients/web/package-lock.json';
+  const installed = 'clients/web/node_modules/.package-lock.json';
+  const ui = 'node_modules/@kerfjs/ui';
+  const runtime = 'node_modules/kerfjs';
+  const tooling = 'node_modules/eslint-plugin-kerfjs';
+  const generator = 'node_modules/create-kerf-component';
+  const sidebarCommands = [
+    "npx playwright test 'tests/providers.spec.ts' --grep 'aligns project sidebar highlights, content, and icon hit targets to shared rails$' --retries 0",
+    "npx playwright test 'tests/ux-demo.spec.ts' --grep 'composes and operates the complete ProjectSidebar demo$' --retries 0",
+  ];
+  const original = {
+    [ui]: { version: '5.0.0-beta.122' },
+    [runtime]: { version: '5.0.0-beta.122' },
+    [tooling]: { version: '5.0.0-beta.122' },
+    'node_modules/other': { version: '1.0.0' },
+  };
+  const putLock = (packages) => {
+    const text = JSON.stringify({ lockfileVersion: 3, packages });
+    f.put(lock, text);
+    f.put(installed, text);
+  };
+  putLock(original);
+  f.put('.gitignore', 'node_modules/\n');
+  f.git('add', '--', lock, '.gitignore');
+  f.git('commit', '--quiet', '-m', 'locked dependency baseline');
+  f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const profile = ciFirstProfile();
+  const plan = () => prepare(f.repo, undefined, false, f.options.versions, { profile });
+  const names = (checks) => checks.filter((stage) => stage.reasons[0].startsWith('HS2-QGP012:'));
+  assert.deepEqual(names(plan().checks), [], 'unchanged lockfile');
+  putLock({ ...original, 'node_modules/other': { version: '2.0.0' } });
+  const unrelated = plan();
+  assert.equal(unrelated.mode, 'full');
+  assert.deepEqual(names(unrelated.checks), [], 'unrelated package still uses the normal full fallback');
+
+  const variants = {
+    'ListHeader alignment release': { ...original, [ui]: { version: '5.0.0-beta.123' } },
+    'same-version artifact replacement': {
+      ...original,
+      [runtime]: { ...original[runtime], integrity: 'sha512-fixture' },
+    },
+    'tooling removed': Object.fromEntries(Object.entries(original).filter(([name]) => name !== tooling)),
+    'generator added': { ...original, [generator]: { version: '5.0.0-beta.123' } },
+  };
+  for (const [label, packages] of Object.entries(variants)) {
+    putLock(packages);
+    const result = plan();
+    const commands = result.checks.map((stage) => stage.command);
+    const fixture = commands.indexOf('npm run test:fixtures');
+    assert.equal(result.mode, 'full', label);
+    assert.ok(fixture >= 0, label);
+    assert.equal(commands.filter((command) => command === 'npm run test:fixtures').length, 1, label);
+    assert.deepEqual(commands.slice(fixture + 1, fixture + 3), sidebarCommands, label);
+    assert.ok(commands.indexOf('npm run test:unit') > fixture + 2, label);
+    assert.ok(
+      names(result.checks).every((stage) => stage.force && stage.floor),
+      label,
+    );
+    assert.deepEqual(names(result.deferred), [], label);
+  }
+});
+
 test('HS2-79GJYG runs shared demo-state smoke before broad browser selection', () => {
   const changes = ['clients/web/src/ux-demo/app-shell-demo.tsx', 'clients/web/src/ux-demo/components/demo-state.ts'];
   for (const full of [false, true]) {

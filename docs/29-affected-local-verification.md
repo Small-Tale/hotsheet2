@@ -276,6 +276,12 @@ startup case. These two Chromium checks use exact titles or ticket IDs and run
 with retries disabled immediately after their shared fixture, ahead of broad
 suites in the affected plan. Other cases retain the normal CI First budget.
 
+**Project Sidebar alignment on Kerf upgrades (HS2-QGP012).** A change to a direct
+locked Kerf package's version, source, or integrity selects the shipped Project
+Sidebar alignment case and its ProjectSidebar composition demo. The two exact
+Chromium cases run with retries disabled after one fixture build, ahead of the
+wide suites. Other dependency changes retain the standard lockfile fallback.
+
 ## Scoped repository-wide checks (HS2-3ZJBRM)
 
 The local stage catalog now runs repository-wide Prettier and `cargo fmt`

@@ -2279,6 +2279,10 @@ parser, selector and draft (`server-response-parsers.test.ts`,
 HS2-2MAA9Q covers the whole-file Chromium timing cohort, per-spec engine overrides,
 legacy and imported history, filtered and retried reports, and the bounded AppShell witness when the
 Provider file is deferred (`scripts/gate-timings.test.mjs`, `scripts/gate-budget.test.mjs`).
+HS2-QGP012 verifies locked Kerf package changes schedule the shipped Project
+Sidebar alignment case and the ProjectSidebar composition demo after one
+fixture build and ahead of broad suites. The synthetic gate regression covers
+new, removed, replaced, and unchanged package inputs in `scripts/local-gate.test.mjs`.
 HS2-0BJ1A3 adds durable staged-main cadence transitions, rolling throughput,
 policy-only cursor replay, a real server/OpenAPI contract, and a rebuilt Workers
 browser flow across wide, medium, phone and returned-wide sizes. The source
