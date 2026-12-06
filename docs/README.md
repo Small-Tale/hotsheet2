@@ -314,6 +314,9 @@ completion fencing. Its Git ticket-store protocol includes live-claim admission,
 owner handover, atomic finalization, and receipt recovery. Wiring it into serial
 completion and recovering staged and batch projections remain HS2-RZ7DB9 and
 HS2-Q0SN8S.
+The portable staged anchor inspector (HS2-91NE78) and deterministic local
+producer (HS2-MRBG0T) verify original ranges and qualified store bindings.
+Production custody and projection are covered by HS2-Q0SN8S.
 
 Dedicated Git ticket stores have a shipped CLI and project-statistics execution flow for
 attachment compaction (HS2-T2Q7KM, HS2-RFJ1GN). Its bounded plan also finds deleted

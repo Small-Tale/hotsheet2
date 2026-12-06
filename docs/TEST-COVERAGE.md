@@ -4752,6 +4752,12 @@ Authority report and switch refusals in `crates/hotsheet-coordination/src/coordi
   wrong parent lists, out-of-stage shipping, duplicates, CI identity mismatch,
   oversized evidence and unsupported local history. A disposable reader with
   promisor configuration refuses a missing anchor before object lookup or fetch.
+- Producer. `scripts/integration-batch.test.mjs # HS2-MRBG0T` produces and reads
+  a stable anchor across two disposable code clones, using reviewed bindings for
+  distinct stores that share a native ID and repeated source commits in ledger
+  order. Exact GitHub attempt verification uses an injected provider read. The
+  refusal cases verify unchanged object and ref counts for invalid source bindings,
+  stale tips, changed ledger membership, and invalid or unavailable CI evidence.
 
 ### Ordinary batch projection recovery (HS2-FGNNZP)
 

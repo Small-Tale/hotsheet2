@@ -3677,6 +3677,31 @@ trusted verification before the owner, claim and ticket CAS can authorize a
 terminal change. Anchor publication and receipt projection remain with
 HS2-Q0SN8S.
 
+**Produce a portable staged evidence anchor (HS2-MRBG0T).** From the reviewed
+code checkout run `node scripts/staged-batch-anchor.mjs produce <review.json>`.
+The review contains these fields.
+
+- `batch`, `branch`, and `staged` name the exact tip batch, unqualified staging
+  branch, and full staged SHA. The producer matches the existing coordinator
+  ledger and the locally observed `origin` staging ref.
+- `repository` contains the GitHub `identity` (`github.com:<numeric-id>`) and
+  `slug` (`owner/repository`). `runId` names the directly recorded run and
+  `attempt` selects one successful historical staged push attempt.
+- `checkout` is the JSON for the reviewed checkout. Export it with
+  `hotsheet-cli -C <store> checkout resolve <checkout>`.
+  `bindings` lists each exact member with `connectionId`, `nativeId`,
+  `operation`, `storeInstance`, and `ticketBranch` (the full `refs/heads/...` ref).
+  The current local branch metadata in each linked Git source must still prove
+  its reviewed durable store identity.
+
+The producer verifies original Git ancestry and the exact GitHub attempt,
+then rechecks the staged ref, selected ledger chain, and source bindings. It
+writes one detached commit with fixed metadata and returns the inspector's
+JSON with the full `anchor` OID. Repeating the same evidence produces the same
+OID. The portable message carries the durable store identity and ticket branch.
+Checkout-local connection IDs are used for matching the review. The verified
+attempt is historical evidence. HS2-Q0SN8S owns publication and receipt projection.
+
 **Main moved (decision).** When `main` moved and no longer fast-forwards to a green
 staged SHA, `push.sh --promote` refuses and `main` is untouched. `batch-promote` also
 refuses any SHA other than the green staged one. The integrator re-stages the batch

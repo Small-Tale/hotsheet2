@@ -3,11 +3,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
-import { waitingCommit } from './ci-gate.mjs';
+import { verifyReviewedStagedAttempt, waitingCommit } from './ci-gate.mjs';
 import {
   MARKER,
   attributionManifest,
@@ -22,7 +22,7 @@ import {
   recover,
 } from './integration-batch.mjs';
 import { integrationRecordPath } from './integration-record.mjs';
-import { inspectStagedBatchAnchor } from './staged-batch-anchor.mjs';
+import { inspectStagedBatchAnchor, produceStagedBatchAnchor } from './staged-batch-anchor.mjs';
 
 const MAIN = 'b'.repeat(40);
 const SOURCE_1 = '1'.repeat(40);
@@ -812,7 +812,7 @@ test('HS2-706ETM refuses altered ancestry and rechecks the projected stage ident
   }), /operations changed during recovery/);
 });
 
-test('HS2-91NE78 inspects detached staged sources retained only by an exact portable anchor', (t) => {
+function stagedObjectFixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'hs2-staged-anchor-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const remote = join(root, 'remote.git');
@@ -846,6 +846,12 @@ test('HS2-91NE78 inspects detached staged sources retained only by an exact port
   const promoted = commit('second staged shipping change');
   git(writer, 'push', '-q', 'origin', 'main');
   git(root, 'clone', '-q', '--no-local', remote, reader);
+  return { root, remote, writer, reader, env, executeGit, git, base, sourceOne, sourceTwo, stagedOne, promoted };
+}
+
+test('HS2-91NE78 inspects detached staged sources retained only by an exact portable anchor', (t) => {
+  const { root, remote, writer, reader, env, executeGit, git, base, sourceOne, sourceTwo, stagedOne, promoted } =
+    stagedObjectFixture(t);
   for (const source of [sourceOne, sourceTwo])
     assert.throws(() => git(reader, 'cat-file', '-e', `${source}^{commit}`));
 
@@ -936,6 +942,255 @@ test('HS2-91NE78 inspects detached staged sources retained only by an exact port
   }
   assert.deepEqual([writer, reader, remote].map((repo) => git(repo, 'show-ref')), refs);
   assert.equal(existsSync(join(common, 'hotsheet-integrations')), false);
+});
+
+function stagedAnchorReview(t) {
+  const fixture = stagedObjectFixture(t);
+  const { root, writer, env, git, base, sourceOne, sourceTwo, stagedOne, promoted } = fixture;
+  git(writer, 'update-ref', 'refs/remotes/origin/integration', promoted);
+  git(writer, 'remote', 'set-url', 'origin', 'git@github.com:synthetic/staged-evidence.git');
+  const store = (connectionId, lastDigit, prefix) => {
+    const repository = join(root, connectionId);
+    git(root, 'init', '-q', '-b', 'tickets', repository);
+    const locator = join(repository, prefix);
+    const instanceId = '01M8000000000000000000000' + lastDigit;
+    mkdirSync(locator, { recursive: true });
+    writeFileSync(join(locator, 'hotsheet-store.json'), JSON.stringify({ instanceId }));
+    writeFileSync(join(locator, 'synthetic-ticket.md'), 'Synthetic staged anchor ticket\n');
+    git(repository, 'add', '--', '.');
+    git(repository, 'commit', '-qm', 'initialize synthetic store');
+    return { connection_id: connectionId, provider: 'git', locator, instanceId, repository };
+  };
+  const sources = [store('git-one', '1', ''), store('git-two', '2', 'designated-store')];
+  const nativeId = '01M80000000000000000000000';
+  const member = (source, id, operation, commit, shipping) => ({
+    ticket: { connection_id: source.connection_id, native_id: id },
+    assignment: operation,
+    source_commit: commit,
+    shipping_commits: [shipping],
+  });
+  const first = member(sources[0], nativeId, 'op-one', sourceOne, stagedOne);
+  const second = member(sources[1], nativeId, 'op-two', sourceTwo, promoted);
+  const third = member(sources[0], '01M80000000000000000000003', 'op-three', sourceOne, promoted);
+  const ledger = {
+    version: 2,
+    batches: {
+      first: {
+        id: 'first', state: 'green', tickets: [first],
+        staging: { branch: 'integration', base_commit: base, staged_commit: stagedOne, implied_by: 'tip' },
+      },
+      tip: {
+        id: 'tip', state: 'green', run: '21', tickets: [second, third],
+        staging: { branch: 'integration', base_commit: stagedOne, staged_commit: promoted, parent: 'first' },
+      },
+    },
+  };
+  const common = git(writer, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+  const coordination = join(common, 'hotsheet-coordination');
+  const ledgerPath = join(coordination, 'batches.json');
+  mkdirSync(coordination);
+  writeFileSync(ledgerPath, JSON.stringify(ledger));
+  const statePath = join(coordination, 'state.json');
+  writeFileSync(statePath, JSON.stringify({ claims: ['synthetic'] }));
+  const checkout = {
+    id: 'reviewed-synthetic-checkout',
+    root: writer,
+    sources: sources.map(({ connection_id, provider, locator }) => ({ connection_id, provider, locator })),
+    store_instance_ids: Object.fromEntries(sources.map(({ connection_id, instanceId }) => [connection_id, instanceId])),
+  };
+  const review = {
+    batch: 'tip', branch: 'integration', staged: promoted,
+    repository: { identity: 'github.com:123', slug: 'synthetic/staged-evidence' },
+    runId: 21, attempt: 2, checkout,
+    bindings: [third, first, second].map(({ ticket, assignment }) => ({
+      connectionId: ticket.connection_id, nativeId: ticket.native_id, operation: assignment,
+      storeInstance: checkout.store_instance_ids[ticket.connection_id], ticketBranch: 'refs/heads/tickets',
+    })),
+  };
+  const seenRequests = [];
+  const expectedRequest = [
+    'api', '--method', 'GET', '--hostname', 'github.com', 'repos/synthetic/staged-evidence/actions/runs/21/attempts/2',
+  ];
+  const repository = { id: 123, full_name: 'synthetic/staged-evidence' };
+  const githubRun = {
+    repository, head_repository: repository, id: 21, run_attempt: 2,
+    head_branch: 'integration', head_sha: promoted, name: 'CI', path: '.github/workflows/ci.yml',
+    event: 'push', status: 'completed', conclusion: 'success',
+  };
+  const verifier = ({ response = {}, beforeReply } = {}) => (request) => verifyReviewedStagedAttempt({
+    ...request,
+    run: (program, args, options) => {
+      if (program !== 'gh')
+        return spawnSync(program, args, {
+          ...options,
+          env: withoutGitRepositoryEnv({ ...options.env, ...env }),
+          encoding: 'utf8',
+        });
+      seenRequests.push(args);
+      beforeReply?.();
+      return { status: 0, stdout: JSON.stringify({ ...githubRun, ...response }) };
+    },
+  });
+  return {
+    ...fixture, sources, common, ledger, ledgerPath, statePath, review, verifier,
+    seenRequests, expectedRequest, githubRun,
+  };
+}
+
+test('HS2-MRBG0T produces the same portable detached anchor from the exact reviewed staged attempt', (t) => {
+  const {
+    root, writer, reader, remote, env, git, common, ledgerPath, statePath, review, verifier,
+    seenRequests, expectedRequest, githubRun, sources, sourceOne, sourceTwo, stagedOne, promoted,
+  } = stagedAnchorReview(t);
+  const trackedState = () => ({
+    refs: [writer, reader, remote, ...sources.map((source) => source.repository)].map((repo) => git(repo, 'show-ref')),
+    ledger: readFileSync(ledgerPath, 'utf8'),
+    claims: readFileSync(statePath, 'utf8'),
+    tickets: sources.map(({ locator }) => readFileSync(join(locator, 'synthetic-ticket.md'), 'utf8')),
+  });
+  const before = trackedState();
+  const produced = produceStagedBatchAnchor(writer, review, { verifyAttempt: verifier() });
+  const retry = { ...review, bindings: [...review.bindings].reverse() };
+  assert.deepEqual(produceStagedBatchAnchor(writer, retry, { verifyAttempt: verifier() }), produced);
+  assert.deepEqual(inspectStagedBatchAnchor(writer, produced.anchor), produced);
+  assert.equal(produced.promoted, promoted);
+  assert.equal(produced.codeRepository, 'github.com:123');
+  assert.deepEqual(produced.reportedCi, { workflow: 'CI', branch: 'integration', head: promoted, runId: 21, attempt: 2 });
+  assert.deepEqual(produced.stages.map((stage) => [stage.id, stage.parent]), [['first', null], ['tip', 'first']]);
+  const [first, second, third] = produced.stages.flatMap((stage) => stage.members);
+  assert.equal(first.nativeId, second.nativeId);
+  assert.notEqual(first.storeInstance, second.storeInstance);
+  assert.deepEqual([first.source, second.source, third.source], [sourceOne, sourceTwo, sourceOne]);
+  assert.deepEqual([first.shipping, second.shipping, third.shipping], [[stagedOne], [promoted], [promoted]]);
+  assert.deepEqual(git(writer, 'rev-list', '--parents', '-1', produced.anchor).split(' '), [
+    produced.anchor, promoted, sourceOne, sourceTwo,
+  ]);
+  assert.deepEqual(seenRequests, [expectedRequest, expectedRequest]);
+  // The headless entry point uses a synthetic gh executable on Unix. The injected API
+  // transport above covers the same provider request and real Git path on Windows.
+  if (process.platform !== 'win32') {
+    const bin = join(root, 'bin');
+    const reviewPath = join(root, 'review.json');
+    mkdirSync(bin);
+    writeFileSync(reviewPath, JSON.stringify(review));
+    writeFileSync(join(bin, 'gh'), [
+      '#!/usr/bin/env node',
+      'const expected = ' + JSON.stringify(expectedRequest) + ';',
+      'if (process.env.GH_REPO || JSON.stringify(process.argv.slice(2)) !== JSON.stringify(expected)) process.exit(1);',
+      'process.stdout.write(' + JSON.stringify(JSON.stringify(githubRun)) + ');',
+      '',
+    ].join('\n'), { mode: 0o700 });
+    const script = fileURLToPath(new URL('./staged-batch-anchor.mjs', import.meta.url));
+    const cli = spawnSync(process.execPath, [script, 'produce', reviewPath], {
+      cwd: writer,
+      env: { ...env, PATH: [bin, dirname(process.execPath), env.PATH].join(delimiter), GH_REPO: 'ignored/other' },
+      encoding: 'utf8',
+    });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.deepEqual(JSON.parse(cli.stdout), produced);
+  }
+  assert.deepEqual(trackedState(), before);
+  assert.equal(existsSync(join(common, 'hotsheet-integrations')), false);
+  assert.equal(existsSync(join(common, 'hotsheet-batch-journals')), false);
+  assert.doesNotMatch(git(writer, 'cat-file', 'commit', produced.anchor), /git-one|git-two|designated-store/);
+
+  for (const source of [sourceOne, sourceTwo])
+    assert.throws(() => git(reader, 'cat-file', '-e', source));
+  git(writer, 'push', '-q', remote, produced.anchor + ':refs/heads/synthetic-evidence');
+  git(reader, 'fetch', '-q', '--no-tags', 'origin', 'refs/heads/synthetic-evidence');
+  assert.deepEqual(inspectStagedBatchAnchor(reader, produced.anchor), produced);
+});
+
+test('HS2-MRBG0T refuses unreviewed sources, stale history and unsuitable CI before emitting an object', (t) => {
+  const { writer, git, ledger, ledgerPath, review, verifier, seenRequests, sources, base } = stagedAnchorReview(t);
+  const unchanged = () => ({
+    objects: git(writer, 'count-objects', '-v'),
+    refs: git(writer, 'show-ref'),
+    ledger: readFileSync(ledgerPath, 'utf8'),
+  });
+  const refuse = (edit, error, verifyAttempt = verifier()) => {
+    const before = unchanged();
+    const changed = structuredClone(review);
+    edit(changed);
+    assert.throws(() => produceStagedBatchAnchor(writer, changed, { verifyAttempt }), error);
+    assert.deepEqual(unchanged(), before);
+  };
+  refuse((input) => { input.staged = base; }, /observed canonical staging ref/);
+  refuse((input) => { input.repository.slug = 'synthetic/other'; }, /reviewed code repository/);
+  refuse((input) => { input.runId = 22; }, /directly recorded exact staged run/);
+  refuse((input) => { input.bindings.pop(); }, /missing its exact reviewed binding/);
+  refuse((input) => { input.bindings.push(input.bindings[0]); }, /include a duplicate/);
+  refuse((input) => { input.bindings.push({ ...input.bindings[0], operation: 'extra' }); }, /outside the selected/);
+  refuse((input) => { input.bindings[0].operation = 'changed'; }, /missing its exact reviewed binding/);
+  refuse((input) => { input.checkout.sources[0].provider = 'github'; }, /not a verified linked Git store/);
+  refuse((input) => { input.checkout.store_instance_ids['git-one'] = sources[1].instanceId; }, /not a verified linked Git store/);
+  refuse((input) => {
+    input.checkout.sources[0].locator = sources[1].locator;
+  }, /no longer proves the durable store identity/);
+  refuse((input) => { input.bindings[0].ticketBranch = 'main'; }, /durable store, branch and operation/);
+  refuse((input) => { input.bindings[0].ticketBranch = 'refs/heads/conflict'; }, /conflicting canonical ticket branches/);
+
+  const badLedger = (edit, error) => {
+    const changed = structuredClone(ledger);
+    edit(changed);
+    writeFileSync(ledgerPath, JSON.stringify(changed));
+    try { refuse(() => {}, error); }
+    finally { writeFileSync(ledgerPath, JSON.stringify(ledger)); }
+  };
+  badLedger((value) => { value.batches.tip.staging.implied_by = 'changed'; }, /directly recorded exact staged run/);
+  badLedger((value) => { value.batches.tip.staging.base_commit = base; }, /incomplete or inconsistent/);
+  badLedger((value) => { value.batches.first.tickets[0].shipping_commits = [review.staged]; }, /merge-base/);
+  badLedger((value) => { value.batches.first.tickets[0].source_commit = 'f'.repeat(40); }, /cat-file/);
+  assert.equal(seenRequests.length, 0);
+
+  for (const response of [
+    { conclusion: 'failure' },
+    { run_attempt: 1 },
+    { id: 22 },
+    { name: 'Platforms' },
+    { head_sha: base },
+    { head_branch: 'other' },
+    { repository: { id: 124, full_name: 'synthetic/staged-evidence' } },
+  ]) {
+    refuse(() => {}, /does not prove a successful direct CI push/, verifier({ response }));
+  }
+  refuse(() => {}, /verification unavailable/, () => { throw new Error('verification unavailable'); });
+  const before = unchanged();
+  const changedLedger = structuredClone(ledger);
+  changedLedger.batches.tip.tickets[0].source_commit = base;
+  try {
+    assert.throws(() => produceStagedBatchAnchor(writer, review, {
+      verifyAttempt: verifier({ beforeReply: () => writeFileSync(ledgerPath, JSON.stringify(changedLedger)) }),
+    }), /staged segment changed while verifying CI/);
+    assert.equal(git(writer, 'count-objects', '-v'), before.objects);
+  } finally {
+    writeFileSync(ledgerPath, JSON.stringify(ledger));
+  }
+  assert.deepEqual(unchanged(), before);
+
+  const store = sources[0].repository;
+  const branch = 'refs/heads/tickets';
+  const saved = git(store, 'rev-parse', branch);
+  git(store, 'switch', '-qc', 'synthetic-rebound');
+  writeFileSync(join(sources[0].locator, 'hotsheet-store.json'), JSON.stringify({ instanceId: sources[1].instanceId }));
+  git(store, 'commit', '-qam', 'change synthetic store identity');
+  const rebound = git(store, 'rev-parse', 'HEAD');
+  git(store, 'switch', '-q', 'tickets');
+  try {
+    refuse(() => {}, /no longer proves the durable store identity/, verifier({
+      beforeReply: () => git(store, 'update-ref', branch, rebound, saved),
+    }));
+  } finally {
+    git(store, 'update-ref', branch, saved);
+  }
+
+  try {
+    refuse(() => {}, /requires a full non-promisor Git repository/, verifier({
+      beforeReply: () => git(writer, 'config', 'remote.origin.promisor', 'true'),
+    }));
+  } finally {
+    git(writer, 'config', '--unset', 'remote.origin.promisor');
+  }
 });
 
 test('HS2-GT57BQ CI runs on the default staging branch the strategy and push wrapper use', () => {
